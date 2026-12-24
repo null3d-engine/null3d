@@ -22,12 +22,13 @@ use std::collections::TryReserveError;
 use std::ops::Range;
 use std::simd::prelude::*;
 
-use crate::alloc::reserve_keeping;
+use crate::alloc::renew_room;
 use crate::cells::CELL_SHIFT;
 use crate::instances::{BatchTable, InstanceBatch};
 use crate::jobs::JobSystem;
 use crate::layers::shares_layer;
 use crate::levels::{DrawRange, LevelLink, LevelRule, Picked};
+use crate::memory::{MemoryUse, vec_bytes};
 use crate::occlusion::OcclusionBuffer;
 use crate::shared::SharedMut;
 use crate::world::{SphereArrays, UNBOUNDED_RADIUS};
@@ -986,13 +987,22 @@ fn count_picked(histogram: &mut [u32], home: u32, picked: Picked, choice: &Level
     }
 }
 
-/// The output and working space of [`cull_into_buckets`]: the list of visible entries grouped by
-/// bucket, and the scratch space behind it. Buffers grow only through [`BucketedCull::try_reserve`],
-/// so culling itself never allocates.
-#[derive(Clone, Debug, Default)]
-pub struct BucketedCull {
-    indices: Vec<u32>,
-    bucket_starts: Vec<u32>,
+/// Gives a list at least `len` words, whose values the next cull writes. It keeps none of the old
+/// ones when it grows (see [`renew_room`]).
+fn renew(v: &mut Vec<u32>, len: usize) -> Result<(), TryReserveError> {
+    if v.len() < len {
+        renew_room(v, len)?;
+        v.resize(v.capacity(), 0);
+    }
+    Ok(())
+}
+
+/// The working space of [`cull_into_buckets`]. No call reads what an earlier one left in it, and
+/// nothing but that function can read it, so one space serves every view that a thread culls.
+/// Its lists grow only through [`CullSpace::try_reserve`], so culling itself never allocates.
+#[derive(Debug, Default)]
+pub struct CullSpace {
+    /// Each run's visible rows, in the run's own part.
     scratch: Vec<u32>,
     run_offsets: Vec<u32>,
     run_counts: Vec<u32>,
@@ -1002,22 +1012,13 @@ pub struct BucketedCull {
     /// Per [`BY_ROW`] run, one count per bucket; then the next write position per bucket.
     histograms: Vec<u32>,
     cursors: Vec<u32>,
-    /// Index lists that a growth replaced, kept until the next cull: the list of the frame that
-    /// last culled into this output may still upload from them.
-    kept: Vec<Vec<u32>>,
-    buckets: usize,
-    len: usize,
-    hidden: usize,
 }
 
-impl BucketedCull {
-    /// The bytes that the output's arrays hold and use, the lists that a growth replaced included.
-    pub fn memory_use(&self) -> crate::memory::MemoryUse {
-        use crate::memory::vec_bytes;
-        let mut use_ = crate::memory::MemoryUse::default();
+impl CullSpace {
+    /// The bytes that the working space's arrays hold and use.
+    pub fn memory_use(&self) -> MemoryUse {
+        let mut use_ = MemoryUse::default();
         for array in [
-            &self.indices,
-            &self.bucket_starts,
             &self.scratch,
             &self.run_offsets,
             &self.run_counts,
@@ -1028,16 +1029,11 @@ impl BucketedCull {
         ] {
             use_.add(vec_bytes(array));
         }
-        for list in &self.kept {
-            use_.add(vec_bytes(list));
-        }
         use_
     }
 
-    /// Makes room for `rows` rows in `runs` runs, `by_row_runs` of them looking up their rows'
-    /// buckets, and `buckets` buckets, with as many words in the list as rows, or fails when memory
-    /// cannot grow. Room only grows. Rows that fade between levels of detail list up to four
-    /// words each, which the caller counts in `rows`.
+    /// Makes room to cull `rows` rows in `runs` runs, `by_row_runs` of them looking up their rows'
+    /// buckets, into `buckets` buckets, or fails when memory cannot grow. Room only grows.
     pub fn try_reserve(
         &mut self,
         rows: u32,
@@ -1045,25 +1041,56 @@ impl BucketedCull {
         by_row_runs: u32,
         buckets: u32,
     ) -> Result<(), TryReserveError> {
-        fn grow(v: &mut Vec<u32>, len: usize) -> Result<(), TryReserveError> {
-            if v.len() < len {
-                v.try_reserve_exact(len - v.len())?;
-                v.resize(len, 0);
-            }
-            Ok(())
-        }
         let (rows, runs, buckets) = (rows as usize, runs as usize, buckets as usize);
-        reserve_keeping(&mut self.indices, rows, &mut self.kept)?;
-        grow(&mut self.indices, rows)?;
-        grow(&mut self.scratch, rows)?;
-        grow(&mut self.bucket_starts, buckets + 1)?;
-        grow(&mut self.cursors, buckets)?;
-        grow(&mut self.run_offsets, runs)?;
-        grow(&mut self.run_counts, runs)?;
-        grow(&mut self.run_hidden, runs)?;
-        grow(&mut self.run_positions, runs)?;
-        grow(&mut self.histograms, by_row_runs as usize * buckets)?;
-        Ok(())
+        renew(&mut self.scratch, rows)?;
+        renew(&mut self.run_offsets, runs)?;
+        renew(&mut self.run_counts, runs)?;
+        renew(&mut self.run_hidden, runs)?;
+        renew(&mut self.run_positions, runs)?;
+        renew(&mut self.histograms, by_row_runs as usize * buckets)?;
+        renew(&mut self.cursors, buckets)
+    }
+}
+
+/// The output of [`cull_into_buckets`]: the list of visible entries grouped by bucket. Buffers grow
+/// only through [`BucketedCull::try_reserve`] and [`BucketedCull::list_kept`], so culling itself
+/// never allocates.
+#[derive(Clone, Debug, Default)]
+pub struct BucketedCull {
+    indices: Vec<u32>,
+    bucket_starts: Vec<u32>,
+    buckets: usize,
+    len: usize,
+    hidden: usize,
+}
+
+impl BucketedCull {
+    /// The bytes that the output's arrays hold and use.
+    pub fn memory_use(&self) -> MemoryUse {
+        let mut use_ = MemoryUse::default();
+        for array in [&self.indices, &self.bucket_starts] {
+            use_.add(vec_bytes(array));
+        }
+        use_
+    }
+
+    /// Makes room for `rows` words in the list and for `buckets` buckets, or fails when memory
+    /// cannot grow. Room only grows. An output without enough room for either loses what it listed.
+    /// So call it just before the cull that fills the output, once no upload reads the list. Rows
+    /// that fade between levels of detail list up to four words each, which the caller counts in
+    /// `rows`.
+    pub fn try_reserve(&mut self, rows: u32, buckets: u32) -> Result<(), TryReserveError> {
+        let (rows, starts) = (rows as usize, buckets as usize + 1);
+        if self.indices.len() < rows || self.bucket_starts.len() < starts {
+            (self.len, self.buckets) = (0, 0);
+        }
+        renew(&mut self.bucket_starts, starts)?;
+        renew(&mut self.indices, rows)
+    }
+
+    /// The words that the list has room for.
+    pub fn room(&self) -> usize {
+        self.indices.len()
     }
 
     /// Every visible entry, bucket by bucket; within a bucket, in run order and row order.
@@ -1073,7 +1100,11 @@ impl BucketedCull {
 
     /// Where each bucket's entries start in [`BucketedCull::indices`], and, last, the total.
     pub fn bucket_starts(&self) -> &[u32] {
-        &self.bucket_starts[..self.buckets + 1]
+        match self.bucket_starts.get(..=self.buckets) {
+            Some(starts) => starts,
+            // An output that no cull has filled lists nothing.
+            None => &[0],
+        }
     }
 
     /// The number of visible entries.
@@ -1111,7 +1142,7 @@ impl BucketedCull {
         );
         let room = self.len + (end - start);
         if self.indices.len() < room {
-            reserve_keeping(&mut self.indices, room, &mut self.kept)?;
+            self.indices.try_reserve_exact(room - self.indices.len())?;
             self.indices.resize(room, 0);
         }
         self.bucket_starts[to] = self.len as u32;
@@ -1164,11 +1195,11 @@ fn same_words(a: &[u32], b: &[u32]) -> bool {
 /// job workers too when the runs hold many rows. A prefix sum over the buckets and runs then
 /// gives each run the places of its rows in the list, and a second pass copies them there, in
 /// parallel when the list is long. Runs are best kept to [`CULL_CHUNK`] rows or fewer, so the
-/// work spreads over the workers.
+/// work spreads over the workers. `space` holds the work, and `out` the list.
 ///
 /// # Panics
-/// When `out` has less room than the runs, their rows or the buckets need, or a run's bucket or
-/// cell is out of range.
+/// When `space` or `out` has less room than the runs, their rows or the buckets need, or a run's
+/// bucket or cell is out of range.
 #[allow(clippy::too_many_arguments)]
 pub fn cull_into_buckets<'a>(
     jobs: &JobSystem,
@@ -1178,6 +1209,7 @@ pub fn cull_into_buckets<'a>(
     row_buckets: &[u32],
     buckets: u32,
     levels: Option<&LevelChoice<'_>>,
+    space: &mut CullSpace,
     out: &mut BucketedCull,
 ) -> usize {
     let CullView {
@@ -1198,15 +1230,13 @@ pub fn cull_into_buckets<'a>(
     };
     let bucket_count = buckets as usize;
     assert!(
-        runs.len() <= out.run_offsets.len() && bucket_count < out.bucket_starts.len(),
-        "the output has room for {} runs and {} buckets, fewer than {} and {bucket_count}",
-        out.run_offsets.len(),
+        runs.len() <= space.run_offsets.len() && bucket_count < out.bucket_starts.len(),
+        "culling has room for {} runs and {} buckets, fewer than {} and {bucket_count}",
+        space.run_offsets.len(),
         out.bucket_starts.len().saturating_sub(1),
         runs.len()
     );
     out.buckets = bucket_count;
-    // The list that last read this output has been replayed, so the index lists it kept may go.
-    out.kept.clear();
     // Each run's part of the scratch list, and for a looked-up run the start of its histogram,
     // which it keeps in its position slot until the second pass.
     let mut rows = 0;
@@ -1222,25 +1252,25 @@ pub fn cull_into_buckets<'a>(
             "run cell {} has no offset",
             run.cell
         );
-        out.run_offsets[index] = rows as u32;
+        space.run_offsets[index] = rows as u32;
         rows += run.len();
         if looks_up(run) {
-            out.run_positions[index] = histogram_at as u32;
+            space.run_positions[index] = histogram_at as u32;
             histogram_at += bucket_count;
         }
     }
     assert!(
-        rows <= out.scratch.len() && histogram_at <= out.histograms.len(),
-        "the output has too little room for {rows} rows and {histogram_at} histogram counts"
+        rows <= space.scratch.len() && histogram_at <= space.histograms.len(),
+        "the working space has too little room for {rows} rows and {histogram_at} histogram counts"
     );
 
     // Pass 1: cull each run into its part of the scratch list, keep the rows on the view's layers,
     // and count looked-up rows per bucket in the run's histogram.
-    let scratch = SharedMut::new(&mut out.scratch);
-    let counts = SharedMut::new(&mut out.run_counts);
-    let hidden = SharedMut::new(&mut out.run_hidden);
-    let histograms = SharedMut::new(&mut out.histograms);
-    let (run_offsets, positions) = (&out.run_offsets, &out.run_positions);
+    let scratch = SharedMut::new(&mut space.scratch);
+    let counts = SharedMut::new(&mut space.run_counts);
+    let hidden = SharedMut::new(&mut space.run_hidden);
+    let histograms = SharedMut::new(&mut space.histograms);
+    let (run_offsets, positions) = (&space.run_offsets, &space.run_positions);
     let cull = |index: usize| {
         let run = runs[index];
         let set = sets(run.set);
@@ -1300,19 +1330,19 @@ pub fn cull_into_buckets<'a>(
     }
 
     // Bucket totals, then each bucket's start, then each run's place in its buckets.
-    let totals = &mut out.cursors[..bucket_count];
+    let totals = &mut space.cursors[..bucket_count];
     totals.fill(0);
     for (index, run) in runs.iter().enumerate() {
         if looks_up(run) {
-            let at = out.run_positions[index] as usize;
+            let at = space.run_positions[index] as usize;
             for (total, count) in totals
                 .iter_mut()
-                .zip(&out.histograms[at..at + bucket_count])
+                .zip(&space.histograms[at..at + bucket_count])
             {
                 *total += count;
             }
         } else {
-            totals[run.bucket as usize] += out.run_counts[index];
+            totals[run.bucket as usize] += space.run_counts[index];
         }
     }
     let mut total = 0;
@@ -1328,11 +1358,11 @@ pub fn cull_into_buckets<'a>(
         "the output has room for {} words, fewer than the {total} listed",
         out.indices.len()
     );
-    let cursors = &mut out.cursors[..bucket_count];
+    let cursors = &mut space.cursors[..bucket_count];
     for (index, run) in runs.iter().enumerate() {
         if looks_up(run) {
-            let at = out.run_positions[index] as usize;
-            for (count, cursor) in out.histograms[at..at + bucket_count]
+            let at = space.run_positions[index] as usize;
+            for (count, cursor) in space.histograms[at..at + bucket_count]
                 .iter_mut()
                 .zip(cursors.iter_mut())
             {
@@ -1342,21 +1372,21 @@ pub fn cull_into_buckets<'a>(
             }
         } else {
             let cursor = &mut cursors[run.bucket as usize];
-            out.run_positions[index] = *cursor;
-            *cursor += out.run_counts[index];
+            space.run_positions[index] = *cursor;
+            *cursor += space.run_counts[index];
         }
     }
 
     // Pass 2: copy each run's visible rows to their places as entries: the row plus the run's
     // base, with the row's cell above them.
     let (scratch, run_offsets, counts, positions) = (
-        &out.scratch,
-        &out.run_offsets,
-        &out.run_counts,
-        &out.run_positions,
+        &space.scratch,
+        &space.run_offsets,
+        &space.run_counts,
+        &space.run_positions,
     );
     let indices = SharedMut::new(&mut out.indices);
-    let histograms = SharedMut::new(&mut out.histograms);
+    let histograms = SharedMut::new(&mut space.histograms);
     let place = |index: usize| {
         let run = runs[index];
         let from = run_offsets[index] as usize;
@@ -1447,7 +1477,7 @@ pub fn cull_into_buckets<'a>(
         (0..runs.len()).for_each(place);
     }
     out.len = total as usize;
-    out.hidden = out.run_hidden[..runs.len()]
+    out.hidden = space.run_hidden[..runs.len()]
         .iter()
         .map(|&n| n as usize)
         .sum();

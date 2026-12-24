@@ -181,8 +181,8 @@ use crate::exposure::{ComputeIds, ExposureIds};
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage, MeshBuffers,
-    ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, active_sources,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
+    MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, active_sources,
     bind_frame_group, floats_as_bytes, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, TilePasses};
@@ -4654,7 +4654,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         max_sources(self.config.storage_binding_bytes)
     }
 
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError> {
+    fn reserve_sources(&mut self, sources: u32, _added: &AddedRows) -> Result<(), TryReserveError> {
         self.layout.reserve(sources)?;
         self.casters.reserve(sources)?;
         self.outlined.reserve(sources)?;
