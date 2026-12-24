@@ -80,7 +80,7 @@ pub mod area {
     /// The shadow casters' layout: each casting source's bucket, layer and range.
     pub const CASTERS: usize = 5;
     /// The other draw layouts: the sources that the camera, the outline and the subsurface view
-    /// draw, and the direct-draw path's list of visible rows.
+    /// draw, and the lists of visible rows that the CPU culls, with the room that it works in.
     pub const LAYOUTS: usize = 6;
     /// The upload arenas that a frame copies its uniforms and small tables into.
     pub const UPLOADS: usize = 7;

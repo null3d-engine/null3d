@@ -66,6 +66,8 @@ enable draw_index;
 // group after the maps' in the builds that sample maps (JOINTS_AFTER_MAPS), and the group after the
 // frame's in the others. On WebGL2 the texture follows the data textures in their group, and a
 // texture of indices beside it gives each source row its first joint, laid out as the index list is.
+// The SKINNED_INSTANCE builds, which the full shaders of sketches have on WebGL2, take the joints and
+// weights in `InstanceIn`, and `find_instance` gives the instance's matrix with the vertex's skin in it.
 //
 // The MORPH builds, which only WebGL2 has, add each vertex's morph target deltas times their
 // weights before skinning (`morph_vertex`), its color's too. The vertex's morph attribute names its entries in the
@@ -257,6 +259,10 @@ struct InstanceIn {
     @builtin(instance_index) instance: u32,
 #ifdef DRAW_INDEX
     @builtin(draw_index) draw: u32,
+#endif
+#ifdef SKINNED_INSTANCE
+    @location(6) joints: vec4u,
+    @location(7) weights: vec4f,
 #endif
 #else ifdef INSTANCE_INDEX
     @location(9) source: u32,
@@ -787,7 +793,9 @@ fn draw_record(i: InstanceIn) -> vec4u {
 
 /// The instance that a vertex shader invocation draws.
 fn find_instance(i: InstanceIn) -> Instance {
-#ifdef WEBGL2
+#ifdef SKINNED_INSTANCE
+    return skinned_instance(instance_of(draw_record(i), i.instance), i.joints, i.weights);
+#else ifdef WEBGL2
     return instance_of(draw_record(i), i.instance);
 #else ifdef INSTANCE_INDEX
     return instance_by_index(i.source);
@@ -1065,6 +1073,24 @@ fn skin_of(found: Instance, joints: vec4u, weights: vec4f) -> Skin {
     }
     return s;
 }
+
+#ifdef SKINNED_INSTANCE
+/// The instance with its world matrix times the skinning matrix of a vertex, so whatever places the
+/// vertex by its instance skins it too.
+fn skinned_instance(found: Instance, joints: vec4u, weights: vec4f) -> Instance {
+    let s = skin_of(found, joints, weights);
+    var skinned = found;
+    skinned.row_x = skinned_row(s, found.row_x);
+    skinned.row_y = skinned_row(s, found.row_y);
+    skinned.row_z = skinned_row(s, found.row_z);
+    return skinned;
+}
+
+/// A row of a world matrix times a skinning matrix.
+fn skinned_row(s: Skin, row: vec4f) -> vec4f {
+    return row.x * s.row_x + row.y * s.row_y + row.z * s.row_z + vec4f(0.0, 0.0, 0.0, row.w);
+}
+#endif
 
 /// A position of the mesh in its skeleton's space, skinned.
 fn skinned_point(s: Skin, p: vec3f) -> vec3f {

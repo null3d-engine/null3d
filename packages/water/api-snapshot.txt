@@ -191,6 +191,9 @@ export interface WaterWind {
 		readonly swirl: readonly number[];
 	};
 	readonly size: number;
+	steadyAt(place: ArrayLike<number>, out: {
+		[index: number]: number;
+	}): void;
 	readonly texture: Texture;
 }
 

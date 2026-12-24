@@ -73,7 +73,6 @@ use super::ids;
 use crate::frame::{
     CellOffsets, MeshBuffers, RecordError, SceneSettings, UploadArena, grown_size, words_as_bytes,
 };
-use crate::materials::Shading;
 use crate::meshes::MeshStorage;
 use crate::morph::{MORPH_LOCATION, MorphTexture, morph_of};
 use crate::pipelines::{DrawKey, PipelineCache, built_by};
@@ -589,8 +588,7 @@ impl Skinning {
             };
             let vertex_skins = || {
                 let material = settings.drawn_material(scene.materials()[slot]);
-                let shading = settings.materials().shading(material.wrapping_sub(1));
-                !shading.is_ok_and(Shading::is_full_shader)
+                !settings.materials().draws_whole_shader(material)
                     && settings
                         .pipeline_of(scene.meshes()[slot], material)
                         .is_none_or(|key| has_skin_builds(key.template))

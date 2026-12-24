@@ -4,6 +4,7 @@
 //! chain that calls each effect in turn. naga then reads and validates the joined WGSL, and a
 //! check of the joined GLSL stands in for a WebGL2 driver.
 
+mod made_names;
 mod subset;
 
 use std::collections::{BTreeMap, HashMap};
@@ -230,6 +231,8 @@ fn glsl_arguments(text: &str, open: usize) -> usize {
 /// that does not fit the function it calls, which a driver refuses where the call's arguments do
 /// not match its parameters. naga cannot read GLSL ES, so this stands in for a driver.
 fn check_glsl(glsl: &str) {
+    let clashes = made_names::made_name_clashes(glsl);
+    assert!(clashes.is_empty(), "{clashes:#?}\n{glsl}");
     let lines: Vec<&str> = glsl.lines().collect();
     let functions: Vec<&str> = lines
         .iter()

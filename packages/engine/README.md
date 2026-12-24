@@ -1,6 +1,6 @@
 # null3D
 
-The engine package of [null3D](https://github.com/null3d-engine/null3d), a high-performance 3D engine for AAA-quality graphics in the browser. Its tests have run on Macs and on more than 20 models of phone and tablet. They cover six browsers: Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
+The engine package of [null3D](https://github.com/null3d-engine/null3d), a high-performance 3D engine for AAA-quality graphics in the browser. It is built for maximum compatibility across devices and browsers, powered by Rust and made for coding agents.
 
 - **AAA-quality graphics.** Physically based materials, shadows from the sun and from lamps, reflections, and light from probes. The sky has layered clouds and fog, and the camera has depth of field and color grading. [Features](https://github.com/null3d-engine/null3d#features) links the page of each one.
 - **Wide device compatibility.** The same scene runs on computers, tablets and phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing. It fits its work to each device.
