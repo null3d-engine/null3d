@@ -31,6 +31,7 @@ import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { createMoods, isMood } from '../../lib/stage';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
+import { createIslandCloth } from './cloth';
 import { wrongFiles } from './files';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
@@ -656,6 +657,7 @@ export default defineSketch(
 		const sound = createIslandSound(ctx, camera);
 		sound.setTraffic(traffic);
 		let trees: { update(): void; wind: Wind } | undefined;
+		let cloth: { update(): void } | undefined;
 		/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
 		let bounce: BounceGrid | undefined;
 		/**
@@ -686,6 +688,7 @@ export default defineSketch(
 			ctx.engine.settleAfter(stage.ready());
 		}
 		const loadLater = (): void => {
+			cloth = createIslandCloth(ctx, camera, wind);
 			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
 				.then((grown) => {
 					trees = grown;
@@ -705,6 +708,7 @@ export default defineSketch(
 		};
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
 		if (grownFirst) {
+			cloth = createIslandCloth(ctx, camera, wind);
 			const grown = await createTrees(ctx, camera, { wind });
 			trees = grown;
 			sound.setWind(grown.wind);
@@ -745,6 +749,7 @@ export default defineSketch(
 				traffic.update(time.now);
 				birds.update();
 				trees?.update();
+				cloth?.update();
 				poolwater?.update();
 			},
 			onLateUpdate(dt) {
