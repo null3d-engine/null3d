@@ -6,7 +6,7 @@
 import { createCloth } from '@null3d/cloth';
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
-import { banner } from './build';
+import { palmFlag } from '../lib/palm-flag';
 import { DOOR, LINE_ENDS, LINE_MIDDLE, LINE_TOP, rooftop } from './town';
 
 /** The point that the camera looks at, among the washing. */
@@ -79,7 +79,7 @@ export default defineSketch(async (ctx) => {
 		drop: 0.45,
 		colors: ['#efe6d2', '#2f6f6a'],
 	});
-	cloth.flag({ at: [-4.7, 4.7, -4], size: [1.7, 1], map: banner(ctx.textures, 680, 400) });
+	cloth.flag({ at: [-4.7, 4.7, -4], size: [1.7, 1], map: palmFlag(ctx.textures, 680, 400) });
 	cloth.bunting({
 		from: [-4.7, 3.55, -4],
 		to: [2, 3, DOOR.z - 0.1],

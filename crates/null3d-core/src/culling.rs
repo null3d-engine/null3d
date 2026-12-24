@@ -1011,6 +1011,29 @@ pub struct BucketedCull {
 }
 
 impl BucketedCull {
+    /// The bytes that the output's arrays hold and use, the lists that a growth replaced included.
+    pub fn memory_use(&self) -> crate::memory::MemoryUse {
+        use crate::memory::vec_bytes;
+        let mut use_ = crate::memory::MemoryUse::default();
+        for array in [
+            &self.indices,
+            &self.bucket_starts,
+            &self.scratch,
+            &self.run_offsets,
+            &self.run_counts,
+            &self.run_hidden,
+            &self.run_positions,
+            &self.histograms,
+            &self.cursors,
+        ] {
+            use_.add(vec_bytes(array));
+        }
+        for list in &self.kept {
+            use_.add(vec_bytes(list));
+        }
+        use_
+    }
+
     /// Makes room for `rows` rows in `runs` runs, `by_row_runs` of them looking up their rows'
     /// buckets, and `buckets` buckets, with as many words in the list as rows, or fails when memory
     /// cannot grow. Room only grows. Rows that fade between levels of detail list up to four

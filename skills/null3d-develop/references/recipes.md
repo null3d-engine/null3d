@@ -657,7 +657,7 @@ const clouds = {
 scene.setBackground({ atmosphere: { ...day.atmosphere, altitude: 3000, time: hours * 3600, clouds } });
 ```
 
-`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. Docs: `api/environment` ("Layered clouds").
+`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. `scene.setCloudShadows({ distance: 4000 })` lets the layers shade the land and the water as they pass. Docs: `api/environment` ("Layered clouds", "Shadows of the clouds").
 
 ## 11. Physics with a library in the sketch worker
 

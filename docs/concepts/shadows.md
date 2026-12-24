@@ -226,6 +226,10 @@ The shader code of soft edges downloads the first time a light asks for them. Th
 
 The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
 
+## Shadows of the clouds
+
+The clouds of the sky can shade the scene as they pass, with `scene.setCloudShadows()`. They do not go through the cascades. They reach kilometers, and they fall on everything the sun lights, also where `receiveShadows` is off. [Sky, fog and environment light](../api/environment.md#shadows-of-the-clouds) lists the options.
+
 ## Bias
 
 A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:
@@ -270,6 +274,8 @@ Casting both faces adds no draws and no vertices. Each shadow map fills the pixe
 Both faces can also give a saw-tooth edge between light and shade. A normal map, or smooth normals on a coarse mesh, can light a triangle that faces away from the light. That triangle then lies in its own shadow. With a normal map, a finer mesh alone does not help. Keep `'auto'` for such an object, or let its light fade out before that edge with [`s.faceShade`](../shaders/surface-functions.md#shadows). `groundedMaterial` sets that fade.
 
 The fade suits smooth, even shapes. A sculpted stone of few triangles, with hollows in its shape, can still show large dark triangles on its lit side. Give it `'auto'`. The fade also darkens a flat top in a very low sun.
+
+With `'auto'`, light can still leak in under a stone whose foot leans out over the ground. A second, hidden caster closes that gap. Add a copy of the mesh at about 94% of its size, inside the stone, with `castShadows: true` and a material with `shadowSide: 'both'`. Put the copy on a layer that the light has and the camera does not ([render layers](render-layers.md)). It darkens the ground up to the foot, and it lies under the skin, so it puts no dark triangles on the lit side. It adds its triangles to each shadow map that draws it.
 
 ### Ground that casts shadows
 

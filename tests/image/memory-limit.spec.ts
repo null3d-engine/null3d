@@ -81,6 +81,71 @@ test('a live engine draws again once the page frees memory, and reports each sto
 	]);
 });
 
+// A frame that stops for memory before it records must publish no commands. Its parity still holds the
+// list of two frames ago, and the frames since then removed the texture that a grown array copied
+// from. The memory fills one, two and three frames after an array grows, so one of the stopped frames
+// has that list in its slot.
+for (const gpu of ['webgpu', 'webgl2'])
+	test(`a frame stopped by full memory does not draw an older list again, on ${gpu}`, async ({
+		page,
+		browserName,
+	}) => {
+		test.skip(gpu === 'webgpu' && browserName !== 'chromium', 'the path needs WebGPU');
+		test.setTimeout(FILL_TIME + 30_000);
+		const sketch = encodeURIComponent('/tests/pages/sketches/memory-grown-textures-sketch.ts');
+		await page.goto(`/tests/pages/memory-recovery.html?gpu=${gpu}&sketch=${sketch}`);
+		const result = await pageResult<{ error?: string; heard?: string[] }>(page, FILL_TIME);
+		expect(result.error).toBeUndefined();
+		const heard = result.heard ?? [];
+		expect(heard.filter((item) => item.startsWith('error'))).toEqual([]);
+		expect(heard).toContain('stop');
+		expect(heard.filter((item) => item === 'fill spent').length).toBe(6);
+	});
+
+/** The result of the page whose squares move while full memory stops the frames. */
+interface StoppedResult {
+	error?: string;
+	heard?: string[];
+	whileFull?: string;
+	answerMs?: number;
+	tier?: string;
+	quarters?: Record<'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight', number>;
+}
+
+/** The longest that a capture may take to say that every frame stops, in milliseconds. */
+const ANSWER_MS = 10_000;
+
+// The GPU never hears of a change made in a frame that stopped, and the frames after it do not name
+// the change, so the next frame that draws uploads every row again. The squares move once, in the
+// first frame that stops or in a later one, on both ends of the thread switch. A capture meanwhile
+// has no frame to draw, and says so at once.
+for (const [tier, gpu] of [
+	['webgpu', 'webgpu'],
+	['webgpu-compat', 'compat'],
+	['webgl2', 'webgl2'],
+] as const)
+	for (const threads of ['on', 'off'])
+		for (const move of ['first', 'later'])
+			test(`what moves in a ${move} stopped frame draws in its new place, on ${tier}, threads ${threads}`, async ({
+				page,
+				browserName,
+			}) => {
+				test.skip(gpu !== 'webgl2' && browserName !== 'chromium', 'the path needs WebGPU');
+				await page.goto(
+					`/tests/pages/memory-stopped.html?gpu=${gpu}&threads=${threads}&move=${move}`,
+				);
+				const result = await pageResult<StoppedResult>(page, 60_000);
+				expect(result.error).toBeUndefined();
+				expect(result.tier).toBe(tier);
+				expect(result.heard?.join('\n')).toContain('E1109');
+				expect(result.whileFull).toContain('E1109');
+				expect(result.answerMs).toBeLessThan(ANSWER_MS);
+				// Each square covers a part of its quarter, and the quarter that they left is empty.
+				expect(result.quarters?.topLeft).toBeLessThan(1);
+				for (const quarter of ['topRight', 'bottomLeft', 'bottomRight'] as const)
+					expect(result.quarters?.[quarter], quarter).toBeGreaterThan(10);
+			});
+
 /** The result that the texture stall page publishes. */
 interface TextureStallResult {
 	ok?: boolean;
@@ -152,6 +217,12 @@ const MESH_MIB = [70, 85, 100, 110, 120, 130, 140, 160, 200];
 
 /** The memory maximum in MiB that the island scene must draw under, on the direct path's peak. */
 const ISLAND_LIMIT = 320;
+/**
+ * The sketch time in seconds that the island test runs to: just past the end of the island's camera
+ * route, so every frame of the route draws under the limit. Objects and meshes join the scene
+ * along the route, and queries along it build more mesh trees.
+ */
+const ISLAND_ROUTE_SECONDS = 246;
 
 for (const direct of ['on', 'off'])
 	test(`a first frame near the memory limit never traps, direct draws ${direct}`, async ({
@@ -179,7 +250,7 @@ for (const direct of ['on', 'off'])
 		expect(ends.at(-1)).toBe('stopped');
 	});
 
-test('the island scene draws under a third of the default memory limit on both paths', async ({
+test('the island scene draws its whole camera route under a third of the default memory limit on both paths', async ({
 	page,
 	browserName,
 }, info) => {
@@ -187,17 +258,21 @@ test('the island scene draws under a third of the default memory limit on both p
 		browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
 		'the scene takes minutes to draw on a software GPU',
 	);
-	test.setTimeout(600_000);
+	test.setTimeout(900_000);
 	for (const direct of ['on', 'off']) {
-		const { ok, error } = await holdOnce(page, {
-			sketch: '/examples/showcase/island/sketch.ts',
-			hold: '1',
-			size: '640x360',
-			preset: 'high',
-			gpu: 'webgpu',
-			direct,
-			memory: `${ISLAND_LIMIT}`,
-		});
+		const { ok, error } = await holdOnce(
+			page,
+			{
+				sketch: '/examples/showcase/island/sketch.ts',
+				hold: `${ISLAND_ROUTE_SECONDS}`,
+				size: '640x360',
+				preset: 'high',
+				gpu: 'webgpu',
+				direct,
+				memory: `${ISLAND_LIMIT}`,
+			},
+			400_000,
+		);
 		expect(ok, `direct draws ${direct}: ${error}`).toBe(true);
 	}
 });

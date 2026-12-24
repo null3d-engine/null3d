@@ -512,6 +512,31 @@ The promise of `createEngine` resolves once the sketch's setup has run. Either c
 
 A setup function that awaits `scene.warmUp()` after it creates the scene, as the sketch above does, lets the engine build the pipelines while the setup runs ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). The engine then draws the first frame as soon as they are built.
 
+### What a warm-up does for a first visit
+
+An awaited warm-up at the end of the setup moves the wait for pipelines, and shortens it by little or nothing. Without one, the same pipelines build between the setup's end and the first frame. `onProgress` reports them there too. So use it to place the wait where your loader expects it.
+
+A warm-up that starts early can run beside the setup's own work. This helps a scene that paints textures or places many objects in its setup:
+
+1. Make the first view's materials, each with one mesh, and with small placeholder textures.
+2. Call `scene.warmUp()` without `await`. It covers the objects that exist so far.
+3. Paint the textures, and place the terrain and the instances. Swap the real maps in with [`setMaps`](../api/materials.md#changing-the-maps). A real map in a placeholder's place builds no new pipeline. A custom material keeps the maps that it was made with, so paint those first.
+4. Await that warm-up, and then one last `scene.warmUp()`.
+
+It can save at most the time of the setup's own work, and only where the browser builds pipelines meanwhile. The engine's first-visit test scene paints for 0.3 to 0.9 seconds. The table gives the time from the start of its setup to the first frame, on first visits.
+
+The build came between 0.3.5 and the release after it. Each figure is the middle run, with the range:
+
+| Phone | No warm-up | Warm-up at the end | Early warm-up |
+| --- | --- | --- | --- |
+| Pixel 9, Chrome, WebGPU, 6 runs | 2.6 s (2.5 to 2.7) | 2.5 s (2.4 to 2.5) | 2.1 s (2.0 to 2.2) |
+| iPhone 17 Pro Max, Safari, WebGPU, 3 runs | 9.3 s (9.2 to 9.5) | 9.2 s (9.0 to 9.5) | 9.5 s (8.9 to 9.6) |
+| iPhone 13, Safari, WebGL2, 3 runs | 10.3 s (9.8 to 10.6) | 10.0 s (9.7 to 10.0) | 10.4 s (10.1 to 11.0) |
+
+The Pixel 9's figures leave out one step that waited for the network. The order gained nothing on the iPhones, and cost nothing beyond the spread of the runs.
+
+To shorten the wait, give the phone fewer and simpler shaders: few custom materials in the first view, and [lighting that the scene never uses left out](start-time.md#leave-out-lighting-that-the-scene-never-uses).
+
 ### Textures that the first view does not need
 
 A scene can put the textures that its first view does not show in a later [residency group](../api/engine.md#residency-groups), with the `group` option of its loads. The first frame and its upload-only frames then wait for the first view's textures alone. The later group uploads over the frames that follow. Hide the loader at `engine.firstFrame` and `engine.resident()`, which waits for the first view's group:

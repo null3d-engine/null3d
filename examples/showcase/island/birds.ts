@@ -15,11 +15,10 @@
 // the bodies bank into their turns. The birds cast no shadows.
 import { type Camera, type MeshArrays, quat, type SketchContext, vec3 } from '@null3d/engine';
 import { random } from '../../lib/procedural';
-import { TOWN, townShare, VILLAGES } from './island';
+import { TOWN, VILLAGES } from './island';
 import { HOUSE_KINDS } from './kit';
-import { fillSpots, KEEPS, LOTS, type Lot, ROADS, SQUARE, treeSpots } from './plan';
-import { LANE } from './routes';
-import { mooringSpots, parkPlans, squareFloor } from './town';
+import { fillSpots, KEEPS, LOTS, type Lot, SQUARE, treeSpots } from './plan';
+import { mooringSpots, parkPlans, squareFloor, streetLampPlaces } from './town';
 
 /** The birds that fly unless the page asks for another count. */
 export const BIRD_COUNT = 50;
@@ -71,7 +70,7 @@ const HOP_CHOICES = 6;
  * ground. The landmark model's blocks are a meter square with their tops at the battlements' height,
  * and the walk that they ring lies below it.
  */
-const KEEP_MERLON_TOP = 23;
+const KEEP_MERLON_TOP = 23.12;
 const KEEP_WALK_TOP = 21.9;
 /** Where a wing turns from the body's origin, and how far the wings fold at rest. */
 const SHOULDER = { x: 0.045, y: 0.16, z: 0.02 } as const;
@@ -245,10 +244,10 @@ export function islandPerches(): Perch[] {
 	// looks out over the wall; the middle of the tower's walk holds one as well.
 	for (const [kx, kz, ky] of KEEPS)
 		for (const [ox, oz] of [
-			[4, 5],
-			[-4, 5],
-			[4, -5],
-			[-4, -5],
+			[4.4, 4.85],
+			[-4.4, 4.85],
+			[4.4, -4.85],
+			[-4.4, -4.85],
 		] as const)
 			add({ x: kx + ox, y: ky + KEEP_MERLON_TOP, z: kz + oz, yaw: Math.atan2(ox, oz) });
 	for (const [kx, kz, ky] of KEEPS) add({ x: kx, y: ky + KEEP_WALK_TOP, z: kz, yaw: 0 });
@@ -268,23 +267,8 @@ export function islandPerches(): Perch[] {
 		for (const [k, lamp] of plan.lamps.entries())
 			if (k % 3 === 0) add({ x: lamp.x, y: lamp.y + 4.2, z: lamp.z, yaw: 0 });
 	}
-	// The street lamps, as the town's own lamps stand: on the shoulder of every road through the town.
-	for (const { points, half } of ROADS) {
-		if (half < LANE) continue;
-		for (let k = 14; k < points.length; k += 14) {
-			const p = points[k];
-			const q = points[k - 1];
-			if (!p || !q || townShare(p.x, p.z) < 0.5 || Math.hypot(p.x - TOWN.x, p.z - TOWN.z) > 260)
-				continue;
-			const length = Math.hypot(p.x - q.x, p.z - q.z) || 1;
-			add({
-				x: p.x - ((p.z - q.z) / length) * (half + 0.5),
-				y: p.y + 3.75,
-				z: p.z + ((p.x - q.x) / length) * (half + 0.5),
-				yaw: Math.atan2(p.x - q.x, p.z - q.z),
-			});
-		}
-	}
+	// The street lamps.
+	for (const lamp of streetLampPlaces()) add({ ...lamp, y: lamp.y + 3.5 });
 	// The square's fountain: four places on the stone rim of its basin.
 	const floor = squareFloor();
 	for (let k = 0; k < 4; k++) {

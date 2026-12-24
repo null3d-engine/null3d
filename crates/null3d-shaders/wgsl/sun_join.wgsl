@@ -1,9 +1,9 @@
-// The soft edges of the main directional light's shadow, as text that the engine joins into the
-// shaders of a scene's materials. No pass draws with this shader. Its builds hold every function that
-// `null3d::shadows` declares in its SUN_JOIN form, as the shader build writes them for each target.
-// When a scene's sun first asks for soft edges, the engine loads this file and puts those functions
-// into each shader that receives shadows, in place of the functions of the same names there
-// (`packages/engine/src/gpu/sun-join.ts`).
+// The soft edges of the main directional light's shadow, and the shadows of the sky's clouds, as text
+// that the engine joins into the shaders of a scene's materials. No pass draws with this shader. Its
+// builds hold every function that `null3d::shadows` declares in its SUN_JOIN form, as the shader build
+// writes them for each target. When a scene first asks for either, the engine loads this file and puts
+// those functions into each shader that receives shadows, in place of the functions of the same names
+// there (`packages/engine/src/gpu/sun-join.ts`).
 #import null3d::shadows::{sun_shadow}
 
 @vertex
