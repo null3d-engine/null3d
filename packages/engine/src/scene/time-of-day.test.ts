@@ -129,6 +129,14 @@ describe('timeOfDay', () => {
 			expect(timeOfDay(hours).sky.secondSkyWeight).toBe(0);
 	});
 
+	test('clears the air under a low moon, so its side of the sky has no glow of a sunset', () => {
+		const mie = (hours: number) => timeOfDay(hours).sky.mieCoefficient;
+		// From the end of dusk to a moon at 15 degrees, and the same before dawn.
+		for (const hours of [18.7, 18.9, 19.1, 4.9, 5.1, 5.3]) expect(mie(hours)).toBeLessThan(0.0003);
+		// A high moon and the day keep the haze.
+		for (const hours of [22.5, 0, 1.5, 6, 12, 18]) expect(mie(hours)).toBeCloseTo(0.005, 9);
+	});
+
 	test('keeps the sky at the dusk table, whose night value is 0.003', () => {
 		// The ambient light is the sky's average light times π, and the table sets its luminance.
 		const sky = (hours: number | TimeOfDayPreset) => {
