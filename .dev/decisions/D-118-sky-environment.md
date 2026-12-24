@@ -222,7 +222,7 @@ How it works out each value:
 - **The sky's air.** Turbidity goes from 2.5 to 4 and Rayleigh from 1.2 to 2 as the sky's sun nears the horizon, which warms a low sun. The night sky's sun stands high, so the night keeps clear air, and the air clears as the moon's sky fades in.
 - **The sky's brightness.** three.js's sky reaches about 5 at the horizon by day. Lights take colors from 0 to 1, and a bright sun is about 3. So by day `skyIntensity` is 0.15, which brings the sky into the lights' range. The sun then outshines the sky's diffuse light about two to one.
 - **The sky at dusk.** three.js's sky dims a hundredfold as its sun reaches the horizon, and goes dark about 2 degrees below it. So below 8 degrees, the sky's average light follows a table. It is 0.03 at sunset, 0.008 at 6 degrees down (blue hour) and 0.003 at 12 degrees down (night), in log space between them. Under the horizon, the sky keeps its own sun at 1.2 degrees down, which keeps the sunset's glow. From 6 to 12 degrees down the moon's sky fades in over it ([The night sky](#the-night-sky)).
-- **The main light.** By day it is the sun, colored by the air that its light crosses: three.js's extinction in the sun's direction. Its intensity is 3.2 times its brightest channel, and it fades over the last 6 degrees to the horizon. Under the horizon it is the moon: opposite the sun, at least 25 degrees up, a cool white of intensity 0.4. The moon brightens over the first 6 degrees of dusk. One directional light serves both, and the switch comes where both are dark.
+- **The main light.** By day it is the sun, colored by the air that its light crosses: three.js's extinction in the sun's direction. Its intensity is 3.2 times its brightest channel. It fades over the last 6 degrees to the horizon, and is 0 once the sun has set. The moon stands opposite the sun, so it rises as the sun sets: a cool white of intensity 0.4. Its light starts at 0 with the sun 5 degrees down and is full at 21 degrees down. One directional light serves both. Between the two it gives no light, and only then does it turn ([The sun and the moon set](#the-sun-and-the-moon-set)).
 - **The fog's color.** It is the sky's light 3 degrees up, averaged all around, times `skyIntensity`. At dusk it turns to the sky's average color, since only the sunset's side glows. The look of every day-cycle scene was tuned with a color past 1 scaled down to 1, and the owner kept that scale ([D-491](D-491-colors-of-light-above-1.md#day-cycle-fog)).
 - **The ambient light.** It is the sky's light 35 degrees up, averaged all around, about its average over the sky. An ambient light of π times that lights a surface as that sky does. A scene lit by the sky's environment needs none.
 - **The exposure.** It is 1 above 15 degrees, 2 at sunset, 3 at 6 degrees down and 3.5 at night, linear between them.
@@ -246,7 +246,7 @@ How the sky gets from the sunset's sky to the moon's sky:
 
 How option D works, by the real sun's height:
 
-- Above 6 degrees down, the sky is the sunset's sky alone, its sun held at 1.2 degrees down.
+- Above 6 degrees down, the sky is the sunset's sky, its sun held at 1.2 degrees down. The second sky, the moon's, takes 0.2% of the light, enough for the rising moon's disc to show.
 - From 6 to 12 degrees down, the sky background draws a second sky, the moon's, and adds its light to the first. The share of the moon's sky rises with a smoothstep from 0 to 1. Each sky is scaled so that its average alone matches the dusk table, and each takes its share. The air clears from the sunset's haze to the moon sky's clear air. The fog and the ambient light add both skies' colors in the same shares.
 - Below 12 degrees down, the sky is the moon's sky alone. Its sun is the moon's place, and the second sky's weight is 0.
 
@@ -268,9 +268,17 @@ The night sky's figures, from the helper's sky model with three.js's ACES curve 
 | Horizon, away from the moon | (0, 0, 0) | (7, 18, 24) | (19, 37, 46) |
 | Fog | (3, 3, 2) | (0, 3, 12) | (1, 9, 27) |
 
-The ambient light's color is (0.13, 0.38, 1), a dim blue. The sky's environment gets the same blue from the same sky, and its diffuse light matches. The sky's sun disc draws a small moon in the main light's direction. Its light is the sun's disc times `skyIntensity`, bright enough for bloom to give it a halo. While night falls, the moon sky's disc fades in with its share. `showSunDisc: false` hides it.
+The ambient light's color is (0.13, 0.38, 1), a dim blue. The sky's environment gets the same blue from the same sky, and its diffuse light matches. The sky's sun disc draws a small moon in the main light's direction. Its light is the sun's disc times `skyIntensity`, bright enough for bloom to give it a halo. The disc rises from the horizon as the sun sets. `showSunDisc: false` hides it.
 
-The moon's light keeps its floor of 25 degrees, so the sky's sun stands at least 25 degrees up at night.
+### The sun and the moon set
+
+The owner's rule: once the sun has set it does not show, also to a camera that sees under the horizon, and it lights nothing until it rises again. The same holds for the moon.
+
+- **The disc.** The sky's shader draws the disc only above the horizon, so the line cuts a sinking disc. The edge of the cut is as soft as the disc's own. The sky under the horizon keeps the glow of the air at the horizon, as three.js's sky does.
+- **The light.** `timeOfDay` gives no main light from the moment the sun's middle reaches the horizon until the sun is 5 degrees down, in both models. The light turns from the sun's place to the moon's in that time.
+- **The brightness.** After sunset the scene's light, times the exposure, falls once to its least and then only rises to midnight. A moon that is already 25 degrees up at sunset breaks this: the main light then goes from 0 to more than half its golden hour strength within half an hour. The picture flashes. So the moon has no lowest height.
+
+Dawn is the mirror of dusk. The unit tests of `timeOfDay` walk the whole day in small steps for these rules, and `set-sun.spec.ts` looks under the horizon on each GPU path.
 
 ## A map draws again only for a change that shows
 

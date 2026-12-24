@@ -122,7 +122,9 @@ describe('Night town', () => {
 		expect(NIGHT_LOOK.sky.turbidity).toBeLessThan(night.sky.turbidity);
 		expect(NIGHT_LOOK.sky.mieCoefficient).toBeLessThan(night.sky.mieCoefficient as number);
 		expect(night.skyIntensity).toBeCloseTo(NIGHT_LOOK.skyIntensity, 12);
-		expect(night.light.direction).toEqual([...NIGHT_LOOK.moon.direction]);
+		night.light.direction.forEach((c, k) => {
+			expect(c).toBeCloseTo(NIGHT_LOOK.moon.direction[k] as number, 12);
+		});
 		expect(night.light.color).toEqual([...NIGHT_LOOK.moon.color]);
 		expect(night.light.intensity).toBe(NIGHT_LOOK.moon.intensity);
 		expect(night.exposure).toBe(NIGHT_LOOK.exposure);
