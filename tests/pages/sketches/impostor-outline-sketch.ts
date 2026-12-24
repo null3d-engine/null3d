@@ -1,8 +1,10 @@
 // One tree of revolution, as its mesh or as its card, from a camera `?el=` degrees above the level
-// and `?az=` degrees around it. `?shape=` picks a slim cypress, a cone on a trunk, or a flat crown
-// on a leaning trunk. The tree is white under even light on black, so a test can read its outline.
-// `?show=shadow` hides the tree and draws its shadow on white ground from straight above, with the
-// sun at those angles in the camera's place. `?show=light` lights the tree by a sun beside the camera.
+// and `?az=` degrees around it. `?shape=` picks a slim cypress, a cone on a trunk, a flat crown on
+// a leaning trunk, or a crown of loose leaves. `?small=on` draws the tree at the size where a card
+// takes over from its mesh, and `?views=` sets how many views the card holds. The tree is white
+// under even light on black, so a test can read its outline. `?show=shadow` hides the tree and
+// draws its shadow on white ground from straight above, with the sun at those angles in the
+// camera's place. `?show=light` lights the tree by a sun above the camera and to its right.
 import { defineSketch } from '@null3d/engine';
 import { bakeImpostorAtlas, createImpostors, octahedralAtlas } from '@null3d/impostors';
 
@@ -12,6 +14,9 @@ const HEIGHT = 10;
 const FAR = 120;
 /** The layer that the sun sees and the camera does not. */
 const HIDDEN = 2;
+
+/** Half the side of a loose leaf, in meters. */
+const LEAF = 0.45;
 
 /** Each shape as rings from the foot to the top: the height and the radius, in meters. */
 const SHAPES: Record<string, readonly (readonly [number, number])[]> = {
@@ -33,6 +38,50 @@ const SHAPES: Record<string, readonly (readonly [number, number])[]> = {
 		[HEIGHT, 0],
 	],
 };
+
+/** A crown of loose square leaves on a trunk, each at a place and a tilt of an even sequence. */
+function leafy() {
+	const positions: number[] = [];
+	const indices: number[] = [];
+	const quad = (at: readonly number[], along: readonly number[], up: readonly number[]) => {
+		const from = positions.length / 3;
+		for (const [s, t] of [
+			[-1, -1],
+			[1, -1],
+			[1, 1],
+			[-1, 1],
+		] as const)
+			positions.push(...at.map((v, k) => v + (along[k] as number) * s + (up[k] as number) * t));
+		indices.push(from, from + 1, from + 2, from, from + 2, from + 3);
+	};
+	for (let side = 0; side < 8; side++) {
+		const angle = (side / 4) * Math.PI;
+		const half = 0.25 * Math.sin(Math.PI / 8);
+		const out = 0.25 * Math.cos(Math.PI / 8);
+		quad(
+			[Math.sin(angle) * out, 3.2, Math.cos(angle) * out],
+			[Math.cos(angle) * half, 0, -Math.sin(angle) * half],
+			[0, 3.2, 0],
+		);
+	}
+	const step = (leaf: number, by: number) => (0.5 + leaf * by) % 1;
+	for (let leaf = 0; leaf < 100; leaf++) {
+		const height = 2 * step(leaf, 0.8191725) - 1;
+		const around = 2 * Math.PI * step(leaf, 0.6710436);
+		const out = 0.55 + 0.45 * step(leaf, 0.5497005);
+		const reach = Math.sqrt(1 - height * height) * out * 3.4;
+		const heading = 2 * Math.PI * step(leaf, 0.7548777);
+		const rise = 2 * step(leaf, 0.5698403) - 1;
+		const level = Math.sqrt(1 - rise * rise);
+		const [sin, cos] = [Math.sin(heading) * LEAF, Math.cos(heading) * LEAF];
+		quad(
+			[Math.sin(around) * reach, 8 + height * out * 2, Math.cos(around) * reach],
+			[cos, 0, -sin],
+			[-rise * sin, level * LEAF, -rise * cos],
+		);
+	}
+	return { positions, indices };
+}
 
 /** The rings as a mesh, whose axis leans by `lean` meters for each meter up. */
 function lathe(rings: readonly (readonly [number, number])[], lean: number, sides = 48) {
@@ -64,7 +113,7 @@ export default defineSketch((ctx) => {
 	scene.setBackground('#000000');
 	post.set({ toneMapping: 'none' });
 	const camera = scene.createPerspectiveCamera({
-		fov: shadow ? 14 : 6,
+		fov: shadow ? 14 : params.get('small') === 'on' ? 24 : 6,
 		near: 1,
 		far: FAR * 2,
 		position: shadow
@@ -90,13 +139,13 @@ export default defineSketch((ctx) => {
 		});
 	} else if (params.get('show') === 'light') {
 		scene.createDirectionalLight({
-			direction: [-Math.sin(around + 1), -0.4, -Math.cos(around + 1)],
+			direction: [-Math.sin(around + 1), -0.8, -Math.cos(around + 1)],
 			color: '#ffffff',
 			intensity: 2,
 		});
 		scene.createAmbientLight({ color: '#ffffff', intensity: 0.8 });
 	} else scene.createAmbientLight({ color: '#ffffff', intensity: 3 });
-	const shape = lathe(SHAPES[kind] ?? [], kind === 'flat' ? 0.15 : 0);
+	const shape = kind === 'leafy' ? leafy() : lathe(SHAPES[kind] ?? [], kind === 'flat' ? 0.15 : 0);
 	if (params.get('as') === 'mesh') {
 		scene.createMesh({
 			mesh: geometry.fromArrays({ ...shape, computeNormals: true }),
@@ -113,8 +162,10 @@ export default defineSketch((ctx) => {
 		max[at % 3] = Math.max(max[at % 3] as number, value);
 	});
 	const bake = bakeImpostorAtlas({
-		atlas: octahedralAtlas(25),
+		atlas: octahedralAtlas(Number(params.get('views') ?? 25)),
 		texels: 128,
+		// Thin leaves need more samples than the smooth trees.
+		samples: kind === 'leafy' ? 2 : 1,
 		parts: [{ ...shape, colors: shape.positions.map(() => 1), doubleSided: true }],
 		min,
 		max,

@@ -324,9 +324,47 @@ that darkens itself.
     show some, on 7 to 10% of the texels of the Island's pine and olive, but a filtered read meets
     the line at under 0.2% of neighbouring texels. The shader knows each cell's direction, so it turns the
     normal back into the object's frame with no more reads, and decision 2 holds from there on.
+18. The bake matches the card's cover to the object's, and each plant sets its own number of views.
+    Two things made a crown of loose leaves too full. A blended distance keeps a leaf that only one
+    of three views shows. And the stored distance rises faster inside an outline than it falls
+    outside, so the edge's fade over a pixel leans outward. The bake draws cards from its own
+    views, with the material's fade, at about the size of the hand-over: at the views and halfway
+    between them. It lets the distances outside the outlines fall off faster until the mean cover
+    agrees with the object's. A solid crown keeps most of the wide fall-off, which it needs to move
+    smoothly. The shader reads nothing more. A calculation with raw Island plants compared the
+    cards, cut hard, with pictures of the plants from 289 directions. It gave the cover against the
+    plant's own, and the pixels off its outline at 20 to 30 degrees as a share of the plant:
+
+    | Views and rule | Stone pine | Olive | Holm oak | Cypress |
+    |---|---|---|---|---|
+    | 25 | 135%, 69% | 185%, 120% | 108%, 17% | 105%, 8% |
+    | 25, matched | 95%, 55% | 99%, 89% | 101%, 15% | 101%, 6% |
+    | 49 | 144%, 60% | 189%, 110% | 107%, 11% | 104%, 6% |
+    | 49, matched | 103%, 49% | 107%, 78% | 101%, 10% | 101%, 5% |
+
+    On 25 views, the matched cards of the pine and the olive end their trunks up to 6 and 7 pixels
+    too high at the hand-over's size, and up to 3 and 2 on 49. So these two take 49 views, for 3 MB
+    more memory each. The others look the same on 25. The price is more change as the eye moves: up
+    to 6.6% of the pine's cover in one degree of turn and 8.4% of the olive's, against 5.2% and 4.8%.
+
+    The matching has a price at the foot of a thin trunk, because the trunks of neighbouring views
+    then overlap less. The flat test tree with 25 views shows it. Its crown covers up to 18% too
+    much without the matching and up to 8% with it, by calculation. In the browser its trunk ends 9
+    pixels too high without the matching, 5% of the tree's height, and 15 to 16 pixels with it, 8%.
+    So the browser test allows 16 pixels on 25 views, where 12 is enough without the matching. On 49
+    views the trunk ends within 3%, and that test allows 6 pixels. A tree with a bare trunk under a
+    flat crown takes 49 views.
 
 ## Ruled out
 
+- The stored depth in the shader, to move each view's points to the eye's angle. It takes three more
+  reads a point. On 25 views it lowered the pine's error, raised the oak's from 17% to 21%, and the
+  outline changed by up to 10% in one degree. One depth read shared by the three views made the
+  pine jump by 54 to 67% in one degree.
+- A short fall-off for every plant. The solid flat test crown then changed by 14.6% in one degree of
+  climb.
+- A steeper edge in the shader, after the blend. It took 1 to 5% off the cover, and up to 12% off the
+  pine's, but left the leaves that one view alone shows.
 - One texture for both atlases. The color needs sRGB and the surface needs linear, and the surface
   needs four channels. Packing them loses a color space or a channel.
 - Mip levels on either atlas. A mip level mixes adjacent cells.

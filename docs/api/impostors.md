@@ -123,9 +123,11 @@ A tall tree is shorter in a view from above than in a level one. Before the card
 
 A view that is empty at a pixel gives it no color, normal or depth. Only the views that show the tree there take part.
 
-A distance is as fine as the atlas's texels. A twig or a gap thinner than one texel has no distance of its own, so between two views it can fade, or join the leaves beside it. Bake more texels for a plant whose thin parts matter, or keep its mesh for longer.
+A distance is as fine as the atlas's texels. A twig or a gap thinner than one texel has no distance of its own, so between two views it can fade, or join the leaves beside it. Bake more texels for a plant whose thin parts matter, or keep its mesh for longer. A thin trunk can also look a pixel or two wider on the card, most of all where it meets the crown in a view from above.
 
-A blended outline is also not the true outline of the angle between two views. A wide flat crown shows it most. In a test with a five by five grid, up to 26% of such a crown's cover lay off its mesh's outline at the worst angle. A slim tree stayed within a few percent. Bake more views, or hand over farther away, when a flat crown looks wrong.
+A blended outline is also not the true outline of the angle between two views. A wide flat crown shows it most. In a test with a five by five grid, up to 26% of such a crown's cover lay off its mesh's outline at the worst angle. A smooth slim tree stayed within a few percent. The Island's leafy cypress stayed within about 15%.
+
+The light suffers too: between two views, the crown's bright top and its darker side mix near the rim. In that test the light lay 17 to 20 steps of 255 off on average. At a stored view the light is right. Bake more views, or hand over farther away, when a flat crown looks wrong. [Bake several views, not one side](#bake-several-views-not-one-side) gives the cost of each step.
 
 Block compression makes the distances coarser still. On three baked trees at 128 texels a view, UASTC and ETC1S moved some texels across the outline: 2.5% to 9.2% of the texels that the tree covers. Keep the surface atlas as PNG for a plant with thin twigs.
 
@@ -179,7 +181,7 @@ A bake needs the direction of each cell and one view per cell, looking from that
 
 ## The surface atlas
 
-The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its distance from the view's outline. One half lies on the outline, and 0 lies an eighth of the view's side outside the object. Inside, 1 lies as deep, or along the middle of a thinner part. A trunk a few texels wide then stays whole between two views. The normal lies in the picture's frame: x across it, y up it and z toward the viewer. The card turns it into the object's frame, and then by the copy's own turn, so a turned copy lights correctly. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
+The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its distance from the view's outline. One half lies on the outline, and 0 lies up to an eighth of the view's side outside the object. The bake brings that end closer for a crown of loose leaves. Inside, 1 lies as deep, or along the middle of a thinner part. A trunk a few texels wide then stays whole between two views. The normal lies in the picture's frame: x across it, y up it and z toward the viewer. The card turns it into the object's frame, and then by the copy's own turn, so a turned copy lights correctly. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
 
 `encodeImpostorSurface(normal, depth, outline, out)` writes those four bytes. For a picture that you paint, 1 inside and 0 outside is enough when every view shows the same shape. Views of different shapes need the distances, or the card jumps between them. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
 
@@ -220,6 +222,10 @@ It returns the middle of the bounds as `offset`, which every view is centered on
 The bake then makes each texel whole or empty. A texel stays covered when its coverage passes a threshold, which an even pattern spreads over the view. So each part of the view keeps the object's cover there, at any sample count. A sparse rim stays a scatter of texels as wide as the object, and a dense core keeps its gaps.
 
 The bake then stores each texel's distance from the outline of that picture. An empty texel within an eighth of the view's side takes the color, normal and depth of the nearest covered one, since the card's outline can pass there between two views.
+
+A leaf that only one of three views shows can still pass the blended cut, so a crown of loose leaves would draw too full between its views. The card's soft edge adds a little more. The bake works out that cover from its own views, at about the size where a card takes over. Then it lets the distances outside the outlines fall off faster, until the cover agrees with the object's own.
+
+A solid object keeps most of the wide fall-off. In a browser test, a crown of loose leaves stays within 10% of its mesh's cover from 2 to 25 degrees up. The card reads nothing more for it, and the bake does it for every atlas with at least two rows and two columns.
 
 `keep` thins a part's leaf cards before the bake, from the share of the cards to keep, past 0 and up to 1. A part with `records` draws only the cards that the share keeps: the cards under the share grow about the anchors that the records hold, and the next ones shrink away over the band past it, exactly as the engine thins a leaf-card mesh. Pass the share that the mesh keeps where it hands over to the card, so the picture shows the crown that the hand-over replaces. A part without records draws whole, and the default is 1.
 
@@ -291,16 +297,27 @@ card's apparent size needs. Two numbers decide the picture:
 - **Views.** On four by four, a direction lies at most 39 degrees from its nearest view. Five by
   five holds it to 33.5 degrees, and ten by ten to 15. More views smooth the blend as the eye turns.
   A far crown wants about five by five, and a card the size of a landmark wants ten by ten.
+  A tree with a bare trunk under a flat crown takes seven by seven, or 49 views, and so does any thin
+  trunk under a wide or loose crown. On five by five the trunk draws too wide under the crown, and
+  can end above the ground. The trunk of a test tree with a flat crown ends 8% of the tree's height
+  too high on five by five, and within 3% on seven by seven.
 - **Texels.** A cell's texels should cover the card's pixels about one for one. A card 80 pixels
   across wants 32 to 64 texels a cell, and one 215 pixels across wants about 128 to 256. The atlas
   grows with the square of the texels, and each object takes two atlases.
+
+More views cost memory and download, and no time in the frame: the card reads three views from any grid. This is one plant at 128 texels a cell. The download is the two PNG files of the Island's stone pine, the smallest, and cypress, the largest:
+
+| Views | GPU memory | Download |
+|---|---|---|
+| 25, five by five | 3.1 MB | 0.30 to 0.67 MB |
+| 49, seven by seven | 6.1 MB | 0.58 to 1.29 MB |
 
 An atlas holds at most 4,096 texels a side: the grid's columns (or rows) times the texels. A larger bake throws a `RangeError`. The package's calls throw a `RangeError` for input out of range, with no engine error code.
 
 <details>
 <summary>Technical details: the Island's card budget</summary>
 
-The Island's five plants bake their full meshes on a five by five grid at 128 texels a cell, at four samples a side: two 640-square atlases a plant, 3.3 MB of texture apiece at four bytes a texel, and about two to six seconds a plant in its build, the crown's occlusion included.
+The Island's five plants bake their full meshes at 128 texels a cell and four samples a side. The stone pine and the olive take seven by seven views, because their trunks are thin and their leaves loose. The other three take five by five. That is about 21.6 MB of texture for all five.
 
 </details>
 

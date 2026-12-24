@@ -16,6 +16,7 @@
 // bounds from every view. `size` gives the width and the height of the object's top above its
 // origin, and `room` how much taller the picture is than that height.
 
+import { matchCover } from './cover';
 import {
 	decodeOctahedral,
 	frameDirection,
@@ -428,6 +429,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
 			storeOutline(resolved.color, resolved.surface, width, left, bottom, texels);
 		}
+	matchCover(resolved.surface, atlas, texels, outlineRange(texels), reach / radius);
 	return {
 		atlas,
 		color: { width, height, data: resolved.color },
@@ -886,6 +888,11 @@ function occlude(
  */
 const OUTLINE_REACH = 1 / 8;
 
+/** The texels each way from the outline over which a view stores distances. */
+function outlineRange(texels: number): number {
+	return Math.max(texels * OUTLINE_REACH, 2);
+}
+
 /**
  * The steps of the plastic number's two-dimensional sequence (Roberts' R2), which spreads the
  * thresholds of neighbouring texels evenly from 0 to 1.
@@ -1004,9 +1011,9 @@ function thicknesses(distances: Float32Array, texels: number, reach: number): Fl
  * half on the outline, more inside the object and less outside. Outside, the scale reaches 0 at
  * `OUTLINE_REACH` of the view's side. Inside, it reaches 1 at the middle of the part that holds the
  * texel, or at that reach in a thicker part. So a trunk a few texels wide weighs as much as a crown
- * where the card blends its views, and it does not fade between two of them. The texels past the view's edge count as empty. An empty texel
- * inside that reach takes the color, normal and depth of the nearest covered one, since the card's
- * outline between two views can pass there.
+ * where the card blends its views, and it does not fade between two of them. The texels past the
+ * view's edge count as empty. An empty texel inside that reach takes the color, normal and depth of
+ * the nearest covered one, since the card's outline between two views can pass there.
  */
 export function storeOutline(
 	color: Uint8Array,
@@ -1020,7 +1027,7 @@ export function storeOutline(
 	const covers = (x: number, y: number) => (color[place(x, y) + 3] as number) > 127;
 	const inside = nearestCovered(covers, texels);
 	const outside = nearestCovered((x, y) => !covers(x, y), texels);
-	const reach = Math.max(texels * OUTLINE_REACH, 2);
+	const reach = outlineRange(texels);
 	const away = (x: number, y: number, to: number) =>
 		to < 0 ? Number.POSITIVE_INFINITY : Math.hypot((to % texels) - x, Math.floor(to / texels) - y);
 	const distances = new Float32Array(texels * texels);

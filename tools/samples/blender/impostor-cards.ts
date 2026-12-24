@@ -10,15 +10,16 @@ import { encodeSmallPng } from '../../../packages/cli/src/png.js';
 import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
 import { IMPOSTOR_FILE_VERSION } from '../../../packages/impostors/src/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
-import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
+import { type OctahedralAtlas, octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
-/**
- * The views that one plant's atlas holds: a five by five grid, 16 of them level, about the plant.
- * A seven by seven grid at the same atlas size was tried and moved the card's per-height wobble
- * between cameras without lowering it, so the grid stays five by five and keeps the sharper
- * picture: 128 texels a view rather than 91.
- */
+/** The views that a plant's atlas holds unless it needs more: a five by five grid, 16 of them level. */
 export const VIEWS = 25;
+/**
+ * The views of the plants that need more, by kind. A thin trunk under a crown of loose leaves looks
+ * different from each side, so views that lie closer together keep the trunk thin and its foot on
+ * the ground. Each step costs the atlas's memory and download.
+ */
+export const MORE_VIEWS: Readonly<Record<string, number>> = { 'stone-pine': 49, olive: 49 };
 /**
  * The texels on each side of one view's cell. A plant's card stands about 40 pixels tall at its
  * hand-over, so this keeps several texels for each of those pixels.
@@ -483,13 +484,12 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 	const { json, bin } = readGlb(new Uint8Array(readFileSync(rawGlb)));
 	const plants = plantsOf(json);
 	const made: BakedCard[] = [];
-	const atlas = octahedralAtlas(VIEWS);
 	const figures: {
 		version: number;
-		atlas: { columns: number; rows: number };
 		species: Record<
 			string,
 			{
+				atlas: OctahedralAtlas;
 				size: [number, number];
 				room: number;
 				depth: number;
@@ -497,7 +497,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 				roughness: number;
 			}
 		>;
-	} = { version: IMPOSTOR_FILE_VERSION, atlas, species: {} };
+	} = { version: IMPOSTOR_FILE_VERSION, species: {} };
 	for (const [kind, nodes] of plants) {
 		if (nodes.leaves < 0 || nodes.wood < 0) continue;
 		const leaves = partOf(json, bin, nodes.leaves);
@@ -512,6 +512,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		const keep = plan ? keepShare(plan, distance) : 1;
 		const leafMip = mapMip(leaves, distance);
 		const woodMip = mapMip(wood, distance);
+		const atlas = octahedralAtlas(MORE_VIEWS[kind] ?? VIEWS);
 		const started = performance.now();
 		const bake = bakeImpostorAtlas({
 			atlas,
@@ -534,6 +535,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		writeFileSync(surface, encodeSmallPng(bake.surface));
 		const textureBytes = bake.color.width * bake.color.height * 8;
 		figures.species[kind] = {
+			atlas,
 			size: [...bake.size],
 			room: bake.room,
 			depth: bake.depth,

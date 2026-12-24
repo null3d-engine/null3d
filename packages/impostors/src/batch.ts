@@ -14,7 +14,7 @@ import type {
 	Texture,
 } from '@null3d/engine';
 import cardsShader from './cards.wgsl';
-import type { OctahedralAtlas } from './octahedral';
+import { heightFit, type OctahedralAtlas } from './octahedral';
 
 /**
  * What `createImpostors` needs of the sketch: the scene, and the factories it draws with.
@@ -216,16 +216,9 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 	const room = options.room ?? 1;
 	// The picture's middle in the object's frame, as a share of the card's width and height, which
 	// the shader turns by each card's turn and scales with the card.
-	// The object's half height and half width as shares of the picture's half height, which the shader
-	// fits the views' heights with. A bake's picture is as tall as the sphere that holds the bounds,
-	// so its room gives the half height, and the bounds' half diagonal stands for a round crown's
-	// width by its mean side. A painted picture says nothing about its object, so its views keep
-	// their own heights.
-	const reach = width / (room * height);
-	const fit =
-		options.room === undefined
-			? [0, 0]
-			: [Math.sqrt(Math.max(1 - reach * reach, 0)), reach * Math.SQRT1_2];
+	// The shares that the shader fits the views' heights with. A painted picture says nothing about
+	// its object, so its views keep their own heights.
+	const fit = options.room === undefined ? [0, 0] : heightFit(width / (room * height));
 	const offset = options.offset ?? [0, 0.5 * height, 0];
 	const material = ctx.materials.shader({
 		wgsl: cardsShader,
