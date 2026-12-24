@@ -12,7 +12,7 @@ const OFF: Readonly<Record<LeftOutPart, Readonly<Record<string, string>>>> = {
 	area_lights: { area_light: 'Reflected()' },
 	environment: {
 		probe_surrounding: 'Surrounding()',
-		probe_grid_irradiance: 'vec3<f32>()',
+		probe_grid_light: 'GridLight()',
 	},
 	screen_light: {
 		screen_read: 'ScreenRead(NO_SCREEN_VALUES, vec2<f32>(), vec4<f32>())',
