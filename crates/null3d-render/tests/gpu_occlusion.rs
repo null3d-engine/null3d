@@ -924,3 +924,71 @@ fn passes_that_make_the_frame_shorter_stay_on_but_for_their_trials() {
         late.len()
     );
 }
+
+/// The order passes' templates, which a live start builds behind its first frame.
+const ORDER_TEMPLATES: [u32; 3] = [
+    template::CULL_ORDER,
+    template::CULL_ORDER_PREFIX,
+    template::CULL_ORDER_PLACE,
+];
+
+/// True when the commands create a pipeline of one of the order passes.
+fn creates_order(commands: &[(Op, Vec<u32>)]) -> bool {
+    pipeline_templates(commands)
+        .values()
+        .any(|t| ORDER_TEMPLATES.contains(t))
+}
+
+#[test]
+fn a_live_start_builds_the_order_passes_behind_its_first_frame_and_orders_once_they_are_built() {
+    let mut world = world(Antialias::Msaa, RendererConfig::default());
+    let mut mock = device();
+    // The thread that draws has drawn no frame yet, so each frame waits for its pipelines: the
+    // first waits only for the culling's own.
+    world.pipelines_built = 0;
+    let first = world.step(&mut mock, true);
+    let mut templates = pipeline_templates(&first);
+    assert!(templates.values().any(|&t| t == template::CULL));
+    assert!(
+        !creates_order(&first),
+        "the first frame never waits for the order passes"
+    );
+    assert_eq!(dispatched(&first, &templates), [template::CULL]);
+    let waiting = world.step(&mut mock, false);
+    assert!(!creates_order(&waiting));
+    assert_eq!(dispatched(&waiting, &templates), [template::CULL]);
+    // Once the first frame has drawn, the next frame creates the order passes' pipelines, and the
+    // views draw their copies unordered until those are built.
+    world.pipelines_built = world.frame - 1;
+    let asked = world.step(&mut mock, false);
+    assert!(creates_order(&asked));
+    templates.extend(pipeline_templates(&asked));
+    assert_eq!(dispatched(&asked, &templates), [template::CULL]);
+    let building = world.step(&mut mock, false);
+    assert!(!creates_order(&building), "the frame creates them once");
+    assert_eq!(dispatched(&building, &templates), [template::CULL]);
+    // The thread that draws reports the frame that created them, and every later one, as built.
+    world.pipelines_built = world.frame - 1;
+    let built = world.step(&mut mock, false);
+    assert_eq!(
+        dispatched(&built, &templates),
+        [template::CULL, template::CULL_ORDER]
+    );
+}
+
+#[test]
+fn fixed_frames_order_their_copies_from_the_first_frame() {
+    let mut world = world(Antialias::Msaa, RendererConfig::default());
+    world.renderer.set_fixed_frames(true);
+    let mut mock = device();
+    // Hold mode records its frame before the thread that draws draws any, so the frame waits
+    // for every pipeline it creates, the order passes' among them.
+    world.pipelines_built = 0;
+    let first = world.step(&mut mock, true);
+    let templates = pipeline_templates(&first);
+    assert!(creates_order(&first));
+    assert_eq!(
+        dispatched(&first, &templates),
+        [template::CULL, template::CULL_ORDER]
+    );
+}

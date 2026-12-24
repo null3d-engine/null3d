@@ -5899,6 +5899,17 @@ pub fn hold_occlusion_check(held: bool) -> u32 {
     })
 }
 
+/// Notes that the page draws fixed frames, as hold mode and a replay do: their first
+/// frame creates every pipeline that a later frame draws with, where a live start builds some
+/// behind its first frame.
+#[wasm_bindgen(js_name = setFixedFrames)]
+pub fn set_fixed_frames(fixed: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.set_fixed_frames(fixed);
+        0
+    })
+}
+
 /// Sets the pixels that software occlusion culling's buffer holds about from the next frame on,
 /// or 0 for the core's default, where the frame builder culls on the CPU.
 #[wasm_bindgen(js_name = setOcclusionBuffer)]

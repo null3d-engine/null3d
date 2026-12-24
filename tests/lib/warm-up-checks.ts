@@ -79,8 +79,8 @@ const DIRECT_FIRST_FRAME_PIPELINES: Readonly<Record<string, number>> = {
 };
 const FIRST_FRAME_PIPELINES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 	webgl2: { low: 21, medium: 27, high: 27, ultra: 27 },
-	webgpu: { low: 15, medium: 15, high: 32, ultra: 32 },
-	'webgpu-compat': { low: 15, medium: 15, high: 32, ultra: 32 },
+	webgpu: { low: 12, medium: 12, high: 29, ultra: 29 },
+	'webgpu-compat': { low: 12, medium: 12, high: 29, ultra: 29 },
 };
 /** Pixels the added quad covers at the least, in the page's 320 x 180 capture. */
 const ADDED_PIXELS = 100;

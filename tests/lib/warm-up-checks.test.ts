@@ -36,26 +36,26 @@ function result(
 
 describe('warmUpProblems', () => {
 	it('accepts the GPU-driven pipelines on the indirect path', () => {
-		expect(warmUpProblems(result(false, 32), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 29), 'webgpu')).toEqual([]);
 	});
 
 	it('follows the preset the first frame drew at, not the one the page ends on', () => {
 		// At Medium the WebGPU path draws no bounce, so it builds no screen work.
-		expect(warmUpProblems(result(false, 15, 'medium'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 12, 'medium'), 'webgpu')).toEqual([]);
 		// WebGL2 pays the six from Medium up, and only 21 at Low.
 		expect(warmUpProblems(result(false, 27, 'medium', 'webgl2'), 'webgl2')).toEqual([]);
 		expect(warmUpProblems(result(false, 21, 'low', 'webgl2'), 'webgl2')).toEqual([]);
 		// Compatibility mode builds what core WebGPU builds: no bounce at Medium, all of it at High.
-		expect(warmUpProblems(result(false, 15, 'medium', 'webgpu-compat'), 'webgpu')).toEqual([]);
-		expect(warmUpProblems(result(false, 32, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 12, 'medium', 'webgpu-compat'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 29, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
 	});
 
 	it("judges the added quad at the preset in force when it warmed up, not the first frame's", () => {
-		// The check stepped from High to Medium after the first frame: the frame's 32 pipelines are
+		// The check stepped from High to Medium after the first frame: the frame's 29 pipelines are
 		// High's, and the quad warms up at Medium and builds its depth pipeline there or not at all.
-		expect(warmUpProblems(result(false, 32, 'high', 'webgpu', 'medium'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 29, 'high', 'webgpu', 'medium'), 'webgpu')).toEqual([]);
 		// Had it warmed up at High, its depth pipeline would be one of the three it builds.
-		expect(warmUpProblems({ ...result(false, 32), addedPipelines: 1 }, 'webgpu')).toEqual([
+		expect(warmUpProblems({ ...result(false, 29), addedPipelines: 1 }, 'webgpu')).toEqual([
 			"the added object built 1 pipelines at 'high', not 3",
 		]);
 	});
@@ -63,9 +63,9 @@ describe('warmUpProblems', () => {
 	it('counts the depth pipeline wherever the screen texture reads depth, whatever the setting', () => {
 		// WebGPU's setting is off at every preset, and the bounce light's screen texture draws the
 		// prepass at High: the quad builds its opaque, prepass and occluder pipelines.
-		expect(warmUpProblems({ ...result(false, 32), depthPrepass: false }, 'webgpu')).toEqual([]);
+		expect(warmUpProblems({ ...result(false, 29), depthPrepass: false }, 'webgpu')).toEqual([]);
 		expect(
-			warmUpProblems({ ...result(false, 32), depthPrepass: false, addedPipelines: 1 }, 'webgpu'),
+			warmUpProblems({ ...result(false, 29), depthPrepass: false, addedPipelines: 1 }, 'webgpu'),
 		).toEqual(["the added object built 1 pipelines at 'high', not 3"]);
 		// The lowest tier turns WebGL2's setting off. At Low nothing else reads depth, so the quad
 		// builds its opaque pipeline alone.
@@ -87,18 +87,18 @@ describe('warmUpProblems', () => {
 		// variant, so the object's measure holds two where its path builds one.
 		expect(
 			warmUpProblems(
-				{ ...result(false, 32, 'high', 'webgpu', 'medium'), addedPipelines: 2 },
+				{ ...result(false, 29, 'high', 'webgpu', 'medium'), addedPipelines: 2 },
 				'webgpu',
 			),
 		).toEqual([]);
 		expect(
 			warmUpProblems(
-				{ ...result(false, 32, 'high', 'webgpu', 'medium'), addedPipelines: 3 },
+				{ ...result(false, 29, 'high', 'webgpu', 'medium'), addedPipelines: 3 },
 				'webgpu',
 			),
 		).toEqual(["the added object built 3 pipelines at 'medium', not 1 or 2"]);
 		// A warm-up at the same preset stays exact.
-		expect(warmUpProblems({ ...result(false, 32), addedPipelines: 4 }, 'webgpu')).toEqual([
+		expect(warmUpProblems({ ...result(false, 29), addedPipelines: 4 }, 'webgpu')).toEqual([
 			"the added object built 4 pipelines at 'high', not 3",
 		]);
 	});
@@ -117,14 +117,14 @@ describe('warmUpProblems', () => {
 			"the first frame built 16 pipelines at 'high', not 21 or 22",
 		]);
 		// The indirect path's count is wrong for the direct path, and the reverse.
-		expect(warmUpProblems(result(true, 32), 'webgpu')).toEqual([
-			"the first frame built 32 pipelines at 'high', not 21 or 22",
+		expect(warmUpProblems(result(true, 29), 'webgpu')).toEqual([
+			"the first frame built 29 pipelines at 'high', not 21 or 22",
 		]);
 		expect(warmUpProblems(result(false, 21), 'webgpu')).toEqual([
-			"the first frame built 21 pipelines at 'high', not 32 or 33",
+			"the first frame built 21 pipelines at 'high', not 29 or 30",
 		]);
 		expect(warmUpProblems(result(false, 13), 'webgpu')).toEqual([
-			"the first frame built 13 pipelines at 'high', not 32 or 33",
+			"the first frame built 13 pipelines at 'high', not 29 or 30",
 		]);
 	});
 
@@ -148,36 +148,36 @@ describe('warmUpProblems', () => {
 		// A stored check starts at its preset without drawing the rounds, so play builds the
 		// pipelines those rounds would have. The first frame is still judged.
 		expect(
-			warmUpProblems({ ...result(false, 32), reusedCheck: true, playPipelines: 9 }, 'webgpu'),
+			warmUpProblems({ ...result(false, 29), reusedCheck: true, playPipelines: 9 }, 'webgpu'),
 		).toEqual([]);
 		expect(
 			warmUpProblems({ ...result(false, 21), reusedCheck: true, playPipelines: 9 }, 'webgpu'),
-		).toEqual(["the first frame built 21 pipelines at 'high', not 32 or 33"]);
+		).toEqual(["the first frame built 21 pipelines at 'high', not 29 or 30"]);
 		// A fresh check still holds play to none.
 		expect(
-			warmUpProblems({ ...result(false, 32), reusedCheck: false, playPipelines: 9 }, 'webgpu'),
+			warmUpProblems({ ...result(false, 29), reusedCheck: false, playPipelines: 9 }, 'webgpu'),
 		).toEqual(['play built 9 pipelines']);
 	});
 
 	it("accepts the final pass's 8-bit variant, which a dropped render scale builds", () => {
-		expect(warmUpProblems(result(false, 33), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 30), 'webgpu')).toEqual([]);
 		expect(warmUpProblems(result(true, 22), 'webgpu')).toEqual([]);
 	});
 
 	it('names the preset it needs when a page reports none', () => {
-		expect(warmUpProblems({ ...result(false, 32), firstFramePreset: null }, 'webgpu')).toEqual([
+		expect(warmUpProblems({ ...result(false, 29), firstFramePreset: null }, 'webgpu')).toEqual([
 			'the first frame reported no preset, which this check has no pipeline count for on webgpu; it needs one of low, medium, high, ultra',
 		]);
-		expect(warmUpProblems({ ...result(false, 32), playPreset: null }, 'webgpu')).toEqual([
+		expect(warmUpProblems({ ...result(false, 29), playPreset: null }, 'webgpu')).toEqual([
 			"the object's warm-up reported no preset, which this check has no pipeline count for on webgpu; it needs one of low, medium, high, ultra",
 		]);
 	});
 
 	it('names a preset that it has no count for instead of judging at another', () => {
-		expect(warmUpProblems(result(false, 32, 'cinematic', 'webgpu', 'high'), 'webgpu')).toEqual([
+		expect(warmUpProblems(result(false, 29, 'cinematic', 'webgpu', 'high'), 'webgpu')).toEqual([
 			"the first frame reported the preset 'cinematic', which this check has no pipeline count for on webgpu; it needs one of low, medium, high, ultra",
 		]);
-		expect(warmUpProblems(result(false, 32, 'high', 'webgpu', 'cinematic'), 'webgpu')).toEqual([
+		expect(warmUpProblems(result(false, 29, 'high', 'webgpu', 'cinematic'), 'webgpu')).toEqual([
 			"the object's warm-up reported the preset 'cinematic', which this check has no pipeline count for on webgpu; it needs one of low, medium, high, ultra",
 		]);
 	});

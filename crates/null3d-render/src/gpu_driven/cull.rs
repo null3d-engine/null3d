@@ -58,6 +58,7 @@ use crate::frame::{
     CellOffsets, RecordError, UploadArena, grown_size, grown_size_within, unbound_buffer_bytes,
     words_as_bytes,
 };
+use crate::pipelines::built_by_or_first;
 use crate::view::{MAX_VIEW_IDS, ViewFrame, ViewId};
 use null3d_core::levels::LevelRule;
 
@@ -145,6 +146,10 @@ pub(super) struct Culling {
     /// True when each view has an index group, for the pipelines that read their instances by
     /// index.
     index_instances: bool,
+    /// The frame whose list created the order passes' pipelines, once one did.
+    order_created: Option<u32>,
+    /// True while the order passes' pipelines are built, so the views that order their copies do.
+    order_ready: bool,
 }
 
 /// How a view's culling dispatch culls.
@@ -191,10 +196,15 @@ fn push_offsets_group(
     Ok(())
 }
 
-/// Records the creation of the culling pipeline and of the order passes'.
+/// Records the creation of the culling pipeline.
 pub(super) fn create_pipeline(list: &mut DrawList) -> Result<(), RecordError> {
+    list.push(Op::CreateComputePipeline, &[ids::CULL, template::CULL, 0])?;
+    Ok(())
+}
+
+/// Records the creation of the order passes' pipelines.
+fn create_order_pipelines(list: &mut DrawList) -> Result<(), RecordError> {
     for (id, template) in [
-        (ids::CULL, template::CULL),
         (ids::CULL_ORDER, template::CULL_ORDER),
         (ids::CULL_ORDER_PREFIX, template::CULL_ORDER_PREFIX),
         (ids::CULL_ORDER_PLACE, template::CULL_ORDER_PLACE),
@@ -242,9 +252,11 @@ pub(super) fn view_orders(view: ViewId) -> bool {
 }
 
 /// The word of a view's indirect draws where its list of large buckets starts, after its counts,
-/// for a view that orders its copies while the layout has large buckets; 0 otherwise.
-fn order_list_word(view: ViewId, layout: &Layout, two_phases: bool) -> u32 {
-    if view_orders(view) && !layout.large.is_empty() {
+/// for a view that orders its copies (`orders`) while the layout has large buckets; 0 otherwise.
+/// Without the list, the culling places a large bucket's copies in its slice as it does any other
+/// bucket's.
+fn order_list_word(orders: bool, layout: &Layout, two_phases: bool) -> u32 {
+    if orders && !layout.large.is_empty() {
         (counts_offset(layout, two_phases) + COUNTS_BYTES) / 4
     } else {
         0
@@ -281,6 +293,42 @@ impl Culling {
             index_instances,
             ..Self::default()
         }
+    }
+
+    /// Records the creation of the order passes' pipelines once, and notes whether they are built,
+    /// for frame `frame` of a builder whose thread that draws last drew every pipeline built in
+    /// frame `pipelines_built`. A live start creates them once the thread that draws has drawn its
+    /// first frame, so that frame never waits for their builds, and orders no copy until they are
+    /// built. `fixed` frames, which hold mode or a replay draws, create them with the
+    /// first frame, which then waits for them, so every frame that they draw is ordered.
+    pub(super) fn request_order(
+        &mut self,
+        list: &mut DrawList,
+        frame: u32,
+        pipelines_built: u32,
+        fixed: bool,
+    ) -> Result<(), RecordError> {
+        if self.order_created.is_none() && (fixed || pipelines_built != 0) {
+            create_order_pipelines(list)?;
+            self.order_created = Some(frame);
+        }
+        self.order_ready = self
+            .order_created
+            .is_some_and(|created| built_by_or_first(created, pipelines_built));
+        Ok(())
+    }
+
+    /// True when `view` puts its copies in the order of their sources in this frame: a view that
+    /// orders ([`view_orders`]) once the order passes' pipelines are built. A frame before that
+    /// draws them in the culling's order, and never accumulates into a still view.
+    pub(super) fn orders(&self, view: ViewId) -> bool {
+        self.order_ready && view_orders(view)
+    }
+
+    /// True while a view that orders its copies would draw unordered, as the order passes'
+    /// pipelines still build.
+    pub(super) fn order_pending(&self) -> bool {
+        !self.order_ready
     }
 
     /// True when a view culls in two phases.
@@ -548,6 +596,7 @@ impl Culling {
         detail: &LevelRule,
     ) -> Result<(), RecordError> {
         self.offsets.update(scene, &frame.camera);
+        let orders = self.orders(view);
         let buffers = self.views[view.index()]
             .as_mut()
             .expect("a view's buffers exist before it culls");
@@ -570,7 +619,7 @@ impl Culling {
                 u32::from(drawn.codes),
                 u32::from(view_takes_cones(view)),
                 detail.cards.to_bits(),
-                order_list_word(view, drawn, buffers.occlusion),
+                order_list_word(orders, drawn, buffers.occlusion),
             ],
         };
         let (at, bytes) = arena.push(words_as_bytes(header.as_words()))?;
@@ -618,7 +667,7 @@ impl Culling {
                 list.push(Op::WriteBuffer, &[ids::indirect(view), bytes, at, bytes])?;
             }
         }
-        let list_word = order_list_word(view, drawn, buffers.occlusion);
+        let list_word = order_list_word(orders, drawn, buffers.occlusion);
         if list_word != 0 {
             let (at, bytes) = arena.push(words_as_bytes(&drawn.order_list))?;
             list.push(
@@ -690,7 +739,7 @@ impl Culling {
         list.push(Op::SetComputePipeline, &[pipeline])?;
         list.push(Op::SetBindGroup, &[0, group, 0])?;
         list.push(Op::Dispatch, &[groups, 1, 1])?;
-        if matches!(phase, Phase::Motion(_)) || !view_orders(view) {
+        if matches!(phase, Phase::Motion(_)) || !self.orders(view) {
             return Ok(());
         }
         // The order pass's third dimension names the set of draws it orders: 1 for the early
@@ -715,6 +764,8 @@ impl Culling {
         self.views.clear();
         self.placeholder = false;
         self.offsets_made = false;
+        self.order_created = None;
+        self.order_ready = false;
     }
 }
 

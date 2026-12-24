@@ -1245,6 +1245,12 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	holdOcclusionCheck(held: boolean): number;
 	/**
+	 * Notes that the page draws fixed frames, as hold mode and a replay do: their
+	 * first frame creates every pipeline that a later frame draws with, where a live start builds
+	 * some behind its first frame. The WebGL2 path ignores it.
+	 */
+	setFixedFrames(fixed: boolean): number;
+	/**
 	 * Grades the canvas color with the color grading table in a 3D texture, or with none for 0,
 	 * from the next frame on, with the post-processing values' intensity and domain.
 	 */
@@ -1789,6 +1795,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setMomentTransparency',
 	'setOcclusionBuffer',
 	'holdOcclusionCheck',
+	'setFixedFrames',
 	'setLut',
 	'setGrade',
 	'setVignette',

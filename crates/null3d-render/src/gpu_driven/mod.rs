@@ -1131,6 +1131,9 @@ pub struct GpuDrivenRenderer {
     /// True when the cascades' uniform block holds cascades, which receivers then read.
     cascades_held: bool,
     created: bool,
+    /// True when the page draws fixed frames, as hold mode and a replay do: their
+    /// first frame then creates every pipeline that a later frame draws with.
+    fixed_frames: bool,
     /// True once the frame created the cluster pass's pipeline, which waits for a tree of cluster
     /// patches to draw.
     cluster_pipeline: bool,
@@ -1455,6 +1458,7 @@ impl GpuDrivenRenderer {
             cascades_held: false,
             created: false,
             cluster_pipeline: false,
+            fixed_frames: false,
             pick: crate::pick::PickState::default(),
             copy_views: Vec::new(),
             shadow_copy_views: Vec::new(),
@@ -2183,8 +2187,19 @@ impl GpuDrivenRenderer {
             .feature_rows
             .request_pipeline(list, self.settings.feature_instances())?;
         let occlusion = self.graph.occlusion();
-        if !self.created && !self.config.direct_draws {
-            cull::create_pipeline(list)?;
+        if !self.config.direct_draws {
+            if !self.created {
+                cull::create_pipeline(list)?;
+            }
+            // The order passes build behind a live start's first frame, so it waits only for the
+            // culling's own pipeline. No draw of the frame uses them before they are built, so
+            // their creation leaves the frame's work as it is.
+            self.culling.request_order(
+                list,
+                input.frame,
+                input.pipelines_built,
+                self.fixed_frames,
+            )?;
         }
         // The light clustering pass dispatches only while the scene holds a point, spot or area
         // light, and its depth reduction only while the GPU fits the slices too. A first frame
@@ -4560,7 +4575,10 @@ impl FrameBuilder for GpuDrivenRenderer {
         } else {
             forecast
         };
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        // A frame whose views draw their copies unordered while the order passes build never
+        // accumulates: the still view holds only frames that every later one matches.
+        marks.settled &= self.config.direct_draws || !self.culling.order_pending();
         self.lists.restore(
             input.frame,
             list,
@@ -4598,6 +4616,10 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn hold_occlusion_check(&mut self, held: bool) {
         self.check.hold(held);
+    }
+
+    fn set_fixed_frames(&mut self, fixed: bool) {
+        self.fixed_frames = fixed;
     }
 
     fn casts_tile_shadows(&self) -> bool {

@@ -1233,6 +1233,9 @@ export class SketchRunner {
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
+		// Hold mode and a replay draw every frame with every pipeline built, so their first frame
+		// creates the ones that a live start builds behind its first.
+		if (this.holdsFrames) glue.setFixedFrames(true);
 		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
 		if (sketch.jobWorkers > 0) {

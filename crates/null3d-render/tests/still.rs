@@ -402,3 +402,46 @@ fn a_still_view_rests_with_gpu_occlusion_culling_and_its_check() {
     rest(&mut world, &mut device);
     holds(&mut world, &mut device, 3 * CHECK_PERIOD);
 }
+
+/// True when the commands dispatch the order pass of the culled copies, with the templates of the
+/// compute pipelines that the frames so far created, which the commands extend.
+fn orders(commands: &[(Op, Vec<u32>)], created: &mut HashMap<u32, u32>) -> bool {
+    let mut pipeline = 0;
+    let mut ordered = false;
+    for (op, operands) in commands {
+        match op {
+            Op::CreateComputePipeline => {
+                created.insert(operands[0], operands[1]);
+            }
+            Op::SetComputePipeline => pipeline = created[&operands[0]],
+            Op::Dispatch => ordered |= pipeline == template::CULL_ORDER,
+            _ => {}
+        }
+    }
+    ordered
+}
+
+#[test]
+fn a_still_view_accumulates_no_frame_whose_copies_wait_for_the_order_passes() {
+    let (mut world, _) = worlds(Antialias::Msaa);
+    let mut device = device();
+    let mut created = HashMap::new();
+    let mut ordered = false;
+    // The thread that draws keeps one frame behind, so every late pipeline, the order passes
+    // among them, builds behind the first frame. No frame accumulates before the camera orders
+    // its copies.
+    for _ in 0..REST_FRAMES {
+        world.pipelines_built = world.frame - 1;
+        let commands = step(&mut world, &mut device);
+        ordered |= orders(&commands, &mut created);
+        if world.renderer.still().samples() > 0 {
+            assert!(
+                ordered,
+                "a frame accumulated before the camera ordered its copies"
+            );
+        }
+    }
+    assert!(ordered);
+    world.pipelines_built = u32::MAX;
+    rest(&mut world, &mut device);
+}

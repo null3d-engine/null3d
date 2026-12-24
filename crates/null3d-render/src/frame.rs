@@ -438,6 +438,10 @@ pub trait FrameBuilder {
     /// Holds GPU occlusion culling's passes on in every frame, without its check's trials, for a
     /// test that compares the image with culling and without it. Elsewhere it does nothing.
     fn hold_occlusion_check(&mut self, _held: bool) {}
+    /// Notes that the page draws fixed frames, as hold mode and a replay do, whose
+    /// first frame must create every pipeline that a later frame draws with. A live start builds
+    /// some behind its first frame instead. Elsewhere it does nothing.
+    fn set_fixed_frames(&mut self, _fixed: bool) {}
     /// The ranges of cluster-tree patches that a recorded frame's views draw, the shadow views
     /// included, where the builder walks the trees. Zero where the views draw the trees' whole
     /// levels. `None` where the GPU path picks the patches itself.
