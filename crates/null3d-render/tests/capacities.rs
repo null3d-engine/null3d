@@ -172,6 +172,32 @@ fn a_frame_that_fails_part_way_draws_nothing_and_a_changed_scene_records_again()
     fails_whole_until_the_scene_changes(|limit| webgl2(false, 64 * 1024, limit));
 }
 
+/// Steps a world of `builder` to a frame that stops before it records, and checks that the frame
+/// publishes nothing, rather than the list that its parity recorded two frames ago.
+fn a_skipped_frame_publishes_nothing<B: FrameBuilder>(builder: B) {
+    let mut world = World::build(builder);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    assert!(count(&first, Op::CreateTexture) > 0);
+    world.step(&mut mock, false);
+    assert!(!world.renderer.list(world.frame).is_empty());
+    world.renderer.skip(world.frame);
+    assert!(world.renderer.list(world.frame).is_empty());
+    world.frame += 1;
+    // The builder still knows what the GPU holds, so the next frames only draw.
+    for _ in 0..2 {
+        let next = world.step(&mut mock, false);
+        assert_eq!(count(&next, Op::CreateTexture), 0);
+        assert!(count(&next, Op::Submit) > 0);
+    }
+}
+
+#[test]
+fn a_frame_that_stops_before_it_records_does_not_repeat_an_older_list() {
+    a_skipped_frame_publishes_nothing(webgpu(16 * 1024, MAX_WORDS));
+    a_skipped_frame_publishes_nothing(webgl2(true, 16 * 1024, MAX_WORDS));
+}
+
 /// A crowd of `n` skinned columns of `around` vertices per ring, one mesh between them, on the
 /// WebGPU frame builder with storage bindings of `binding` bytes, which skins them in the skinning
 /// pass, in a grid that the camera sees whole.

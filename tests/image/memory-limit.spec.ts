@@ -81,6 +81,27 @@ test('a live engine draws again once the page frees memory, and reports each sto
 	]);
 });
 
+// A frame that stops for memory before it records must publish no commands. Its parity still holds the
+// list of two frames ago, and the frames since then removed the texture that a grown array copied
+// from. The memory fills one, two and three frames after an array grows, so one of the stopped frames
+// has that list in its slot.
+for (const gpu of ['webgpu', 'webgl2'])
+	test(`a frame stopped by full memory does not draw an older list again, on ${gpu}`, async ({
+		page,
+		browserName,
+	}) => {
+		test.skip(gpu === 'webgpu' && browserName !== 'chromium', 'the path needs WebGPU');
+		test.setTimeout(FILL_TIME + 30_000);
+		const sketch = encodeURIComponent('/tests/pages/sketches/memory-grown-textures-sketch.ts');
+		await page.goto(`/tests/pages/memory-recovery.html?gpu=${gpu}&sketch=${sketch}`);
+		const result = await pageResult<{ error?: string; heard?: string[] }>(page, FILL_TIME);
+		expect(result.error).toBeUndefined();
+		const heard = result.heard ?? [];
+		expect(heard.filter((item) => item.startsWith('error'))).toEqual([]);
+		expect(heard).toContain('stop');
+		expect(heard.filter((item) => item === 'fill spent').length).toBe(6);
+	});
+
 /** The result that the texture stall page publishes. */
 interface TextureStallResult {
 	ok?: boolean;
