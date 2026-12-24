@@ -1556,9 +1556,19 @@ export function streetLamp(): Build {
 /** A lantern on an iron arm from the wall behind it, at the height of a street lamp's own. */
 export function wallLantern(): Build {
 	const b = build();
-	box(b, -0.03, 4.22, -0.62, 0.03, 4.27, 0.03, IRON);
-	box(b, -0.09, 3.85, -0.65, 0.09, 4.38, -0.61, IRON);
-	box(b, -0.025, 4.1, -0.025, 0.025, 4.24, 0.025, IRON);
+	box(b, -0.02, 4.36, -0.42, 0.02, 4.4, 0.03, IRON);
+	box(b, -0.06, 3.9, -0.445, 0.06, 4.5, -0.41, IRON);
+	box(b, -0.012, 4.28, -0.012, 0.012, 4.37, 0.012, IRON);
+	// A brace runs from the plate's foot up to the arm.
+	for (const [x0, x1] of [
+		[-0.014, 0.014],
+		[0.014, -0.014],
+	] as const)
+		for (const [low, high] of [
+			[3.98, 4.36],
+			[4.01, 4.39],
+		] as const)
+			quad(b, [x0, low, -0.41], [x1, low, -0.41], [x1, high, -0.08], [x0, high, -0.08], IRON);
 	for (const [x, z] of [
 		[-0.2, -0.2],
 		[0.18, -0.2],
@@ -1566,7 +1576,19 @@ export function wallLantern(): Build {
 		[0.18, 0.18],
 	] as const)
 		box(b, x, 3.57, z, x + 0.02, 4.1, z + 0.02, IRON);
-	box(b, -0.24, 4.1, -0.24, 0.24, 4.16, 0.24, IRON);
+	box(b, -0.23, 4.1, -0.23, 0.23, 4.13, 0.23, IRON);
+	// The roof's four slopes meet under the ring that it hangs from.
+	const eaves = [
+		[-0.23, -0.23],
+		[-0.23, 0.23],
+		[0.23, 0.23],
+		[0.23, -0.23],
+	] as const;
+	eaves.forEach(([ax, az], k) => {
+		const [cx, cz] = eaves[(k + 1) % eaves.length] as (typeof eaves)[number];
+		const top = (x: number, z: number) => [x * 0.12, 4.29, z * 0.12];
+		quad(b, [ax, 4.13, az], [cx, 4.13, cz], top(cx, cz), top(ax, az), IRON);
+	});
 	box(b, -0.21, 3.54, -0.21, 0.21, 3.58, 0.21, IRON);
 	return b;
 }

@@ -30,6 +30,9 @@ export interface HouseParts {
 /** The meters that one repeat of the walls' texture coordinates covers, as the script lays them. */
 export const WALL_TILE = 1.8;
 
+/** How high the ground's grass and earth climb the foot of a wall in open ground, in meters. */
+export const FOOT_CLIMB = 0.16;
+
 /** The materials that the houses share, one for each part that a scanned surface draws. */
 export interface HouseLook {
 	readonly plaster: Material;
@@ -52,13 +55,20 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 			ledges: [3.05, 6.1, 9.15, 12.2],
 			relief: 1.4,
 			drift: 0.3,
+			climb: FOOT_CLIMB,
 		}),
-		rubble: townSurface(ctx, scans, 'rubble', { foot: WALL_TILE, stains: 0.4, hue: 0.7 }),
+		rubble: townSurface(ctx, scans, 'rubble', {
+			foot: WALL_TILE,
+			stains: 0.4,
+			hue: 0.7,
+			climb: FOOT_CLIMB,
+		}),
 		trim: townSurface(ctx, scans, 'limestone', {
 			hue: 0.4,
 			drift: 0.4,
 			foot: 1.2,
 			stains: 0.9,
+			climb: FOOT_CLIMB,
 		}),
 		roof: townSurface(ctx, scans, 'tile', { hue: 0.75, drift: 0.7, relief: 1.2 }),
 		timber: townSurface(ctx, scans, 'boards', { tile: 1.2 }),

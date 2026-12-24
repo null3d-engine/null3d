@@ -15,6 +15,8 @@ import {
 	type SketchContext,
 	type Texture,
 } from '@null3d/engine';
+import { type GroundPicture, groundPicture } from '@null3d/engine/ground';
+import type { TerrainGround } from '@null3d/terrain';
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
@@ -24,6 +26,7 @@ import { createFountain, STREAMS, stainStreams } from './fountain';
 import { addGardenSoil, type Garden, gardenWalls, houseGardens, type Place } from './gardens';
 import { FOOTPATHS, FOUNTAIN_WATER, footpath, STAIR_HALF, underChurch, WAY_HALF } from './ground';
 import {
+	FOOT_CLIMB,
 	HOUSES_MODEL,
 	type HouseLook,
 	type HouseLot,
@@ -645,8 +648,75 @@ function retainingRun(
 	}
 }
 
+/** The first stretches of a road at a mouth that are cut finer, and the parts that each is cut into. */
+const MOUTH_CUTS = 3;
+const MOUTH_PARTS = 3;
+/** How near another road's end a road is cut finer too, in meters. */
+const MOUTH_NEAR = 9;
+/** The points across a road's flat shoulder, from one edge to the other, plain and in a mouth. */
+const SHOULDER_ACROSS = [-1, 1] as const;
+const MOUTH_ACROSS = [-1, -0.7, -0.35, 0, 0.35, 0.7, 1] as const;
+/** How far a shoulder lies under the asphalt that crosses it, and how far round a point it looks, in meters. */
+const SHOULDER_UNDER = 0.05;
+const SHOULDER_LOOK = 0.45;
+
+/**
+ * A call that gives the lowest height of a mesh's faces at a point and `look` meters round it, or no
+ * limit off them.
+ */
+export function lowestOver(b: Build, look: number): (x: number, z: number) => number {
+	const cell = 4;
+	const key = (i: number, j: number) => i * 65536 + j;
+	const cells = new Map<number, number[]>();
+	const { positions: at, indices } = b;
+	const corner = (k: number) => (indices[k] as number) * 3;
+	const [xOf, yOf, zOf] = [0, 1, 2].map((axis) => (v: number) => at[v + axis] as number) as [
+		(v: number) => number,
+		(v: number) => number,
+		(v: number) => number,
+	];
+	for (let k = 0; k < indices.length; k += 3) {
+		const [p, q, r] = [corner(k), corner(k + 1), corner(k + 2)];
+		const [x0, x1] = [Math.min(xOf(p), xOf(q), xOf(r)), Math.max(xOf(p), xOf(q), xOf(r))];
+		const [z0, z1] = [Math.min(zOf(p), zOf(q), zOf(r)), Math.max(zOf(p), zOf(q), zOf(r))];
+		for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++)
+			for (let j = Math.floor(z0 / cell); j <= Math.floor(z1 / cell); j++) {
+				const list = cells.get(key(i, j));
+				if (list) list.push(k);
+				else cells.set(key(i, j), [k]);
+			}
+	}
+	/** The top face's height at a point, which is the surface that a visitor sees there. */
+	const topAt = (x: number, z: number): number => {
+		let top = -Infinity;
+		for (const k of cells.get(key(Math.floor(x / cell), Math.floor(z / cell))) ?? []) {
+			const [p, q, r] = [corner(k), corner(k + 1), corner(k + 2)];
+			const [ax, az] = [xOf(p) - xOf(r), zOf(p) - zOf(r)];
+			const [cx, cz] = [xOf(q) - xOf(r), zOf(q) - zOf(r)];
+			const area = ax * cz - az * cx;
+			if (!area) continue;
+			const [dx, dz] = [x - xOf(r), z - zOf(r)];
+			const [u, v] = [(dx * cz - dz * cx) / area, (ax * dz - az * dx) / area];
+			if (u < 0 || v < 0 || u + v > 1) continue;
+			top = Math.max(top, u * yOf(p) + v * yOf(q) + (1 - u - v) * yOf(r));
+		}
+		return top === -Infinity ? Infinity : top;
+	};
+	return (x, z) => {
+		let low = topAt(x, z);
+		for (const [i, j] of [
+			[1, 0],
+			[-1, 0],
+			[0, 1],
+			[0, -1],
+		] as const)
+			low = Math.min(low, topAt(x + i * look, z + j * look));
+		return low;
+	};
+}
+
 /** The roads as one mesh, worn and warm with a pale edge, and each house's graded drive. */
-function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
+export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 	const tarmac = build();
 	const kerbs = build();
 	const verges = build();
@@ -669,7 +739,8 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 		const [nx, nz] = [-(next.z - end.z) / length, (next.x - end.x) / length];
 		return ((v.y - u.y) / run) * (tx * nx + tz * nz);
 	};
-	for (const road of ROADS) {
+	// All the asphalt comes first, so every shoulder can pass under it.
+	const laid = ROADS.map((road) => {
 		const { points, half, end } = road;
 		const last = points.length - 1;
 		// A hill road's edge is worn earth, and only the town's streets have a pale kerb.
@@ -718,37 +789,105 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 			const value = tar * Math.max(0.7, fine) * (Math.abs(t) < 0.5 ? 0.94 : 1.06);
 			return [value * 1.08, value, value * 0.9];
 		};
-		strip(b, points, (k) => (half + ROAD_VERGE) * flare(k), dust, ROAD_LIFT - VERGE_DROP, cross);
-		// The road's raised edge slopes down to the ground on each side.
-		const first = b.positions.length / 3;
-		points.forEach((p, k) => {
-			const a = points[Math.max(0, k - 1)] as RoadPoint;
-			const c = points[Math.min(points.length - 1, k + 1)] as RoadPoint;
-			const length = hypot(c.x - a.x, c.z - a.z) || 1;
-			const [nx, nz] = [-(c.z - a.z) / length, (c.x - a.x) / length];
-			const inner = (half + ROAD_VERGE) * flare(k);
-			for (const [off, lift] of [
-				[-inner - ROAD_SKIRT, SKIRT_END],
-				[-inner, ROAD_LIFT - VERGE_DROP],
-				[inner, ROAD_LIFT - VERGE_DROP],
-				[inner + ROAD_SKIRT, SKIRT_END],
-			] as const) {
-				b.positions.push(p.x + nx * off, p.y + lift + cross(k) * off, p.z + nz * off);
-				b.colors.push(dust[0], dust[1], dust[2]);
-				b.uvs.push(0, 0);
-			}
-			if (k + 1 < points.length) {
-				const at = first + k * 4;
-				b.indices.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
-				b.indices.push(at + 2, at + 3, at + 6, at + 3, at + 7, at + 6);
-			}
-		});
 		crownStrip(tarmac, points, (k) => half * flare(k), tone, under, cross);
 		if (end === 'circle') {
 			const tail = points[last] as RoadPoint;
 			const flat = () => tail.y;
-			patch(b, tail.x, tail.z, () => circleRadius(half) + ROAD_VERGE, dust, ROAD_LIFT - 0.04, flat);
 			patch(tarmac, tail.x, tail.z, () => circleRadius(half), tone(last), ROAD_LIFT + 0.01, flat);
+		}
+		return { road, b, dust, cross, flare, under };
+	});
+	const asphalt = lowestOver(tarmac, SHOULDER_LOOK);
+	for (const { road, b, dust, cross, flare, under } of laid) {
+		const { points, half, end } = road;
+		const last = points.length - 1;
+		// The shoulder is cut finer at a mouth, its own or another road's, where it passes under asphalt.
+		const mouths = ROADS.flatMap((other) =>
+			other === road
+				? []
+				: [other.points[0] as RoadPoint, other.points[other.points.length - 1] as RoadPoint],
+		);
+		const fineAt = (k: number) => {
+			if (end !== 'loop' && k < MOUTH_CUTS) return true;
+			if (end !== 'loop' && last - k <= MOUTH_CUTS) return true;
+			const p = points[k] as RoadPoint;
+			return mouths.some((m) => hypot(m.x - p.x, m.z - p.z) < MOUTH_NEAR);
+		};
+		const runs: { from: number; to: number; fine: boolean }[] = [];
+		for (let k = 0; k < last; k++) {
+			const [fine, run] = [fineAt(k) || fineAt(k + 1), runs[runs.length - 1]];
+			if (run?.fine === fine) run.to = k + 1;
+			else runs.push({ from: k, to: k + 1, fine });
+		}
+		const inner = (k: number) => (half + ROAD_VERGE) * flare(k);
+		const flat = (k: number) => under(k) - VERGE_DROP;
+		// The flat shoulder, and on each side the raised edge that slopes down to the ground.
+		for (const { from: start, to: stop, fine } of runs) {
+			const parts = fine ? MOUTH_PARTS : 1;
+			const stations = Array.from(
+				{ length: (stop - start) * parts + 1 },
+				(_, i) => start + i / parts,
+			);
+			for (const across of [
+				(k: number) =>
+					(fine ? MOUTH_ACROSS : SHOULDER_ACROSS).map((t) => [t * inner(k), flat(k)] as const),
+				(k: number) =>
+					[
+						[-inner(k) - ROAD_SKIRT, SKIRT_END],
+						[-inner(k), flat(k)],
+					] as const,
+				(k: number) =>
+					[
+						[inner(k), flat(k)],
+						[inner(k) + ROAD_SKIRT, SKIRT_END],
+					] as const,
+			]) {
+				const first = b.positions.length / 3;
+				let wide = 0;
+				stations.forEach((k, row) => {
+					const from = points[Math.floor(k)] as RoadPoint;
+					const to = points[Math.min(last, Math.floor(k) + 1)] as RoadPoint;
+					const t = k - Math.floor(k);
+					const a = points[Math.max(0, Math.round(k) - 1)] as RoadPoint;
+					const c = points[Math.min(last, Math.round(k) + 1)] as RoadPoint;
+					const length = hypot(c.x - a.x, c.z - a.z) || 1;
+					const [nx, nz] = [-(c.z - a.z) / length, (c.x - a.x) / length];
+					const [px, pz] = [from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t];
+					const py = from.y + (to.y - from.y) * t;
+					const line = across(k);
+					wide = line.length;
+					for (const [off, lift] of line) {
+						const [x, z] = [px + nx * off, pz + nz * off];
+						b.positions.push(
+							x,
+							Math.min(
+								py + lift + cross(k) * off,
+								fine ? asphalt(x, z) - SHOULDER_UNDER : Infinity,
+							),
+							z,
+						);
+						b.colors.push(dust[0], dust[1], dust[2]);
+						b.uvs.push(0, 0);
+					}
+					if (row + 1 === stations.length) return;
+					for (let i = 0; i + 1 < wide; i++) {
+						const at = first + row * wide + i;
+						b.indices.push(at, at + 1, at + wide, at + 1, at + wide + 1, at + wide);
+					}
+				});
+			}
+		}
+		if (end === 'circle') {
+			const tail = points[last] as RoadPoint;
+			patch(
+				b,
+				tail.x,
+				tail.z,
+				() => circleRadius(half) + ROAD_VERGE,
+				dust,
+				ROAD_LIFT - 0.04,
+				() => tail.y,
+			);
 		}
 	}
 	// A house set back from its road has its own graded strip, from the road's edge to its front door.
@@ -763,6 +902,8 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 const PATH_HALF = 0.95;
 /** How far a footpath lies over the ground, and the steps along it and across it, in meters. */
 const PATH_LIFT = 0.035;
+/** How far a path may rise over the ground to clear the ground's straight faces, in meters. */
+const PATH_MOST = 0.08;
 const PATH_STEP = 0.4;
 const PATH_ACROSS = [-1, -0.5, 0, 0.5, 1] as const;
 
@@ -801,7 +942,12 @@ function footpathMesh(): Build {
 			for (const t of PATH_ACROSS) {
 				const [px, pz] = [x - ((cz - az) / long) * t * half, z + ((cx - ax) / long) * t * half];
 				const edge = 1 - Math.abs(t);
-				b.positions.push(px, facedGround(px, pz) + PATH_LIFT * (0.35 + edge), pz);
+				b.positions.push(
+					px,
+					Math.min(facedGround(px, pz), drawnGround(px, pz) + PATH_MOST) +
+						PATH_LIFT * (0.35 + edge),
+					pz,
+				);
 				const tone = 0.92 + 0.16 * noise.value2(px * 1.3 + 7, pz * 1.3) + 0.08 * edge;
 				b.colors.push(0.58 * tone, 0.48 * tone, 0.35 * tone);
 				b.uvs.push(edge * half * (0.4 + 0.6 * ends), 0);
@@ -1522,7 +1668,7 @@ interface Surfaces {
 }
 
 /** The rubble of the town's field walls, steps and terraces, whose own colors set its tone. */
-const WALL_STONE: TownSurface = { hue: 0.6, drift: 0.4 };
+const WALL_STONE: TownSurface = { hue: 0.6, drift: 0.4, climb: 0.12 };
 
 /** What a scanned surface dresses: a mesh or an instance batch. */
 interface Dressed {
@@ -2144,22 +2290,29 @@ function wallFootOver([ax, az]: Place, [bx, bz]: Place): number {
 }
 
 /** The distance between the stones that lie at a sea wall's foot, in meters, and their sizes. */
-const RUBBLE_STEP = 1.1;
-const RUBBLE_SIZES = [0.28, 0.95] as const;
+const RUBBLE_STEP = 0.65;
+const RUBBLE_SIZES = [0.3, 1.25] as const;
 /** The tones of the stones at a wall's foot: gray limestone, and stone grown over with weed. */
 const RUBBLE_TONES: readonly Color[] = [
-	[0.4, 0.42, 0.34],
-	[0.3, 0.36, 0.24],
-	[0.2, 0.27, 0.13],
-	[0.14, 0.2, 0.09],
+	[0.56, 0.58, 0.46],
+	[0.42, 0.5, 0.34],
+	[0.3, 0.4, 0.21],
+	[0.2, 0.3, 0.14],
 ];
 /** The rings of a stone between its poles, and its sides. */
 const RUBBLE_RINGS = 3;
 const RUBBLE_SIDES = 6;
 
-/** One rough stone, half sunk in the ground below it. */
-function rubbleStone(b: Build, x: number, z: number, size: number, color: Color): void {
-	const y = groundHeight(x, z) + size * 0.12;
+/** One rough stone, whose middle lies `lift` meters over the ground, so a low one is half sunk. */
+function rubbleStone(
+	b: Build,
+	x: number,
+	z: number,
+	size: number,
+	lift: number,
+	color: Color,
+): void {
+	const y = groundHeight(x, z) + lift;
 	const turn = placeShare(x, z, 141) * Math.PI * 2;
 	const at = (ring: number, side: number): readonly [number, number, number] => {
 		const up = Math.PI * (ring / (RUBBLE_RINGS + 1));
@@ -2203,9 +2356,12 @@ function footRubble(
 		if (groundHeight(mx + nx, mz + nz) > SEA_LEVEL - 0.8) continue;
 		const share = (salt: number) => placeShare(mx, mz, salt);
 		const size = RUBBLE_SIZES[0] + (RUBBLE_SIZES[1] - RUBBLE_SIZES[0]) * share(143) ** 2;
-		const out = size * 0.4 + 1.5 * share(144) ** 2;
+		// Near the wall the stones lie on one another, and farther out one by one on the bed.
+		const far = share(144) ** 1.6;
+		const out = size * 0.25 + 1.7 * far;
+		const lift = size * 0.12 + 1.1 * share(146) * (1 - far) ** 3;
 		const tone = RUBBLE_TONES[Math.floor(share(145) * RUBBLE_TONES.length)] as Color;
-		rubbleStone(b, mx + nx * out, mz + nz * out, size, tone);
+		rubbleStone(b, mx + nx * out, mz + nz * out, size, lift, tone);
 	}
 }
 
@@ -2658,7 +2814,7 @@ function createHarbour(
 			castShadows: true,
 		}),
 		'rubble',
-		{ ...WALL_STONE, tide: true },
+		{ ...WALL_STONE, tide: true, climb: 0 },
 	);
 
 	// The breakwater's rocks: angular, in mixed sizes, heaped on both sides of its top.
@@ -3953,8 +4109,8 @@ function lanternGlass(): Build {
 interface Nightwork {
 	/** The lamp glass's material, which the night switches on. */
 	readonly headMaterial: LampGlass;
-	/** Adds a lamp's foot to the pool's list. */
-	lamp(x: number, y: number, z: number): void;
+	/** Adds a lamp's foot to the pool's list, with its share of a street lamp's light. */
+	lamp(x: number, y: number, z: number, share: number): void;
 	/** Takes a batch of glowing glass as one of the town's own. */
 	head(batch: InstanceBatch): void;
 	/** Takes the windows' glass, whose rooms light up with the hour. */
@@ -3973,6 +4129,33 @@ export interface TownOptions {
 	 * frame. Left out, they load in the first view.
 	 */
 	readonly load?: LoadGltfOptions;
+	/** The ground, whose grass and earth climb the foot of the town's walls. */
+	readonly ground?: TerrainGround;
+}
+
+/** The meters round the town's middle that the picture of its ground covers, and its samples. */
+const PICTURE_SIZE = 280;
+const PICTURE_SAMPLES = 512;
+/** How far under the paving the picture lays the ground, in meters, so no grass climbs a wall there. */
+const UNDER_PAVING = 6;
+
+/**
+ * The picture of the town's ground for the walls that stand in it. Under the roads, the square and
+ * the harbor it lies far below the paving.
+ */
+function townGround(ctx: SketchContext, ground: TerrainGround): GroundPicture {
+	const floor = squareFloor();
+	const paved = (x: number, z: number) =>
+		roadEdge(x, z) < 0.6 ||
+		harbourShare(x, z) > 0.05 ||
+		(Math.abs(x - floor.x) < floor.halfX + 0.3 && Math.abs(z - floor.z) < floor.halfZ + 0.3);
+	return groundPicture(ctx, {
+		...ground,
+		height: (x, z) => ground.height(x, z) - (paved(x, z) ? UNDER_PAVING : 0),
+		center: [TOWN.x, TOWN.z],
+		size: PICTURE_SIZE,
+		resolution: PICTURE_SAMPLES,
+	});
 }
 
 /** The town's night, made before the town draws, so the first frame's lamps can glow. */
@@ -3982,7 +4165,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 	const headMaterial = lampGlass(ctx);
 	const heads: InstanceBatch[] = [];
 	let panes: WindowGlass | undefined;
-	const places: number[] = [];
+	const places: { x: number; y: number; z: number; share: number }[] = [];
 	const lights = Array.from({ length: pool }, () =>
 		scene.createPointLight({
 			color: [...LAMP_GLOW],
@@ -3991,24 +4174,18 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			castShadows: false,
 		}),
 	);
-	/** The lamps that the pool holds, as indices into the places, by step of three. */
-	let held: number[] = [];
+	/** The lamps that the pool holds, from the nearest on. */
+	let held: typeof places = [];
 	let at: [number, number, number] | undefined;
 	const take = (eye: readonly [number, number, number]): void => {
-		const near: { d: number; k: number }[] = [];
-		for (let k = 0; k < places.length; k += 3) {
-			const dx = (places[k] as number) - eye[0];
-			const dy = (places[k + 1] as number) - eye[1];
-			const dz = (places[k + 2] as number) - eye[2];
-			near.push({ d: dx * dx + dy * dy + dz * dz, k });
-		}
-		near.sort((a, b) => a.d - b.d);
-		held = near.slice(0, lights.length).map((one) => one.k);
+		const away = (p: (typeof places)[number]) =>
+			(p.x - eye[0]) ** 2 + (p.y - eye[1]) ** 2 + (p.z - eye[2]) ** 2;
+		held = [...places].sort((a, b) => away(a) - away(b)).slice(0, lights.length);
 	};
 	return {
 		headMaterial,
-		lamp(x, y, z) {
-			places.push(x, y, z);
+		lamp(x, y, z, share) {
+			places.push({ x, y, z, share });
 		},
 		head(batch) {
 			heads.push(batch);
@@ -4032,22 +4209,21 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			}
 			for (let i = 0; i < lights.length; i++) {
 				const light = lights[i] as PointLight;
-				const k = held[i];
-				if (k === undefined) {
+				const place = held[i];
+				if (!place) {
 					light.setVisible(false);
 					continue;
 				}
 				light.setVisible(true);
-				light.setPosition(
-					places[k] as number,
-					(places[k + 1] as number) + 3.8,
-					places[k + 2] as number,
-				);
-				light.setIntensity(POOL_LUMEN * lamps);
+				light.setPosition(place.x, place.y + 3.8, place.z);
+				light.setIntensity(POOL_LUMEN * lamps * place.share);
 			}
 		},
 	};
 }
+
+/** The share of a street lamp's light that a lantern on a wall casts. */
+const WALL_LAMP_SHARE = 0.55;
 
 /** Stands the lantern glass of each lamp, and gives them to the night. */
 function standHeads(
@@ -4061,8 +4237,10 @@ function standHeads(
 	});
 	places.forEach((p, k) => {
 		row(heads, k, p.x, p.y, p.z, 0);
-		// A lamp on a wall lights it from a little farther out, so no burnt spot shows behind it.
-		night.lamp(p.x + (p.out?.[0] ?? 0), p.y, p.z + (p.out?.[1] ?? 0));
+		// A lamp on a wall lights it more weakly and from farther out, so the light falls off softly
+		// over the whole front and no burnt spot shows behind the glass.
+		if (p.out) night.lamp(p.x + p.out[0], p.y, p.z + p.out[1], WALL_LAMP_SHARE);
+		else night.lamp(p.x, p.y, p.z, 1);
 	});
 	heads.markDirty();
 	heads.setActiveCount(0);
@@ -4112,8 +4290,11 @@ export function streetLampPlaces(): { x: number; y: number; z: number; yaw: numb
 	return places;
 }
 
-/** Where the church's lantern hangs from its door, sideways, over the paving and out from the wall. */
-const CHURCH_LANTERN = { x: 2.6, y: 0.4, z: 0.75 } as const;
+/**
+ * Where the church's lantern hangs from its door, sideways, over the paving and out from the wall, and how
+ * much farther out its light stands.
+ */
+const CHURCH_LANTERN = { x: 2.6, y: 0.4, z: 0.53, out: 1.9 } as const;
 
 /** The house kind with a balcony over its door, as `kit.ts` numbers it. */
 const BALCONY_HOUSE = 7;
@@ -4121,7 +4302,7 @@ const BALCONY_HOUSE = 7;
  * Where a house's lantern hangs from its door, sideways, over the ground and out from the wall, and how
  * much farther out its light stands.
  */
-const HOUSE_LANTERN = { x: -2.35, y: -0.95, z: 0.66, out: 0.9 } as const;
+const HOUSE_LANTERN = { x: -2.35, y: -0.95, z: 0.44, out: 2.1 } as const;
 
 /** The lanterns at the doors of the town's balcony houses, whose tall fronts no street lamp reaches. */
 function houseLanterns() {
@@ -4160,6 +4341,7 @@ function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		y: groundHeight(SQUARE.x, SQUARE.z) + CHURCH_LANTERN.y,
 		z: CHURCH_AT.z + CHURCH_DOOR.z + CHURCH_LANTERN.z,
 		yaw: 0,
+		out: [0, CHURCH_LANTERN.out] as const,
 	};
 	const lanterns = [church, ...houseLanterns()];
 	const iron = scene.createInstances(geometry.fromArrays(finish(wallLantern())), lanterns.length, {
@@ -4350,7 +4532,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	return {
 		update: square.fountain.update,
 		settle: () =>
-			(settled ??= settleLandmarks(ctx, kit, night, waiting, options.load).then((failure) => ({
+			(settled ??= settleLandmarks(ctx, kit, night, waiting, options).then((failure) => ({
 				night,
 				failure,
 			}))),
@@ -4394,6 +4576,7 @@ function landmarkSurfaces(
 		drift: 0.5,
 		unwrapped: 1.3,
 		courses: 0.55,
+		climb: FOOT_CLIMB,
 	});
 	const shaft = townSurface(ctx, scans, 'plaster', { unwrapped: 1.6, drift: 0.3 });
 	const walls = townSurface(ctx, scans, 'plaster', {
@@ -4402,6 +4585,7 @@ function landmarkSurfaces(
 		stains: 1,
 		// The cornices of the aisles, the nave, the tower's middle and its top.
 		ledges: [6.1, 10.6, 15.9, 21.5],
+		climb: FOOT_CLIMB,
 		relief: 1.4,
 		drift: 0.35,
 	});
@@ -4507,7 +4691,7 @@ async function settleLandmarks(
 	kit: KitLandmarks,
 	night: Nightwork,
 	waiting: readonly Parameters<Surfaces['later']>[],
-	load?: LoadGltfOptions,
+	{ load, ground }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
@@ -4516,7 +4700,7 @@ async function settleLandmarks(
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.
-	const [scans, models, houseModels, props, objects] = await Promise.all([
+	const [loaded, models, houseModels, props, objects] = await Promise.all([
 		loadTownScans(ctx, load).catch((error: unknown) =>
 			missed('the scanned surfaces are unavailable, so the painted ones stand', error),
 		),
@@ -4533,6 +4717,7 @@ async function settleLandmarks(
 			missed('the object models are unavailable, so the code-built furniture stands', error),
 		),
 	]);
+	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
 	if (scans)
 		for (const [dressed, name, look] of waiting)
 			dressed.setMaterial(townSurface(ctx, scans, name, look));

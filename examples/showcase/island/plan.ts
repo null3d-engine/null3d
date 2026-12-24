@@ -420,8 +420,10 @@ export function groundHeight(x: number, z: number): number {
 	return bakedHeight(x, z);
 }
 
-/** The sides of the grids that the ground is drawn on where a visitor stands close, in cells. */
-const DRAWN_GRIDS = [1024, 768] as const;
+/** The sides of the grids that the ground is drawn on near the camera and a little way off, in cells. */
+const DRAWN_GRIDS = [1024, 768, 512, 384] as const;
+/** How far over the ground a thin sheet may lie to clear the ground's faces, in meters. */
+const MOST_LIFT = 0.28;
 
 /**
  * The height of the ground's drawn faces at a point, or of the ground itself where that is higher. A
@@ -429,7 +431,8 @@ const DRAWN_GRIDS = [1024, 768] as const;
  * straight faces that span each of the ground's hollows.
  */
 export function facedGround(x: number, z: number): number {
-	let high = groundHeight(x, z);
+	const ground = groundHeight(x, z);
+	let high = ground;
 	for (const cells of DRAWN_GRIDS) {
 		const side = GROUND / cells;
 		const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
@@ -447,7 +450,7 @@ export function facedGround(x: number, z: number): number {
 				: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
 		high = Math.max(high, one, other);
 	}
-	return high;
+	return Math.min(high, ground + MOST_LIFT);
 }
 
 /** The ground's steepness at a point, as the rise over the run. */

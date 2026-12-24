@@ -17,11 +17,12 @@
 // vehicle's wheels are parts of their own, each with its origin on its axle, so a scene turns each
 // by the distance travelled over its radius.
 
-import type { LoadGltfOptions, Prefab, SketchContext, Texture } from '@null3d/engine';
+import type { LoadGltfOptions, Material, Prefab, SketchContext, Texture } from '@null3d/engine';
 import type { OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
 import { OBJECTS_MODEL } from './objects';
+import { vehicleGlass, vehiclePaint } from './surfaces';
 import type {
 	PersonModel,
 	TintRole,
@@ -324,7 +325,7 @@ const WHEELS = [
 ] as const;
 
 /** The radius of each vehicle's wheels, in meters. */
-const WHEEL_RADIUS = { hatchback: 0.31, minibus: 0.36 } as const;
+const WHEEL_RADIUS = { hatchback: 0.29, minibus: 0.34 } as const;
 
 /** A part of the file that may be missing, such as a wheel that an older build merged into its tyres. */
 function optionalModelPart(part: (name: string) => Part, name: string): Part | undefined {
@@ -356,18 +357,19 @@ function vehicleParts(
 	part: (name: string) => Part,
 	name: 'hatchback' | 'minibus',
 	hidden: string[],
+	looks: { readonly paint: Material; readonly glass: Material },
 ): TrafficPart[] {
 	const parts: TrafficPart[] = [];
-	const add = (id: string, tint?: TintRole): boolean => {
+	const add = (id: string, tint?: TintRole, material?: Material): boolean => {
 		const found = optionalModelPart(part, `${name}-${id}`);
 		if (!found) return false;
-		parts.push(trafficPartOf(found, tint));
+		parts.push({ ...trafficPartOf(found, tint), ...(material && { material }) });
 		hidden.push(`${name}-${id}`);
 		return true;
 	};
-	if (!add('hull', 'paint')) throw new Error(`${LIFE_MODEL} has no ${name}-hull`);
-	if (name === 'minibus') add('band', 'accent');
-	add('glass');
+	if (!add('hull', 'paint', looks.paint)) throw new Error(`${LIFE_MODEL} has no ${name}-hull`);
+	if (name === 'minibus') add('band', 'accent', looks.paint);
+	add('glass', undefined, looks.glass);
 	add('trim');
 	// A file that predates the four wheels carries one tyres part, which cannot spin.
 	if (!add('tyres')) {
@@ -421,9 +423,10 @@ function walkerOf(
  * hides are built from every model in the file, so a copy draws only the walker that it stands.
  */
 export async function loadLifeModels(
-	{ assets }: SketchContext,
+	ctx: SketchContext,
 	load?: LoadGltfOptions,
 ): Promise<TrafficModels> {
+	const { assets } = ctx;
 	const [prefab, objects] = await Promise.all([
 		assets.loadGltf(LIFE_MODEL, load),
 		// Without the scanned objects, every parked car stands uncovered.
@@ -431,8 +434,9 @@ export async function loadLifeModels(
 	]);
 	const part = partsOf(prefab);
 	const hidden: string[] = [];
-	const car = vehicleParts(part, 'hatchback', hidden);
-	const bus = vehicleParts(part, 'minibus', hidden);
+	const looks = { paint: vehiclePaint(ctx), glass: vehicleGlass(ctx) };
+	const car = vehicleParts(part, 'hatchback', hidden, looks);
+	const bus = vehicleParts(part, 'minibus', hidden, looks);
 	// A walker copy hides the other kinds' walkers and every far proxy. A skinned mesh sits under
 	// the copy's own group, with no rig object above it, so the meshes of the other walkers hide
 	// one by one.

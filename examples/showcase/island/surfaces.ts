@@ -5,6 +5,7 @@
 // The scans keep their own detail, while the mesh's vertex colors and each copy's color set the
 // tone, so the same plaster serves a white house and an ochre one.
 import type { LoadTextureOptions, Material, SketchContext, Texture } from '@null3d/engine';
+import type { GroundPicture } from '@null3d/engine/ground';
 import { sampleUrl } from '../../lib/samples';
 
 /** The arrays of the town's scanned surfaces. */
@@ -12,6 +13,8 @@ export interface TownScans {
 	readonly color: Texture;
 	readonly normal: Texture;
 	readonly rough: Texture;
+	/** The ground that the walls stand in, for the surfaces whose foot blends into it. */
+	readonly ground?: GroundPicture;
 }
 
 /** The files of the arrays. */
@@ -20,6 +23,13 @@ export const SCAN_FILES = [
 	sampleUrl('sources/materials/island-town/town-normal.ktx2'),
 	sampleUrl('sources/materials/island-town/town-rough.ktx2'),
 ] as const;
+
+/** The shader's bits for what else a surface shows. */
+const SCATTER = 1;
+const CUT = 2;
+const TIDE = 4;
+/** The place over those bits where the number of boards starts. */
+const BOARDS = 8;
 
 /** Loads the town's scanned surfaces. */
 export async function loadTownScans(
@@ -59,36 +69,36 @@ export type ScanName = keyof typeof SCANS;
 
 const TOWN_SURFACE = /* wgsl */ `
 #import null3d::noise::{value2, value3, random2}
+#import null3d::ground::{
+    ground_away, ground_beside, ground_distance, ground_fold, ground_height, ground_known,
+    ground_normal, ground_place, ground_reach, ground_share, ground_sides, ground_strongest,
+    ground_tint, ground_turn, ground_weights,
+}
 
 struct Uniforms {
     // The scan's layer, and the repeats that a meter holds.
     layer: f32,
     repeats: f32,
+    // The meters that one unit of the mesh's texture coordinates covers up a wall, whose zero is the
+    // wall's foot, and 0 for a mesh whose coordinates say nothing of its height.
+    foot: f32,
+    // How stained the wall is, from 0 to 1.
+    stains: f32,
     // The scan's mean color.
     mean: vec3f,
     // How deep the relief reads, with 1 for the scan's own.
     relief: f32,
+    // The heights of the wall's ledges, in meters over its foot, from which the rain's streaks run.
+    // A height of 0 is no ledge.
+    ledges: vec4f,
     // How far the tone wanders over meters, from 0 to 1.
     drift: f32,
     // How much of the scan's own hue shows, from 0 for its light and dark alone to 1.
     hue: f32,
-    // The meters that one unit of the mesh's texture coordinates covers up a wall, whose zero is the
-    // wall's foot, and 0 for a mesh whose coordinates say nothing of its height.
-    foot: f32,
-    // How stained the wall is, and how much plaster has come off its rubble, each from 0 to 1.
-    stains: f32,
+    // How much plaster has come off the wall's rubble, from 0 to 1.
     bare: f32,
-    // 1 breaks the scan's repeat: areas of the wall take the scan at places of their own.
-    scatter: f32,
-    // The heights of the wall's ledges, in meters over its foot, from which the rain's streaks run.
-    // A height of 0 is no ledge.
-    ledges: vec4f,
     // 1 lays the scan by the mesh's own texture coordinates, for a curved surface.
     unwrapped: f32,
-    // How wet the surface is, from 0 to 1.
-    wet: f32,
-    // How many boards one repeat of the scan holds, for small parts that show no gaps, or 0.
-    planks: f32,
     // How far the edge of a road breaks up, with 1 for an old one. The mesh's first texture
     // coordinate is then the way in from the edge, in meters.
     crumble: f32,
@@ -96,17 +106,45 @@ struct Uniforms {
     loose: f32,
     // How much pale dust lies on that edge, from 0 to 1.
     dust: f32,
-    // 1 for cut stone, which shows its own pores, tool marks, clouds of tone and lichen.
-    cut: f32,
     // The height of a course of cut blocks, in meters, whose joints the shader draws, or 0.
     courses: f32,
-    // 1 for a wall that stands in the sea, with the dark band of the waves and weed at its foot.
-    tide: f32,
+    // What else the surface shows, one kind to a bit, and over those bits how many boards one repeat
+    // of the scan holds, for small parts that show no gaps, or 0.
+    kinds: f32,
+    // How high the ground's own maps climb the wall's foot, in meters, or 0.
+    climb: f32,
+    // The height that the ground's picture counts from, and the pictures that a meter holds.
+    groundBase: f32,
+    groundScale: f32,
+    // Where the picture starts.
+    groundPlace: vec2f,
 }
+
+/// Breaks the scan's repeat: areas of the wall take the scan at places of their own.
+const SCATTER: u32 = 1u;
+/// Cut stone, which shows its own pores, tool marks, clouds of tone and lichen.
+const CUT: u32 = 2u;
+/// A wall that stands in the sea, with the dark band of the waves and weed at its foot.
+const TIDE: u32 = 4u;
 
 var scanColor: texture_2d_array<f32>;
 var scanNormal: texture_2d_array<f32>;
 var scanRough: texture_2d_array<f32>;
+var groundHeights: texture_2d_array<f32>;
+var groundTints: texture_2d<f32>;
+var groundColors: texture_2d_array<f32>;
+
+/// The meters that one repeat of each of the ground's layers covers.
+const GROUND_TILES: vec4f = vec4f(3.0, 3.5, 8.0, 5.6);
+
+fn is(kind: u32) -> bool {
+    return (u32(material.kinds + 0.5) & kind) != 0u;
+}
+
+/// How many boards one repeat of the scan holds, or 0 for a surface that shows it whole.
+fn boards() -> f32 {
+    return floor((material.kinds + 0.5) / 8.0);
+}
 
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
 const RUBBLE: i32 = 1;
@@ -169,14 +207,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let dy = dpdy(place);
     // The number of the area that a place lies in, whose whole part names the area's own shift.
     let area = 9.0 * (0.7 * value3(p * 0.37 + 5.0) + 0.3 * value3(p * 1.3 + 41.0));
-    if (material.scatter > 0.5) {
+    if (is(SCATTER)) {
         place += sin(vec2f(3.7, 7.3) * floor(area)) * 5.0;
     }
-    if (material.planks > 0.5) {
+    if (boards() > 0.5) {
         // Small painted parts take the smooth middle of one board, back and forth, so no gap between
         // the scan's boards crosses a slat, and no scratch shows as a carving with its mirror image.
-        let wide = PLANK_SHARE / material.planks;
-        place.x = (PLANK_CLEAN + 0.5 * (1.0 - PLANK_SHARE)) / material.planks + wide * abs(fract(place.x / (2.0 * wide)) * 2.0 - 1.0);
+        let wide = PLANK_SHARE / boards();
+        place.x = (PLANK_CLEAN + 0.5 * (1.0 - PLANK_SHARE)) / boards() + wide * abs(fract(place.x / (2.0 * wide)) * 2.0 - 1.0);
         place.y = PLANK_START + PLANK_LENGTH * abs(fract(place.y / (2.0 * PLANK_LENGTH)) * 2.0 - 1.0);
     }
     if (material.unwrapped > 0.5) {
@@ -196,7 +234,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // roughness and the occlusion.
     var lie = textureSampleGrad(scanNormal, scanNormalSampler, place, layer, dx, dy).ga;
     var rough = textureSampleGrad(scanRough, scanRoughSampler, place, layer, dx, dy).ga;
-    if (material.scatter > 0.5 && fract(area) > 0.55) {
+    if (is(SCATTER) && fract(area) > 0.55) {
         // Toward the next area the wall changes to that area's shift. The brighter stone of the two
         // stays longer, so the change runs along stones and leaves no blurred band.
         let next = place + (sin(vec2f(3.7, 7.3) * (floor(area) + 1.0)) - sin(vec2f(3.7, 7.3) * floor(area))) * 5.0;
@@ -293,7 +331,7 @@ fn surface(input: SurfaceInput) -> Surface {
         }
     }
 
-    if (material.cut > 0.5) {
+    if (is(CUT)) {
         let bend = vec3f(value3(p * 4.3 + 7.0), value3(p * 4.3 + 37.0), value3(p * 4.3 + 71.0)) - 0.5;
         let q = p + 0.3 * bend;
         // Clouds of warm and gray run through the block, with darker veins of dirt in the low parts.
@@ -323,7 +361,8 @@ fn surface(input: SurfaceInput) -> Surface {
         let gap = min(min(fract(slid), 1.0 - fract(slid)) * BLOCK_LONG, min(fract(laid.y), 1.0 - fract(laid.y))) * material.courses;
         let pixel = max(length(dp1), length(dp2));
         let wander = 0.005 * value3(p * 23.0);
-        let joint = (1.0 - smoothstep(0.004 + wander, 0.012 + wander + pixel, gap)) * (1.0 - smoothstep(0.02, 0.08, pixel));
+        let joint = (1.0 - smoothstep(0.004 + wander, 0.012 + wander + pixel, gap)) * (1.0 - smoothstep(0.02, 0.08, pixel))
+            * (0.012 + wander) / (0.012 + wander + pixel);
         color *= (0.84 + 0.26 * block.x) * mix(vec3f(1.0), vec3f(0.97, 1.0, 1.04), block.y);
         color = mix(color, color * vec3f(0.34, 0.31, 0.27), joint);
         occlusion *= 1.0 - 0.5 * joint;
@@ -332,8 +371,8 @@ fn surface(input: SurfaceInput) -> Surface {
         roughness = mix(roughness, 1.0, joint);
         color *= 1.0 + 0.1 * worn * (1.0 - joint);
     }
-    var soaked = material.wet;
-    if (material.tide > 0.5) {
+    var soaked = 0.0;
+    if (is(TIDE)) {
         let side = dot(p, along);
         let height = p.y + 0.3 * (value2(vec2f(side * 0.7, 2.0)) - 0.5) + 0.16 * (value2(vec2f(side * 5.3, p.y * 3.0)) - 0.5);
         // Splashes reach high and dry in runs, the swell keeps a dark band wet, and weed grows under it.
@@ -349,11 +388,54 @@ fn surface(input: SurfaceInput) -> Surface {
         roughness = mix(1.0, roughness, smoothstep(-0.15, 0.05, p.y));
     }
 
-    s.baseColor = color * (1.0 - 0.45 * material.wet);
+    s.baseColor = color;
     s.roughness = mix(clamp(roughness, 0.05, 1.0), 0.18, soaked);
     s.occlusion *= occlusion;
     let rise = sqrt(max(1.0 - dot(bent, bent), 0.05));
-    let mapped = normalize(right * bent.x + top * bent.y + n * rise);
+    var mapped = normalize(right * bent.x + top * bent.y + n * rise);
+    if (material.climb > 0.0) {
+        let at = p.xz * material.groundScale + material.groundPlace;
+        let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
+        let above = p.y - ground_height(shape, material.groundBase);
+        let reach = ground_reach(material.climb, n, p) * ground_known(at);
+        let lie = ground_normal(shape);
+        let away = ground_away(ground_distance(above, lie), reach);
+        if (away < reach * 2.0) {
+            // The wall's foot wears the grass and the earth that lie against it, folded up its side,
+            // and takes their light and their shade.
+            let tint = ground_tint(textureSampleGrad(groundTints, groundTintsSampler, at, dp1.xz * material.groundScale, dp2.xz * material.groundScale));
+            let cover = textureSampleLevel(groundHeights, groundHeightsSampler, at, 1, 0.0);
+            let weights = ground_strongest(ground_weights(cover));
+            let sides = ground_sides(n);
+            var grown = vec4f(0.0);
+            var total = 0.0;
+            for (var k = 0; k < 4; k++) {
+                if (weights[k] <= 0.0) {
+                    continue;
+                }
+                let scale = 1.0 / GROUND_TILES[k];
+                var one = vec4f(0.0);
+                for (var side = 0; side < 3; side++) {
+                    if (sides[side] <= 0.0) {
+                        continue;
+                    }
+                    let fold = ground_fold(n, side);
+                    one += sides[side] * textureSampleGrad(groundColors, groundColorsSampler, ground_place(p, above, fold) * scale, k, ground_place(dp1, dp1.y, fold) * scale, ground_place(dp2, dp2.y, fold) * scale);
+                }
+                let blend = weights[k] * max(one.a * 2.0, 0.001);
+                grown += one * blend;
+                total += blend;
+            }
+            grown /= max(total, 1e-5);
+            let part = ground_share(away, reach, grown.a, clamp(dot(share, vec3f(0.3)), 0.0, 1.0), 0.25);
+            let turn = ground_turn(n, away, reach);
+            s.baseColor = mix(s.baseColor, grown.rgb * tint.rgb, part);
+            s.roughness = mix(s.roughness, 1.0, part);
+            s.shadowOffset = ground_beside(n, above, reach, -engine_frame.sun_direction.y) * turn;
+            s.lampOffset = ground_beside(n, above, reach, 1.0) * turn;
+            mapped = normalize(mix(mapped, normalize(mix(n, lie, turn)), part));
+        }
+    }
     s.normal = mapped;
     s.diffuseNormal = mapped;
     s.ambientNormal = mapped;
@@ -385,8 +467,6 @@ export interface TownSurface {
 	readonly bare?: number;
 	/** The meters that one unit of the mesh's texture coordinates covers, for a curved surface. */
 	readonly unwrapped?: number;
-	/** How wet the surface is, from 0 to 1. */
-	readonly wet?: number;
 	/**
 	 * How far the edge of a road breaks up, with 1 for an old one. The mesh's first texture coordinate
 	 * is then the way in from the edge, in meters.
@@ -402,6 +482,11 @@ export interface TownSurface {
 	readonly tide?: boolean;
 	/** What the scan's own roughness is multiplied by. */
 	readonly roughness?: number;
+	/**
+	 * How high the ground's own maps climb the foot of a wall that stands in open ground, in meters.
+	 * None is the default, and for a page whose scans come without the ground.
+	 */
+	readonly climb?: number;
 }
 
 /** A material that draws one of the town's scanned surfaces. */
@@ -420,7 +505,6 @@ export function townSurface(
 		bare = 0,
 		ledges = [0, 0, 0, 0],
 		unwrapped = 0,
-		wet = 0,
 		planks = 0,
 		crumble = 0,
 		loose = 0,
@@ -428,8 +512,10 @@ export function townSurface(
 		courses = 0,
 		tide = false,
 		roughness = 1,
+		climb = 0,
 	}: TownSurface = {},
 ): Material {
+	const ground = climb > 0 ? scans.ground : undefined;
 	return materials.shader({
 		wgsl: TOWN_SURFACE,
 		vertexColors: true,
@@ -446,19 +532,29 @@ export function townSurface(
 			foot,
 			stains,
 			bare,
-			scatter: name === 'rubble' ? 1 : 0,
 			ledges,
 			unwrapped,
-			wet,
-			planks,
 			crumble,
 			loose,
 			dust,
-			cut: name === 'limestone' ? 1 : 0,
 			courses,
-			tide: tide ? 1 : 0,
+			kinds:
+				(name === 'rubble' ? SCATTER : 0) +
+				(name === 'limestone' ? CUT : 0) +
+				(tide ? TIDE : 0) +
+				BOARDS * planks,
+			climb: ground ? climb : 0,
+			groundBase: ground?.uniforms.groundBase ?? 0,
+			// The picture is square, so one scale serves both its sides.
+			groundScale: ground?.uniforms.groundArea[2] ?? 0,
+			groundPlace: ground ? [ground.uniforms.groundArea[0], ground.uniforms.groundArea[1]] : [0, 0],
 		},
-		textures: { scanColor: scans.color, scanNormal: scans.normal, scanRough: scans.rough },
+		textures: {
+			scanColor: scans.color,
+			scanNormal: scans.normal,
+			scanRough: scans.rough,
+			...(ground && { ...ground.textures, groundColors: ground.maps.color }),
+		},
 	});
 }
 
@@ -573,6 +669,87 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
+const VEHICLE_PAINT = /* wgsl */ `
+/// The pale dust of the island's roads.
+const DUST: vec3f = vec3f(0.3, 0.25, 0.18);
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    // The first texture coordinate tells how much dust lies here, which hides the coat's shine.
+    let dust = clamp(input.uv.x, 0.0, 1.0);
+    s.baseColor = mix(s.baseColor, DUST, 0.75 * dust);
+    s.roughness = 0.5 + 0.4 * dust;
+    s.clearcoat = 1.0 - 0.9 * dust;
+    s.clearcoatRoughness = 0.05 + 0.3 * dust;
+    s.clearcoatNormal = input.normal;
+    return s;
+}
+`;
+
+/** A vehicle's paint under a clear coat, with road dust where the mesh's texture coordinates put it. */
+export function vehiclePaint({ materials }: Pick<SketchContext, 'materials'>): Material {
+	return materials.shader({ wgsl: VEHICLE_PAINT });
+}
+
+const VEHICLE_GLASS = /* wgsl */ `
+/// The meters that the texture coordinates cover, along the vehicle and up, and the depth, in
+/// meters, that the vertex color's red counts in.
+const PLACE: vec2f = vec2f(5.0, 2.4);
+const DEEP: f32 = 4.0;
+/// The share of the cabin's depth at which the near seats stand, and the space from seat to seat.
+const SEAT_DEPTH: f32 = 0.35;
+const SEAT_STEP: f32 = 0.78;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.metalness = 0.0;
+    s.roughness = 0.06;
+    let at = vec2f(input.uv.x, 1.0 - input.uv.y) * PLACE;
+    // A lens has no place of its own, and keeps the color of its mesh.
+    if (at.y < 0.1) { return s; }
+    let n = normalize(input.normal);
+    let along = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0));
+    let up = cross(n, along);
+    // The coordinates may run either way along the glass.
+    let run = dot(dpdx(input.relativePosition), along) * dpdx(input.uv.x)
+        + dot(dpdy(input.relativePosition), along) * dpdy(input.uv.x);
+    let ray = -input.viewDirection;
+    let ahead = max(dot(ray, -n), 0.15);
+    let slide = vec2f(dot(ray, along) * select(-1.0, 1.0, run >= 0.0), dot(ray, up)) / ahead;
+
+    // The eye's ray goes on through the glass, past the near seats to the cabin's far side.
+    let room = s.baseColor;
+    let low = room.g * PLACE.y;
+    let high = room.b * PLACE.y;
+    let far = at + slide * room.r * DEEP;
+    let near = at + slide * room.r * DEEP * SEAT_DEPTH;
+    // Daylight comes in by the far windows, between their posts.
+    let post = abs(fract(far.x / 1.05) - 0.5) * 1.05;
+    let open = smoothstep(low - 0.02, low + 0.02, far.y) * (1.0 - smoothstep(high - 0.02, high + 0.02, far.y))
+        * (1.0 - smoothstep(0.46, 0.49, post));
+    var color = mix(vec3f(0.02, 0.018, 0.016), vec3f(0.13, 0.145, 0.15), open);
+    color = mix(color, vec3f(0.05, 0.047, 0.042), smoothstep(high, high + 0.03, far.y));
+    // The seats' backs and their headrests stand dark against it.
+    let side = abs(fract(near.x / SEAT_STEP) - 0.5) * SEAT_STEP;
+    let shoulder = low + 0.2 - 0.12 * smoothstep(0.14, 0.24, side);
+    let back = (1.0 - smoothstep(0.22, 0.235, side)) * (1.0 - smoothstep(shoulder - 0.01, shoulder + 0.01, near.y));
+    let rest = (1.0 - smoothstep(0.11, 0.125, side)) * (1.0 - smoothstep(low + 0.33, low + 0.345, near.y))
+        * smoothstep(low + 0.2, low + 0.215, near.y);
+    color = mix(color, vec3f(0.03, 0.027, 0.024), max(back, rest));
+    s.baseColor = color;
+    s.roughness = 0.03;
+    return s;
+}
+`;
+
+/**
+ * A vehicle's windows and lenses. A window mirrors the sky, most at a flat angle, and behind it lies a
+ * dim cabin with its seats and the windows of its far side, which slide as the eye moves.
+ */
+export function vehicleGlass({ materials }: Pick<SketchContext, 'materials'>): Material {
+	return materials.shader({ wgsl: VEHICLE_GLASS, vertexColors: true, ior: 1.75 });
+}
+
 const LAMP_GLASS = /* wgsl */ `
 /// The light of a lit lamp, from 0 to 1.
 struct Uniforms { glow: f32 }
@@ -584,7 +761,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.roughness = 1.0;
     // Far off, the lantern is smaller than a pixel. Its glare keeps it a point of light there.
     let away = length(input.relativePosition) / 45.0;
-    s.emissive = vec3f(1.0, 0.56, 0.22) * (material.glow * 2.4 * clamp(away * away, 1.0, 14.0));
+    s.emissive = vec3f(1.0, 0.56, 0.22) * (material.glow * 3.6 * clamp(away * away, 1.0, 9.3));
     return s;
 }
 `;
