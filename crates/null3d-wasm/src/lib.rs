@@ -1402,16 +1402,37 @@ pub fn record_frame(
     built: u32,
     draws: u32,
 ) -> u32 {
-    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
-    if heap_reserve_spent() {
-        let failed = reserve_spent_failure();
-        take_back_reserve();
+    let spent = heap_reserve_spent();
+    let failed = if spent {
+        reserve_spent_failure()
+    } else {
+        record_whole_frame(frame, width, height, scale, built, draws)
+    };
+    if failed != 0 {
+        // Every failure ends here, so no frame publishes the list that its parity held before, and
+        // the next frame uploads what this one did not.
         with_engine(|e| {
+            e.structure_changed |= e.renderer.skip(frame);
             e.renderer.settings_mut().materials_mut().end_frame();
             0
         });
-        return failed;
     }
+    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
+    if spent {
+        take_back_reserve();
+    }
+    failed
+}
+
+/// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
+fn record_whole_frame(
+    frame: u32,
+    width: u32,
+    height: u32,
+    scale: u32,
+    built: u32,
+    draws: u32,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
     };

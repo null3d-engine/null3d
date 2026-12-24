@@ -1216,6 +1216,15 @@ impl Clusters {
         (set.id == slot.id && set.current).then(|| set.clusters.order())
     }
 
+    /// Makes every batch's clusters stale, after a frame that did not look at the rows that changed
+    /// in it. Each batch at rest builds its clusters again when a frame next refreshes them.
+    pub(super) fn go_stale(&mut self) {
+        for set in &mut self.sets {
+            set.current = false;
+            set.unfit = false;
+        }
+    }
+
     /// Keeps a static batch's clusters in step with its rows: they go stale while the batch
     /// changes, and once it is at rest, with `active` rows whose spheres are `spheres` and whose
     /// cells are `cells`, they are built again, to upload their order. Returns the number of
