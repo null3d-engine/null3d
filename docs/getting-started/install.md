@@ -103,18 +103,22 @@ The plugin compiles the WGSL in your project on each build and each start of the
 - Every template literal that a `/* wgsl */` comment tags, in a script.
 - Every custom material, post effect and tone curve, built into the engine's own templates.
 
+On the dev server, a custom material compiles one build at a time. The start compiles the build without features, which finds most errors. Each other build compiles when a page first draws with it. A build of the project compiles them all.
+
 A file that the `shaders.modules` option lists compiles with each shader that imports it.
 
 A compile can take most of a second, and a project has many. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
 
+The cache takes up to 4 GB. Above that, the plugin deletes the entries that no build has used for longest. It deletes only its own files.
+
 <details>
 <summary>Technical details: what the cache keys on</summary>
 
-An entry's key is a hash of the WGSL, the path it came from, the project's shared modules that it reaches, the variant spec given to the compiler, and the compiler's version. That version is the engine's version plus the shader build's own stamp, so any engine or compiler upgrade misses every entry.
+An entry's key is a hash of the WGSL, the path it came from, the project's shared modules that it reaches, the variant spec or the one build asked of the compiler, and the compiler's version. That version is the engine's version plus the shader build's own stamp, so any engine or compiler upgrade misses every entry.
 
 </details>
 
-The first build has no cached results, so it compiles every shader in the project and pauses while it does. It also downloads the engine's shader set once for the machine, as [The build's one download](network-use.md#the-builds-one-download) explains. The plugin prints a line that names the file it is compiling and the cache folder, so the pause does not look like a hang. Later builds read the cache and compile nothing.
+The first build has no cached results, so it compiles every shader in the project and pauses while it does. The dev server's first page waits only for the builds that it draws with. It also downloads the engine's shader set once for the machine, as [The build's one download](network-use.md#the-builds-one-download) explains. The plugin prints a line that names the file it is compiling and the cache folder, so the pause does not look like a hang. Later builds read the cache and compile nothing.
 
 To ignore the cache, set `NULL3D_NO_CACHE=1`, or start the dev server with Vite's `--force`. To clear it, delete the folder:
 

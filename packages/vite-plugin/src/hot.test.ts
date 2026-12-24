@@ -132,7 +132,7 @@ describe('hot state', () => {
 describe('the hot client', () => {
 	it("fires the engine's event with the updates, and closes Vite's overlay", () => {
 		expect(WGSL_UPDATE_EVENT).toBe(ENGINE_EVENT);
-		const code = hotClientCode(false);
+		const code = hotClientCode('/@null3d/words', false);
 		expect(code).toContain(`import.meta.hot.on("${WGSL_UPDATE_EVENT}"`);
 		expect(code).toContain(`new CustomEvent("${WGSL_UPDATE_EVENT}"`);
 		expect(code).toContain("querySelectorAll('vite-error-overlay')");
@@ -141,7 +141,7 @@ describe('the hot client', () => {
 
 	it("sends the engine's words to the dev server in a project with a shader list", () => {
 		expect(PERMUTATION_WORD_EVENT).toBe(ENGINE_WORD_EVENT);
-		const code = hotClientCode(true);
+		const code = hotClientCode('/@null3d/words', true);
 		expect(code).toContain(`globalThis.addEventListener("${PERMUTATION_WORD_EVENT}"`);
 		expect(code).toContain(`import.meta.hot.send("${PERMUTATION_WORD_EVENT}"`);
 		expect(code).toContain(`import.meta.hot.on("${UNLISTED_WORD_EVENT}"`);
@@ -152,12 +152,12 @@ describe('the hot client', () => {
 
 	it("sends each engine's GPU path to the dev server in a build that ships one path", () => {
 		expect(GPU_PATH_EVENT).toBe(ENGINE_GPU_PATH_EVENT);
-		const code = hotClientCode(false, true);
+		const code = hotClientCode('/@null3d/words', false, true);
 		expect(code).toContain(`globalThis.addEventListener("${GPU_PATH_EVENT}"`);
 		expect(code).toContain(`import.meta.hot.send("${GPU_PATH_EVENT}"`);
 		expect(code).toContain(`import.meta.hot.on("${UNSHIPPED_PATH_EVENT}"`);
 		// A project that ships both paths asks for none of it.
-		expect(hotClientCode(false, false)).not.toContain(GPU_PATH_EVENT);
+		expect(hotClientCode('/@null3d/words', false, false)).not.toContain(GPU_PATH_EVENT);
 	});
 
 	it('parses as JavaScript', () => {
@@ -165,7 +165,10 @@ describe('the hot client', () => {
 		for (const listed of [false, true])
 			for (const paths of [false, true])
 				expect(
-					() => new Function(hotClientCode(listed, paths).replaceAll('import.meta', 'meta')),
+					() =>
+						new Function(
+							hotClientCode('/@null3d/words', listed, paths).replaceAll('import.meta', 'meta'),
+						),
 				).not.toThrow();
 	});
 });

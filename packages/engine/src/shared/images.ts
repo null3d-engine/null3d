@@ -27,9 +27,11 @@
 // shaders the same way, while an HDR file still downloads or the panorama worker reads an image's
 // pixels.
 
+import { DEV } from '../errors/checks';
 import { messageOf } from '../errors/message';
 import { PERMUTATION_DRAW_INDEX, PERMUTATION_SKIN, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
+import { ShaderLoadError } from '../gpu/device-shaders';
 import type { EffectPieces } from '../gpu/effect-join';
 import { variantFor } from '../gpu/variants';
 import type { Panorama } from '../scene/panorama-files';
@@ -148,6 +150,11 @@ export interface CustomShader {
 	 */
 	readonly builds?: boolean;
 	/**
+	 * In development builds, true for a shader whose builds load one by one: each set then holds the
+	 * build of one whole permutation word.
+	 */
+	readonly words?: boolean;
+	/**
 	 * The set of builds to import first, when the shader's builds do not split by the permutation
 	 * bits that a device fixes. An effect and a tone curve take one set for each GPU path, so their
 	 * set is 0. Without it the shader takes the set of the device's bits, as a material does.
@@ -211,18 +218,22 @@ export class ImageTable {
 	 * `target`, as far as its builds that load on first use go: it holds the build, or the set that
 	 * holds it has arrived, so the backend builds the pipeline or reports its error. The first call
 	 * that needs a set asks for it, and the calls return false until it arrives. Throws E1424 when
-	 * the set failed to load.
+	 * the set failed to load. A single build of the dev server that failed throws the error of a
+	 * missing shader file instead, so the frames go on without what it draws while the page shows
+	 * the WGSL's error.
 	 */
 	buildsReady(template: number, permutation: number, target: 'wgsl' | 'glsl'): boolean {
 		const shader = this.shaders.get(template);
 		if (!shader?.builds || variantFor(shader.variants, permutation, target)) return true;
-		const set = permutation & SET_BITS;
+		const words = DEV && shader.words === true;
+		const set = words ? permutation : permutation & SET_BITS;
 		let sets = this.sets.get(template);
 		if (!sets) {
 			sets = new Map();
 			this.sets.set(template, sets);
 		}
 		const state = sets.get(set);
+		if (words && typeof state === 'string') throw new ShaderLoadError(state, state);
 		if (typeof state === 'string')
 			throw new Error(`E1424: the builds of a custom shader did not load: ${state}.`);
 		if (state === undefined) {

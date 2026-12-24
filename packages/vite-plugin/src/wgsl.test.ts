@@ -805,18 +805,16 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			});
 			try {
 				const file = await server.transformRequest('/src/tint.wgsl');
-				// The key of the hot updates follows the shader's packed records, and then the function
-				// that imports the material's builds, with the material's place in the module.
-				expect(file?.code).toMatch(/, ?"src\/tint\.wgsl", ?__null3dBuilds, ?0, ?"material"\)/);
+				// The key of the hot updates follows the shader's packed records, which hold no build. The
+				// page asks the server for each one that it draws with.
+				expect(file?.code).toMatch(/, ?"src\/tint\.wgsl"\)/);
 				const literal = await server.transformRequest('/src/tint.ts');
-				expect(literal?.code).toMatch(/, ?"src\/tint\.ts#0", ?__null3dBuilds, ?0, ?"material"\)/);
-				// The dev server serves each set of the builds from memory.
-				const sets = [
-					...(literal?.code ?? '').matchAll(/virtual:null3d\/builds\/(material-[\w-]+)/g),
-				];
-				expect(sets).toHaveLength(12);
-				const set = await server.transformRequest(`virtual:null3d/builds/${sets[0]?.[1]}`);
-				expect(set?.code).toStartWith(`export default ${UNPACK}(`);
+				expect(literal?.code).toMatch(/, ?"src\/tint\.ts#0"\)/);
+				for (const code of [file?.code, literal?.code]) {
+					expect(code).toContain('/@null3d/words#');
+					expect(code).not.toContain('virtual:null3d/builds/material');
+					expect(code).not.toContain('@fragment');
+				}
 
 				const [update] = await change('src/tint.wgsl', brighter(surface));
 				expect(update?.type).toBe('custom');
@@ -1511,7 +1509,7 @@ export { text };
 				const sent = await change('shaders/noise.wgsl', SHARED['shaders/noise.wgsl']);
 				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
 				const wall = await server.transformRequest('/src/wall.wgsl');
-				expect(wall?.code).toContain('virtual:null3d/builds/material-wgsl');
+				expect(wall?.code).toContain('/@null3d/words#');
 				// Vite updates no module whose first load failed, so the plugin reloads the page itself.
 				// Vite knows the file from the script that imports it, as the page loads that first.
 				await server.transformRequest('/src/page.ts');

@@ -4,7 +4,8 @@
 // template literal, and a full shader in a tagged template literal. Each edit must show in the
 // frame with no page reload, and the frames must draw every object meanwhile. WGSL that does not
 // compile shows in Vite's overlay while the old shader keeps drawing, and an edit that changes a
-// material's uniforms reloads the page. A failure prints what each part of the update path saw,
+// material's uniforms reloads the page. WGSL that fails only with a feature that the scene uses shows
+// its error too, as the page asks for that build. A failure prints what each part of the update path saw,
 // with times: the server's file watcher, the plugin's messages, the page's console, where the hot
 // client notes each update that reaches it, and any page load.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -37,7 +38,7 @@ const MEASURE_WINDOW_S = 1;
 
 /**
  * How long an edit may take to show. A busy machine can take more than ten seconds for the first
- * edit, which compiles every variant of a material.
+ * edit.
  */
 const EDIT_TIMEOUT_MS = 90_000;
 
@@ -201,6 +202,21 @@ for (const tier of TIERS) {
 				'struct Uniforms { strength: f32, gain: f32 }',
 			);
 			await expect.poll(() => loadOf(page).catch(() => load), { timeout: 30_000 }).not.toBe(load);
+			await shows(page, ['blue', 'red', 'blue']);
+
+			// WGSL that fails only in the builds that receive shadows compiles alone, so the update goes
+			// to the page. The page asks for the build that it draws with, and the error shows.
+			const end = '    return s;';
+			edit(tint, end, `#ifdef RECEIVE_SHADOWS\n    let bad = 1.0 2.0;\n#endif\n${end}`);
+			await expect(overlay).toBeAttached({ timeout: EDIT_TIMEOUT_MS });
+			const later = await overlay.evaluate(
+				(element) => element.shadowRoot?.querySelector('.message-body')?.textContent ?? '',
+			);
+			expect(later).toContain('null3D could not compile the WGSL:\ntint.wgsl:8:');
+			expect(later).toContain('receive_shadows');
+			expect(await columns(page)).toEqual(['blue', 'red', 'blue']);
+			edit(tint, 'let bad = 1.0 2.0;', 's.emissive = vec3f(0.0, 1.0, 0.0);');
+			await shows(page, ['green', 'red', 'blue']);
 			passed = true;
 		} finally {
 			if (!passed) for (const line of seen) console.log(`hot update path on ${tier}: ${line}`);

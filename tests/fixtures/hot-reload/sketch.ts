@@ -38,6 +38,8 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		target: [0, 0, 0],
 	});
 	scene.setActiveCamera(camera);
+	// A light with shadows, so the surfaces draw with a build that the page asks for by its features.
+	scene.createDirectionalLight({ direction: [0, 0, -1], intensity: 0.1, castShadows: true });
 	const plane = geometry.plane();
 	const surfaces = [
 		materials.shader({ wgsl: tint, uniforms: { strength: 1 } }),
@@ -45,6 +47,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		materials.shader({ wgsl: flat }),
 	];
 	surfaces.forEach((material, k) => {
-		scene.createMesh({ mesh: plane, material, position: [(k - 1) * 3, 0, 0] });
+		const position: [number, number, number] = [(k - 1) * 3, 0, 0];
+		scene.createMesh({ mesh: plane, material, position, receiveShadows: true });
 	});
 });

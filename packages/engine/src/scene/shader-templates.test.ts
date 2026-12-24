@@ -170,6 +170,53 @@ describe('the templates of compiled WGSL', () => {
 		expect(locationsOf(later)).toEqual([[0]]);
 	});
 
+	/** A shader whose builds load one by one, on the dev server. */
+	const byWord = (): CustomShader => ({ ...shader(true), words: true });
+
+	test('wait for the thread that draws before they load a build of the dev server', async () => {
+		const { templates, builds } = recording('wgsl');
+		const loads: number[] = [];
+		const later = async (_: string, word: number) => {
+			loads.push(word);
+			return { build: wgsl(word) } as unknown as ShaderVariants;
+		};
+		const template = templates.of({ key: 'a' }, () => [byWord()], later);
+		expect(loads).toEqual([]);
+		templates.answer(template, SKIN | 1);
+		await settle();
+		expect(loads).toEqual([SKIN | 1]);
+		expect(builds).toHaveLength(1);
+	});
+
+	test('never send a build of the old WGSL after a hot update, and load each again from the new', async () => {
+		const { templates, builds } = recording('wgsl');
+		let arrive = (_: ShaderVariants) => {};
+		const old = () =>
+			new Promise<ShaderVariants>((resolve) => {
+				arrive = resolve;
+			});
+		const next = async (_: string, word: number) =>
+			({ newer: wgsl(word) }) as unknown as ShaderVariants;
+		const template = templates.of({ key: 'a', hot: 'a.wgsl' }, () => [byWord()], old);
+		templates.answer(template, SKIN);
+		templates.update('a.wgsl', [byWord()], next);
+		arrive({ older: wgsl(SKIN) } as unknown as ShaderVariants);
+		await settle();
+		expect(builds).toEqual([]);
+		templates.answer(template, SKIN);
+		await settle();
+		expect(builds.map(([, , sent]) => Object.keys(sent))).toEqual([['newer']]);
+		// A module that runs again after the update draws with the update's builds.
+		const { templates: fresh, builds: got } = recording('wgsl');
+		fresh.update('a.wgsl', [byWord()], next);
+		fresh.answer(
+			fresh.of({ key: 'a', hot: 'a.wgsl' }, () => [byWord()], old),
+			SKIN,
+		);
+		await settle();
+		expect(got.map(([, , sent]) => Object.keys(sent))).toEqual([['newer']]);
+	});
+
 	test('answer an ask for a template without such builds with a reason', () => {
 		const { templates, builds } = recording('wgsl');
 		const template = templates.of({}, () => [shader()]);
