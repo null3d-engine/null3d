@@ -40,11 +40,11 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 const waterWgsl = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
-struct Uniforms { strength: f32 }
+struct Uniforms { reach: f32 }
 
 /// The water's normal at a point of its surface: the slopes of a few sine waves that cross it.
 fn ripples(p: vec2f, time: f32) -> vec3f {
@@ -65,9 +65,14 @@ fn ripples(p: vec2f, time: f32) -> vec3f {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.normal = ripples(input.worldPosition.xz, frame.time);
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * material.strength);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        material.reach,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;
@@ -159,7 +164,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render, qua
 				color: '#0b2a33',
 				roughness: 0.05,
 				metalness: 0,
-				uniforms: { strength: 0.04 },
+				uniforms: { reach: 1 },
 				textures: { mirror },
 			})
 		: materials.shader({
