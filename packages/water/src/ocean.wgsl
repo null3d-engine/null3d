@@ -26,6 +26,9 @@ struct Uniforms {
 var bands: texture_2d_array<f32>;
 var mirror: texture_2d<f32>;
 
+/// The least fall of a view that enters a wave near the eye's own height.
+const LEAST_FALL: f32 = 0.1;
+
 /// The meters that a band's tile covers.
 fn band_tile(band: u32) -> f32 {
     if (band == 0u) { return material.tiles.x; }
@@ -243,6 +246,14 @@ fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
     );
 }
 
+/// The meters of depth that the view gains for each meter it travels past a surface that lies `drop`
+/// meters under the eye, for a direction that climbs by `climb`. A level view gains none, so a wave
+/// as high as the eye would turn clear in a line across it. Water bends the view downward there, so
+/// near and above the eye's height the fall keeps a least value.
+fn fall_of(climb: f32, drop: f32) -> f32 {
+    return max(abs(climb), LEAST_FALL * (1.0 - smoothstep(0.25, 0.75, drop)));
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
@@ -262,7 +273,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth.
     let gap = max(sceneDistance(place) - distance, 0.0);
-    let depth = gap * abs(input.viewDirection.y);
+    let depth = gap * fall_of(input.viewDirection.y, -input.relativePosition.y);
     // Seen from below, what lies behind the surface is air, which takes no light away.
     s.thickness = select(0.0, max(depth, 0.02), input.frontFacing);
     // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
