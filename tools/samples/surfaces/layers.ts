@@ -53,7 +53,10 @@ export function packLayer(channels: Channels, size: number): Uint8Array {
 	return new Uint8Array(run.stdout);
 }
 
-/** One KTX2 file whose layers are the images, with every mip level. */
+/** The type of an image file, which a JPEG's first byte tells from a PNG's. */
+const typeOf = (image: Uint8Array): string => (image[0] === 0xff ? 'image/jpeg' : 'image/png');
+
+/** One KTX2 file whose layers are the images, PNG or JPEG, with every mip level. */
 export function encodeLayers(
 	basis: Basis,
 	images: readonly Uint8Array[],
@@ -80,7 +83,7 @@ export function encodeLayers(
 		encoder.setCheckForAlpha(true);
 		let texels = 0;
 		images.forEach((image, layer) => {
-			const { data, width, height } = decodeImage(image, 'image/png');
+			const { data, width, height } = decodeImage(image, typeOf(image));
 			texels += width * height;
 			encoder.setSliceSourceImage(layer, data, width, height, basis.ldr_image_type.cRGBA32.value);
 		});
