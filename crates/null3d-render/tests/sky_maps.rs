@@ -667,6 +667,8 @@ fn a_sunset_under_clouds_dims_the_light_once_for_the_sun_and_once_for_the_clouds
         f64::from(light.sh[0][1] * light.params[1])
     };
     let mut shares = Vec::new();
+    // What the clouds leave of this sky's light, as `clouded_light` works it out for each sun.
+    let left = [0.682, 0.682, 0.707, 0.771, 0.892];
     for to in [2.0, 0.0, -2.0, -4.0, -7.0] {
         let (open, shaded) = (lit(2.0, to, false), lit(2.0, to, true));
         let (open_filled, shaded_filled) = (lit(to, to, false), lit(to, to, true));
@@ -681,7 +683,12 @@ fn a_sunset_under_clouds_dims_the_light_once_for_the_sun_and_once_for_the_clouds
         assert!((0.5..2.0).contains(&followed), "{to}: {followed}");
         shares.push(share);
     }
-    assert!(shares[0] < 0.98, "the clouds take a share: {shares:?}");
+    for (share, left) in shares.iter().zip(left) {
+        assert!(
+            (share - left).abs() < 0.01,
+            "the clouds take it once: {shares:?} {left}"
+        );
+    }
 }
 
 /// A clear sky that closes at once, and a closed one that clears, move the scene's light in even
