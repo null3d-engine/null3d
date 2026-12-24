@@ -159,23 +159,59 @@ export function leafTexels(): { color: Uint8Array; relief: Uint8Array } {
 }
 
 /**
- * The conifer's needles: the fans in each cell, as each one's place, its turn from upright, how many
- * needles it spreads and how long they are; how far the fan opens to each side; how far back along the
- * twig its outermost needles grow; a needle's half width
- * at its middle; how far it bends down over its length, from least to most; the share of the needles
+ * The conifer's sprays. Each cell holds one: a stem that leans and bends up the cell, and side twigs
+ * that leave it, each as its place along the stem, its turn from the stem and its length. Needles grow
+ * along the outer part of every twig, `spacing` apart, by turns on each side; `lean` is their turn from the
+ * twig, from the first to the last at its tip. Then a needle's least and greatest length; its half
+ * width at its middle; how far it bends over its length, from least to most; the share of the needles
  * whose tips have browned; and the share that has dried whole. Lengths are shares of a cell.
  */
 const NEEDLES = {
-	fans: [
-		[0.5, 0.4, 0, 17, 0.56],
-		[0.3, 0.1, 0.65, 13, 0.5],
-		[0.7, 0.12, -0.65, 13, 0.5],
+	sprays: [
+		{
+			lean: 0.12,
+			bend: -0.3,
+			long: 0.82,
+			twigs: [
+				[0.05, -1.1, 0.4],
+				[0.12, 1, 0.38],
+				[0.32, -0.75, 0.46],
+				[0.44, 0.75, 0.42],
+				[0.64, -0.6, 0.24],
+			],
+		},
+		{
+			lean: -0.2,
+			bend: 0.35,
+			long: 0.8,
+			twigs: [
+				[0.05, 1.05, 0.42],
+				[0.14, -1, 0.37],
+				[0.28, 0.8, 0.44],
+				[0.46, -0.7, 0.34],
+				[0.62, 0.6, 0.26],
+			],
+		},
+		{
+			lean: 0.05,
+			bend: 0.2,
+			long: 0.78,
+			twigs: [
+				[0.04, 1.1, 0.39],
+				[0.1, -0.95, 0.42],
+				[0.3, 0.8, 0.46],
+				[0.42, -0.65, 0.44],
+				[0.62, 0.7, 0.24],
+			],
+		},
 	],
-	open: 1.25,
-	along: 0.17,
-	half: 0.0078,
-	bend: [0.15, 0.6],
-	browned: 0.45,
+	spacing: 0.0105,
+	bare: 0.12,
+	lean: [1.05, 0.3],
+	long: [0.11, 0.19],
+	half: 0.0062,
+	bend: [0.1, 0.5],
+	browned: 0.35,
 	dried: 0.07,
 } as const;
 /** The needles' colors, as the picture stores them: two greens, the brown tips, dry needles and twig. */
@@ -191,17 +227,19 @@ const NEEDLE_TONES = {
 
 /**
  * The conifer's picture, in the cells that its cards read: a branched twig up each of three cells,
- * with a fan of bent, ribbed needles at each twig's end. The last cell stays clear.
+ * with bent, ribbed needles along every twig. The last cell stays clear.
  */
 export function coniferTexels(): Uint8Array {
 	const data = new Uint8Array(SIDE * SIDE * 4);
 	for (let k = 0; k < data.length; k += 4) data.set([88, 92, 46, 0], k);
 	const next = random(317);
-	for (const [column, row] of [
-		[0, 1],
-		[1, 1],
-		[0, 0],
-	] as const) {
+	for (const [index, [column, row]] of (
+		[
+			[0, 1],
+			[1, 1],
+			[0, 0],
+		] as const
+	).entries()) {
 		/** Lays a round spot of a stroke on the cell, `x` and `y` up from its foot, over what is there. */
 		const spot = (
 			x: number,
@@ -227,65 +265,77 @@ export function coniferTexels(): Uint8Array {
 					data[k + 3] = 255 * Math.max(under, cover);
 				}
 		};
-		for (const [fx, fy, turned, count, reach] of NEEDLES.fans) {
-			const [x, y] = [fx + 0.05 * (next() - 0.5), fy + 0.04 * (next() - 0.5)];
-			const turn = turned + 0.2 * (next() - 0.5);
-			const long = Math.hypot(x - 0.5, y) * CELL;
-			for (let step = 0; step <= long; step++)
+		/** Lays one needle from a point on a twig, headed `angle`, which bends toward `side`. */
+		const needle = (x: number, y: number, angle: number, side: number, light: number) => {
+			const length = lerp(NEEDLES.long[0], NEEDLES.long[1], next()) * CELL;
+			const bend = -side * lerp(NEEDLES.bend[0], NEEDLES.bend[1], next());
+			const green = NEEDLE_TONES.green[next() < 0.5 ? 0 : 1] as readonly number[];
+			const withers = next();
+			const dry = withers < NEEDLES.dried;
+			const brown = withers < NEEDLES.browned ? 0.72 + 0.2 * next() : 2;
+			let [px, py] = [x, y];
+			for (let step = 0; step < length; step++) {
+				const s = step / length;
+				const heading = angle + bend * s * s;
+				px += Math.cos(heading) / CELL;
+				py += Math.sin(heading) / CELL;
+				const half = NEEDLES.half * CELL * Math.min(1, 0.6 + 3 * s) * (1 - 0.85 * s ** 3);
+				const age = smoothstep(s, brown, brown + 0.1);
+				const deep = light * (0.6 + 0.55 * Math.min(1, 1.6 * s));
+				// A pale rib runs down the middle, with a dark side and a light one.
 				spot(
-					lerp(0.5, x, step / long),
-					(y * step) / long,
-					0.009 * CELL,
-					() => NEEDLE_TONES.twig,
-					[1, 0],
+					px,
+					py,
+					half,
+					(share) => {
+						const rib = deep * (0.88 + 0.22 * share + 0.34 * ridge(share, 0.35));
+						return green.map(
+							(part, c) =>
+								rib *
+								lerp(
+									dry ? (NEEDLE_TONES.dry[c] as number) : part,
+									NEEDLE_TONES.tip[c] as number,
+									age,
+								),
+						);
+					},
+					[Math.sin(heading), -Math.cos(heading)],
 				);
-			const fan = 0.85 + 0.3 * next();
-			for (let needle = 0; needle < count; needle++) {
-				const spread = (2 * (needle + 0.2 + 0.6 * next())) / count - 1;
-				const angle = Math.PI / 2 + turn + NEEDLES.open * spread;
-				const length = reach * (0.68 + 0.32 * next()) * CELL;
-				// A needle bends down, more the farther it leans out.
-				const bend =
-					Math.sign(Math.cos(angle)) *
-					-lerp(NEEDLES.bend[0], NEEDLES.bend[1], next()) *
-					Math.abs(Math.cos(angle));
-				const green = NEEDLE_TONES.green[needle % 2] as readonly number[];
-				const light = fan * (0.8 + 0.4 * next());
-				const withers = next();
-				const dry = withers < NEEDLES.dried;
-				const brown = withers < NEEDLES.browned ? 0.72 + 0.2 * next() : 2;
-				// The outer needles grow further back on the twig, so a fan has no single root.
-				const back = NEEDLES.along * Math.abs(spread) * (0.6 + 0.4 * next());
-				let [px, py] = [x + back * Math.sin(turn), Math.max(0.02, y - back * Math.cos(turn))];
-				for (let step = 0; step < length; step++) {
-					const s = step / length;
-					const heading = angle + bend * s * s;
-					px += Math.cos(heading) / CELL;
-					py += Math.sin(heading) / CELL;
-					const half = NEEDLES.half * CELL * Math.min(1, 0.55 + 3 * s) * (1 - 0.85 * s ** 3);
-					const age = smoothstep(s, brown, brown + 0.1);
-					const deep = light * (0.62 + 0.55 * Math.min(1, 1.6 * s));
-					// A pale rib runs down the middle, with a dark side and a light one.
-					spot(
-						px,
-						py,
-						half,
-						(share) => {
-							const rib = deep * (0.88 + 0.22 * share + 0.34 * ridge(share, 0.35));
-							return green.map(
-								(part, c) =>
-									rib *
-									lerp(
-										dry ? (NEEDLE_TONES.dry[c] as number) : part,
-										NEEDLE_TONES.tip[c] as number,
-										age,
-									),
-							);
-						},
-						[Math.sin(heading), -Math.cos(heading)],
-					);
-				}
 			}
+		};
+		/** Grows a twig from a point, with its needles, and gives the points and headings along it. */
+		const grow = (x: number, y: number, angle: number, bend: number, long: number) => {
+			const steps = Math.ceil(long * CELL);
+			const path: [number, number, number][] = [];
+			let [px, py] = [x, y];
+			for (let step = 0; step <= steps; step++) {
+				const s = step / steps;
+				const heading = angle + bend * s;
+				path.push([px, py, heading]);
+				spot(px, py, 0.008 * CELL * (1 - 0.6 * s), () => NEEDLE_TONES.twig, [1, 0]);
+				px += Math.cos(heading) / CELL;
+				py += Math.sin(heading) / CELL;
+			}
+			const light = 0.85 + 0.3 * next();
+			const count = Math.round((long * (1 - NEEDLES.bare)) / NEEDLES.spacing);
+			for (let k = 0; k < count; k++) {
+				const s = NEEDLES.bare + ((1 - NEEDLES.bare) * (k + next())) / count;
+				const [nx, ny, heading] = path[Math.min(steps, Math.floor(s * steps))] as [
+					number,
+					number,
+					number,
+				];
+				const side = k % 2 === 0 ? 1 : -1;
+				const lean = lerp(NEEDLES.lean[0], NEEDLES.lean[1], s) * (0.7 + 0.6 * next());
+				needle(nx, ny, heading + side * lean, side, light * (0.8 + 0.4 * next()));
+			}
+			return path;
+		};
+		const spray = NEEDLES.sprays[index] as (typeof NEEDLES.sprays)[number];
+		const stem = grow(0.5, 0, Math.PI / 2 - spray.lean, spray.bend, spray.long);
+		for (const [at, turn, long] of spray.twigs) {
+			const [x, y, heading] = stem[Math.round(at * (stem.length - 1))] as [number, number, number];
+			grow(x, y, heading - turn, 0.35 * Math.sign(turn), long);
 		}
 	}
 	return data;
