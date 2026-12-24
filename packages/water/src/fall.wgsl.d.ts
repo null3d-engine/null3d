@@ -14,6 +14,8 @@ declare const shader: CompiledMaterial<
 		readonly fadeBelow: 'f32';
 		readonly sinkDepth: 'f32';
 		readonly across: 'vec3f';
+		readonly stonesA: 'vec4f';
+		readonly stonesB: 'vec4f';
 		readonly glow: 'vec3f';
 	},
 	never
