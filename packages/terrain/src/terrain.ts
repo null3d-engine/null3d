@@ -18,6 +18,7 @@ import type {
 import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
 import { edgeWall } from './edge-wall';
+import { type TerrainGround, terrainGround } from './ground-source';
 import { createHeightfield, type Heightfield } from './heightfield';
 import type { TerrainMaps } from './layer-maps';
 import {
@@ -322,6 +323,11 @@ export class Terrain {
 	private ended = false;
 	/** The tint that the material holds, which a value equal to it leaves alone. */
 	private readonly tint: [number, number, number] = [1, 1, 1];
+	/** The options of the ground's surface, which `ground` hands on. */
+	private readonly source: Pick<
+		TerrainOptions,
+		'maps' | 'layers' | 'variation' | 'wetness' | 'splat'
+	>;
 
 	/**
 	 * @internal A terrain is made by `createTerrain`. The builder is the add-on's own; a test
@@ -355,6 +361,7 @@ export class Terrain {
 				`createTerrain() got the blocksPerUpdate ${blocksPerUpdate}, which is not a whole number of 1 or more.`,
 			);
 		this.context = context;
+		this.source = options;
 		this.fixedSkirt = options.skirt;
 		this.morph = options.morph ?? true;
 		this.cast = options.castShadows ?? true;
@@ -530,6 +537,29 @@ export class Terrain {
 	/** The height field, for a caller that wants to read it directly. */
 	get heightfield(): Heightfield {
 		return this.field;
+	}
+
+	/**
+	 * The ground for objects that blend into it: pass it to `groundPicture` of
+	 * `@null3d/engine/ground`, whose options it holds, with a smaller `size` and a `center` for one
+	 * place of a wide ground. It holds the patches, the wetness and the ground's color as they are at the
+	 * call. It needs the `maps` option.
+	 */
+	ground(): TerrainGround {
+		const { maps, layers, variation, wetness, splat } = this.source;
+		if (!maps)
+			throw new Error(
+				'terrain.ground() needs a ground with `maps`. Pack the layers with terrainMaps() and pass its result to createTerrain() as `maps`.',
+			);
+		return terrainGround({
+			field: this.field,
+			maps,
+			layers,
+			splat: splat ?? defaultSplat(this.field),
+			variation: variation === true ? {} : variation || undefined,
+			wetness,
+			color: [...this.tint],
+		});
 	}
 
 	/** How many blocks the ground draws: none while it is hidden. */

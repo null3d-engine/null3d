@@ -154,12 +154,17 @@ const DOCS = {
 	E1206: {
 		title: 'Invalid mesh arrays',
 		cause:
-			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity.',
+			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity. Or the mesh is valid, and a custom material needs a vertex list that it lacks.',
+		cases: [
+			'The arrays do not fit: the message names the call, the array and what it got.',
+			"The mesh is valid, but the shader of its custom material reads a vertex list that the mesh lacks, such as `tangents`, `colors` or `targets`. The mesh does not draw with that material. A development build says so on the console, once for each mesh and material, with the names of the missing lists and the material's name. A production build does not check.",
+		],
 		example: 'E1206: geometry.fromArrays() got 9 numbers in normals for 4 vertices, not 12.',
 		details:
 			'| Call | Refuses |\n| --- | --- |\n| `geometry.fromArrays()` | an array of the wrong length, an index past the last vertex, a NaN or Infinity value, missing normals, normals both given and computed, both `targets` and `morphTargets`, no indices with a vertex count that is not a multiple of three, more than 255 targets that move one vertex, more deltas in all than the engine holds for the targets of every mesh, and `targets`, `morphTargets` or `joints` beside `levels: { cards: true }` |\n| `scene.createLines()` | fewer than 2 points, an odd count for segment pairs, and colors that do not match the points |\n| `scene.createPoints()` | no points, and colors that are not 3 or 4 numbers per point |\n| `mesh.updateVertices()` | an attribute that the mesh lacks or that takes no updates, another array type than the mesh keeps, an array that does not hold every vertex, vertices past the last one, a mesh with joints or morph targets, `targets` for a mesh of leaf cards, and a start or count that is not a whole number of 0 or more |',
 		detailsSummary: 'what each call checks',
 		fixCases: [
+			'For a mesh that lacks a vertex list: give `geometry.fromArrays` the list that the message names. Or take the input out of the shader, or draw the mesh with another material.',
 			'For `mesh.updateVertices()`: give values for every vertex, in the array type that the mesh keeps, for an attribute that the mesh has.',
 		],
 	},
@@ -538,9 +543,9 @@ const DOCS = {
 	E1421: {
 		title: 'Unknown feature to preload',
 		cause:
-			"createEngine()'s preload option names a feature whose shaders the engine does not have. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, lines, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, transmission and views, and instance_index and texcoords for the engine's own tests.",
+			"createEngine()'s preload option names a feature whose shaders the engine does not have. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, lines, local_exposure, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, transmission and views, and instance_index and texcoords for the engine's own tests.",
 		example:
-			"E1421: createEngine() got 'skining' in preload. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, instance_index, lines, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, texcoords, transmission, views.",
+			"E1421: createEngine() got 'skining' in preload. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, instance_index, lines, local_exposure, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, texcoords, transmission, views.",
 	},
 	E1422: {
 		title: 'Engine file blocked by the page',

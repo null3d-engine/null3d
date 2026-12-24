@@ -91,6 +91,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `irradiance` | `vec3f` | Baked light that reaches the point, such as a light map's, added to the ambient light |
 | `lobe` | `vec4f` | Four values for the material's own lobe function ([A material's own lobe](#a-materials-own-lobe)) |
 | `shadowOffset` | `vec3f` | Where the sun's shadow lookup reads, relative to the point and in world space: zero by default, so the lookup reads the point itself ([Shadows](#shadows)) |
+| `lampOffset` | `vec3f` | Where the point, spot and area lights light the point, relative to it and in world space: their distance, cone and shadow count from there. It starts at zero ([Shadows](#shadows)) |
 | `reflection` | `vec4f` | Light from the mirror direction in `rgb`, such as a reflection pass's color, and in `a` how much of it takes the place of the environment's reflection, from 0 to 1 ([Reflections](#reflections)) |
 | `transmission` | `f32` | How much of the light behind the point passes through it, from 0 to 1, in a material that lets light through ([Transmission](#transmission)) |
 | `thickness` | `f32` | The thickness of the volume under the point, in the mesh's own units, which bends the light that passes through |
@@ -620,6 +621,7 @@ const card = materials.shader({
 - A caster of flat geometry draws both faces. The shadow pass culls the front faces of single-sided geometry, so a flat single-sided caster is culled whole and casts nothing; such a material sets `doubleSided: true`.
 - The caster tests the coverage under the material's `alphaCutoff`. So the material takes the `mask` alpha mode, or the `blend` mode with an `alphaCutoff`, which its caster tests. A development build refuses a coverage function on any other material, because its caster would drop no texel and cast the whole shape.
 - A surface function moves where the sun's shadow lookup reads by setting `s.shadowOffset`, in world space relative to the point. A stand-in card sets it to the surface that the stored depth shows, so the card takes the shadow that falls on the surface it shows rather than on its own plane, and its own cast does not darken it. `defaultSurface` leaves it zero.
+- `s.lampOffset` does the same for the point, spot and area lights, and moves the whole light and not only its shadow. Grass on the foot of a stone sets both to the ground beside the stone, so it takes the light and the shade of that ground. Only WGSL that names the field gets the code for it.
 
 ## Library functions
 

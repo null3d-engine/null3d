@@ -22,6 +22,7 @@ The demos in `examples/` serve two readers. A developer who clones this reposito
 | `examples/forest/planting.ts` | The forest demo's build: one batch for each kind of tree and one for the understory, the far rows as cards, the hero fir and the counts that each preset draws. The sketch keeps the look and the frame, so it stays under the feature demos' 150-line rule |
 | `examples/lib/sway.ts` | The plants' material that the demos share, whose vertices bend in the wind add-on's field. It reads the field at each copy's root and fades out by the sway distance. Each vertex's weight comes from its height or from its second texture coordinates |
 | `examples/vegetation-wind/crowns.ts`, `plants.ts`, `planting.ts` | The wind demo's scenery: leafy trees whose crowns are cut-out sprays of leaves or needles on a trunk and limbs of bark, ferns with a cut-out frond, the meadow's texture, the land, and the grove's oaks, birches, firs and undergrowth in one instance batch per kind, each kind with its own sway. The meadow's grass is the grass add-on's |
+| `examples/rooftop/town.ts`, `build.ts` | The cloth demo's scenery: the terrace, its walls, door, pots and clothes posts, the town on the hill across the valley, and the mesh builder and the textures of plaster, floor tiles and roof tiles that they share |
 | `examples/impostors/forest.ts` | The impostors demo's scenery: the shared pines split into three bands by distance, the octahedral atlas drawn in code from the pine's own tiers, and the transform that places each copy in a merged far mesh. The two nearer bands overlap, and each fades through the other's edge, so the rings never meet on a line |
 | `examples/replay/` | The deterministic simulation demo ([below](#the-deterministic-simulation-demo)): `sim.ts`, the simulation; `session.ts`, the play without the page: the run, its log, the replay and the clock; `page.ts`, its page part, which takes the input and runs the session, and which `startDemo` loads by the demo's `pagePart`; `view.ts`, the numbers that the page sends the sketch; `court.ts`, the scenery; and `sketch.ts` |
 | `examples/lib/` | Code that several demos share, such as `sampleUrl` |
@@ -1205,7 +1206,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | Group | Demos |
 | --- | --- |
 | Showcase | creek, island, skyway |
-| Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind |
+| Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind, rooftop |
 | Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
