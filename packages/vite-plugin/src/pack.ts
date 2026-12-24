@@ -308,6 +308,11 @@ function tablesOf(sources: Map<string, number>, literal: TextLiteral): string {
 	return literal(JSON.stringify({ blocks: [...blocks.keys()], lists }));
 }
 
+/** The code that gives the address of the builds of the custom material in the variable `shader`. */
+export function wordsAddress(path: string, shader: string): string {
+	return `new URL(${JSON.stringify(`${path}#`)} + ${shader}.words, import.meta.url).href`;
+}
+
 /** The compiled shaders of one module, with the tables of text that they share. */
 export class ShaderPack {
 	/** Each distinct WGSL source and GLSL source, by its number. */
@@ -353,9 +358,10 @@ export class ShaderPack {
 	/**
 	 * The function that the module ends with. A function declaration is set up before any of the
 	 * module's code runs, so a shader in the module's first line can call it. It reads a path's
-	 * tables the first time a getter needs a source of that path.
+	 * tables the first time a getter needs a source of that path. `words` is the dev server's path
+	 * for custom materials' builds, which each material's id joins as an address.
 	 */
-	unpacker(): string {
+	unpacker(words?: string): string {
 		const tables = `[${tablesOf(this.wgsl, this.literal)}, ${tablesOf(this.glsl, this.literal)}]`;
 		return `
 function ${UNPACK}(text, hot, load, index, kind) {
@@ -378,7 +384,7 @@ function ${UNPACK}(text, hot, load, index, kind) {
 	if (hot !== undefined) shader.hot = hot;
 	if (load !== undefined)
 		shader.builds = (target, set) => load(kind, target, set).then((module) => module.default[index] || {});
-	return shader;
+${words === undefined ? '' : `	if (shader.words) shader.words = ${wordsAddress(words, 'shader')};\n`}	return shader;
 }
 `;
 	}

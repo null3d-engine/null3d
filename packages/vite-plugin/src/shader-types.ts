@@ -173,6 +173,11 @@ export interface CompiledMaterial<
 	 * builds that a shader list leaves out.
 	 */
 	readonly permutations?: number;
+	/**
+	 * On the dev server, where the engine asks for the material's builds, one at a time as the page
+	 * first draws with each: an address whose fragment names the WGSL that the page loaded.
+	 */
+	readonly words?: string;
 	/** The vertex shader locations that the vertex stage reads from a mesh's vertices. */
 	readonly locations: readonly number[];
 	/** The optional vertex attributes that those locations read, as the engine's format bits. */
