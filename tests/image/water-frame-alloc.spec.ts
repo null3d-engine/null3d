@@ -1,7 +1,8 @@
 // The water add-on's frame path allocates nothing. A page runs the two updates that a frame calls in
 // a loop of its own, on the page's own thread, while the engine is paused so no sketch frame runs
-// beside it. Chrome's heap profiler samples long runs of the loop once Chrome has optimized it
-// (tests/lib/allocations.ts), and finds no allocation in the add-on's own code.
+// beside it. A wind blows over the water, whose height the add-on asks for in each frame. Chrome's
+// heap profiler samples long runs of the loop once Chrome has optimized it
+// (tests/lib/allocations.ts), and finds no allocation in the two add-ons' own code.
 //
 // The page calls the current `update(air, caustics)`. To run this test against the code before the
 // fix, copy these three files to that checkout and change the sketch's two calls to
@@ -34,9 +35,10 @@ test('the water add-on’s frame path allocates nothing', ALONE, async ({ page }
 		warmUpRuns: 40,
 		warmUpIterations: 1_000,
 		sampledIterations: 20_000,
-		// The add-on's own frame code, and the loop that calls it: where the browser inlines a call,
-		// the profiler charges the call's objects to the caller, whichever of the two that is.
-		counted: /\/packages\/water\/src\/|\/tests\/pages\/sketches\/water-frame-loop-sketch\.ts/,
+		// The two add-ons' own frame code, and the loop that calls it: where the browser inlines a
+		// call, the profiler charges the call's objects to the caller, whichever of them that is.
+		counted:
+			/\/packages\/(?:water|wind)\/src\/|\/tests\/pages\/sketches\/water-frame-loop-sketch\.ts/,
 		pauseEngine: true,
 	};
 	expect(await allocatingPlaces(page, plan, runLoop)).toEqual([]);

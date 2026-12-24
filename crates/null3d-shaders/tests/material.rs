@@ -832,6 +832,14 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
             "webgl2_draw_index_tone_map",
             "webgl2_draw_index_tone_map_receive_shadows",
             "webgl2_receive_shadows",
+            "webgl2_skinned_draw_index_receive_shadows_skin",
+            "webgl2_skinned_draw_index_skin",
+            "webgl2_skinned_draw_index_tone_map_receive_shadows_skin",
+            "webgl2_skinned_draw_index_tone_map_skin",
+            "webgl2_skinned_receive_shadows_skin",
+            "webgl2_skinned_skin",
+            "webgl2_skinned_tone_map_receive_shadows_skin",
+            "webgl2_skinned_tone_map_skin",
             "webgl2_tone_map",
             "webgl2_tone_map_receive_shadows",
             "webgpu",
@@ -845,6 +853,29 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
     let wgsl = built.variants["webgpu"].wgsl.as_ref().expect("WGSL");
     assert_eq!(wgsl.pipelines["main"].vertex, "vs");
     assert_eq!(wgsl.pipelines["main"].fragment, "fs");
+}
+
+#[test]
+fn a_full_shader_that_takes_the_joints_itself_has_no_builds_for_skinned_meshes() {
+    let skin = null3d_gpu::drawlist::permutation::SKIN;
+    let skinned = |source: &str| {
+        let built = compile(source).expect("the full shader builds");
+        let held = built.variants.values().any(|b| b.permutation & skin != 0);
+        assert_eq!(built.permutations & skin != 0, held);
+        held
+    };
+    assert!(skinned(FULL));
+    let own = FULL.replace(
+        "    i: InstanceIn,\n",
+        "    @location(6) joints: vec4u,\n    i: InstanceIn,\n",
+    );
+    assert!(!skinned(&own));
+    // A varying at the same location is no vertex attribute.
+    let varying = FULL.replace(
+        "@location(1) color: vec4f,\n}",
+        "@location(6) color: vec4f,\n}",
+    );
+    assert!(skinned(&varying));
 }
 
 #[test]

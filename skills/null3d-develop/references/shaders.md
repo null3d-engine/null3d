@@ -321,6 +321,7 @@ fn fs(in: Varyings) -> @location(0) vec4f {
 - Mesh locations: 0 position, 1 normal, 2 uv, 3 uv1, 4 tangent, 5 color, 6 joints (`vec4u`), 7 weights, 8 vertex record (`vec4f`, from `geometry.fromArrays({ targets })`). A mesh draws only with every attribute the shader reads.
 - Read the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv` (`null3d::vertex`). WebGPU reads a mesh's plain integer attributes as fractions, and these scale them back.
 - `null3d::mesh` gives `find_instance`, `clip_position`, `relative_position`, `world_normal` and `finish`; positions are relative to the camera.
+- An animated mesh needs no code in a full shader, because `find_instance` and the engine's skinning move its vertices on every GPU path. Do not take the joints and weights (locations 6 and 7) in the shader: with an animated mesh, WebGPU then stops the engine with E1404, and WebGL2 leaves the mesh out. Its levels of detail switch at once, without a fade.
 - Full shaders get no lighting, shadows or fog, no standard values and no uniforms. Import `null3d::lighting` or `null3d::fog` helpers for your own.
 
 ## 6. Custom post effects and tone curves

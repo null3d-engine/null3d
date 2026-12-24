@@ -1,9 +1,11 @@
 // The skyway's route must stay inside the streets of the city plan ([D-170](../../../.dev/decisions/D-170-showcase-camera.md)).
-// The test samples the whole loop through the player's own interpolation, and fails when a sample
-// enters a building or drops below the lanes, so a route edit cannot reintroduce a clip.
+// The first test samples the whole loop through the player's own interpolation, and fails when a
+// sample enters a building or drops too low. The second keeps the route off the sky lanes, whose cars
+// may be at any place along them, so a route edit cannot reintroduce a clip.
 import { expect, test } from 'bun:test';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
-import { cityBuildings } from './layout';
+import { placeText, routePlaces } from '../../lib/route-poses';
+import { cityBuildings, skyLanes } from './layout';
 import { SHOTS } from './sketch';
 
 /** How many points of the loop the check samples: a spline bulges between the shots. */
@@ -39,4 +41,22 @@ test('the skyway route keeps to the streets and above the lanes', () => {
 		}
 	}
 	expect(broken).toBe('');
+});
+
+/** The half width and the height of a lane's car, in meters, a little over its hull's. */
+const LANE_CAR = { half: 1, height: 1.1 } as const;
+/** How far the route keeps from the whole way that a lane's cars take, in meters. */
+const LANE_ROOM = 3;
+
+test('no car of a sky lane can meet the camera, wherever on its lane it is', () => {
+	const lanes = skyLanes();
+	for (const place of routePlaces(SHOTS))
+		for (const { heading, across, altitude } of lanes) {
+			const aside = Math.abs((heading < 2 ? place.z : place.x) - across) - LANE_CAR.half;
+			const above = Math.max(altitude - place.y, place.y - altitude - LANE_CAR.height);
+			if (Math.hypot(Math.max(aside, 0), Math.max(above, 0)) < LANE_ROOM)
+				throw new Error(
+					`the lane ${altitude} m up passes too near the camera at ${placeText(place)}`,
+				);
+		}
 });

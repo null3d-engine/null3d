@@ -102,6 +102,9 @@ async function backendWithWaitingPrograms(images = new ImageTable()) {
 	Object.assign(backend, {
 		sunJoin: {
 			asked: true,
+			get ready() {
+				return join.ready;
+			},
 			waits: () => false,
 			buildOf: (permutation: number) => permutation,
 			arrived: () => {
@@ -720,6 +723,56 @@ describe('WebGL2Backend', () => {
 			[...each(0, COMPILES_AT_ONCE, 'hard'), ...each(0, count, 'soft')].sort(),
 		);
 		backend.destroy();
+	});
+
+	it('keeps a program whose build for the soft shadow edges the loaded set lacks', async () => {
+		const { backend, log, done, join, permutation } = await backendWithWaitingPrograms();
+		done.now = true;
+		while (backend.pendingBuilds > 0) expect(backend.building).toBeBoolean();
+		const missing: number[] = [];
+		receiveMissingVariants((_, word) => missing.push(word));
+		const template = G.TEMPLATE_CUSTOM_FIRST;
+		const templates = (backend as unknown as { templates: { shader: ShaderVariants }[] }).templates;
+		(templates[template] as { shader: ShaderVariants }).shader = {};
+		join.ready = true;
+		log.length = 0;
+		expect(() => backend.building).not.toThrow();
+		expect(missing).toEqual([permutation]);
+		expect(log.filter(([call]) => call === 'linkProgram')).toHaveLength(COMPILES_AT_ONCE);
+		receiveMissingVariants();
+	});
+
+	it('gives the soft shadow edges to the old shader when an edit fails, whichever comes first', async () => {
+		for (const first of ['edit', 'soft'] as const) {
+			const images = new ImageTable();
+			const { backend, log, done, join } = await backendWithWaitingPrograms(images);
+			done.now = true;
+			while (backend.pendingBuilds > 0) expect(backend.building).toBeBoolean();
+			const logged = spyOn(console, 'error').mockImplementation(() => {});
+			// The edited shader has no build that the pipeline can take.
+			const edit = () => {
+				images.shaders.set(G.TEMPLATE_CUSTOM_FIRST, { variants: {}, locations: [], textures: 0 });
+				images.setShader(G.TEMPLATE_CUSTOM_FIRST, { variants: {}, locations: [], textures: 0 });
+			};
+			const soft = () => {
+				join.ready = true;
+			};
+			log.length = 0;
+			(first === 'edit' ? edit : soft)();
+			done.now = false;
+			expect(() => backend.building).not.toThrow();
+			(first === 'edit' ? soft : edit)();
+			done.now = true;
+			for (let frame = 0; frame < 20; frame++) expect(backend.building).toBeBoolean();
+			expect(backend.pendingBuilds).toBe(0);
+			const { programs } = backend as unknown as { programs: Map<string, Program> };
+			const drawn = [...programs.values()].map((program) => program.source.fragment.source);
+			expect(drawn.filter((source) => source.startsWith('hard'))).toEqual([]);
+			expect(drawn).toContain('soft 0;');
+			expect(logged.mock.calls).toHaveLength(1);
+			expect(String(logged.mock.calls[0])).toContain('keep the old shader');
+			logged.mockRestore();
+		}
 	});
 
 	it('gives the soft shadow edges to the edited shader of a program that waits', async () => {

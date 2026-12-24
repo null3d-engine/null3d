@@ -151,6 +151,52 @@ code, and the water row goes when the water is destroyed. `packages/water/src/ca
 the preset moves the cadence and the overlay figure, the governor's steps double it, a caller's row
 is stepped too, and a page with no water has no row.
 
+### Bends tighter than the river
+
+A river's mesh lays its rows square to the middle line. On the inside of a bend tighter than the half
+width, the rows crossed, and the surface folded over its own back. The Creek turns by 38 degrees in
+the last 2 m before its east lip. There, 203 of its 33,600 triangles faced down on High, and the
+view from close by showed them as torn dark lines and flat blue pieces, since a downward face draws
+as the water seen from below.
+
+Each row now ends where it meets its neighbor's line, on each side by itself. All points of one row
+then lie on one side of the next, so the triangles between them do not turn over. The water past such a cut
+lies nearer to another part of the river, whose own rows draw it, so the inside of the bend stays
+covered. On the Creek the cut takes at most 0.05 m² of water from the 370 m² sheet. At a sharp corner
+of the middle line, the corner's row first turns halfway, or it would lie along the river itself.
+A single corner of more than 90 degrees can still fold where the rows lie about half the river's width
+apart, or further. The water page asks for more points there, and the mesh has no extra code for it.
+
+A first version turned the rows until none crossed. It moved rows far from the bend, its cost grew
+with the square of the length, and a tight meander still folded. The cut is one pass, and a river
+without such a bend keeps the mesh that it had, vertex for vertex.
+
+### One height for the drawn surface, the page and the view from below
+
+The surface's vertices took the wind's lift from the grid, which lives only on the GPU. The page's
+`surfaceHeight` and the waterline of the view from below left the lift out. In the Creek's dive the
+drawn surface stood about 22 mm over the waterline, so a strip of dry bed showed between the two for
+about 20 frames. The waterline also left out the `ripple` factor, which cost another 3 mm there.
+
+The lift now takes the wind's steady field, which a page can work out too, through the field's
+`steadyAt`. The page gives the view from below the waves' height factor and the lift's height and
+phase at the camera. The lift loses the grid's wakes, which are small beside a swell 16 m long. It
+gains one rule everywhere, so it no longer steps at the edge of the grid's box. The short crests of
+`windRipple` still read the grid.
+
+The surface reads the wind's settings from a half-float texture. A half float holds a time of ten
+minutes to half a second, so a sent gust stood up to 45 mm off the page's height. Two rules keep both
+sides on the same numbers. The wind rounds its settings to half precision as a page sets them. The
+water sends the time of a gust as whole steps and a short rest, which rides in a number that the
+swirl leaves free. The wind rounds that time down to a step which both parts hold exactly, so the
+drawn gust starts in the frame that sends it. The shader adds one number to another, and no texture
+grows.
+
+The page's height is exact at the mesh's vertices alone. On the default mesh of 2 m cells the drawn
+triangles lie 15 mm off it at the median and 43 mm at the 95th percentile. A finer default was left
+out, as half the spacing makes four times the triangles. A height read off the drawn triangle was
+left out too: it takes three times the wave sums, and a river's triangles need a search.
+
 ### Where bodies meet
 
 Each body draws its own mesh at the water's level, and the meshes overlap where a river runs into a
@@ -547,6 +593,21 @@ brighter puffs read as separate balls of cotton against the cloud. The mist and 
 after the column, over its lower part, so the water dissolves into them. A scene whose own cloud
 draws the mist at the fall's foot, as the Creek's does, passes `mist: 0`: the fall's puffs take
 the scene's spray light, not the cloud's, and drew a gray patch over the cloud's brighter mist.
+
+**The threads under a stone.** A stone on the lip leaves a notch in the fall. The first build drew
+each notch as two smooth white bands that met in a point. From 10 m away the Creek's fall then
+showed a clean zigzag. Now the two finest layers of threads cut the bands, in their cover as well as
+in their shade, so dark gaps show. Each thread ends at its own depth, so the notch has a ragged foot.
+The same threads start at the lip, and stand out most over the first meter.
+
+At the lip itself the notch is only the narrow lee of the stone, and it widens as the water falls
+clear of the rock. A notch as wide as the stone at the lip showed the edge of the bed as a dry slab.
+
+A few drops fall through the notch, in loose groups that come off its edges. Each column of drops
+has its own start and speed, because drops on an even grid read as perforated paper. Their cells
+count seconds and not meters, so the drops draw apart and grow longer as they fall faster. Where a
+pixel covers most of a drop, the drops give way to a faint veil. On the apron before the lip, the
+water keeps its soft froth.
 
 **The spray.** The water add-on depends on `@null3d/particles` at the exact version. As
 [D-173](D-173-addon-hooks.md) allows, the grass add-on depends on the wind add-on the same way. A
