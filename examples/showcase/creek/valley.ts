@@ -9,7 +9,7 @@
 import { type LevelView, levelAt, levelDistances, math } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { Noise, random } from '../../lib/procedural';
-import { LEAFY_ERRORS } from './fronds';
+import { LEAFY_ERRORS, SHRUB_ERRORS } from './fronds';
 import { gardenPlaces, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
@@ -201,8 +201,8 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 	],
 	'low-shrub': [
 		{
-			triangles: [750, 184, 78],
-			errors: LEAFY_ERRORS,
+			triangles: [2910, 750, 184, 78],
+			errors: SHRUB_ERRORS,
 			nodeScale: 1,
 			offset: [0, 0.25, 0],
 			radius: 0.7,

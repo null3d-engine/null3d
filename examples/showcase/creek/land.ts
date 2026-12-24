@@ -299,7 +299,7 @@ let lipEdges:
 export const GRAVEL = { from: -15, to: 8, height: 0.62 } as const;
 
 /** The gravel band's middle line: an S from behind the west bank to the foot of the hill. */
-const gravelLine = smoothLine([
+export const gravelLine = smoothLine([
 	[-15, 3.2],
 	[-7.5, 5.8],
 	[-1, 6.6],

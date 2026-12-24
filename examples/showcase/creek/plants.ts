@@ -32,7 +32,15 @@ import {
 	type LeafColor,
 	MAPLE_TINTS,
 } from './cover';
-import { fern, hosta, LEAFY_ERRORS, LEAFY_SHAPES, shrub } from './fronds';
+import {
+	fern,
+	hosta,
+	LEAFY_ERRORS,
+	LEAFY_SHAPES,
+	type LeafyLevel,
+	SHRUB_ERRORS,
+	shrub,
+} from './fronds';
 import { mossyRock, type Scans } from './surfaces';
 import {
 	MOUND_ERRORS,
@@ -103,6 +111,9 @@ const GLOW = {
 	plant: { share: 0.22, color: [0.3, 0.36, 0.05] },
 } as const;
 
+/** The share of their strength at which the plants' files store their vertex colors. */
+const COLOR_SHARE = 0.5;
+
 /** The pines' needles over their own map, in linear shares: a deep green, darker than the map's. */
 const PINE_TINT = [0.62, 0.66, 0.5] as const;
 
@@ -150,11 +161,20 @@ const SHRUB_TINTS: readonly (readonly [number, number, number])[] = [
 /**
  * The moss mounds: their linear olive, how many shapes they come in, how far each reaches at a size
  * of one, in meters, and how deep it sinks, as a share of its reach. A mound's widest part lies under
- * the ground, so its sides run into the soil with no rim.
+ * the ground, so its sides run into the soil with no rim. Each shape has a shade of its own.
  */
-const MOUND = { olive: [0.105, 0.1, 0.03], shapes: 3, reach: 0.78, sink: 0.13 } as const;
+const MOUND = {
+	olive: [0.105, 0.1, 0.03],
+	shapes: 3,
+	shades: [0.8, 0.98, 1.16],
+	reach: 0.78,
+	sink: 0.13,
+} as const;
 
-/** Stands the moss mounds: uneven humps in the scanned moss, each with a shade, a turn and a height. */
+/**
+ * Stands the moss mounds: uneven humps in the scanned moss, each with a turn and a height. The mesh
+ * carries the shade, not the copy, so the mounds draw with the rocks' own builds of the shader.
+ */
 function moundsOfMoss(
 	{ scene, geometry, materials }: SketchContext,
 	scans: Scans,
@@ -168,7 +188,8 @@ function moundsOfMoss(
 		const meshAt = (detail: number) => {
 			const arrays = rock(700 + shape, detail, [1, 0.4 + 0.08 * shape, 0.78 + 0.1 * shape], 0.06);
 			const colors = new Float32Array((arrays.positions as Float32Array).length);
-			for (let k = 0; k < colors.length; k++) colors[k] = MOUND.olive[k % 3] as number;
+			const shade = MOUND.shades[shape] as number;
+			for (let k = 0; k < colors.length; k++) colors[k] = shade * (MOUND.olive[k % 3] as number);
 			return geometry.fromArrays({ ...arrays, colors, levels: false });
 		};
 		const mesh = meshAt(3);
@@ -177,15 +198,12 @@ function moundsOfMoss(
 			material,
 			castShadows: true,
 			receiveShadows: true,
-			colors: true,
 		});
 		mine.forEach(({ x, y, z, yaw, size }, row) => {
 			const reach = MOUND.reach * size;
-			const shade = 0.75 + 0.45 * next();
 			batch.positions.set([x, y - MOUND.sink * reach, z], row * 3);
 			batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
 			batch.scales.set([reach, reach * (0.7 + 0.5 * next()), reach], row * 3);
-			batch.colors?.set([shade, shade * (0.94 + 0.12 * next()), shade, 1], row * 4);
 		});
 		batch.markDirty();
 	}
@@ -288,8 +306,8 @@ export function createPlants(
 	const sway = createSway(ctx, { wind });
 	/**
 	 * One batch of a part over the spots that stand it, each copy with a color of its own if one is
-	 * given. The other copies stay white, but they hold a color as the tinted ones do, so all draw
-	 * with one build of the plants' shader.
+	 * given. Every copy holds a color, which brings the file's colors back to their full strength, so
+	 * all draw with one build of the plants' shader.
 	 */
 	const stand = (
 		part: Part,
@@ -319,7 +337,8 @@ export function createPlants(
 			batch.positions.set(position, row * 3);
 			batch.rotations.set(rotation, row * 4);
 			batch.scales.set(scale, row * 3);
-			if (colorOf) batch.colors?.set([...colorOf(spot), 1], row * 4);
+			const tint = colorOf?.(spot) ?? [1, 1, 1];
+			batch.colors?.set([...tint.map((share) => share / COLOR_SHARE), 1], row * 4);
 		});
 		markPlant(batch).markDirty();
 	};
@@ -379,10 +398,10 @@ export function createPlants(
 		translucency: GLOW.plant,
 	});
 	glowing.push({ material: leafyMaterial as unknown as Translucent, share: GLOW.plant.share });
-	for (const [kind, build] of [
-		['fern', fern],
-		['hosta', hosta],
-		['low-shrub', shrub],
+	for (const { kind, build, errors } of [
+		{ kind: 'fern', build: fern, errors: LEAFY_ERRORS },
+		{ kind: 'hosta', build: hosta, errors: LEAFY_ERRORS },
+		{ kind: 'low-shrub', build: shrub, errors: SHRUB_ERRORS },
 	] as const) {
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
 		for (let shape = 0; shape < LEAFY_SHAPES; shape++) {
@@ -390,8 +409,11 @@ export function createPlants(
 			if (mine.length === 0) continue;
 			const mesh = ctx.geometry.fromArrays({ ...build(shape), levels: false });
 			mesh.setLevels(
-				LEAFY_ERRORS.map((error, k) => ({
-					mesh: ctx.geometry.fromArrays({ ...build(shape, k === 0 ? 1 : 2), levels: false }),
+				errors.map((error, k) => ({
+					mesh: ctx.geometry.fromArrays({
+						...build(shape, (k + 1) as LeafyLevel),
+						levels: false,
+					}),
 					error,
 				})),
 			);

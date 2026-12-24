@@ -2728,6 +2728,43 @@ def tinted(mat, name, tint):
     return copy
 
 
+# The share of a plant's vertex colors that its file stores, as the scene knows it: some go a little
+# past one, and only colors up to one fit the small numbers that the other plants' colors take.
+COLOR_SHARE = 0.5
+# The steps from 0 to 1 of the plants' sway coordinates. Normalized 16-bit numbers hold each step
+# exactly, so no thin triangle falls flat when the asset tool packs them.
+SWAY_STEPS = 257
+
+
+def write_plants(path, objects, masked, levels):
+    """
+    Exports a file of plants whose meshes all store their vertices alike, so the scene draws them with
+    fewer builds of its plant shader. The colors go out at their share, and the sway in
+    its steps.
+    """
+    meshes = {o.data for o in objects if o.type == 'MESH'}
+
+    def scale_colors(factor):
+        for mesh in meshes:
+            attr = mesh.color_attributes.active_color
+            colors = np.empty(len(attr.data) * 4, np.float32)
+            attr.data.foreach_get('color', colors)
+            colors.reshape(-1, 4)[:, :3] *= factor
+            attr.data.foreach_set('color', colors)
+
+    for mesh in meshes:
+        layer = mesh.uv_layers.get('Sway')
+        if layer is None:
+            continue
+        sway = np.empty(len(layer.data) * 2, np.float32)
+        layer.data.foreach_get('uv', sway)
+        layer.data.foreach_set('uv', np.round(sway * SWAY_STEPS) / SWAY_STEPS)
+    scale_colors(COLOR_SHARE)
+    counts = export(path, objects, masked, levels)
+    scale_colors(1 / COLOR_SHARE)
+    return counts
+
+
 def main():
     out, shots = arguments('creek.py')
     rng = np.random.default_rng(SEED)
@@ -2808,7 +2845,7 @@ def main():
             pines += objects
             crowns[name] = (plant, ends, tiers, cut)
             errors.update(measured)
-        report.update(export(os.path.join(out, 'pines.glb'), pines, {'needles'}, errors))
+        report.update(write_plants(os.path.join(out, 'pines.glb'), pines, {'needles'}, errors))
         files.append('pines.glb')
 
     # The garden's ground plants, after the pines, from streams of their own, so they too leave
@@ -2834,7 +2871,7 @@ def main():
             ground += objects
             ground_errors.update(measured)
             print(f'CREEK {name}: {high:.2f} m high, {across:.2f} m across')
-        report.update(export(os.path.join(out, 'garden.glb'), ground, {'garden-tufts', 'rim-needles'}, ground_errors))
+        report.update(write_plants(os.path.join(out, 'garden.glb'), ground, {'garden-tufts', 'rim-needles'}, ground_errors))
         files.append('garden.glb')
 
     # The maple, after the garden, from streams of its own, so it too leaves every other file as it
@@ -2846,7 +2883,7 @@ def main():
         objects, plant, ends, broken, maple_errors = build_maple('maple', MAPLE, raw_folder(), leaf_mat, np.random.default_rng((SEED, 101)))
         print(f'CREEK maple: {plant_top(plant):.1f} m high, {2 * plant_reach(plant):.1f} m across, {ends} limb ends, '
               f'{broken} broken limbs cut, {len(plant.pads)} pads')
-        report.update(export(os.path.join(out, 'maples.glb'), objects, {'maple-leaves'}, maple_errors))
+        report.update(write_plants(os.path.join(out, 'maples.glb'), objects, {'maple-leaves'}, maple_errors))
         files.append('maples.glb')
 
     for name, triangles in report.items():
