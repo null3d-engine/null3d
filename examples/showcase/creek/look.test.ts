@@ -101,8 +101,9 @@ const SEA_MAIN_LIGHT = 0.0435;
 
 /**
  * The sea of cloud's light on the picture at an hour, at the stage's exposure, and how many times
- * the twilight lifts the air's light on it. The eye's own adaptation is left out: it adds a third of
- * a stop at most.
+ * the twilight lifts the air's light on it. The eye's own adaptation is left out. It moves the
+ * picture by a third of a stop at most either way, so it can swing by two thirds of a stop between
+ * two hours: enough to turn a small fall into a rise. Only pictures show that part.
  */
 function seaThroughNight() {
 	const { stage, last } = staged();
