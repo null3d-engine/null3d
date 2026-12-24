@@ -214,7 +214,7 @@ npm cannot publish a package's first version through trusted publishing. So the 
    npm publish target/packages/null3d-wind-0.0.0.tgz --access public --provenance=false
    ```
 
-   npm publishes a new package in two parts. It adds a stand-in version, `0.0.0-stage`, at once, and it publishes the real version only after the owner approves it in the browser. If an approval is missed or refused, npm keeps that version number for the package and refuses to publish it again. This happened to 0.0.0 of `@null3d/water`. The stand-in was enough for trusted publishing, which published its 0.1.0.
+   npm publishes a new package in two parts. It adds a stand-in version, `0.0.0-stage`, at once, and it publishes the real version only after the owner approves it in the browser.
 
 5. Let the Release workflow publish the new package through trusted publishing. npm asks for a one-time approval:
 
@@ -223,7 +223,7 @@ npm cannot publish a package's first version through trusted publishing. So the 
    ```
 
    `npm trust list @null3d/engine` shows what a package trusts. The same setting is on npmjs.com, under Trusted Publisher in each package's settings: GitHub Actions, the owner `null3d-engine`, the repository `null3d` and the workflow `release.yml`.
-6. Run the Release workflow. Its `publish-npm` job publishes the release's version of every package through trusted publishing, with provenance.
+6. Run the Release workflow straight after. Main's manifests carry the last release's number, so the tarball from step 4 has that number too. But its code is newer than that release, and it pins the engine at that release. The next release puts the package and the engine at one version, from one commit. Its `publish-npm` job publishes the release's version of every package through trusted publishing, with provenance.
 
 Without step 5, the publish job fails at the first package that has no trusted publisher. It skips the versions that npm has, so run it again after the setup.
 
