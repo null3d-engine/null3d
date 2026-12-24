@@ -2,6 +2,7 @@
 // drops toward the water, and hills that rise to snow. It gives the ground's height, how much of
 // each layer shows, the lake's shore, and the boulders.
 import { type MeshArrays, math } from '@null3d/engine';
+import type { TerrainTextures } from '@null3d/terrain';
 import { Noise, rock, type TexelSample } from '../lib/procedural';
 
 /** The ground's width and depth, in meters. The lake's surface lies at a height of 0. */
@@ -63,6 +64,14 @@ export function layerWeights(x: number, z: number, out: number[]): void {
 	out[2] = crag;
 	out[3] = snow;
 }
+
+/** The ground's layers from color maps alone: grass, gravel, rock and snow. */
+export const plainLayers = ({ grass, soil, rock: cliff, snow }: TerrainTextures) => [
+	{ map: grass, tile: 6, heightFrom: 'alpha' as const },
+	{ map: soil, tile: 11, heightFrom: 'alpha' as const },
+	{ map: cliff, tile: 7, roughness: 0.85, heightFrom: 'alpha' as const },
+	{ map: snow, tile: 14, roughness: 0.7, heightFrom: 'alpha' as const },
+];
 
 /** One texel of the boulders' stone: a mottled gray with a rough grain and pale lichen. */
 export function stoneTexel(u: number, v: number, out: TexelSample): void {

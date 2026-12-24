@@ -8,7 +8,7 @@
 // keys' clouds, and ?mode=own those of layers that the scene names, under a background of one color.
 // ?shade=off draws the same scene without them. ?x= moves the camera. ?distance= sets how far the
 // shadows reach, ?soft gives the sun a width, so its own shadows get soft edges, and ?sun= sets the
-// sun's height in degrees.
+// sun's height in degrees. ?fog= adds volumetric fog of that density, which takes the clouds' mean shade.
 import { type AtmosphereOptions, type CloudLayers, defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -93,6 +93,13 @@ export default defineSketch(({ scene, materials, geometry }) => {
 					{ distance: DISTANCE, clouds: { ...CLOUDS, layers: SMALL } }
 				: { distance: DISTANCE, height: 600 },
 		);
+
+	if (params.has('fog'))
+		scene.setFog({
+			color: '#20242a',
+			density: Number(params.get('fog')),
+			volumetric: { distance: 120, intensity: 3 },
+		});
 
 	const color = '#b9b4aa';
 	const half = geometry.plane({ width: 45, height: 80 });

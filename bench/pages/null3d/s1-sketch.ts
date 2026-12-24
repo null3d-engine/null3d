@@ -737,20 +737,28 @@ const WATER_HEIGHT = -S1_EXTENT - S1_BOB_HEIGHT - 2;
 /** The reflection pass's share of the render size, by the `reflection` switch's value. */
 const REFLECTION_SCALES = { full: 1, half: 0.5, quarter: 0.25 } as const;
 
-/** Water that ripples with the sketch time, and reads the reflection where it shows on the screen. */
+/**
+ * Water that ripples with the sketch time, and reads the reflection where it shows on the screen. The
+ * mirrored light comes from as far as the swarm's middle stands over the water.
+ */
 const WATER = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz * 0.15;
-    let slope = vec2f(cos(p.x + frame.time), cos(p.y * 1.3 + frame.time * 1.7)) * 0.08;
+    let slope = vec2f(cos(p.x + frame.time), cos(p.y * 1.3 + frame.time * 1.7)) * 0.02;
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        64.0,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;

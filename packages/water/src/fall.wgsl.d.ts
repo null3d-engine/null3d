@@ -17,6 +17,9 @@ declare const shader: CompiledMaterial<
 		readonly stonesA: 'vec4f';
 		readonly stonesB: 'vec4f';
 		readonly glow: 'vec3f';
+		readonly narrow: 'f32';
+		readonly spread: 'f32';
+		readonly speed: 'f32';
 	},
 	never
 >;

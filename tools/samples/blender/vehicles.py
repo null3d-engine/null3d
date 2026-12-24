@@ -7,7 +7,9 @@
 # Texture coordinates carry what the scene's paint and glass read. On paint, the first one says how
 # much road dust lies there. On a window they are the place on the vehicle, as shares of a fixed length
 # and height, and the color holds how deep the cabin lies behind the pane and where the windows across
-# it start and end. A lens has coordinates of zero.
+# it start and end. On a headlight they are the place on its disc, in a low band that no window reaches,
+# and any other lens has a height of zero. On the trim and the wheels, the first one tells bare metal
+# from plastic and how worn an edge is, and the second runs over the vehicle for the wear's own noise.
 #
 # A vehicle is laid out by three measures in meters: `a` across it from its middle, `u` along it from
 # the front bumper, and `z` over the road. In Blender's axes its front faces -y.
@@ -55,9 +57,13 @@ RUBBER = (0.03, 0.03, 0.031)
 PLASTIC = (0.055, 0.055, 0.056)
 CORE = (0.012, 0.012, 0.012)
 CHROME = (0.62, 0.62, 0.62)
-STEEL = (0.5, 0.5, 0.49)
+# The gray paint of a steel rim, and the brake dust and road dirt that gather round its hub.
+STEEL = (0.24, 0.24, 0.23)
+GRIME = (0.085, 0.07, 0.055)
 # The length and the height that a window's texture coordinates count in, and the depth its color does.
 ROOM_LONG, ROOM_HIGH, ROOM_DEEP = 5.0, 2.4, 4.0
+# How the trim's first texture coordinate tells bare metal, and how much of it an edge's wear takes.
+METAL, WORN = 0.5, 0.45
 BLANK = (0.72, 0.72, 0.69)
 WHITE = (1.0, 1.0, 1.0)
 
@@ -90,9 +96,10 @@ class Part:
         self.color = self.bm.verts.layers.float_color.new('Color')
         self.uv = self.bm.verts.layers.float_color.new('Place')
 
-    def vert(self, p, color):
+    def vert(self, p, color, worn=0.0):
         v = self.bm.verts.new(p)
         v[self.color] = (*color, 1.0)
+        v[self.uv] = ((METAL if color == CHROME else 0.0) + WORN * worn, 0.0, 0.0, 1.0)
         return v
 
     def face(self, points, turned=False):
@@ -189,9 +196,9 @@ def plane_place(low, high):
 def plate(part, points, place, color, thick=0.02, edge=ROUND, proud=0.0):
     """A plate with rounded edges: its outline in a flat plan, and the call that places it."""
     rings = []
-    for inset, out in ((0.0, -thick), (0.0, -edge), (edge * 0.3, -edge * 0.3), (edge, 0.0)):
+    for inset, out, worn in ((0.0, -thick, 0), (0.0, -edge, 0.6), (edge * 0.3, -edge * 0.3, 1), (edge, 0.0, 0.5)):
         ring = grown(points, -inset)
-        rings.append([part.vert(place(p, out + proud), color) for p in ring])
+        rings.append([part.vert(place(p, out + proud), color, worn) for p in ring])
     part.rings(rings, cap=grown(points, -edge), turned=mirrored(place))
 
 
@@ -224,8 +231,8 @@ def block(part, a, u, z, size, color, edge=0.008):
     shape = rounded([(-w, -l), (w, -l), (w, l), (-w, l)], min(edge * 2, w * 0.6, l * 0.6), 2)
     edge = min(edge, h * 0.8)
     rings = []
-    for inset, height in ((edge, -h), (0.0, -h + edge), (0.0, h - edge), (edge * 0.3, h - edge * 0.3), (edge, h)):
-        rings.append([part.vert((a + x, u + y, z + height), color) for x, y in grown(shape, -inset)])
+    for inset, height, worn in ((edge, -h, 0.5), (0.0, -h + edge, 0.4), (0.0, h - edge, 0.4), (edge * 0.3, h - edge * 0.3, 1), (edge, h, 0.5)):
+        rings.append([part.vert((a + x, u + y, z + height), color, worn) for x, y in grown(shape, -inset)])
     bottom = grown(shape, -edge)
     part.rings(rings, cap=bottom)
     flat = [Vector((*p, 0.0)) for p in bottom]
@@ -233,8 +240,9 @@ def block(part, a, u, z, size, color, edge=0.008):
         part.face(facing([rings[0][k] for k in tri], flat, tri), True)
 
 
-def turned(part, middle, axis, profile, sides, color_at):
-    """A shape turned about an axis: a profile of distances along it and radii."""
+def turned(part, middle, axis, profile, sides, color_at, uv_at=None):
+    """A shape turned about an axis: a profile of distances along it and radii. `uv_at` gives the texture
+    coordinates of a place on it."""
     axis = Vector(axis).normalized()
     side = axis.orthogonal().normalized()
     other = axis.cross(side)
@@ -244,7 +252,10 @@ def turned(part, middle, axis, profile, sides, color_at):
         for k in range(sides):
             t = math.tau * k / sides
             p = Vector(middle) + axis * along + (side * math.cos(t) + other * math.sin(t)) * max(radius, 1e-4)
-            ring.append(part.vert(p, color_at(row, k)))
+            v = part.vert(p, color_at(row, k))
+            if uv_at:
+                v[part.uv] = (*uv_at(p), 0.0, 1.0)
+            ring.append(v)
         rings.append(ring)
     part.rings(rings)
 
@@ -327,18 +338,15 @@ def flank(car, parts, sign):
 
 
 def lamp(parts, a, u, z, radius):
-    """A round headlight: a bright rim, and a fluted lens over the reflector behind it."""
+    """A round headlight: a bright rim, and a domed lens that carries its disc's own coordinates."""
     sides = 32
     turned(parts['trim'], (a, u, z), (0, -1, 0), [(-0.02, radius + 0.022), (0.012, radius + 0.02), (0.02, radius + 0.012), (0.012, radius)], sides, lambda r, k: CHROME)
 
-    def tone(row, k):
-        # The reflector shows light in its bowl, dark across its middle, and the bulb's own spot.
-        across = abs(math.sin(math.tau * k / sides * 1.0))
-        bright = (0.5, 0.42, 0.24, 0.34, 0.85)[row] * (0.72 + 0.28 * (k % 2)) * (0.8 + 0.3 * across)
-        return (bright, bright * 1.01, bright * 1.02)
+    def disc(p):
+        return 0.5 + 0.4 * (p[0] - a) / radius, 0.2 + 0.1 * (p[2] - z) / radius
 
     turned(parts['glass'], (a, u, z), (0, -1, 0),
-           [(0.012, radius), (0.026, radius * 0.86), (0.036, radius * 0.6), (0.041, radius * 0.3), (0.043, 0.0)], sides, tone)
+           [(0.012, radius), (0.026, radius * 0.86), (0.036, radius * 0.6), (0.041, radius * 0.3), (0.043, 0.0)], sides, lambda r, k: (0.7, 0.7, 0.7), disc)
 
 
 def ends(car, parts):
@@ -438,9 +446,11 @@ def wheel(car, part, sign):
            (w * 0.5, 0.145 * k), (w * 0.56, 0.115 * k), (w * 0.62, 0.108 * k), (w * 0.8, 0.07 * k), (w * 0.82, 0.0 * k)]
 
     def tone(row, spoke):
-        if row in (5, 6):
-            return CORE if spoke % 6 in (1, 2, 3) else STEEL
-        return tuple(c * (0.8 if row in (3, 4) else 1.0) for c in STEEL)
+        # The dirt lies in the rim's hollow and round the hub, and the outer edge stays cleaner.
+        if row in (5, 6) and spoke % 6 in (1, 2, 3):
+            return CORE
+        grime = (0.1, 0.05, 0.3, 0.6, 0.75, 0.5, 0.45, 0.4, 0.7, 0.8)[row]
+        return tuple(c + (g - c) * grime for c, g in zip(STEEL, GRIME))
 
     turned(part, (0, 0, 0), (sign, 0, 0), rim, sides, tone)
     turned(part, (0, 0, 0), (sign, 0, 0), [(w * 0.7, 0.052 * k), (w * 1.0, 0.047 * k), (w * 1.06, 0.036 * k), (w * 1.08, 0.0 * k)], 24, lambda row, spoke: CHROME)
@@ -450,6 +460,7 @@ def wheel(car, part, sign):
 def finished(car, part, name, mat, bend=CUT, painted=False):
     """The part as an object: bent to the car's shape at cuts `bend` apart, with its hard edges kept."""
     bm = part.bm
+    glass = name.endswith('-glass')
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
     if bend:
         for axis, low, high in ((0, -car.half, car.half), (1, 0.0, car.length), (2, car.sill, car.roof)):
@@ -460,6 +471,9 @@ def finished(car, part, name, mat, bend=CUT, painted=False):
     for v in bm.verts:
         if painted:
             v[part.uv] = (dusted(car, v.co), 0.0, 0.0, 1.0)
+        elif not glass:
+            run = (0.6 * v.co.x + 0.6 * v.co.y + 0.8 * v.co.z + 1.0) / 5.0
+            v[part.uv] = (v[part.uv][0], run, 0.0, 1.0)
         if bend:
             v.co = bent(car, v.co)
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
@@ -471,11 +485,10 @@ def finished(car, part, name, mat, bend=CUT, painted=False):
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
-    if painted or name.endswith('-glass'):
-        places = mesh.color_attributes['Place'].data
-        layer = mesh.uv_layers.new(name='UVMap')
-        for loop in mesh.loops:
-            layer.data[loop.index].uv = places[loop.vertex_index].color[:2]
+    places = mesh.color_attributes['Place'].data
+    layer = mesh.uv_layers.new(name='UVMap')
+    for loop in mesh.loops:
+        layer.data[loop.index].uv = places[loop.vertex_index].color[:2]
     mesh.color_attributes.remove(mesh.color_attributes['Place'])
     if painted:
         mesh.color_attributes.remove(mesh.color_attributes['Color'])

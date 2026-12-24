@@ -20,6 +20,7 @@ import {
 	besideLake,
 	ground,
 	layerWeights,
+	plainLayers,
 	SHORE,
 	SIZE,
 	stoneTexel,
@@ -71,12 +72,7 @@ export default defineSketch(async (ctx) => {
 		camera,
 		...(plain
 			? {
-					layers: [
-						{ map: plain.grass, tile: 6, heightFrom: 'alpha' as const },
-						{ map: plain.soil, tile: 11, heightFrom: 'alpha' as const },
-						{ map: plain.rock, tile: 7, roughness: 0.85, heightFrom: 'alpha' as const },
-						{ map: plain.snow, tile: 14, roughness: 0.7, heightFrom: 'alpha' as const },
-					],
+					layers: plainLayers(plain),
 				}
 			: {
 					maps: terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'snow'], seed: 7 }),
