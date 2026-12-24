@@ -97,6 +97,40 @@ describe('the grass placement', () => {
 		expect(mean(0, 0.1)).toBeLessThan(0.85 * mean(1, 4));
 	});
 
+	test('a wide clump bares no ground, and an endless one grows no clumps', () => {
+		const wide = { ...field, area: { x: 0, z: 0, size: 40 }, count: 16000 };
+		const bare = (clump: number) => {
+			const grown = placeTufts({ ...wide, clump }, 0, 16000);
+			const squares = new Set(grown.map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`));
+			return 1 - squares.size / 1600;
+		};
+		for (const clump of [2, 5, 20]) expect(bare(clump)).toBeLessThan(0.01);
+		expect(placeTufts({ ...field, clump: Number.POSITIVE_INFINITY }, 0, 100)).toEqual(
+			placeTufts({ ...field, clump: 0 }, 0, 100),
+		);
+	});
+
+	test('asks the mask only for ground inside the area', () => {
+		const mask = (x: number, z: number) => {
+			expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(5);
+			return true;
+		};
+		expect(placeTufts({ ...field, count: 4000, mask }, 0, 4000).length).toBe(4000);
+	});
+
+	test('a root lies where the blade list holds it, so each way to draw picks the same stems', () => {
+		/** A number as the half floats of the blade list's data hold it. */
+		const half = (value: number) => {
+			const step = 2 ** (Math.floor(Math.log2(Math.abs(value) || 1)) - 10);
+			return Math.round(value / step) * step;
+		};
+		for (const { x, z } of placeTufts({ ...field, area: { x: 300, z: 0, size: 40 } }, 0, 500))
+			for (const place of [x, z]) {
+				const whole = Math.round(place);
+				expect(half(whole) + half(place - whole)).toBe(place);
+			}
+	});
+
 	test('a mown lawn has no clumps: each tuft stands upright at its own size', () => {
 		for (const tuft of placeTufts({ ...field, clump: 0 }, 0, 100))
 			expect([tuft.height, tuft.leanX, tuft.leanZ]).toEqual([1, 0, 0]);
@@ -155,7 +189,7 @@ describe('the tuft mesh', () => {
 				y,
 				x,
 				z,
-				straw: Math.floor((mesh.uvs[k * 2] ?? Number.NaN) / 2),
+				straw: mesh.uvs1[k * 2] ?? Number.NaN,
 			};
 		};
 		const grown = Array.from({ length: blades }, (_, b) => {
@@ -165,7 +199,7 @@ describe('the tuft mesh', () => {
 		});
 		const spread = (list: number[]) => Math.max(...list) / Math.min(...list);
 		for (const { left, right } of grown) {
-			expect(Math.max(left.out, right.out)).toBeLessThan(0.05);
+			expect(Math.max(left.out, right.out)).toBeLessThan(0.09);
 			expect(Math.max(left.y, right.y)).toBeLessThan(-0.02);
 		}
 		expect(Math.max(...grown.map(({ tip }) => tip.out))).toBeGreaterThan(0.12);
@@ -174,7 +208,7 @@ describe('the tuft mesh', () => {
 		// Each blade holds one measure of straw. A few are dead, and most are green.
 		for (const { left, right, tip } of grown)
 			expect([left.straw, right.straw]).toEqual([tip.straw, tip.straw]);
-		const dead = grown.filter(({ tip }) => tip.straw === 7).length;
+		const dead = grown.filter(({ tip }) => tip.straw === 1).length;
 		expect(dead).toBeGreaterThan(0);
 		expect(dead).toBeLessThan(blades / 4);
 	});
@@ -190,6 +224,29 @@ describe('the tuft mesh', () => {
 			expect(rest).toHaveLength(10);
 			expect(height(stems[0] ?? 0)).toBeGreaterThan(Math.max(...rest));
 		}
+	});
+
+	test('the shaders keep room for the farthest blade of the tallest tuft', () => {
+		const read = (name: string, constant: string) => {
+			const source = readFileSync(new URL(name, import.meta.url), 'utf8');
+			return Number(new RegExp(`const ${constant}: f32 = ([\\d.]+);`).exec(source)?.[1]);
+		};
+		const reach = read('./grass.wgsl', 'TUFT_REACH');
+		const spread = 1 + 3 * read('./grass.wgsl', 'TUFT_SPREAD');
+		const options = { height: flat, area: { x: 0, z: 0, size: 200 }, count: 20000, seed: 3 };
+		const tufts = placeTufts(options, 0, 20000);
+		const tallest = Math.max(...tufts.map((tuft) => tuft.size * tuft.height));
+		const widest = Math.max(...tufts.map((tuft) => tuft.size));
+		for (const seed of [101, 102, 103, 104]) {
+			const { positions } = tuftMesh(seed, 13, 3);
+			for (let at = 0; at < positions.length; at += 3) {
+				const [x = 0, y = 0, z = 0] = positions.subarray(at, at + 3);
+				expect(Math.hypot(Math.hypot(x, z) * widest * spread, y * tallest)).toBeLessThan(reach);
+			}
+		}
+		const tile = read('./grass-blades.wgsl', 'TILE');
+		const radius = read('./grass-blades.wgsl', 'TILE_RADIUS');
+		expect(radius).toBeGreaterThanOrEqual((tile / 2) * Math.SQRT2 + reach);
 	});
 
 	test('one seed grows the same tuft', () => {
@@ -212,8 +269,8 @@ describe('the blade shape', () => {
 		const at = (index: number) => shaped.positions[index] ?? Number.NaN;
 		// The collar's two sides span the shape's width at the root.
 		const span = Math.hypot(at(0) - at(6), at(1) - at(7), at(2) - at(8));
-		expect(span).toBeGreaterThan(0.74 * shape.widthAt(0));
-		expect(span).toBeLessThan(1.21 * shape.widthAt(0));
+		expect(span).toBeGreaterThan(0.94 * shape.widthAt(0));
+		expect(span).toBeLessThan(1.41 * shape.widthAt(0));
 		// The midrib sits between them and below, as the fold makes it.
 		expect(at(3)).toBeCloseTo((at(0) + at(6)) / 2, 5);
 		expect(at(4)).toBeLessThan(at(1));
@@ -230,8 +287,8 @@ describe('the blade shape', () => {
 		// The collar still spans the shape's width at the root, and its two sides stand level.
 		const at = (index: number) => mesh.positions[index] ?? Number.NaN;
 		const span = Math.hypot(at(0) - at(3), at(2) - at(5));
-		expect(span).toBeGreaterThan(0.74 * shape.widthAt(0));
-		expect(span).toBeLessThan(1.21 * shape.widthAt(0));
+		expect(span).toBeGreaterThan(0.94 * shape.widthAt(0));
+		expect(span).toBeLessThan(1.41 * shape.widthAt(0));
 		expect(at(1)).toBeCloseTo(at(4), 6);
 	});
 
@@ -413,11 +470,28 @@ describe('the grass batches', () => {
 			textures: Record<string, unknown>;
 		};
 		expect(options.uniforms.windStrength).toBe(0);
+		// Wild grass raises some seed stems, and its blades fold.
+		expect(options.uniforms).toMatchObject({ stems: 0.35, fold: 0.45, keel: 0 });
 		expect(options.uniforms.windBox).toBe(0);
 		// A tiny still texture for the field and its settings, so both GPU paths bind the same
 		// shapes whether or not a page gives a field.
 		expect(uploads.map((upload) => upload.width)).toEqual([1, 1]);
 		expect(Object.keys(options.textures).sort()).toEqual(['airSettings', 'wind']);
+	});
+	test('a mown lawn raises no stem, and a flat blade shows no fold', async () => {
+		const uniformsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
+			const { ctx, materials } = context('high');
+			await createGrass(ctx, { ...field, ...options });
+			return (materials[0] as { uniforms: Record<string, number> }).uniforms;
+		};
+		expect((await uniformsOf({ clump: 0 })).stems).toBe(0);
+		const widthAt = () => 0.01;
+		const flat = await uniformsOf({ blade: { widthAt, fold: 0 } });
+		expect([flat.fold, flat.keel]).toEqual([0, 0]);
+		// The mesh's normals hold a real keel already, so the shader only sharpens it.
+		const keeled = await uniformsOf({ blade: { widthAt, fold: 45 } });
+		expect(keeled.fold).toBeCloseTo(1, 6);
+		expect(keeled.keel).toBeCloseTo(1, 6);
 	});
 
 	test('WebGPU builds the blade list in a compute pass, which the shadows read', async () => {

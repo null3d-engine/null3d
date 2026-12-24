@@ -44,8 +44,9 @@ const ROW_VECTORS: u32 = 4u;
 const TUFT_TEXELS: u32 = 3u;
 /// The side of a square of ground that the view cull tests as one tile, in meters.
 const TILE: f32 = 4.0;
-/// The radius about a tile's middle that covers the tile's ground and every tuft on it, in meters.
-const TILE_RADIUS: f32 = 4.0;
+/// The radius about a tile's middle that covers the tile's ground and every tuft on it, in meters:
+/// half the tile's diagonal and a tuft's reach.
+const TILE_RADIUS: f32 = 4.2;
 
 // <tuft-density>
 /// The share of a tuft that the far ground draws, from all of it near the camera to this share far
@@ -104,7 +105,11 @@ fn tile_in_view(
     }
     let across = abs(dot(relative, right) - depth * view_middle.x) - depth * lens.x * lens.y;
     let above = abs(dot(relative, up) - depth * view_middle.y) - depth * lens.x;
-    return across <= TILE_RADIUS && above <= TILE_RADIUS;
+    // A side of the view slants, so the radius measured level with it is longer.
+    let sides = lens.x * lens.y + abs(view_middle.x);
+    let ends = lens.x + abs(view_middle.y);
+    return across <= TILE_RADIUS * sqrt(1.0 + sides * sides)
+        && above <= TILE_RADIUS * sqrt(1.0 + ends * ends);
 }
 
 @compute @workgroup_size(128)

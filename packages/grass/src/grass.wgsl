@@ -19,6 +19,12 @@ struct Uniforms {
     swayDistance: f32,
     // 1 draws the far share and widens its blades, as the compute path does; 0 draws every tuft.
     cull: f32,
+    // The share of the tufts that raise their seed stem.
+    stems: f32,
+    // The slope by which each half of a blade tilts from its middle fold, and the part of it that
+    // the mesh's own normals hold at the blade's edges.
+    fold: f32,
+    keel: f32,
 }
 
 var wind: texture_2d_array<f32>;
@@ -385,17 +391,12 @@ fn tuft_kept(place: vec3f, eye: vec3f) -> bool {
 const TUFT_REACH: f32 = 1.3;
 /// How far a tuft spreads out from its root for each whole width that its blades gain.
 const TUFT_SPREAD: f32 = 0.17;
-/// The share of the tufts that raise their seed stem, and the share of its height that a stem loses
-/// in the other tufts, so that it stands among the blades there.
-const STEM_TUFTS: f32 = 0.35;
+/// The share of its height that a stem loses in the tufts that do not raise it, so that it stands
+/// among the blades there.
 const STEM_LOWERED: f32 = 0.5;
 /// The heights of the shortest and the tallest clump, as `placeTufts` gives them.
 const CLUMP_SHORT: f32 = 0.35;
 const CLUMP_TALL: f32 = 1.65;
-/// The steps from a green blade to one of dead straw, as the mesh counts them.
-const STRAWS: f32 = 7.0;
-/// How far each half of a blade tilts from its middle fold, as a slope.
-const FOLD: f32 = 0.45;
 /// The fine ribs across a blade, and how far one tilts the light, as a slope.
 const RIBS: f32 = 6.0;
 const RIB_DEPTH: f32 = 0.22;
@@ -472,12 +473,12 @@ fn vertexOffset(input: VertexInput) -> vec3f {
                 bend *= 1.0 - smoothstep(material.swayDistance * 0.8, material.swayDistance, away);
             }
             if (bend > 0.0) {
-                offset = vec3f(downwind.x * bend, -0.4 * bend * bend, downwind.z * bend);
+                offset = downwind * bend - vec3f(0.0, 0.4 * bend * bend, 0.0);
             }
         }
     }
     // The far tufts that draw have low hashes, so the stems take a choice of their own from the hash.
-    if (input.colors.b > 0.5 && fract(tuft_hash(root) * 61.7) > STEM_TUFTS) {
+    if (input.colors.b > 0.5 && fract(tuft_hash(root) * 61.7) >= material.stems) {
         offset.y -= STEM_LOWERED * max(input.position.y, 0.0);
     }
     // Widen the blade about its middle, so the far share covers the ground that the tufts it
@@ -500,13 +501,12 @@ fn surface(input: SurfaceInput) -> Surface {
     let tint = mix(poor, tuft_hash(object.position), 0.35);
     let dry = smoothstep(0.55, 1.0, tint) * input.uv.y;
     s.baseColor *= mix(mix(vec3f(0.62, 0.78, 0.6), vec3f(1.3, 1.18, 0.95), tint), vec3f(1.7, 1.3, 0.45), dry);
-    // The coordinate counts the blade's straw in twos, plus the place across the blade.
-    let straw = floor(input.uv.x * 0.5) / STRAWS;
-    let across = input.uv.x - 2.0 * floor(input.uv.x * 0.5);
+    // A smoothed outline reads past the blade's edge, so the place across stops at the edge.
+    let across = saturate(input.uv.x);
     let dry_root = 0.8 * (1.0 - smoothstep(0.0, 0.3, input.uv.y));
     // The roots of a tuft and its dead blades are straw.
     let brightness = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
-    s.baseColor = mix(s.baseColor, STRAW * brightness, max(straw, dry_root));
+    s.baseColor = mix(s.baseColor, STRAW * brightness, max(input.uv1.x, dry_root));
     // A blade runs from a dark root, where its neighbors shade it, to a lighter and warmer tip.
     let up = input.uv.y;
     s.baseColor *= (0.18 + 0.82 * up) * vec3f(0.9 + 0.25 * up, 1.0, 0.85 - 0.2 * up);
@@ -514,10 +514,12 @@ fn surface(input: SurfaceInput) -> Surface {
     let face = select(input.normal, -input.normal, input.normal.y < 0.0);
     // A blade folds along its middle, and fine ribs run along it. Both tilt the light toward one
     // edge or the other, so they need the blade's direction across, which the screen's steps give.
-    // They fade out where a pixel is too wide to show them.
+    // They fade out where a pixel is too wide to show them. The steps count in pixels' widths, so
+    // the direction keeps its length at every distance.
     let step = vec2f(dpdx(input.uv.x), dpdy(input.uv.x));
-    let right = dpdx(input.relativePosition);
-    let down = dpdy(input.relativePosition);
+    let one = 1.0 / max(length(fwidth(input.relativePosition)), 1e-9);
+    let right = dpdx(input.relativePosition) * one;
+    let down = dpdy(input.relativePosition) * one;
     let out = cross(right, down);
     let edgeward = cross(down, out) * step.x + cross(out, right) * step.y;
     let wide = abs(step.x) + abs(step.y);
@@ -525,10 +527,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let ribbed = 1.0 - smoothstep(0.3, 1.0, wide * RIBS);
     let rib = across * RIBS * 6.2831853;
     let half = clamp((across - 0.5) * 16.0, -1.0, 1.0);
-    let tilt = RIB_DEPTH * ribbed * sin(rib) - FOLD * folded * half;
-    s.normal = normalize(face + edgeward * (tilt / max(length(edgeward), 1e-12)));
+    let keel = material.fold * half - material.keel * (2.0 * across - 1.0);
+    let tilt = RIB_DEPTH * ribbed * sin(rib) - folded * keel;
+    s.normal = normalize(face + edgeward * (tilt / max(length(edgeward), 1e-9)));
     // The middle rib is pale, and the ribs scatter the shine.
-    let middle = folded * (1.0 - smoothstep(0.04, 0.12, abs(across - 0.5)));
+    let middle = folded * select(0.0, 1.0, material.fold > 0.0) * (1.0 - smoothstep(0.04, 0.12, abs(across - 0.5)));
     s.baseColor *= 1.0 + 0.25 * middle + 0.1 * ribbed * cos(rib);
     s.roughness = min(1.0, s.roughness + 0.12 + 0.05 * ribbed * cos(rib));
     return s;

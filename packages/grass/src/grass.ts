@@ -36,10 +36,18 @@ const ATTEMPTS = 8;
 const SINK = 0.04;
 /** The share of a tuft's blades that are dead, and stand among the green ones as straw. */
 const DEAD = 0.12;
-/** How far a seed stem has turned to straw. */
-const STEM_STRAW = 3;
-/** The steps from a green blade to one of dead straw. */
-const STRAWS = 7;
+/** The share of the tufts in clumps that raise their seed stem. */
+const STEM_TUFTS = 0.35;
+/** How far a blade without a shape folds along its middle, as each half's slope. */
+const FOLD = 0.45;
+/** How far a seed stem has turned to straw, and the most that a green blade has. */
+const STEM_STRAW = 0.43;
+const GREEN_STRAW = 0.35;
+/**
+ * The steps to a meter that a tuft's place moves in. Each step is one that the halves of the blade
+ * list's data hold exactly, so every way to draw the grass finds the same root.
+ */
+const PLACE_STEPS = 2048;
 /** A blade's root's lift above the ground, in meters. */
 const LIFT = 0.02;
 /** The texels across the blade list's tuft data texture. */
@@ -96,8 +104,8 @@ export interface GrassOptions {
 	/**
 	 * The shape that every blade takes: its width along its length and the fold of its keel. Give a
 	 * plant's own blade with the plant's own color, so the cover reads as the same grass where the
-	 * plant stands in it. Each blade draws it a little narrower or wider. Without it each blade
-	 * narrows to a point.
+	 * plant stands in it. Most blades draw it a little wider. Without it each blade narrows
+	 * to a point.
 	 */
 	readonly blade?: GrassBladeShape;
 	/**
@@ -233,6 +241,8 @@ export const CLUMP_HEIGHT = [0.35, 1.65] as const;
 const CLUMP_LEAN = 0.55;
 /** How far a tuft moves from its place toward its clump's middle, as a share of the way. */
 const CLUMP_PULL = 0.35;
+/** The farthest that a tuft moves so along x and along z, in meters, so wide clumps bare no ground. */
+const CLUMP_PULL_MOST = 0.2;
 /** How far a tuft's own height goes from its clump's, either way, as a share. */
 const CLUMP_LEVEL = 0.2;
 /** How far inside the edge of the masked ground the grass grows low, in meters, and how low. */
@@ -284,10 +294,16 @@ function clumpFinder(seed: number, spacing: number): (x: number, z: number) => C
 	};
 }
 
+/** The meters between the middles of two clumps, or 0 for grass that grows none. */
+function spacingOf({ clump = CLUMP_SPACING }: GrassOptions): number {
+	return clump > 0 && Number.isFinite(clump) ? clump : 0;
+}
+
 /** `place` moved toward a clump's `middle`, and kept within `half` of the area's own middle. */
 function drawnTo(place: number, middle: number, about: number, half: number): number {
 	const inside = Math.min(about + half, Math.max(about - half, middle));
-	return place + (inside - place) * CLUMP_PULL;
+	const way = (inside - place) * CLUMP_PULL;
+	return place + Math.min(CLUMP_PULL_MOST, Math.max(-CLUMP_PULL_MOST, way));
 }
 
 /**
@@ -302,7 +318,7 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 	const { area, seed, height, mask } = options;
 	const maxSlope = options.maxSlope ?? 0.6;
 	const step = 0.25;
-	const spacing = options.clump ?? CLUMP_SPACING;
+	const spacing = spacingOf(options);
 	const clumpNear = spacing > 0 ? clumpFinder(seed, spacing) : undefined;
 	const tufts: GrassTuft[] = [];
 	for (let i = 0; tufts.length < count && i < count * ATTEMPTS; i++) {
@@ -313,6 +329,8 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 			x = drawnTo(x, clump.x, area.x, area.size / 2);
 			z = drawnTo(z, clump.z, area.z, area.size / 2);
 		}
+		x = Math.round(x * PLACE_STEPS) / PLACE_STEPS;
+		z = Math.round(z * PLACE_STEPS) / PLACE_STEPS;
 		if (mask && !mask(x, z)) continue;
 		// A tuft looks once, a random way out. The nearer it stands to the edge, the more often it
 		// sees bare ground and stays low, so a patch ends in a ragged low rim.
@@ -320,7 +338,9 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 		if (clump) {
 			const way = unitAt(seed, i, shape, 6) * Math.PI * 2;
 			const out = EDGE.width * unitAt(seed, i, shape, 7);
-			const rim = mask?.(x + Math.cos(way) * out, z + Math.sin(way) * out) === false;
+			const seen = [x + Math.cos(way) * out, z + Math.sin(way) * out] as const;
+			const inside = Math.max(Math.abs(seen[0] - area.x), Math.abs(seen[1] - area.z));
+			const rim = inside <= area.size / 2 && mask?.(...seen) === false;
 			grown *= (1 + CLUMP_LEVEL * (2 * unitAt(seed, i, shape, 8) - 1)) * (rim ? EDGE.height : 1);
 		}
 		const y = height(x, z);
@@ -357,10 +377,15 @@ export interface TuftMesh {
 	 */
 	readonly colors: Float32Array;
 	/**
-	 * In u, the place across the blade from 0 to 1, plus twice the blade's straw: a whole number
-	 * from 0 for a green blade to 7 for a dead one. In v, the place along the blade from its root.
+	 * The place across the blade in u, and along it from its root in v, both from 0 to 1.
 	 */
 	readonly uvs: Float32Array;
+	/**
+	 * In u, how far the blade has turned to straw, from 0 for a green blade to 1 for a dead one. One
+	 * blade holds one value, so a sample past the blade's edge, as at a smoothed outline, reads the
+	 * blade's own. V is 0.
+	 */
+	readonly uvs1: Float32Array;
 	readonly indices: number[];
 }
 
@@ -390,25 +415,25 @@ export function tuftMesh(
 	const normals = new Float32Array(blades * perBlade * 3);
 	const colors = new Float32Array(blades * perBlade * 3);
 	const uvs = new Float32Array(blades * perBlade * 2);
+	const uvs1 = new Float32Array(blades * perBlade * 2);
 	const indices: number[] = [];
 	for (let b = 0; b < blades; b++) {
 		const angle = next() * Math.PI * 2;
 		const [ox, oz] = [Math.cos(angle), Math.sin(angle)];
 		// How far out in the tuft the blade grows, which sets its lean and its droop.
 		const outer = next();
-		const root = 0.004 + 0.03 * outer;
+		const root = 0.008 + 0.06 * outer;
 		const stem = b > 0 && b === blades - 1;
 		const dead = !stem && next() < DEAD;
 		const height = stem
 			? 0.42 + 0.06 * next()
 			: (0.12 + 0.3 * next() ** 1.5) * (1 - 0.35 * outer) * (dead ? 0.7 : 1);
-		const lean = (stem ? 0.08 + 0.25 * outer : 0.1 + 0.7 * outer) * height;
+		const lean = (stem ? 0.08 + 0.25 * outer : 0.12 + 0.7 * outer) * height;
 		const droop = stem ? 0.05 : 0.08 + 0.3 * outer;
 		// A shaped blade takes a scale of its shape's width.
-		const width = (blade ? 0.75 + 0.45 * next() : 0.011 + 0.018 * next()) * (stem ? 0.55 : 1);
-		// Each green blade is yellow in its own measure. One number holds that and the place across
-		// the blade, so the shader finds both in one coordinate.
-		const straw = 2 * (dead ? STRAWS : stem ? STEM_STRAW : Math.floor(3 * next() ** 2));
+		const width = (blade ? 0.95 + 0.45 * next() : 0.016 + 0.024 * next()) * (stem ? 0.55 : 1);
+		// Each green blade is yellow in its own measure.
+		const straw = dead ? 1 : stem ? STEM_STRAW : GREEN_STRAW * next() ** 2;
 		const twist = angle + Math.PI / 2 + (next() - 0.5) * 0.8;
 		const [sx, sz] = [Math.cos(twist), Math.sin(twist)];
 		// The face's normal, across the strip, leaned up by two thirds.
@@ -432,7 +457,7 @@ export function tuftMesh(
 			// A blade without a shape is narrow at its root, widest above it, and closes in a point.
 			const half =
 				(width / 2) *
-				(blade ? blade.widthAt(t) : (1 - t) ** 0.9 * (0.55 + 0.45 * Math.min(1, t * 3)));
+				(blade ? blade.widthAt(t) : (1 - t) ** 0.9 * (0.65 + 0.35 * Math.min(1, t * 3)));
 			// A keel lifts each side of the cross-section, and the tip closes on one vertex.
 			const rise = across === 3 && blade ? half * Math.sin(radians(blade.fold)) : 0;
 			if (j === segments) {
@@ -440,7 +465,8 @@ export function tuftMesh(
 				positions.set([cx, cy, cz], v * 3);
 				normals.set([nx, ny, nz], v * 3);
 				colors.set([0.5, 0.5, stem ? 1 : 0], v * 3);
-				uvs.set([straw + 0.5, t], v * 2);
+				uvs.set([0.5, t], v * 2);
+				uvs1.set([straw, 0], v * 2);
 				continue;
 			}
 			for (let s = 0; s < across; s++) {
@@ -458,7 +484,8 @@ export function tuftMesh(
 				const turn = Math.hypot(tx, ty, tz) || 1;
 				normals.set([tx / turn, ty / turn, tz / turn], v * 3);
 				colors.set([0.5 + sx * half * side, 0.5 + sz * half * side, stem ? 1 : 0], v * 3);
-				uvs.set([straw + s / (across - 1), t], v * 2);
+				uvs.set([s / (across - 1), t], v * 2);
+				uvs1.set([straw, 0], v * 2);
 			}
 		}
 		for (let j = 0; j < segments - 1; j++) {
@@ -473,7 +500,7 @@ export function tuftMesh(
 		const tip = first + segments * across;
 		for (let s = 0; s < across - 1; s++) indices.push(last + s, last + s + 1, tip);
 	}
-	return { positions, normals, colors, uvs, indices };
+	return { positions, normals, colors, uvs, uvs1, indices };
 }
 
 /** An angle in degrees as radians. */
@@ -547,6 +574,9 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			sway: options.sway ?? 0.04,
 			swayDistance: options.swayDistance ?? 0,
 			cull: options.camera ? 1 : 0,
+			stems: spacingOf(options) ? STEM_TUFTS : 0,
+			fold: options.blade ? Math.tan(radians(options.blade.fold)) : FOLD,
+			keel: options.blade ? Math.tan(radians(options.blade.fold)) : 0,
 		},
 	});
 	const draws: GrassDraw[] = [];

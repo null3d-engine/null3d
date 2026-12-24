@@ -102,7 +102,7 @@ Wild grass grows in clumps. The tufts of one clump draw toward its middle, and t
 
 Where a `mask` ends the grass, the tufts near the edge often stay low. So a patch ends in a ragged low rim, not a wall.
 
-`clump` is the distance between the middles of two clumps, in meters, and the default is 0.5. Take less for short turf and more for tall reeds. A mown lawn grows no clumps, so give it `clump: 0`: every tuft then stands upright at one height.
+`clump` is the distance between the middles of two clumps, in meters, and the default is 0.5. Take less for short turf and more for tall reeds. A mown lawn grows no clumps, so give it `clump: 0`: every tuft then stands upright at close to one height, and raises no stem.
 
 ```ts
 const meadow = await createGrass(ctx, {
@@ -117,7 +117,7 @@ const meadow = await createGrass(ctx, {
 <details>
 <summary>Technical details: how the clumps are made</summary>
 
-Each cell of a square grid holds the middle of one clump, at a place that the seed picks. A tuft belongs to the nearest middle, so the clumps have uneven outlines. All the shapes of tuft grow in the same clumps.
+Each cell of a square grid holds the middle of one clump, at a place that the seed picks. A tuft belongs to the nearest middle, so the clumps have uneven outlines. It moves at most 0.2 meters toward it along each axis, so wide clumps leave no bare ground between them. All the shapes of tuft grow in the same clumps.
 
 The placement gives each tuft its clump's height and lean, and both GPU paths draw them from the tuft's matrix. The shader reads the clump's color from the tuft's height. A little of the tint comes from a hash of the tuft's own place.
 
@@ -127,7 +127,7 @@ The blades bend in the wind add-on's field. Give `createGrass` its `wind` field,
 
 ## The blade shape
 
-Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape, which each blade draws a little narrower or wider. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
+Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape. Most blades draw it a little wider, so the tufts of a clump cover their ground. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
 
 A blade with a fold draws a vertex at its keel, so its two halves light apart. Give a plant's own blade with the plant's own `color`, so the cover reads as the same grass where the plant stands.
 
