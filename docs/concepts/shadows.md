@@ -265,7 +265,11 @@ With a lamp behind an object, a thin bright line can run where the object meets 
 
 Give the object's material `shadowSide: 'both'`. The faces toward the lamp then cast too, and their shadow covers the line. Sinking the object deeper into the ground does not help. [`groundedMaterial`](../api/ground.md) casts both faces by default.
 
-Casting both faces adds no draws and no vertices. Each shadow map fills the pixels of the near faces as well as the far ones. So keep `'auto'` for objects that no lamp lights from behind, and for coarse smooth-shaded meshes. On such a mesh, a triangle that leans away from a low sun can shade itself. A finer mesh avoids that.
+Casting both faces adds no draws and no vertices. Each shadow map fills the pixels of the near faces as well as the far ones. So keep `'auto'` for objects that no lamp lights from behind.
+
+Both faces can also give a saw-tooth edge between light and shade. A normal map, or smooth normals on a coarse mesh, can light a triangle that faces away from the light. That triangle then lies in its own shadow. With a normal map, a finer mesh alone does not help. Keep `'auto'` for such an object, or let its light fade out before that edge with [`s.faceShade`](../shaders/surface-functions.md#shadows). `groundedMaterial` sets that fade.
+
+The fade suits smooth, even shapes. A sculpted stone of few triangles, with hollows in its shape, can still show large dark triangles on its lit side. Give it `'auto'`. The fade also darkens a flat top in a very low sun.
 
 ### Ground that casts shadows
 
