@@ -18,7 +18,15 @@
 // the compiler pool runs several compiles at once, so a lock would only serialize them. Its rules
 // for game developers are in docs/getting-started/install.md.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	utimesSync,
+	writeFileSync,
+} from 'node:fs';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { COMPILER_STAMP_FILE, readCompilerStamp } from './compiler-stamp.ts';
@@ -52,6 +60,18 @@ const NO_CACHE_NAMES = [NO_CACHE, 'NULL3D_NO_BUILD_CACHE', NO_SHADER_CACHE];
  * entry is never read with new meaning.
  */
 const FORMAT = 1;
+
+/** What a project's cache may hold. The entries that no build used for the longest time go first. */
+const MOST_CACHE_BYTES = 4 * 2 ** 30;
+
+/** How much the cache may grow in one run between two checks of its size. */
+const CHECK_EVERY_BYTES = 256 * 2 ** 20;
+
+/** The name of an entry, or of one that a stopped process left half written. */
+const ENTRY = /^[0-9a-f]{64}\.json(\.\d+\.partial)?$/;
+
+/** How long a half-written entry stays before a check takes it for a stopped process's. */
+const PARTIAL_MS = 60 * 60 * 1000;
 
 /** The folder of the compiled shaders' cache in a project. */
 export function shaderCacheFolder(root: string): string {
@@ -132,7 +152,15 @@ function readCached(file: string): unknown {
 	if (!existsSync(file)) return undefined;
 	try {
 		const value: unknown = JSON.parse(readFileSync(file, 'utf8'));
-		return isResult(value) ? value : undefined;
+		if (!isResult(value)) return undefined;
+		// The time of the last use, by which the cache keeps an entry or lets it go.
+		const now = new Date();
+		try {
+			utimesSync(file, now, now);
+		} catch {
+			// A read-only cache still serves its entries.
+		}
+		return value;
 	} catch {
 		// An entry that does not parse is one this build wrote while it stopped, or one from
 		// another cache format. Compile again; never fail the build over a cache.
@@ -143,16 +171,50 @@ function readCached(file: string): unknown {
 /**
  * Writes an entry in one step, as `tools/lib/build-cache.ts`'s `writeFileAtomic` does, so a reader
  * sees the whole old entry or the whole new one. A cache that cannot be written is not a failure:
- * the compile's result still stands.
+ * the compile's result still stands. Gives the bytes that it wrote.
  */
-function writeCached(file: string, result: unknown): void {
+function writeCached(file: string, result: unknown): number {
 	try {
+		const text = JSON.stringify(result);
 		mkdirSync(dirname(file), { recursive: true });
 		const partial = `${file}.${process.pid}.partial`;
-		writeFileSync(partial, JSON.stringify(result));
+		writeFileSync(partial, text);
 		renameSync(partial, file);
+		return text.length;
 	} catch {
 		// A read-only folder, a full disk: the build carries on without the cache.
+		return 0;
+	}
+}
+
+/**
+ * Removes the least recently used entries of the cache in `folder` until it holds at most `most`
+ * bytes. It keeps the entries that `keep` names, such as those that this process uses, and leaves
+ * every file alone whose name is not an entry's.
+ */
+export async function pruneShaderCache(
+	folder: string,
+	most: number,
+	keep: (name: string) => boolean = () => false,
+): Promise<void> {
+	const names = await readdir(folder).catch(() => []);
+	const entries = await Promise.all(
+		names
+			.filter((name) => ENTRY.test(name))
+			.map(async (name) => {
+				const file = join(folder, name);
+				const info = await stat(file).catch(() => undefined);
+				return { name, file, bytes: info?.size ?? 0, used: info?.mtimeMs ?? 0 };
+			}),
+	);
+	entries.sort((a, b) => a.used - b.used);
+	let bytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
+	for (const entry of entries) {
+		const partial = entry.name.endsWith('.partial');
+		const stale = partial && entry.used < Date.now() - PARTIAL_MS;
+		if (!stale && (bytes <= most || partial || keep(entry.name))) continue;
+		await rm(entry.file, { force: true }).catch(() => undefined);
+		bytes -= entry.bytes;
 	}
 }
 
@@ -162,6 +224,8 @@ export interface ShaderCacheOptions {
 	version?: string;
 	/** True to compile every request, ignoring the cache. */
 	disabled?: () => boolean;
+	/** The most bytes that the project's cache keeps. */
+	mostBytes?: number;
 }
 
 /**
@@ -180,6 +244,12 @@ export class ShaderCache implements ShaderCompiler {
 	private readonly inner: ShaderCompiler;
 	private readonly options: ShaderCacheOptions;
 	private stamp: string | undefined;
+	/** The entries that this process read or wrote, which its checks of the cache's size keep. */
+	private readonly used = new Set<string>();
+	/** The bytes that may still go into the cache before the next check of its size. */
+	private untilCheck = 0;
+	/** The check of the cache's size that runs now. */
+	private checking: Promise<void> | undefined;
 	/** True once this build has said that it compiles shaders, so it says it once. */
 	private announced = false;
 
@@ -232,10 +302,27 @@ export class ShaderCache implements ShaderCompiler {
 		);
 	}
 
+	/** Notes that `bytes` went into the cache in `folder`, and checks its size when it grew enough. */
+	private wrote(folder: string, bytes: number): void {
+		this.untilCheck -= bytes;
+		if (bytes === 0 || this.untilCheck > 0 || this.checking) return;
+		this.untilCheck = CHECK_EVERY_BYTES;
+		const most = this.options.mostBytes ?? MOST_CACHE_BYTES;
+		this.checking = pruneShaderCache(folder, most, (name) => this.used.has(name)).finally(() => {
+			this.checking = undefined;
+		});
+	}
+
+	/** Resolves once no check of the cache's size runs. */
+	async settled(): Promise<void> {
+		await this.checking;
+	}
+
 	private async run<T>(kind: string, request: unknown, compile: () => Promise<T>): Promise<T> {
 		if (this.options.disabled?.()) return compile();
 		const key = this.key(kind, request);
 		const file = join(shaderCacheFolder(this.root()), `${key}.json`);
+		this.used.add(`${key}.json`);
 		const cached = readCached(file);
 		if (cached !== undefined) return cached as T;
 		this.announceCompile(request);
@@ -243,7 +330,7 @@ export class ShaderCache implements ShaderCompiler {
 		if (pending) return pending as Promise<T>;
 		const work = (async () => {
 			const result = await compile();
-			writeCached(file, result);
+			this.wrote(dirname(file), writeCached(file, result));
 			return result;
 		})();
 		this.running.set(key, work);
