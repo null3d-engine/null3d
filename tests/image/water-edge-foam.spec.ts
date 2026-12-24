@@ -3,7 +3,8 @@
 // keeps its foam near the camera. Far off, where the band is thinner than a pixel, it must neither
 // draw bright dashes nor sparkle from one frame to the next. The page draws at two sizes, as a line of
 // one pixel can hide at one of them. Under a bright sky, the water at the foot of the far bank must
-// mirror the bank and not the sky past it. On each GPU path.
+// mirror the bank and not the sky past it, with calm, rippled and rough water alike. On each GPU
+// path.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -81,8 +82,16 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 			const columns = mean(washed.far.map((over) => Number(over > DASH)));
 			const sparkle = mean(washed.far.map((over, x) => Math.abs(over - (later.far[x] ?? 0))));
 			const seen = `${width} wide: calm ${line.toFixed(1)}, far columns ${columns.toFixed(4)}, far sparkle ${sparkle.toFixed(2)}, near foam ${Math.max(...washed.near).toFixed(0)}`;
-			const sky = await edges(page, gpu, width, '?sky');
-			expect.soft(Math.max(...sky.far), 'the far shore under a bright sky').toBeLessThan(LINE);
+			for (const water of [
+				'',
+				'&ripple=0.4&amplitude=0',
+				'&ripple=1&amplitude=0',
+				'&roughness=0.2',
+			]) {
+				const sky = await edges(page, gpu, width, `?sky${water}`);
+				const what = `${width} wide: the far shore under a bright sky${water}`;
+				expect.soft(Math.max(...sky.far), what).toBeLessThan(LINE);
+			}
 			expect.soft(line, seen).toBeLessThan(LINE);
 			expect.soft(columns, seen).toBeLessThan(DASHES);
 			expect.soft(sparkle, seen).toBeLessThan(SPARKLE);
