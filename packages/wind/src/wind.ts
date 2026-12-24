@@ -241,6 +241,8 @@ export function liveCycles(stepSeconds: number): number {
 
 /** How strong a gust is when the page names no strength. */
 const GUST = 7;
+/** The step of the time at which a gust was sent, in seconds. */
+const SENT_STEP = 1 / 64;
 /** How strong a push is when the page names no strength. */
 const PUSH = 2.5;
 
@@ -612,7 +614,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			sent[0] = roundToHalf(x);
 			sent[1] = roundToHalf(z);
 			sent[2] = roundToHalf(strength);
-			sent[3] = born;
+			// The time goes down to a step that two half floats hold exactly, so no reader's gust starts
+			// after the frame that sends it.
+			sent[3] = Math.floor(born / SENT_STEP) * SENT_STEP;
 		}
 	};
 

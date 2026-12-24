@@ -471,7 +471,8 @@ function writeTexel(v: ArrayLike<number>, out: Float32Array, k: number): boolean
 
 /**
  * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
- * hold a whole number of steps exactly for hours, and the short rest to within milliseconds.
+ * hold a whole number of steps exactly for hours, and the short rest to within milliseconds. They
+ * hold the rest exactly too for the times that the wind add-on gives.
  */
 const SENT_STEP = 32;
 /** The swirl and the sent gust as the texture takes them, kept so that a frame allocates nothing. */

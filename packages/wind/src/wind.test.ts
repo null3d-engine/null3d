@@ -370,6 +370,21 @@ describe('the steady air that a page asks for', () => {
 		wind.destroy();
 	});
 
+	test('starts a sent gust in the frame that sends it, at a time that two half floats hold', () => {
+		const ctx = context();
+		const wind = createWind(ctx, { camera, grid: 8 });
+		const { sent } = wind.field.air;
+		for (const now of [0.007, 15.999, 47.9999, 3601.37, 14399.991]) {
+			(ctx.time as { now: number }).now = now;
+			wind.gust([1, -2], 6);
+			expect(sent[3]).toBeLessThanOrEqual(now);
+			expect(sent[3]).toBeGreaterThan(now - 0.02);
+			const whole = Math.round(sent[3] / 32) * 32;
+			expect(roundToHalf(whole) + roundToHalf(sent[3] - whole)).toBe(sent[3]);
+		}
+		wind.destroy();
+	});
+
 	test('carries the gust that the page sent, for as long as the gust lives', () => {
 		const ctx = context();
 		const wind = createWind(ctx, { camera, grid: 8 });
