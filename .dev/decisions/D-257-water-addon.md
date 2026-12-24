@@ -151,6 +151,19 @@ code, and the water row goes when the water is destroyed. `packages/water/src/ca
 the preset moves the cadence and the overlay figure, the governor's steps double it, a caller's row
 is stepped too, and a page with no water has no row.
 
+### Bends tighter than the river
+
+A river's mesh lays its rows square to the middle line. On the inside of a bend tighter than the half
+width, the rows crossed, and the surface folded over its own back. The Creek turns by 38 degrees in
+the last 2 m before its east lip. There, 203 of its 33,600 triangles faced down on High, and the
+view from close by showed them as torn dark lines and flat blue pieces, since a downward face draws
+as the water seen from below.
+
+The mesh now turns the rows until none cross. Each pass gives a row the mean direction of itself and
+its two neighbors, so the turn spreads over as many rows as it needs. The two ends keep their
+direction, because a fall takes the water over there. Narrowing the inside of the bend instead would
+leave the bank dry. A river without such a bend keeps the mesh that it had, vertex for vertex.
+
 ### Where bodies meet
 
 Each body draws its own mesh at the water's level, and the meshes overlap where a river runs into a
@@ -553,6 +566,9 @@ each notch as two smooth white bands that met in a point. From 10 m away the Cre
 showed a clean zigzag. Now the two finest layers of threads cut the bands, in their cover as well as
 in their shade, so dark gaps show. Each thread ends at its own depth, so the notch has a ragged foot.
 The same threads start at the lip, and stand out most over the first meter.
+
+At the lip itself the notch is only the narrow lee of the stone, and it widens as the water falls
+clear of the rock. A notch as wide as the stone at the lip showed the edge of the bed as a dry slab.
 
 A few drops fall through the notch, in loose groups that come off its edges. Each column of drops
 has its own start and speed, because drops on an even grid read as perforated paper. Their cells

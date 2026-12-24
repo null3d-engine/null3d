@@ -76,7 +76,7 @@ test('a stone on the edge opens a gap in the falling water below it', async ({ p
 	const parted = await draw(page, 'webgl2', `${sketch}&stones=on`);
 	const share = apart(whole, parted, [280, 200, 680, 500], 24);
 	console.log(`two stones on the edge: ${(share * 100).toFixed(2)}% of the pixels change`);
-	expect(share).toBeGreaterThan(0.1);
+	expect(share).toBeGreaterThan(0.015);
 	// The rest of the fall, far below the stones, stays as it is.
 	expect(apart(whole, parted, [380, 520, 580, 540], 24)).toBeLessThan(0.1);
 });
