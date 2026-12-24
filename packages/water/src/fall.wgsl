@@ -31,6 +31,10 @@ struct Uniforms {
     sinkDepth: f32,
     // The lip's direction across the water, to its right, as a unit vector in the world.
     across: vec3f,
+    // The stones on the lip that part the water: each one's place across the water and its half
+    // width, in meters, two to a vector. A half width of 0 stands for no stone.
+    stonesA: vec4f,
+    stonesB: vec4f,
     // The light of the air round the fall, which its white water scatters as the mist does.
     glow: vec3f,
 }
@@ -104,6 +108,19 @@ fn clumps(lip: f32, crossed: f32, t: f32, seed: f32) -> f32 {
     return clamp(0.5 + mixed / sqrt(wa * wa + wb * wb + wc * wc), 0.0, 1.0);
 }
 
+/// How a stone on the lip parts the water at a place across it and a depth below it, in meters: the
+/// notch that it leaves, which closes further down, and the white water down the notch's sides.
+fn parting(place: f32, fallen: f32, torn: f32, stone: vec2f) -> vec2f {
+    if stone.y <= 0.0 {
+        return vec2f(0.0);
+    }
+    let open = 0.9 - fallen / (4.5 * stone.y);
+    let away = abs(place - stone.x) / stone.y + (torn - 0.5) * 0.3;
+    let notch = 1.0 - smoothstep(open - 0.12, open + 0.1, away);
+    let side = (1.0 - smoothstep(open + 0.1, open + 0.6, away)) * smoothstep(-0.5, 0.2, open);
+    return vec2f(notch, side);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let white_color = s.baseColor;
@@ -144,8 +161,13 @@ fn surface(input: SurfaceInput) -> Surface {
     // The glassy tongue over the lip is one smooth body; the ropes part out of it as it turns white,
     // some sooner than others, so no line crosses the fall where it turns.
     let soon = streak_layer(lip, crossed, vec2f(1.6, 0.8), 2.9);
-    // A sheet breaks at the edge itself, so it turns white sooner than a stream.
-    let white = smoothstep(0.1, 0.1 + material.clear, fallen * mix(0.4, 1.8, soon) * mix(3.0, 1.0, material.gather));
+    let stream = smoothstep(0.1, 0.1 + material.clear, fallen * mix(0.4, 1.8, soon));
+    // A sheet parts into many strands, and each turns white at a height of its own, from just under
+    // the edge to well down the drop, and whitens on as it falls.
+    let strand_place = 0.55 * soon + 0.45 * streak_layer(lip, crossed, vec2f(5.0, 0.6), 8.3);
+    let turns_at = material.clear * mix(0.08, 1.15, smoothstep(0.22, 0.78, strand_place));
+    let sheet = smoothstep(turns_at, turns_at + 0.9 * material.clear, fallen);
+    let white = mix(sheet, stream, material.gather);
     // Seen from the side, the ropes stand one behind another with no gap between them, so the
     // column's sides show white froth rather than the shade between the ropes.
     let frontal = smoothstep(0.1, 0.7, abs(facing));
@@ -161,7 +183,13 @@ fn surface(input: SurfaceInput) -> Surface {
     let piled = smoothstep(-0.8 * material.apron, -0.5 * material.apron, t) * smoothstep(0.3, 0.7, froth) * loose;
     // The froth sinks as the water draws thin and fast over the brink, so the turn itself is clear.
     let turned = smoothstep(-0.45 * material.apron, -0.05 * material.apron, t);
-    let foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, mix(0.7, 0.12, material.gather), turned) * (1.0 - white));
+    var foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, mix(0.4, 0.12, material.gather), turned) * (1.0 - white));
+    // Stones on the lip part the water: each leaves a notch with white water down its sides.
+    let parted = max(
+        max(parting(input.uv.x, fallen, froth, material.stonesA.xy), parting(input.uv.x, fallen, froth, material.stonesA.zw)),
+        max(parting(input.uv.x, fallen, froth, material.stonesB.xy), parting(input.uv.x, fallen, froth, material.stonesB.zw)),
+    );
+    foam = max(foam, 0.85 * parted.y);
     // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
     // white reads as streaked rather than mottled.
     let streaked = streak_layer(lip * 1.6, crossed, vec2f(5.0, 1.4), 3.3);
@@ -197,6 +225,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // it gains body as it bends down.
     let glassy = max(mix(mix(0.3, 0.12, material.gather), mix(0.9, 0.72, material.gather), smoothstep(0.02, 0.35, fallen)), foam);
     var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
+    alpha *= 1.0 - parted.x;
     // The pattern's two ends meet at the back's middle, where the sheet thins to nothing.
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
     // A sheet holds together for longer than a stream.

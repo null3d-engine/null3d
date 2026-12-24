@@ -205,6 +205,8 @@ export interface WaterfallMesh {
 
 export interface WaterfallOptions {
 	readonly apron?: number;
+	readonly clearColor?: readonly [number, number, number];
+	readonly clearDepth?: number;
 	readonly direction: WaterPoint;
 	readonly drop: number;
 	readonly fadeBelow?: number;
@@ -220,6 +222,7 @@ export interface WaterfallOptions {
 	readonly speed?: number;
 	readonly spray?: number;
 	readonly spread?: number;
+	readonly stones?: readonly (readonly [across: number, halfWidth: number])[];
 	readonly wind?: ParticleWindField;
 }
 
@@ -246,6 +249,8 @@ declare const shader: CompiledMaterial<{
 	readonly halfWidth: 'f32';
 	readonly sinkDepth: 'f32';
 	readonly softness: 'f32';
+	readonly stonesA: 'vec4f';
+	readonly stonesB: 'vec4f';
 }, never>;
 
 // shader, from packages/water/src/ocean.wgsl.d.ts
