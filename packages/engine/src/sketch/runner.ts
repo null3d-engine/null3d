@@ -1946,7 +1946,7 @@ export class SketchRunner {
 		}
 		// The page hears at once of a call during play, while the scene still loads.
 		if (asked) this.sketch.calibrating?.(0, CALIBRATION_LIMIT_MS, quality.preset, true);
-		const run = this.setUp ? this.calibrateDuringPlay() : this.calibrateBeforePlay();
+		const run = this.setUp ? this.calibrateDuringPlay(asked) : this.calibrateBeforePlay();
 		this.calibration = run
 			.then((measured) => {
 				this.calibrated = measured;
@@ -1988,9 +1988,9 @@ export class SketchRunner {
 	 * The calibration during play: the frame loop draws the scene and runs the sketch, and the
 	 * calibration measures its frames. The governor is off until it ends, with every setting of the
 	 * preset back. It ends as `checkGoesOn` says. A failure of the scene's settling fails the page's
-	 * settled signal at the end.
+	 * settled signal at the end. `asked` says that the game called for it, with its own view shown.
 	 */
-	private async calibrateDuringPlay(): Promise<boolean> {
+	private async calibrateDuringPlay(asked: boolean): Promise<boolean> {
 		const { governor } = this;
 		const { slots } = this.sketch.control;
 		governor.setOn(false);
@@ -2003,7 +2003,7 @@ export class SketchRunner {
 				// The frame that the sketch records next, which has every change made before this call.
 				await reached(slots, Slot.FramesTaken, nextFrame(this.recorded.frame));
 				return Atomics.load(slots, Slot.Running) !== 0 && goesOn();
-			});
+			}, asked);
 		} finally {
 			this.checking = false;
 			this.failSettled();
@@ -2021,22 +2021,29 @@ export class SketchRunner {
 	 * as it is. While the engine runs, the page hears of each switch with the rounds so far, and
 	 * that the calibration ended, with its result when it measured one. A scene whose settling
 	 * failed never settles for the page, so a calibration that has not measured yet ends then with
-	 * no result. Resolves with true when it measured.
+	 * no result. The governor's target starts at the one that the calibration measured against.
+	 * `viewShown` says that the game's own view shows while it measures. Resolves with true when it
+	 * measured.
 	 */
-	private async runCalibration(drawFrame: () => Promise<boolean>): Promise<boolean> {
+	private async runCalibration(
+		drawFrame: () => Promise<boolean>,
+		viewShown = false,
+	): Promise<boolean> {
 		let check: PresetCheck | undefined;
 		try {
-			check = await this.measurePreset(drawFrame);
+			check = await this.measurePreset(drawFrame, viewShown);
 		} catch (error) {
 			console.warn(`null3D could not calibrate the quality preset: ${messageOf(error)}`);
 		}
 		if (this.engineStopped) return false;
+		const measured = check !== undefined && check.rounds.length > 0;
+		if (check && measured) this.governorLoop?.takeTarget(check.targetFps);
 		try {
 			this.quality.report(check);
 		} catch (error) {
 			console.warn(`null3D could not report the calibration: ${messageOf(error)}`);
 		}
-		return check !== undefined && check.rounds.length > 0;
+		return measured;
 	}
 
 	/**
@@ -2045,7 +2052,10 @@ export class SketchRunner {
 	 * settling failed before it measured. Before play, its first frame puts the scene on the screen
 	 * before the start ends, so that frame draws also for such a scene.
 	 */
-	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
+	private async measurePreset(
+		drawFrame: () => Promise<boolean>,
+		viewShown: boolean,
+	): Promise<PresetCheck | undefined> {
 		// A frame before the calibration measures, which stops it once the scene can never settle.
 		const waits = async () => !this.settleFailed && (await drawFrame());
 		if (this.setUp && this.settleFailed) return undefined;
@@ -2122,6 +2132,7 @@ export class SketchRunner {
 			start: checkStart(quality.preset, this.setupRefreshHz, maxTargetFps),
 			loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
 			spentMs: readMs,
+			viewShown,
 			report: (done, total, preset) => this.sketch.calibrating?.(done, total, preset),
 		});
 	}

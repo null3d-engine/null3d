@@ -152,6 +152,12 @@ export interface CalibrationPlan {
 	loadMs?: number;
 	/** The ms of the limit that went by before the calibration, as for reading the display. */
 	spentMs?: number;
+	/**
+	 * Whether the game shows its own view while the calibration measures, as when it calls for the
+	 * calibration during play. Elsewhere its loading screen stands, as the guide asks, and a phone
+	 * can hold its display slow under it.
+	 */
+	viewShown?: boolean;
 	report?: CalibrationReporter;
 }
 
@@ -164,7 +170,7 @@ export interface CalibrationPlan {
  */
 export async function calibratePreset(
 	host: CheckHost,
-	{ highest, start, loadMs, spentMs = 0, report = () => {} }: CalibrationPlan,
+	{ highest, start, loadMs, spentMs = 0, viewShown = false, report = () => {} }: CalibrationPlan,
 ): Promise<PresetCheck | undefined> {
 	const timing: CalibrationTiming = { ...CALIBRATION_TIMING, ...host.timing };
 	const { clock, tick, begin } = timedHost(host, timing.limitMs, report);
@@ -254,22 +260,25 @@ export async function calibratePreset(
 	lost();
 	end = begin(spentMs);
 	const fullFps = checkTargetFps(0, host.maxTargetFps);
-	const readingsFrom = host.pageDisplay?.().readings ?? 0;
+	const readingsFrom = viewShown ? (host.pageDisplay?.().readings ?? 0) : 0;
 	const light = await lightFor(clock, timing.warmUpMs, fullFps);
 	if (light === undefined) return undefined;
 	const pageHz = await pageRate(clock, readingsFrom);
 	if (pageHz === undefined) return undefined;
 	const readingMs = Math.round(spentMs);
 	times = { readingMs, warmUpMs: since() - readingMs };
-	// The target follows the display's rate as the warm-up's frames, which draw the scene, find it.
-	// The page's own frame callbacks measure the display where another thread draws, and the GPU
-	// does not hold them back. Elsewhere the meter's callbacks count, which a GPU that falls behind
-	// slows. A still loading screen lets a phone slow its display, so a slower rate read before the
-	// calibration counts only where it held through the warm-up. A rate that the meter reads then
-	// raises the target where the GPU had room, and sets a slower display's rate. A slow display's
-	// own rate is the target, and the presets are measured against it.
+	// A loading screen over the scene lets a phone hold its display slow, so behind one only a
+	// faster rate counts, and the governor follows a display that stays slow in play. Where the
+	// game's own view shows, the target follows the display's rate as the warm-up's frames, which
+	// draw the scene, find it. The page's own frame callbacks measure the display where another
+	// thread draws, and the GPU does not hold them back. Elsewhere the meter's callbacks count,
+	// which a GPU that falls behind slows. A slower rate read before the calibration counts only
+	// where it held through the warm-up. A rate that the meter reads then raises the target where
+	// the GPU had room, and sets a slower display's rate. A slow display's own rate is the target,
+	// and the presets are measured against it.
 	const meterHz = refreshRate(host.metrics);
-	if (pageHz > 0) targetFps = pageHz;
+	if (!viewShown) targetFps = Math.max(targetFps, fullFps, meterHz);
+	else if (pageHz > 0) targetFps = pageHz;
 	else {
 		if (targetFps < fullFps && !(meterHz > 0 && meterHz <= targetFps)) targetFps = 0;
 		if (light && meterHz > 0 && meterHz * 100 <= fullFps * SLOW_DISPLAY_PERCENT)

@@ -1396,6 +1396,15 @@ export class GovernorLoop {
 	}
 
 	/**
+	 * Sets the target at `hz`, the rate that a calibration measured the presets against, so play
+	 * starts at the rate that its preset was chosen for. A faster display raises it at once, as
+	 * ever.
+	 */
+	takeTarget(hz: number): void {
+		this.targetHz[0] = checkTargetFps(hz, this.maxTargetHz);
+	}
+
+	/**
 	 * Takes the refresh rate that the thread that draws measures now into the target: a faster rate
 	 * at once, and a slower one only when the window's GPU delay, `delayMs`, fits in the target's
 	 * period. A GPU that the engine's own load holds back takes longer than that over each frame.

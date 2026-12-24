@@ -373,6 +373,7 @@ test("a slow display's own rate is the target, and the calibration still measure
 		const result = await calibratePreset(host, {
 			highest: 'high',
 			start: checkStart('low', known, 60),
+			viewShown: true,
 		});
 		expect([known, result?.targetFps, result?.endedAt]).toEqual([known, 30, 'medium']);
 		expect(result?.rounds.map((round) => round.preset)).toEqual(['low', 'medium', 'high']);
@@ -390,7 +391,11 @@ test("the page's reading counts only from a block of callbacks that began with t
 		page: { hz: 60, blockMs: 1000, slowHz: 30, slowUntil: 2200 },
 		rates: { low: 30 },
 	});
-	const result = await calibratePreset(host, { highest: 'high', start: checkStart('low', 30, 60) });
+	const result = await calibratePreset(host, {
+		highest: 'high',
+		start: checkStart('low', 30, 60),
+		viewShown: true,
+	});
 	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
 	expect(result?.times?.warmUpMs).toBeLessThan(3000 + 500 + 100);
 });
@@ -405,13 +410,21 @@ test("a page's reading of the loading screen's 30 Hz never lets presets that hol
 		page: { hz: 60, blockMs: 1000, slowHz: 30, slowUntil: 2200 },
 		rates: { low: 60, medium: 40, high: 30 },
 	});
-	const result = await calibratePreset(host, { highest: 'high', start: checkStart('low', 30, 60) });
+	const result = await calibratePreset(host, {
+		highest: 'high',
+		start: checkStart('low', 30, 60),
+		viewShown: true,
+	});
 	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
 });
 
 test('a slow rate read before the calibration that holds through the warm-up counts, with a busy GPU', async () => {
 	const host = fakeCheckHost({ start: 'low', refreshHz: 30, busyMs: 40, rates: { low: 30 } });
-	const result = await calibratePreset(host, { highest: 'high', start: checkStart('low', 30, 60) });
+	const result = await calibratePreset(host, {
+		highest: 'high',
+		start: checkStart('low', 30, 60),
+		viewShown: true,
+	});
 	expect(result?.targetFps).toBe(30);
 	expect(result?.rounds.length).toBeGreaterThan(0);
 });
@@ -429,6 +442,7 @@ test('a rate read while the loading screen stood still is no target: the warm-up
 	const result = await calibratePreset(host, {
 		highest: 'high',
 		start: checkStart('low', 24, 60),
+		viewShown: true,
 	});
 	expect(result).toMatchObject({ targetFps: 60, endedAt: 'medium' });
 	// A GPU that holds the scene's frames to 30 a second slows the reading too, so the target stays
@@ -444,6 +458,7 @@ test('a rate read while the loading screen stood still is no target: the warm-up
 	const held = await calibratePreset(busy, {
 		highest: 'high',
 		start: checkStart('low', 24, 60),
+		viewShown: true,
 	});
 	expect(held).toMatchObject({ targetFps: 60, endedAt: 'low' });
 	expect(held?.rounds.length).toBeGreaterThan(0);
@@ -458,7 +473,11 @@ test('a rate read while the loading screen stood still is no target: the warm-up
 		rates: { low: 30 },
 	});
 	expect(
-		await calibratePreset(page, { highest: 'high', start: checkStart('low', 30, 60) }),
+		await calibratePreset(page, {
+			highest: 'high',
+			start: checkStart('low', 30, 60),
+			viewShown: true,
+		}),
 	).toMatchObject({
 		targetFps: 60,
 		endedAt: 'low',
@@ -475,6 +494,7 @@ test('a GPU that falls behind is measured against the full rate, not as a slow d
 	const result = await calibratePreset(host, {
 		highest: 'high',
 		start: checkStart('medium', 0, 60),
+		viewShown: true,
 	});
 	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
 });
@@ -482,22 +502,57 @@ test('a GPU that falls behind is measured against the full rate, not as a slow d
 test('a slow display counts as one where the GPU kept up once the report delay is left out', async () => {
 	// Each frame's delay passes the full rate's period only by the time that the news of its finish
 	// takes.
-	const slow = async (reportMs: number) => {
+	const slow = async (reportMs: number, busyMs = 17.5) => {
 		const host = fakeCheckHost({
 			start: 'low',
 			refreshHz: 30,
-			busyMs: 17.5,
+			busyMs,
 			reportMs,
 			rates: { low: 30 },
 		});
 		const result = await calibratePreset(host, {
 			highest: 'high',
 			start: checkStart('low', 0, 60),
+			viewShown: true,
 		});
 		return result?.targetFps;
 	};
 	expect(await slow(1.5)).toBe(30);
 	expect(await slow(0)).toBe(60);
+	// A report delay that the start measured too long, as while the GPU still uploaded, counts only
+	// a tenth of the period, so a GPU that falls behind still reads as one.
+	expect(await slow(16, 20)).toBe(60);
+});
+
+test('behind the loading screen, a display held slow through the warm-up is no target', async () => {
+	// The phone holds its display at 30 Hz under the game's loading screen through the whole
+	// calibration, and every preset holds 30 frames a second but not 60.
+	const held = (viewShown: boolean) =>
+		calibratePreset(
+			fakeCheckHost({
+				start: 'low',
+				refreshHz: 30,
+				busyMs: 10,
+				settledAt: 2000,
+				page: { hz: 30, blockMs: 1000 },
+				rates: { low: 30, medium: 30, high: 30 },
+			}),
+			{ highest: 'high', start: checkStart('low', 30, 60), viewShown },
+		);
+	const behind = await held(false);
+	expect(behind).toMatchObject({ targetFps: 60, endedAt: 'low' });
+	// The warm-up waits for no reading of the page there.
+	expect(behind?.times?.warmUpMs).toBeLessThan(CALIBRATION_TIMING.warmUpMs + FRAME_MS);
+	// With the game's own view shown, the display's rate is the target.
+	expect(await held(true)).toMatchObject({ targetFps: 30, endedAt: 'high' });
+	// A faster display counts behind the loading screen too, where the page asks for its full rate.
+	const fast = fakeCheckHost({ start: 'low', refreshHz: 120, rates: { low: 120, medium: 120 } });
+	fast.maxTargetFps = Number.POSITIVE_INFINITY;
+	const result = await calibratePreset(fast, {
+		highest: 'medium',
+		start: checkStart('low', 0, Number.POSITIVE_INFINITY),
+	});
+	expect(result).toMatchObject({ targetFps: 120, endedAt: 'medium' });
 });
 
 test('a page that asks for 30 frames a second calibrates at 30', async () => {

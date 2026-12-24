@@ -516,6 +516,8 @@ interface FakeDrawing {
 	losses?: number;
 	/** The refresh rate that the meter reads once the thread takes a frame that draws nothing. */
 	emptyHz?: number;
+	/** The display's rate that the page's own frame callbacks read, once a frame. */
+	pageHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
 	onPreset?: (preset: string) => void;
 }
@@ -561,6 +563,10 @@ function drawFrames(
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
 		if (drawing.emptyHz && Atomics.load(slots, Slot.LoadFrame0 + (published & 1)) === published)
 			render.setRefreshHz(drawing.emptyHz);
+		if (drawing.pageHz) {
+			Atomics.store(slots, Slot.DisplayInterval, Math.round(1_000_000 / drawing.pageHz));
+			Atomics.add(slots, Slot.DisplayReadings, 1);
+		}
 		if (drawing.replayMs) {
 			replaying = published;
 			replayEnd = performance.now() + drawing.replayMs;
@@ -5722,20 +5728,59 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"reads an unread display's rate from frames that draw nothing, before the scene can slow it",
+		'measures against the full rate before play, where the loading screen can hold the display slow',
 		async () => {
-			// The display saves power at 30 Hz, and the scene alone would read as a slow GPU.
+			// The display runs at 30 Hz behind the loading screen, as both the frames that draw nothing
+			// and the page read it.
 			const { updates, stopDrawing } = await start(() => ({}), undefined, {
 				quality: FIRST_RUN,
-				drawing: { presentedMs: 33, completedMs: 33, emptyHz: 30 },
+				drawing: { presentedMs: 33, completedMs: 10, emptyHz: 30, pageHz: 30 },
 			});
 			stopDrawing();
 			expect(updates.at(-1)?.checked).toBe(true);
 			const check = updates.at(-1)?.check;
-			expect(check?.targetFps).toBe(30);
+			expect(check?.targetFps).toBe(60);
 			expect(check?.rounds.length).toBeGreaterThan(0);
 		},
 		scaledBudget(10_000),
+	);
+
+	it(
+		"takes the page's display reading in a call during play, and starts the governor at its target",
+		async () => {
+			/** The target of a calibration that the game calls during play, then the governor's. */
+			const called = async (drawing: FakeDrawing) => {
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					() => ({}),
+					{ calibrateOnCall: true },
+					{ quality: FIRST_RUN, drawing },
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					let frames = 0;
+					await play(runner, control, () => ++frames > 10);
+					let ended = false;
+					void context.quality.calibrate().then(() => {
+						ended = true;
+					});
+					await play(runner, control, () => ended);
+					const loop = (runner as unknown as { governorLoop: { targetHz: Float64Array } })
+						.governorLoop;
+					return [updates.at(-1)?.check?.targetFps, loop.targetHz[0]];
+				} finally {
+					stopDrawing();
+				}
+			};
+			// The GPU holds the meter's callbacks to 30 a second, and the page reads the display's 60.
+			expect(await called({ presentedMs: 33, completedMs: 33, refreshHz: 30, pageHz: 60 })).toEqual(
+				[60, 60],
+			);
+			// A display that saves power at 30 Hz, where the GPU keeps up with it but not with 60.
+			expect(await called({ presentedMs: 33, completedMs: 20, refreshHz: 30, pageHz: 30 })).toEqual(
+				[30, 30],
+			);
+		},
+		scaledBudget(20_000),
 	);
 
 	it('calibrates nothing when the page checks no first run', async () => {

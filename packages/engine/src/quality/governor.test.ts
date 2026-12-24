@@ -1028,6 +1028,31 @@ describe('the governor in the frame loop', () => {
 		expect(slow.run(2 * BUDGET, BUDGET / 2, 4000)).toBe(FULL_SCALE);
 	});
 
+	it("starts play at the calibration's target, and rises with a faster display", () => {
+		// The display runs at 30 hertz to save power, and the calibration measured against 30 with
+		// the game's view shown. Each frame takes the GPU longer than a 60 hertz period.
+		const slow = loop();
+		slow.resolution.startTarget(30);
+		slow.resolution.takeTarget(30);
+		slow.setRefresh(30);
+		const gpuMs = 1.2 * BUDGET;
+		expect(slow.run(2 * BUDGET, gpuMs, GRACE_MS + DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE);
+		// The display goes back to 60 hertz, where the same frames miss.
+		slow.setRefresh(60);
+		expect(slow.run(BUDGET, gpuMs, DROP_AFTER_MS + 2 * WINDOW_MS)).toBeLessThan(FULL_SCALE);
+	});
+
+	it('takes a report delay past its share as that share only, so a busy GPU still reads as one', () => {
+		// The start measured the report delay as long as the frame budget, while the GPU uploaded.
+		const { run, resolution, setRefresh, setReport } = loop();
+		resolution.startTarget(60);
+		setReport(BUDGET);
+		setRefresh(30);
+		const gpuMs = 1.2 * BUDGET;
+		expect(run(2 * BUDGET, gpuMs, GRACE_MS)).toBe(FULL_SCALE);
+		expect(run(2 * BUDGET, gpuMs, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+	});
+
 	it('follows a display that slows down to save power, where the GPU keeps up', () => {
 		const { run, resolution, setRefresh } = loop();
 		resolution.startTarget(60);
