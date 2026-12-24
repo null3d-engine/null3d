@@ -61,7 +61,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Haze and height fog | Every outdoor scene, for distance and scale | [Fog](aaa-light.md#fog-and-haze) | Built: `scene.setFog` |
 | Volumetric light and sun shafts | Trees, windows, lamps and mist | [Volumetric lighting](aaa-light.md#volumetric-lighting) | Built: `volumetric` in the fog |
 | Marched clouds | Scenes with open sky | [Sky](aaa-light.md#sky-night-and-weather) | Built: `clouds` in the atmosphere |
-| Cloud shadows on land, water and fog | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Not in the engine |
+| Cloud shadows on land and water | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Built: `scene.setCloudShadows`. The fog takes one mean shade, with no rays between the clouds |
 | Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass. The water makes its own |
 | Full material maps | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: the maps of `materials.standard` |
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |
@@ -96,15 +96,14 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
-| 1 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land shows its size in moving sun and shade |
-| 2 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
-| 3 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks go dark in the sun, and corners of pale walls stay warm |
-| 4 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
-| 5 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
-| 6 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
-| 7 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
-| 8 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away |
-| 9 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
+| 1 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
+| 2 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks go dark in the sun, and corners of pale walls stay warm |
+| 3 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
+| 4 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
+| 5 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
+| 6 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
+| 7 | [Fog that takes the sky's color, local mist, and rays between the clouds](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away, and the haze shows sun and shade |
+| 8 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
 
 ## What a native build can add
 
