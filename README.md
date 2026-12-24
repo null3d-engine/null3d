@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  Built for maximum compatibility. Its tests have run on more than 25 models of phone and tablet,
-  and on Macs and Windows PCs, in six browsers: Chrome, Safari, Firefox, Edge, Brave and Samsung
-  Internet. Powered by Rust. Made for coding agents.
+  Built for maximum compatibility. Its tests have run on Macs and on more than 20 models of phone
+  and tablet. They cover six browsers: Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
+  Powered by Rust. Made for coding agents.
 </p>
 
 <div align="center">
@@ -50,7 +50,7 @@ null3D aims at four things: AAA-quality graphics, wide device compatibility, spe
 
 - **AAA-quality graphics.** The engine has physically based materials, sun and lamp shadows, reflections, probe lighting, layered clouds, fog, depth of field and color grading. [Features](#features) lists them, and the [live demos](https://null3d.dev/demos/) show them.
 - **Tested on a wide range of devices and browsers.** The same scene runs on computers, tablets and phones. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. [Where it runs](#where-it-runs) names the devices that pass its full check.
-- **High performance.** The work of a frame runs on several threads, and on WebGPU the GPU itself picks what to draw. [Performance](#performance) has the speed tests and benchmarks, which you can run in your own browser.
+- **High performance.** The work of a frame runs on several threads, and on WebGPU the GPU itself picks what to draw. [Performance](#performance) has the benchmarks, and speed tests that you can run in your own browser.
 - **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine, and the prompt below starts a scene or a port. Every engine error has a code and a fix, with a [page that explains it](https://null3d.dev/docs/errors/index/). The command line tool lets an agent see and change the live scene.
 
 The core is Rust compiled to WebAssembly, and it runs on worker threads. The page's main thread stays free for the page. You write scenes in TypeScript.
