@@ -34,6 +34,10 @@ const TEXELS_PER_SIZE: f64 = 8.0;
 /// patterns never repeat together.
 const WEATHER_SCALE: f64 = 0.157;
 
+/// How far the coverage field slides along its height, in texels, over one life of a tower, as the
+/// shaders' march slides it.
+const WEATHER_AGE: f32 = 8.0;
+
 /// The detail's scale against the shape's.
 const DETAIL_SCALE: f64 = 6.0;
 
@@ -245,6 +249,15 @@ impl CloudLayers {
 }
 
 impl CloudLayer {
+    /// The layer's optical depth straight up at full density: a sheet's from its opacity.
+    pub(crate) fn depth(&self) -> f32 {
+        if self.thickness > 0.0 {
+            self.density * EXTINCTION_PER_DENSITY * self.thickness * 1e-3
+        } else {
+            -(1.0 - self.opacity).max(1e-3).ln()
+        }
+    }
+
     /// The layer's numbers, in the order of the page's options.
     fn numbers(&self) -> [f32; 9] {
         [
@@ -304,6 +317,13 @@ fn wrap(value: f64) -> f32 {
 }
 
 impl LayersUniform {
+    /// Each drawn layer's coverage along a ray from under the camera, by
+    /// [`LayerUniform::cover_along`].
+    pub(crate) fn covers(&self, slope: [f32; 2]) -> impl Iterator<Item = f32> + '_ {
+        let drawn = &self.layers[..self.layered[1] as usize];
+        drawn.iter().map(move |layer| layer.cover_along(slope))
+    }
+
     /// The values of `layers` at the sky's `time`, hazed by the air at the factor `haze`, for a
     /// camera at `camera`: its place across the ground and its height above it, in kilometres.
     pub(crate) fn of(layers: &CloudLayers, time: f32, haze: f32, camera: [f64; 3]) -> Self {
@@ -332,6 +352,20 @@ impl LayersUniform {
 }
 
 impl LayerUniform {
+    /// The layer's coverage where a ray that moves `slope` along x and z for each kilometre it climbs
+    /// from under the camera crosses its middle: the coverage field's own there, as the march reads it.
+    fn cover_along(&self, slope: [f32; 2]) -> f32 {
+        let texels = self.shape[1] * WEATHER_SCALE as f32;
+        let middle = (self.heights[0] + self.heights[1]) * 0.5 * texels;
+        let at = [
+            self.weather[0] + slope[0] * middle,
+            32.0 + self.weather[3] * WEATHER_AGE,
+            self.weather[1] + slope[1] * middle,
+        ];
+        let cover = self.heights[3] + (crate::cloud_noise::cover_at(at) - 0.5) * 0.7;
+        if self.heights[3] > 0.0 { cover } else { 0.0 }
+    }
+
     fn of(
         layer: &CloudLayer,
         layers: &CloudLayers,

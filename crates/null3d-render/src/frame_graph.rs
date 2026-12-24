@@ -613,8 +613,11 @@ impl PrepassColor {
 /// kept between frames.
 const SHADOW_ATLAS: &str = "shadowAtlas";
 /// Ids after the first texture's that the views of layers take: the plan's textures take the ones
-/// below. It is also the most textures of a plan, and the most layers that its passes draw into.
-const LAYER_VIEWS: u32 = 128;
+/// below. It is also the most textures of a plan, and the most layers that its passes draw into. It
+/// covers every view of a scene, each of a size of its own and with every texture that a view can
+/// ask for: a view that shares no size shares no texture. An id that no texture takes costs a few
+/// bytes in the tables of the thread that draws.
+const LAYER_VIEWS: u32 = 512;
 /// The ids of the textures' table that a graph may take from its first texture on: the plan's
 /// textures, then the views of their layers.
 pub(crate) const PLAN_TEXTURE_IDS: u32 = 2 * LAYER_VIEWS;
@@ -8634,6 +8637,50 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_has_ids_for_every_view_at_a_size_of_its_own() {
+        let lens = ([1.0; 16], [1.0; 16]);
+        for (gpu_culling, scene_color) in [
+            (true, format::RGBA16_FLOAT),
+            (true, format::CANVAS),
+            (false, format::RGBA16_FLOAT),
+            (false, format::CANVAS),
+        ] {
+            let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, true);
+            let mut views = vec![View::default()];
+            views.extend((1..MAX_VIEWS as u32).map(|k| {
+                View::default().with_target(ViewTarget {
+                    size: Some((16 + 4 * k, 20 + 4 * k)),
+                    shown: true,
+                    ..ViewTarget::default()
+                })
+            }));
+            let mut list = DrawList::with_capacity(65536);
+            // The bounce light's surface term gives each view the most textures: its two passes and
+            // the resolves of their colors.
+            frames.set_occlusion(true);
+            frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+            for _ in 0..2 {
+                frames.sync(&views);
+                frames
+                    .prepare(&mut list, (320, 180), RenderScale::FULL)
+                    .unwrap_or_else(|error| panic!("culls on the GPU: {gpu_culling}: {error:?}"));
+                frames.set_bounce(Some(BounceFrame {
+                    bounce: crate::bounce::Bounce::default(),
+                    projection: (Mat4::default(), Mat4::default()),
+                    mirrors: Default::default(),
+                }));
+                frames.request_pipelines(&mut PipelineCache::default(), 0);
+            }
+            let textures = frames.made.len();
+            // Each view takes its image, its depth and copies of their own of one sample at least.
+            assert!(
+                textures > 4 * MAX_VIEWS,
+                "{textures}: the views share no texture"
+            );
+        }
+    }
+
+    #[test]
     fn a_plan_with_more_layers_than_the_graph_has_ids_for_is_refused() {
         let mut list = DrawList::with_capacity(4096);
         layered(LAYER_VIEWS)
@@ -8676,18 +8723,36 @@ mod tests {
             .unwrap();
         let states: Vec<_> = operands(&list, Op::CreateTexture)
             .into_iter()
-            .filter(|texture| texture[0] == 602 || texture[0] == 603)
+            .filter(|texture| {
+                texture[0] == IDS.compute.first_state + 2
+                    || texture[0] == IDS.compute.first_state + 3
+            })
             .collect();
         assert_eq!(states.len(), 2, "a texture for each state");
         assert_ne!(states[0][5] & texture_usage::STORAGE_BINDING, 0);
         assert_ne!(states[0][5] & texture_usage::COPY_SRC, 0);
         let views: Vec<_> = operands(&list, Op::CreateBindView)
             .into_iter()
-            .filter(|view| view[0] == 502 || view[0] == 503)
+            .filter(|view| {
+                view[0] == IDS.compute.first_view + 2 || view[0] == IDS.compute.first_view + 3
+            })
             .collect();
         assert_eq!(
             views,
-            vec![vec![502, 602, 0, 1], vec![503, 603, 0, 1]],
+            vec![
+                vec![
+                    IDS.compute.first_view + 2,
+                    IDS.compute.first_state + 2,
+                    0,
+                    1
+                ],
+                vec![
+                    IDS.compute.first_view + 3,
+                    IDS.compute.first_state + 3,
+                    0,
+                    1
+                ]
+            ],
             "each view covers all the layers of its state's texture"
         );
         let groups: Vec<_> = operands(&list, Op::CreateBindGroup)
@@ -8701,10 +8766,18 @@ mod tests {
         for group in &groups {
             assert_eq!(group[1], bind_layout::COMPUTE_HISTORY_RGBA16_FLOAT);
         }
-        assert_eq!(groups[0][10], 502, "the first state writes its own view");
-        assert_eq!(groups[0][15], 503, "and reads the second state");
-        assert_eq!(groups[1][10], 503);
-        assert_eq!(groups[1][15], 502);
+        assert_eq!(
+            groups[0][10],
+            (IDS.compute.first_view + 2),
+            "the first state writes its own view"
+        );
+        assert_eq!(
+            groups[0][15],
+            (IDS.compute.first_view + 3),
+            "and reads the second state"
+        );
+        assert_eq!(groups[1][10], (IDS.compute.first_view + 3));
+        assert_eq!(groups[1][15], (IDS.compute.first_view + 2));
         // Three runs alternate the groups, and leave the first state for the frame's readers: each
         // run writes the state that the one before read.
         list.clear();
@@ -8740,8 +8813,36 @@ mod tests {
         assert_eq!(
             copies,
             vec![
-                vec![602, 0, 0, 0, 0, target, 0, 0, 0, 0, 64, 48, 1],
-                vec![603, 0, 0, 0, 0, target, 0, 0, 0, 1, 64, 48, 1],
+                vec![
+                    IDS.compute.first_state + 2,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    48,
+                    1
+                ],
+                vec![
+                    IDS.compute.first_state + 3,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    0,
+                    0,
+                    1,
+                    64,
+                    48,
+                    1
+                ],
             ]
         );
         let view = frames.declared_views[1];
@@ -9114,9 +9215,9 @@ mod tests {
         final_pass: FinalIds {
             settings: 9,
             group: 9,
-            blank_lut: 900,
+            blank_lut: 4900,
             lut_sampler: 9,
-            blank_outline: 901,
+            blank_outline: 4901,
         },
         accumulate: AccumulateIds {
             buffer: 930,
@@ -9125,16 +9226,16 @@ mod tests {
         still_pass: FinalIds {
             settings: 931,
             group: 931,
-            blank_lut: 932,
+            blank_lut: 4932,
             lut_sampler: 933,
-            blank_outline: 934,
+            blank_outline: 4934,
         },
         output_pass: FinalIds {
             settings: 19,
             group: 200,
-            blank_lut: 902,
+            blank_lut: 4902,
             lut_sampler: 17,
-            blank_outline: 903,
+            blank_outline: 4903,
         },
         present_group: 201,
         bloom: BloomIds {
@@ -9145,24 +9246,24 @@ mod tests {
         ao: AoIds {
             buffer: 11,
             first_group: 30,
-            // The moment layer's area and search tables take 913 and 914.
-            blank: 915,
+            // The moment layer's area and search tables take 4913 and 4914.
+            blank: 4915,
         },
         effects: EffectIds {
             buffer: 12,
             sampler: 12,
             first_group: 40,
-            blank_depth: 904,
-            blank_bloom: 905,
+            blank_depth: 4904,
+            blank_bloom: 4905,
         },
         fullscreen: FullscreenIds {
             buffer: 14,
             sampler: 14,
             first_group: 150,
-            blank_color: 905,
-            blank_depth: 906,
-            first_view: 940,
-            first_scratch: 960,
+            blank_color: 4905,
+            blank_depth: 4906,
+            first_view: 4940,
+            first_scratch: 4960,
             first_layer_group: 2000,
             layer_buffer: 2100,
         },
@@ -9171,8 +9272,8 @@ mod tests {
             first_group: 300,
             first_history_group: 400,
             first_pipeline: 750,
-            first_view: 500,
-            first_state: 600,
+            first_view: 4500,
+            first_state: 4600,
         },
         dof: DofIds {
             buffer: 13,
@@ -9187,9 +9288,9 @@ mod tests {
         exposure: ExposureIds {
             buffer: 15,
             sampler: 15,
-            cells: 907,
-            texel: 908,
-            stored: 909,
+            cells: 4907,
+            texel: 4908,
+            stored: 4909,
             first_group: 130,
             compute: Some(crate::exposure::ComputeIds {
                 histogram: 16,
@@ -9200,7 +9301,7 @@ mod tests {
         local_exposure: LocalExposureIds {
             buffer: 916,
             sampler: 916,
-            first_texture: 916,
+            first_texture: 4916,
             first_group: 916,
         },
         fog: FogVolumeIds {
@@ -9216,7 +9317,7 @@ mod tests {
         view_copy: Some(ViewCopyIds { first_group: 60 }),
         transmission: TransmissionIds {
             group: 120,
-            blank: 910,
+            blank: 4910,
         },
         subsurface: SubsurfaceIds {
             buffer: 20,
@@ -9227,7 +9328,7 @@ mod tests {
             buffer: 22,
             group: 125,
             sampler: 18,
-            blank: 911,
+            blank: 4911,
         },
         // The reflections' own bands, clear of the view copies' groups, which take 32 ids from 60.
         ssr: SsrIds {
@@ -9243,12 +9344,12 @@ mod tests {
         moment: MomentIds {
             first_group: 260,
             sampler: 152,
-            area: 913,
-            search: 914,
+            area: 4913,
+            search: 4914,
         },
         particle_depth: 121,
         material_scene: 122,
-        blank_scene_depth: 912,
+        blank_scene_depth: 4912,
     };
 
     /// One run of ids of a test graph's table: what the first one names, its id, and how many ids
@@ -10141,7 +10242,8 @@ mod tests {
         let usage = texture_usage::RENDER_ATTACHMENT | texture_usage::TEXTURE_BINDING;
         let array = [1, 256, 256, 3, DEPTH_FORMAT, usage, 1, 1, view::D2_ARRAY];
         assert_eq!(operands(&list, Op::CreateTexture)[0], array);
-        let views = [[129, 1, 0, 0], [130, 1, 0, 1], [131, 1, 0, 2]];
+        let first = IDS.first_texture + LAYER_VIEWS;
+        let views = [[first, 1, 0, 0], [first + 1, 1, 0, 1], [first + 2, 1, 0, 2]];
         assert_eq!(operands(&list, Op::CreateTextureView), views);
         frames
             .record(
@@ -10161,7 +10263,7 @@ mod tests {
         for (layer, pass) in depth_passes.into_iter().enumerate() {
             let [color, resolve, depth] = [pass[0], pass[1], pass[2]];
             assert_eq!([color, resolve], [NO_TARGET; 2]);
-            assert_eq!(depth, 129 + layer as u32);
+            assert_eq!(depth, first + layer as u32);
             assert_eq!(pass[8], depth_only);
         }
         null3d_gpu::mock::MockBackend::default()
@@ -10238,8 +10340,9 @@ mod tests {
         assert_eq!(created.len(), 1);
         assert_eq!(created[0][3], 1);
         assert_eq!(created[0][8], view::D2_ARRAY);
-        assert_eq!(operands(&list, Op::CreateTextureView), [[129, 1, 0, 0]]);
-        assert_eq!(operands(&list, Op::DestroyTexture), [[130]]);
+        let first = IDS.first_texture + LAYER_VIEWS;
+        assert_eq!(operands(&list, Op::CreateTextureView), [[first, 1, 0, 0]]);
+        assert_eq!(operands(&list, Op::DestroyTexture), [[first + 1]]);
 
         // A new device has none of them.
         frames.reset_gpu();
@@ -10247,7 +10350,7 @@ mod tests {
         frames
             .prepare(&mut list, (64, 64), RenderScale::FULL)
             .unwrap();
-        assert_eq!(operands(&list, Op::CreateTextureView), [[129, 1, 0, 0]]);
+        assert_eq!(operands(&list, Op::CreateTextureView), [[first, 1, 0, 0]]);
     }
 
     #[test]
@@ -13772,7 +13875,8 @@ mod tests {
         assert!(
             operands(&uploaded, Op::CreateTexture)
                 .iter()
-                .all(|texture| texture[0] != 602 && texture[0] != 603),
+                .all(|texture| texture[0] != IDS.compute.first_state + 2
+                    && texture[0] != IDS.compute.first_state + 3),
             "a still canvas keeps the states"
         );
         let (prepared, uploaded, _r) = probe_frame(&mut frames, (128, 96));
@@ -13785,7 +13889,10 @@ mod tests {
         );
         let remade: Vec<_> = operands(&uploaded, Op::CreateTexture)
             .into_iter()
-            .filter(|texture| texture[0] == 602 || texture[0] == 603)
+            .filter(|texture| {
+                texture[0] == IDS.compute.first_state + 2
+                    || texture[0] == IDS.compute.first_state + 3
+            })
             .collect();
         assert!(
             remade.is_empty(),
@@ -13810,11 +13917,11 @@ mod tests {
         let states: Vec<_> = [&u2, &u3]
             .iter()
             .flat_map(|list| operands(list, Op::CreateTexture))
-            .filter(|texture| texture[0] == 602)
+            .filter(|texture| texture[0] == IDS.compute.first_state + 2)
             .collect();
         let copies: Vec<_> = operands(&r3, Op::CopyTextureToTexture)
             .into_iter()
-            .filter(|copy| copy[0] == 602)
+            .filter(|copy| copy[0] == IDS.compute.first_state + 2)
             .collect();
         eprintln!(
             "P4 state 0 made after the first frame: {states:?}; its copies once on again: {copies:?}"
@@ -14109,7 +14216,8 @@ mod tests {
         assert!(
             operands(&uploaded, Op::CreateTexture)
                 .iter()
-                .all(|texture| texture[0] != 602 && texture[0] != 603),
+                .all(|texture| texture[0] != IDS.compute.first_state + 2
+                    && texture[0] != IDS.compute.first_state + 3),
             "the pass keeps its state textures"
         );
         assert_eq!(

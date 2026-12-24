@@ -174,6 +174,16 @@ A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flec
 water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
 between them. Give the marks of a wake less strength the further they lie from the stone.
 
+A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
+water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
+blue troughs and torn edges, and clear water between them. Within a few meters of the camera, small
+round bubbles show at the torn edges, and the thick middle stays a soft white. Give the marks where the water breaks a
+high value and the marks downstream of them less, so the white water thins into flecks.
+
+You can also draw a map yourself or load one from a picture. The water reads the red channel of your
+texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
+share in the green channel and set `solid: true` on the `FoamMap`.
+
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
 
@@ -334,7 +344,7 @@ flowchart LR
     spray --> fall
 ```
 
-`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
+`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. It turns over the lip as a curve of clear water. The curve stands up to 26 cm out from a square edge, whatever the width: about 5% of the width of a fall 5 m wide, and half the width of a fall 0.5 m wide. Over its first meters the water draws in by default to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. The `narrow` option changes that. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
 
 The sheet's material moves each streak with the water from the sketch's time alone, so the fall costs the CPU nothing in a frame. Spray froths at the lip, and a plume of mist rises at its foot.
 
@@ -343,7 +353,7 @@ The sheet's material moves each streak with the water from the sketch's time alo
 
 The water rolls over the lip as a smooth glassy tongue and arcs out. It then drops almost straight, as falling water does while the air slows it.
 
-Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over its lower half it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
+Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Broken sheets a hand or two wide run down the column, with a few finer strands between them, and the froth tears their edges. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over the last part of its drop it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
 
 A streak rides down at the water's own speed, and it stretches as the water speeds up. The fall is one closed column with an oval section. It is thin under the brink and deepens out from the cliff over its first few meters as it falls, so the fall has a solid body from the side as well as from the front. Its outline thins and tears wherever the view grazes it, so no side shows a clean edge. Small drops fly off the column.
 
@@ -396,8 +406,13 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `speed` | A number above 0, in meters a second | 1.2 | The current at the lip. It sets how far the water leaps out from the lip's line: at 1.2 m/s the back of the column is 0.6 m out 2 m down and 1.3 m out 13 m down. A wall that leans out further meets the water, and the column fades near the rock. Give the speed at the lip itself |
 | `drop` | A number above 0, in meters | Required | How far the fall drops below the lip. The sheet thins into mist over the lower half of the drop |
 | `spread` | A number from 0 | 0.3 | How far each side of the sheet widens for each meter that the water falls, once it has fallen a few meters: while it still falls as a stream it spreads little, and lower down it opens into a veil. At 0.3 a creek 5 m wide that falls 13 m is about three quarters as wide as the creek halfway down, and half as wide again at its foot |
+| `narrow` | A number from 0 to below 1 | 0.75 | The share of the lip's width that the water draws in over its first meters. At 0.75 the water leaves a wide lip like a funnel and falls as one narrow stream, with bare rock on both sides. At 0.4 it falls as a band a little over half as wide as the lip. At 0.1 it falls as a curtain almost as wide as the lip, and `spread` then widens it toward the foot |
 | `apron` | A number above 0, in meters | 1 | How far up the river the fall's water starts, lying on the river's surface. It fades in at uneven distances and covers the river's square end, so the water runs into the fall with no straight edge at the lip. Give the reach of the broken water before the brink |
-| `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself over 2.5 m, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
+| `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
+| `fadeDepth` | A number above 0, in meters | 2.5 | How far below `fadeBelow` the last of the water vanishes. At 2.5 the fall ends in a short, torn hem at the cloud's top. At 6 a tall fall melts slowly into the mist that climbs round its foot; set `fadeBelow` higher then, so the water is gone where the cloud starts |
+| `clearColor` | Linear red, green and blue | `[0.05, 0.075, 0.068]` | The color of the clear water that bends over the edge, before it turns white. The default is a dark gray green. Give it the color of the river above, and the river runs over the edge with no line between the two |
+| `clearDepth` | A number above 0, in meters | 0.7 | How far down the water stays clear. At 0.7 it turns white soon after the edge. At 1.5 clear water runs well down the drop first. A fall with a low `narrow` parts into strands that turn white at heights of their own, from just under the edge to about twice this depth |
+| `stones` | Up to 4 pairs of a place and a half width, in meters | none | The stones that stand on the edge and part the water. The place counts from the lip's middle to the water's right. Below each stone the fall has a notch with white water down both sides, and each notch closes at a depth of its own, from a little over half a stone width to one and a half stone widths down. The option draws no stone: place your own at the same spots, sunk in the bed |
 | `spray` | A number from 0 to 3 | 1 | The spray and the mist, as a factor of the fall's own. At 0 the fall makes no particles, and neither `@null3d/particles` nor the engine's particle code loads |
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |
 | `layers` | A 32-bit mask | Layer 0 | The layers that the sheet and the spray draw on |
@@ -468,6 +483,7 @@ export default defineSketch(async (ctx) => {
 | `segments` | A whole number above 0 | 256 | The mesh's segments each way. The cells grow with distance, so the camera keeps fine waves |
 | `foam` | A number above 0, in meters | 1.1 | The height at which foam breaks on a crest |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
+| `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, above 0 and 12 by default |
 | `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the sea shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
@@ -476,6 +492,38 @@ export default defineSketch(async (ctx) => {
 
 `OCEAN_BANDS` holds the default bands. Give a band of your own to change the sea: a wider tile
 holds longer waves, and a taller significant height lifts them further.
+
+### The color of deep water
+
+Clear water over a deep bed shows that bed, or the empty space where the scene has none. Real water
+scatters light back, so the deep has a color of its own. `body` gives the sea that color:
+
+```ts
+// sketch.ts
+const ocean = createOcean(ctx, {
+  camera,
+  body: { color: [0.03, 0.06, 0.105], distance: 8 },
+  material: { color: '#ffffff', attenuationColor: '#38b9e4', attenuationDistance: 12 },
+});
+```
+
+The two colors stay apart. The water scatters `body.color`, and the bed's light passes through the
+material's `color` and its attenuation. At each depth the sea shows a share of both, so a bay runs
+from sand through turquoise to blue with no gray between. The open sea needs no floor under it.
+
+Keep a little red in `body.color`. The default tone curve strengthens color, and a deep blue with
+almost no red falls outside what the screen can show. Its red then stops at black, and a line
+follows one depth around the bay. In the example, a red of 0.03 beside a blue of 0.105 has no line in
+daylight.
+
+Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too. A longer
+`distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
+
+The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
+one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
+leaves that color out and absorbs nothing. The sky and what stands above the sea show through, in
+the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
+make another.
 
 ### The ocean object
 

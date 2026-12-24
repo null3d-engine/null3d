@@ -860,6 +860,8 @@ export class SketchRunner {
 	 * upload behind a full heap.
 	 */
 	private frameOutOfMemory = false;
+	/** The number of the error that stopped the frame which records now, or 0. */
+	private frameStopped = 0;
 	/**
 	 * The scene time in seconds at which the current upload stall began, or -1 while no frame has
 	 * failed for memory with a texture waiting.
@@ -1381,6 +1383,10 @@ export class SketchRunner {
 		this.scene = scene;
 		geometry.users = scene;
 		scene.needSoftSun = () => this.preloads.needSoftSun();
+		scene.needCloudShadows = () => {
+			this.preloads.need('cloud_shadow');
+			this.preloads.needCloudShadows();
+		};
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -2768,6 +2774,7 @@ export class SketchRunner {
 	private reportFrameFailure(glue: CoreGlue): void {
 		const error = coreFailure(glue, 'the frame');
 		if (error.code === 'E1109') this.frameOutOfMemory = true;
+		this.frameStopped = Number(error.code.slice(1));
 		this.framesRecorded = 0;
 		this.frameFailures.add(error.message);
 		this.report(error);
@@ -4043,6 +4050,7 @@ export class SketchRunner {
 			glue.setCloudReference(true);
 		}
 		this.frameOutOfMemory = false;
+		this.frameStopped = 0;
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);
@@ -4098,6 +4106,7 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.DrawListAddress0 + parity, glue.drawListAddress(parity));
 		Atomics.store(slots, Slot.DrawListWords0 + parity, glue.drawListWords(frame));
 		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
+		Atomics.store(slots, Slot.FrameStopped, recorded ? 0 : this.frameStopped);
 		// A load-only frame runs the frame's uploads and creates, so a still view must not rest it.
 		Atomics.store(slots, Slot.FrameRest0 + parity, loadsOnly ? 0 : glue.frameRests() ? 1 : 0);
 		if (this.loadFrames || loadsOnly)

@@ -21,9 +21,10 @@ export interface ChurchParts {
 	readonly glass: Part;
 }
 
-/** A keep's stone and its dark openings. */
+/** A keep's stone, its dressed corners, ledges and frames, and its dark openings. */
 export interface KeepParts {
 	readonly stone: Part;
+	readonly trim: Part;
 	readonly glass: Part;
 }
 
@@ -78,7 +79,7 @@ export async function loadLandmarks(
 			wood: part('church-wood'),
 			glass: part('church-glass'),
 		},
-		keep: { stone: part('keep-stone'), glass: part('keep-glass') },
+		keep: { stone: part('keep-stone'), trim: part('keep-trim'), glass: part('keep-glass') },
 		lighthouse: {
 			walls: part('lighthouse-walls'),
 			stone: part('lighthouse-stone'),

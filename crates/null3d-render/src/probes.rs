@@ -341,6 +341,11 @@ impl Probes {
         self.textures = Some(textures);
     }
 
+    /// Texels along each side of the probes' maps' array, once the GPU holds one.
+    pub fn array_size(&self) -> Option<u32> {
+        self.made.map(|(size, _, _)| size)
+    }
+
     /// The array of the probes' maps that frame groups bind, and its generation, once the GPU
     /// holds one.
     pub fn array(&self) -> Option<(u32, u32)> {

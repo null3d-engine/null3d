@@ -19,6 +19,7 @@ export type FlowInto = (place: ArrayLike<number>, out: [x: number, z: number]) =
 export interface FoamMap {
 	origin: readonly [x: number, z: number];
 	size: readonly [x: number, z: number];
+	solid?: boolean;
 	texture: Texture;
 }
 
@@ -34,6 +35,7 @@ export interface FoamMapOptions {
 export interface FoamObstacle {
 	readonly r: number;
 	readonly reach?: number;
+	readonly solid?: number;
 	readonly strength?: number;
 	readonly x: number;
 	readonly z: number;
@@ -76,10 +78,16 @@ export interface OceanBand {
 	readonly wind: number;
 }
 
+export interface OceanBody {
+	readonly color: readonly [number, number, number];
+	readonly distance?: number;
+}
+
 export type OceanMaterialOptions = Omit<ShaderOptions<typeof oceanShader>, 'sceneInputs' | 'textures' | 'uniforms' | 'wgsl'>;
 
 export interface OceanOptions {
 	readonly bands?: readonly OceanBand[];
+	readonly body?: OceanBody;
 	readonly camera: Camera;
 	readonly foam?: number;
 	readonly layers?: number;
@@ -203,9 +211,12 @@ export interface WaterfallMesh {
 
 export interface WaterfallOptions {
 	readonly apron?: number;
+	readonly clearColor?: readonly [number, number, number];
+	readonly clearDepth?: number;
 	readonly direction: WaterPoint;
 	readonly drop: number;
 	readonly fadeBelow?: number;
+	readonly fadeDepth?: number;
 	readonly halfWidth: number;
 	readonly layers?: number;
 	readonly level?: number;
@@ -213,9 +224,11 @@ export interface WaterfallOptions {
 	readonly material?: WaterfallMaterialOptions;
 	readonly mesh?: WaterfallMesh;
 	readonly mist?: number;
+	readonly narrow?: number;
 	readonly speed?: number;
 	readonly spray?: number;
 	readonly spread?: number;
+	readonly stones?: readonly (readonly [across: number, halfWidth: number])[];
 	readonly wind?: ParticleWindField;
 }
 
@@ -236,15 +249,20 @@ declare const shader: CompiledMaterial<{
 	readonly clear: 'f32';
 	readonly drop: 'f32';
 	readonly fadeBelow: 'f32';
+	readonly gather: 'f32';
 	readonly glass: 'vec3f';
 	readonly glow: 'vec3f';
 	readonly halfWidth: 'f32';
 	readonly sinkDepth: 'f32';
 	readonly softness: 'f32';
+	readonly stonesA: 'vec4f';
+	readonly stonesB: 'vec4f';
 }, never>;
 
 // shader, from packages/water/src/ocean.wgsl.d.ts
 declare const shader: CompiledMaterial<{
+	readonly absorption: 'vec3f';
+	readonly body: 'vec4f';
 	readonly count: 'f32';
 	readonly foam: 'f32';
 	readonly softness: 'f32';
@@ -258,6 +276,7 @@ declare const shader: CompiledMaterial<{
 	readonly foamOpacity: 'f32';
 	readonly foamOrigin: 'vec2f';
 	readonly foamSize: 'vec2f';
+	readonly foamSolid: 'f32';
 	readonly junctionOrigin: 'vec2f';
 	readonly junctionSize: 'vec2f';
 	readonly rain: 'f32';

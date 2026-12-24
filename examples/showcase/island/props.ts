@@ -203,6 +203,8 @@ export function standProp(
 export interface ModelOptions extends PropOptions {
 	/** The parts to stand. The default is every part that the file carries. */
 	readonly parts?: readonly PropPartName[];
+	/** The materials of the parts that do not draw with their file's own. */
+	readonly skins?: Readonly<Partial<Record<PropPartName, Material>>>;
 	/** The parts whose copies take a tint from their stands. */
 	readonly tint?: readonly PropPartName[];
 	/**
@@ -234,6 +236,7 @@ export function standModel(
 					...options,
 					colors: (options.tint ?? []).includes(name),
 					...(fit && { fit }),
+					...(options.skins?.[name] && { material: options.skins[name] }),
 				}),
 			);
 		}

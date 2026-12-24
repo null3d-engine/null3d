@@ -118,6 +118,7 @@ use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
+use crate::cloud_shadow::{CloudShadowIds, CloudShadowPass};
 use crate::compute::ComputePassIds;
 use crate::debug_lines::LinesPass;
 use crate::dfg;
@@ -130,7 +131,7 @@ use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
     MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
-    bind_frame_group, drawn_rows, joined_rows, settled, unbound_buffer_bytes, words_as_bytes,
+    bind_frame_group, drawn_rows, joined_rows, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -231,8 +232,10 @@ mod ids {
         pub SUBSURFACE = PROBE_LISTS + 1, 1;
         /// The uniform buffer of the physical sky's values.
         pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
+        /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
+        pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
         /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = PHYSICAL_SKY + 1, 1;
+        pub FULLSCREEN = CLOUD_SHADOW + 2, 1;
         /// The uniform buffer of screen-space reflections' steps.
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
@@ -368,9 +371,13 @@ mod ids {
         pub SKY_TABLES = MOMENT_SEARCH + 1, crate::physical_sky::TEXTURES;
         /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
         pub CLOUD_NOISE = SKY_TABLES + crate::physical_sky::TEXTURES, 1;
+        /// The view of the layer that holds the map of the clouds' shadows.
+        pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
+        /// The texels that the map binds in the place of the noise field and of the sky's tables.
+        pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
         /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
         /// texel.
-        pub EXPOSURE_CELLS = CLOUD_NOISE + 1, 1;
+        pub EXPOSURE_CELLS = CLOUD_SHADOW_FIELD + 2, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
         /// The targets of local exposure's steps.
@@ -465,8 +472,10 @@ mod ids {
         pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
+        /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
+        pub CLOUD_SHADOW_SAMPLER = MOTION_BLUR_SAMPLER + 1, 1;
         /// The samplers of materials' maps.
-        pub SAMPLERS = MOTION_BLUR_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
+        pub SAMPLERS = CLOUD_SHADOW_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
     }
 
     id_table! { COMPUTE_PIPELINE_IDS:
@@ -514,8 +523,10 @@ mod ids {
         pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
         /// The physical sky's bind groups, after the particles'.
         pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        /// The bind groups of the map of the clouds' shadows.
+        pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = SKY_GROUPS + crate::physical_sky::GROUPS, MAX_VIEWS as u32;
+        pub FULLSCREEN_GROUPS = CLOUD_SHADOW_GROUP + 3, MAX_VIEWS as u32;
         /// The bind group of each step of screen-space reflections, after the full-screen passes'.
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
@@ -806,6 +817,7 @@ pub struct CpuCulledRenderer {
     particles: ParticlePass,
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
+    cloud_shadow: CloudShadowPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The vertex pages' vertex and index buffers.
@@ -1108,6 +1120,16 @@ impl CpuCulledRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+            }),
+            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
+                buffers: ids::CLOUD_SHADOW,
+                view: ids::CLOUD_SHADOW_VIEW,
+                blanks: ids::CLOUD_SHADOW_FIELD,
+                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                groups: ids::CLOUD_SHADOW_GROUP,
+                settings: ids::SHADOWS,
+                offset: sizes::SHADOW_CLOUDS_OFFSET,
             }),
             cloud_noise_made: false,
             meshes: MeshBuffers::new(ids::PAGES),
@@ -1781,7 +1803,7 @@ impl CpuCulledRenderer {
         let tiles = (self.settings.tile_settings().tiles as usize).min(MAX_TILES);
         let cascades = (MAX_CASCADES + tiles) * per_view(&self.casters);
         let outline = per_view(&self.outlined) + per_view(&self.scattering) + per_view(&self.tone);
-        let shadows = (sizes::SHADOW_UNIFORM_BYTES + sizes::SHADOW_TILES_UNIFORM_BYTES) as usize;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
         meshes
             + patches
             + materials
@@ -2218,6 +2240,8 @@ impl CpuCulledRenderer {
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+        self.cloud_shadow
+            .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
             let id = self
@@ -2447,6 +2471,10 @@ impl CpuCulledRenderer {
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.cloud_shadow
+            .record(list, arena, &self.settings, camera, |id| {
+                input.draws && self.pipelines.built(id, input.pipelines_built)
+            })?;
         self.graph.set_probe_filter(self.settings.probes().filter());
         // The frame's texture work made the passes' targets and uploads ready, so the textures
         // of the effects and the full-screen passes sample from this frame on.
@@ -3444,6 +3472,9 @@ impl FrameBuilder for CpuCulledRenderer {
             .settings
             .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
+        let clouds_switched = self
+            .settings
+            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3451,6 +3482,7 @@ impl FrameBuilder for CpuCulledRenderer {
             motion,
         };
         if particles_changed
+            || clouds_switched
             || input.structure_changed
             || !self.layout.built
             || area_switched
@@ -3795,6 +3827,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.background.reset_gpu();
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
+        self.cloud_shadow.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();
@@ -3834,6 +3867,11 @@ impl FrameBuilder for CpuCulledRenderer {
 
     fn list(&self, frame: u32) -> &DrawList {
         self.lists.list(frame)
+    }
+
+    fn skip(&mut self, frame: u32) -> bool {
+        self.clusters.go_stale();
+        self.lists.skip(frame)
     }
 
     fn plan_epoch(&self) -> u32 {
@@ -3926,8 +3964,8 @@ fn patch_upload_bytes(
         .map(|(cluster, tree, slot)| {
             let vertices: usize = if cluster.own_vertices {
                 meshes
-                    .part_vertices(slot)
-                    .map(|bytes| bytes.len() + 4)
+                    .part_vertex_ranges(slot)
+                    .map(|(_, range)| range.len() + 4)
                     .sum()
             } else {
                 0
@@ -3979,17 +4017,19 @@ fn upload_patches(
                 Some(part) if !cluster.own_vertices => part.first_vertex,
                 _ => 0,
             };
-            let (at, length) = if first_vertex == 0 {
-                arena.push(words_as_bytes(tree.indices()))?
-            } else {
-                let shifted: Vec<u32> = tree
-                    .indices()
-                    .iter()
-                    .map(|&index| index + first_vertex)
-                    .collect();
-                arena.push(words_as_bytes(&shifted))?
-            };
-            list.push(Op::WriteBuffer, &[ids::patch_index(mesh), 0, at, length])?;
+            let indices = tree.indices();
+            arena.write_buffer_with(
+                list,
+                ids::patch_index(mesh),
+                0,
+                indices.len() * 4,
+                |at, piece| {
+                    let words = &indices[at / 4..][..piece.len() / 4];
+                    for (bytes, &index) in piece.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+                        bytes.copy_from_slice(&(index + first_vertex).to_le_bytes());
+                    }
+                },
+            )?;
         }
         if !cluster.own_vertices {
             continue;
@@ -4010,13 +4050,11 @@ fn upload_patches(
         if new_vertices || rebuilt || made.updates != slot.updates {
             made.updates = slot.updates;
             let mut offset = 0;
-            for part in meshes.part_vertices(slot) {
-                let (at, length) = arena.push(part)?;
-                list.push(
-                    Op::WriteBuffer,
-                    &[ids::patch_vertices(mesh), offset, at, length],
-                )?;
-                offset += part.len() as u32;
+            for (vertices, range) in meshes.part_vertex_ranges(slot) {
+                let len = range.len();
+                let runs = vertices.slices(range);
+                arena.write_buffer_runs(list, ids::patch_vertices(mesh), offset, len, runs)?;
+                offset += len as u32;
             }
         }
     }
@@ -4232,12 +4270,15 @@ mod patch_tests {
             .filter(|(op, o)| *op == Op::WriteBuffer && o[0] == ids::patch_vertices(mesh))
             .map(|(_, o)| o)
             .collect();
-        assert_eq!(
-            writes.len(),
-            meshes.parts(&slot, false).len(),
-            "a write per part"
-        );
-        assert_eq!(writes.iter().map(|o| o[3]).sum::<u32>(), copy);
+        // The writes cover the copy in order, each from one ordinary block of the arena.
+        let mut next = 0;
+        for o in &writes {
+            assert_eq!(o[1], next, "the writes leave no gap");
+            assert!(o[3] as usize <= crate::frame::UPLOAD_BLOCK);
+            next += o[3];
+        }
+        assert_eq!(next, copy);
+        assert!(writes.len() >= meshes.parts(&slot, false).len());
         // Each index names the copy's vertex that holds the mesh's own vertex.
         let copied: Vec<u8> = meshes.part_vertices(&slot).flatten().copied().collect();
         for k in 0..3 {

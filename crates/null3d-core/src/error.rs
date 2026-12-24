@@ -85,8 +85,9 @@ pub enum CoreError {
         /// The limit.
         limit: u32,
     },
-    /// Code 1109: the engine's memory could not grow for the call. Details: the bytes the call
-    /// asked for, and zero.
+    /// Code 1109: the engine's memory could not grow for the call. Details: the bytes of the
+    /// request that memory refused, and the memory's declared maximum in MiB, or 0 where it has
+    /// none.
     OutOfMemory {
         /// The bytes the call needed, or `u32::MAX` for more than that.
         bytes: u32,
@@ -128,8 +129,15 @@ impl CoreError {
         }
     }
 
+    /// The failure of a request that `error` refused, naming the request's own size.
+    pub fn refused(error: &std::collections::TryReserveError) -> Self {
+        Self::OutOfMemory {
+            bytes: u32::try_from(crate::alloc::refused_bytes(error)).unwrap_or(u32::MAX),
+        }
+    }
+
     /// The two numbers that complete the error's message. Each variant documents their meaning.
-    pub const fn details(&self) -> [u32; 2] {
+    pub fn details(&self) -> [u32; 2] {
         match *self {
             Self::StaleHandle {
                 slot,
@@ -141,7 +149,10 @@ impl CoreError {
             Self::UnknownCommand { op } => [op, 0],
             Self::NotCreated { slot } | Self::AlreadyCreated { slot } => [slot, 0],
             Self::OutOfRange { value, limit } => [value, limit],
-            Self::OutOfMemory { bytes } => [bytes, 0],
+            Self::OutOfMemory { bytes } => {
+                let maximum = crate::alloc::memory_maximum() >> 20;
+                [bytes, u32::try_from(maximum).unwrap_or(u32::MAX)]
+            }
         }
     }
 }

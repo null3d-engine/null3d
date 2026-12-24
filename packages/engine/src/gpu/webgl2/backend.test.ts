@@ -102,6 +102,7 @@ async function backendWithWaitingPrograms(images = new ImageTable()) {
 		sunJoin: {
 			asked: true,
 			waits: () => false,
+			buildOf: (permutation: number) => permutation,
 			arrived: () => {
 				const news = join.ready && join.news;
 				if (news) join.news = false;
