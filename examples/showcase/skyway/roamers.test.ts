@@ -88,26 +88,45 @@ test('a parked roamer sits at the kerb, near the street, and still', () => {
 });
 
 test('roamers climb or sink out of the way of the film camera, without a jump', () => {
-	const random = seeded(11);
-	const roamers: Roamer[] = Array.from({ length: 56 }, () => makeRoamer(random));
 	const route = routeTimeline(SHOTS);
 	const pose = new Float32Array(6);
 	const FRAME = 1 / 30;
-	let least = Number.POSITIVE_INFINITY;
-	for (let now = 0; now < 30 * route.total; now += FRAME) {
+	const film: [number, number, number][] = [];
+	for (let now = 0; now < route.total; now += FRAME) {
 		routePosition(route, now, pose);
-		for (const r of roamers) {
-			const was = r.y;
-			stepRoamer(r, FRAME, random, pose);
-			// A car that sets down also drops the last 0.2 m to the street at once.
-			if (Math.abs(r.y - was) > ROAMING.climb * FRAME + 0.2)
-				throw new Error(`a roamer jumped from ${was} to ${r.y}`);
-			least = Math.min(
-				least,
-				Math.hypot(r.x - (pose[0] as number), r.y - (pose[1] as number), r.z - (pose[2] as number)),
-			);
-		}
+		film.push([pose[0] as number, pose[1] as number, pose[2] as number]);
 	}
-	// A hull is about four meters long, so its middle this far away leaves clear air.
-	expect(least).toBeGreaterThan(4);
+	// A car that sets down also drops the last 0.2 m to the street at once.
+	const step = ROAMING.dodge * FRAME + 0.2;
+	for (let seed = 1; seed <= 24; seed++) {
+		const random = seeded(seed);
+		const roamers: Roamer[] = Array.from({ length: 56 }, () => makeRoamer(random));
+		for (const [at, eye] of film.entries())
+			for (const r of roamers) {
+				const was = r.y;
+				stepRoamer(r, FRAME, random, eye);
+				if (Math.abs(r.y - was) > step) throw new Error(`a roamer jumped from ${was} to ${r.y}`);
+				// A hull is about four meters long, so its middle this far away leaves clear air.
+				const gap = Math.hypot(r.x - eye[0], r.y - eye[1], r.z - eye[2]);
+				if (gap < 6)
+					throw new Error(
+						`a roamer came within ${gap.toFixed(1)} m at ${(at * FRAME).toFixed(1)} s, in run ${seed}`,
+					);
+			}
+	}
+});
+
+test('a camera low over the street never sends a roamer under the road', () => {
+	const random = seeded(5);
+	const roamers: Roamer[] = Array.from({ length: 40 }, () => makeRoamer(random));
+	let beside = 0;
+	for (let frame = 0; frame < 120 * 30; frame++)
+		for (const r of roamers) {
+			// The camera comes beside a parked car, as low as the user's car may fly, and stays.
+			const near = r.mode === 'parked' || r.mode === 'takeoff';
+			stepRoamer(r, 1 / 30, random, near ? [r.x + 20, 5, r.z] : undefined);
+			if (r.y < ROAMING.ground) throw new Error(`a roamer sank to ${r.y}`);
+			if (r.mode === 'takeoff') beside++;
+		}
+	expect(beside).toBeGreaterThan(0);
 });
