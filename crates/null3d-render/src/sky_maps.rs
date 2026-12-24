@@ -448,6 +448,8 @@ struct Blend {
     gain: f32,
     /// The reading of the sky's light that explains `from`.
     reading: Option<Vec3>,
+    /// The sky that explains `from`.
+    sky: MapSky,
     /// The step that this frame lands: 0 in the hand-over's frame, which changes nothing yet, up
     /// to the map's stages, which lands the new levels whole.
     step: u32,
@@ -526,6 +528,28 @@ impl SkyMap {
         Some((light, gain * brighter))
     }
 
+    /// The mean of `value` over the skies whose light frames draw with, each by its part of that
+    /// light. A blend draws two of them.
+    fn mean_of(&self, value: impl Fn(&MapSky) -> f32) -> Option<f32> {
+        let (sky, _, light) = self.shown.as_ref()?;
+        let to = value(sky);
+        let Some(blend) = &self.blend else {
+            return Some(to);
+        };
+        let t = (blend.step as f32 / self.stages as f32).min(1.0);
+        let bright = |light: &Sh, gain: f32| {
+            let [r, g, b] = light[0];
+            (0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.0) * gain
+        };
+        let from = bright(&blend.from, blend.gain) * (1.0 - t);
+        let whole = from + bright(light, sky.gain()) * t;
+        if whole > 0.0 {
+            Some(to + (value(&blend.sky) - to) * from / whole)
+        } else {
+            Some(to)
+        }
+    }
+
     /// Hands `fill`'s levels over: frames from now on draw with its light, which eases in from the
     /// light that the frame before drew with over the blend's steps. A map that a sky layer drew
     /// takes the light of `captured`, which the fill's own texels gave, once it landed; without one
@@ -541,7 +565,7 @@ impl SkyMap {
         reading: Option<Vec3>,
         clock: f32,
     ) {
-        let drawn = self.eased();
+        let drawn = self.eased().zip(self.shown);
         let drawn_reading = self.eased_reading();
         let (sky, layer, sh) = fill;
         let light = match layer {
@@ -549,10 +573,11 @@ impl SkyMap {
             None => sh,
         };
         self.shown = Some((sky, layer, light));
-        self.blend = drawn.map(|(from, gain)| Blend {
+        self.blend = drawn.map(|((from, gain), (sky, ..))| Blend {
             from,
             gain,
             reading: drawn_reading,
+            sky,
             step: 0,
         });
         self.reading = reading;
@@ -818,6 +843,15 @@ impl SkyMaps {
     pub fn light(&self, texture: Handle) -> Option<(Sh, f32)> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
         map.following(self.reading)
+    }
+
+    /// The mean of `value` over the skies that the light of the map in `texture` comes from, each by
+    /// its part of that light, or none for a texture that is not a full sky map. A map lags the
+    /// scene's sky by the frames of a fill, so what depends on the light that frames draw with must
+    /// ask for the sky that gave it.
+    pub(crate) fn mean_of(&self, texture: Handle, value: impl Fn(&MapSky) -> f32) -> Option<f32> {
+        let map = self.maps.iter().find(|map| map.texture == texture)?;
+        map.mean_of(value)
     }
 
     /// Forgets every map's levels after the thread that draws replaced the GPU: each map fills
@@ -1336,6 +1370,38 @@ mod tests {
             before = now;
         }
         assert_eq!(map.eased().expect("the map draws").0, captured);
+    }
+
+    /// A value that follows the sky keeps to the sky of the light that frames draw with: it holds
+    /// through a fill and moves with the ease, so the light times the value has no step.
+    #[test]
+    fn a_value_of_the_sky_eases_with_the_light_that_the_sky_gave() {
+        let stages = 20;
+        let (sky, layer) = sky_with_layer();
+        let closed = Sky {
+            cloud_coverage: 1.0,
+            ..Sky::default()
+        };
+        let mut map = shown_map(stages, sh(4.0));
+        map.shown = Some((MapSky::analytic(closed), layer, sh(4.0)));
+        // A closed sky keeps a quarter of its light, and a clear one all of it.
+        let left = |sky: &MapSky| match sky {
+            MapSky::Analytic { sky, .. } if sky.cloud_coverage == 1.0 => 0.25,
+            _ => 1.0,
+        };
+        let seen = |map: &SkyMap| map.eased().unwrap().0[0][0] * map.mean_of(left).unwrap();
+        map.fill = Some((1, sky, layer, sh(2.0)));
+        assert_eq!(seen(&map), 1.0);
+        map.hand_over((sky, layer, sh(2.0)), None, None, 3.0);
+        assert_eq!(seen(&map), 1.0);
+        let mut before = 1.0;
+        for _ in 0..stages {
+            map.blend.as_mut().expect("the ease runs").step += 1;
+            let now = seen(&map);
+            assert!((now - before - 1.0 / stages as f32).abs() < 1e-3, "{now}");
+            before = now;
+        }
+        assert_eq!(seen(&map), 2.0);
     }
 
     /// A layer capture that lands after its fill handed over lights the scene at once: the copy's

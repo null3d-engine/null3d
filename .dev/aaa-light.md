@@ -6,7 +6,7 @@ These techniques are not optional. Apply every one whose subject the scene conta
 
 null3D has most of the parts: clustered lights, stable cascades, contact shadows, a light probe grid, lit fog, a physical sky and layered clouds. The largest gap is how these parts share what they know.
 
-The probe grid's bounce follows the sun with the bake's `liveBounce` option ([D-507](decisions/D-507-live-bounce-light.md)), and the same grid dims reflections in the shade. The clouds shade the land and the water with `scene.setCloudShadows` ([D-513](decisions/D-513-cloud-shadows.md)). The lit fog takes one mean shade of the clouds, and does not know how much sky a place sees.
+The probe grid's bounce follows the sun with the bake's `liveBounce` option ([D-507](decisions/D-507-live-bounce-light.md)), and the same grid dims reflections in the shade. The clouds shade the land and the water with `scene.setCloudShadows` ([D-513](decisions/D-513-cloud-shadows.md)). The sky's light and the bounce dim under a closed sky ([D-515](decisions/D-515-sky-light-under-clouds.md)). The lit fog takes one mean shade of the clouds, and does not know how much sky a place sees.
 
 The [technique review](technique-review.md) and the [gaps guide](gaps.md) already cover some of this ground. This guide links to them for these topics:
 
