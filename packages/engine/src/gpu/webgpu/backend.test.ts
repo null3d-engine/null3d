@@ -509,6 +509,36 @@ describe('WebGPUBackend', () => {
 		expect(() => replayFrom(backend, failing, from)).toThrow('a pipeline failed to build');
 	});
 
+	it('keeps the mark of a parked pipeline built ahead once its shader arrives and it builds', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		let asked = 0;
+		device.createRenderPipelineAsync = (() => {
+			asked++;
+			return new Promise(() => {});
+		}) as unknown as GPUDevice['createRenderPipelineAsync'];
+		let arrived = false;
+		backend.moreShaders = { ready: () => arrived } as unknown as DeviceShaderSet;
+		// A frame of another preset creates a pipeline whose shader has not arrived, so it parks.
+		const ahead = drawList([
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[2, G.TEMPLATE_INSTANCED_LIT, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT],
+			...[1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		backend.prepare(ahead, 0, ahead.length, true);
+		const held = drawList([G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]);
+		const rest = backend.prepare(held, 0, held.length);
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
+		// The shader arrives while a held frame is prepared, and the pipeline starts to build.
+		arrived = true;
+		expect(backend.building).toBe(true);
+		expect(asked).toBe(1);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
+	});
+
 	it('lists the pipelines that the lists before the first frame create, once', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
@@ -1245,6 +1275,13 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		expect(built.count).toBe(2);
 		// The frames no longer wait for it, and its draws draw nothing.
 		expect(backend.building).toBe(false);
+		// It keeps no held frame waiting while a build ahead runs either.
+		backend.device.createComputePipelineAsync = (() =>
+			new Promise(() => {})) as unknown as GPUDevice['createComputePipelineAsync'];
+		const ahead = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(ahead, 0, ahead.length, true);
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(words, from, words.length)).toBe(false);
 		replayFrom(backend, words, from);
 		replayFrom(backend, words, from);
 		expect(backend.counts.drawCalls).toBe(0);

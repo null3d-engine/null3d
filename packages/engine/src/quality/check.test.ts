@@ -3,6 +3,7 @@ import {
 	CHECK_GAIN_SHARE,
 	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
+	CLIMB_COST_RATIO,
 	checkTargetFps,
 	frameCostMs,
 	frameRate,
@@ -119,6 +120,19 @@ describe('the room for the next preset up', () => {
 		const low = round({ completedFps: 51.9, gpuMs: 16.1, gpuDelayMs: 18.5, cpuMs: 0.8 });
 		expect(frameCostMs(low)).toBe(16.1);
 		expect(roomAbove(low, 30)).toBe(true);
+	});
+
+	it("draws Low's line at the step's measured ratio: just over it stops, just under it climbs", () => {
+		// At 30 fps a round holds at 27 fps, so Medium holds up to 37.0 ms a frame, and Low has room
+		// up to 37.0 ms divided by the least ratio of Medium's cost to Low's.
+		// The least ratio that phones measured was 1.36, and the rule keeps a margin under it.
+		expect(CLIMB_COST_RATIO.low).toBe(1.25);
+		expect(roomAbove(round({ gpuMs: 29.4 }), 30)).toBe(true);
+		expect(roomAbove(round({ gpuMs: 29.8 }), 30)).toBe(false);
+		// The S24+'s Low cost, by its GPU delay, sits far past the line.
+		expect(roomAbove(round({ presentedFps: 30, completedFps: 30, gpuDelayMs: 47.5 }), 30)).toBe(
+			false,
+		);
 	});
 
 	it('takes the larger of the GPU and the CPU work, and the frame time without a GPU figure', () => {

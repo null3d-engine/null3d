@@ -728,3 +728,36 @@ test('waits for a short load alone where the scene never settled before', async 
 	const soon = await calibrate({ settledAt: 1000 }, { loadMs: 2000 });
 	expect(soon.result?.endedAt).toBe('high');
 });
+
+test('a preset that holds without room for the next one up is the last that the calibration tries', async () => {
+	// At 60 fps, Low has room up to about 14.8 ms of GPU work a frame.
+	const tight = await calibrate({ gpuMs: 15 });
+	expect(tight.measured).toEqual(['low']);
+	expect(tight.result).toMatchObject({ endedAt: 'low' });
+	expect(tight.result?.unfinished).toBeUndefined();
+	const roomy = await calibrate({ gpuMs: 14.5 });
+	expect(roomy.measured).toEqual(['low', 'medium', 'high']);
+});
+
+test("the room for a climb comes from the held preset's last round, not a slow first one", async () => {
+	// Medium's first round after its switch reads slow and heavy, as a hitch gives, and its second
+	// holds with room for High.
+	let switchedAt: number | undefined;
+	const options: HostOptions = {
+		start: 'low',
+		hitch: { preset: 'medium', fps: 45, untilMs: 1000 },
+		get gpuMs() {
+			if (host.preset !== 'medium') return 10;
+			switchedAt ??= host.clock;
+			return host.clock - switchedAt < 1000 ? 25 : 10;
+		},
+	};
+	const host = fakeCheckHost(options);
+	const result = await calibratePreset(host, {
+		highest: 'high',
+		start: checkStart(host.preset, 60, host.maxTargetFps),
+	});
+	expect(result?.rounds.map((round) => round.preset)).toEqual(['low', 'medium', 'medium', 'high']);
+	expect(result?.rounds[1]?.gpuMs).toBeGreaterThan(20);
+	expect(result?.endedAt).toBe('high');
+});

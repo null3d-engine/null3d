@@ -530,6 +530,8 @@ interface FakeDrawing {
 	gpuDelayMs?: number;
 	/** Takes each frame that the thread takes as one that builds presets ahead. */
 	aheadFrames?: number[];
+	/** Takes the first frame taken while a reader wants the GPU timer on every frame, from 0. */
+	timedFrom?: number;
 }
 
 /**
@@ -546,6 +548,7 @@ function drawFrames(
 	const { slots } = control;
 	const render = new FrameRecorder(metrics, Role.Render);
 	const completion = new FrameRecorder(metrics, Role.Completion);
+	const gpuTimer = new FrameRecorder(metrics, Role.Gpu);
 	if (drawing.refreshHz) render.setRefreshHz(drawing.refreshHz);
 	let replaying = 0;
 	let replayEnd = 0;
@@ -572,6 +575,7 @@ function drawFrames(
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
 		if (Atomics.load(slots, Slot.BuildAheadFrame0 + (published & 1)) === published)
 			drawing.aheadFrames?.push(published);
+		if (drawing.timedFrom === 0 && gpuTimer.timesEveryFrame) drawing.timedFrom = published;
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
 		if (drawing.emptyHz && Atomics.load(slots, Slot.LoadFrame0 + (published & 1)) === published)
 			render.setRefreshHz(drawing.emptyHz);
@@ -4737,11 +4741,13 @@ describe('SketchRunner and quality presets', () => {
 			const control = controlViews(createControlBuffer(false));
 			const sizes: number[] = [];
 			let ahead = false;
+			let aheadFrom = 0;
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, gpuDelayMs, timedFrom: 0 };
 			const { updates, stopDrawing } = await start(() => ({}), undefined, {
 				quality: FIRST_RUN,
 				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
 				// Every preset draws at the display's rate, so only the GPU's cost tells them apart.
-				drawing: { presentedMs: 16, completedMs: 16, gpuDelayMs },
+				drawing,
 				control,
 				answers: {
 					setMorphTargets: (size: number) => {
@@ -4749,12 +4755,20 @@ describe('SketchRunner and quality presets', () => {
 						return 0;
 					},
 					recordFrame: () => {
-						ahead ||= Atomics.load(control.slots, Slot.BuildingAhead) !== 0;
+						const published = Atomics.load(control.slots, Slot.FramesPublished);
+						if (!ahead && Atomics.load(control.slots, Slot.BuildingAhead) !== 0) {
+							ahead = true;
+							aheadFrom = published + 1;
+						}
 						return 0;
 					},
 				},
 			});
 			stopDrawing();
+			// The reading of the preset that runs times the GPU on every frame, and the builds ahead
+			// wait for its 15 frames.
+			expect(drawing.timedFrom).toBeGreaterThan(0);
+			if (ahead) expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
 			return { sizes, ahead, rounds: updates.at(-1)?.check?.rounds.map((each) => each.preset) };
 		};
 		const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
