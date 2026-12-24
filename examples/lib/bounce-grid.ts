@@ -34,7 +34,7 @@ function told(ready: Promise<void>): Promise<void> {
  * then whole from that frame on.
  */
 export function bounceGrid(
-	{ scene, assets, time }: SketchContext,
+	{ scene, assets, time, engine }: SketchContext,
 	params: URLSearchParams,
 	options: BounceGridOptions,
 ): BounceGrid {
@@ -56,7 +56,8 @@ export function bounceGrid(
 	let from = 0;
 	const ready = assets.loadLightProbeGrid(file, { group: 'bounce-light' }).then((loaded) => {
 		grid = loaded;
-		from = time.now > 0 ? time.now : -FADE;
+		// A held picture draws one moment, whatever its time, so its light is whole at once.
+		from = time.now > 0 && !engine.held ? time.now : time.now - FADE;
 	});
 	const update = (): void => {
 		if (!grid) return;
