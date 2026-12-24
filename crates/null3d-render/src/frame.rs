@@ -260,6 +260,12 @@ pub enum RecordError {
         /// The bytes the atlas would take, in whole mebibytes.
         megabytes: u32,
     },
+    /// The frame's passes use more textures, or draw into more layers of them, than the render
+    /// graph has ids for.
+    GraphTexturesFull {
+        /// The most textures, and the most layers that passes draw into.
+        limit: u32,
+    },
     /// The scene holds a draw whose instance count the GPU writes, but the device chose the direct
     /// path on its first frame, which has no indirect draw to copy that count into.
     FeatureDrawAfterFirstFrame,
