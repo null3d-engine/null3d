@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UsageError } from '../args.js';
 import { createProject } from '../create.js';
+import { VERSION } from '../version.js';
 import { parseBuildArgs } from './build.js';
 import { PUSH_ASSETS_SCRIPT, pushAssets, reloadApp, reloadProblem } from './device.js';
 import {
@@ -44,7 +45,7 @@ afterEach(() => {
 
 function project(template: 'empty' | 'game' | 'product' = 'empty') {
 	const root = join(tempRoot(), 'my-game');
-	createProject({ dir: root, template, version: '0.3.3' });
+	createProject({ dir: root, template, version: VERSION });
 	return root;
 }
 
@@ -56,7 +57,7 @@ describe('add android', () => {
 
 		const build = readFileSync(join(written.android, 'app/build.gradle'), 'utf8');
 		expect(build).toContain("applicationId 'dev.null3d.mygame'");
-		expect(build).toContain("implementation 'dev.null3d:null3d-android:0.3.3'");
+		expect(build).toContain(`implementation 'dev.null3d:null3d-android:${VERSION}'`);
 		expect(readFileSync(join(written.android, 'settings.gradle'), 'utf8')).toContain(
 			"rootProject.name = 'my-game'",
 		);
