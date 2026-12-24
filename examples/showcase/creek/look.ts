@@ -91,8 +91,15 @@ export function createCreekStage(
 	backgroundFog = 0,
 	/** True draws the light's rays for a low view among the trees, not across the valley. */
 	gardenShafts = false,
+	/** The time that a measurement holds the sky's clouds at. */
+	cloudClock?: number,
 ): Stage {
 	ctx.post.set({ toneMapping: TONE_CURVE });
 	const volumetric = gardenShafts ? GARDEN_SHAFTS : CREEK_SHAFTS;
-	return createMoods(ctx, sun, sky, room, { ...STAGE, backgroundFog, volumetric });
+	return createMoods(ctx, sun, sky, room, {
+		...STAGE,
+		backgroundFog,
+		volumetric,
+		...(cloudClock !== undefined && { cloudClock }),
+	});
 }

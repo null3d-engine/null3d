@@ -304,9 +304,9 @@ const AIR_GUST = 8;
  */
 const VIEW = fixedView(params.get('view'));
 /**
- * How the clouds draw for a measurement of their grain: `cloud-clock` holds them at a sketch time,
- * `cloud-reference` marches the reference that a page averages over frames, and `without=clouds`
- * leaves them out and keeps their dome.
+ * How the clouds draw for a measurement of their grain: `cloud-clock` holds them and the sky's own
+ * clouds at a sketch time, `cloud-reference` marches the reference that a page averages over frames,
+ * and `without=clouds` leaves them out and keeps their dome.
  */
 const CLOUD_OPTIONS = {
 	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
@@ -700,6 +700,7 @@ export default defineSketch(async (ctx) => {
 		maps?.[1] ?? (() => assets.builtinEnvironment('room')),
 		Number(params.get('background-fog')) || 0,
 		SHAFTS === 'garden',
+		CLOUD_OPTIONS.clock,
 	);
 	/**
 	 * The look the scene shows: two moods and the share of the second. An hour's look blends between
