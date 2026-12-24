@@ -721,7 +721,7 @@ post.set({
   exposure: 1,
   ev100: 15,                // camera exposure for lights in real units; false turns it off
   autoExposure: { minEv: -6, maxEv: 2 },  // the eye adapts from the camera's exposure: metering, percentiles, centerWeight, speedUp, speedDown, compensation; false turns it off
-  localExposure: { shadows: 0.7, highlights: 0.85 },  // lifts dark places and dims bright ones of one picture: the share of their distance from middle gray that each keeps, 1 for unchanged; a night takes shadows: 1; false turns it off
+  localExposure: { shadows: 0.7, highlights: 0.85 },  // lifts dark places and dims bright ones of one picture: the share of their distance from middle gray that each keeps, 1 for unchanged; shadows: 1 where black should stay black; false turns it off
   bloom: { intensity: 0.2, threshold: 1 },  // knee, blend ('mix' | 'add' | 'screen') and weights too; false turns it off
   ao: { radius: 0.5, intensity: 1 },     // GTAOPass's meanings; darkens only ambient light; false turns it off
   ssr: { maxDistance: 50, thickness: 0.5 },  // smooth opaque surfaces reflect the screen in place of the environment; intensity, maxRoughness (0.5) too; false turns it off

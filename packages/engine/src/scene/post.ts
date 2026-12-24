@@ -468,7 +468,7 @@ export interface LocalExposureSettings {
 	/**
 	 * For dark places, from 0 to 1, and 0.7 by default: 1 leaves them as they are, and lower values
 	 * lift them more. A place four stops under middle gray shows 1.2 stops lighter at 0.7. A scene
-	 * that must stay dark, such as a night, takes 1.
+	 * whose black should stay black takes 1.
 	 */
 	shadows?: number;
 	/**

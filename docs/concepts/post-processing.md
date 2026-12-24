@@ -307,7 +307,7 @@ Three small steps run each frame, after automatic exposure's meter and before th
 2. **Grid.** The values go into a bilateral grid: 24 x 14 cells across the picture, times 16 slices, one for each stop of brightness. A cell of a slice holds only the pixels near that place that are about that bright.
 3. **Atlas.** One texture takes the grid, blurred over neighboring cells and slices, and beside it a wide blur of the light image that knows no edges.
 
-The final pass then finds the brightness around each pixel. It reads the grid at the pixel's place and at the pixel's own brightness, so a dark wall reads other dark places near it and not the sky behind it. It takes 90% of that and 10% of the wide blur. A larger part of the wide blur would draw a dark ring on a wall around a bright window. The pass moves that brightness toward middle gray by the settings' shares, and the pixel keeps its own difference from it.
+The final pass then finds the brightness around each pixel. It reads the grid at the pixel's place and at the pixel's own brightness, so a dark wall reads other dark places near it and not the sky behind it. It takes 95% of that and 5% of the wide blur. A larger part of the wide blur would draw a dark ring on a wall around a bright window. The pass moves that brightness toward middle gray by the settings' shares, and the pixel keeps its own difference from it.
 
 A picture taller than it is wide takes the same sizes turned by a quarter.
 
@@ -327,7 +327,7 @@ It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, tur
 
 ### What local exposure costs
 
-The three steps have a fixed size, whatever the canvas and the preset. Together they read about 1.8 million texels a frame, which is 1.2 for each pixel at 1600 x 900 and 0.9 at 1920 x 1080. The final pass reads 3 more texels for each pixel. The three textures take 0.4 MB. While local exposure is off, none of its steps run and the final pass skips its reads. Its shaders download and its textures are made at the first `post.set({ localExposure })`. The textures stay after that, so it turns on again without a pause.
+The three steps have a fixed size, whatever the canvas and the preset. Together they read about 1.65 million texels a frame, which is 1.1 for each pixel at 1600 x 900 and 0.8 at 1920 x 1080. The final pass reads 3 more texels for each pixel. The three textures take 0.4 MB. While local exposure is off, none of its steps run and the final pass skips its reads. Its shaders download and its textures are made at the first `post.set({ localExposure })`. The textures stay after that, so it turns on again without a pause.
 
 ## Custom effects and tone curves
 
