@@ -426,10 +426,12 @@ export default defineSketch(
 			intensity: AMBIENT_NIGHT.intensity,
 		});
 		// Auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-		// occlusion and a light bloom start on, so the shade and the bright glints both read.
+		// occlusion and a light bloom start on, so the shade and the bright glints both read. The shaded
+		// lanes and the sunlit walls then keep their own detail in one picture, by day and by lamplight.
 		post.set({
 			ao: { radius: 0.7 },
 			bloom: BLOOM,
+			localExposure: { shadows: 0.7, highlights: 0.85 },
 		});
 		const camera = scene.createPerspectiveCamera({
 			fov: FOV,
