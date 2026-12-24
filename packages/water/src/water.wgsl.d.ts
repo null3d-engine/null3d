@@ -12,6 +12,7 @@ declare const shader: CompiledMaterial<
 		readonly foamOrigin: 'vec2f';
 		readonly foamSize: 'vec2f';
 		readonly foamOpacity: 'f32';
+		readonly foamSolid: 'f32';
 		readonly junctionOrigin: 'vec2f';
 		readonly junctionSize: 'vec2f';
 		readonly bedFromShape: 'f32';

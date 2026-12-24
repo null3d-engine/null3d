@@ -26,6 +26,8 @@ struct Uniforms {
     foamSize: vec2f,
     // How much of the water a full fleck of foam covers, from 0 to 1.
     foamOpacity: f32,
+    // 1 when the foam map's second value closes the flecks, and 0 when the map holds one value alone.
+    foamSolid: f32,
     // The world point and the size in meters that the junction map covers, and no size without one.
     junctionOrigin: vec2f,
     junctionSize: vec2f,
@@ -463,6 +465,13 @@ fn rain_rings(p: vec2f, t: f32, flow: vec2f, rain: f32, footprint: f32) -> vec2f
 /// mean, 0.114 at a power of 14, times the mean of the patches that brighten and dim them.
 const CAUSTIC_MEAN: f32 = 0.077;
 
+/// How far the strands of white water stand over the surface, in meters.
+const WHITE_HEIGHT: f32 = 0.06;
+/// The foam cells of white water close to the camera, to the meter: the large ones, then the small.
+const CELLS: vec2f = vec2f(24.0, 67.0);
+/// About the mean height of the bubbles in both sizes of cell, which their height is measured from.
+const BUBBLES: f32 = 0.2;
+
 /// The foam's clumps for each meter, the same along the current and across it.
 const FOAM_CELLS: f32 = 6.0;
 
@@ -499,6 +508,59 @@ fn foam_flecks(p: vec2f, flow: vec2f, t: f32, footprint: f32) -> f32 {
     let wb = copies.w;
     // Two noises blended halve the spread; this gives it back.
     return clamp(0.5 + (a * wa + b * wb - 0.5) / sqrt(wa * wa + wb * wb), 0.0, 1.0);
+}
+
+/// The strands of white water at a point, from 0 to 1: one noise read a few times back along the
+/// current, so it smears into strands that lie with the water. `cells` counts them for each meter
+/// across, and `reach` is the length of the smear in meters.
+fn white_strands(q: vec2f, along: vec2f, cells: f32, reach: f32) -> f32 {
+    let step = along * (reach * cells * 0.25);
+    let a = q * cells;
+    let sum = value2(a) + value2(a - step) + value2(a - step * 2.0) + value2(a - step * 3.0);
+    return 0.5 + (0.25 * sum - 0.5) * 2.0;
+}
+
+/// A round bubble in each cell of a grid, 1 at its middle and 0 at its rim and past it. Each has a
+/// place and a size of its own, most of them small, and stays inside its cell.
+fn bubble(q: vec2f) -> f32 {
+    let cell = floor(q);
+    let seed = lattice(vec3i(vec2i(cell), 7));
+    let size = to_unit(seed.x);
+    let radius = mix(0.24, 0.5, size * size);
+    let middle = vec2f(0.5) + (vec2f(to_unit(seed.y), to_unit(seed.z)) - 0.5) * (1.0 - 2.0 * radius);
+    let off = (q - cell - middle) / radius;
+    return max(0.0, 1.0 - dot(off, off));
+}
+
+/// The froth of white water, from 0 in its troughs to 1 on its crests, in x: broad strands with fine
+/// ones over them, which the current carries in two copies that take turns, as it does the flecks.
+/// Close to the camera the strands give way to foam: round cells a few centimeters wide, of two sizes,
+/// which no current stretches. y is the froth without those cells, which are too fine to stand up as
+/// relief, and z is how near foam it is. What is finer than a pixel gives way to its mean.
+fn white_froth(p: vec2f, flow: vec2f, t: f32, footprint: f32, thick: f32) -> vec3f {
+    let copies = carried(t);
+    let along = select(vec2f(0.0), normalize(flow), length(flow) > 1e-4);
+    let qa = p - flow * copies.x + vec2f(cycle_seed(t, 0.0) * 37.0, 0.0);
+    let qb = p - flow * copies.y + vec2f(0.0, cycle_seed(t, 0.5) * 41.0 + 11.0);
+    let near = 1.0 - smoothstep(0.5, 1.1, footprint * 8.0);
+    let close = 1.0 - smoothstep(0.5, 1.1, footprint * 21.0);
+    let cells = 1.0 - smoothstep(0.25, 0.8, footprint * CELLS.x);
+    let broad = white_strands(qa, along, 8.0, mix(0.5, 0.12, cells)) * copies.z
+        + white_strands(qb, along, 8.0, mix(0.5, 0.12, cells)) * copies.w;
+    let fine = white_strands(qa, along, 21.0, mix(0.15, 0.05, cells)) * copies.z
+        + white_strands(qb, along, 21.0, mix(0.15, 0.05, cells)) * copies.w;
+    let spread = inverseSqrt(copies.z * copies.z + copies.w * copies.w);
+    let froth = (0.6 * mix(0.5, broad, near) + 0.4 * mix(0.5, fine, close) - 0.5) * spread;
+    var foam = 0.0;
+    if cells > 0.0 {
+        let small = 1.0 - smoothstep(0.35, 0.9, footprint * CELLS.y);
+        let a = bubble(qa * CELLS.x) + 0.6 * small * bubble(qa.yx * CELLS.y);
+        let b = bubble(qb * CELLS.x) + 0.6 * small * bubble(qb.yx * CELLS.y);
+        // Thick foam closes into a soft white, and single bubbles show toward its torn edge.
+        let single = 1.0 - 0.8 * smoothstep(0.25, 0.6, thick);
+        foam = 0.4 * cells * single * spread * ((a - BUBBLES) * copies.z + (b - BUBBLES) * copies.w);
+    }
+    return vec3f(clamp(0.5 + froth + foam, 0.0, 1.0), clamp(0.5 + froth, 0.0, 1.0), cells);
 }
 
 /// The cosine of the angle from straight up, under the water, inside which the world above shows:
@@ -923,6 +985,26 @@ fn distance_of(depth: f32) -> f32 {
     return far - depth * (far - near);
 }
 
+/// The depth in meters over which foam lies on the edge of water that moves.
+const EDGE_FOAM_DEPTH: f32 = 0.05;
+/// The width in meters of that band on a gentle beach.
+const EDGE_FOAM_WIDTH: f32 = 0.5;
+
+/// The foam on the shallow edge of the water: where waves of the height `lift` run up the shore, and
+/// where a current of `speed` meters a second rubs along a bank, which `flecks` break into pieces.
+/// Still, calm water has none. A band narrower than a pixel shows at the share of the pixel that it
+/// covers. At full strength, a far shore would carry a hard white line that breaks into dashes, and
+/// the dashes would sparkle as the water moves. Two measures give the band's width in pixels:
+/// `change`, how far the depth moves from one pixel to the next, and `span`, the meters of level water
+/// that a pixel covers along the view. The span holds where a crest hides all but a sliver of the band.
+fn edge_foam(depth: f32, lift: f32, speed: f32, flecks: f32, change: f32, span: f32) -> f32 {
+    let waves = min(material.ripple * material.waveAmplitude, 1.0);
+    let washed = smoothstep(0.0, 0.03, lift + 0.012 * waves);
+    let rubbed = 0.5 * smoothstep(0.1, 0.8, speed) * smoothstep(0.35, 0.65, flecks);
+    let pixels = min(EDGE_FOAM_DEPTH / max(change, 1e-5), EDGE_FOAM_WIDTH / max(span, 1e-5));
+    return (1.0 - smoothstep(0.0, EDGE_FOAM_DEPTH, depth)) * max(washed, rubbed) * min(pixels, 1.0);
+}
+
 /// The meters that a pixel covers where thin foam's lace has given way to its mean.
 const LACE_FAR: f32 = 0.06;
 
@@ -946,7 +1028,9 @@ fn foam_lace(p: vec2f, flow: vec2f, t: f32) -> f32 {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
-    let footprint = max(length(dpdx(p)), length(dpdy(p)));
+    let acrossX = dpdx(p);
+    let acrossY = dpdy(p);
+    let footprint = max(length(acrossX), length(acrossY));
     let j = junction(p, body_of(input.uv));
     // Where two meshes overlap, only the body that the junction map names draws the point. The
     // other discards it, since the water writes depth and would hide the drawing body behind it.
@@ -998,7 +1082,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth. The depth below the surface is that gap
     // measured against the view's slope.
-    let gap = max(sceneDistance(place) - distance, 0.0);
+    let behind = sceneDistance(place) - distance;
+    let gap = max(behind, 0.0);
     // A bed that the shape describes rides in each vertex's color, and the water reads it in place
     // of the depth behind the pixel. Its alpha is 1 on a surface that takes no vertex colors.
     let depth = mix(
@@ -1006,18 +1091,20 @@ fn surface(input: SurfaceInput) -> Surface {
         max(input.vertexColor.a, 0.0),
         material.bedFromShape,
     );
+    // The same depth with the ground above the water below zero, so that its change on screen holds
+    // across the water's edge.
+    let level = mix(behind * abs(input.viewDirection.y), input.vertexColor.a, material.bedFromShape);
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
     s.thickness = max(mix(depth, gap, material.viewPath * grazing), 0.02);
-    // Shallow water at the edges carries a little foam.
-    let edgeFoam = (1.0 - smoothstep(0.0, 0.05, depth)) * smoothstep(0.0, 0.03, w.x + 0.012);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
     // behind the stones and thins to scattered flecks further off.
     let foamUv = (p - material.foamOrigin) / material.foamSize;
-    let near = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).r;
+    let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rg;
+    let near = marks.r;
     var flecks = foam_flecks(p, current.xy * current.z, frame.time, footprint);
     if share < 1.0 {
         flecks = mix(foam_flecks(p, vec2f(0.0), frame.time, footprint), flecks, share);
@@ -1026,6 +1113,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // breaks up at its edges rather than ending in a hard line; the share of foam stays the same.
     let foamEdge = mix(0.24, 0.14, smoothstep(0.004, 0.03, footprint));
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
+    let across = min(length(dpdx(p)), length(dpdy(p)));
+    let span = across / max(abs(input.viewDirection.y), 1e-3);
+    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, fwidth(level), span);
     var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {
@@ -1035,8 +1125,34 @@ fn surface(input: SurfaceInput) -> Surface {
         foam *= mix(1.0, lace, open * (1.0 - smoothstep(0.35 * LACE_FAR, LACE_FAR, footprint)));
     }
     foam = min(foam, 1.0);
+    // Where the map marks a break in the water, as over a step in the bed, white water lies in strands
+    // along the current, with torn edges and clear water between them. Its troughs are a gray blue,
+    // and its strands stand up from the surface, so they take light on one side and shade on the other.
+    var white = vec3f(1.0);
+    var crest = 0.0;
+    if material.foamSolid > 0.0 && marks.g > 0.0 {
+        let froth = white_froth(p, current.xy * current.z, frame.time, footprint, marks.g);
+        let body = 1.1 * marks.g + 1.2 * (froth.x - 0.5) * smoothstep(0.0, 0.25, marks.g);
+        // Foam close to the camera breaks off at its edge, with clear dark water between its rafts.
+        let cover = smoothstep(mix(0.3, 0.46, froth.z), mix(0.85, 0.72, froth.z), body);
+        crest = cover * froth.y;
+        let lit = smoothstep(0.2, 0.75, 0.8 * froth.x + 0.3 * cover);
+        white = mix(vec3f(1.0), mix(vec3f(0.42, 0.53, 0.58), vec3f(1.0), lit), cover);
+        foam = max(foam, cover * mix(0.72, 1.0, froth.x));
+    }
+    // The slope of the strands' height, from its change across the pixel. The GPU measures a change
+    // only outside a branch, and still water skips the rest.
+    let riseX = dpdx(crest) * WHITE_HEIGHT;
+    let riseY = dpdy(crest) * WHITE_HEIGHT;
+    if riseX != 0.0 || riseY != 0.0 {
+        let turn = acrossX.x * acrossY.y - acrossX.y * acrossY.x;
+        let tilt = vec2f(riseX * acrossY.y - riseY * acrossX.y, riseY * acrossX.x - riseX * acrossY.x)
+            / select(turn, 1e-8, abs(turn) < 1e-8);
+        let held = tilt * min(1.0, 1.2 / max(length(tilt), 1e-4));
+        s.normal = normalize(vec3f(-slope.x - held.x, 1.0, -slope.y - held.y));
+    }
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.
-    s.baseColor = mix(s.baseColor, vec3f(1.0), foam);
+    s.baseColor = mix(s.baseColor, white, foam);
     s.roughness = mix(s.roughness, 0.6, foam);
     if !input.frontFacing {
         // Seen from under the water: the world above shows through, bent by the ripples, clearest in

@@ -160,7 +160,7 @@ test('under each lip the rock follows the falling water down, close behind its b
 		const [ox, oz] = [lip, streamZ(lip)];
 		for (const depth of [2, 6, 13]) {
 			fallPlace(fallTime(depth), FALL.speed, path);
-			const width = drawnHalf(streamHalf(lip) * FALL.width, FALL.spread, depth);
+			const width = drawnHalf(streamHalf(lip) * FALL.width, FALL.spread, depth, FALL.narrow);
 			const y = WATER - depth;
 			const gaps: number[] = [];
 			for (let column = 0; column < columns - 1; column++) {
