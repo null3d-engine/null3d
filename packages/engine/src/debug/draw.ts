@@ -185,6 +185,9 @@ function shadersOf(code: number): readonly DebugShaderName[] {
 	}
 }
 
+/** The most seconds that a view waits for its shaders, which a development server can leave unanswered. */
+const SHADER_SECONDS = 30;
+
 /** The error for a view that the engine does not show, because of `failure`. */
 const debugShaderError = (failure: string): EngineError =>
 	new EngineError('E1451', `${failure}. The engine keeps the view from before.`);
@@ -257,10 +260,14 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private readonly shaders = new Set<string>();
 	/** The load of the shaders that the view asked for last needs, until it ends. */
 	private viewLoad: Promise<void> | undefined;
+	/** Ends the wait of that load without its answer, for `reason`. */
+	private endWait: ((reason: string) => void) | undefined;
+	/** True once the sketch has ended, when no view loads any more. */
+	private ended = false;
 	/** True from a change of the core's debug view until a frame records with it. */
 	private viewChanged = false;
-	/** Why the shaders of the last view that did not load failed. */
-	private viewFailure = '';
+	/** Why the view that the sketch asked for last does not show, when its shaders did not load. */
+	private viewError: EngineError | undefined;
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -319,6 +326,8 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		const probe = DEV_BUILD ? await import('./probe') : undefined;
 		if (probe === undefined) throw new EngineError('E1213', RELEASE_PROBE_MESSAGE);
 		const runProbe = probe.probePixel;
+		// A view that still loads becomes the current one first, so the probe gives that one back.
+		while (this.viewLoad) await this.viewLoad;
 		const saved = this.activeView;
 		try {
 			return await runProbe(this.scene, x, y, {
@@ -333,7 +342,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 					// the first read draws the view before it. The second draws the channel.
 					this.setView(code);
 					await this.viewLoad;
-					if (this.coreView !== code) throw debugShaderError(this.viewFailure);
+					if (this.viewError) throw this.viewError;
 					await read(x, y);
 					return read(x, y);
 				},
@@ -373,11 +382,20 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 
 	/**
 	 * The load of the shaders of the view that the sketch asked for last, or undefined when none
-	 * runs. No frame records while it runs, so the last picture stays on screen. The next frame
-	 * shows the view, or the view before it when the load failed.
+	 * runs. The frames until then draw the view before it, and so do the next ones when it fails.
 	 */
 	get viewLoading(): Promise<void> | undefined {
 		return this.viewLoad;
+	}
+
+	/** True while the view that the sketch asked for last does not show, as it loads or failed to. */
+	get viewMissing(): boolean {
+		return this.viewLoad !== undefined || this.viewError !== undefined;
+	}
+
+	/** Why the view that the sketch asked for last does not show, or undefined when it shows. */
+	get viewFailed(): EngineError | undefined {
+		return this.viewError;
 	}
 
 	/**
@@ -386,14 +404,17 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	 * view stays as it is and the error is reported. A later call for the view loads them again.
 	 */
 	private setView(code: number, shown?: () => void): void {
+		if (this.ended) return;
+		this.endWait?.('a later view replaced it');
 		const missing = shadersOf(code).filter((name) => !this.shaders.has(name));
 		const load = this.host.loadDebugShaders;
+		this.viewError = undefined;
 		if (missing.length === 0 || load === undefined) {
 			this.viewLoad = undefined;
 			this.showView(code, shown);
 			return;
 		}
-		const loading = load(missing).then((failure) => {
+		const loading = this.answered(load(missing)).then((failure) => {
 			if (failure === undefined) for (const name of missing) this.shaders.add(name);
 			// A later call replaced this one.
 			if (this.viewLoad !== loading) return;
@@ -402,10 +423,35 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 				this.showView(code, shown);
 				return;
 			}
-			this.viewFailure = failure;
-			this.host.failed?.(debugShaderError(failure));
+			this.viewError = debugShaderError(failure);
+			this.host.failed?.(this.viewError);
 		});
 		this.viewLoad = loading;
+	}
+
+	/** The answer of `load`, or why there is none when the wait for it ends first. */
+	private answered(load: Promise<string | undefined>): Promise<string | undefined> {
+		return new Promise((resolve) => {
+			const end = (failure: string | undefined) => {
+				clearTimeout(timer);
+				if (this.endWait === end) this.endWait = undefined;
+				resolve(failure);
+			};
+			const timer = setTimeout(
+				end,
+				SHADER_SECONDS * 1000,
+				`the shader file of the debug view did not arrive within ${SHADER_SECONDS} seconds`,
+			);
+			this.endWait = end;
+			void load.then(end);
+		});
+	}
+
+	/** Ends the load of a view, as the sketch ends. Its answer then changes and reports nothing. */
+	end(): void {
+		this.ended = true;
+		this.viewLoad = undefined;
+		this.endWait?.('the sketch ended');
 	}
 
 	private showView(code: number, shown?: () => void): void {

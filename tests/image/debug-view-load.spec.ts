@@ -1,8 +1,10 @@
 // The first switch to a debug view downloads its shader file. Until the file is there, the canvas
-// must keep the normal picture, and then it must show the view. When the file does not load, the
-// normal picture must stay and a coded error must come. A second request must then load the file
-// and show the view.
+// must keep the normal picture while the sketch runs on, and then it must show the view. When the
+// file does not load, the normal picture must stay and a coded error must come. A second request
+// must then load the file and show the view. A held picture must show the view that the sketch asked
+// for, or fail.
 import { expect, type Page, test } from '@playwright/test';
+import { holdResult } from '../../packages/cli/src/page.js';
 import { decodePngRgba } from '../../packages/cli/src/png.js';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
@@ -28,6 +30,10 @@ const askNormals = (page: Page) =>
 	page.evaluate(() =>
 		(globalThis as unknown as { showView(view: string): void }).showView('normals'),
 	);
+
+/** The number of the sketch's last frame. */
+const lastFrame = (page: Page) =>
+	page.evaluate(() => (globalThis as unknown as { lastFrame: number }).lastFrame);
 
 /** True when each channel of `color` is within 2 of `wanted`. */
 const near = (color: number[], wanted: number[]) =>
@@ -58,7 +64,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(asked, 'the start downloads no debug shader').toBe(0);
 			await askNormals(page);
 			await expect.poll(() => asked).toBeGreaterThan(0);
+			const before = await lastFrame(page);
 			for (let look = 0; look < 10; look++) expect(near(await middle(page), RED)).toBe(true);
+			expect(await lastFrame(page), 'the sketch runs on').toBeGreaterThan(before + 5);
 			release();
 			const seen: number[][] = [];
 			await expect
@@ -94,5 +102,59 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			await askNormals(page);
 			await expect.poll(async () => near(await middle(page), FACING)).toBe(true);
 			expect(errors).toHaveLength(2);
+		});
+
+		test(`an engine that ends while a debug view loads reports nothing, on ${gpu}, ${mode.name}`, async ({
+			page,
+		}) => {
+			const errors: string[] = [];
+			page.on('console', (message) => {
+				if (message.type() === 'error') errors.push(message.text());
+			});
+			page.on('pageerror', (error) => errors.push(error.message));
+			let asked = 0;
+			let release: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			await routeUntilEnded(page.context(), VIEW_FILE, async (route) => {
+				asked++;
+				await gate;
+				await route.abort();
+			});
+			await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}`);
+			await page.locator('body[data-drawn]').waitFor();
+			await askNormals(page);
+			await expect.poll(() => asked).toBeGreaterThan(0);
+			await page.evaluate(() =>
+				(globalThis as unknown as { endEngine(): Promise<void> }).endEngine(),
+			);
+			release();
+			await page.waitForTimeout(500);
+			expect(errors.filter((text) => /E\d{4}/.test(text))).toEqual([]);
+		});
+
+		test(`a held picture shows the debug view that the sketch asked for, or fails, on ${gpu}, ${mode.name}`, async ({
+			page,
+		}) => {
+			const hold = async (switches: string) => {
+				await page.goto(`debug-view-load.html?gpu=${gpu}&${mode.query}&hold=0.5&${switches}`);
+				return holdResult(page, 30_000);
+			};
+			// The page asks before the first frame, and the sketch in the last one.
+			for (const switches of ['view=normals', 'ask-at=0.5']) {
+				expect(await hold(switches)).toMatchObject({ ok: true });
+				expect(near(await middle(page), FACING), switches).toBe(true);
+			}
+			// The motion view has the hold draw the frame before too, so no later frame can show the view.
+			const late = await hold('view=motion&ask-at=0.5');
+			expect(late).toMatchObject({ ok: false, code: 'E1408' });
+			expect(!late.ok && late.error).toContain('asked for a debug view in the last frame');
+			await routeUntilEnded(page.context(), VIEW_FILE, (route) => route.abort());
+			for (const switches of ['view=normals', 'ask-at=0.5']) {
+				const failed = await hold(switches);
+				expect(failed, switches).toMatchObject({ ok: false, code: 'E1408' });
+				expect(!failed.ok && failed.error).toContain("the debug drawing 'debug_view' did not load");
+			}
 		});
 	}
