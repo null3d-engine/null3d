@@ -99,12 +99,6 @@ const SCALE_SIZE_BITS = 10;
 
 /** The shader location of a mesh's vertex colors. */
 const COLOR_LOCATION = locationOfAttribute(G.VERTEX_COLOR);
-/**
- * The shader location where a row values build reads whether the draw's instances bring no row
- * values: an attribute that no vertex array holds, so the draw reads the value that the backend
- * gives it.
- */
-const NO_ROWS_LOCATION = 15;
 
 // Attachment names, for invalidating what a pass does not store.
 const COLOR_ATTACHMENT0 = 0x8ce0;
@@ -1448,23 +1442,20 @@ export class WebGL2Backend {
 
 	/**
 	 * The permutation whose program draws a pipeline, so that pipelines which draw alike share one
-	 * program, one compile fewer. A pipeline without row values draws with the row values build,
-	 * where the loaded set holds it: the backend tells it that the draw brings none, and it takes
-	 * the values that the build without them draws with. A pipeline of an engine template without
-	 * vertex colors, whose meshes have none, draws with the vertex color build: the mesh's color
-	 * input then reads white.
+	 * program, one compile fewer. A pipeline of an engine template without vertex colors, whose
+	 * meshes have none, draws with the vertex color build: the mesh's color input then reads white.
 	 */
 	private drawnPermutation(template: number, permutation: number, format: number): number {
 		const glsl = this.templates[template];
 		if (!glsl) return permutation;
 		const holds = (word: number) => holdsVariant(glsl.shader, buildPermutation(glsl, word), 'glsl');
-		let drawn = permutation;
-		const rows = (drawn | G.PERMUTATION_ROW_VALUES) >>> 0;
-		if (rows !== drawn && holds(rows)) drawn = rows;
-		const colored = (drawn | G.PERMUTATION_VERTEX_COLOR) >>> 0;
-		if (glsl.whiteColor && colored !== drawn && (format & G.VERTEX_COLOR) === 0 && holds(colored))
-			drawn = colored;
-		return drawn;
+		const colored = (permutation | G.PERMUTATION_VERTEX_COLOR) >>> 0;
+		return glsl.whiteColor &&
+			colored !== permutation &&
+			(format & G.VERTEX_COLOR) === 0 &&
+			holds(colored)
+			? colored
+			: permutation;
 	}
 
 	/** Stores the pipeline of a create command that draws with `program`. */
@@ -3519,19 +3510,13 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Sets the values that the attributes without a vertex array give a pipeline whose program adds
-	 * the permutation bits `folded`: white at the color location for the vertex color build, and
-	 * 1 at the no-rows location for the row values build. Otherwise they give GL's default, black
-	 * with full alpha and 0, which a draw with row values reads as rows.
+	 * Sets the value that the color location gives a pipeline whose meshes have no color array:
+	 * white where its program is the vertex color build, which `folded` names, otherwise GL's
+	 * default, black with full alpha.
 	 */
 	private setFolded(folded: number): void {
-		const changed = folded ^ this.folded;
-		if (changed & G.PERMUTATION_VERTEX_COLOR) {
-			const white = folded & G.PERMUTATION_VERTEX_COLOR ? 1 : 0;
-			this.gl.vertexAttrib4f(COLOR_LOCATION, white, white, white, 1);
-		}
-		if (changed & G.PERMUTATION_ROW_VALUES)
-			this.gl.vertexAttrib4f(NO_ROWS_LOCATION, folded & G.PERMUTATION_ROW_VALUES ? 1 : 0, 0, 0, 1);
+		const white = folded & G.PERMUTATION_VERTEX_COLOR ? 1 : 0;
+		this.gl.vertexAttrib4f(COLOR_LOCATION, white, white, white, 1);
 		this.folded = folded;
 	}
 

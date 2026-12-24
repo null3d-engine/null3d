@@ -615,7 +615,7 @@ describe('WebGL2Backend', () => {
 		]);
 	});
 
-	it('draws a pipeline without row values, or without colors on a mesh without them, with the build that has them', async () => {
+	it('draws a pipeline without colors on a mesh without them with the build that has them', async () => {
 		const { gl, log } = fakeContext(false, (name) => (name === 'getParameter' ? 16 : undefined));
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
 		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
@@ -660,20 +660,17 @@ describe('WebGL2Backend', () => {
 			log.filter(([name]) => name === 'shaderSource').map(([, , source]) => source);
 		const before = sources().length;
 		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
-		// The mesh without colors and the one with them share the colored build with rows; the mesh
-		// with colors whose pipeline reads none takes the build with rows alone.
+		// The mesh without colors shares the colored build; a pipeline with row values keeps its own
+		// build, and so does the mesh with colors whose pipeline reads none.
 		expect(new Set(sources().slice(before))).toEqual(
-			new Set([`build ${color | rows}`, `build ${rows}`]),
+			new Set([`build ${color}`, `build ${color | rows}`, 'build 0']),
 		);
 		const attributes = log
 			.filter(([name]) => name === 'vertexAttrib4f')
 			.map(([, ...values]) => values);
 		expect(attributes).toEqual([
 			[5, 1, 1, 1, 1],
-			[15, 1, 0, 0, 1],
 			[5, 0, 0, 0, 1],
-			[15, 0, 0, 0, 1],
-			[15, 1, 0, 0, 1],
 		]);
 	});
 
@@ -1110,6 +1107,54 @@ describe('WebGL2Backend', () => {
 		expect(backend.counts.skippedDraws).toBe(0);
 		expect(backend.counts.drawCalls).toBe(1);
 	});
+
+	for (const outcome of ['arrives', 'fails'] as const)
+		it(`in play with background compiles, counts a late shader among the draws as building until it ${outcome}`, async () => {
+			const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+			const { gl } = fakeContext(false, (name, args) => {
+				if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+				if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+					return true;
+				return undefined;
+			});
+			const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+			const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+			const stage = { source: '', uniformBlocks: [], textures: [] };
+			const shader: ShaderVariants = {
+				table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+			};
+			const objects = G.TEMPLATE_CUSTOM_FIRST;
+			backend.defineTemplate(objects, { shader, pipeline: 'main', objects: true });
+			let state: 'late' | 'arrives' | 'fails' = 'late';
+			backend.moreShaders = {
+				ready: () => {
+					if (state === 'fails') throw loadFailure();
+					return state === 'arrives';
+				},
+			} as unknown as DeviceShaderSet;
+			const words: number[] = [];
+			const push = (op: number, operands: number[]) =>
+				words.push(op | ((operands.length + 1) << 8), ...operands);
+			const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+			push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+			push(G.OP_CREATE_RENDER_PIPELINE, [
+				...[4, objects, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+				...[0, 0],
+			]);
+			push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+			push(G.OP_SET_PIPELINE, [4]);
+			push(G.OP_DRAW, [3, 1, 0, 0]);
+			push(G.OP_END_RENDER_PASS, []);
+			const list = new Uint32Array(words);
+			backend.waitForPrograms = false;
+			backend.prepare(list, 0, list.length);
+			// The frame loop reads this before the replay and names the frame as built when false.
+			const late = backend.building;
+			state = outcome;
+			let after = backend.building;
+			for (let k = 0; k < 4 && after; k++) after = backend.building;
+			expect({ late, after }).toEqual({ late: true, after: false });
+		});
 
 	it('starts the links of every program that a held frame draws with before it waits for one', async () => {
 		const { gl, calls } = fakeContext();

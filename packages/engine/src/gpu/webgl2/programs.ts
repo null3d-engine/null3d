@@ -345,8 +345,7 @@ export interface Pipeline {
 	readonly mode: number;
 	/**
 	 * The permutation bits that its program has and its own permutation lacks: the vertex color
-	 * build's, whose meshes without colors read white, and the row values build's, whose draws
-	 * without row values read the values of the builds without them.
+	 * build's, whose meshes without colors read white.
 	 */
 	readonly folded: number;
 	/** The layout of its template's own vertex buffer, for a template that draws no mesh. */
