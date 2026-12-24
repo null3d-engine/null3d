@@ -54,9 +54,13 @@ export const ROAMING = {
 	wait: [3, 8] as const,
 	/** How far past a junction a roamer that stops sets down, in meters: about mid-block. */
 	stopAfter: 75,
-	/** How near the camera a roamer starts to make room for it, and the room above or below. */
-	sight: 110,
+	/**
+	 * How near the camera a roamer starts to make room for it, the room above or below, and how fast
+	 * it climbs or sinks to get there, in meters and meters per second.
+	 */
+	sight: 160,
 	room: 7,
+	dodge: 9,
 } as const;
 
 /** What a roamer does now. */
@@ -174,12 +178,14 @@ export function makeRoamer(random: () => number): Roamer {
 
 /**
  * The height that a roamer flies at for a camera at `eye`: the one it wants, or as much above or
- * below the camera as keeps clear of it while the two are near. It stays on the side where it is.
+ * below the camera as keeps clear of it while the two are near. It stays on the side where it is, and
+ * over the street.
  */
 function clearHeight(r: Roamer, wanted: number, eye: Vec3Like): number {
 	if (Math.hypot(r.x - (eye[0] as number), r.z - (eye[2] as number)) > ROAMING.sight) return wanted;
 	const y = eye[1] as number;
-	return r.y >= y ? Math.max(wanted, y + ROAMING.room) : Math.min(wanted, y - ROAMING.room);
+	if (r.y >= y) return Math.max(wanted, y + ROAMING.room);
+	return Math.max(ROAMING.ground, Math.min(wanted, y - ROAMING.room));
 }
 
 /**
@@ -188,11 +194,8 @@ function clearHeight(r: Roamer, wanted: number, eye: Vec3Like): number {
  */
 export function stepRoamer(r: Roamer, dt: number, random: () => number, eye?: Vec3Like): void {
 	const wanted = r.mode === 'landing' || r.mode === 'parked' ? ROAMING.ground : r.height;
-	r.y = toward(
-		r.y,
-		eye && r.mode !== 'parked' ? clearHeight(r, wanted, eye) : wanted,
-		ROAMING.climb * dt,
-	);
+	const clear = eye && r.mode !== 'parked' ? clearHeight(r, wanted, eye) : wanted;
+	r.y = toward(r.y, clear, (clear === wanted ? ROAMING.climb : ROAMING.dodge) * dt);
 	if (r.mode === 'turn') {
 		// A quarter circle round the turn's middle, from the old way onto the new one.
 		const { radius } = ROAMING;
