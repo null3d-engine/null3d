@@ -4774,6 +4774,14 @@ impl SceneSettings {
         casts_its_own_way(&self.materials, material)
     }
 
+    /// True when `pipeline`, which draws with the material of engine id `material`, needs its own
+    /// vertex shader for the depth that a camera draws before its opaque pass. A custom material
+    /// whose WGSL moves no vertex places its vertices as the depth template does, and its fragment
+    /// stage changes no depth, so it shares that template's pipeline with the engine's materials.
+    pub fn places_own_vertices(&self, pipeline: DrawKey, material: u32) -> bool {
+        pipeline.places_own_vertices() && !places_as_template(&self.materials, material)
+    }
+
     /// True when the material, by engine id, holds its casters still while the light does: its
     /// vertex offset follows the view that draws it, so a caster that only shadow passes draw casts
     /// the shadow that its layer holds, and a far cascade stays cached.
@@ -5263,6 +5271,17 @@ fn casts_its_own_way(materials: &MaterialTable, material: u32) -> bool {
         && materials
             .shading(material - 1)
             .is_ok_and(Shading::casts_its_own_way)
+}
+
+/// True when the material, by engine id, is a custom material that places its vertices as the depth
+/// template does: it is built from the standard material's template, and its WGSL has no vertex
+/// offset.
+fn places_as_template(materials: &MaterialTable, material: u32) -> bool {
+    material != NO_MATERIAL
+        && !sways(materials, material)
+        && materials
+            .shading(material - 1)
+            .is_ok_and(Shading::places_as_template)
 }
 
 /// True when the material, by engine id, holds its casters still while the light does, so far
@@ -6100,6 +6119,37 @@ mod tests {
         assert!(casts_its_own_way(&table, still));
         assert!(casts_its_own_way(&table, fixed));
         assert!(!sways(&table, 0) && !casts_still(&table, 0));
+    }
+
+    #[test]
+    fn only_a_custom_material_that_moves_no_vertex_places_them_as_the_depth_template_does() {
+        let mut table = MaterialTable::with_capacity(4);
+        let plain = crate::materials::CustomShading::standard(template::CUSTOM_FIRST);
+        let whole = Shading::Custom(crate::materials::CustomShading {
+            template: template::CUSTOM_FIRST,
+            attributes: 0,
+            base_color: false,
+            textures: 0,
+            transmission: false,
+            row_values: false,
+            caster: false,
+            object_ids: false,
+        });
+        let mut create = |shading, features| {
+            table
+                .create(shading, features, [1.0; 4])
+                .expect("a material")
+                + 1
+        };
+        let still = create(plain, 0);
+        let moving = create(plain, feature::MOVING_VERTICES);
+        let whole = create(whole, 0);
+        let lit = create(Shading::Lit, 0);
+        assert!(places_as_template(&table, still));
+        assert!(!places_as_template(&table, moving));
+        assert!(!places_as_template(&table, whole));
+        assert!(!places_as_template(&table, lit));
+        assert!(!places_as_template(&table, NO_MATERIAL));
     }
 
     /// A pair of drawings that differ only in their template: a textured mesh keeps its maps'

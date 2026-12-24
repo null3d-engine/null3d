@@ -221,7 +221,7 @@ With every build in it, the battle comparison's module would take 1,504 KB, or 4
 
 ### What a custom material costs on a phone
 
-The shader of a custom material holds the engine's whole lighting code around your function. So each custom material adds shaders of its own, where standard materials with the same features share theirs. On WebGL2, each one adds a program for the lit picture, and more for a depth prepass or for shadows.
+The shader of a custom material holds the engine's whole lighting code around your function. So each custom material adds shaders of its own, where standard materials with the same features share theirs. On WebGL2, each one adds a program for the lit picture, and more for a depth prepass or for shadows. On WebGPU, a material whose WGSL has no `fn vertexOffset` and that cuts no holes draws its depth and its shadows with the engine's own small shader.
 
 An iPhone 13 with iOS 18 compiled 6 new programs at a time on WebGL2, with the engine after 0.3.5:
 

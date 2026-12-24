@@ -252,6 +252,13 @@ impl Shading {
         matches!(self, Shading::Custom(custom) if custom.caster)
     }
 
+    /// True when its vertex stage places each vertex as the depth template does, apart from a vertex
+    /// offset of its own WGSL: a custom material's built from the standard material's template. A
+    /// whole shader of the sketch's places its vertices in its own way.
+    pub const fn places_as_template(self) -> bool {
+        matches!(self, Shading::Custom(custom) if custom.row_values)
+    }
+
     /// True when its shader reads the table of object ranges: a custom material's whose WGSL
     /// reads an instance's index or an object's id.
     pub const fn reads_object_ids(self) -> bool {

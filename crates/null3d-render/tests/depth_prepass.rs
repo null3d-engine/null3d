@@ -9,7 +9,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::{World, grid};
-use null3d_gpu::drawlist::{Op, permutation, state_flags, template, vertex};
+use null3d_gpu::drawlist::{Op, layout, permutation, state_flags, template, vertex};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
@@ -91,7 +91,7 @@ fn masked_custom() -> Shading {
         base_color: true,
         textures: 0,
         transmission: false,
-        row_values: false,
+        row_values: true,
         caster: true,
         object_ids: false,
     })
@@ -244,16 +244,36 @@ fn a_masked_custom_material_draws_its_own_depth_build_in_the_prepass_bundle() {
     let kinds = pipelines(&first);
     let mut bundles: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut recording = None;
+    // The layout of each bind group, the one bound first in the draws, and those of the depth build.
+    let mut layouts = HashMap::new();
+    let (mut bound, mut drawing) = (None, 0);
+    let mut depth_groups = Vec::new();
     for (op, o) in &first {
         match op {
+            Op::CreateBindGroup => {
+                layouts.insert(o[0], o[1]);
+            }
             Op::BeginBundle => recording = Some(o[0]),
             Op::EndBundle => recording = None,
+            Op::SetBindGroup if o[0] == 0 => bound = layouts.get(&o[1]).copied(),
             Op::SetPipeline if recording.is_some() => {
+                drawing = o[0];
                 bundles.entry(recording.unwrap()).or_default().push(o[0])
+            }
+            Op::DrawIndexedIndirect if recording.is_some() && drawing == depth_id => {
+                depth_groups.push(bound);
             }
             _ => {}
         }
     }
+    // The build is the material's own, so it draws with the group that its shading does.
+    assert!(!depth_groups.is_empty());
+    assert!(
+        depth_groups
+            .iter()
+            .all(|&group| group == Some(layout::FRAME)),
+        "{depth_groups:?}"
+    );
     // It draws in the depth bundle, before the pass that shades it.
     let depth_bundle = bundles
         .iter()
@@ -300,6 +320,54 @@ fn a_masked_custom_material_stays_out_of_the_prepass_without_a_build_for_its_mas
         custom.iter().all(|o| o[2] & permutation::PREPASS == 0),
         "no depth prepass build"
     );
+}
+
+/// The permutations of the pipelines that a custom material with `features` makes in a world with
+/// the depth prepass, and how many pipelines of the depth template the world makes. A lit object
+/// draws the custom object's mesh too.
+fn custom_pipelines(features: u32) -> (Vec<u32>, usize) {
+    let mut world = World::build(GpuDrivenRenderer::new(RendererConfig {
+        depth_prepass: true,
+        ..RendererConfig::default()
+    }));
+    world.add_object_with(&grid(1, 1), Shading::Lit, 0);
+    world.add_object_with(
+        &grid(1, 1),
+        CustomShading::standard(template::CUSTOM_FIRST),
+        features,
+    );
+    let first = world.step(&mut MockBackend::default(), true);
+    let made = |wanted: u32| {
+        first
+            .iter()
+            .filter(move |(op, o)| *op == Op::CreateRenderPipeline && o[1] == wanted)
+            .map(|(_, o)| o[2])
+    };
+    (
+        made(template::CUSTOM_FIRST).collect(),
+        made(template::SHADOW_DEPTH)
+            .filter(|bits| bits & permutation::PREPASS != 0)
+            .count(),
+    )
+}
+
+#[test]
+fn a_custom_material_that_moves_no_vertex_shares_the_depth_template_s_pipeline() {
+    let builds = |features| {
+        let (custom, depth) = custom_pipelines(features);
+        let own = custom
+            .iter()
+            .filter(|&bits| bits & permutation::PREPASS != 0)
+            .count();
+        assert!(custom.len() > own, "the material shades");
+        (own, depth)
+    };
+    let (still_own, still_depth) = builds(0);
+    let (moving_own, moving_depth) = builds(feature::MOVING_VERTICES);
+    assert_eq!(still_own, 0, "a still material needs no depth build");
+    assert!(moving_own > 0, "a moving one draws its own depth");
+    // The still material's depth draws with the lit object's pipeline.
+    assert_eq!(still_depth, moving_depth);
 }
 
 #[test]

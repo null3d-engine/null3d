@@ -1645,7 +1645,8 @@ impl Layout {
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
                 Drawn::Scene => {
                     let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
-                    pipelines.opaque_with(pipeline, targets, prepass, masked)
+                    let own = settings.places_own_vertices(pipeline, material);
+                    pipelines.opaque_with(pipeline, targets, prepass, masked, own)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
                     (pipelines.id(pipeline.in_pass(targets)), 0)
@@ -1860,10 +1861,11 @@ impl Layout {
                 }
                 _ => (0, false),
             };
-            let (occluder, occluder_own) = if self.occluder_pass {
-                pipelines.occluder(pipeline, targets)
+            let own = settings.places_own_vertices(pipeline, material);
+            let occluder = if self.occluder_pass {
+                pipelines.occluder(pipeline, targets, own)
             } else {
-                (0, false)
+                0
             };
             // The mask's second pipeline binds as the depth template does.
             let (pipeline, prepass, prepass_own) = match drawn {
@@ -1881,11 +1883,11 @@ impl Layout {
                 }
                 Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
                 Drawn::Scene => {
-                    let own = pipeline.places_own_vertices();
                     let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
                     let (pipeline, prepass) =
-                        pipelines.opaque_with(pipeline, targets, prepass, masked);
-                    (pipeline, prepass, own)
+                        pipelines.opaque_with(pipeline, targets, prepass, masked, own);
+                    // A mask is cut by the material's own program, wherever its vertices lie.
+                    (pipeline, prepass, own || masked)
                 }
                 Drawn::Subsurface | Drawn::Tone => {
                     (pipelines.id(pipeline.in_pass(targets)), 0, false)
@@ -1916,7 +1918,7 @@ impl Layout {
                 // A feature-instance draw takes the count that its add-on gives, which the
                 // culling never sees, so it hides nothing.
                 occluder: if feature.is_some() { 0 } else { occluder },
-                occluder_own,
+                occluder_own: own,
                 holdout,
                 group,
                 material,

@@ -3000,6 +3000,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [480, 270],
 	},
+	// Custom materials whose depth a pass draws first, on still, two-sided and morphed meshes, and
+	// with vertex offsets that start and stop during play. A depth that misses the surface leaves
+	// holes that show the wall behind.
+	{
+		name: 'custom-depth',
+		sketch: 'tests/pages/sketches/custom-depth-sketch.ts',
+		hold: 0.5,
+		size: [480, 270],
+	},
 	// Custom materials with cut-out features: a batch of masked leaf cards whose own WGSL cuts each
 	// leaf, sways it from the mesh's vertex colors and its rows' values, casts leaf-shaped shadows
 	// that sway with it, and fades between levels and at the far edge of a distance band. High, the
@@ -4518,11 +4527,12 @@ function copyWithSwitch(name: string, suffix: string, extra: string): ImageTest 
  * whose depth bias the prepass keeps, see-through objects that draw after it, an orthographic
  * camera whose near plane cuts a slab, S2, and skinned characters with shadows. The depth debug
  * view replaces every material, and a background texture and the sky draw after the prepass,
- * behind its depth, in its render pass. Custom materials draw their prepass depth with their own
- * vertex shader, a vertex offset that samples a texture among them, and masked ones with their
- * own mask and fade, which must drop the same fragments as the pass that shades them. The shadows
- * test's ground, which the near plane cuts, caught WebGL2's prepass when it drew with a program of
- * its own (D-43).
+ * behind its depth, in its render pass. Custom materials that move no vertex draw their
+ * prepass depth on WebGPU with the engine's depth template, skinned and morphed meshes among them.
+ * Ones with a vertex offset, which samples a texture here, draw it with their own vertex shader,
+ * and masked ones with their own mask and fade, which must drop the same fragments as the pass that
+ * shades them. The shadows test's ground, which the near plane cuts, caught WebGL2's prepass when
+ * it drew with a program of its own (D-43).
  */
 const PREPASS_SCENES = [
 	'shadows',
@@ -4535,9 +4545,12 @@ const PREPASS_SCENES = [
 	'debug-view-depth',
 	'texture-background',
 	'background-sky',
+	'custom-depth',
 	'custom-textures',
+	'skinning-custom-textures',
 	'custom-cutout',
 	'custom-cutout-hard',
+	'custom-dissolve',
 ];
 
 /**
