@@ -10,10 +10,12 @@ import {
 	FRONT,
 	fallFoot,
 	fallOut,
+	GLOW_END,
 	RIM_RANGE,
 	RIM_TEXELS,
 	STEEPEST,
 	streakField,
+	sunGlow,
 	wallData,
 } from './clouds';
 import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from './land';
@@ -139,6 +141,21 @@ test("the cloud, the floor and the dome hold the same copy of the cloud's light"
 	const copies = [...source.matchAll(/\/\/ light \{\n([\s\S]*?)\/\/ \} light/g)].map((m) => m[1]);
 	expect(copies).toHaveLength(3);
 	for (const copy of copies) expect(copy).toBe(copies[0] as string);
+});
+
+test("the low sun's glow is whole at sunset, only falls after it, and is gone before the moon", () => {
+	expect(sunGlow(0.09).share).toBe(0);
+	expect(sunGlow(0)).toEqual({ share: 1, sunk: 0 });
+	let last = 1;
+	for (let depth = 0.001; depth < GLOW_END; depth += 0.001) {
+		const { share } = sunGlow(-depth);
+		expect(share).toBeLessThan(last);
+		last = share;
+	}
+	expect(last).toBeLessThan(0.001);
+	// The moon's light starts with the sun five degrees down.
+	expect(sunGlow(-Math.sin((5 * Math.PI) / 180)).share).toBeLessThan(1e-4);
+	expect(sunGlow(-1)).toEqual({ share: 0, sunk: 1 });
 });
 
 describe("the falls' feet in the cloud", () => {

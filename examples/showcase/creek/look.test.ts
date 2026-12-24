@@ -2,6 +2,7 @@
 // stage hands the scene's fog: thin over the garden in the sky's cool color, and growing with
 // distance over the cloud sea. The air's share of a pixel follows the engine's height fog (fog.wgsl).
 import { expect, test } from 'bun:test';
+import { seaAir, twilight } from './clouds';
 import { CLOUD_TOP } from './land';
 import { AIR, createCreekStage, STAGE, TONE_CURVE } from './look';
 import { WIDE } from './route';
@@ -13,9 +14,11 @@ interface Fog {
 	heightFalloff?: number;
 }
 
-/** The Creek's stage on a stand-in scene that keeps the last fog and the post's settings. */
+/** The Creek's stage on a stand-in scene that keeps the last fog, the exposure and the post's settings. */
 function staged() {
-	const last: { fog?: Fog | null; toneMapping?: unknown } = {};
+	const last: { fog?: Fog | null; toneMapping?: unknown; exposure: number } = {
+		exposure: 0,
+	};
 	const context = {
 		scene: {
 			setBackground() {},
@@ -25,7 +28,8 @@ function staged() {
 			},
 		},
 		post: {
-			set(settings: { toneMapping?: unknown }) {
+			set(settings: { toneMapping?: unknown; exposure?: number }) {
+				last.exposure = settings.exposure ?? last.exposure;
 				if ('toneMapping' in settings) last.toneMapping = settings.toneMapping;
 			},
 		},
@@ -90,4 +94,24 @@ test('the air grows with distance over the garden and builds over the cloud sea'
 	const nearWall = airShare(density, WIDE, [12, -12, 26]);
 	const farWall = airShare(density, WIDE, [27, -4, 0]);
 	expect(farWall, 'the far wall against the near').toBeGreaterThan(nearWall);
+});
+
+/** The share of the main light that an average billow of the sea sends to the eye. */
+const SEA_MAIN_LIGHT = 0.0435;
+
+test('the sea of cloud only darkens from the late afternoon until the moon stands high', () => {
+	const { stage, last } = staged();
+	const luminance = (c: readonly number[]) =>
+		0.2126 * (c[0] as number) + 0.7152 * (c[1] as number) + 0.0722 * (c[2] as number);
+	const air: [number, number, number] = [0, 0, 0];
+	let darkest = Infinity;
+	for (let hour = 17.6; hour < 19.35; hour += 0.1) {
+		stage.setHour(hour);
+		for (let k = 0; k < 240; k++) stage.update(1 / 60);
+		seaAir(stage.airColor, twilight(stage.sunToward[1]), 1, air);
+		const sea = last.exposure * (luminance(air) + SEA_MAIN_LIGHT * luminance(stage.light.color));
+		// A rise under two hundredths is far less than one level on the screen's scale.
+		expect(sea, `the sea at ${hour.toFixed(1)} h`).toBeLessThan(darkest * 1.02);
+		darkest = Math.min(darkest, sea);
+	}
 });
