@@ -32,6 +32,7 @@ import {
 	type LeafColor,
 	MAPLE_TINTS,
 } from './cover';
+import { coniferMap, leafMaps } from './foliage';
 import {
 	fern,
 	hosta,
@@ -398,13 +399,16 @@ export function createPlants(
 		valley,
 		sway.material({ ...SWAY.plant, weight: 'height', height: 1, roughness: 0.7 }),
 	);
-	// The ferns, the hostas and the low shrubs share one material, so they build one set of programs.
+	// The ferns, the hostas and the low shrubs share one material and one picture of leaves, so they
+	// build one set of programs.
 	const leafyMaterial = sway.material({
 		...SWAY.plant,
 		weight: 'height',
 		height: SIZES.fern.height,
 		roughness: 0.62,
 		translucency: GLOW.plant,
+		...leafMaps(ctx),
+		cutout: true,
 	});
 	glowing.push({ material: leafyMaterial as unknown as Translucent, share: GLOW.plant.share });
 	for (const { kind, build, errors } of [
@@ -445,6 +449,7 @@ export function createPlants(
 			markPlant(batch).markDirty();
 		}
 	}
+	const needles = coniferMap(ctx);
 	for (const kind of GARDEN_PLANTS) {
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
 		const parts = models.plants[kind];
@@ -480,7 +485,7 @@ export function createPlants(
 				spots,
 				swayingPart(
 					sway,
-					part,
+					needled && k > 0 ? { ...part, maps: { ...part.maps, map: needles } } : part,
 					needled ? SWAY.shrubNeedles : SWAY.plant,
 					k > 0,
 					k > 0 && !needled && 'depth',
