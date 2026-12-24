@@ -16,6 +16,7 @@ import {
 
 const SKY = { name: 'sky' };
 const ROOM = { name: 'room' };
+const NIGHT_TABLE = { name: 'night sight' };
 const BACKDROP = [0.02, 0.025, 0.04] as const;
 
 /** A stage on a scene that keeps the last value of each setter. */
@@ -38,6 +39,9 @@ function staged(
 		} | null;
 		dir?: readonly number[];
 		exposure?: number;
+		lut?: unknown;
+		lutIntensity?: number;
+		sunColor?: readonly number[];
 		sunIntensity?: number;
 	} = {};
 	const scene = {
@@ -64,10 +68,13 @@ function staged(
 	const context = {
 		scene,
 		post: {
-			set(settings: { exposure?: number }) {
+			set(settings: { exposure?: number; lut?: unknown; lutIntensity?: number }) {
 				last.exposure = settings.exposure;
+				last.lut = settings.lut;
+				last.lutIntensity = settings.lutIntensity;
 			},
 		},
+		assets: { lutFromData: () => Promise.resolve(NIGHT_TABLE) },
 		time: { now: 0 },
 	};
 	const stage = createMoods(
@@ -534,4 +541,28 @@ test('layered clouds and the air’s haze reach the sky only when a scene asks f
 	const asked = sky(staged({ clouds, aerialPerspective: 2 }).last);
 	expect(asked.clouds).toBe(clouds);
 	expect(asked.aerialPerspective).toBe(2);
+});
+
+test('night sight comes in with the dark, never by day or in the studio, and only when asked', async () => {
+	const { stage, last, frames } = staged({ nightEye: 0.8 });
+	await stage.ready();
+	frames(1);
+	expect(last.lut).toBe(NIGHT_TABLE);
+	expect(last.lutIntensity).toBeCloseTo(0.8, 6);
+	stage.set('Midday');
+	frames(400);
+	expect(last.lut).toBe(false);
+	stage.setHour(18.7);
+	frames(400);
+	expect(last.lutIntensity as number).toBeGreaterThan(0);
+	expect(last.lutIntensity as number).toBeLessThan(0.8);
+	stage.set('Studio');
+	expect(last.lut).toBe(false);
+	stage.set('Night');
+	frames(400);
+	expect(last.lut).toBe(NIGHT_TABLE);
+	const plain = staged();
+	await plain.stage.ready();
+	plain.frames(10);
+	expect(plain.last.lut).toBeUndefined();
 });

@@ -119,6 +119,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | --- | --- | --- |
 | Tone curve | Every scene | `toneMapping`. The default is `'agx-punchy'` (`api/post#tone-mapping-and-exposure`) |
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table (`api/post#color-grading`) |
+| Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | Make a table with `assets.lutFromData` that takes red and color from dim display colors and leaves those above about 45% as they are. Raise `lutIntensity` from 0 as the sun goes from 4 to 14 degrees under the horizon, and set `lut: false` by day (`api/assets#tables-from-numbers`) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
