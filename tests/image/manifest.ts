@@ -3508,6 +3508,39 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
 	},
+	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
+	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
+	// them. The close view shows leaves at rest with their shadows, the view at the lip those that
+	// ride the waves and fall in front of the sheet, and the gust those that it has lifted.
+	{
+		name: 'settling-leaves',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts',
+		hold: 4,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-close',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close',
+		hold: 4,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-lip',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=lip',
+		hold: 4,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-gust',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close&gust=2',
+		hold: 3.2,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
 	// Terrain of the terrain add-on: a height field drawn as a camera-centred quadtree of blocks,
 	// lit per pixel from normals baked over the ground, with grass, soil, rock and snow blended by
 	// a splat map and each layer's own height, and stones seated with heightAt.
