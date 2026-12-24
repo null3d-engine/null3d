@@ -56,7 +56,7 @@ const WET_STEPS = 720;
 const WET_ACROSS = 12;
 /** The linear color of the film that darkens the wet sand, and how much of the dry sand it hides. */
 const WET_FILM = [0.13, 0.075, 0.035] as const;
-const WET_DEPTH = 0.62;
+const WET_DEPTH = 0.74;
 /** How far the film reaches out under the thin water at the shore, in meters, so no dry strip shows there. */
 const WET_UNDER = 5;
 
@@ -287,7 +287,7 @@ function wetSand(): MeshArrays {
 		const [cx, cz] = [Math.cos(a), Math.sin(a)];
 		const ends = Math.min(1, Math.sin((k / WET_STEPS) * Math.PI) * 8);
 		const arc = Math.abs(Math.sin(a * 19 + 2.5 * noise.fbm2(a * 7, 3.5, 2)));
-		const width = WET_UNDER + 6 + 3 * arc + 3 * noise.fbm2(a * 60, 8.5, 3);
+		const width = WET_UNDER + 8.5 + 4 * arc + 3 * noise.fbm2(a * 60, 8.5, 3);
 		for (let w = 0; w <= WET_ACROSS; w++) {
 			const f = w / WET_ACROSS;
 			const r = BAY.radius - WET_UNDER + width * f;

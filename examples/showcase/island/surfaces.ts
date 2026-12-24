@@ -78,6 +78,8 @@ struct Uniforms {
     // How stained the wall is, and how much plaster has come off its rubble, each from 0 to 1.
     stains: f32,
     bare: f32,
+    // 1 breaks the scan's repeat: areas of the wall take the scan at places of their own.
+    scatter: f32,
     // The heights of the wall's ledges, in meters over its foot, from which the rain's streaks run.
     // A height of 0 is no ledge.
     ledges: vec4f,
@@ -162,6 +164,11 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     let dx = dpdx(place);
     let dy = dpdy(place);
+    // The number of the area that a place lies in, whose whole part names the area's own shift.
+    let area = 9.0 * (0.7 * value3(p * 0.37 + 5.0) + 0.3 * value3(p * 1.3 + 41.0));
+    if (material.scatter > 0.5) {
+        place += sin(vec2f(3.7, 7.3) * floor(area)) * 5.0;
+    }
     if (material.planks > 0.5) {
         // Small painted parts take the middle of one board, back and forth, so no gap between the
         // scan's boards crosses a slat.
@@ -180,11 +187,24 @@ fn surface(input: SurfaceInput) -> Surface {
     }
 
     let layer = i32(material.layer + 0.5);
-    let texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
+    var texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
     // The normal's first part lies in the color planes and its second in alpha, and so do the
     // roughness and the occlusion.
-    let lie = textureSampleGrad(scanNormal, scanNormalSampler, place, layer, dx, dy).ga;
-    let rough = textureSampleGrad(scanRough, scanRoughSampler, place, layer, dx, dy).ga;
+    var lie = textureSampleGrad(scanNormal, scanNormalSampler, place, layer, dx, dy).ga;
+    var rough = textureSampleGrad(scanRough, scanRoughSampler, place, layer, dx, dy).ga;
+    if (material.scatter > 0.5 && fract(area) > 0.55) {
+        // Toward the next area the wall changes to that area's shift. The brighter stone of the two
+        // stays longer, so the change runs along stones and leaves no blurred band.
+        let next = place + (sin(vec2f(3.7, 7.3) * (floor(area) + 1.0)) - sin(vec2f(3.7, 7.3) * floor(area))) * 5.0;
+        let other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
+        let taller = dot(other.rgb - texel.rgb, vec3f(0.6)) / material.mean.x;
+        let over = (fract(area) - 0.55) / 0.45;
+        let stones = smoothstep(0.42, 0.58, 0.15 + 0.7 * over + 0.3 * taller);
+        let change = mix(stones * smoothstep(0.0, 0.2, over), 1.0, smoothstep(0.8, 1.0, over));
+        texel = mix(texel, other, change);
+        lie = mix(lie, textureSampleGrad(scanNormal, scanNormalSampler, next, layer, dx, dy).ga, change);
+        rough = mix(rough, textureSampleGrad(scanRough, scanRoughSampler, next, layer, dx, dy).ga, change);
+    }
     let share = texel.rgb / material.mean;
     var color = tone * mix(vec3f(dot(share, vec3f(0.3, 0.59, 0.11))), share, material.hue);
     var roughness = s.roughness * rough.x;
@@ -318,7 +338,9 @@ fn surface(input: SurfaceInput) -> Surface {
         color *= mix(vec3f(1.0), vec3f(0.5, 0.5, 0.44), band);
         let weed = (1.0 - smoothstep(0.02, 0.34, height)) * (0.55 + 0.45 * value2(vec2f(side * 7.0, p.y * 11.0)));
         color = mix(color, vec3f(0.035, 0.05, 0.02), 0.85 * weed);
-        soaked = max(soaked, 0.6 * band);
+        // Under the water the stone has no film of its own to shine.
+        soaked = max(soaked, 0.6 * band) * smoothstep(-0.15, 0.05, p.y);
+        roughness = mix(1.0, roughness, smoothstep(-0.15, 0.05, p.y));
     }
 
     s.baseColor = color * (1.0 - 0.45 * material.wet);
@@ -335,10 +357,8 @@ fn surface(input: SurfaceInput) -> Surface {
 
 /** How a mesh wears one of the town's scanned surfaces. */
 export interface TownSurface {
-	/** The surface's color, for a mesh that carries none, or one that tints the mesh's own. */
+	/** The color that tints the mesh's own. */
 	readonly color?: string;
-	/** False draws a mesh that carries no vertex colors and stands in no colored batch. */
-	readonly vertexColors?: boolean;
 	/** The meters that one repeat covers. The scan's own size is the default. */
 	readonly tile?: number;
 	/** How deep the relief reads, with 1 for the scan's own. */
@@ -385,7 +405,6 @@ export function townSurface(
 	name: ScanName,
 	{
 		color,
-		vertexColors = true,
 		tile = SCANS[name].tile,
 		relief = 1,
 		drift = 0.25,
@@ -407,7 +426,7 @@ export function townSurface(
 ): Material {
 	return materials.shader({
 		wgsl: TOWN_SURFACE,
-		vertexColors,
+		vertexColors: true,
 		roughness,
 		...(color !== undefined && { color }),
 		...(crumble > 0 && { alphaMode: 'mask' as const }),
@@ -421,6 +440,7 @@ export function townSurface(
 			foot,
 			stains,
 			bare,
+			scatter: name === 'rubble' ? 1 : 0,
 			ledges,
 			unwrapped,
 			wet,
@@ -534,7 +554,9 @@ fn surface(input: SurfaceInput) -> Surface {
         let strong = 0.3 + 0.9 * fract(other * 17.0);
         let near = 0.35 + 0.65 * exp(-2.2 * length(room - vec2f(0.3 + 0.4 * other, 0.95)));
         let shade = mix(near * (0.55 + 0.45 * wall), 0.75 * (0.7 + 0.3 * fold), drawn * step(0.3, own));
-        s.emissive = warm * (material.glow * strong * shade * (0.35 + 0.65 * smoothstep(0.0, 0.18, rim)));
+        // From far off a window is about a pixel, where the glare around it is what an eye sees.
+        let far = 1.0 + 8.0 * smoothstep(60.0, 500.0, length(input.relativePosition));
+        s.emissive = warm * (material.glow * far * strong * shade * (0.35 + 0.65 * smoothstep(0.0, 0.18, rim)));
     }
     // Dust dulls the glass in patches, and every old pane sits and bends a little of its own way.
     s.roughness = 0.04 + 0.1 * smoothstep(0.45, 0.9, value3(input.worldPosition * 2.7));
@@ -544,6 +566,35 @@ fn surface(input: SurfaceInput) -> Surface {
     return s;
 }
 `;
+
+const LAMP_GLASS = /* wgsl */ `
+/// The light of a lit lamp, from 0 to 1.
+struct Uniforms { glow: f32 }
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.baseColor = vec3f(0.0);
+    s.metalness = 0.0;
+    s.roughness = 1.0;
+    // Far off, the lantern is smaller than a pixel. Its glare keeps it a point of light there.
+    let away = length(input.relativePosition) / 45.0;
+    s.emissive = vec3f(1.0, 0.56, 0.22) * (material.glow * 2.4 * clamp(away * away, 1.0, 14.0));
+    return s;
+}
+`;
+
+/** The material of the lamps' glass, whose uniform switches them on. */
+export type LampGlass = ReturnType<typeof lampGlass>;
+
+/** The lamps' glass: a warm glow that stays a point of light from across the bay. */
+export function lampGlass({ materials }: Pick<SketchContext, 'materials'>) {
+	return materials.shader({
+		wgsl: LAMP_GLASS,
+		uniforms: { glow: 0 },
+		// The glass covers panes that a model also draws, so it sits a step nearer.
+		depthBias: { constant: -1, slopeScale: -1 },
+	});
+}
 
 /** The material of the windows' glass, whose uniforms light the rooms behind it. */
 export type WindowGlass = ReturnType<typeof windowGlass>;

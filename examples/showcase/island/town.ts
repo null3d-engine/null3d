@@ -90,6 +90,7 @@ import {
 	bunkerSpots,
 	CHURCH_AT,
 	circleRadius,
+	doorOf,
 	drawnGround,
 	groundHeight,
 	HOLES,
@@ -130,6 +131,8 @@ import { dressQuayside, quayCafes, quayGear, quaysideMesh } from './quayside';
 import { CLIMB, LANE, MAIN, PARKS, type Road, type RoadPoint, SIDE_LANE, STREET } from './routes';
 import {
 	boatHull,
+	type LampGlass,
+	lampGlass,
 	loadTownScans,
 	SCAN_FILES,
 	type ScanName,
@@ -1736,14 +1739,18 @@ function createSquare(
 		}
 	surfaces.later(
 		scene.createMesh({
-			mesh: geometry.fromArrays({ ...floor, computeNormals: true }),
+			mesh: geometry.fromArrays({
+				...floor,
+				// White, so the paving shares its shader's builds with the colored parts.
+				colors: floor.positions.map(() => 1),
+				computeNormals: true,
+			}),
 			material: materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
 			castShadows: false,
 			receiveShadows: true,
 		}),
 		'cobble',
 		{
-			vertexColors: false,
 			color: '#7d7a73',
 			unwrapped: FAN_PERIOD,
 			drift: 0.9,
@@ -3730,11 +3737,11 @@ const NOON = 12;
 const BEDTIME = 23;
 /** The share of the windows that are lit in the evening, and after bedtime. */
 const EVENING_WINDOWS = 0.55;
-const LATE_WINDOWS = 0.13;
+const LATE_WINDOWS = 0.36;
 
 /**
- * The share of the town's windows that are lit: most of them from sunset until bedtime, a few until
- * the morning, and none while the town's lamps are out.
+ * The share of the town's windows that are lit: most of them from sunset until bedtime, about a third
+ * until the morning, and none while the town's lamps are out.
  */
 export function windowsLit(lit: boolean, hours: number): number {
 	if (!lit) return 0;
@@ -3758,8 +3765,8 @@ function lanternGlass(): Build {
 
 /** The switches of the town's night, which each part of the town adds to as it builds. */
 interface Nightwork {
-	/** The lamp glass's material, whose colour the share drives. */
-	readonly headMaterial: Material;
+	/** The lamp glass's material, which the night switches on. */
+	readonly headMaterial: LampGlass;
 	/** Adds a lamp's foot to the pool's list. */
 	lamp(x: number, y: number, z: number): void;
 	/** Takes a batch of glowing glass as one of the town's own. */
@@ -3785,14 +3792,8 @@ export interface TownOptions {
 /** The town's night, made before the town draws, so the first frame's lamps can glow. */
 function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Nightwork {
 	const pool = Math.min(48, Math.max(0, Math.floor(count)));
-	const { scene, materials } = ctx;
-	// The glass keeps its warm colour through the tone curve, as a lamp that glows should.
-	const headMaterial = materials.unlit({
-		color: [0, 0, 0],
-		toneMapped: false,
-		// The glass covers panes that a model also draws, so it sits a step nearer.
-		depthBias: { constant: -1, slopeScale: -1 },
-	});
+	const { scene } = ctx;
+	const headMaterial = lampGlass(ctx);
 	const heads: InstanceBatch[] = [];
 	let panes: WindowGlass | undefined;
 	const places: number[] = [];
@@ -3831,7 +3832,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 		},
 		update(eye, lamps, hours) {
 			const lit = lamps >= LAMPS_LIT;
-			headMaterial.set({ color: lit ? [...LAMP_GLOW] : [0, 0, 0] });
+			headMaterial.setUniform('glow', lit ? 1 : 0);
 			for (const batch of heads) batch.setActiveCount(lit ? batch.count : 0);
 			panes?.setUniform('lit', windowsLit(lit, hours));
 			panes?.setUniform('glow', lit ? ROOM_GLOW * lamps : 0);
@@ -3866,7 +3867,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 function standHeads(
 	ctx: SketchContext,
 	night: Nightwork,
-	places: readonly { x: number; y: number; z: number }[],
+	places: readonly { x: number; y: number; z: number; out?: readonly [number, number] }[],
 ): void {
 	const { scene, geometry } = ctx;
 	const heads = scene.createInstances(geometry.fromArrays(finish(lanternGlass())), places.length, {
@@ -3874,7 +3875,8 @@ function standHeads(
 	});
 	places.forEach((p, k) => {
 		row(heads, k, p.x, p.y, p.z, 0);
-		night.lamp(p.x, p.y, p.z);
+		// A lamp on a wall lights it from a little farther out, so no burnt spot shows behind it.
+		night.lamp(p.x + (p.out?.[0] ?? 0), p.y, p.z + (p.out?.[1] ?? 0));
 	});
 	heads.markDirty();
 	heads.setActiveCount(0);
@@ -3927,6 +3929,34 @@ export function streetLampPlaces(): { x: number; y: number; z: number; yaw: numb
 /** Where the church's lantern hangs from its door, sideways, over the paving and out from the wall. */
 const CHURCH_LANTERN = { x: 2.6, y: 0.4, z: 0.75 } as const;
 
+/** The house kind with a balcony over its door, as `kit.ts` numbers it. */
+const BALCONY_HOUSE = 7;
+/**
+ * Where a house's lantern hangs from its door, sideways, over the ground and out from the wall, and how
+ * much farther out its light stands.
+ */
+const HOUSE_LANTERN = { x: -2.35, y: -0.95, z: 0.66, out: 0.9 } as const;
+
+/** The lanterns at the doors of the town's balcony houses, whose tall fronts no street lamp reaches. */
+function houseLanterns() {
+	return LOTS.filter(
+		(lot) =>
+			lot.kind === BALCONY_HOUSE &&
+			lot.garden < 0 &&
+			hypot(lot.x - TOWN.x, lot.z - TOWN.z) < TOWN.radius,
+	).map((lot) => {
+		const door = doorOf(lot);
+		const [cos, sin] = [Math.cos(lot.yaw), Math.sin(lot.yaw)];
+		return {
+			x: door.x + cos * HOUSE_LANTERN.x + sin * HOUSE_LANTERN.z,
+			y: lot.y + HOUSE_LANTERN.y,
+			z: door.z - sin * HOUSE_LANTERN.x + cos * HOUSE_LANTERN.z,
+			yaw: lot.yaw,
+			out: [sin * HOUSE_LANTERN.out, cos * HOUSE_LANTERN.out] as const,
+		};
+	});
+}
+
 function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 	const { scene, geometry, materials } = ctx;
 	const places = streetLampPlaces();
@@ -3939,18 +3969,22 @@ function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 	});
 	lamps.markDirty();
 	// One lantern hangs beside the church's door and lights its steps.
-	const lantern = {
+	const church = {
 		x: CHURCH_AT.x + CHURCH_DOOR.x + CHURCH_LANTERN.x,
 		y: groundHeight(SQUARE.x, SQUARE.z) + CHURCH_LANTERN.y,
 		z: CHURCH_AT.z + CHURCH_DOOR.z + CHURCH_LANTERN.z,
+		yaw: 0,
 	};
-	const iron = scene.createInstances(geometry.fromArrays(finish(wallLantern())), 1, {
+	const lanterns = [church, ...houseLanterns()];
+	const iron = scene.createInstances(geometry.fromArrays(finish(wallLantern())), lanterns.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
 		castShadows: true,
 	});
-	row(iron, 0, lantern.x, lantern.y, lantern.z, 0);
+	lanterns.forEach((p, k) => {
+		row(iron, k, p.x, p.y, p.z, p.yaw);
+	});
 	iron.markDirty();
-	standHeads(ctx, night, [...places, lantern]);
+	standHeads(ctx, night, [...places, ...lanterns]);
 	return lamps;
 }
 
@@ -4184,10 +4218,17 @@ function landmarkSurfaces(
 		relief: 1.4,
 		drift: 0.35,
 	});
-	const keep = townSurface(ctx, scans, 'rubble', { ...WALL_STONE, color: '#c9b48f' });
+	const keep = townSurface(ctx, scans, 'rubble', {
+		hue: 0.6,
+		color: '#c9b48f',
+		drift: 0.8,
+		foot: 3,
+		stains: 1,
+		// The court walls' top, the tower's two string courses and its battlements.
+		ledges: [4.9, 8.9, 14.4, 20.6],
+	});
 	// Blue glazed tiles, whose gloss gives the dome its sharp sun.
 	const dome = townSurface(ctx, scans, 'tile', {
-		vertexColors: false,
 		color: '#143a80',
 		hue: 0,
 		drift: 0.35,
@@ -4205,6 +4246,7 @@ function landmarkSurfaces(
 	});
 	return (part) => {
 		if (part === 'keep-stone') return keep;
+		if (part === 'keep-trim') return houses.trim;
 		if (part.endsWith('-glass') && part !== 'lighthouse-glass') return houses.glass;
 		if (part === 'lighthouse-walls') return shaft;
 		if (part === 'church-dome') return dome;
@@ -4313,7 +4355,7 @@ async function settleLandmarks(
 	const placed: InstanceBatch[] = [];
 	const stand = (part: Part, x: number, y: number, z: number, yaw = 0): void => {
 		const material = landmarkLook?.(part.name) ?? part.material;
-		placed.push(standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], material));
+		placed.push(standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], material, true, true));
 		if (part.name === 'lighthouse-glass') {
 			// The lamp room's glass burns with the street lamps.
 			const beacon = standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], night.headMaterial);

@@ -274,6 +274,8 @@ class Geo:
         self.builder = Builder(sway=False)
 
     def vertex(self, p, uv, color, normal):
+        # A tone over white would make the file store every color as a float.
+        color = tuple(min(c, 1.0) for c in color)
         return self.builder.vertex(
             (p[0], -p[2], p[1]), uv, color, (normal[0], -normal[2], normal[1])
         )
@@ -982,51 +984,77 @@ def worn_step(stone, x0, x1, z0, z1, top, rise, rng):
 
 
 def keep(model, detail):
-    """A hilltop keep: a battered stone tower with battlements over a walled court."""
-    stone, glass = model.shape('stone'), model.shape('glass')
+    """
+    A hilltop keep: a battered stone tower with battlements over a walled court. Its texture
+    coordinates run up the walls from the ground, so a shader can stain the stone by its height.
+    """
+    stone, trim, glass = model.shape('stone'), model.shape('trim'), model.shape('glass')
     model.mats['stone'] = model.mats['keep-stone']
+    model.mats['trim'] = model.mats['keep-stone']
     fine, mid = detail == 0, detail <= 1
     white = (0.98, 0.96, 0.91)
-    # One turn of the tower's ashlar covers this many meters, so the pattern spans large blocks.
-    tile = 3.0
+    # The meters that one turn of the ashlar covers, and of the dressed stone.
+    tile, dressed = 3.0, 1.2
 
-    stone.box(-5.5, -3, -5.5, 5.5, 3.2, 5.5, white, tile, uv_offset=(0.13, 0.41))
-    stone.box(-5.0, 3.0, -5.0, 5.0, 21, 5.0, white, tile, uv_offset=(0.62, 0.07))
+    stone.box(-5.5, -3, -5.5, 5.5, 3.2, 5.5, white, tile)
+    stone.box(-5.0, 3.0, -5.0, 5.0, 21, 5.0, white, tile)
+    # A ledge caps the tower's foot, and two string courses go round the tower over the slits.
+    ledges = ((3.02, 5.5, 0.1), (8.9, 5.0, 0.14), (14.4, 5.0, 0.14), (20.6, 5.0, 0.4))
     if mid:
-        stone.box(-5.4, 20.7, -5.4, 5.4, 21.0, 5.4, PALE, tile, uv_offset=(0.31, 0.78))
-        stone.box(-5.0, 21.0, -5.0, 5.0, 21.9, 5.0, white, tile, uv_offset=(0.84, 0.24))
+        for y, half, out in ledges:
+            trim.band(-half, -half, half, half, cornice(y, out, 0.3 if out < 0.3 else 0.42), PALE, dressed)
+        stone.box(-5.0, 21.0, -5.0, 5.0, 21.9, 5.0, white, tile)
         count = 5 if fine else 4
         for k in range(count):
-            at = -4.0 + k * (8.0 / (count - 1))
-            shift = ((0.09 * k + 0.05) % 1.0, (0.23 * k + 0.17) % 1.0)
-            for x, z in ((at, 5.0), (at, -5.0), (5.0, at), (-5.0, at)):
-                stone.box(x - 0.52, 21.8, z - 0.52, x + 0.52, 23.0, z + 0.52, white, tile,
-                          uv_offset=shift)
-        # The slit windows and the arched door.
+            at = -4.4 + k * (8.8 / (count - 1))
+            for x, z in ((at, 4.85), (at, -4.85), (4.85, at), (-4.85, at)):
+                stone.box(x - 0.52, 21.8, z - 0.52, x + 0.52, 23.0, z + 0.52, white, tile)
+                if fine:
+                    trim.box(x - 0.6, 22.98, z - 0.6, x + 0.6, 23.12, z + 0.6, PALE, dressed, bottom=True)
+        # The slit windows and the arched door, each deep in a dressed frame.
         for y in (6.5, 11.0, 15.5):
             for x, z, nx, nz in ((0, 5.0, 0, 1), (0, -5.0, 0, -1), (5.0, 0, 1, 0), (-5.0, 0, -1, 0)):
                 side = _side_of((nx, 0, nz))
                 for off in ((-1.7, 1.7) if fine else (-1.7,)):
                     o = (x + side[0] * off, y, z + side[2] * off)
                     glass.arch(o, side, (nx, 0, nz), 0.42, 1.5, DARK, segments=3, offset=0.03)
+                    if fine:
+                        trim.arch_frame(o, side, (nx, 0, nz), 0.42, 1.5, 0.24, PALE, dressed,
+                                        segments=4, offset=0.03, depth=0.17)
         glass.arch((0, -0.4, 5.52), (1, 0, 0), (0, 0, 1), 1.5, 2.9, DARK, segments=5, offset=0.03)
         if fine:
-            stone.arch_frame((0, -0.4, 5.52), (1, 0, 0), (0, 0, 1), 1.5, 2.9, 0.22, PALE, segments=5)
+            trim.arch_frame((0, -0.4, 5.52), (1, 0, 0), (0, 0, 1), 1.5, 2.9, 0.32, PALE, dressed,
+                            segments=6, depth=0.2)
+    if fine:
+        # Dressed blocks turn each corner, long on one side and short on the other by turns. They
+        # stop at the ledges, which cover their ends.
+        out, gap = 0.05, 0.012
+        for low, high, half in ((-1.0, 3.0, 5.5), (3.33, 8.9, 5.0), (9.2, 14.4, 5.0), (14.7, 20.6, 5.0)):
+            rows = round((high - low) / 0.56)
+            step = (high - low) / rows
+            for k in range(rows):
+                y0, y1 = low + k * step + gap, low + (k + 1) * step - gap
+                across, back = (1.05, 0.6) if k % 2 else (0.6, 1.05)
+                tone = 0.9 + 0.1 * math.sin(k * 2.7 + low)
+                for sx, sz in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+                    x0, x1 = sorted((sx * (half + out), sx * (half - across)))
+                    z0, z1 = sorted((sz * (half + out), sz * (half - back)))
+                    trim.box(x0, y0, z0, x1, y1, z1, tuple(c * tone for c in PALE), dressed, bottom=True)
 
     # The court's three walls, open toward the tower's front.
     walls = ((-11.0, -11.0, 11.0, -9.2), (-11.0, -11.0, -9.2, 11.0), (9.2, -11.0, 11.0, 11.0))
-    for index, (x0, z0, x1, z1) in enumerate(walls):
-        shift = (0.21 + 0.37 * index, 0.14 + 0.29 * index)
-        stone.box(x0, -3, z0, x1, 5.0, z1, white, tile, uv_offset=shift)
-        if fine:
-            if x1 - x0 > z1 - z0:
-                for k in range(6):
-                    x = x0 + 0.8 + k * (x1 - x0 - 1.6) / 5
-                    stone.box(x - 0.45, 4.9, z0, x + 0.45, 5.9, z1, white, tile, uv_offset=shift)
-            else:
-                for k in range(6):
-                    z = z0 + 0.8 + k * (z1 - z0 - 1.6) / 5
-                    stone.box(x0, 4.9, z - 0.45, x1, 5.9, z + 0.45, white, tile, uv_offset=shift)
+    for x0, z0, x1, z1 in walls:
+        stone.box(x0, -3, z0, x1, 5.0, z1, white, tile)
+        if not fine:
+            continue
+        wide = x1 - x0 > z1 - z0
+        # A thin ledge runs under the battlements, and a slab covers each of them.
+        trim.band(x0, z0, x1, z1, cornice(4.72, 0.09, 0.2), PALE, dressed)
+        for k in range(6):
+            at = (x0 if wide else z0) + 0.8 + k * ((x1 - x0 if wide else z1 - z0) - 1.6) / 5
+            a0, b0, a1, b1 = (at - 0.45, z0, at + 0.45, z1) if wide else (x0, at - 0.45, x1, at + 0.45)
+            stone.box(a0, 4.9, b0, a1, 5.9, b1, white, tile)
+            trim.box(a0 - 0.05, 5.88, b0 - 0.05, a1 + 0.05, 5.99, b1 + 0.05, PALE, dressed, bottom=True)
 
 
 def lighthouse(model, detail):

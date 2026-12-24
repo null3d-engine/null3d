@@ -355,23 +355,27 @@ function beachSand(size: number): TerrainLayerMaps {
 		const v = Math.floor(i / size) / size;
 		// Many feet leave broad dents that melt into each other, and between them the wind draws low
 		// ripples, which fade in and out over the map. The grains show as color, with no depth.
-		const dents = noise.fbm2(u * 5 + 5, v * 5, 2, 5);
+		// The dents' places are bent and their sizes mixed, so they stand on no grid.
 		const bend = noise.fbm2(u * 4 + 9, v * 4 + 2, 2, 4);
+		const lean = noise.fbm2(u * 3 + 23, v * 3 + 31, 2, 3);
+		const [du, dv] = [u + 0.16 * bend, v + 0.16 * lean];
+		const dents =
+			0.7 * noise.fbm2(du * 3 + 5, dv * 3, 3, 3) + 0.45 * noise.fbm2(dv * 8, du * 8 + 3, 2, 8);
 		const calm = smoothstep(noise.fbm2(u * 3 + 1, v * 3 + 7, 2, 3), -0.1, 0.25);
-		const ripple = Math.sin((v * 26 + bend * 2.6) * Math.PI * 2) * calm;
-		const fine = noise.fbm2(u * 80, v * 80 + 9, 2, 80);
-		const height = math.clamp(0.5 + 0.75 * dents + 0.05 * ripple + 0.012 * fine, 0, 1);
+		const ripple = Math.sin((v * 44 + bend * 4.4) * Math.PI * 2) * calm;
+		const fine = noise.fbm2(u * 120, v * 120 + 9, 2, 120);
+		const height = math.clamp(0.5 + 0.75 * dents + 0.033 * ripple + 0.012 * fine, 0, 1);
 		const grain = 0.93 + 0.14 * next() + 0.1 * fine;
 		// Damp shows darker in the dents, and one grain in some hundreds is shell or dark stone.
 		const dry = smoothstep(height, 0.15, 0.7);
 		const speck = next();
 		const tone = speck < 0.0022 ? 1.18 : speck > 0.9965 ? 0.55 : grain;
-		data[i * 4] = Math.min(255, (198 + 20 * dry) * tone);
-		data[i * 4 + 1] = Math.min(255, (178 + 22 * dry) * tone);
-		data[i * 4 + 2] = Math.min(255, (146 + 25 * dry) * tone);
+		data[i * 4] = Math.min(255, (207 + 9 * dry) * tone);
+		data[i * 4 + 1] = Math.min(255, (189 + 10 * dry) * tone);
+		data[i * 4 + 2] = Math.min(255, (159 + 11 * dry) * tone);
 		data[i * 4 + 3] = 255 * height;
 	}
-	return { color: data, relief: 0.05 };
+	return { color: data, relief: 0.032 };
 }
 
 /**
@@ -406,7 +410,7 @@ export function createLand(ctx: SketchContext): Terrain {
 			{ tile: 3, contrast: 0.6 },
 			{ tile: 3.5, contrast: 0.6 },
 			{ tile: 8, farTile: 64, contrast: 0.6, porosity: 0.6 },
-			{ tile: 3.3, contrast: 0.6, variation: 0.55, porosity: 1 },
+			{ tile: 5.6, contrast: 0.6, variation: 0.8, porosity: 1 },
 		],
 		splat,
 		splatResolution: detail.splat,
@@ -417,7 +421,8 @@ export function createLand(ctx: SketchContext): Terrain {
 		steepFaces: true,
 		variation: true,
 		// The waves soak the sand and the foot of the rocks a little above the still water, and over that
-		// the ground dries within a few steps.
-		wetness: { height: SEA_LEVEL + WET_SAND * 0.32, band: WET_SAND * 0.42 },
+		// the ground dries within a few steps. It stays rough: under the sea a wet shine would mirror the
+		// moon a second time, from the bed. The beach's own wet film carries the shine at the waterline.
+		wetness: { height: SEA_LEVEL + WET_SAND * 0.32, band: WET_SAND * 0.42, roughness: 0.95 },
 	});
 }
