@@ -299,10 +299,19 @@ Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them agai
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
+  --views 25 --texels 128 --samples 4 --keep 0.3 --mip 3 \
   --occlusion 0.7 --normal-trim-viewer 0.2
 ```
 
-1. Bake the card with an occlusion of 0.7 and a viewer trim of 0.2, as below.
+First choose what the card shows, because the light settings hold only for the bake settings that you measured them with. After a change of the views, the texels, `--samples`, `--keep`, `--mip` or the model, measure again.
+
+- `--samples 4` keeps thin leaves at their share of the picture.
+- `--keep` is the share of its leaf cards that the mesh still draws where the card takes over. [Leaf cards](../concepts/lod.md#leaf-cards) gives the rule that sets it. Leave it out for a mesh that does not thin its leaves.
+- `--mip` is the texture level that the leaves reach there. Each level halves the texture. Take the level at which one texel covers about one pixel.
+
+Then fit the light:
+
+1. Bake the card with an occlusion of 0.7 and a viewer trim of 0.2, as above.
 2. Draw the mesh and the card at the size where the card takes over. Turn on the shadows, and turn off the fog, the bloom, the automatic exposure and the tone mapping. Keep every pixel below white.
 3. Take four pictures of each: a high sun and a low sun, each behind the viewer and ahead of the viewer. Average a few angles around each one.
 4. Turn the pixels into linear light and add up the light of the plant. Divide by the area that it covers, so that a card with a different outline still compares. Then divide the card's figure by the mesh's.
@@ -313,7 +322,9 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
 | The card is too bright in all four pictures | Raise `--occlusion` |
 | The card is too dark in all four pictures | Lower `--occlusion` |
 | Too bright with the sun behind the viewer, too dark ahead of it | Raise `--normal-trim-viewer` |
+| Too dark with the sun behind the viewer, too bright ahead of it | Lower `--normal-trim-viewer` |
 | Too bright under the high sun, too dark under the low one | Raise `--normal-trim-up`, and lower `--occlusion` a little |
+| Too dark under the high sun, too bright under the low one | Lower `--normal-trim-up`, and raise `--occlusion` a little |
 
 Aim for 5% with the sun behind the viewer, and for 10% ahead of the viewer. A flat crown can miss that, because it shades itself more under a high sun than under a low one. Settle in the middle, and judge by the pictures.
 

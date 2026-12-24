@@ -855,9 +855,14 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees --views 25 -
 | `--out <folder>` | The folder for the three files | The model's folder |
 | `--views <count>` | The fewest views in the grid: the command takes the squarest grid that holds them | 25, a five by five grid |
 | `--texels <count>` | The texels on each side of a cell | 64 |
+| `--samples <count>` | The samples on each side of a texel, from 1 to 8, so leaves thinner than a texel keep their share of the picture | 1 |
+| `--keep <share>` | The share of a crown's leaf cards to keep, past 0 and up to 1 | 1, all of them |
+| `--mip <level>` | The smaller level that the textures are read at, from 0. The bake rounds it to a whole level | 0, the full textures |
 | `--occlusion <share>` | How strongly the crown's own shade darkens the color, from 0 to 1 | 0 |
 | `--normal-trim-viewer <share>` | The share to take off each normal's part toward the viewer, from 0 to below 1 | 0 |
 | `--normal-trim-up <share>` | The share to take off each normal's vertical part, from 0 to below 1 | 0 |
+
+`--samples`, `--keep` and `--mip` do as the options of the same names in `bakeImpostorAtlas`. `--mip` reads every texture of the model at the one level. `--keep` thins a crown that `assets optimize` finds as leaf cards, by the same rule. The command says so when it finds no such crown.
 
 The last three options set how the card takes the light, as `occlusion` and `normalTrim` do in `bakeImpostorAtlas`. For a tree, start with `--occlusion 0.7 --normal-trim-viewer 0.2`. [Find the light settings for a new tree](../api/impostors.md#find-the-light-settings-for-a-new-tree) says how to go on from there.
 

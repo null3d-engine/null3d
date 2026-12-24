@@ -1201,7 +1201,7 @@ function keptShare(map: ImpostorBakeMap, cutoff: number): number {
  * One level down: each texel is the mean of the 2 by 2 block at it, with the edge held. A colour
  * map's light is weighted by its alpha, so the surface's colour survives the levels that average
  * it with the transparent space around it, as the GPU's own filtered maps keep it; a map of values,
- * such as the coverage, takes a plain mean.
+ * such as the coverage, takes a plain mean. The level keeps the map's cell, its repeats and its wrap.
  */
 function halfMap(map: ImpostorBakeMap, srgb: boolean): ImpostorBakeMap {
 	const width = Math.max(1, map.width >> 1);
@@ -1232,7 +1232,7 @@ function halfMap(map: ImpostorBakeMap, srgb: boolean): ImpostorBakeMap {
 			}
 			data[out + 3] = Math.round(((sums[3] as number) / 4) * 255);
 		}
-	return { width, height, data };
+	return { ...map, width, height, data };
 }
 
 /** Makes a part's normals and reads its color's stride. */
