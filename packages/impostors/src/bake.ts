@@ -1419,9 +1419,10 @@ function draw(
 				color[t4 + 2] = linearToSrgb(b * tintB);
 				color[t4 + 3] = 255;
 				// The depth runs from 0 at the view's front, the largest z, to 1 at its back.
-				// The normal goes into the picture's own frame. A surface that shows there faces the viewer,
-				// so its code stays off the octahedral square's folds, across which a filtered read would
-				// mix two far apart codes into a normal of neither.
+				// The normal goes into the picture's own frame. The code of a normal that faces the viewer
+				// stays off the octahedral square's folds, across which a filtered read would mix two far
+				// apart codes into a normal of neither. Only a leaf that is shaded as part of its crown can
+				// hold a normal that faces away.
 				encodeImpostorSurface(
 					[
 						nr * right[0] + ng * right[1] + nb * right[2],

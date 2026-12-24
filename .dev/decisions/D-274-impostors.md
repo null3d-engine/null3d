@@ -230,11 +230,12 @@ that darkens itself.
     reads it. That view has no upright, so the bake lays its picture with the object's +x up.
     Unturned, the picture lined up with its mesh from one side alone. On five by five it enters
     the blend from 55 degrees up and carries most of it from 82.
-13. Replaced by decision 16. A pixel picked one of the three nearest views at random by their
-    weights, while the colour and the light blended. A cut of the blended alpha at the cutoff showed the heavier view's outline:
-    the stone pine's cover stepped 43 to 56% between 24 and 26 degrees, and with the pick 8.9%.
-    A seven by seven grid at the same atlas size was tried and moved the wobble between cameras
-    without lowering it, so the grid stays five by five and keeps the sharper picture. The staged
+13. The card does not cut the blended coverage of its three views. Such a cut shows the heavier
+    view's outline: the stone pine's cover steps 43 to 56% between 24 and 26 degrees. A random pick
+    of one view for each pixel steps 8.9% there, but leaves dots about the tree. Decision 16 gives
+    the rule that the card uses. A seven by seven grid at the same atlas size moves the wobble
+    between cameras without lowering it, so the grid stays five by five and keeps the sharper
+    picture. The staged
     check judges a card's step against the narrow-lens target's own step for the same plant, turn
     and height, because the target itself moves 9.1% at one stone pine step: the 5% absolute bar
     is below what a 2-degree check resolves on that plant, and two renders of one pose are
@@ -268,9 +269,9 @@ that darkens itself.
     The step rule stays the gate for the hand-over, because it measures the change that a person
     sees as the camera moves; the height figures record the density and brightness differences
     that remain at single angles.
-16. The card blends the outlines of its three views as distances. The pick of decision 13 left a
-    thin cloud of dots about a tree wherever the three outlines differed, and it stood for as long
-    as the camera rested. Two changes cure it. First, each view is stretched up or down to the
+16. The card blends the outlines of its three views as distances. A random pick of a view leaves a
+    thin cloud of dots about a tree wherever the three outlines differ, and it stands for as long
+    as the camera rests. Two changes cure it. First, each view is stretched up or down to the
     height that the tree has from the eye, from the bake's size and room, since a tall tree is
     shorter in a view from above. Second, the surface atlas's alpha holds each texel's distance
     from its view's outline, in place of a second copy of the coverage. The card blends the three
@@ -308,7 +309,9 @@ that darkens itself.
     A quarter widens a flat crown, whose outline then lies further from its mesh's. The price of
     the thickness is a few more lone dots on the olive, 2.3% in place of 1.4%, since thin twigs
     last too. A stretch that lines up the trunk's foot apart from the crown gave a better foot,
-    but a flat crown then changed by up to 40% in one degree. Block compression moves texels
+    but a flat crown then changed by up to 40% in one degree. One limit remains: halfway between two
+    views, a wide flat crown lies up to 26% of its cover off its mesh's outline, against 29% with
+    the random pick. More views, or a mesh kept for longer, lower it. Block compression moves texels
     across the outline, 2.5% to 9.2% as many as the tree covers. The card reads six texels a point, as before. Its caster
     reads three in place of one. The file format is version 5, and every older file is refused
     with a message that says to bake it again, so the package holds one way to draw.
@@ -316,8 +319,10 @@ that darkens itself.
     the viewer. The octahedral code jumps where a normal points away from the frame's front and
     crosses its middle. In the object's frame that line fell on the back of every tree, and a
     filtered read across it gave a normal of neither side, which showed as a jagged light line
-    from the top to the foot. A surface that a picture shows faces its viewer, so the line cannot
-    fall on it in the picture's frame. The shader knows each cell's direction, so it turns the
+    from the top to the foot. In the picture's frame the line falls only on normals that point
+    away from the viewer. A solid surface shows none. Leaf cards that light as part of their crown
+    show some, on 7 to 10% of the texels of the Island's pine and olive, but a filtered read meets
+    the line at under 0.2% of neighbouring texels. The shader knows each cell's direction, so it turns the
     normal back into the object's frame with no more reads, and decision 2 holds from there on.
 
 ## Ruled out

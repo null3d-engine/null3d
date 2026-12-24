@@ -372,17 +372,21 @@ fn surface(input: SurfaceInput) -> Surface {
     s.alpha = select(distance, edge, material.picture.w > 0.5);
     let share = distances / max(distance, 1e-4);
     s.baseColor = colors[0] * share.x + colors[1] * share.y + colors[2] * share.z;
-    // Each stored normal is decoded into the tree's local frame. The blend of the three is the tree's normal, and the tree's
-    // turn takes it to the world. The card's quad faces the eye, but the normal does not: a light
-    // that stands still lights the same side of a tree from every camera.
+    // Each stored normal is decoded into the tree's own frame. The blend of the three is the tree's
+    // normal, and the tree's turn takes it to the world. The card's quad faces the eye, but the
+    // normal does not: a light that stands still lights the same side of a tree from every camera.
     let normal = normalOf(reads[0], stored[0]) * share.x
         + normalOf(reads[1], stored[1]) * share.y
         + normalOf(reads[2], stored[2]) * share.z;
-    s.normal = normalize(vec3f(
+    // A point that no view covers, or whose normals cancel, has no normal of its own and takes the
+    // eye's direction. A card that blends draws such points, so the light there must stay finite.
+    let squared = dot(normal, normal);
+    let turned = vec3f(
         cosTurn * normal.x + sinTurn * normal.z,
         normal.y,
         -sinTurn * normal.x + cosTurn * normal.z,
-    ));
+    );
+    s.normal = select(eye, turned * inverseSqrt(max(squared, 1e-8)), squared > 1e-8);
     // The card shows a surface that stands along the view from its own plane. The shadow lookup
     // reads that surface, not the plane, so the card's own cast does not fall on it. The stored
     // depth spans a distance that grows with the card's height.

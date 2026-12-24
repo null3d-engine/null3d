@@ -6,8 +6,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodeImage } from '../../../packages/cli/src/assets/images.js';
-import { writePng } from '../../../packages/cli/src/png.js';
+import { encodeSmallPng } from '../../../packages/cli/src/png.js';
 import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
+import { IMPOSTOR_FILE_VERSION } from '../../../packages/impostors/src/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
@@ -484,6 +485,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 	const made: BakedCard[] = [];
 	const atlas = octahedralAtlas(VIEWS);
 	const figures: {
+		version: number;
 		atlas: { columns: number; rows: number };
 		species: Record<
 			string,
@@ -495,7 +497,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 				roughness: number;
 			}
 		>;
-	} = { atlas, species: {} };
+	} = { version: IMPOSTOR_FILE_VERSION, atlas, species: {} };
 	for (const [kind, nodes] of plants) {
 		if (nodes.leaves < 0 || nodes.wood < 0) continue;
 		const leaves = partOf(json, bin, nodes.leaves);
@@ -528,8 +530,8 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		const seconds = (performance.now() - started) / 1000;
 		const color = join(out, colorName(kind));
 		const surface = join(out, surfaceName(kind));
-		writePng(color, bake.color);
-		writePng(surface, bake.surface);
+		writeFileSync(color, encodeSmallPng(bake.color));
+		writeFileSync(surface, encodeSmallPng(bake.surface));
 		const textureBytes = bake.color.width * bake.color.height * 8;
 		figures.species[kind] = {
 			size: [...bake.size],
