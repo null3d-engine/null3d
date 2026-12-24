@@ -16,6 +16,8 @@ export const WATER = 0;
  * floating leaves, which lie under or on the water's plane.
  */
 export const UNREFLECTED_LAYER = 2;
+/** The layer of what only the sun sees: the hidden copies that cast the boulders' shadows. */
+export const CASTER_LAYER = 4;
 /** The mean radius of the cliff's top, in meters. */
 export const RIM = 26;
 /** The height of the cloud sea's highest tops, in meters: about twelve meters under the rim. */
@@ -1059,15 +1061,17 @@ fn surface(input: SurfaceInput) -> Surface {
     let seen = 1.0 - smoothstep(0.3, 0.7, fwidth(phase) / material.spacing);
 
     // Each cover's share before the scans' heights roughen the borders.
-    let fine = value3(p * 2.7) - 0.5;
+    // The noise lies turned, in two sizes, so no border runs along its grid.
+    let turned = vec3f(0.8 * p.x + 0.6 * p.z, p.y + 0.3 * p.x, 0.8 * p.z - 0.6 * p.x);
+    let fine = 0.62 * value3(turned * 2.7) + 0.38 * value3(turned * 10.3 + 17.0) - 0.5;
     let patches = fbm3(p * 0.55, 3);
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
     let shore = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
-    let open = smoothstep(0.34, 0.72, hue + 0.24 * fine) * (1.0 - shore);
+    let open = smoothstep(0.34, 0.72, hue + 0.42 * fine) * (1.0 - shore);
     let thin = 0.8 * smoothstep(0.34, 0.62, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
     // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
     // hollows between them.
-    let drift = value3(p * 1.2 + 11.0) + 0.45 * fine;
+    let drift = value3(turned * 1.2 + 11.0) + 0.7 * fine;
     let creep = open * smoothstep(0.3, 0.46, drift) * smoothstep(0.6, 0.85, n.y);
     // The rock shows through the earth in a few broad places, and small stones lie in patches on it.
     let shown = (open - creep) * smoothstep(0.6, 0.74, value3(p * 0.7 + 23.0) + 0.3 * fine);

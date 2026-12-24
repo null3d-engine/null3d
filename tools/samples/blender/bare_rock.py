@@ -1,8 +1,8 @@
 """Rewrites a rock's GLB for a scene that draws it with a material of its own.
 
-The new file keeps the meshes and their detail levels, leaves out the pictures and the material that
-reads them, and gives each vertex a plain white color. A mesh with colors draws with the GPU program
-of the rocks whose colors are painted, so the scene builds one program for both.
+The new file keeps the meshes, their vertex colors and their detail levels, and leaves out the pictures
+and the material that reads them. A mesh with colors draws with the GPU program of the rocks whose
+colors are painted, so the scene builds one program for both.
 
     python3 -I tools/samples/blender/bare_rock.py <in.glb> <out.glb>
 """
@@ -13,8 +13,6 @@ import sys
 
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
-ARRAY_BUFFER = 34962
-UNSIGNED_BYTE = 5121
 
 
 def read(path):
@@ -38,7 +36,7 @@ def stored(view):
 
 
 def bare(doc, binary):
-    """The document and its bytes with no picture, and with white vertex colors."""
+    """The document and its bytes with no picture. Every mesh must carry vertex colors."""
     pictures = {image['bufferView'] for image in doc.pop('images', [])}
     for key in ('textures', 'samplers'):
         doc.pop(key, None)
@@ -69,27 +67,8 @@ def bare(doc, binary):
             accessor['bufferView'] = moved[accessor['bufferView']]
     for mesh in doc['meshes']:
         for primitive in mesh['primitives']:
-            count = doc['accessors'][primitive['attributes']['POSITION']]['count']
-            views.append(
-                {
-                    'buffer': 0,
-                    'byteOffset': len(out),
-                    'byteLength': 4 * count,
-                    'byteStride': 4,
-                    'target': ARRAY_BUFFER,
-                }
-            )
-            out += b'\xff' * (4 * count)
-            primitive['attributes']['COLOR_0'] = len(doc['accessors'])
-            doc['accessors'].append(
-                {
-                    'bufferView': len(views) - 1,
-                    'componentType': UNSIGNED_BYTE,
-                    'normalized': True,
-                    'count': count,
-                    'type': 'VEC4',
-                }
-            )
+            if 'COLOR_0' not in primitive['attributes']:
+                raise SystemExit(f"{mesh.get('name')} has no vertex colors")
     doc['bufferViews'] = views
     doc['buffers'][0]['byteLength'] = len(out)
     return doc, out

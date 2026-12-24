@@ -313,7 +313,7 @@ export function createSteps(
 	// The walls: low courses of rounded stones laid along each side, beyond a band of moss, with moss
 	// over their tops, so each side reads as a low mossy rock wall.
 	const stone = geometry.fromArrays(
-		mossy(rock(77, Math.max(1, detail - 2), [1, 0.7, 0.9], 0.12), 78, 0.75, WALL_TONES),
+		mossy(rock(77, detail, [1, 0.7, 0.9], 0.03), 78, 0.75, WALL_TONES),
 	);
 	const places = wallPlaces();
 	const walls = scene.createInstances(stone, places.length, {

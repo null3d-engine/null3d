@@ -26,7 +26,14 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
-import { boulderRock, mossyRock, type Scans, whitened } from './surfaces';
+import {
+	boulderCaster,
+	boulderRock,
+	castInside,
+	mossyRock,
+	type Scans,
+	whitened,
+} from './surfaces';
 
 /** A stone where it breaks the water: its middle and its radius at the water's height. */
 export interface Obstacle {
@@ -82,12 +89,15 @@ const WAKE = {
 /**
  * The rocks in the current and at the lips, copies of the finished boulders: how far each one's top
  * stands over the ground, as a share of its size, in the stream and on the bank; the shares of them
- * that the largest and the middle boulder take; and how far each tips, in radians at the most.
+ * that the largest and the middle boulder take; how far each tips, in radians at the most; and how
+ * much deeper a copy of the largest boulder lies, in meters, as long as it stands `proud` of the water.
  */
 const ROCKS = {
 	crown: { stream: [0.55, 0.78], bank: [0.4, 0.62] },
 	mix: [0.4, 0.75],
 	tilt: 0.16,
+	deeper: 0.2,
+	proud: 0.25,
 } as const;
 
 const { smoothstep } = math;
@@ -513,6 +523,7 @@ export function createStones(
 	}
 
 	/** Stands stones as copies of the three models, each as wide as its place says. */
+	const caster = boulderCaster(materials, scans);
 	const standCopies = (
 		models: BankModels,
 		stones: readonly {
@@ -553,6 +564,7 @@ export function createStones(
 				batch.scales.set(scale, row * 3);
 			});
 			batch.markDirty();
+			castInside(scene, part.mesh, batch, mine, caster);
 		}
 	};
 	/** Which model a stone copies, from the shares that the two larger ones take. */
@@ -569,9 +581,11 @@ export function createStones(
 		const stone = boulderRock(materials, scans);
 		const broken = rocks.map((place) => {
 			const model = place.top === undefined ? pickModel(ROCKS.mix) : 0;
-			const y =
-				groundHeight(place.x, place.z) +
-				place.size * (place.crown - (BANK.modelTop[model] as number));
+			const ground = groundHeight(place.x, place.z);
+			// A large rock lies deeper, so the water meets it above the hollows of its foot.
+			const over = ground + place.size * place.crown - WATER;
+			const deeper = model === 0 ? math.clamp(over - ROCKS.proud, 0, ROCKS.deeper) : 0;
+			const y = ground - deeper + place.size * (place.crown - (BANK.modelTop[model] as number));
 			return { ...place, model, y, tilt: ROCKS.tilt };
 		});
 		standCopies(models, broken, stone);

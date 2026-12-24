@@ -3,10 +3,17 @@
 // color with its height, and the normal with the roughness and the occlusion. The scans keep their
 // own detail, while each mesh's vertex colors set the tone, so moss, rock and maples stay in one
 // autumn palette.
-import type { Material, MeshArrays, MeshGeometry, SketchContext, Texture } from '@null3d/engine';
+import type {
+	InstanceBatch,
+	Material,
+	MeshArrays,
+	MeshGeometry,
+	SketchContext,
+	Texture,
+} from '@null3d/engine';
 import { type GroundPicture, groundPicture } from '@null3d/engine/ground';
 import { sampleUrl } from '../../lib/samples';
-import { groundCover, groundTint, RIM, sameHeight, WATER } from './land';
+import { CASTER_LAYER, groundCover, groundTint, RIM, sameHeight, WATER } from './land';
 
 /** The two arrays of the scanned surfaces. */
 export interface Scans {
@@ -70,6 +77,10 @@ const ROCK: i32 = 2;
 const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
 const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
+/// A boulder's bare stone.
+const BOULDER_TONE: vec3f = vec3f(0.109, 0.102, 0.089);
+/// The moss on a boulder, as green as the ground's round it.
+const GREENER: vec3f = vec3f(0.098, 0.118, 0.03);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
 
 /// The mean linear color of each layer of the scans, and the meters that it covers on the ground.
@@ -84,7 +95,9 @@ fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition;
     let n = normalize(input.normal);
-    let tone = s.baseColor;
+    // A boulder's colors hold its marks: moss in red, lichen in green, and in blue how far it curves in.
+    let marks = s.baseColor;
+    let tone = select(marks, BOULDER_TONE, material.worn > 0.0);
     let dx = dpdx(p);
     let dy = dpdy(p);
     // The faces of the world's axes that the surface looks along, sharpened so few pixels mix them.
@@ -131,9 +144,14 @@ fn surface(input: SurfaceInput) -> Surface {
         // Its color drifts softly from cool to warm, and pale lichen grows in patches on the dry stone.
         let drift = mix(vec3f(0.84, 0.88, 0.92), vec3f(1.16, 1.08, 0.94), smoothstep(0.3, 0.7, value3(p * 0.9 + 33.0)));
         let spots = value3(p * 7.0 + 3.0) + 0.4 * value3(p * 19.0) - 0.2;
-        let lichen = smoothstep(0.56, 0.66, spots) * smoothstep(0.5, 0.68, value3(p * 1.3 + 71.0));
+        let lichen = max(
+            0.5 * smoothstep(0.56, 0.66, spots) * smoothstep(0.5, 0.68, value3(p * 1.3 + 71.0)),
+            smoothstep(0.45, 0.6, marks.g + 0.5 * (spots - 0.5))
+        );
         let grain = mix(vec3f(1.0), rock.rgb / ROCK_MEAN, 0.45);
-        let skin = mix(grain * drift, vec3f(2.0, 2.05, 1.75), 0.55 * lichen) * (1.0 - 0.6 * crack);
+        // Dirt darkens its hollows, and wear pales its ridges.
+        let folds = mix(1.25, 0.5, smoothstep(0.2, 0.85, marks.b));
+        let skin = mix(grain * drift * folds, vec3f(2.4, 2.45, 2.05), 0.75 * lichen) * (1.0 - 0.6 * crack);
         rock = vec4f(mix(rock.rgb, ROCK_MEAN * skin, material.worn), rock.a);
     }
     let broad = value3(p * 0.6);
@@ -141,8 +159,18 @@ fn surface(input: SurfaceInput) -> Surface {
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
     let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * material.growth;
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
-    let ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
-    // On a boulder it thins out over the proud places of the top.
+    var ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
+    // On a boulder its own marks and the slope decide, and small tufts and gaps break the edge. It thins out
+    // over the proud places of the top.
+    if (material.worn > 0.0) {
+        // The noise lies turned and bent, so its grid draws no straight edge.
+        let bend = vec3f(fine, broad, value3(p * 2.3 + 61.0)) - 0.5;
+        let q = vec3f(0.72 * p.x + 0.6 * p.z, p.y + 0.35 * p.x, 0.75 * p.z - 0.58 * p.x) + 0.35 * bend;
+        let tufts = 0.45 * value3(q * 3.7 + 7.0) + 0.33 * value3(q * 9.1 + 13.0) + 0.22 * value3(q * 27.0 + 5.0) - 0.5;
+        // It runs further down the side away from the sun's path, which stays damp.
+        let perch = 0.85 * marks.r + 0.35 * (n.y - 0.35) - 0.2 * n.z + 0.35 * bend.z + 1.5 * tufts;
+        ledge = mix(ledge, material.ledges * smoothstep(0.42, 1.1, perch), material.worn);
+    }
     // None grows on one under the water.
     let dry = smoothstep(-0.02, 0.06, p.y - material.water);
     let sheltered = mix(1.0, dry * (1.1 - 0.35 * smoothstep(0.45, 0.9, rock.a)), material.worn);
@@ -172,7 +200,7 @@ fn surface(input: SurfaceInput) -> Surface {
         let c = textureSampleGrad(scanColor, scanColorSampler, uv, MOSS, ux, uy);
         let d = textureSampleGrad(scanDetail, scanDetailSampler, uv, MOSS, ux, uy);
         let t = d.xy * 2.0 - 1.0;
-        let w = smoothstep(0.35, 0.65, share + 0.45 * (c.a - rock.a));
+        let w = smoothstep(0.35, 0.65, share + mix(0.45, 0.8, material.worn) * (c.a - rock.a));
         // The scan's green is held back, so the moss keeps the garden's olive.
         let ratio = c.rgb / MOSS_MEAN;
         var muted = mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.35);
@@ -180,7 +208,9 @@ fn surface(input: SurfaceInput) -> Surface {
         muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
         // The hollows between the cushions of moss lie in shade.
         muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
-        color = mix(color, mix(OLIVE, tone, max(painted, material.moss)) * muted, w);
+        // On a boulder young tufts stand yellow among the old.
+        muted *= mix(vec3f(1.0), vec3f(1.45, 1.12, 0.75), material.worn * smoothstep(0.45, 0.7, value3(p.zxy * 2.6 + 19.0) + 0.25 * (fine - 0.5)));
+        color = mix(color, mix(mix(OLIVE, GREENER, material.worn), tone, max(painted, material.moss)) * muted, w);
         roughness = mix(roughness, 0.92, w);
         occlusion = mix(occlusion, 0.5 + 0.5 * d.w, w);
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
@@ -299,6 +329,11 @@ export interface MossyRock {
 	readonly ledges?: number;
 	/** How high the ground's own moss, litter and gravel climb the rock's foot, in meters: 0 for none. */
 	readonly foot?: number;
+	/**
+	 * Which faces cast the rock's shadow. The lit faces of a stone on the ground cast too, so its
+	 * shadow starts at its very foot and leaves no bright line.
+	 */
+	readonly shadowSide?: 'auto' | 'both';
 	/** A color that multiplies the mesh's own, for a mesh with plain white ones. */
 	readonly tone?: string;
 }
@@ -323,6 +358,7 @@ export const mossyRock = (
 		worn = 0,
 		splash = 0,
 		foot = 0,
+		shadowSide = foot > 0 ? 'both' : 'auto',
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
 		ledges = 0,
@@ -332,8 +368,7 @@ export const mossyRock = (
 	materials.shader({
 		wgsl: mossyRockWgsl,
 		vertexColors: true,
-		// A stone's lit faces cast too, so its shadow starts at its very foot and leaves no bright line.
-		...(foot > 0 && { shadowSide: 'both' as const }),
+		shadowSide,
 		...(tone !== undefined && { color: tone }),
 		uniforms: {
 			rockTile,
@@ -367,18 +402,57 @@ export function whitened(arrays: MeshArrays): MeshArrays {
 
 /**
  * The dark, weathered stone of the finished rock models: worn round and smooth, moss on
- * what faces up, and a dark wet band where one stands in the creek.
+ * what faces up, and a dark wet band where one stands in the creek. Its far
+ * faces cast its shadow, so no triangle of its lit side turns black in a low sun, and `castInside`
+ * closes the gap that they leave at its foot.
  */
 export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
 	mossyRock(materials, scans, {
 		rockTile: 0.9,
-		tone: '#5d5a54',
 		ledges: 1.6,
 		worn: 1,
 		wet: 0.85,
 		splash: 0.2,
-		foot: 0.14,
+		foot: 0.06,
+		shadowSide: 'auto',
 	});
+
+/** The size of the hidden copy that fills a boulder's shadow, as a share of the boulder's. */
+const CASTER = 0.94;
+
+/**
+ * Fills the shadows of a batch of boulders from hidden copies a little inside them, which cast with
+ * all their faces. The boulders' own shadows give the outline and start late under a foot that leans
+ * out; the copies shade the ground up to the foot. They lie under the skin, so they blacken no
+ * triangle of its lit side. `stands` holds the middle of each stone's foot.
+ */
+export function castInside(
+	scene: SketchContext['scene'],
+	mesh: MeshGeometry,
+	batch: InstanceBatch,
+	stands: readonly { readonly x: number; readonly y: number; readonly z: number }[],
+	material: Material,
+): void {
+	const inside = scene.createInstances(mesh, stands.length, {
+		material,
+		castShadows: true,
+		receiveShadows: false,
+		layers: CASTER_LAYER,
+	});
+	inside.rotations.set(batch.rotations);
+	inside.scales.set(batch.scales.map((scale) => scale * CASTER));
+	stands.forEach(({ x, y, z }, row) => {
+		[x, y, z].forEach((foot, axis) => {
+			const k = row * 3 + axis;
+			inside.positions[k] = foot + ((batch.positions[k] as number) - foot) * CASTER;
+		});
+	});
+	inside.markDirty();
+}
+
+/** The material of the hidden copies: any rock whose lit faces cast too, so it adds no GPU program. */
+export const boulderCaster = (materials: SketchContext['materials'], scans: Scans): Material =>
+	mossyRock(materials, scans, { shadowSide: 'both' });
 
 /**
  * Stands one mesh of rock at the scene's origin. It draws as a batch of one copy, so it shares the GPU

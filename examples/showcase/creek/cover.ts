@@ -133,8 +133,10 @@ const LITTER = {
 	blown: 1.45,
 	steepest: 0.6,
 	texels: 512,
-	leaves: 1000,
+	leaves: 420,
 } as const;
+/** The brown that a fallen leaf dries to, in linear shares, and how far the fallen leaves have turned. */
+const DRIED = { tint: [0.2, 0.105, 0.05], share: 0.4 } as const;
 
 /** One scatter of leaves: its middle, its turn about up, its size and its maple's color. */
 export interface Scatter {
@@ -352,7 +354,15 @@ function layScatters<T extends Omit<Scatter, 'color'>>(
 
 /** Lays the fallen leaves on the ground under the maples. */
 export function createLeafFall(ctx: SketchContext, trees: Valley['trees']): void {
-	layScatters(ctx, leafFall(trees), scatterTexels(), ({ color }) => MAPLE_TINTS[color]);
+	layScatters(ctx, leafFall(trees), scatterTexels(), ({ color }) => {
+		const [r, g, b] = MAPLE_TINTS[color];
+		const { tint, share } = DRIED;
+		return [
+			math.lerp(r, tint[0], share),
+			math.lerp(g, tint[1], share),
+			math.lerp(b, tint[2], share),
+		];
+	});
 }
 
 /** Lays the dry needles on the ground under the pines. */

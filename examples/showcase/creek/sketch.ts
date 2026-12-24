@@ -56,6 +56,7 @@ import { createSedge, type Sedge } from './cover';
 import { createFlora } from './flora';
 import { createGarden, GARDEN_FILES, lanternFlames, loadGarden } from './garden';
 import {
+	CASTER_LAYER,
 	CLOUD_TOP,
 	cameraFloor,
 	createLand,
@@ -474,7 +475,7 @@ export default defineSketch(async (ctx) => {
 	const maps = grownFirst ? await Promise.all([sky, assets.builtinEnvironment('room')]) : undefined;
 	const sun = scene.createDirectionalLight({
 		castShadows: tierCastShadows,
-		layers: SUN_LAYERS,
+		layers: SUN_LAYERS | CASTER_LAYER,
 		// Two cascades over a wider distance: one box fitted to the camera dropped casters at its
 		// edge as the camera moved, which made the shadows under the trees change.
 		shadow: {
@@ -488,6 +489,8 @@ export default defineSketch(async (ctx) => {
 	// occlusion starts on, so the scene's shadows read.
 	post.set({
 		ao: { radius: 0.5 },
+		// The stones' shaded sides and the lane under the trees open up, and the bright foam holds back.
+		localExposure: { shadows: 0.7, highlights: 0.85 },
 		bloom: tierBloom ? { blend: 'add', intensity: 0.2, threshold: 1 } : false,
 	});
 	const camera = scene.createPerspectiveCamera({
