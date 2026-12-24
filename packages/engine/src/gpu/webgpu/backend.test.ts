@@ -8,6 +8,7 @@ import { MemoryViews } from '../../shared/memory-views';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { STUCK_BUILD_MS } from '../running-builds';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
@@ -677,13 +678,24 @@ describe('WebGPUBackend', () => {
 		expect(backend.building).toBe(true);
 		// A pipeline that waits for its shader file runs no build, so it keeps no round waiting,
 		// however long the file takes, or if it never arrives.
-		expect(backend.buildsRunning).toBe(0);
+		expect(backend.buildsCompiling).toBe(0);
 		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
 		// The shader arrives while a held frame is prepared, and the pipeline starts to build.
 		arrived = true;
-		expect(backend.building).toBe(true);
-		expect(asked).toBe(1);
-		expect(backend.buildsRunning).toBe(1);
+		const start = performance.now();
+		let now = start;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			expect(backend.building).toBe(true);
+			expect(asked).toBe(1);
+			expect(backend.buildsCompiling).toBe(1);
+			// The build never ends, so once it compiled for a stuck build's time it no longer counts.
+			now = start + STUCK_BUILD_MS;
+			expect(backend.building).toBe(true);
+			expect(backend.buildsCompiling).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
 		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
 	});
 

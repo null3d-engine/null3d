@@ -15,6 +15,7 @@ import type { FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { STUCK_BUILD_MS } from '../running-builds';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
 import { COMPILES_AT_ONCE } from './programs';
@@ -801,6 +802,16 @@ describe('WebGL2Backend', () => {
 		expect(backend.building).toBe(true);
 		expect(backend.pendingBuilds).toBe(1);
 		expect(backend.waitsFor(switched, 0, switched.length)).toBe(true);
+		expect(backend.buildsCompiling).toBe(1);
+		// A compile that never ends no longer counts once it ran for a stuck build's time.
+		const stuck = performance.now() + STUCK_BUILD_MS;
+		const clock = spyOn(performance, 'now').mockImplementation(() => stuck);
+		try {
+			expect(backend.building).toBe(true);
+			expect(backend.buildsCompiling).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
@@ -1188,7 +1199,7 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		backend.prepare(list, 0, list.length);
 		// It waits for its file, but compiles nothing, so it keeps no round waiting.
 		expect(backend.building).toBe(true);
-		expect(backend.buildsRunning).toBe(0);
+		expect(backend.buildsCompiling).toBe(0);
 	});
 
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {

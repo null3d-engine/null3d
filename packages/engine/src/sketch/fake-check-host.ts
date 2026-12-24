@@ -3,6 +3,7 @@
 // each drawn frame advances the host's clock by the current preset's frame interval, and records
 // that interval.
 
+import { STUCK_BUILD_MS } from '../gpu/running-builds';
 import type { CalibrationTiming, PresetCheck, RoomReading } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
 import { createMetricsBuffer, FrameRecorder, Role, SAMPLED_EVERY } from '../shared/metrics';
@@ -21,8 +22,14 @@ const PRESET_PIPELINES = 12;
 export interface HostOptions {
 	/** The longest wait of the probe for a build stall before the first frame, in ms. */
 	stallProbeMs?: number;
-	/** A pipeline that builds until the clock reaches `untilMs`, while the frames draw at `fps`. */
-	building?: { untilMs: number; fps: number };
+	/**
+	 * A pipeline that builds from `fromMs`, or from the start, until the clock reaches `untilMs`,
+	 * while the frames draw at `fps`. As the thread that draws does, the host stops counting it as
+	 * a build once it has compiled for a stuck build's time.
+	 */
+	building?: { fromMs?: number; untilMs: number; fps: number };
+	/** `count` builds one after another from `fromMs`, each for `eachMs`, while the frames draw at `fps`. */
+	chain?: { fromMs: number; eachMs: number; count: number; fps: number };
 	/**
 	 * A pipeline that starts at `atMs` and builds until `untilMs`, while the frames draw at `fps`,
 	 * between two reads of whether a build runs: only the count of started builds shows it.
@@ -137,6 +144,14 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const built = new Set<QualityPreset>([start, ...(options.prebuilt ?? [])]);
 	let draws = 0;
 	let restoredAt = 0;
+	/** The builds of `chain` that have started by the clock. */
+	const chainStarted = (chain: NonNullable<HostOptions['chain']>) =>
+		clock < chain.fromMs
+			? 0
+			: Math.min(chain.count, Math.floor((clock - chain.fromMs) / chain.eachMs) + 1);
+	/** True while a build of `chain` runs. */
+	const chainRuns = (chain: NonNullable<HostOptions['chain']>) =>
+		clock >= chain.fromMs && clock < chain.fromMs + chain.count * chain.eachMs;
 	const host: CheckHost & {
 		lowerCalls: QualityPreset[];
 		restoreCalls: QualityPreset[];
@@ -220,10 +235,11 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			}
 			const { hitch } = options;
 			const slow = hitch?.preset === preset && clock - switchedAt < hitch.untilMs;
-			const { building, quickBuild } = options;
+			const { building, quickBuild, chain } = options;
 			const quick = quickBuild && clock >= quickBuild.atMs && clock < quickBuild.untilMs;
 			const busy = building !== undefined && clock < building.untilMs;
-			const fps = busy ? building.fps : quick ? quickBuild.fps : undefined;
+			const chained = chain && chainRuns(chain);
+			const fps = busy ? building.fps : quick ? quickBuild.fps : chained ? chain.fps : undefined;
 			const interval = 1000 / (fps ?? (slow ? hitch.fps : (rates[preset] ?? 60)));
 			clock += interval;
 			const completedInterval = draws <= slowFrames ? 1000 : interval;
@@ -263,8 +279,15 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		resumes: () => resumes,
 		losses: () => losses,
 		pipelinesStarted: () =>
-			pipelines + (options.quickBuild && clock >= options.quickBuild.atMs ? 1 : 0),
-		pipelinesBuilding: () => options.building !== undefined && clock < options.building.untilMs,
+			pipelines +
+			(options.quickBuild && clock >= options.quickBuild.atMs ? 1 : 0) +
+			(options.chain ? chainStarted(options.chain) : 0),
+		pipelinesBuilding: () => {
+			const { building, chain } = options;
+			if (chain && chainRuns(chain)) return true;
+			if (!building || clock >= building.untilMs) return false;
+			return clock - (building.fromMs ?? 0) < STUCK_BUILD_MS;
+		},
 		switchPipelines: (to) => options.switchPipelines?.[to],
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,

@@ -28,7 +28,7 @@ function fakeBackend() {
 		holdBuilds: false,
 		holdAhead: false,
 		aheadUnbuilt: 0,
-		buildsRunning: 0,
+		buildsCompiling: 0,
 		replayed: 0,
 		prepared: [] as number[],
 		preparedAhead: [] as boolean[],
@@ -137,11 +137,11 @@ describe('FrameReplay', () => {
 
 	it('publishes the builds that run now apart from those that wait for a file', () => {
 		const { slots, backend, replay } = setup();
-		Object.assign(backend, { building: true, pendingBuilds: 3, buildsRunning: 1 });
+		Object.assign(backend, { building: true, pendingBuilds: 3, buildsCompiling: 1 });
 		replay.publishBuilds(0);
 		expect(Atomics.load(slots, Slot.PipelinesPending)).toBe(3);
 		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(1);
-		Object.assign(backend, { building: false, pendingBuilds: 0, buildsRunning: 0 });
+		Object.assign(backend, { building: false, pendingBuilds: 0, buildsCompiling: 0 });
 		replay.publishBuilds(0);
 		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(0);
 	});

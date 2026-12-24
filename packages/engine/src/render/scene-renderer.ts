@@ -55,10 +55,11 @@ interface SceneBackend {
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
 	/**
-	 * The builds that run now, from the start of each to its end or failure: none that waits for
-	 * its shader file or a hold. Read it after `building`.
+	 * The builds that run now and started less than `STUCK_BUILD_MS` ago, from the start of each to
+	 * its end or failure: none that waits for its shader file or a hold, and none that seems stuck.
+	 * Read it after `building`.
 	 */
-	readonly buildsRunning: number;
+	readonly buildsCompiling: number;
 	/** While true, a pipeline that a list asks for in the background waits to start its build. */
 	holdBuilds: boolean;
 	/**
@@ -280,7 +281,7 @@ export class FrameReplay {
 		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, started);
 		Atomics.store(this.slots, Slot.PipelinesHeldAhead, this.backend.aheadUnbuilt);
-		Atomics.store(this.slots, Slot.PipelinesCompiling, building ? this.backend.buildsRunning : 0);
+		Atomics.store(this.slots, Slot.PipelinesCompiling, building ? this.backend.buildsCompiling : 0);
 	}
 
 	/**

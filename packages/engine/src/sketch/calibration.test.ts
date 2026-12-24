@@ -1,5 +1,6 @@
 // The calibration of a first run on a fake thread that draws, which fake-check-host.ts gives.
 import { expect, test } from 'bun:test';
+import { STUCK_BUILD_MS } from '../gpu/running-builds';
 import {
 	CALIBRATION_LIMIT_MS,
 	CALIBRATION_LOAD_MS,
@@ -12,7 +13,7 @@ import type { QualityPreset } from '../quality/presets';
 import { FrameRecorder, Role } from '../shared/metrics';
 import { type CalibrationPlan, calibratePreset } from './calibration';
 import { fakeCheckHost, type HostOptions } from './fake-check-host';
-import { CHECK_BUILD_WAIT_MS, checkStart } from './preset-check';
+import { checkStart } from './preset-check';
 
 /** Calibrates a phone that starts at Low, up to High, and gives the host, the result and the reports. */
 async function calibrate(options: HostOptions = {}, plan: Partial<CalibrationPlan> = {}) {
@@ -104,8 +105,26 @@ test('discards a round in which a build started and ended between two reads of t
 	expect(result?.unfinished).toBeUndefined();
 });
 
-test('measures beside a build that never ends once the rounds waited for builds long enough', async () => {
-	// A compile that a driver never ends keeps the build flag up for good.
+test('waits for each build of a chain of normal builds, however long the chain runs', async () => {
+	// Three builds of 1.5 s each, one after another, from inside Low's first round, as an iPhone
+	// builds a few pipelines one at a time.
+	const { result } = await calibrate(
+		{
+			prebuilt: ['medium', 'high'],
+			chain: { fromMs: 1000, eachMs: 1500, count: 3, fps: 20 },
+			// Time enough for a round after the chain.
+			timing: { limitMs: 9000 },
+		},
+		{ highest: 'medium' },
+	);
+	const low = result?.rounds[0];
+	expect(low?.preset).toBe('low');
+	// Low's round comes after the last build, so it reads Low's own rate.
+	expect(low?.presentedFps).toBeGreaterThan(55);
+});
+
+test('counts a round beside a build that compiled longer than a stuck build, and finishes', async () => {
+	// A compile that a driver never ends.
 	const { result, measured, host } = await calibrate(
 		{ prebuilt: ['medium', 'high'], building: { untilMs: Number.POSITIVE_INFINITY, fps: 60 } },
 		{ highest: 'medium' },
@@ -113,10 +132,8 @@ test('measures beside a build that never ends once the rounds waited for builds 
 	expect(measured).toEqual(['low', 'medium']);
 	expect(result).toMatchObject({ endedAt: 'medium' });
 	expect(result?.unfinished).toBeUndefined();
-	// Low's rounds measured again for builds for the bound, and then counted, and Medium's round
-	// counted at once.
-	expect(host.now()).toBeGreaterThan(CHECK_BUILD_WAIT_MS);
-	expect(host.now()).toBeLessThan(CHECK_BUILD_WAIT_MS + 3000);
+	// Low's rounds measured again until the build counted as stuck, and then counted.
+	expect(host.now()).toBeGreaterThan(STUCK_BUILD_MS);
 });
 
 test('never tries a preset above the ceiling', async () => {

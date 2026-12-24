@@ -340,7 +340,8 @@ export const BuildAheadFrame1 = 91;
 export const PipelinesHeldAhead = 92;
 /**
  * The pipelines that the thread that draws compiles now, from the start of each build to its end
- * or failure. Unlike `PipelinesPending`, it leaves out the pipelines that wait for their shader
- * file or a hold, so a file that never arrives keeps no measurement waiting.
+ * or failure, and that started less than a stuck build's time ago (`STUCK_BUILD_MS`). Unlike
+ * `PipelinesPending`, it leaves out the pipelines that wait for their shader file or a hold, so a
+ * file that never arrives keeps no measurement waiting, and so does a compile that never ends.
  */
 export const PipelinesCompiling = 93;

@@ -31,6 +31,7 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
+import { RunningBuilds } from '../running-builds';
 import {
 	MissingShaderError,
 	MissingVariantError,
@@ -281,8 +282,8 @@ export class WebGPUBackend {
 	private readonly pendingCompute = new Map<number, boolean>();
 	/** True while `prepare` takes the creates of a list that builds another preset ahead. */
 	private creatingAhead = false;
-	/** The builds that the browser runs now. */
-	private running = 0;
+	/** The builds that the browser runs now, with when each started. */
+	private readonly runs = new RunningBuilds();
 	/**
 	 * The render pipelines of the scene's objects whose build the GPU's driver refused once. Each
 	 * builds once more, alone, once no other build runs: a driver can run short of memory while it
@@ -1297,7 +1298,7 @@ export class WebGPUBackend {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
-		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
+		if (this.retries.length > 0 && this.runs.size === 0) this.retryRefused();
 		return this.builds > this.heldAhead();
 	}
 
@@ -1362,14 +1363,12 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * The builds that the browser runs now, from the start of each to its end or failure: none that
-	 * waits for its shader file, a hold or its retry. Read it after `building`.
+	 * The builds that the browser runs now and started less than `STUCK_BUILD_MS` ago, from the
+	 * start of each to its end or failure: none that waits for its shader file, a hold or its
+	 * retry, and none that seems stuck. Read it after `building`.
 	 */
-	get buildsRunning(): number {
-		return Math.max(
-			0,
-			this.builds - this.parked.length - this.parkedCompute.length - this.retries.length,
-		);
+	get buildsCompiling(): number {
+		return this.runs.young();
 	}
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
@@ -1394,7 +1393,7 @@ export class WebGPUBackend {
 				const swap = ++this.swapCount;
 				this.swaps.set(id, swap);
 				this.builds++;
-				this.running++;
+				const run = this.runs.start();
 				this.counts.pipelines++;
 				const keep = (error: unknown) =>
 					console.error(
@@ -1413,7 +1412,7 @@ export class WebGPUBackend {
 					}, keep)
 					.finally(() => {
 						this.builds--;
-						this.running--;
+						this.runs.end(run);
 					});
 			}
 		}
@@ -1547,9 +1546,14 @@ export class WebGPUBackend {
 		const pending = this.pendingOf(op);
 		this.pend(pending, id);
 		const operands = words.slice(a, a + 1 + operandsAfterId(op));
+		const run = this.runs.start();
 		(early.done as Promise<T>).then(
-			(built) => this.built(table, pending, id, built),
+			(built) => {
+				this.runs.end(run);
+				this.built(table, pending, id, built);
+			},
 			() => {
+				this.runs.end(run);
 				// A pipeline destroyed while it built needs no second build.
 				if (table[id] !== null) {
 					this.builds--;
@@ -1679,17 +1683,17 @@ export class WebGPUBackend {
 			}
 			this.computePipelines[id] = null;
 			this.builds++;
-			this.running++;
+			const run = this.runs.start();
 			this.pend(this.pendingCompute, id);
 			device.createComputePipelineAsync(descriptor).then(
 				(pipeline) => {
 					this.pipelines.release(descriptor);
-					this.running--;
+					this.runs.end(run);
 					this.built(this.computePipelines, this.pendingCompute, id, pipeline);
 				},
 				(error: unknown) => {
 					this.pipelines.release(descriptor);
-					this.running--;
+					this.runs.end(run);
 					this.pendingCompute.delete(id);
 					this.failed(error, template, permutation);
 				},
@@ -1741,20 +1745,20 @@ export class WebGPUBackend {
 		if (descriptor === null) return;
 		this.renderPipelines[id] = null;
 		this.builds++;
-		this.running++;
+		const run = this.runs.start();
 		if (!joined) this.pend(this.pendingRender, id);
 		const start = performance.now();
 		device.createRenderPipelineAsync(descriptor).then(
 			(pipeline) => {
 				this.pipelines.release(descriptor);
-				this.running--;
+				this.runs.end(run);
 				if (joined) this.joins.built(template, performance.now() - start);
 				if (DEV) this.buildTimes?.note(template, performance.now() - start);
 				this.built(this.renderPipelines, this.pendingRender, id, pipeline);
 			},
 			(error: unknown) => {
 				this.pipelines.release(descriptor);
-				this.running--;
+				this.runs.end(run);
 				if (!joined) return this.refusedOnce({ id, template, permutation, descriptor }, error);
 				this.builds--;
 				this.joins.failed(template, error);
@@ -1848,16 +1852,16 @@ export class WebGPUBackend {
 	 */
 	private retryRefused(): void {
 		const build = this.retries.shift() as RefusedBuild;
-		this.running++;
+		const run = this.runs.start();
 		this.device.createRenderPipelineAsync(build.descriptor).then(
 			(pipeline) => {
 				this.pipelines.release(build.descriptor);
-				this.running--;
+				this.runs.end(run);
 				this.built(this.renderPipelines, this.pendingRender, build.id, pipeline);
 			},
 			(error: unknown) => {
 				this.pipelines.release(build.descriptor);
-				this.running--;
+				this.runs.end(run);
 				this.builds--;
 				this.pendingRender.delete(build.id);
 				// A pipeline destroyed meanwhile is no loss.
