@@ -5513,11 +5513,10 @@ impl FrameGraph {
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Taa, taa_built, FrameGraph::declare_again);
-        let fog_built = self.fog.is_some() && {
-            let steps = self.fog_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
+        let fog_built = self.fog.is_some_and(|fog| {
+            self.fog_steps()
+                .request_pipelines(pipelines, fog.clouds, pipelines_built)
+        });
         self.note_built(BuiltGroup::Fog, fog_built, FrameGraph::declare_again);
         let steps_built = (self.screen_steps() || self.ssr.is_some()) && {
             let steps = self.ao_steps();

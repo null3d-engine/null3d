@@ -2594,12 +2594,6 @@ impl SceneSettings {
         let drawn = (self.fog_slices >> self.fog_halvings.min(31)).max(fog_volume::SLICES_PER_ROW);
         let [x, y, z, _] = self.lighting.sun_direction;
         let [r, g, b, _] = self.lighting.sun_color;
-        // One value for the whole view, so the fog's shaders read nothing more.
-        let through = if self.cloud_shading {
-            crate::cloud_shadow::light_through(self, at.map(|value| value as f32))
-        } else {
-            1.0
-        };
         Some(FogVolumeFrame {
             volumetric,
             slices: self.fog_slices,
@@ -2612,7 +2606,8 @@ impl SceneSettings {
             perspective: matches!(lens, Lens::Perspective(_)),
             camera: at,
             sun_direction: [x, y, z],
-            sun_color: [r * through, g * through, b * through],
+            sun_color: [r, g, b],
+            clouds: self.cloud_shadows.is_some(),
         })
     }
 

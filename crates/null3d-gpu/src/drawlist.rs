@@ -1077,6 +1077,10 @@ pub mod permutation {
     /// The low bit of the debug view's number in the debug view template's variants: 0 normals,
     /// 1 depth, 2 overdraw, 3 wireframe.
     pub const DEBUG_VIEW_LOW: u32 = 1024;
+    /// The volumetric fog's steps under clouds that shade the scene: the sun's light in the fog takes
+    /// the clouds' mean shade. It shares [`DEBUG_VIEW_LOW`]'s value: only the debug view template
+    /// lists that bit, and only the fog's steps list this one.
+    pub const CLOUD_FOG: u32 = DEBUG_VIEW_LOW;
     /// The high bit of the debug view's number.
     pub const DEBUG_VIEW_HIGH: u32 = 2048;
     /// The debug view of levels of detail: each draw takes its level's color, a fading band dithers
@@ -1193,7 +1197,7 @@ pub mod permutation {
     pub const WEIGHTED: u32 = 1 << 31;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 37] = [
+    pub const NAMES: [(&str, u32); 38] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1206,6 +1210,7 @@ pub mod permutation {
         ("AREA_LIGHTS", AREA_LIGHTS),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
+        ("CLOUD_FOG", CLOUD_FOG),
         ("DEBUG_VIEW_HIGH", DEBUG_VIEW_HIGH),
         ("PREPASS", PREPASS),
         ("HALF", HALF),
@@ -1235,10 +1240,11 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 5] = [
+    pub const SHARED: [(&str, &str); 6] = [
         ("FXAA", "AREA_LIGHTS"),
         ("CASTER_OFFSET", "UPSCALE"),
         ("BLOOM", "PICK"),
+        ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
         ("DEPTH_MULTISAMPLED", "CARDS"),
     ];
