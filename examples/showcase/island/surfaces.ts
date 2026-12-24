@@ -124,6 +124,9 @@ const LIP_STEP: f32 = 0.004;
 /// The share of a board's width between its gaps, and the number of a board with little damage.
 const PLANK_SHARE: f32 = 0.7;
 const PLANK_CLEAN: f32 = 10.0;
+/// Where that board's smooth length starts, and how long it is, as shares of the scan.
+const PLANK_START: f32 = 0.03;
+const PLANK_LENGTH: f32 = 0.58;
 
 /// How far the plaster at a place has come off, over any wall's own threshold: more of it low down.
 /// High up, only the middle of a wide patch comes off, so no small hole reads as a stain from afar.
@@ -170,10 +173,11 @@ fn surface(input: SurfaceInput) -> Surface {
         place += sin(vec2f(3.7, 7.3) * floor(area)) * 5.0;
     }
     if (material.planks > 0.5) {
-        // Small painted parts take the middle of one board, back and forth, so no gap between the
-        // scan's boards crosses a slat.
+        // Small painted parts take the smooth middle of one board, back and forth, so no gap between
+        // the scan's boards crosses a slat, and no scratch shows as a carving with its mirror image.
         let wide = PLANK_SHARE / material.planks;
         place.x = (PLANK_CLEAN + 0.5 * (1.0 - PLANK_SHARE)) / material.planks + wide * abs(fract(place.x / (2.0 * wide)) * 2.0 - 1.0);
+        place.y = PLANK_START + PLANK_LENGTH * abs(fract(place.y / (2.0 * PLANK_LENGTH)) * 2.0 - 1.0);
     }
     if (material.unwrapped > 0.5) {
         let across1 = cross(n, dp1);
@@ -312,7 +316,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
     if (material.courses > 0.0) {
         // Blocks lie in rows, each row shifted and each block with a tone of its own.
-        let laid = vec2f(dot(p, along), -dot(p, up)) / vec2f(material.courses * BLOCK_LONG, material.courses);
+        let laid = select(vec2f(dot(p, along), -dot(p, up)), input.uv * material.unwrapped, material.unwrapped > 0.5) / vec2f(material.courses * BLOCK_LONG, material.courses);
         let line = floor(laid.y);
         let slid = laid.x + random2(vec2f(line, 3.5));
         let block = vec2f(random2(vec2f(floor(slid), line)), random2(vec2f(line, floor(slid) + 0.5)));
@@ -338,6 +342,8 @@ fn surface(input: SurfaceInput) -> Surface {
         color *= mix(vec3f(1.0), vec3f(0.5, 0.5, 0.44), band);
         let weed = (1.0 - smoothstep(0.02, 0.34, height)) * (0.55 + 0.45 * value2(vec2f(side * 7.0, p.y * 11.0)));
         color = mix(color, vec3f(0.035, 0.05, 0.02), 0.85 * weed);
+        // Farther down the growth is thicker and less light reaches it.
+        color *= mix(vec3f(0.3, 0.46, 0.3), vec3f(1.0), smoothstep(-4.5, -0.2, p.y));
         // Under the water the stone has no film of its own to shine.
         soaked = max(soaked, 0.6 * band) * smoothstep(-0.15, 0.05, p.y);
         roughness = mix(1.0, roughness, smoothstep(-0.15, 0.05, p.y));

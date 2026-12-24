@@ -21,7 +21,8 @@ import { Noise, random } from '../../lib/procedural';
 import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
 import { dirtMesh } from './dirt';
 import { createFountain, STREAMS, stainStreams } from './fountain';
-import { FOOTPATHS, FOUNTAIN_WATER, STAIR_HALF, underChurch, WAY_HALF } from './ground';
+import { addGardenSoil, type Garden, gardenWalls, houseGardens, type Place } from './gardens';
+import { FOOTPATHS, FOUNTAIN_WATER, footpath, STAIR_HALF, underChurch, WAY_HALF } from './ground';
 import {
 	HOUSES_MODEL,
 	type HouseLook,
@@ -43,6 +44,7 @@ import {
 	QUAY_FROM,
 	QUAY_TO,
 	quayWallZ,
+	SEA_LEVEL,
 	sandWidth,
 	TOWN,
 	townShare,
@@ -72,6 +74,7 @@ import {
 	sailboat,
 	shrub,
 	streetLamp,
+	triangle,
 	turned,
 	wallLantern,
 } from './kit';
@@ -92,6 +95,7 @@ import {
 	circleRadius,
 	doorOf,
 	drawnGround,
+	facedGround,
 	groundHeight,
 	HOLES,
 	inWater,
@@ -143,6 +147,7 @@ import {
 } from './surfaces';
 import { footprints, trackLine, trackMesh } from './tracks';
 import { climberOf } from './vines';
+import { insideHouses } from './weeds';
 
 /** How far a road's surface lies above the ground it cuts, in meters. */
 /** How far past a road's edge a retaining wall stands, how far behind it the cut is read, and its limits. */
@@ -761,14 +766,24 @@ const PATH_LIFT = 0.035;
 const PATH_STEP = 0.4;
 const PATH_ACROSS = [-1, -0.5, 0, 0.5, 1] as const;
 
-/** The footpaths over the town's banks: trodden earth that follows the ground, thinnest at its edges. */
+/** The half width of the way round a house to its garden, in meters. */
+const GARDEN_PATH_HALF = 0.55;
+
+/**
+ * The footpaths over the town's banks, and the ways round the houses to their gardens: trodden earth
+ * that follows the ground, thinnest at its edges.
+ */
 function footpathMesh(): Build {
 	const b = build();
-	for (const path of FOOTPATHS) {
+	const paths = [
+		...FOOTPATHS.map((path) => ({ path, wide: PATH_HALF, step: PATH_STEP })),
+		...townGardens().map(({ path }) => ({ path, wide: GARDEN_PATH_HALF, step: 2 * PATH_STEP })),
+	];
+	for (const { path, wide: halfWidth, step } of paths) {
 		const line = path.flatMap(([ax, az], k) => {
 			const next = path[k + 1];
 			if (!next) return [[ax, az] as const];
-			const count = Math.ceil(hypot(next[0] - ax, next[1] - az) / PATH_STEP);
+			const count = Math.ceil(hypot(next[0] - ax, next[1] - az) / step);
 			return Array.from({ length: count }, (_, i) => {
 				const t = i / count;
 				return [ax + (next[0] - ax) * t, az + (next[1] - az) * t] as const;
@@ -781,12 +796,12 @@ function footpathMesh(): Build {
 			const [cx, cz] = line[Math.min(line.length - 1, k + 2)] as readonly [number, number];
 			const long = hypot(cx - ax, cz - az) || 1;
 			// The path swells and narrows as people step around each other.
-			const half = PATH_HALF * (1 + 0.22 * noise.value2(x * 0.5, z * 0.5));
+			const half = halfWidth * (1 + 0.22 * noise.value2(x * 0.5, z * 0.5));
 			const ends = Math.min(1, k / 2, (line.length - 1 - k) / 2);
 			for (const t of PATH_ACROSS) {
 				const [px, pz] = [x - ((cz - az) / long) * t * half, z + ((cx - ax) / long) * t * half];
 				const edge = 1 - Math.abs(t);
-				b.positions.push(px, drawnGround(px, pz) + PATH_LIFT * (0.35 + edge), pz);
+				b.positions.push(px, facedGround(px, pz) + PATH_LIFT * (0.35 + edge), pz);
 				const tone = 0.92 + 0.16 * noise.value2(px * 1.3 + 7, pz * 1.3) + 0.08 * edge;
 				b.colors.push(0.58 * tone, 0.48 * tone, 0.35 * tone);
 				b.uvs.push(edge * half * (0.4 + 0.6 * ends), 0);
@@ -807,7 +822,69 @@ const TRODDEN_SHARE = 0.6;
 /** How far off a road's edge its trodden side reaches, in meters. */
 const TRODDEN_REACH = 2.6;
 
-/** The dark earth along the town's walls, before its doors and beside its roads. */
+/** How far past the town's edge the houses keep gardens, in meters. */
+export const GARDEN_MARGIN = 70;
+/** How far a garden's ground keeps from the road's edge, in meters. */
+const GARDEN_ROAD = 0.9;
+/** How far a garden keeps from every house, in meters: less than the room to walk round one. */
+const GARDEN_HOUSE = 0.7;
+let gardens: Garden[] | undefined;
+
+/** The gardens of the town's houses, found once. */
+export function townGardens(): readonly Garden[] {
+	if (gardens) return gardens;
+	const walled = onRetainingWall();
+	const housed = insideHouses(LOTS, GARDEN_HOUSE);
+	const floor = squareFloor();
+	gardens = houseGardens(
+		// The country's houses bring walled plots of their own.
+		HOUSE_LOTS.filter(
+			(lot) =>
+				lot.garden < 0 && hypot(lot.x - TOWN.x, lot.z - TOWN.z) < TOWN.radius + GARDEN_MARGIN,
+		),
+		{
+			height: drawnGround,
+			free: (x, z) =>
+				roadEdge(x, z) > GARDEN_ROAD &&
+				!inWater(x, z) &&
+				harbourShare(x, z) < 0.05 &&
+				!housed(x, z) &&
+				!walled(x, z) &&
+				!underChurch(x, z) &&
+				footpath(x, z) < 0.05 &&
+				(Math.abs(x - floor.x) > floor.halfX + 1 || Math.abs(z - floor.z) > floor.halfZ + 1),
+		},
+	);
+	return gardens;
+}
+
+/** The length of a stretch of a garden's wall, in meters, and the wall's height over the ground. */
+const GARDEN_WALL_STEP = 2.6;
+const GARDEN_WALL = 0.42;
+
+/** Builds the low dry stone wall round each garden, as part of the town's stone. */
+function buildGardenWalls(b: Build): Build {
+	for (const garden of townGardens()) {
+		const line = gardenWalls(garden, GARDEN_WALL_STEP);
+		const last = line.length - 2;
+		for (let k = 0; k <= last; k++) {
+			const [ax, az] = line[k] as Place;
+			const [cx, cz] = line[k + 1] as Place;
+			// The wall sinks into the ground at both of its ends.
+			wallStretch(
+				b,
+				{ x: ax, y: drawnGround(ax, az), z: az },
+				{ x: cx, y: drawnGround(cx, cz), z: cz },
+				k === 0 ? 0.08 : GARDEN_WALL,
+				fieldStoneTone(ax, az),
+				k === last ? 0.08 : GARDEN_WALL,
+			);
+		}
+	}
+	return b;
+}
+
+/** The dark earth along the town's walls, before its doors, beside its roads and in its gardens. */
 function townDirt(): Build {
 	const walled = onRetainingWall();
 	const floor = squareFloor();
@@ -823,7 +900,7 @@ function townDirt(): Build {
 			if (off > 0.7 && off < TRODDEN_REACH) beside.push([x, z]);
 		}
 	const lots = HOUSE_LOTS.filter((lot) => hypot(lot.x - TOWN.x, lot.z - TOWN.z) < TOWN.radius);
-	return dirtMesh(
+	const dirt = dirtMesh(
 		lots,
 		{
 			height: drawnGround,
@@ -836,6 +913,8 @@ function townDirt(): Build {
 		},
 		beside,
 	);
+	addGardenSoil(dirt, townGardens(), facedGround);
+	return dirt;
 }
 
 /** One straight piece of a house's way, widened a little on each side where a wall must leave a gap. */
@@ -1130,13 +1209,16 @@ function stairsMesh(): Build {
 
 /**
  * The court walks that carry each flight round its court to the door: the mapped stone tops, the
- * face that holds them above the bank, and the coping where the two meet.
+ * face that holds them above the bank, and the coping where the two meet. The paving and the coping
+ * are one mesh and the face another, as they take different stone.
  */
-function courtWalkMesh(): Build {
-	const b = build();
-	b.mapped = true;
+function courtWalkMeshes(): { paving: Build; face: Build } {
+	const paved = build();
+	const walls = build();
+	paved.mapped = true;
+	walls.mapped = true;
 	const top: Color = [0.86, 0.81, 0.71];
-	const face: Color = [0.78, 0.73, 0.63];
+	const face: Color = [0.6, 0.47, 0.29];
 	const coping: Color = [0.93, 0.9, 0.82];
 	/** A face whose winding puts its front to a direction, whatever the walk's line does. */
 	const facing = (
@@ -1146,6 +1228,7 @@ function courtWalkMesh(): Build {
 		p3: readonly number[],
 		front: readonly number[],
 		color: Color,
+		b = paved,
 	) => {
 		const [e1, e2] = [
 			[
@@ -1269,7 +1352,7 @@ function courtWalkMesh(): Build {
 					[iqx, q.y - 0.02, iqz],
 					[ipx, p.y - 0.02, ipz],
 					[-p.ux, 0, -p.uz],
-					face,
+					top,
 				);
 				facing(
 					[p.ox, py, p.oz],
@@ -1277,7 +1360,7 @@ function courtWalkMesh(): Build {
 					[q.ox, q.y - 0.02, q.oz],
 					[p.ox, p.y - 0.02, p.oz],
 					[p.ux, 0, p.uz],
-					face,
+					top,
 				);
 				continue;
 			}
@@ -1289,6 +1372,7 @@ function courtWalkMesh(): Build {
 				[p.ox, p.ground, p.oz],
 				front,
 				face,
+				walls,
 			);
 			// The coping: a flat band along the walk's outer edge, with a small upstand.
 			const [cpx, cpz] = [
@@ -1317,7 +1401,7 @@ function courtWalkMesh(): Build {
 			);
 		}
 	});
-	return b;
+	return { paving: paved, face: walls };
 }
 
 /** The half width of a court walk, in meters: its inner edge meets the court wall's face. */
@@ -2045,6 +2129,86 @@ function wetStone({ materials, textures }: SketchContext, part: Part) {
 	});
 }
 
+/** How deep a wall's foot goes into the sea's bed, in meters. */
+const FOOT_DEEP = 0.8;
+
+/** The height of a sea wall's foot between two places: under the lowest bed that lies along it. */
+function wallFootOver([ax, az]: Place, [bx, bz]: Place): number {
+	const steps = Math.max(1, Math.ceil(hypot(bx - ax, bz - az) / 3));
+	let low = Number.POSITIVE_INFINITY;
+	for (let k = 0; k <= steps; k++) {
+		const t = k / steps;
+		low = Math.min(low, groundHeight(ax + (bx - ax) * t, az + (bz - az) * t));
+	}
+	return Math.min(low, SEA_LEVEL) - FOOT_DEEP;
+}
+
+/** The distance between the stones that lie at a sea wall's foot, in meters, and their sizes. */
+const RUBBLE_STEP = 1.1;
+const RUBBLE_SIZES = [0.28, 0.95] as const;
+/** The tones of the stones at a wall's foot: gray limestone, and stone grown over with weed. */
+const RUBBLE_TONES: readonly Color[] = [
+	[0.4, 0.42, 0.34],
+	[0.3, 0.36, 0.24],
+	[0.2, 0.27, 0.13],
+	[0.14, 0.2, 0.09],
+];
+/** The rings of a stone between its poles, and its sides. */
+const RUBBLE_RINGS = 3;
+const RUBBLE_SIDES = 6;
+
+/** One rough stone, half sunk in the ground below it. */
+function rubbleStone(b: Build, x: number, z: number, size: number, color: Color): void {
+	const y = groundHeight(x, z) + size * 0.12;
+	const turn = placeShare(x, z, 141) * Math.PI * 2;
+	const at = (ring: number, side: number): readonly [number, number, number] => {
+		const up = Math.PI * (ring / (RUBBLE_RINGS + 1));
+		const way = turn + ((side % RUBBLE_SIDES) / RUBBLE_SIDES) * Math.PI * 2;
+		const pole = ring === 0 || ring > RUBBLE_RINGS;
+		const rough =
+			0.78 + 0.42 * placeShare(x + ring * 3.7, z + (pole ? 0 : side % RUBBLE_SIDES), 142);
+		const out = pole ? 0 : Math.sin(up) * size * rough;
+		return [
+			x + Math.cos(way) * out * 1.25,
+			y + Math.cos(up) * size * 0.72 * rough,
+			z + Math.sin(way) * out,
+		];
+	};
+	for (let ring = 0; ring <= RUBBLE_RINGS; ring++)
+		for (let side = 0; side < RUBBLE_SIDES; side++) {
+			const [a, c, d, e] = [
+				at(ring, side),
+				at(ring, side + 1),
+				at(ring + 1, side + 1),
+				at(ring + 1, side),
+			];
+			if (ring === 0) triangle(b, a, d, e, color);
+			else if (ring === RUBBLE_RINGS) triangle(b, a, c, d, color);
+			else quad(b, a, c, d, e, color);
+		}
+}
+
+/** Heaps loose stones on the bed along a sea wall's foot, which break the line where the two meet. */
+function footRubble(
+	b: Build,
+	[ax, az]: Place,
+	[bx, bz]: Place,
+	[nx, nz]: readonly [number, number],
+): void {
+	const count = Math.max(1, Math.round(hypot(bx - ax, bz - az) / RUBBLE_STEP));
+	for (let k = 0; k < count; k++) {
+		const t = (k + 0.5) / count;
+		const [mx, mz] = [ax + (bx - ax) * t, az + (bz - az) * t];
+		// The ground that stays dry has no fallen stones on it.
+		if (groundHeight(mx + nx, mz + nz) > SEA_LEVEL - 0.8) continue;
+		const share = (salt: number) => placeShare(mx, mz, salt);
+		const size = RUBBLE_SIZES[0] + (RUBBLE_SIZES[1] - RUBBLE_SIZES[0]) * share(143) ** 2;
+		const out = size * 0.4 + 1.5 * share(144) ** 2;
+		const tone = RUBBLE_TONES[Math.floor(share(145) * RUBBLE_TONES.length)] as Color;
+		rubbleStone(b, mx + nx * out, mz + nz * out, size, tone);
+	}
+}
+
 /** The harbour: a vertical stone quay, stone moles, pontoons, a paved breakwater and moored boats. */
 /** The quay's wall along the harbour's head, west to east, with each point's way out over the water. */
 function quayLine(): { x: number; y: number; z: number; nx: number; nz: number; wide: number }[] {
@@ -2310,8 +2474,10 @@ function createHarbour(
 		quad(b, reach(p), reach(q), [q.x, q.y, q.z], [p.x, p.y, p.z], paving);
 		quad(b, [p.x, p.y, p.z], [q.x, q.y, q.z], reach(q), reach(p), paving);
 		wallStone.mapped = true;
-		quad(wallStone, [q.x, -3, q.z], [p.x, -3, p.z], [p.x, p.y, p.z], [q.x, q.y, q.z], edge);
-		quad(wallStone, [p.x, -3, p.z], [q.x, -3, q.z], [q.x, q.y, q.z], [p.x, p.y, p.z], edge);
+		const foot = wallFootOver([p.x + p.nx, p.z + p.nz], [q.x + q.nx, q.z + q.nz]);
+		quad(wallStone, [q.x, foot, q.z], [p.x, foot, p.z], [p.x, p.y, p.z], [q.x, q.y, q.z], edge);
+		quad(wallStone, [p.x, foot, p.z], [q.x, foot, q.z], [q.x, q.y, q.z], [p.x, p.y, p.z], edge);
+		footRubble(wallStone, [p.x, p.z], [q.x, q.z], [p.nx, p.nz]);
 		wallStone.mapped = false;
 		coping(b, [p.x, p.y, p.z], [q.x, q.y, q.z], [p.nx, p.nz], edge);
 	}
@@ -2356,38 +2522,53 @@ function createHarbour(
 		wallStone.mapped = true;
 		for (const side of [1, -1]) {
 			const [ox, oz] = [nx * side, nz * side];
+			const foot = wallFootOver([ax + ox * 1.3, az + oz * 1.3], [bx + ox * 1.3, bz + oz * 1.3]);
 			quad(
 				wallStone,
 				[bx + ox, pierTop, bz + oz],
 				[ax + ox, pierTop, az + oz],
-				[ax + ox, -3, az + oz],
-				[bx + ox, -3, bz + oz],
+				[ax + ox, foot, az + oz],
+				[bx + ox, foot, bz + oz],
 				edge,
 			);
 			quad(
 				wallStone,
 				[ax + ox, pierTop, az + oz],
 				[bx + ox, pierTop, bz + oz],
-				[bx + ox, -3, bz + oz],
-				[ax + ox, -3, az + oz],
+				[bx + ox, foot, bz + oz],
+				[ax + ox, foot, az + oz],
 				edge,
 			);
 		}
+		const foot = wallFootOver([bx - nx, bz - nz], [bx + nx, bz + nz]);
 		quad(
 			wallStone,
 			[bx - nx, pierTop, bz - nz],
 			[bx + nx, pierTop, bz + nz],
-			[bx + nx, -3, bz + nz],
-			[bx - nx, -3, bz - nz],
+			[bx + nx, foot, bz + nz],
+			[bx - nx, foot, bz - nz],
 			edge,
 		);
 		quad(
 			wallStone,
 			[bx + nx, pierTop, bz + nz],
 			[bx - nx, pierTop, bz - nz],
-			[bx - nx, -3, bz - nz],
-			[bx + nx, -3, bz + nz],
+			[bx - nx, foot, bz - nz],
+			[bx + nx, foot, bz + nz],
 			edge,
+		);
+		for (const side of [1, -1])
+			footRubble(
+				wallStone,
+				[ax + nx * side, az + nz * side],
+				[bx + nx * side, bz + nz * side],
+				[(nx / half) * side, (nz / half) * side],
+			);
+		footRubble(
+			wallStone,
+			[bx + nx, bz + nz],
+			[bx - nx, bz - nz],
+			[(bx - ax) / length, (bz - az) / length],
 		);
 		wallStone.mapped = false;
 	};
@@ -3410,17 +3591,22 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, night: Nightwork): 
 function createKeeps(ctx: SketchContext, surfaces: Surfaces): Object3D[] {
 	const { scene, geometry } = ctx;
 	const mesh = geometry.fromArrays(finish(keep()));
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(stairsMesh())),
-		material: surfaces.rubble,
-		receiveShadows: true,
-	});
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(courtWalkMesh())),
-		material: surfaces.rubble,
-		castShadows: true,
-		receiveShadows: true,
-	});
+	const walk = courtWalkMeshes();
+	for (const [stone, name, castShadows] of [
+		[stairsMesh(), 'flags', false],
+		[walk.paving, 'flags', true],
+		[walk.face, 'rubble', true],
+	] as const)
+		surfaces.later(
+			scene.createMesh({
+				mesh: geometry.fromArrays(finish(stone)),
+				material: surfaces.rubble,
+				castShadows,
+				receiveShadows: true,
+			}),
+			name,
+			WALL_STONE,
+		);
 	return KEEPS.map(([x, z, y]) =>
 		scene.createMesh({
 			mesh,
@@ -4108,7 +4294,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 		);
 	surfaces.later(
 		scene.createMesh({
-			mesh: geometry.fromArrays(finish(stoneWalls().mesh)),
+			mesh: geometry.fromArrays(finish(buildGardenWalls(stoneWalls().mesh))),
 			material: surfaces.rubble,
 			receiveShadows: true,
 			castShadows: true,
@@ -4207,6 +4393,7 @@ function landmarkSurfaces(
 		hue: 0.6,
 		drift: 0.5,
 		unwrapped: 1.3,
+		courses: 0.55,
 	});
 	const shaft = townSurface(ctx, scans, 'plaster', { unwrapped: 1.6, drift: 0.3 });
 	const walls = townSurface(ctx, scans, 'plaster', {

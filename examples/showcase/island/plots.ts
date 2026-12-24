@@ -2,6 +2,7 @@
 // grass, with trodden strips between them. The ground's splat map and the plants both read them.
 import { math } from '@null3d/engine';
 import { Noise } from '../../lib/procedural';
+import { CROP_KINDS, type CropKind } from './crops';
 
 const noise = new Noise(59);
 const { smoothstep } = math;
@@ -72,14 +73,6 @@ export function plotAt(x: number, z: number, out: Plot): void {
 const PLANT_STEP = 1.05;
 /** How near a row's middle a place must lie to take a plant. */
 const ON_ROW = 0.93;
-/** The greens of one garden's crop: herbs, vegetables and young vines. */
-const CROPS = [
-	[0.2, 0.3, 0.08],
-	[0.13, 0.22, 0.07],
-	[0.27, 0.33, 0.13],
-	[0.17, 0.25, 0.13],
-] as const;
-
 /** One plant of a garden's row, in the shape that the scene's small growth stands in. */
 export interface RowPlant {
 	x: number;
@@ -88,6 +81,7 @@ export interface RowPlant {
 	turn: number;
 	scale: number;
 	tint: readonly [number, number, number];
+	crop: CropKind;
 }
 
 /** The plants of every garden inside a circle, on the open and gentle ground that `free` tells. */
@@ -107,15 +101,16 @@ export function gardenRows(
 			if (hypot(x - cx, z - cz) > radius) continue;
 			plotAt(x, z, plot);
 			if (plot.row < ON_ROW || !free(x, z)) continue;
-			const crop = CROPS[Math.floor((plot.use / GARDENS) * CROPS.length)] ?? CROPS[0];
+			const at = Math.floor((plot.use / GARDENS) * CROP_KINDS.length);
 			const shade = 0.8 + 0.4 * tone;
 			plants.push({
 				x,
 				y: height(x, z) - 0.04,
 				z,
 				turn: own * Math.PI * 2,
-				scale: 0.28 + 0.22 * own,
-				tint: [crop[0] * shade, crop[1] * shade, crop[2] * shade],
+				scale: 0.85 + 0.4 * own,
+				tint: [shade, shade, shade],
+				crop: CROP_KINDS[at] ?? 'herb',
 			});
 		}
 	return plants;

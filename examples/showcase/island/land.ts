@@ -407,10 +407,10 @@ export function createLand(ctx: SketchContext): Terrain {
 			layers: [litter(size), dryGrass(size), 'rock', beachSand(size)],
 		}),
 		layers: [
-			{ tile: 3, contrast: 0.6 },
-			{ tile: 3.5, contrast: 0.6 },
+			{ tile: 3, farTile: 22, contrast: 0.6 },
+			{ tile: 3.5, farTile: 26, contrast: 0.6 },
 			{ tile: 8, farTile: 64, contrast: 0.6, porosity: 0.6 },
-			{ tile: 5.6, contrast: 0.6, variation: 0.8, porosity: 1 },
+			{ tile: 5.6, farTile: 34, contrast: 0.6, variation: 0.8, porosity: 1 },
 		],
 		splat,
 		splatResolution: detail.splat,

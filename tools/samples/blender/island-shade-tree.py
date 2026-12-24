@@ -105,6 +105,10 @@ def add_sway(obj, top, reach):
     mesh.loops.foreach_get('vertex_index', loops)
     layer.data.foreach_set('uv', values[loops].ravel())
     mesh.uv_layers.active = mesh.uv_layers[0]
+    # White, so the wood has the same vertex layout as the leaves.
+    white = mesh.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT')
+    white.data.foreach_set('color', np.ones(len(mesh.vertices) * 4, np.float32))
+    mesh.color_attributes.active_color = white
 
 
 def picture_material(source, normals):
@@ -266,7 +270,9 @@ def leaves(places, share, grow, mat, name, top, reach, seed):
         light = 0.5 + 0.22 * rng.random()
         # A share of the sprays shows its leaves' pale undersides.
         silver = 0.35 if rng.random() < 0.22 else 0.0
-        color = (light * (0.85 + 0.2 * young + silver), light * (0.97 + 0.08 * young + silver), light * (1.0 - 0.2 * young + silver * 1.4))
+        # At most one, so the colors fit in bytes.
+        color = tuple(min(1.0, light * tone) for tone in (
+            0.85 + 0.2 * young + silver, 0.97 + 0.08 * young + silver, 1.0 - 0.2 * young + silver * 1.4))
         card(b, p - along * size * 0.5, along, facing, size, (u, v, u + 0.5, v + 0.5), color, heart,
              sway_of(place, top, reach), fold=0.14, bend=0.6)
     return b.build(name, mat)

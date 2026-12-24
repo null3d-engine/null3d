@@ -567,7 +567,7 @@ def oleander_cards(spec, plant, places, rng):
 TREES = {
     'cypress': dict(
         grow=cypress, bark='cypress', cards=2400, card=0.85, lift=0.1, scatter=0.35, centered=0.45,
-        cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0),
+        cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0), brightest=1.0,
         up=0.45, depth=0.55, tent=True, shade=0.55,
         levels=(
             dict(branches=1, sides=2, thin=2, error=0.03),
@@ -576,15 +576,15 @@ TREES = {
     ),
     'stone-pine': dict(
         grow=stone_pine, bark='pine', cards=700, card=1.5, lift=0.45, scatter=0.25, centered=0.5,
-        cells=(0, 1, 2, 3), fold=0.06, bend=0.55, flare=0.8, sides=(13, 8, 4), tint=(1.0, 1.0, 1.0), up=0.85,
+        cells=(0, 1, 2, 3), fold=0.06, bend=0.55, flare=0.8, sides=(13, 8, 4), tint=(1.0, 1.0, 1.0), brightest=1.0, up=0.85,
     ),
     'olive': dict(
         grow=olive, bark='olive', cards=900, card=0.95, lift=0.15, scatter=0.45, centered=0.3,
-        cells=(0, 1, 2, 3), fold=0.12, bend=0.6, flare=0.5, sides=(10, 7, 4), tint=(1.0, 1.0, 1.0), up=0.5,
+        cells=(0, 1, 2, 3), fold=0.12, bend=0.6, flare=0.5, sides=(10, 7, 4), tint=(1.0, 1.0, 1.0), brightest=1.0, up=0.5,
     ),
     'holm-oak': dict(
         grow=holm_oak, bark='holm', cards=1800, card=1.0, lift=0.1, scatter=0.4, centered=0.5,
-        cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.75, sides=(15, 9, 4), tint=(1.0, 1.0, 1.0),
+        cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.75, sides=(15, 9, 4), tint=(1.0, 1.0, 1.0), brightest=1.0,
         up=0.5, depth=0.6,
         levels=(
             dict(branches=1, sides=2, thin=2, error=0.03),
@@ -659,7 +659,7 @@ def main():
         # with the sky showing only between the tufts' outer leaves. A cypress stands as a vertical
         # column, so its cards catch less of the sun than a broad crown's do; the green is set bright
         # enough that the crown reads green against turf in the engine instead of black.
-        'cypress': lambda rng: clump_atlas(1024, rng, 760, 0.045, 0.55, ([0.18, 0.33, 0.14], [0.21, 0.37, 0.17], [0.15, 0.3, 0.13]), [0.2, 0.17, 0.12], 0.45),
+        'cypress': lambda rng: clump_atlas(1024, rng, 760, 0.045, 0.55, ([0.25, 0.31, 0.185], [0.29, 0.355, 0.22], [0.21, 0.285, 0.17]), [0.2, 0.17, 0.12], 0.45),
         'stone-pine': lambda rng: needle_atlas(1024, rng),
         'olive': lambda rng: sprig_atlas(1024, rng, 170, 0.13, 0.17, ([0.35, 0.41, 0.27], [0.3, 0.37, 0.23]), 0.3, [0.36, 0.33, 0.28], 0.6, (0.35, 0.9), 4),
         # Small oval leaves, 2 to 4 cm on a card, dark and waxy, many to a spray.

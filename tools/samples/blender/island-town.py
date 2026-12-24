@@ -770,8 +770,25 @@ def church(model, detail):
             (s * 10.4, 6.4, -14.4), (s * 10.4, 6.4, 12.4),
             (s * 6.1, 9.2, 12.4), (s * 6.1, 9.2, -14.4),
         ], WHITE, 1.1)
-    stone.revolve(0, -14, [(0, 6.0), (8.6, 6.0)], 12 if fine else 8, PALE, 1.6,
-                  start=math.pi / 2, sweep=math.pi)
+    round_wall = lambda rings: stone.revolve(
+        0, -14, rings, 24 if fine else 8, PALE, 1.6, start=math.pi / 2, sweep=math.pi)
+    round_wall([(0, 6.0), (8.6, 6.0)])
+    if fine:
+        # A plinth, a course under the windows and a cornice under the eaves run round the apse, flat
+        # strips divide it, and a window stands in each of its three middle bays.
+        round_wall([(-0.7, 6.35), (0.45, 6.35), (0.55, 6.25), (0.56, 6.0)])
+        round_wall([(2.62, 6.0), (2.66, 6.13), (2.8, 6.13), (2.88, 6.0)])
+        round_wall([(7.85, 6.0), (7.9, 6.16), (8.1, 6.16), (8.2, 6.24), (8.32, 6.38), (8.55, 6.38)])
+        bay = math.pi / 5
+        facing = lambda a: (math.sin(a), 0.0, math.cos(a))
+        on_wall = lambda a, y: (math.sin(a) * 5.98, y, -14 + math.cos(a) * 5.98)
+        for k in range(1, 5):
+            a = math.pi / 2 + bay * k
+            for low, high in ((0.55, 2.64), (2.86, 7.88)):
+                stone.bar(on_wall(a, low), on_wall(a, high), facing(a), 0.56, 0.14, PALE, 1.6)
+        for k in (-1, 0, 1):
+            a = math.pi + bay * k
+            window(glass, stone, on_wall(a, 3.4), facing(a), 0.95, 2.7, segments=10)
     apse_sides = 10 if fine else 6
     for k in range(apse_sides):
         a0 = -math.pi / 2 + math.pi * k / apse_sides
