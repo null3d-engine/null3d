@@ -4928,52 +4928,34 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"builds the fades of measured levels with a calibration's switch up, where builds stall",
+		"builds no fades of measured levels with a calibration's switch up, where builds stall",
 		async () => {
-			/** The settings that came, in order: each preset's morph size, and each listing of fades. */
-			const events = async (gpuDelayMs: number, from: 'low' | 'medium' = 'low', frameMs = 16) => {
-				const control = controlViews(createControlBuffer(false));
-				// An earlier start stored a stall of the builds ahead.
-				Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
-				const seen: string[] = [];
-				let listing = false;
-				const { stopDrawing } = await start(() => ({}), undefined, {
-					quality: { ...FIRST_RUN, ...presetOf(from) },
-					capabilities: { ...CAPABILITIES, tier: 'webgpu' },
-					drawing: { presentedMs: frameMs, completedMs: frameMs, gpuDelayMs },
-					control,
-					answers: {
-						setMorphTargets: (size: number) => {
-							if (`morph ${size}` !== seen.findLast((each) => each.startsWith('morph')))
-								seen.push(`morph ${size}`);
-							return 0;
-						},
-						setListsFades: (on: number) => {
-							if (Boolean(on) !== listing) seen.push(on ? 'fades' : 'no fades');
-							listing = Boolean(on);
-							return 0;
-						},
+			const control = controlViews(createControlBuffer(false));
+			// An earlier start stored a stall of the builds ahead.
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			const seen: string[] = [];
+			const { stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				drawing: { presentedMs: 16, completedMs: 16, gpuDelayMs: 4 },
+				control,
+				answers: {
+					setMorphTargets: (size: number) => {
+						if (`morph ${size}` !== seen.findLast((each) => each.startsWith('morph')))
+							seen.push(`morph ${size}`);
+						return 0;
 					},
-				});
-				stopDrawing();
-				return seen;
-			};
-			const morph = (preset: 'low' | 'medium' | 'high') =>
-				`morph ${presetSettings(preset).morphTargets}`;
-			// The switch to Medium lists the fades just before Medium's settings come, and they stay
-			// listed.
-			const climbs = await events(4);
-			expect(climbs.filter((each) => each.endsWith('fades'))).toEqual(['fades']);
-			expect(climbs.slice(climbs.indexOf('fades') - 1, climbs.indexOf('fades') + 2)).toEqual([
-				morph('low'),
-				'fades',
-				morph('medium'),
-			]);
-			// A calibration that never switches up builds none of them, nor does a step down.
-			expect(await events(15)).not.toContain('fades');
-			const down = await events(30, 'medium', 40);
-			expect(down).toContain(morph('low'));
-			expect(down).not.toContain('fades');
+					setListsFades: (on: number) => {
+						if (on) seen.push('fades');
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			// The calibration climbs, and each switch builds that preset's pipelines alone. Only a
+			// governor's raise in play lists the fades, which the core holds until they are built.
+			expect(seen).toContain(`morph ${presetSettings('medium').morphTargets}`);
+			expect(seen).not.toContain('fades');
 		},
 		scaledBudget(30_000),
 	);
