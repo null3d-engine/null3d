@@ -541,7 +541,7 @@ scene.createInstances(fern, 200, { material: plant, colors: true });
 scene.createInstances(shrub, 80, { material: plant, colors: true });
 ```
 
-Export models that share a shader with the same vertex attributes too. Keep cut-out leaves and solid parts in separate materials, because the cut-out test slows solid parts on every frame.
+Export models that share a shader with the same vertex attributes too. Keep every vertex color at or below 1: the asset tool packs those into bytes and leaves others as floats, which makes a second vertex layout. Put the strength past 1 in the instance colors. Keep cut-out leaves and solid parts in separate materials, because the cut-out test slows solid parts on every frame.
 
 ### Questions for the review
 

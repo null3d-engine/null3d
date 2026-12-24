@@ -348,6 +348,8 @@ function layScatters<T extends Omit<Scatter, 'color'>>(
 			}),
 			roughness: 0.8,
 			specularIntensity: 0.4,
+			// They lie on what faces up, and end before a steep side would pull them long.
+			angleFade: [0.6, 0.95],
 		}),
 		colors: true,
 	});
@@ -549,19 +551,20 @@ export function createGroundStones(
 	scans: Scans,
 ): void {
 	const kinds = [
-		{ stones: groundStones(), tones: STONE_TONES, detail: 1 },
-		{ stones: strayGravel(), tones: STRAYS.tones, detail: 0 },
-	].flatMap(({ stones, tones, detail }) =>
+		{ stones: groundStones(), tones: STONE_TONES, detail: 1, foot: 0.05 },
+		{ stones: strayGravel(), tones: STRAYS.tones, detail: 0, foot: 0 },
+	].flatMap(({ stones, tones, detail, foot }) =>
 		tones.map((tone, k) => ({
 			tone,
 			detail,
+			foot,
 			mine: stones.filter((_, stone) => stone % tones.length === k),
 		})),
 	);
-	kinds.forEach(({ tone, detail, mine }, shape) => {
+	kinds.forEach(({ tone, detail, foot, mine }, shape) => {
 		const mesh = geometry.fromArrays(whitened(rock(610 + shape, detail, [1, 0.6, 0.78])));
 		const batch = scene.createInstances(mesh, mine.length, {
-			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot: 0.05 }),
+			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot }),
 			receiveShadows: true,
 		});
 		mine.forEach(({ x, z, size, turn }, row) => {
