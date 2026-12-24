@@ -8,7 +8,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings, SkyWhole, second_sun, sky_light, sky_whole}
-#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march, cloud_start}
+#import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
 
 struct Step {
     /// The texels across a side of each face at the level that the draw fills.
@@ -95,6 +95,7 @@ fn fs_sky(@builtin(position) position: vec4f) -> @location(0) vec4f {
         -whole.sun_direction,
         vec3f(0.0),
         base,
+        CLOUD_OPAQUE,
     );
     let field =
         CloudField(

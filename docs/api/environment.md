@@ -193,6 +193,8 @@ export default defineSketch(async ({ scene, assets }) => {
 | `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
 | `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
 
+A cloud in front of the sun or the moon glows around it. A thin cloud shows the disc inside a soft glow a few degrees wide. The glow fades steadily as the cloud gets thicker, and a thick cloud hides the disc and the glow. A layered cloud on High and Ultra still shows a wide patch of moonlight when it is thick. The glow takes the color and the strength of the light behind the cloud, so it grows as that light rises. It shows with flat, volumetric and layered clouds, and it needs no setting. The sky's environment map leaves the glow out, so the glow does not change the light on the scene. On Low, the analytic sky that stands in draws no such glow.
+
 The sky's light is in the units of a directional light's intensity, so the exposure that suits the scene's lights suits the sky. It does not move a light: set the main light's direction and color with it, or take them from [`timeOfDay`](#time-of-day).
 
 The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.

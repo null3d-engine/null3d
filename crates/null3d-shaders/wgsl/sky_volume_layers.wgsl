@@ -24,7 +24,8 @@
 #import null3d::tonemap
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::backdrop::box_corner
-#import null3d::atmosphere::{cloud_body, hg_phase}
+#import null3d::atmosphere::{cloud_body, cloud_glow, cloud_slant, hg_phase}
+#import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
 #import null3d::sky_scattering::{SkyValues, medium_at, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
@@ -783,6 +784,9 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     let band = edge_ramp(clamp(values.cloud_place.z, 0.0, 1.0));
     let edge_start = band.x;
     let edge_end = band.y;
+    // Toward a light the march goes on through a cloud that the light still shines through.
+    let toward = max(dot(d, sun), dot(d, moon)) > CLOUD_GLOW_NEAR;
+    let opaque = select(0.01, CLOUD_GLOW_ENDS, toward);
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
     var weighted = 0.0;
@@ -1231,7 +1235,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         sigma0 = sigma1;
         smooth0 = smooth1;
         here = next;
-        if (transmittance < 0.01) {
+        if (transmittance < opaque) {
             break;
         }
     }
@@ -1314,7 +1318,25 @@ fn layered_clouds(d: vec3f, steps: u32, pixel: f32) -> vec4f {
     var behind = vec4f(0.0);
     let front = plane_layers(d, pixel, select(0.0, distance, clouds.a > 0.0), &behind);
     clouds += behind * (1.0 - clouds.a);
-    return front + clouds * (1.0 - front.a);
+    clouds = front + clouds * (1.0 - front.a);
+    // The light at the camera of the sun and the moon behind the clouds shines through them. The
+    // clouds' own light already holds the wide light that one turn in a drop sends to the camera. The
+    // glow stays under the share of that light that the cloud lets through, so it is gone in a thick one.
+    let up = vec3f(0.0, 1.0, 0.0);
+    let r = values.air.ground.w + values.layered.z;
+    let left = 1.0 - clouds.a;
+    let once = -left * log(max(left, CLOUD_GLOW_ENDS));
+    let sun_cos = dot(d, values.sun.xyz);
+    let moon_cos = dot(d, values.moon.xyz);
+    let sun_wide = cloud_phase(sun_cos) * once;
+    let moon_wide = cloud_phase(moon_cos) * once;
+    let sun_glow =
+        min(cloud_glow(sun_cos, clouds.a, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
+    let moon_glow =
+        min(cloud_glow(moon_cos, clouds.a, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
+    let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
+        + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
+    return vec4f(clouds.rgb + through, clouds.a);
 }
 
 /// The march's steps for the setting `steps`, up to the count that the finest reference spends.
