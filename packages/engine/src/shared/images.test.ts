@@ -5,6 +5,7 @@ import {
 	PERMUTATION_TONE_MAP,
 	TEMPLATE_CUSTOM_FIRST,
 } from '../generated/gpu';
+import { ShaderLoadError } from '../gpu/shader-load-error';
 import { controlViews, createControlBuffer, Slot } from './control';
 import {
 	type CustomShader,
@@ -349,6 +350,30 @@ describe("custom materials' builds that load on first use", () => {
 		table.addBuilds(template, PERMUTATION_SKIN, 'the network failed');
 		expect(() => table.buildsReady(template, skinned, 'wgsl')).toThrow(
 			'E1424: the builds of a custom shader did not load: the network failed.',
+		);
+	});
+
+	test('come one by one on the dev server, and one that failed leaves its objects out alone', () => {
+		const table = new ImageTable();
+		const asks: number[] = [];
+		table.askBuilds = (_, word) => asks.push(word);
+		table.setShader(template, { ...later(), words: true });
+		expect(table.buildsReady(template, skinned, 'wgsl')).toBe(false);
+		expect(table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toBe(false);
+		expect(asks).toEqual([skinned, PERMUTATION_SKIN]);
+		table.addBuilds(template, skinned, { a: build(skinned) });
+		expect(table.buildsReady(template, skinned, 'wgsl')).toBe(true);
+		expect(table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toBe(false);
+		table.addBuilds(template, PERMUTATION_SKIN, { fault: 'the WGSL has a fault' });
+		expect(() => table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toThrow(ShaderLoadError);
+	});
+
+	test('fail with E1424 when the request for a build of the dev server failed', () => {
+		const table = new ImageTable();
+		table.setShader(template, { ...later(), words: true });
+		table.addBuilds(template, PERMUTATION_SKIN, 'Failed to fetch');
+		expect(() => table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toThrow(
+			'E1424: the builds of a custom shader did not load: Failed to fetch.',
 		);
 	});
 

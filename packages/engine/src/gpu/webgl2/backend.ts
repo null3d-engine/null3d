@@ -19,6 +19,7 @@
 // Draw lists give depth as WebGPU's reversed depth. The backend draws it in its depth mode, and
 // turns clear values and viewport depth ranges around for standard depth.
 
+import { messageOf } from '../../errors/message';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import type { DepthMode } from '../../page/switches';
@@ -26,7 +27,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
@@ -39,6 +40,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import {
 	MissingVariantError,
 	reportMissingVariant,
@@ -597,6 +599,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * program has linked a second time after Safari's random Metal fault.
 	 */
 	private readonly swapping = new Map<string, { program: Program; relinked: boolean }>();
+	/** In development builds, the programs of replaced shaders whose compile has not started. */
+	private readonly swapsToBuild = new Set<string>();
 	/**
 	 * The device shaders that load another module when a pipeline needs builds with other fixed
 	 * bits. Without it, every pipeline's build must be in the shaders that the backend got.
@@ -913,7 +917,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * material's shader. Pipelines whose shaders arrived are created first.
 	 */
 	get building(): boolean {
-		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
+		if (DEV && (this.images.replaced.length > 0 || this.swapsPending > 0)) this.swapReplaced();
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
 		this.queue?.look();
 		const compiling = this.compiling;
@@ -925,7 +929,7 @@ export class WebGL2Backend implements ViewHolder {
 				compiling.pop();
 			}
 		}
-		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
+		return compiling.length > 0 || this.parked.size > 0 || this.swapsPending > 0;
 	}
 
 	/** In development builds, the shaders whose programs took longest, with their times. */
@@ -944,15 +948,53 @@ export class WebGL2Backend implements ViewHolder {
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
-		return this.compiling.length + this.parked.size + this.swapping.size;
+		return this.compiling.length + this.parked.size + this.swapsPending;
+	}
+
+	/** The programs of replaced shaders that wait for their build, compile or link. */
+	private get swapsPending(): number {
+		return this.swapsToBuild.size + this.swapping.size;
 	}
 
 	/**
-	 * Compiles each program of a custom material whose shader a hot update replaced again, in the
-	 * background where the context can, and swaps each in once it has linked. The old program
-	 * draws until then, so no frame loses the material's objects. A link that fails with Safari's
-	 * random Metal fault is done once more, also in the background. A program that fails to link
-	 * otherwise keeps the old one and logs why.
+	 * Starts to compile the new program of a replaced shader under `key`, the key of the old one, and
+	 * returns false while its build of the shader loads.
+	 */
+	private buildSwap(key: string): boolean {
+		// A program that its last pipeline let go meanwhile stays gone.
+		if (!this.programs.has(key)) return true;
+		const [owner, word, role] = key.split(' ');
+		const template = Number(owner);
+		const permutation = Number(word);
+		const defined = this.templates[template] as GlslTemplate;
+		const build = buildPermutation(defined, permutation);
+		try {
+			if (!this.images.buildsReady(template, build, 'glsl')) return false;
+		} catch (error) {
+			this.keepOld(messageOf(error));
+			return true;
+		}
+		const waits = this.queue !== undefined;
+		const program = createProgram(this.gl, defined, permutation, role === 'mask', waits);
+		program.background = true;
+		this.queue?.add(program);
+		this.swapping.set(key, { program, relinked: false });
+		return true;
+	}
+
+	/** Logs why the objects of a replaced shader keep the old one. */
+	private keepOld(reason: string): void {
+		console.error(
+			`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${reason}`,
+		);
+	}
+
+	/**
+	 * Compiles each program of a custom material whose shader a hot update replaced again, each once
+	 * its build of the new shader has loaded, in the background where the context can, and swaps
+	 * each in once it has linked. The old program draws until then, so no frame loses the material's
+	 * objects. A link that fails with Safari's random Metal fault is done once more, also in the
+	 * background. A program that fails to link otherwise keeps the old one and logs why.
 	 */
 	private swapReplaced(): void {
 		if (!DEV) return;
@@ -961,21 +1003,17 @@ export class WebGL2Backend implements ViewHolder {
 			const shader = this.images.shaders.get(template);
 			// A template that no pipeline has used takes the new shader at its first use.
 			if (!shader || !this.templates[template]) continue;
-			const defined = customTemplate(shader);
-			this.templates[template] = defined;
+			this.templates[template] = customTemplate(shader);
 			for (const key of this.programs.keys()) {
-				const [owner, permutation, role] = key.split(' ');
-				if (Number(owner) !== template) continue;
+				if (Number(key.split(' ')[0]) !== template) continue;
 				const earlier = this.swapping.get(key);
 				if (earlier) this.deleteProgram(earlier.program);
-				const waits = this.queue !== undefined;
-				const program = createProgram(gl, defined, Number(permutation), role === 'mask', waits);
-				program.background = true;
-				this.queue?.add(program);
-				this.swapping.set(key, { program, relinked: false });
+				this.swapping.delete(key);
+				this.swapsToBuild.add(key);
 				this.counts.pipelines++;
 			}
 		}
+		for (const key of this.swapsToBuild) if (this.buildSwap(key)) this.swapsToBuild.delete(key);
 		for (const [key, swap] of this.swapping) {
 			const program = swap.program;
 			if (!this.compiled(program)) continue;
@@ -989,10 +1027,7 @@ export class WebGL2Backend implements ViewHolder {
 			}
 			this.swapping.delete(key);
 			if (!old || !linked) {
-				if (old)
-					console.error(
-						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${linkLogs(gl, program)}`,
-					);
+				if (old) this.keepOld(linkLogs(gl, program));
 				this.deleteProgram(program);
 				continue;
 			}
