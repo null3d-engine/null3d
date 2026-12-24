@@ -35,6 +35,9 @@ struct HeadlessPlatformOptions {
 	webgpu::ShaderStoreSettings shader_storage;
 	// Where the page's local and session notes stay between hosts. Without a folder they are absent.
 	std::string storage_folder;
+	// Where saved games keep values and scratch files. Without folders they are absent.
+	std::string save_values_folder;
+	std::string save_scratch_folder;
 	// Stream that Log writes to, or null for the standard error stream. It must outlive the platform.
 	std::ostream* log_stream = nullptr;
 	// Facts that the device facts hook reports; a zero hardware count uses the machine's count.
@@ -79,6 +82,9 @@ public:
 
 	webgpu::ShaderStoreSettings ShaderStorage() const override { return options_.shader_storage; }
 	std::string StorageFolder() const override { return options_.storage_folder; }
+	SaveFolderPaths SaveFolders() const override {
+		return {options_.save_values_folder, options_.save_scratch_folder};
+	}
 	SurfaceCapabilities SurfaceOffers() const override;
 	bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) override;
 	void ReleaseSurface() override;

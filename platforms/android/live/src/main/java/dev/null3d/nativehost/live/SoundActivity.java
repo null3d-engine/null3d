@@ -11,11 +11,14 @@ import android.view.WindowManager;
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 
+import org.json.JSONObject;
+
 /**
  * Plays the staged sketch with its sounds until the person leaves the screen, for the sound check on
  * a phone and for a person's listen. The sketch logs what the audio output took. The boolean extra
  * "silent" tells the sketch to play only the non-positional rain loop at level zero, with no sound
- * from a place, which the check must refuse.
+ * from a place, which the check must refuse. The text extra "plan" tells a sketch that has several
+ * tests which one this start runs.
  */
 public final class SoundActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DSound";
@@ -40,17 +43,23 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
         setContentView(scene);
         Log.i(TAG, "NULL3D_SOUND_DEVICE " + Build.MODEL + ", API " + Build.VERSION.SDK_INT);
         final boolean silent = getIntent().getBooleanExtra("silent", false);
-        starting = new Thread(() -> createHost(silent), "null3d-sound-start");
+        final String plan = getIntent().getStringExtra("plan");
+        starting = new Thread(() -> createHost(silent, plan), "null3d-sound-start");
         starting.start();
     }
 
-    private void createHost(boolean silent) {
+    private void createHost(boolean silent, String plan) {
         NativeHost created = null;
         try {
             created = new NativeHost(this);
             final String error =
                     created.runScript(
-                            "globalThis.__null3dSoundSilent = " + silent + ";", "sound-setup.js");
+                            "globalThis.__null3dSoundSilent = "
+                                    + silent
+                                    + "; globalThis.__null3dTestPlan = "
+                                    + JSONObject.quote(plan)
+                                    + ";",
+                            "sound-setup.js");
             if (error != null) throw new IllegalStateException(error);
             final NativeHost ready = created;
             runOnUiThread(() -> bind(ready));
@@ -115,6 +124,15 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
         new Thread(closing::close, "null3d-sound-close").start();
     }
 
+    /** Ends the sketch once. A screen that finishes calls this from its last pause, as a game does. */
+    private void closeScene() {
+        final NativeHost closing = host;
+        host = null;
+        if (closing != null) scene.closeHost(closing, () -> Log.i(TAG, "NULL3D_SOUND_CLOSED"));
+        // A start that still waits for the last game ends here.
+        else starting.interrupt();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -127,6 +145,7 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
         resumed = false;
         hide();
         super.onPause();
+        if (isFinishing()) closeScene();
     }
 
     @Override
@@ -149,13 +168,7 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
 
     @Override
     protected void onDestroy() {
-        if (host != null) {
-            scene.unbindHost();
-            close(host);
-            host = null;
-        }
+        closeScene();
         super.onDestroy();
-        // A start that still waits for the last game ends here.
-        starting.interrupt();
     }
 }

@@ -7,6 +7,7 @@
 #include "image_decode.h"
 #include "js_util.h"
 #include "platform.h"
+#include "save_hooks.h"
 #include "text.h"
 
 #include <cctype>
@@ -1490,7 +1491,8 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		return false;
 	}
 	return InstallDecoderHooks(loop, controls, exception) &&
-		InstallBlobUrlHooks(loop, controls, exception);
+		InstallBlobUrlHooks(loop, controls, exception) &&
+		InstallSaveHooks(loop, controls, exception);
 }
 
 } // namespace null3d::host

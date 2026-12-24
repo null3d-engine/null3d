@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
+        android:dataExtractionRules="@xml/null3d_data_extraction_rules"
+        android:fullBackupContent="@xml/null3d_backup_rules"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- One process runs one game, so a start from another app or a notification brings the open

@@ -115,6 +115,8 @@ const command = [
 	EAR_FILE_FLAG,
 	...MIXER_SOURCES,
 	join(ROOT, 'native/host/app_sound.cpp'),
+	join(ROOT, 'native/host/save_files.cpp'),
+	join(ROOT, 'native/host/save_hooks.cpp'),
 	join(ROOT, 'native/host/sound_hooks.cpp'),
 	join(ROOT, 'native/host/structured_clone.cpp'),
 	join(ROOT, 'native/host/web_storage.cpp'),

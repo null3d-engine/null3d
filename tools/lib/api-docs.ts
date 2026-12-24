@@ -39,6 +39,11 @@ export const API_PACKAGES: readonly ApiPackage[] = [
 		import: '@null3d/engine/cache',
 	},
 	{
+		entry: 'packages/engine/src/store.ts',
+		source: 'packages/engine/src',
+		import: '@null3d/engine/store',
+	},
+	{
 		entry: 'packages/engine/src/math/index.ts',
 		source: 'packages/engine/src',
 		import: '@null3d/engine/math',

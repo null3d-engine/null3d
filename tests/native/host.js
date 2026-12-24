@@ -637,6 +637,44 @@ async function runHostHookTests() {
 	check(host.postToMain === undefined, 'the main host has postToMain');
 	check(host.setWorkerMessageHandler === undefined, 'the main host has setWorkerMessageHandler');
 	check(host.heapBytes() === 0, 'heapBytes did not return zero');
+	check(host.saves && typeof host.saves === 'object', 'the saved-games hooks are missing');
+	for (const name of ['get', 'set', 'delete', 'names'])
+		check(typeof host.saves[name] === 'function', `__null3dHost.saves.${name} is not a function`);
+	check((await host.saves.get('game', 'missing')) === undefined, 'a missing saved value read back');
+	await host.saves.set('game', 'text', 'level 3 \u{1F3AE}');
+	check((await host.saves.get('game', 'text')) === 'level 3 \u{1F3AE}', 'saved text differs');
+	await host.saves.set('game', 'empty', '');
+	check((await host.saves.get('game', 'empty')) === '', 'empty saved text differs');
+	const savedBytes = new Uint8Array([0, 1, 2, 255]);
+	await host.saves.set('game', 'bytes', savedBytes.buffer);
+	const readBytes = await host.saves.get('game', 'bytes');
+	check(
+		readBytes instanceof ArrayBuffer &&
+			new Uint8Array(readBytes).every((byte, i) => byte === savedBytes[i]) &&
+			readBytes.byteLength === savedBytes.length,
+		'saved bytes differ',
+	);
+	check(
+		JSON.stringify(await host.saves.names('game')) === '["bytes","empty","text"]',
+		'saved names differ',
+	);
+	await host.saves.delete('game', 'text');
+	check((await host.saves.get('game', 'text')) === undefined, 'a deleted saved value stayed');
+	await host.saves.delete('game', 'text');
+	await host.saves.set('game', 'bytes', new ArrayBuffer(0));
+	const emptyBytes = await host.saves.get('game', 'bytes');
+	check(
+		emptyBytes instanceof ArrayBuffer && emptyBytes.byteLength === 0,
+		'empty saved bytes differ',
+	);
+	let totalFault;
+	try {
+		await host.saves.set('game', 'big', new ArrayBuffer((4 << 20) + 1));
+	} catch (error) {
+		totalFault = error.fault;
+	}
+	check(totalFault === 'total', `a value past its limit gave fault ${totalFault}`);
+	check((await host.saves.get('game', 'big')) === undefined, 'a refused saved value stayed');
 
 	const firstNow = host.now();
 	check(typeof firstNow === 'number' && Number.isFinite(firstNow), 'now() is not a number');

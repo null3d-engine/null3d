@@ -440,6 +440,8 @@ export interface NativeHostHooks {
 	storageRemoveItem?(kind: 'local' | 'session', key: string): void;
 	storageClear?(kind: 'local' | 'session'): void;
 	storageKeys?(kind: 'local' | 'session'): string[];
+	/** The app's saved games, when the host keeps them in files. */
+	saves?: NativeSaves;
 	sceneCanvasToken?(): number;
 	displayIntervalMs?(): number;
 	thermal?(): string;
@@ -516,6 +518,17 @@ export interface NativeUiHooks {
 	sendLabelFrame(snapshot: ArrayBuffer): void;
 	clearLabels(viewToken: number): void;
 	stats?(): Partial<HostUiStats>;
+}
+
+/**
+ * The app's saved games: named text or bytes kept by one writer of the whole process. Each promise
+ * rejects with an error whose `fault` names the reason: `damaged`, `total`, `room` or `storage`.
+ */
+export interface NativeSaves {
+	get(store: string, name: string): Promise<string | ArrayBuffer | undefined>;
+	set(store: string, name: string, value: string | ArrayBuffer): Promise<void>;
+	delete(store: string, name: string): Promise<void>;
+	names(store: string): Promise<string[]>;
 }
 
 export interface NativeNetworkRequest {

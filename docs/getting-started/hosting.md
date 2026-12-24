@@ -239,6 +239,8 @@ A repeat visit starts sooner when the browser keeps what the first visit downloa
 
 The HTTP cache and a service worker's cache keep files, so a repeat visit downloads less. The code cache and the cache of derived data keep the work done on those files, so a repeat visit skips it. A page whose KTX2 files are all in it never downloads the transcoder, and a repeat load of a model skips the parse. The browser can delete any of them to free space, and the engine then downloads or makes the data again.
 
+A player's progress is no cache, because nobody can make it again. Save it with [`openStore`](../api/store.md), and read [when a browser deletes it](../api/store.md#when-a-browser-deletes-saved-games).
+
 ## Let browsers keep the build files
 
 Every engine thread loads its own copy of its script and of the core's loader. When the host lets the browser keep those files, each copy after the first comes from the cache. When the host asks the browser to check each file again, the copies wait for one another, one round trip each. A computer with many cores starts many threads, and on a slow phone connection one round trip can take more than half a second.

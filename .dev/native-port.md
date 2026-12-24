@@ -189,6 +189,7 @@ a missing one.
 | Device facts: `navigator.userAgent`, `hardwareConcurrency`, `screen`, `matchMedia`, `devicePixelRatio`, `location`, `crossOriginIsolated` | The capability checks, presets and page code | The platform, as facts about the device | A1 |
 | Streams: `DecompressionStream`, `CompressionStream`, `WritableStream` | Area lights, OpenEXR panoramas, SPZ splats and the module loader | The shared host | A3 |
 | Storage: `crypto.subtle`, `indexedDB`, `caches`, `navigator.storage` | The caches of converted models and textures | Nobody at first: the caches stay off. A5 decides if start time needs one | A5 |
+| Saved games: `openStore` of `@null3d/engine/store`, which uses `indexedDB` in a browser | A game that keeps its progress | The shared host, with one file for each value (section 7) | A3 |
 | 2D canvas: `OffscreenCanvas` | Eight demos, frame captures and the device checks | Open: section 10 | A3 |
 | Page and input: `document`, `window`, HTML elements, input events, `navigator.getGamepads` | The engine's page code and the demo pages | The Android app takes the page's part | A2 |
 | Video: the `<video>` element, for video textures | The engine's page code | The platform's video player | A3 |
@@ -1107,6 +1108,67 @@ runs these controls, and the details, smaller accepted draws and hashes are in
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode, sound and lifecycle services. Section 6
 gives its build and smoke test.
+
+### Saved games
+
+A game saves with `openStore`, the same call as in the browser ([D-486](decisions/D-486-saved-games.md)).
+The checks of names and values, the limits and the order of the calls are the same code. Only the
+place of the values differs: `store/indexed-db.native.ts` takes the place of the browser's database.
+
+- Each value is one file in the app's private folder `files/null3d-store`. The file's name is the
+  value's name in hexadecimal digits, so no name can mean another path. The file starts with a
+  16-byte head: `N3DS`, version 1, a byte that says text or bytes, two unused bytes, a 32-bit length
+  and a CRC32 over the kind byte and the value bytes, with both numbers in the phone's byte order.
+  A file shorter than its head, with a wrong mark, version or kind, a length past 4 MB or not equal
+  to the file size, a wrong checksum, or text bytes that are not UTF-8 gives `E1603`, and never
+  "no value". The reader checks the head before it allocates the bytes of the value.
+- `openStore(name)` checks the store by calling `names(store)`. The first host call from
+  `openStore`, `get`, `set`, `delete` or `names` opens the folders, counts the value files and
+  removes dead part files from the scratch folder. A folder that cannot be read rejects with
+  `E1602`, never as an empty store. Each of those four calls owns a hold for the close.
+- One writer serves the whole process on its own thread (`SaveFiles`). The calls of every scene and
+  worker run one after another, so a scene that opens reads what the scene before it saved. The writer
+  does not belong to a host, and a close never cuts a write. The close waits for an open save by
+  the one clock of [D-490](decisions/D-490-one-clock-for-a-close.md): for a second from the moment that the
+  script hears, and never past 4.25 s after the leave. The writer has no limit of its own. A write that
+  takes longer goes on by itself, as long as the process lives. A hook's answer returns through a
+  weak reference to its script loop: if the loop has stopped, the answer settles no promise and
+  releases its hold when the writer finishes, never touching the closed script context.
+- A write fills a second file, waits until the disk holds it, and puts it in the place of the old
+  one in one step. Then it waits for the folder too. Only then does `set` resolve. The rename is the
+  commit point: before it the old value stays; a failure to flush the folder after it, or after a
+  delete's unlink, rejects with `E1602` although the new value may already be in place
+  or the old value gone. The second file lies in Android's folder for files without a backup, on the same disk.
+  Each process of an app has one of its own. The next use deletes a part whose process number is
+  gone, while a reused number keeps it until later; part files never count toward the 20 MB, and
+  damaged value files do. The total of 20 MB holds for the stores of one process: each process
+  counts the sizes at its first save, and then only its own writes.
+- A process can end with no close at all, as after a swipe in the list of open apps. A save
+  whose promise has not resolved can then be lost, and the value before it stays. So a game saves when
+  something changes, and not only when the player leaves.
+- All stores of an app keep at most 20 MB together, as counted by the one process that runs it.
+  Android's backup takes at most 25 MB for an app and stops whole above that.
+- The app decides what Android backs up, because a library that set this would change the backup of
+  an app that already exists. The app manifests of `platforms/android/app`, `platforms/android/live`
+  and the app template `packages/cli/android-template/app` name the library's two rule files:
+  `null3d_backup_rules` for Android 10 and 11, and `null3d_data_extraction_rules` for later ones.
+  Android then backs up the saved games
+  and nothing else of the app, and it copies them to a new phone. An app that already has rules of
+  its own adds `<include domain="file" path="null3d-store" />` to them. Without any rules Android
+  backs up all files of the app, the saved games among them, and nothing at all once they pass
+  25 MB together.
+- `android:allowBackup="false"` stops the copy to the cloud. From Android 12 on, some makers'
+  phones still copy the files when the player moves to a new phone. Rules that exclude the folder
+  in both `<cloud-backup>` and `<device-transfer>` ask Android to leave it out of both.
+- `NativeHost` names the folders from its app context before it creates the host, so every host
+  that opens gets the same folders.
+
+`bun run test:native-saves` holds the writer to known answers on this computer, and kills it at many
+moments of a write. With `--hard-cut <avd>` it ends a whole emulator, in the middle of the writes and
+at once after a single one. Only that can show a write that the system still held in its memory.
+`tests/native/saves-android.ts` runs the browser's cases in the app, kills the app, and leaves it in
+each way a player can. `tools/native/android-saves.test.ts` checks the backup rules and the app
+manifests that name them.
 
 ### One graphics surface for each window
 

@@ -50,6 +50,14 @@ public:
 	// Sets where the page's local and session notes stay, before the host starts.
 	void SetStorageFolder(std::string folder) { storage_folder_ = std::move(folder); }
 	std::string StorageFolder() const override { return storage_folder_; }
+	// Sets where the app's saved games keep values and scratch files, before the host starts.
+	void SetSaveFolders(std::string values, std::string scratch) {
+		save_values_folder_ = std::move(values);
+		save_scratch_folder_ = std::move(scratch);
+	}
+	SaveFolderPaths SaveFolders() const override {
+		return {save_values_folder_, save_scratch_folder_};
+	}
 	// View metrics from the attached scene view, in CSS pixels.
 	void SetViewMetrics(
 		uint32_t view_token, double width, double height, double pixel_ratio, double inset_top,
@@ -219,6 +227,8 @@ private:
 	DeviceFacts device_info_;
 	webgpu::ShaderStoreSettings shader_storage_;
 	std::string storage_folder_;
+	std::string save_values_folder_;
+	std::string save_scratch_folder_;
 	mutable std::mutex ui_mutex_;
 	std::function<void(uint32_t, const std::string&, const std::string&)> ui_message_listener_;
 	std::function<bool(const LabelBindCommand&)> label_bind_listener_;

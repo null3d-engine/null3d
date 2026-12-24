@@ -42,6 +42,11 @@
 			"types": "./lib/cache.d.ts",
 			"default": "./lib/cache.js"
 		},
+		"./store": {
+			"null3d-source": "./src/store.ts",
+			"types": "./lib/store.d.ts",
+			"default": "./lib/store.js"
+		},
 		"./version": {
 			"null3d-source": "./src/version.ts",
 			"types": "./lib/version.d.ts",

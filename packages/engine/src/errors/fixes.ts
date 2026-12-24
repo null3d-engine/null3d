@@ -2,7 +2,8 @@
 // error table that runtime code needs. A thread loads the table when it first reports an error, so
 // the text does not weigh on a page's start. The rest of each code's docs text is in codes.ts,
 // which only the docs generator and the tests import. Codes group by area: 11xx objects
-// and handles, 12xx values, 13xx browsers and GPUs, 14xx setup and loading, 15xx rendering.
+// and handles, 12xx values, 13xx browsers and GPUs, 14xx setup and loading, 15xx rendering, 16xx
+// saved values.
 
 export const ERROR_FIXES = {
 	E1101:
@@ -174,6 +175,16 @@ export const ERROR_FIXES = {
 		"Draw into targets of one size and one sample count in each pass, and into at most four color targets. If the message names only the engine's own passes, report it with the message, the browser and the quality preset.",
 	E1506:
 		"Create the draw in the sketch's setup, and await addComputeInstances() there, before the first frame. A device that draws directly fixes that choice at its first frame, and cannot take a draw whose count the GPU writes after it. Destroy the draw to let the frames draw again.",
+	E1601:
+		'Name stores and values with 1 to 64 letters, digits, dots, dashes and underscores. Save text or bytes: turn an object into text with JSON.stringify() first. Cut text between whole characters, not inside an emoji.',
+	E1602:
+		'Tell the player that the game cannot save or load now, and try again later. Do not start a new game and save it: the old progress may still be there. A private window, a blocked third-party frame, a browser setting or a device without free space can refuse storage.',
+	E1603:
+		'Keep the damaged value until the player agrees to lose it. Then save a new value under the same name, or delete the name. To lose less, keep an earlier save under a second name.',
+	E1604:
+		'Save less: leave out what the game can work out again, delete old saves with delete(), and split a large value over several names. The value that was saved before is still there.',
+	E1605:
+		'Ask the player to free space on the device, and then save again. The value that was saved before is still there.',
 } satisfies Record<string, string>;
 
 /**

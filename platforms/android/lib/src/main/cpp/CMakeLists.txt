@@ -105,6 +105,8 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/app_sound.cpp"
     "${NULL3D_ROOT}/native/host/sound_hooks.cpp"
     "${NULL3D_ROOT}/native/host/structured_clone.cpp"
+    "${NULL3D_ROOT}/native/host/save_files.cpp"
+    "${NULL3D_ROOT}/native/host/save_hooks.cpp"
     "${NULL3D_ROOT}/native/host/web_storage.cpp"
     "${NULL3D_ROOT}/native/host/worker.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_bridge.cpp"

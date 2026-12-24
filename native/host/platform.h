@@ -460,6 +460,13 @@ public:
 		(void)too_heavy;
 	}
 
+	/** The folders in which the app's saved games keep values and scratch part files. Empty keeps none. */
+	struct SaveFolderPaths {
+		std::string values;
+		std::string scratch;
+	};
+	virtual SaveFolderPaths SaveFolders() const { return {}; }
+
 	// Network. The platform performs the request asynchronously and calls done once on completion.
 	// The default may call done inline with an unsupported error; the host posts it to the loop.
 	virtual void Fetch(NetworkRequest request, NetworkCallback done) {

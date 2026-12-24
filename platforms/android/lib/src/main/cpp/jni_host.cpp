@@ -742,7 +742,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height,
 	jdouble device_memory_gb, jboolean pointer_coarse, jboolean prefers_reduced_motion,
 	jstring color_scheme_text, jint shader_store, jstring shader_folder, jstring storage_folder,
-	jstring system, jstring asset_directory_text, jlongArray process_records) {
+	jstring save_values_folder, jstring save_scratch_folder, jstring system,
+	jstring asset_directory_text, jlongArray process_records) {
 	if (assets_object == nullptr) {
 		ThrowIllegalState(env, "the Android asset manager is null");
 		return 0;
@@ -762,6 +763,10 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	if (!FromJavaChecked(env, shader_folder, &shaders.folder)) return 0;
 	std::string storage_path;
 	if (!FromJavaChecked(env, storage_folder, &storage_path)) return 0;
+	std::string save_values_path;
+	if (!FromJavaChecked(env, save_values_folder, &save_values_path)) return 0;
+	std::string save_scratch_path;
+	if (!FromJavaChecked(env, save_scratch_folder, &save_scratch_path)) return 0;
 	if (!FromJavaChecked(env, system, &shaders.system)) return 0;
 	if (!FromJavaChecked(env, asset_directory_text, &asset_directory)) return 0;
 	shaders.mode = static_cast<null3d::host::webgpu::ShaderStoreMode>(shader_store);
@@ -796,6 +801,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 		host->platform.SetDeviceInfo(facts);
 		host->platform.SetShaderStorage(std::move(shaders));
 		host->platform.SetStorageFolder(std::move(storage_path));
+		host->platform.SetSaveFolders(
+			std::move(save_values_path), std::move(save_scratch_path));
 	} catch (const std::exception& failure) {
 		delete host;
 		ThrowIllegalState(env, std::string("cannot create the native host: ") + failure.what());

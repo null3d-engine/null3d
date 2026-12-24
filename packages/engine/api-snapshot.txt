@@ -36,6 +36,7 @@
 //   @null3d/engine/pieces-planner
 //   @null3d/engine/quality-presets
 //   @null3d/engine/stats
+//   @null3d/engine/store
 //   @null3d/engine/texture-memory
 //   @null3d/engine/version
 //   @null3d/engine/wasm/*
@@ -4485,6 +4486,18 @@ export declare function percentiles(samples: ArrayLike<number>): Percentiles;
 export declare function ratePerSecond(intervalsMs: ArrayLike<number>): null | number;
 export declare function statsText(figures: StatsFigures): string;
 
+// Entry point @null3d/engine/store
+
+export interface Store {
+	delete(name: string): Promise<void>;
+	get(name: string): Promise<Uint8Array<ArrayBuffer> | string | undefined>;
+	readonly name: string;
+	names(): Promise<string[]>;
+	set(name: string, value: ArrayBuffer | ArrayBufferView | string): Promise<void>;
+}
+
+export declare function openStore(name: string): Promise<Store>;
+
 // Entry point @null3d/engine/texture-memory
 
 export declare const BLOCK: 4;
@@ -4664,6 +4677,11 @@ declare const ERROR_FIXES: {
 	E1504: string;
 	E1505: string;
 	E1506: string;
+	E1601: string;
+	E1602: string;
+	E1603: string;
+	E1604: string;
+	E1605: string;
 };
 
 type Field<Text extends string> = Trim<Text> extends '' ? unknown : Trim<Text> extends `${infer Name}:${infer Type}` ? Squeeze<Type> extends keyof Spellings ? {

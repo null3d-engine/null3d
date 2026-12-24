@@ -552,6 +552,11 @@ const stored = await tiles.get(key);                          // Uint8Array or u
 void tiles.put(key, new Uint8Array(heights.buffer));          // writes after the call; a new version deletes the old version's entries
 // defineSketch(setup, { cache: indexedDbCache() }) keeps the engine's data in IndexedDB; false keeps none. Your own CacheStore also works. Import indexedDbCache from '@null3d/engine/cache'
 
+// saved games: import { openStore } from '@null3d/engine/store'. Works in the sketch, a worker and the page
+const store = await openStore('my-game');                     // names: 1-64 of A-Z a-z 0-9 . - _
+const saved = await store.get('progress');                    // string, Uint8Array, or undefined when never saved. Rejects when the read fails: never save a new game over it
+await store.set('progress', JSON.stringify(progress));        // resolves once stored for good; 4 MB a value, 20 MB for all stores; save when something changes, not when the player leaves
+
 const bitmap = await assets.loadImageBitmap('/ui/logo.png', { colorSpace, flipY, premultipliedAlpha });
 // relative addresses resolve against the page; errors: E1411 download, E1412 decode, E1413 CORS
 const ship = await assets.loadGltf('/models/ship.glb');        // Prefab

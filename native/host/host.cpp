@@ -8,6 +8,7 @@
 #include "jsc_glue.h"
 #include "label_snapshot.h"
 #include "null3d.h"
+#include "save_files.h"
 #include "sound_hooks.h"
 #include "text.h"
 #include "webgpu/webgpu_bridge.h"
@@ -2212,6 +2213,10 @@ bool Host::Initialize(std::string* error) {
 	}
 
 	storage_ = std::make_unique<WebStorage>(platform_.StorageFolder());
+	{
+		const Platform::SaveFolderPaths folders = platform_.SaveFolders();
+		SaveFiles::App().UseFolders(folders.values, folders.scratch);
+	}
 	frame_hub_ = std::make_shared<FrameHub>(&platform_);
 	platform_.SetFrameCallback(
 		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });

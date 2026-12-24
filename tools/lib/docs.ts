@@ -253,6 +253,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/stats', group: 'Rendering and quality' },
 	{ id: 'api/time', group: 'Utilities' },
 	{ id: 'api/math', group: 'Utilities' },
+	{ id: 'api/store', group: 'Utilities' },
 	{ id: 'api/wind', group: 'Add-on packages' },
 	{ id: 'api/particles', group: 'Add-on packages' },
 	{ id: 'api/impostors', group: 'Add-on packages' },

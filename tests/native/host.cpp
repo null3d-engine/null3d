@@ -12,6 +12,7 @@
 #include "image_decode.h"
 #include "label_snapshot.h"
 #include "platform.h"
+#include "save_files.h"
 #include "text.h"
 #include "webgpu/webgpu_bridge.h"
 
@@ -25,9 +26,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -1628,6 +1632,8 @@ int main(int argc, char** argv) {
 	const std::string storage_root = "/tmp/null3d-host-storage-" + std::to_string(getpid());
 	mkdir(storage_root.c_str(), 0700);
 	options.storage_folder = storage_root;
+	options.save_values_folder = storage_root + "/save-values";
+	options.save_scratch_folder = storage_root + "/save-scratch";
 	options.log_stream = &captured_log;
 	options.device_info = {
 		"null3D-test/1",
@@ -4610,7 +4616,34 @@ if (!hooks.audio.stats().running) throw new Error('the new context cannot open i
 		host.glue_function_count(), host.memory_wrap_count(), host.peak_job_workers(),
 		host.worker_threads_started(), host.worker_yields(), host.worker_calls_completed());
 	if (!RestartBreaksOffAScript(host)) return 1;
-	host_holder.reset();
+	{
+		// A queued save outlives the script context and still finishes whole in its writer.
+		if (!host.RunScript(
+				"for (let i = 0; i < 8; i++) "
+				"__null3dHost.saves.set('outlive', 'v' + i, new ArrayBuffer(2 << 20));",
+				"save-outlive.js", &error)) {
+			std::fprintf(stderr, "outliving save setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		host.Leave(true);
+		host.EndScripts();
+		host_holder.reset();
+		auto answer = std::make_shared<std::promise<null3d::host::SaveAnswer>>();
+		null3d::host::SaveFiles::App().Get(
+			"outlive", "v7",
+			[answer](null3d::host::SaveAnswer given) { answer->set_value(std::move(given)); });
+		auto saved = answer->get_future();
+		if (saved.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+			std::fprintf(stderr, "a save queued before the close did not finish\n");
+			return 1;
+		}
+		const auto result = saved.get();
+		if (result.fault != null3d::host::SaveFault::kNone || !result.value ||
+			result.value->bytes.size() != (2u << 20)) {
+			std::fprintf(stderr, "the save that outlived its host is not whole\n");
+			return 1;
+		}
+	}
 	if (!ACloseEndsBesideTheNext() || !CloseNamesItsSteps(platform) ||
 		!AListenerCanSaveWhileItRuns(platform) || !TheCloseOvertakesWhatWaits(platform) ||
 		!ABrokenScriptHearsNothing(platform)) {
@@ -4628,8 +4661,7 @@ if (!hooks.audio.stats().running) throw new Error('the new context cannot open i
 	if (!ContextReleaseRunsOnceOnFailure(platform)) return 1;
 	if (!FailedSetupsLeaveTheReaperFree(platform)) return 1;
 	const bool later_ok = LaterHostsWork(platform);
-	unlink((storage_root + "/web-storage.local").c_str());
-	unlink((storage_root + "/web-storage.local.new").c_str());
-	rmdir(storage_root.c_str());
-	return later_ok ? 0 : 1;
+	std::error_code cleanup_error;
+	std::filesystem::remove_all(std::filesystem::path(storage_root), cleanup_error);
+	return later_ok && !cleanup_error ? 0 : 1;
 }

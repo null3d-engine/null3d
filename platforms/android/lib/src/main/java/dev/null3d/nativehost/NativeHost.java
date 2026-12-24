@@ -126,6 +126,7 @@ public final class NativeHost implements AutoCloseable {
                         : "light";
         PLACE.take(Looper.getMainLooper().isCurrentThread() ? 0 : PLACE_LIMIT_MS);
         long created = 0;
+        final SavedGames.Folders savedGames = SavedGames.folders(application);
         try {
             created = nativeCreate(
                     assets,
@@ -141,6 +142,8 @@ public final class NativeHost implements AutoCloseable {
                     ShaderStore.mode(),
                     ShaderStore.folder(application),
                     application.getNoBackupFilesDir().getAbsolutePath(),
+                    savedGames.values,
+                    savedGames.scratch,
                     Build.FINGERPRINT,
                     assetDirectory == null ? "" : assetDirectory,
                     ShaderStore.processRecords(application));
@@ -690,6 +693,8 @@ public final class NativeHost implements AutoCloseable {
             int shaderStore,
             String shaderFolder,
             String storageFolder,
+            String saveValuesFolder,
+            String saveScratchFolder,
             String system,
             String assetDirectory,
             long[] processRecords);
