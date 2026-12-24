@@ -388,6 +388,11 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   time of each thread, the GPU time per frame and per pass, the draw calls, the triangles, the
   uploads, and the bytes that the page downloaded. On WebGL2 most phones offer no timer queries, so
   the GPU times are absent there and only the frame rate answers.
+- The windows open once the scene has settled, which the page waits up to 30 s for. The loading
+  stretch before that has figures of its own: `loading` holds a window of each second from the
+  first frame until the scene settled, with its frame count, its intervals' percentiles and each
+  frame slower than 300 ms. `settledMs` is the moment the scene settled on the page's clock, beside
+  `firstFrameMs`. A pause while the scene still loads, such as a long compile, shows only there.
 - `?slow=<ms>` reports every frame whose interval breaks that many milliseconds, each with its own
   passes rather than an average over frames: the frame's index, the time it presented, the
   intervals before and after it, whether it is the measurement's first frame, and any resize or

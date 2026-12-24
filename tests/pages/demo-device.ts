@@ -29,6 +29,13 @@ const SECONDS = Number(params.get('seconds') ?? 5);
 const SETTLE = Number(params.get('settle') ?? 0);
 /** How long the page waits for the scene to finish loading before it measures anyway. */
 const SETTLED_WAIT_MS = 30_000;
+/** The length of each window of the loading stretch, in seconds. */
+const LOADING_WINDOW_S = 1;
+/**
+ * The interval, in ms, past which a frame of the loading stretch is listed with its time: above the
+ * slowest steady frames of the slowest phone measured.
+ */
+const LOADING_SLOW_MS = 300;
 /** The windows of `SECONDS` that the page measures, one after another. The default is 1. */
 const WINDOWS = Math.max(1, Math.floor(Number(params.get('windows') ?? 1)));
 /**
@@ -253,13 +260,47 @@ run('demo-device', async () => {
 	const bytesBeforeFirstFrame = downloadedBytes();
 	note('the first frame drew');
 	// The loading overlay covers the scene, and a showcase's route stands still, until the scene has
-	// settled. Wait for that, so the measure covers the scene that a viewer sees.
+	// settled. Wait for that, so the measure covers the scene that a viewer sees. Meanwhile the page
+	// measures the loading stretch in short windows, so a pause while the scene still loads, such as
+	// a compile, shows in the figures too.
+	let settledAt: number | undefined;
+	const settledOrFailed = engine.settled.then(
+		() => {
+			settledAt = performance.now();
+			return true;
+		},
+		() => false,
+	);
+	const loadingFrom = performance.now();
+	const loading: {
+		fromMs: number;
+		frames: number;
+		seconds: number;
+		intervalMs: unknown;
+		slow: unknown;
+	}[] = [];
+	while (MEASURE && settledAt === undefined && performance.now() - loadingFrom < SETTLED_WAIT_MS) {
+		const fromMs = Math.round(performance.now());
+		const measured = await engine.measure(LOADING_WINDOW_S, { slowMs: LOADING_SLOW_MS });
+		loading.push({
+			fromMs,
+			frames: measured.frames,
+			seconds: measured.seconds,
+			intervalMs: measured.intervalMs,
+			slow: measured.slow?.map((frame) => ({
+				atMs: Math.round(frame.atMs),
+				intervalMs: Math.round(frame.intervalMs),
+			})),
+		});
+	}
 	const sceneSettled = await Promise.race([
-		engine.settled.then(
-			() => true,
-			() => false,
+		settledOrFailed,
+		new Promise<false>((resolve) =>
+			setTimeout(
+				() => resolve(false),
+				Math.max(0, SETTLED_WAIT_MS - (performance.now() - loadingFrom)),
+			),
 		),
-		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLED_WAIT_MS)),
 	]);
 	// A bisect turns shared switches off before the measure, so a pass that hangs is absent from the
 	// frames that follow.
@@ -399,6 +440,11 @@ run('demo-device', async () => {
 		measured: metrics !== undefined,
 		// False when the measure began before the scene had loaded, so the route may have stood still.
 		sceneSettled,
+		// The moment the scene settled and the start of the loading stretch, in ms from the page's
+		// start, and the stretch's windows. A slow frame's time counts from its window's first frame.
+		...(settledAt !== undefined && { settledMs: Math.round(settledAt) }),
+		loadingFromMs: Math.round(loadingFrom),
+		loading,
 		overlay: OVERLAY,
 		keepCopies: KEEP_COPIES,
 		pageFrames: pageFrames.count,
