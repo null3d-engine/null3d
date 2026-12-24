@@ -702,6 +702,11 @@ def leaf_part(spec, plant, places, rng):
                maple's outer leaves do
       slant    how steeply a card runs up from its place, out along the pad: 0.8 by default, and
                below 0 for a spray that droops
+      vary     how far a card's size strays from `card`, as a share of it: 0.2 by default
+      brim     how much smaller the cards on a pad's underside are, none by default; they turn to
+               face out from the crown and stand up, so its lower edge ends in leaves
+      tip      how much smaller the cards grow toward the plant's top, over its last quarter, none by
+               default, so a spire ends in a point
       upright  the share of the cards that stand on edge and point up, none by default, as a pine
                holds its needles
     """
@@ -711,8 +716,13 @@ def leaf_part(spec, plant, places, rng):
     center = Vector(np.array([tuple(c) for c, _, _ in plant.pads]).mean(axis=0))
     tint = Vector(spec['tint'])
     shade = spec.get('shade', 0.35)
+    vary = spec.get('vary', 0.2)
+    brim = spec.get('brim', 0.0)
+    tip = spec.get('tip', 0.0)
     for p, n, branch in places:
-        facing = (n * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
+        under = brim * float(smoothstep(0.3, -0.3, n.z)) if brim else 0.0
+        face = Vector((n.x, n.y, max(n.z, 0.15))).normalized() if under else n
+        facing = (face * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
         facing = (facing + Vector(rng.normal(0, spec['scatter'], 3))).normalized()
         slant = spec.get('slant', 0.8)
         if 'upright' in spec and rng.random() < spec['upright']:
@@ -725,7 +735,9 @@ def leaf_part(spec, plant, places, rng):
         along = out + Vector((0, 0, slant)) + Vector(rng.normal(0, 0.5, 3))
         along = (along - facing * along.dot(facing))
         along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-        size = spec['card'] * (0.8 + 0.4 * rng.random())
+        size = spec['card'] * (1 - vary + 2 * vary * rng.random()) * (1 - under)
+        if tip:
+            size *= 1 - tip * float(smoothstep(0.72, 1.0, p.z / top))
         cell = spec['cells'][int(rng.random() * len(spec['cells']))]
         cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
         base = p - along * size * spec['centered']
@@ -955,6 +967,9 @@ def stage(objects, sky, size, samples):
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = samples
     scene.cycles.device = 'CPU'
+    # A crown stacks many cutout cards in one line of sight, and a ray that runs out of see-through
+    # layers draws black.
+    scene.cycles.transparent_max_bounces = 64
     scene.render.resolution_x, scene.render.resolution_y = size
     scene.render.image_settings.file_format = 'PNG'
     return cam, low, high

@@ -192,6 +192,14 @@ describe('a waterfall’s fade into a cloud', () => {
 		await expect(fallWith({ fadeBelow: Number.NaN, spray: 0 })).rejects.toThrow(/fadeBelow/);
 		await expect(fallWith({ fadeDepth: 0, spray: 0 })).rejects.toThrow(/fadeDepth/);
 		await expect(fallWith({ clearDepth: -1, spray: 0 })).rejects.toThrow(/clearDepth/);
+		for (const color of [
+			[0.1, 0.2],
+			[0.1, 0.2, Number.NaN],
+			[0.1, -0.2, 0.3],
+		])
+			await expect(fallWith({ clearColor: color as never, spray: 0 })).rejects.toThrow(
+				/clearColor/,
+			);
 	});
 });
 
