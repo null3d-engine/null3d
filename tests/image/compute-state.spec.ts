@@ -130,6 +130,15 @@ for (const { tier, query } of TIERS) {
 		expect(faults).toEqual([]);
 	});
 
+	test(`meshes of many vertex formats draw beside a light on ${tier}`, async ({ page }) => {
+		// Each format takes buffers of its own, so a clash of their ids with the light clusters'
+		// buffers shows as a GPU error or a stopped page.
+		const faults = watchGpuFaults(page);
+		const result = await stateCase(page, query, 'formats');
+		expect(result.values).toEqual([40]);
+		expect(faults).toEqual([]);
+	});
+
 	test(`a history pass of 40 runs reads what 40 frames of one run read on ${tier}`, async ({
 		page,
 	}) => {
@@ -248,6 +257,26 @@ for (const { tier, query } of TIERS) {
 		expect(result.right?.[0] ?? 255).toBeLessThan(40);
 		expect(result.same).toBe(true);
 	});
+}
+
+// The layers of a pass and the cascades of the sun's shadow map take ids of the same table. A pass
+// takes at most 128 layers on the compute paths; WebGL2 draws at most 32.
+for (const { tier, query } of TIERS.slice(0, 2)) {
+	for (const [layers, maps] of [
+		[63, 0],
+		[64, 0],
+		[128, 0],
+		[128, 3],
+	]) {
+		test(`a history pass of ${layers} layers and ${maps} maps keeps its states under a shadowed sun on ${tier}`, async ({
+			page,
+		}) => {
+			const faults = watchGpuFaults(page);
+			const result = await stateCase(page, query, `tall-${layers}-${maps}`);
+			expect(result.values).toEqual([41, 41]);
+			expect(faults).toEqual([]);
+		});
+	}
 }
 
 for (const { tier, query } of TIERS) {

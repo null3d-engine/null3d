@@ -562,7 +562,8 @@ impl TextureStore {
     }
 
     /// Drops a texture's largest level as `how` says. Returns true when the texture moved to
-    /// another array, which changes the draw tables.
+    /// another array, which changes the draw tables. The texture keeps its levels when the store
+    /// has no room for the smaller array.
     fn drop_level(&mut self, texture: Handle, how: Drop) -> bool {
         let Ok(index) = self.handles.resolve(texture) else {
             return false;
@@ -580,8 +581,11 @@ impl TextureStore {
             ..key
         };
         let from = (slot.array, slot.layer);
+        if self.settle(&mut slot, smaller).is_err() {
+            return false;
+        }
         if how == Drop::Copy {
-            self.arrays[slot.array as usize].leaving += key.depth;
+            self.arrays[from.0 as usize].leaving += key.depth;
             slot.moving = true;
         } else if let State::Queued {
             source: Source::Data { slot: data },
@@ -595,13 +599,12 @@ impl TextureStore {
             let texels = &mut self.data[data as usize];
             texels.copy_within(words.., 0);
             texels.truncate(texels.len() - words);
-            self.arrays[slot.array as usize].mark(slot.layer, false);
+            self.arrays[from.0 as usize].mark(from.1, false);
             slot.state = State::Queued {
                 source: Source::Data { slot: data },
                 rows: 0,
             };
         }
-        self.settle(&mut slot, smaller);
         if !slot.mipmaps {
             slot.levels -= 1;
         }
@@ -954,6 +957,21 @@ mod tests {
             ..desc(1, 1)
         });
         assert!(refused.is_err(), "a one-texel texture has one level");
+    }
+
+    #[test]
+    fn a_texture_keeps_its_levels_when_no_smaller_array_fits_the_store() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 4, 256);
+        h.fill_arrays(0);
+        let arrays = h.store.arrays.len();
+        h.store.set_memory_budget(1_000_000);
+        h.frame();
+        assert_eq!(h.store.arrays.len(), arrays);
+        assert_eq!(dropped(&h, &textures), [0; 4]);
+        for texture in textures {
+            assert!(h.store.ready_layer(texture).is_some());
+        }
     }
 
     #[test]

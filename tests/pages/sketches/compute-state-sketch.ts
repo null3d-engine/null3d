@@ -17,6 +17,11 @@
 // - reset: the state starts again from zero, and a run then reads one.
 // - crowded: one run, then a scene that fills with small textures of different sizes, each of which
 //   takes a GPU texture of its own, then 40 runs. The value is 41 when the pass keeps its states.
+// - tall-<layers>-<maps>: one run of a pass of that many layers that binds that many maps, then a
+//   sun with shadows, whose cascades are layers of one texture, then 40 runs. The first and the last
+//   layer both read 41 when the pass keeps its states.
+// - formats: meshes of many vertex formats, each of which takes GPU buffers of its own, under a
+//   point light. The value is the count of meshes once the frames have drawn them.
 // - loss: two runs read two, the page loses the GPU, and one run then reads one.
 import { defineFeature, defineSketch } from '@null3d/engine';
 
@@ -234,6 +239,13 @@ for (let layer = 0; layer < 2; layer++)
 const CROWD = 480;
 const CROWD_ACROSS = 24;
 
+/** The layers and the maps of the pass in the tall case. */
+const [, LAYER_COUNT, MAP_COUNT] = /^tall-(\d+)-(\d+)$/.exec(CASE)?.map(Number) ?? [];
+
+/** The meshes of the formats case, and how many of them stand in a row. */
+const FORMATS = 40;
+const FORMATS_ACROSS = 8;
+
 const LAYERS = /* wgsl */ `
 struct ComputeBlock {
     size: vec4f,
@@ -292,6 +304,9 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pag
 				colorSpace: 'linear',
 			})
 		: undefined;
+	const passMaps = Array.from({ length: MAP_COUNT ?? 0 }, () =>
+		textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) }),
+	);
 	const field = fullscreenKept
 		? render.addPass({
 				kind: 'fullscreen',
@@ -322,8 +337,8 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pag
 				format: 'rgba16float',
 				size: CASE === 'cost' ? [256, 256] : kept ? [64, 64] : [4, 4],
 				history: !kept && !layered && !rows && !mapped,
-				layers: mapped ? 2 : layered ? 3 : 1,
-				textures: mapped ? [copyMap] : undefined,
+				layers: LAYER_COUNT ?? (mapped ? 2 : layered ? 3 : 1),
+				textures: mapped ? [copyMap] : passMaps.length > 0 ? passMaps : undefined,
 				// The cadence case draws in one frame of two from its first frame on.
 				every: cadenceKept ? 2 : undefined,
 				// Every case starts without a run, and the sequence below asks for the runs that it counts.
@@ -538,6 +553,52 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pag
 			await wait(1);
 			render.setPassSteps(field, 0);
 			values[0] = await read();
+		} else if (LAYER_COUNT !== undefined) {
+			render.setPassSteps(field, 1);
+			await wait(1);
+			render.setPassSteps(field, 0);
+			await wait(1);
+			const material = materials.standard();
+			const box = geometry.box({ width: 0.5, height: 0.5, depth: 0.5 });
+			scene.createMesh({ mesh: box, material, position: [0, 0, 1], castShadows: true });
+			scene.createDirectionalLight({ direction: [-1, -1, -1], castShadows: true });
+			await wait(5);
+			render.setPassSteps(field, 40);
+			await wait(1);
+			render.setPassSteps(field, 0);
+			values[0] = await read(0);
+			values[1] = await read(LAYER_COUNT - 1);
+		} else if (CASE === 'formats') {
+			scene.createPointLight({ position: [0, 0, 3], intensity: 20, range: 10 });
+			const material = materials.standard();
+			const corners = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+			// Each type of the positions, as whole numbers or as fractions, against each type of the
+			// normals and of the texture coordinates.
+			const positions = [
+				new Float32Array(corners),
+				...[Int8Array, Uint8Array, Int16Array, Uint16Array].flatMap((Type) =>
+					[false, true].map((normalized) => ({ array: new Type(corners), normalized })),
+				),
+			];
+			const up = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+			const normals = [new Float32Array(up), new Int8Array(up), new Int16Array(up)];
+			for (let k = 0; k < FORMATS; k++) {
+				const row = Math.floor(k / FORMATS_ACROSS);
+				const mesh = geometry.fromArrays({
+					positions: positions[k % 9] as Float32Array,
+					normals: normals[Math.floor(k / 9) % 3] as Float32Array,
+					uvs: k < 27 ? new Float32Array(8) : new Uint16Array(8),
+					indices: [0, 1, 2, 0, 2, 3],
+				});
+				scene.createMesh({
+					mesh,
+					material,
+					position: [((k % FORMATS_ACROSS) - FORMATS_ACROSS / 2) * 0.3, (row - 2) * 0.3, 0.5],
+					scale: [0.2, 0.2, 0.2],
+				});
+			}
+			await wait(10);
+			values[0] = FORMATS;
 		} else if (CASE === 'loss') {
 			render.setPassSteps(field, 1);
 			await wait(2);
@@ -604,7 +665,7 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pag
 			readFrames = result.frames;
 		}
 		page.post('state', { case: CASE, values, frames: readFrames, callMs, texels });
-	})();
+	})().catch((error) => page.post('failed', String(error)));
 
 	return { onUpdate: wake };
 });
