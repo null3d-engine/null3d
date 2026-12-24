@@ -3392,7 +3392,7 @@ describe('SketchRunner and the settled signal', () => {
 		settlesAfterWindow(scene, quiet);
 	});
 
-	it("times the quiet window on the sketch's clock, which a pause of the page stops", async () => {
+	it("times the quiet window in the frames' own time, which a pause of the page stops", async () => {
 		const scene = await settling();
 		scene.firstFrame();
 		scene.frames(50);

@@ -804,9 +804,9 @@ export class SketchRunner {
 	private settledReported = false;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
-	/** When the scene last became quiet, on the sketch's clock, or -1 while work runs. */
+	/** When the scene last became quiet, in the frames' own time, or -1 while work runs. */
 	private quietSince = -1;
-	/** When the scene last became built, on the sketch's clock, or -1 while work runs. */
+	/** When the scene last became built, in the frames' own time, or -1 while work runs. */
 	private builtQuietSince = -1;
 	/**
 	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
