@@ -21,7 +21,7 @@
 
 import { RefreshMeter } from '../render/refresh';
 import { Slot } from '../shared/control';
-import { RingSums, Role, SUM_BUSY_MS, SUM_RECORDS } from '../shared/metrics';
+import { gpuDelaySumMs, RefreshRate, RingSums, Role, SUM_RECORDS } from '../shared/metrics';
 
 const MICROSECONDS_PER_SECOND = 1_000_000;
 const MS_PER_SECOND = 1000;
@@ -67,12 +67,14 @@ export function nextDisplayRate(
 
 /**
  * Writes the display's refresh period each time the page measures a rate that a display runs at,
- * until the returned function stops it. `metrics` holds the GPU's finished frames, whose delay
- * tells a slower display from a GPU that holds the callbacks back.
+ * until the returned function stops it. `metrics` holds the GPU's finished frames, whose delay,
+ * less the time that the news of each finish takes, tells a slower display from a GPU that holds
+ * the callbacks back.
  */
 export function watchDisplay(slots: Int32Array, metrics: ArrayBufferLike): () => void {
 	const meter = new RefreshMeter();
 	const finished = new RingSums(metrics, Role.Completion);
+	const report = new RefreshRate(metrics);
 	let running = true;
 	/** The rate of the period written last, or 0 before the first. */
 	let heldHz = 0;
@@ -90,7 +92,7 @@ export function watchDisplay(slots: Int32Array, metrics: ArrayBufferLike): () =>
 				heldHz,
 				fastHz,
 				sums[SUM_RECORDS] as number,
-				sums[SUM_BUSY_MS] as number,
+				gpuDelaySumMs(sums, report.reportMs),
 			);
 			if (next > 0) {
 				heldHz = next;

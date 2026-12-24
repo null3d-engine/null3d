@@ -30,14 +30,16 @@ describe('the checks of runs from a stored calibration result', () => {
 		]);
 	});
 
-	it('fails no mark where Medium holds the target and the GPU stayed under the line at Low', () => {
-		expect(judged(low(false, 3, 4), medium(60))).toEqual([
-			expect.stringContaining('play at Low set no headroom mark, though Medium holds'),
-		]);
-	});
-
-	it('passes no mark where Medium holds the target but the GPU crossed the line at Low', () => {
-		expect(judged(low(false, 8, 11), medium(60))).toEqual([]);
+	it('fails no mark where Medium holds the target, whatever the GPU figures at Low', () => {
+		// On a Pixel 9 the busy phone town read a GPU delay past the line at Low, and Medium held
+		// the target: the delay held waits that were no work of the GPU.
+		for (const [median, p95] of [
+			[3, 4],
+			[12.6, 17.5],
+		] as const)
+			expect(judged(low(false, median, p95), medium(60))).toEqual([
+				expect.stringContaining('play at Low set no headroom mark, though Medium holds'),
+			]);
 	});
 
 	it('fails a comparison with a run at Low that gave no result', () => {
@@ -51,6 +53,11 @@ describe('the checks of runs from a stored calibration result', () => {
 			'marked at 41.2 s of play, ',
 		);
 		expect(headroomFigures(low(true, 7, 9))).toStartWith('marked, ');
+		const timed = { ...low(false, 12.6, 17.5) };
+		timed.stats = { ...timed.stats, gpuMs: { median: 8.5 }, reportDelayMs: 2.9 };
+		expect(headroomFigures(timed)).toContain(
+			'17.5 ms at the 95th percentile, a GPU time of 8.5 ms in the middle, a report delay of 2.9 ms,',
+		);
 	});
 
 	it('fails a light page that sets no mark, with the figures that say why', () => {

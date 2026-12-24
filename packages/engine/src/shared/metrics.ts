@@ -215,7 +215,18 @@ export type DrawingStep = (typeof DRAWING_STEPS)[number];
 const CHECK_MEASURES = TEXTURES_RESIDENT + 1;
 /** Float64 index of the epoch time of the first step of the start of the thread that draws. */
 const DRAWING_START = CHECK_MEASURES + 1;
-const HEADER_WORDS = 2 * (DRAWING_START + DRAWING_STEPS.length);
+/**
+ * Float64 index of the report delay, in ms: the time from the submit of work that asks the GPU for
+ * nothing to the thread that draws learning that it is finished, or 0 before the thread measured
+ * it. Every GPU delay that the engine reads holds it, however little the frame asks of the GPU.
+ */
+const REPORT_MS = DRAWING_START + DRAWING_STEPS.length;
+/**
+ * Int32 word of the readers that want the GPU's frame times alone, such as the watch for lasting
+ * headroom: the GPU timer runs for them, while the other costly figures stay off.
+ */
+const GPU_TIMES = 2 * (REPORT_MS + 1);
+const HEADER_WORDS = GPU_TIMES + 2;
 const WRITTEN = HEADER_WORDS;
 
 function recordsStart(rings: number): number {
@@ -280,6 +291,20 @@ export function sampleFrames(buffer: ArrayBufferLike, on: boolean): void {
 	const header = new Int32Array(buffer, 0, HEADER_WORDS);
 	sample(header, MEASURING, on);
 	sample(header, FIGURES, on);
+}
+
+/** Turns the GPU's frame times on or off for one reader that wants them alone. */
+export function sampleGpuTimes(buffer: ArrayBufferLike, on: boolean): void {
+	sample(new Int32Array(buffer, 0, HEADER_WORDS), GPU_TIMES, on);
+}
+
+/**
+ * The GPU delay of a window's sums, in ms in all: their busy time less the report delay of each
+ * frame, at least 0. That leaves the time the frames waited for the GPU.
+ */
+export function gpuDelaySumMs(sums: Float64Array, reportMs: number): number {
+	const delay = (sums[SUM_BUSY_MS] as number) - (sums[SUM_RECORDS] as number) * reportMs;
+	return delay > 0 ? delay : 0;
 }
 
 /** Adds a reader to one of the header's counts of readers, or takes one away. */
@@ -376,6 +401,12 @@ export class FrameRecorder {
 	 */
 	get measuring(): boolean {
 		return Atomics.load(this.views.header, MEASURING) !== 0;
+	}
+
+	/** True while any reader samples, or a reader wants the GPU's frame times alone. */
+	get timesGpu(): boolean {
+		const { header } = this.views;
+		return Atomics.load(header, MEASURING) !== 0 || Atomics.load(header, GPU_TIMES) !== 0;
 	}
 
 	/**
@@ -503,6 +534,16 @@ export class FrameRecorder {
 	/** Records the display's refresh rate, which the thread that draws measures. */
 	setRefreshHz(hz: number): void {
 		this.views.times[REFRESH_HZ] = hz;
+	}
+
+	/** The report delay in ms that the thread that draws published, or 0 before it measured one. */
+	get reportMs(): number {
+		return this.views.times[REPORT_MS] as number;
+	}
+
+	/** Records the report delay, in ms, which the thread that draws measures. */
+	setReportMs(ms: number): void {
+		this.views.times[REPORT_MS] = ms;
 	}
 
 	/** Publishes a memory figure by its `MemoryFigure` place, for the frame figures on any thread. */
@@ -762,6 +803,11 @@ export class MetricsReader {
 		return this.views.times[REFRESH_HZ] as number;
 	}
 
+	/** The report delay in ms, or 0 before the thread that draws has measured it. */
+	get reportMs(): number {
+		return this.views.times[REPORT_MS] as number;
+	}
+
 	/**
 	 * Keeps the records that the rings still hold, without turning the costly timing on: the frames
 	 * of a hold, which the engine stepped before the page could read them.
@@ -872,6 +918,14 @@ export class RefreshRate {
 	/** The refresh rate in hertz, or 0 before the thread that draws has measured it. */
 	get hz(): number {
 		return this.times[REFRESH_HZ] as number;
+	}
+
+	/**
+	 * The report delay in ms, or 0 before the thread that draws has measured it: the part of each
+	 * GPU delay that is no wait for the GPU.
+	 */
+	get reportMs(): number {
+		return this.times[REPORT_MS] as number;
 	}
 }
 

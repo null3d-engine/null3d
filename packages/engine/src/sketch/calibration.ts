@@ -29,7 +29,14 @@ import {
 	slowDisplay,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
-import { RingSums, Role, refreshRate, SUM_BUSY_MS, SUM_RECORDS } from '../shared/metrics';
+import {
+	gpuDelaySumMs,
+	RefreshRate,
+	RingSums,
+	Role,
+	refreshRate,
+	SUM_RECORDS,
+} from '../shared/metrics';
 import {
 	type CheckHost,
 	type CheckStart,
@@ -94,15 +101,17 @@ const TRIES = 2;
 
 /**
  * Draws frames for `ms`, and resolves with true when the GPU finished each of them within the
- * period of `fps` on average, so a low refresh rate is the display's own and not the GPU's. It
- * resolves with undefined when the engine stopped.
+ * period of `fps` on average, so a low refresh rate is the display's own and not the GPU's. The
+ * delays leave out the time that the news of each finish takes. It resolves with undefined when
+ * the engine stopped.
  */
 async function lightFor(host: CheckHost, ms: number, fps: number): Promise<boolean | undefined> {
 	const completed = new RingSums(host.metrics, Role.Completion);
 	if (!(await drawFor(host, ms))) return undefined;
 	completed.add();
 	const frames = completed.sums[SUM_RECORDS] as number;
-	return frames > 0 && (completed.sums[SUM_BUSY_MS] as number) * fps <= frames * 1000;
+	const delayMs = gpuDelaySumMs(completed.sums, new RefreshRate(host.metrics).reportMs);
+	return frames > 0 && delayMs * fps <= frames * 1000;
 }
 
 /** What a calibration runs with. */

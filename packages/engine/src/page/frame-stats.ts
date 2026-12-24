@@ -175,9 +175,11 @@ export interface FrameSummary {
 	 * unfinished on the GPU, so when the GPU falls behind, the figure grows to about two completed
 	 * frame intervals. With a WebGL2 fence, the engine sees completion at the first check that found
 	 * the fence signaled: after each submit, in steps of a tenth of the time between submits up to
-	 * six tenths, or at the next frame callback, so the figure rounds up to one of them. The figure ends when the thread that draws sees
-	 * the finish, so it also counts time that the thread spends blocked. In Safari, the copy of a
-	 * worker's frame to the page blocks the worker until the GPU has finished the frame.
+	 * six tenths, each after the report delay, or at the next frame callback, so the figure rounds
+	 * up to one of them. The figure ends when the thread that draws sees the finish, so it also
+	 * counts the report delay, `reportDelayMs`, and time that the thread spends blocked. In Safari,
+	 * the copy of a worker's frame to the page blocks the worker until the GPU has finished the
+	 * frame.
 	 */
 	gpuLatencyMs: Percentiles | null;
 	/** Bytes uploaded to the GPU per frame. */
@@ -377,6 +379,13 @@ export interface FrameMetrics extends FrameSummary {
 	completionSignal: 'queue' | 'fence';
 	/** The display's refresh rate in hertz, as the thread that draws measured it, or null before then. */
 	refreshHz: number | null;
+	/**
+	 * The report delay in ms, or null before the thread that draws measured it: the time from the
+	 * submit of work that asks the GPU for nothing to the news that it finished. `gpuLatencyMs`
+	 * holds it in each frame's figure. The quality governor and the watch for lasting headroom
+	 * leave it out of the GPU delays that they judge.
+	 */
+	reportDelayMs: number | null;
 	/** The page's own thread during the measurement, where the browser reports it, or null. */
 	mainThread: MainThreadStats | null;
 	/**

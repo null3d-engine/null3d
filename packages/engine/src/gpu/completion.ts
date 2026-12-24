@@ -3,9 +3,12 @@
 // engine also counts completions. WebGPU reports them through the queue. WebGL2 reports them
 // through a fence, which the thread that draws never waits on. It checks the fences at the start of
 // each frame callback, and on timers that each submit sets, at steps of a tenth of the time since the
-// previous submit, up to the share of the frame at which play shows headroom. So a frame that the GPU
-// finishes early shows it. A fence's time is that of the first check that found it signaled: never
-// before the frame's real finish, and after it by no more than the wait for that check. Tracking
+// previous submit, up to the share of the frame at which play shows headroom, each after the report
+// delay. So a frame that the GPU finishes early shows it. A fence's time is that of the first check
+// that found it signaled: never before the frame's real finish, and after it by no more than the
+// wait for that check. The report delay is the time that work which asks the GPU for nothing takes
+// to read as finished: each tracker measures it once, before the first frame, and publishes it, so
+// readers of the delays can tell the wait for the GPU from the time that the news takes. Tracking
 // runs on every frame, all the time: the thread that draws
 // holds back new frames while too many are unfinished, and the quality governor and the warm-up
 // benchmark read the records during play. Each frame costs one browser
@@ -65,7 +68,7 @@ const GIVEN_UP = 2;
 export const EARLY_CHECK_STEP_SHARE = 0.1;
 /**
  * The early checks after a submit: they reach six tenths of the time since the previous submit, the
- * share of the frame budget at which play shows headroom. A frame that the GPU finishes later reads
+ * share of the frame budget at which play shows headroom, after the report delay. A frame that the GPU finishes later reads
  * at the next frame callback, over that share either way. The submit sets each check at its own time
  * from the submit: a check that set the next would add each timer's delay to the next, and browsers
  * hold a timer that a chain of timers set for 4 ms at least. The checks that still wait are cleared
@@ -74,6 +77,10 @@ export const EARLY_CHECK_STEP_SHARE = 0.1;
 export const EARLY_CHECKS = 6;
 /** The longest time between two submits, in ms, after which a submit still sets early checks. */
 const EARLY_CHECK_GAP_MS = 250;
+/** The times that a tracker measures the report delay; the least of them counts. */
+const REPORT_SAMPLES = 5;
+/** The longest wait of one measure of the report delay, in ms, after which it counts for nothing. */
+const REPORT_LIMIT_MS = 100;
 
 // The times that `FenceCompletion` keeps, by index.
 /** When the thread last checked the fences. */
@@ -108,7 +115,17 @@ class InFlight {
 	private lastSubmits = 0;
 	private submitCount = 0;
 
-	constructor(private readonly recorder: FrameRecorder) {}
+	constructor(readonly recorder: FrameRecorder) {}
+
+	/** The frames submitted so far. */
+	get submitCalls(): number {
+		return this.submitCount;
+	}
+
+	/** True when no tracked frame waits on the GPU. */
+	idle(): boolean {
+		return this.head === this.tail;
+	}
 
 	/** Counts a submitted frame and remembers it; false when every slot is taken. */
 	push(frame: number): boolean {
@@ -236,6 +253,46 @@ class InFlight {
 	}
 }
 
+/**
+ * Measures the report delay with `time`, which times work that asks the GPU for nothing, or gives
+ * undefined when it could not. It measures while no frame waits on the GPU, and keeps the least
+ * time, so a busy moment of the browser cannot make the delay look longer: a longer one would
+ * show the GPU more room than it has. A measure during which a frame was submitted counts for
+ * nothing. It publishes the delay and resolves with the delay published, or with undefined when
+ * there is none.
+ */
+async function measureReport(
+	frames: InFlight,
+	time: () => Promise<number | undefined>,
+): Promise<number | undefined> {
+	let least = Number.POSITIVE_INFINITY;
+	for (let k = 0; k < REPORT_SAMPLES; k++) {
+		if (!frames.idle()) continue;
+		const submits = frames.submitCalls;
+		const ms = await time();
+		if (ms !== undefined && frames.submitCalls === submits && ms < least) least = ms;
+	}
+	// Each renderer measures once at its start; a later one can measure while frames of the one
+	// before it still wait on the GPU, so the least delay published counts.
+	const published = frames.recorder.reportMs;
+	if (published > 0 && published <= least) return published;
+	if (least === Number.POSITIVE_INFINITY) return undefined;
+	frames.recorder.setReportMs(least);
+	return least;
+}
+
+/** Resolves at the start of a later task, without the wait that browsers add to chained timers. */
+function nextTask(): Promise<void> {
+	return new Promise((resolve) => {
+		const channel = new MessageChannel();
+		channel.port1.onmessage = () => {
+			channel.port1.close();
+			resolve();
+		};
+		channel.port2.postMessage(0);
+	});
+}
+
 /** WebGPU: the queue resolves one promise per frame, in submit order. */
 export class QueueCompletion {
 	private readonly frames: InFlight;
@@ -259,6 +316,23 @@ export class QueueCompletion {
 	/** Tracks the frame just submitted. */
 	afterSubmit(frame: number): void {
 		if (this.frames.push(frame)) this.queue.onSubmittedWorkDone().then(this.onDone, this.onDone);
+	}
+
+	/**
+	 * Measures and publishes the report delay, before the first frame: the time from the submit of
+	 * an empty command buffer, which `submitEmpty` sends, to the queue's report that it finished.
+	 */
+	measureReport(submitEmpty: () => void): Promise<number | undefined> {
+		return measureReport(this.frames, async () => {
+			const at = performance.now();
+			try {
+				submitEmpty();
+				await this.queue.onSubmittedWorkDone();
+			} catch {
+				return undefined;
+			}
+			return performance.now() - at;
+		});
 	}
 
 	/** Frames submitted that the GPU has not finished, apart from those given up. */
@@ -291,6 +365,8 @@ export class FenceCompletion {
 	/** The timers of the latest submit's early checks, which `checksSet` counts. */
 	private readonly checks: ReturnType<typeof setTimeout>[] = [];
 	private checksSet = 0;
+	/** The report delay in ms, which each early check waits after its step, or 0 before it is measured. */
+	private reportMs = 0;
 	/**
 	 * The early check of the fences, made once so that setting it allocates nothing. Once every fence
 	 * signaled, it clears the checks that still wait.
@@ -309,8 +385,8 @@ export class FenceCompletion {
 
 	/**
 	 * Places a fence after the frame just submitted, and sets the early checks, each at its own step
-	 * of a share of the time since the previous submit. The checks of the submit before that still
-	 * wait end: these check its fence too.
+	 * of a share of the time since the previous submit, after the report delay. The checks of the
+	 * submit before that still wait end: these check its fence too.
 	 */
 	afterSubmit(frame: number): void {
 		const { seen } = this;
@@ -325,8 +401,35 @@ export class FenceCompletion {
 		this.clearChecks();
 		const step = gap * EARLY_CHECK_STEP_SHARE;
 		for (let k = 0; k < EARLY_CHECKS; k++)
-			this.checks[k] = setTimeout(this.earlyCheck, step * (k + 1));
+			this.checks[k] = setTimeout(this.earlyCheck, this.reportMs + step * (k + 1));
 		this.checksSet = EARLY_CHECKS;
+	}
+
+	/**
+	 * Measures and publishes the report delay, before the first frame: the time from a fence that
+	 * follows no work to the first check that finds it signaled. The browser updates a fence's state
+	 * only between tasks, so the checks come at the start of each task, as soon as the thread can.
+	 * `next` waits for the next task.
+	 */
+	async measureReport(next: () => Promise<void> = nextTask): Promise<number | undefined> {
+		const { gl } = this;
+		const report = await measureReport(this.frames, async () => {
+			const at = performance.now();
+			const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+			gl.flush();
+			if (!fence) return undefined;
+			try {
+				while (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) {
+					if (performance.now() - at > REPORT_LIMIT_MS) return undefined;
+					await next();
+				}
+				return performance.now() - at;
+			} finally {
+				gl.deleteSync(fence);
+			}
+		});
+		if (report !== undefined) this.reportMs = report;
+		return report;
 	}
 
 	/** Clears the early checks that the latest submit set. */

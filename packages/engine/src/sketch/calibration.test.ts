@@ -401,6 +401,27 @@ test('a GPU that falls behind is measured against the full rate, not as a slow d
 	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
 });
 
+test('a slow display counts as one where the GPU kept up once the report delay is left out', async () => {
+	// Each frame's delay passes the full rate's period only by the time that the news of its finish
+	// takes.
+	const slow = async (reportMs: number) => {
+		const host = fakeCheckHost({
+			start: 'low',
+			refreshHz: 30,
+			busyMs: 20,
+			reportMs,
+			rates: { low: 30 },
+		});
+		const result = await calibratePreset(host, {
+			highest: 'high',
+			start: checkStart('low', 0, 60),
+		});
+		return result?.targetFps;
+	};
+	expect(await slow(10)).toBe(30);
+	expect(await slow(0)).toBe(60);
+});
+
 test('a page that asks for 30 frames a second calibrates at 30', async () => {
 	const host = fakeCheckHost({ start: 'low', refreshHz: 30 });
 	host.maxTargetFps = 30;

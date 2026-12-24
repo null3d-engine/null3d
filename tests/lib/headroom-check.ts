@@ -8,8 +8,8 @@ import { HEADROOM_DELAY_PERCENT } from '../../packages/engine/src/quality/headro
  * What a run from a stored result must show:
  * - `marks`: play at Low, on a page with clear headroom, marks lasting headroom.
  * - `agrees`: the run at Medium agrees with the mark of the run at Low that `with` names. A mark
- *   needs Medium to hold the target, and a Medium that holds it with the GPU under the watch's line
- *   at Low needs a mark.
+ *   needs Medium to hold the target, and a Medium that holds it needs a mark, whatever the GPU
+ *   figures at Low: a figure that held more than the GPU's work would keep a device at Low.
  * - `recalibrates`: the start after a mark calibrates again from Low.
  */
 export type HeadroomCheck =
@@ -35,7 +35,13 @@ export interface HeadroomResult {
 	headroomAtS?: number;
 	/** The stored result that the page found before the engine started, or null for none. */
 	storedBefore?: { preset?: string | null; headroom?: boolean } | null;
-	stats?: { presentedFps?: number; completedFps?: number; gpuLatencyMs?: Spread };
+	stats?: {
+		presentedFps?: number;
+		completedFps?: number;
+		gpuLatencyMs?: Spread;
+		gpuMs?: Spread | null;
+		reportDelayMs?: number | null;
+	};
 	mode?: {
 		calibrates?: boolean;
 		presetCheck?: { from?: string; reused?: boolean } | null;
@@ -51,12 +57,19 @@ const heldFps = (result: HeadroomResult) =>
 
 const ms = (value: number | undefined) => (value === undefined ? 'no' : value.toFixed(1));
 
-/** The figures that say why a run at Low marked headroom or did not, in words. */
+/**
+ * The figures that say why a run at Low marked headroom or did not, in words: the GPU delay, and
+ * where the run has them, the GPU time and the report delay that the watch leaves out of the delay.
+ */
 export function headroomFigures(result: HeadroomResult): string {
 	const delay = result.stats?.gpuLatencyMs;
 	const at =
 		result.headroomAtS === undefined ? '' : ` at ${result.headroomAtS.toFixed(1)} s of play`;
-	return `${result.headroom === true ? `marked${at}` : 'no mark'}, the GPU done ${ms(delay?.median)} ms after a frame's start in the middle and ${ms(delay?.p95)} ms at the 95th percentile, against a line of ${lineMs().toFixed(1)} ms`;
+	const gpu = result.stats?.gpuMs?.median;
+	const timed = gpu === undefined ? '' : `, a GPU time of ${ms(gpu)} ms in the middle`;
+	const report = result.stats?.reportDelayMs;
+	const news = report == null ? '' : `, a report delay of ${ms(report)} ms`;
+	return `${result.headroom === true ? `marked${at}` : 'no mark'}, the GPU done ${ms(delay?.median)} ms after a frame's start in the middle and ${ms(delay?.p95)} ms at the 95th percentile${timed}${news}, against a line of ${lineMs().toFixed(1)} ms`;
 }
 
 /**
@@ -91,14 +104,10 @@ export function headroomProblems(
 	if (!low?.ok) return [`the run at Low, ${check.with}, gave no result to compare with`];
 	const fps = heldFps(result);
 	const holds = fps >= STORED_TARGET_FPS * CHECK_HOLD_SHARE;
-	const p95 = low.stats?.gpuLatencyMs?.p95;
-	const under = p95 !== undefined && p95 <= lineMs();
 	const figures = `Medium held ${fps.toFixed(1)} fps; at Low, ${headroomFigures(low)}`;
 	if (low.headroom === true && !holds)
 		return [`play at Low marked headroom, but Medium misses the target: ${figures}`];
-	if (low.headroom !== true && holds && under)
-		return [
-			`play at Low set no headroom mark, though Medium holds the target and the GPU stayed under the line: ${figures}`,
-		];
+	if (low.headroom !== true && holds)
+		return [`play at Low set no headroom mark, though Medium holds the target: ${figures}`];
 	return [];
 }

@@ -2775,6 +2775,12 @@ const NEAR_LINE_FPS = 9;
 const HEADROOM_SECONDS = 30;
 
 /**
+ * The seconds that Creek plays from a stored result at Low once its scene settled: twice the
+ * stretch of lasting headroom, as for the phone town.
+ */
+const CREEK_PLAY_SECONDS = 60;
+
+/**
  * The switches of a light page, where Low leaves clear headroom on a phone: the phone town at a
  * quarter of its pixels.
  */
@@ -2791,8 +2797,11 @@ const LIGHT_SWITCHES = 'maxPixelRatio=0.5';
  * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 60 s of play,
  * and then at Medium with the governor off: the run fails when the mark and Medium's rate disagree.
  * The town at a quarter of its pixels, where Low leaves clear headroom, must set the mark, and the
- * start after it must find that marked result stored and calibrate again from Low. The capabilities
- * page comes first, so a device without core WebGPU skips that path.
+ * start after it must find that marked result stored and calibrate again from Low. Creek starts from
+ * a stored result at Low on core WebGPU and on WebGL2, plays once its scene settled, and the next
+ * start reports the preset that it then runs: a Galaxy S24+ whose owner saw Creek stay at Low,
+ * though Medium held, is the case. The capabilities page comes first, so a device without core
+ * WebGPU skips that path.
  */
 export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
 	return [
@@ -2857,6 +2866,32 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 				),
 			),
 		),
+		...(['webgpu', 'webgl2'] as const).flatMap((path) => {
+			const key = runnerKey(`calibration-creek-stored-${path}`);
+			const switches = [`gpu=${path}`, 'demo=creek', `storage=stored-${path}`];
+			return [
+				pageItem(
+					`calibration-creek-stored-low-${path}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path },
+					{
+						switches: [...switches, 'stored-preset=low', `play=${CREEK_PLAY_SECONDS}`],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key },
+					},
+				),
+				pageItem(
+					`calibration-creek-stored-next-${path}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path },
+					{
+						switches: [...switches, `measure=${PLAIN_SECONDS}`],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'warm', key },
+					},
+				),
+			];
+		}),
 		...(['null3d-webgpu', 'null3d-webgl2'] as const).flatMap((page) => {
 			const low = `calibration-headroom-s4-${page}`;
 			return [

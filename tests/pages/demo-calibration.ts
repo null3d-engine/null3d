@@ -9,10 +9,14 @@
 // ?gpu=, ?check=fresh and ?preset=, reach the engine from the page's address.
 // ?measure= adds a plain reading of that many seconds of the preset that runs, once the scene settled
 // and any calibration ended, with the measure that the frames page takes, to set beside the rates of
-// the calibration's rounds.
+// the calibration's rounds. ?stored-preset=low starts from a stored calibration result at Low, as a
+// later visit does, under the key that ?storage= names, and ?play= then plays that many seconds
+// once the scene settled: the page reports whether play marked lasting headroom, and when.
+// ?stored-preset=kept starts from the result as an earlier load left it.
 import { createEngine, type Engine, type QualityPreset } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { expectEnd, progress, run } from './lib/result';
+import { storedResult, storeResult, watchMark } from './lib/stored-calibration';
 
 const params = new URLSearchParams(location.search);
 
@@ -28,6 +32,9 @@ const MEASURE_SECONDS = Number(params.get('measure') ?? 0);
 
 /** How long the plain reading waits for the scene to settle before it measures anyway. */
 const SETTLE_WAIT_MS = 120_000;
+
+/** The seconds of play once the scene settled, before the page reports, or 0 for none. */
+const PLAY_SECONDS = Number(params.get('play') ?? 0);
 
 /** A report of the calibration's progress, with the page's time when it came. */
 interface Step {
@@ -55,6 +62,13 @@ run('demo-calibration', async () => {
 		};
 	}
 	const startedAt = performance.now();
+	// Each load keeps its own result and crash note: a load ends right after its calibration, and
+	// the next load must not take that end for a crash. ?storage= names the result that loads
+	// share, so a repeat visit takes what its first visit stored.
+	const storageKey = `null3d-calibration-page:${demo.name}:${params.get('storage') ?? location.pathname}`;
+	const storedPreset = params.get('stored-preset');
+	if (storedPreset !== null && storedPreset !== 'kept') storeResult(storageKey, storedPreset);
+	const storedBefore = storedResult(storageKey);
 	// The GPU memory of every texture and target as the calibration begins, after any trial frames of
 	// heavier presets: with their targets freed, it matches a start that ran none.
 	let gpuBytesAtStart: number | null | undefined;
@@ -68,10 +82,7 @@ run('demo-calibration', async () => {
 		hdr: demo.hdr,
 		momentTransparency: demo.momentTransparency,
 		stats: false,
-		// Each load keeps its own result and crash note: a load ends right after its calibration, and
-		// the next load must not take that end for a crash. ?storage= names the result that loads
-		// share, so a repeat visit takes what its first visit stored.
-		storageKey: `null3d-calibration-page:${demo.name}:${params.get('storage') ?? location.pathname}`,
+		storageKey,
 		onProgress: (stage, report) => {
 			if (stage !== 'calibration' || !report) return;
 			if (gpuBytesAtStart === undefined && started) {
@@ -114,6 +125,7 @@ run('demo-calibration', async () => {
 	await engine.firstFrame;
 	const firstFrameAt = Math.round(performance.now());
 	progress('the first frame drew');
+	const mark = storedBefore?.headroom === true ? undefined : watchMark(storageKey);
 	const ended = await Promise.race([
 		engine.presetChecked.then(() => true),
 		new Promise<false>((resolve) => setTimeout(() => resolve(false), LIMIT_MS)),
@@ -123,6 +135,8 @@ run('demo-calibration', async () => {
 	const metrics = await engine.measure(0.1);
 	const check = engine.mode.presetCheck;
 	const plain = MEASURE_SECONDS > 0 ? await plainReading(engine, firstFrameAt) : null;
+	const played = PLAY_SECONDS > 0 ? await play(engine, firstFrameAt) : null;
+	mark?.stop();
 	// Where the reports came to each preset: the calibration's switches, on its own clock.
 	const presets = steps
 		.filter((step, k) => k === 0 || step.preset !== steps[k - 1]?.preset)
@@ -156,6 +170,11 @@ run('demo-calibration', async () => {
 		gpuBytesAtEnd: metrics.textures?.gpuBytes ?? null,
 		storage: Object.keys(localStorage),
 		plain,
+		storedBefore,
+		played,
+		headroom: storedResult(storageKey)?.headroom === true,
+		headroomAtS: mark?.at() ?? null,
+		quality: engine.quality.preset,
 	};
 	progress(JSON.stringify(result));
 	if (failures.length > 0) throw new Error(`the engine failed: ${failures.join('; ')}`);
@@ -200,5 +219,32 @@ async function plainReading(engine: Engine, firstFrameAt: number) {
 		// The budgeted textures beside every texture and target that the GPU holds.
 		textureBytes: metrics.textures?.usedBytes ?? null,
 		gpuBytes: metrics.textures?.gpuBytes ?? null,
+	};
+}
+
+/**
+ * Plays for the page's play seconds once the scene settled, and gives when it settled, in ms from
+ * the first frame, and the frame rates of the play.
+ */
+async function play(engine: Engine, firstFrameAt: number) {
+	const settled = await Promise.race([
+		engine.settled.then(
+			() => true,
+			() => false,
+		),
+		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLE_WAIT_MS)),
+	]);
+	const settledAtMs = Math.round(performance.now()) - firstFrameAt;
+	progress(`playing ${PLAY_SECONDS} s`);
+	const metrics = await engine.measure(PLAY_SECONDS);
+	return {
+		settled,
+		settledAtMs,
+		seconds: metrics.seconds,
+		presentedFps: metrics.presentedFps,
+		completedFps: metrics.completedFps,
+		gpuLatencyMs: metrics.gpuLatencyMs?.median ?? null,
+		gpuMs: metrics.gpuMs?.median ?? null,
+		reportDelayMs: metrics.reportDelayMs,
 	};
 }

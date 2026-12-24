@@ -1,27 +1,33 @@
 // The watch for lasting headroom during play, which tells the page that the next start may calibrate
 // again from the stored preset. It reads the governor's windows of frames, also while the governor
 // is off, as it is on desktops by default. A stretch counts when every setting of the preset
-// applies, the GPU finishes the frames well inside the frame's budget over the stretch, and the
-// frames hold the target on average, as for a step up of the governor. The GPU's delay is judged
-// over the whole stretch, so one window over the line, such as a hitch, passes. Two windows in a
-// row over it start the stretch again, so a lasting rise at its end does not hide in the average.
-// So do a window in which the GPU finished no frame or needed the whole budget, a window outside
-// the preset's settings, a pause, a load, and a window in which a frame started a pipeline build or
-// ran while one built. The watch tells once, and then watches no more.
+// applies, the GPU's work for each frame stays well inside the frame's budget over the stretch, and
+// the frames hold the target on average, as for a step up of the governor. The GPU's work is judged
+// over the whole stretch, so a window over the line, such as a hitch, passes, while such windows
+// stay at one in twenty of the stretch or fewer. More start the stretch again, so frames that switch
+// between heavy and light do not hide in the average. So do the last two seconds over the line, so a
+// lasting rise at its end does not hide in the average either, and so does a window in which the GPU finished no frame or needed the whole budget, a window
+// outside the preset's settings, a pause, a load, and a window in which a frame started a pipeline
+// build or ran while one built. The watch tells once, and then watches no more.
 //
-// On WebGPU the GPU's delay of each frame is exact, and the watch judges the mean delay. On WebGL2
-// the delay is the time to the first check of the frame's fence that found it signaled. The checks
-// come at set shares of the time between submits after each submit, up to the line, so a GPU that
-// finishes early shows headroom there too. A frame that finishes after them reads at the next
-// submit, so a mean of the readings is false, and the watch counts the frames within the line
-// instead.
+// Where the GPU times its frames, the watch judges the GPU's time per frame, which holds the GPU's
+// work alone. Elsewhere it judges the GPU delay, the time from a frame's submit to the news that it
+// finished, less the report delay: the part of that time that the news itself takes, which the
+// thread that draws measures with work that asks the GPU for nothing. What is left still holds the
+// frame's wait behind the frame before it and behind the browser's own GPU work, so it reads above
+// the GPU's work and can only show less room than there is. On WebGPU the delay of each frame is
+// exact, and the watch judges the mean. On WebGL2 the delay is the time to the first check of the
+// frame's fence that found it signaled. The checks come at set shares of the time between submits
+// after each submit, up to the line, each after the report delay, so a GPU that finishes early shows
+// headroom there too. A frame that finishes after them reads at the next submit, so a mean of the
+// readings is false, and the watch counts the frames within the line instead.
 
 import { ROOM_PERCENT, WINDOW_MS } from './governor';
 
 /**
- * A mean GPU delay within this percentage of the budget leaves room for the next preset: one that
- * costs the GPU up to half again as much still holds 90 per cent of the target rate, the share at
- * which the calibration counts a preset as holding.
+ * A mean GPU time or delay within this percentage of the budget leaves room for the next preset:
+ * one that costs the GPU up to half again as much still holds 90 per cent of the target rate, the
+ * share at which the calibration counts a preset as holding.
  */
 export const HEADROOM_DELAY_PERCENT = 60;
 /**
@@ -38,24 +44,56 @@ export const HEADROOM_FRAMES_PERCENT = 50;
  * frame a little after the line whenever its timer runs late.
  */
 export const HEADROOM_CHECK_STEP_PERCENT = 10;
-/** Windows in a row over the line that start the stretch again: a lasting rise, not a hitch. */
-export const HEADROOM_OVER_WINDOWS = 2;
+/**
+ * The windows whose figures together start the stretch again when they are over the line: two
+ * seconds, so a lasting rise does, and a hitch of a window or two amid frames inside the line
+ * does not.
+ */
+export const HEADROOM_RECENT_WINDOWS = 8;
+/**
+ * The GPU times that a stretch needs before it can tell, where the GPU times its frames: about two
+ * a second of the stretch. The engine times one frame in eleven, so a stretch at 30 frames a
+ * second holds about 80 and one at 60 about 160. A stretch with fewer tells nothing: too few
+ * timed frames could miss the heavy ones.
+ */
+export const HEADROOM_GPU_TIMES = 60;
+/**
+ * A stretch passes while at most one of this many of its windows is over the line: on a Pixel 9
+ * one window in about 150 was, from hitches amid frames well inside the line. Windows over the line
+ * that come more often show frames that a preset half again as heavy would hold only on average.
+ */
+export const HEADROOM_HEAVY_WINDOWS = 20;
+
+/**
+ * The figures that the watch keeps for a span of windows: the windows, their mean GPU delays summed
+ * in µs, the finished frames and those past the line, and the GPU times summed in µs and counted.
+ */
+const WINDOWS = 0;
+const DELAY_US = 1;
+const FRAMES = 2;
+const LATE = 3;
+const GPU_US = 4;
+const GPU_TIMES = 5;
+const FIGURES = 6;
 
 /** Watches the windows of play for a stretch of lasting headroom. */
 export class HeadroomWatch {
 	/** The start of the stretch, in ms on the frame loop's clock, or -1 with no stretch. */
 	private since = -1;
-	private windows = 0;
 	/** The frame time over the budget, summed over the stretch's windows, in µs. */
 	private excessUs = 0;
-	/** The windows' mean GPU delays, summed over the stretch, in µs. */
-	private delayUs = 0;
-	/** The finished frames of the stretch, and those of them that finished past the line. */
-	private frames = 0;
-	private late = 0;
-	/** The windows in a row up to the latest that were over the line. */
-	private over = 0;
-	private told = false;
+	/** The stretch's windows over the line. */
+	private heavy = 0;
+	/** The stretch's figures, by the indices above. */
+	private readonly stretch = new Float64Array(FIGURES);
+	/** The figures of each of the latest windows, a ring that `recentCount` counts into. */
+	private readonly recent = new Float64Array(FIGURES * HEADROOM_RECENT_WINDOWS);
+	private recentCount = 0;
+	/** The figures that `inside` sums, kept so that judging allocates nothing. */
+	private readonly sums = new Float64Array(FIGURES);
+	/** True once a GPU time came: the GPU times its frames, and the watch judges them. */
+	private timed = false;
+	private toldRoom = false;
 
 	/**
 	 * `needMs` is the stretch that tells, and `heard` hears it once. `capped` says that the GPU
@@ -68,25 +106,32 @@ export class HeadroomWatch {
 		private readonly heard: () => void,
 	) {}
 
+	/** True once the watch told of headroom. */
+	get told(): boolean {
+		return this.toldRoom;
+	}
+
 	/** Starts the stretch again, after a pause, a load or the first frame. */
 	restart(): void {
 		this.since = -1;
-		this.over = 0;
+		this.recentCount = 0;
 	}
 
 	/**
 	 * The GPU delay reading in ms past which a frame counts as finished past the line, for a frame
-	 * budget of `budgetUs`: the line itself, or a check's step past it where the readings are capped.
+	 * budget of `budgetUs` and a report delay of `reportMs`: the line after the report delay, and a
+	 * check's step past it where the readings are capped.
 	 */
-	lateMs(budgetUs: number): number {
+	lateMs(budgetUs: number, reportMs: number): number {
 		const percent = HEADROOM_DELAY_PERCENT + (this.capped ? HEADROOM_CHECK_STEP_PERCENT : 0);
-		return (budgetUs * percent) / 100_000;
+		return reportMs + (budgetUs * percent) / 100_000;
 	}
 
 	/**
-	 * Judges the window that ends at `now`, in ms: its frame time, mean GPU delay and the frame
-	 * budget, in µs, and `late` of its `frames` whose readings passed `lateMs`. `full` says
-	 * that every setting of the preset applies.
+	 * Judges the window that ends at `now`, in ms: its frame time, its mean GPU delay less the
+	 * report delay and the frame budget, in µs, `late` of its `frames` whose readings passed
+	 * `lateMs`, and `gpuTimes` GPU times that sum to `gpuUs`. `full` says that every setting of the
+	 * preset applies.
 	 */
 	judge(
 		now: number,
@@ -96,42 +141,92 @@ export class HeadroomWatch {
 		full: boolean,
 		frames: number,
 		late: number,
+		gpuUs: number,
+		gpuTimes: number,
 	): void {
-		if (this.told) return;
+		if (this.toldRoom) return;
 		// A window in which the GPU finished no frame, or none within the budget, shows no room.
 		const busy = frames === 0 || (this.capped ? late === frames : delayUs > budgetUs);
 		if (!full || busy) {
 			this.restart();
 			return;
 		}
-		const over = this.capped
-			? late * 100 > frames * (100 - HEADROOM_FRAMES_PERCENT)
-			: delayUs * 100 > budgetUs * HEADROOM_DELAY_PERCENT;
-		this.over = over ? this.over + 1 : 0;
-		if (this.over >= HEADROOM_OVER_WINDOWS) {
+		if (gpuTimes > 0) this.timed = true;
+		const recent = this.recent;
+		const at = (this.recentCount++ % HEADROOM_RECENT_WINDOWS) * FIGURES;
+		recent[at + WINDOWS] = 1;
+		recent[at + DELAY_US] = delayUs;
+		recent[at + FRAMES] = frames;
+		recent[at + LATE] = late;
+		recent[at + GPU_US] = gpuUs;
+		recent[at + GPU_TIMES] = gpuTimes;
+		if (this.recentCount >= HEADROOM_RECENT_WINDOWS && !this.inside(recent, budgetUs, 0)) {
 			this.since = -1;
 			return;
 		}
+		const { stretch } = this;
 		if (this.since < 0) {
 			this.since = now - WINDOW_MS;
-			this.windows = 0;
 			this.excessUs = 0;
-			this.delayUs = 0;
-			this.frames = 0;
-			this.late = 0;
+			this.heavy = 0;
+			stretch.fill(0);
 		}
-		this.windows++;
+		if (this.over(delayUs, budgetUs, frames, late, gpuUs, gpuTimes)) this.heavy++;
+		if (this.heavy * HEADROOM_HEAVY_WINDOWS > this.needMs / WINDOW_MS) {
+			this.since = -1;
+			return;
+		}
 		this.excessUs += frameUs - budgetUs;
-		this.delayUs += delayUs;
-		this.frames += frames;
-		this.late += late;
+		for (let k = 0; k < FIGURES; k++)
+			stretch[k] = (stretch[k] as number) + (recent[at + k] as number);
 		if (now - this.since < this.needMs) return;
-		const room = this.capped
-			? this.late * 100 <= this.frames * (100 - HEADROOM_FRAMES_PERCENT)
-			: this.delayUs * 100 <= this.windows * budgetUs * HEADROOM_DELAY_PERCENT;
-		if (room && this.excessUs * 100 <= this.windows * budgetUs * (ROOM_PERCENT - 100)) {
-			this.told = true;
+		const windows = stretch[WINDOWS] as number;
+		const holds = this.excessUs * 100 <= windows * budgetUs * (ROOM_PERCENT - 100);
+		if (holds && this.inside(stretch, budgetUs, HEADROOM_GPU_TIMES)) {
+			this.toldRoom = true;
 			this.heard();
 		} else this.since = -1;
+	}
+
+	/**
+	 * True when one window's figures pass the line: more than half its frames past it where the
+	 * readings are capped, its mean GPU time where the GPU times its frames and the window holds
+	 * GPU times, and its mean GPU delay elsewhere.
+	 */
+	private over(
+		delayUs: number,
+		budgetUs: number,
+		frames: number,
+		late: number,
+		gpuUs: number,
+		gpuTimes: number,
+	): boolean {
+		if (this.capped) return late * 100 > frames * (100 - HEADROOM_FRAMES_PERCENT);
+		const line = budgetUs * HEADROOM_DELAY_PERCENT;
+		if (this.timed) return gpuTimes > 0 && gpuUs * 100 > gpuTimes * line;
+		return delayUs * 100 > line;
+	}
+
+	/**
+	 * True when the figures of `windows` together keep the GPU inside the line: half the frames
+	 * within it where the readings are capped, the mean GPU time where the GPU times its frames, and
+	 * the mean GPU delay elsewhere. Where the GPU times its frames, fewer than `leastTimes` of them,
+	 * or none, tell of no room. `windows` holds one span's figures, or a ring of spans' figures.
+	 */
+	private inside(windows: Float64Array, budgetUs: number, leastTimes: number): boolean {
+		const sums = this.sums;
+		sums.fill(0);
+		for (let k = 0; k < windows.length; k++)
+			sums[k % FIGURES] = (sums[k % FIGURES] as number) + (windows[k] as number);
+		if (this.capped)
+			return (
+				(sums[LATE] as number) * 100 <= (sums[FRAMES] as number) * (100 - HEADROOM_FRAMES_PERCENT)
+			);
+		const line = budgetUs * HEADROOM_DELAY_PERCENT;
+		if (this.timed) {
+			const times = sums[GPU_TIMES] as number;
+			return times > 0 && times >= leastTimes && (sums[GPU_US] as number) * 100 <= times * line;
+		}
+		return (sums[DELAY_US] as number) * 100 <= (sums[WINDOWS] as number) * line;
 	}
 }

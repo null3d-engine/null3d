@@ -4960,6 +4960,7 @@ async function startEngine(
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',
 					refreshHz: reader.refreshHz > 0 ? reader.refreshHz : null,
+					reportDelayMs: reader.reportMs > 0 ? reader.reportMs : null,
 					mainThread: mainThread.stop(),
 					perSecond: secondRates(reader.records),
 					...(options?.slowMs === undefined

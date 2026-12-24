@@ -180,12 +180,12 @@ export class GpuTimer {
 		return new GpuTimer(device, new FrameRecorder(metrics, Role.Gpu), memory);
 	}
 
-	/** Starts timing a frame, if the page is measuring, it is a sampled frame, and a readback buffer is free. */
+	/** Starts timing a frame, if a reader wants GPU times, it is a sampled frame, and a readback buffer is free. */
 	beginFrame(frame: number): void {
 		this.slot = -1;
 		this.passes = 0;
 		this.renderMask = 0;
-		if (!this.recorder.measuring || this.drawn++ % sampleEvery !== 0) return;
+		if (!this.recorder.timesGpu || this.drawn++ % sampleEvery !== 0) return;
 		if (this.pending[this.next] !== 0) return;
 		this.slot = this.next;
 		this.frames[this.slot] = frame;

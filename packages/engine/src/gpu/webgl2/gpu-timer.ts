@@ -47,13 +47,13 @@ export class WebGL2GpuTimer {
 	}
 
 	/**
-	 * Records the results that came back, then starts timing frame `frame` when the page is
-	 * measuring, it is a sampled frame, and a query is free. Call it before the frame's replay.
+	 * Records the results that came back, then starts timing frame `frame` when a reader wants GPU
+	 * times, it is a sampled frame, and a query is free. Call it before the frame's replay.
 	 */
 	beginFrame(frame: number): void {
 		this.poll();
 		this.open = -1;
-		if (!this.recorder.measuring || this.drawn++ % SAMPLED_EVERY !== 0) return;
+		if (!this.recorder.timesGpu || this.drawn++ % SAMPLED_EVERY !== 0) return;
 		if (this.pending[this.next] !== 0) return;
 		const slot = this.next;
 		this.next = (slot + 1) % SLOTS;

@@ -64,6 +64,11 @@ export function webgpuRenderer(
 	);
 }
 
+/** Submits an empty command buffer: work that asks the GPU for nothing, to time its report. */
+function submitEmpty(device: GPUDevice): void {
+	submitOne(device.queue, device.createCommandEncoder().finish());
+}
+
 class WebGPURenderer implements Renderer {
 	readonly transparent = false;
 	private readonly context: GPUCanvasContext;
@@ -95,6 +100,7 @@ class WebGPURenderer implements Renderer {
 		this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
 		this.timer = metrics && GpuTimer.create(device, metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
+		void this.completions?.measureReport(() => submitEmpty(device));
 	}
 
 	resize(width: number, height: number): void {
@@ -245,6 +251,7 @@ class WebGPUSceneRenderer implements Renderer {
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
 		this.backend.timer = metrics && GpuTimer.create(device, metrics, this.backend.gpuMemory);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
+		void this.completions?.measureReport(() => submitEmpty(device));
 		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}
 

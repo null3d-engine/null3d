@@ -20,6 +20,12 @@ import {
 	type GlTimingReport,
 } from '../../../packages/engine/src/gpu/webgl2/call-timing';
 import { run, toBase64 } from '../../../tests/pages/lib/result';
+import {
+	headroomMarked,
+	storedResult,
+	storeResult,
+	watchMark,
+} from '../../../tests/pages/lib/stored-calibration';
 import { CANVAS, PARITY_CANVAS } from '../../scenes/spec';
 import { soakEngine } from '../lib/device-soak';
 import { fillWindow, fitToWindow, showPageName } from '../lib/fit';
@@ -243,8 +249,7 @@ export function runNull3dPage(
 		if (storageKey !== undefined && storedPreset !== null && storedPreset !== 'kept')
 			storeResult(storageKey, storedPreset);
 		const storedBefore = storageKey === undefined ? undefined : storedResult(storageKey);
-		let headroomAtS: number | undefined;
-		let markWatch: ReturnType<typeof setInterval> | undefined;
+		let mark: ReturnType<typeof watchMark> | undefined;
 		const engine = await createEngine({
 			...pageOptions.engine,
 			canvas,
@@ -317,14 +322,7 @@ export function runNull3dPage(
 			await firstFrameOrFailure(engine);
 			// When play marks lasting headroom in the stored result, in seconds from the first frame,
 			// so a result shows how much of its play the mark needed.
-			if (storageKey !== undefined && storedBefore?.headroom !== true) {
-				const played = performance.now();
-				markWatch = setInterval(() => {
-					if (!headroomMarked(storageKey)) return;
-					headroomAtS = Math.round(performance.now() - played) / 1000;
-					clearInterval(markWatch);
-				}, MARK_POLL_MS);
-			}
+			if (storageKey !== undefined && storedBefore?.headroom !== true) mark = watchMark(storageKey);
 			const own = pageOptions.measure?.(engine, log);
 			if (own) return { ...report, ...(await own), userAgent: navigator.userAgent };
 			const { warmupSeconds, measureSeconds } = options;
@@ -349,56 +347,16 @@ export function runNull3dPage(
 				...(glTiming && { glTiming }),
 				...(storageKey !== undefined && {
 					headroom: headroomMarked(storageKey),
-					headroomAtS,
+					headroomAtS: mark?.at(),
 					storedBefore,
 				}),
 				userAgent: navigator.userAgent,
 			};
 		} finally {
-			clearInterval(markWatch);
+			mark?.stop();
 			await engine.destroy();
 		}
 	});
-}
-
-/** The localStorage key of the engine's calibration for the game `gameKey`. */
-const calibrationKey = (gameKey: string): string => `null3d.calibration:${gameKey}`;
-
-/**
- * Stores a calibration result that ended at `preset` for the game `gameKey`: kept now, run by no
- * start yet, with one round that held its target.
- */
-function storeResult(gameKey: string, preset: string): void {
-	const round = { preset, presentedFps: 60, completedFps: 60 };
-	const check = { from: preset, endedAt: preset, targetFps: 60, rounds: [round] };
-	const stored = { check, ended: true, loads: 0, since: Date.now(), starts: 0 };
-	localStorage.setItem(calibrationKey(gameKey), JSON.stringify(stored));
-}
-
-/** How often a run from a stored result looks for the headroom mark, in ms. */
-const MARK_POLL_MS = 250;
-
-/**
- * The stored calibration of the game `gameKey`: the preset that it ended at, and whether play marked
- * lasting headroom in it, or null when none is stored.
- */
-function storedResult(gameKey: string): { preset: string | null; headroom: boolean } | null {
-	try {
-		const stored = JSON.parse(localStorage.getItem(calibrationKey(gameKey)) ?? 'null');
-		if (stored === null || typeof stored !== 'object') return null;
-		return { preset: stored.check?.endedAt ?? null, headroom: stored.room === true };
-	} catch {
-		return null;
-	}
-}
-
-/** True once play marked lasting headroom in the stored calibration of the game `gameKey`. */
-function headroomMarked(gameKey: string): boolean {
-	try {
-		return JSON.parse(localStorage.getItem(calibrationKey(gameKey)) ?? '{}').room === true;
-	} catch {
-		return false;
-	}
 }
 
 /**

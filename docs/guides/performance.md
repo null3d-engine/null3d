@@ -105,7 +105,7 @@ In a GPU-bound test on a Mac, Firefox's WebGPU path drew 15% fewer frames at a l
 
 </details>
 
-The engine checks a WebGL2 fence at each frame callback and, after each submit, every tenth of the time between submits up to six tenths of it, so there `gpuLatencyMs` rounds up to the first check that found the frame finished. In Safari, a worker that draws with WebGPU waits for the GPU at the end of each frame, so there `gpuLatencyMs` stays near one frame interval. Some GPUs, such as Apple's, work on two frames at once, so a frame's `gpuMs` can be longer than the time between completed frames.
+The engine checks a WebGL2 fence at each frame callback and, after each submit, every tenth of the time between submits up to six tenths of it, after the report delay, so there `gpuLatencyMs` rounds up to the first check that found the frame finished. `gpuLatencyMs` holds the report delay on every GPU path: the time that the news of a finish takes, which `reportDelayMs` gives. The engine measures it before its first frame with work that asks the GPU for nothing. In Safari, a worker that draws with WebGPU waits for the GPU at the end of each frame, so there `gpuLatencyMs` stays near one frame interval. Some GPUs, such as Apple's, work on two frames at once, so a frame's `gpuMs` can be longer than the time between completed frames.
 
 ## Measure fairly
 

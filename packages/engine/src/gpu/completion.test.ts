@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
 	createMetricsBuffer,
+	RefreshRate,
 	RingFrames,
 	RingSums,
 	Role,
@@ -618,5 +619,94 @@ describe('the frame windows that the quality governor reads', () => {
 			expect(window.completed).toBeGreaterThan(0);
 			expect(window.mostInFlight).toBeLessThanOrEqual(2);
 		}
+	});
+});
+
+/** Lets the promises that wait settle, several turns deep. */
+async function settle(): Promise<void> {
+	for (let k = 0; k < 8; k++) await Promise.resolve();
+}
+
+/** A WebGL2 context whose fences signal the set times after each was made, in turn. */
+function timedFences(delaysMs: readonly number[]) {
+	let made = 0;
+	const gl = {
+		SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+		SYNC_STATUS: 0x9114,
+		SIGNALED,
+		fenceSync: () => ({ due: now + (delaysMs[made++ % delaysMs.length] as number) }),
+		flush() {},
+		getSyncParameter: (fence: { due: number }) => (now >= fence.due ? SIGNALED : UNSIGNALED),
+		deleteSync() {},
+	};
+	return gl as unknown as WebGL2RenderingContext;
+}
+
+describe('the report delay', () => {
+	it('times empty work on WebGPU before the first frame, and publishes the least time', async () => {
+		const { queue, finish } = fakeQueue();
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new QueueCompletion(queue, metrics);
+		let empties = 0;
+		const measured = completions.measureReport(() => empties++);
+		for (const ms of [4, 2.5, 3, 6, 2.8]) {
+			await settle();
+			now += ms;
+			await finish(1);
+		}
+		expect(await measured).toBe(2.5);
+		expect([empties, new RefreshRate(metrics).reportMs]).toEqual([5, 2.5]);
+	});
+
+	it('counts no time during which a frame was submitted, and measures none while one waits', async () => {
+		const { queue, finish } = fakeQueue();
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new QueueCompletion(queue, metrics);
+		let empties = 0;
+		const measured = completions.measureReport(() => empties++);
+		await settle();
+		now += 4;
+		await finish(1);
+		await settle();
+		// A frame comes while the second measure waits behind nothing but its own empty work.
+		completions.afterSubmit(1);
+		now += 1;
+		await finish(1);
+		expect(await measured).toBe(4);
+		expect(empties).toBe(2);
+	});
+
+	it('times a fence after no work on WebGL2, at each task, and offsets the early checks by it', async () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new FenceCompletion(timedFences([3, 2, 2.5, 4, 2.2]), metrics);
+		const report = await completions.measureReport(async () => {
+			now += 0.25;
+		});
+		expect(report).toBeCloseTo(2, 5);
+		expect(new RefreshRate(metrics).reportMs).toBeCloseTo(2, 5);
+		completions.afterSubmit(1);
+		now += 10;
+		timers = [];
+		completions.afterSubmit(2);
+		const due = timers.map((timer) => Math.round((timer.at - now) * 10) / 10);
+		expect(due).toEqual([3, 4, 5, 6, 7, 8]);
+	});
+
+	it('keeps the least delay that any renderer published, as a later one can measure behind frames', async () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const first = new FenceCompletion(timedFences([2]), metrics);
+		const next = async () => {
+			now += 0.25;
+		};
+		await first.measureReport(next);
+		const later = new FenceCompletion(timedFences([5]), metrics);
+		expect(await later.measureReport(next)).toBeCloseTo(2, 5);
+		expect(new RefreshRate(metrics).reportMs).toBeCloseTo(2, 5);
+		// A fence that never signals within the limit counts for nothing.
+		const none = new FenceCompletion(
+			timedFences([Number.POSITIVE_INFINITY]),
+			createMetricsBuffer(false, 0),
+		);
+		expect(await none.measureReport(next)).toBeUndefined();
 	});
 });

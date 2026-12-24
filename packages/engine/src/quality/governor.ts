@@ -69,12 +69,14 @@
 
 import { SHADOW_CASTERS_CASCADE_MASK, SHADOW_CASTERS_TILES } from '../generated/core';
 import {
+	gpuDelaySumMs,
 	RefreshRate,
 	RingSums,
 	SUM_BUSY_MS,
 	SUM_INTERVAL_MS,
 	SUM_LONGEST_BUSY_MS,
 	SUM_RECORDS,
+	sampleGpuTimes,
 } from '../shared/metrics';
 import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
@@ -243,7 +245,10 @@ const MICROSECONDS_PER_SECOND = 1_000_000;
 export const WINDOW_END = 0;
 /** The window's frame time: the longer of the mean presented and completed intervals, in µs. */
 export const FRAME_US = 1;
-/** The mean time from a frame's submit until the GPU finished it, in µs, or 0 when none finished. */
+/**
+ * The mean time from a frame's submit until the GPU finished it, less the report delay, in µs, or 0
+ * when none finished: the time that the frame waited for the GPU.
+ */
 export const GPU_DELAY_US = 2;
 /** The frame budget: the interval of the target frame rate, in µs. */
 export const BUDGET_US = 3;
@@ -1317,6 +1322,8 @@ export class GovernorLoop {
 	readonly now = new Float64Array(1);
 	private readonly presented: RingSums;
 	private readonly completed: RingSums;
+	/** The GPU's frame times, which the loop sums for the watch for lasting headroom. */
+	private readonly gpuTimes: RingSums;
 	private readonly refresh: RefreshRate;
 	/** The highest frame rate the governor aims for, in hertz, as the calibration's target allows. */
 	private readonly maxTargetHz: number;
@@ -1350,6 +1357,7 @@ export class GovernorLoop {
 	private readonly targetHz = new Float64Array(1);
 	/** The watch for lasting headroom, which reads the windows while the governor is off too. */
 	private headroom: HeadroomWatch | undefined;
+	private readonly metrics: ArrayBufferLike;
 	/** Whether the governor judged the last frame, so a switch starts as at the first frame. */
 	private judged = true;
 
@@ -1369,7 +1377,9 @@ export class GovernorLoop {
 		// windows leave it out wherever it lands, and the frame counts once.
 		this.presented = new RingSums(metrics, Role.Render, false, -1, false, GAP_MS);
 		this.completed = new RingSums(metrics, Role.Completion, false, -1, false, GAP_MS);
+		this.gpuTimes = new RingSums(metrics, Role.Gpu);
 		this.refresh = new RefreshRate(metrics);
+		this.metrics = metrics;
 		this.maxTargetHz = maxTargetHz;
 	}
 
@@ -1393,10 +1403,18 @@ export class GovernorLoop {
 		if (hz > held || (hz > 0 && delayMs * held <= MS_PER_SECOND)) this.targetHz[0] = hz;
 	}
 
-	/** Gives the windows to `watch` too, until it tells, or `undefined` to stop. */
+	/**
+	 * Gives the windows to `watch` too, until it tells, or `undefined` to stop. The GPU times its
+	 * frames for the watch while it watches, where the device has a timer.
+	 */
 	watchHeadroom(watch: HeadroomWatch | undefined): void {
+		if ((watch !== undefined) !== (this.headroom !== undefined))
+			sampleGpuTimes(this.metrics, watch !== undefined);
 		this.headroom = watch;
-		this.completed.lateMs = watch?.lateMs(this.budgetUs()) ?? Number.POSITIVE_INFINITY;
+		this.gpuTimes.add();
+		this.gpuTimes.clear();
+		this.completed.lateMs =
+			watch?.lateMs(this.budgetUs(), this.refresh.reportMs) ?? Number.POSITIVE_INFINITY;
 	}
 
 	/**
@@ -1421,6 +1439,7 @@ export class GovernorLoop {
 		const now = this.now[0] as number;
 		presented.add();
 		completed.add();
+		if (headroom) this.gpuTimes.add();
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) + completed.spans > 0)
 			this.completionsSeen = true;
 		const built = this.startedBuild(now);
@@ -1470,7 +1489,10 @@ export class GovernorLoop {
 				const window = governor.window;
 				const shownMs = (shown[SUM_INTERVAL_MS] as number) / shownFrames;
 				const doneMs = doneFrames > 0 ? (done[SUM_INTERVAL_MS] as number) / doneFrames : 0;
-				const delayMs = doneFrames > 0 ? (done[SUM_BUSY_MS] as number) / doneFrames : 0;
+				// The delay leaves out the time that the news of each finish takes, which is no wait for
+				// the GPU.
+				const delayMs =
+					doneFrames > 0 ? gpuDelaySumMs(done, this.refresh.reportMs) / doneFrames : 0;
 				// A window in which the GPU finished no frame says nothing of its delay.
 				this.followRefresh(doneFrames > 0 ? delayMs : Number.POSITIVE_INFINITY);
 				window[WINDOW_END] = this.clock(now);
@@ -1479,6 +1501,7 @@ export class GovernorLoop {
 				window[BUDGET_US] = this.budgetUs();
 				if (judges) governor.judge();
 				// A window with a build shows no headroom, also once the governor judges builds.
+				const gpu = this.gpuTimes.sums;
 				if (this.builtInWindow) headroom?.restart();
 				else
 					headroom?.judge(
@@ -1489,7 +1512,10 @@ export class GovernorLoop {
 						governor.full,
 						doneFrames,
 						completed.late,
+						Math.round((gpu[SUM_BUSY_MS] as number) * 1000),
+						gpu[SUM_RECORDS] as number,
 					);
+				if (headroom?.told) this.watchHeadroom(undefined);
 			}
 		}
 		// A new window starts at this frame.
@@ -1498,7 +1524,9 @@ export class GovernorLoop {
 		this.pausedInWindow = false;
 		presented.clear();
 		completed.clear();
-		if (headroom) completed.lateMs = headroom.lateMs(this.budgetUs());
+		this.gpuTimes.clear();
+		if (this.headroom)
+			completed.lateMs = this.headroom.lateMs(this.budgetUs(), this.refresh.reportMs);
 	}
 
 	/**

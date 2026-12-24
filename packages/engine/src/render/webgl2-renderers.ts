@@ -70,6 +70,7 @@ class WebGL2Renderer implements Renderer {
 	) {
 		this.lost = contextLoss(canvas, this.release.signal);
 		this.completions = metrics && new FenceCompletion(gl, metrics);
+		void this.completions?.measureReport();
 	}
 
 	resize(width: number, height: number): void {
@@ -198,6 +199,7 @@ class WebGL2SceneRenderer implements Renderer {
 		this.transparent = device.transparent;
 		this.canvasFormat = device.transparent ? gl.RGBA8 : gl.RGB8;
 		this.completions = metrics && new FenceCompletion(gl, metrics);
+		void this.completions?.measureReport();
 		this.timer = metrics && WebGL2GpuTimer.create(gl, metrics);
 		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}

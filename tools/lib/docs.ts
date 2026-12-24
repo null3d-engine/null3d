@@ -35,7 +35,8 @@ import {
 import {
 	HEADROOM_DELAY_PERCENT,
 	HEADROOM_FRAMES_PERCENT,
-	HEADROOM_OVER_WINDOWS,
+	HEADROOM_HEAVY_WINDOWS,
+	HEADROOM_RECENT_WINDOWS,
 } from '../../packages/engine/src/quality/headroom.ts';
 import {
 	CHANGE_DOCS,
@@ -365,7 +366,7 @@ export function calibrationTable(): string {
 		['Measurement of each preset', `${CALIBRATION_WINDOW_MS} ms`],
 		[
 			'Lasting headroom that calibrates again at the next start',
-			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU finishing the frames within ${HEADROOM_DELAY_PERCENT}% of their time on average, or ${HEADROOM_FRAMES_PERCENT}% of them or more on WebGL2, with no ${HEADROOM_OVER_WINDOWS} quarter seconds in a row over that`,
+			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU's time per frame within ${HEADROOM_DELAY_PERCENT}% of the frame's time on average where the GPU times its frames, else its delay less the time that the news of a finish takes, or ${HEADROOM_FRAMES_PERCENT}% of the frames or more within it on WebGL2; at most 1 in ${HEADROOM_HEAVY_WINDOWS} quarter seconds over that, and the last ${HEADROOM_RECENT_WINDOWS} quarter seconds never over it together`,
 		],
 		[
 			'Age that calibrates again',

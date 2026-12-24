@@ -44,6 +44,8 @@ export interface HostOptions {
 	refreshHz?: number;
 	/** How long the GPU takes over each frame, in ms. */
 	busyMs?: number;
+	/** The report delay that the thread that draws measured, in ms, 0 without it. */
+	reportMs?: number;
 	/** The rate that a preset draws at in its first window only, as a hitch gives. */
 	hitch?: { preset: QualityPreset; fps: number; untilMs: number };
 	/** The preset whose frames lose the GPU once, a while after the scene has settled. */
@@ -70,6 +72,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const presented = new FrameRecorder(metrics, Role.Render);
 	const completed = new FrameRecorder(metrics, Role.Completion);
 	presented.setRefreshHz(options.refreshHz ?? 60);
+	completed.setReportMs(options.reportMs ?? 0);
 	let clock = 0;
 	let frame = 0;
 	let preset = start;
