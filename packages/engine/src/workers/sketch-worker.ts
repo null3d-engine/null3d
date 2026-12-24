@@ -229,6 +229,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),
+					frameStopped: (message) => replyToPage({ type: 'frame-stopped', message }),
 					listed: taken?.listed,
 					// What the sketch's module loaded before the runner existed, then each later load.
 					...(DEV && {
@@ -386,7 +387,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		}
 	} else if (message.type === 'capture' && draw && host.drawing && controlSlots) {
 		const capture = message.image ? draw.captureImage : draw.captureFrame;
-		await replyWithCapture(capture(host.drawing, controlSlots));
+		await replyWithCapture(message.id, capture(host.drawing, controlSlots));
 	} else if (message.type === 'stop-recording') {
 		replyToPage({ type: 'recorded', role: 'sketch', permutations: stopRecordingPermutations() });
 	} else if (message.type === 'lose-gpu') {

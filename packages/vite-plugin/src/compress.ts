@@ -193,6 +193,20 @@ export class CompressedBodies {
 const COMPRESSIBLE =
 	/^(?:text\/(?!event-stream)|application\/(?:javascript|json|wasm|xml)|image\/svg|model\/gltf)/;
 
+/**
+ * The body of an answer to `req` that holds `raw`, and its encoding: compressed for a request from
+ * another device that takes it, and as it is for this computer, whose network costs nothing.
+ */
+export async function compressedAnswer(
+	req: IncomingMessage,
+	raw: Buffer,
+): Promise<{ encoding: Encoding; body: Buffer }> {
+	const encoding = acceptedEncoding(req.headers['accept-encoding']);
+	if (encoding === 'identity' || fromLoopback(req) || raw.length < SMALLEST)
+		return { encoding: 'identity', body: raw };
+	return { encoding, body: await compress(raw, encoding, FAST_QUALITY) };
+}
+
 /** Whether to compress an answer whose headers are final. */
 function compressible(req: IncomingMessage, res: ServerResponse): boolean {
 	return (

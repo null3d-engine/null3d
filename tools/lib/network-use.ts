@@ -50,6 +50,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 3,
 		why: "downloads the addresses that the sketch asks for, a later residency group's at a low priority, and those of its download list",
 	},
+	'packages/engine/src/scene/word-builds.ts': {
+		fetch: 1,
+		why: "asks the page's own dev server for the shader builds that a frame needs; a built page holds them as files and never asks",
+	},
 	'packages/engine/src/shared/wasm.ts': {
 		fetch: 1,
 		why: "downloads the engine's own WebAssembly and that of an add-on's task",

@@ -66,6 +66,25 @@ describe('joinShares', () => {
 	});
 });
 
+describe('the requests of the compiler pool', () => {
+	it('split a whole material among the workers, and send one build of it to one', async () => {
+		const pool = new CompilerPool(3);
+		const sent: unknown[] = [];
+		const built = JSON.stringify({ ok: true, material: { variants: {} }, warnings: [] });
+		Object.assign(pool, {
+			run: async (_: string, { share, build }: { share?: object; build?: object }) => {
+				sent.push(share ?? build);
+				return JSON.parse(built);
+			},
+		});
+		const material = { path: 'a.wgsl', source: SURFACE };
+		await pool.material({ ...material, build: { word: 2, target: 'wgsl' } });
+		expect(sent.splice(0)).toEqual([{ word: 2, target: 'wgsl' }]);
+		await pool.material(material);
+		expect(sent).toEqual([0, 1, 2].map((index) => ({ index, count: 3 })));
+	});
+});
+
 describe.skipIf(!ENABLED)('the compiler pool', () => {
 	const pool = new CompilerPool(3);
 	afterAll(() => pool.close());

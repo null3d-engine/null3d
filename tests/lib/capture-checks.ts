@@ -12,6 +12,10 @@ export interface CaptureResult {
 	/** The file that capture gave, in base64. */
 	image: string;
 	imageType: string;
+	/** The frame that captureFrame read while capture made the file, as RGBA8 rows in base64. */
+	beside: string;
+	/** 'ended' when a capture that waited while the engine stopped gave an answer. */
+	atStop: string;
 	/** The error code of a capture after the engine stopped, or what the capture gave instead. */
 	afterStop: string;
 }
@@ -38,6 +42,10 @@ export function captureProblems(
 	const problems = modeProblems(result.mode, mode);
 	if (result.afterStop !== 'E1414')
 		problems.push(`a capture after the engine stopped gave ${result.afterStop}, not E1414`);
+	if (result.atStop !== 'ended')
+		problems.push(`a capture that waited while the engine stopped gave ${result.atStop}`);
+	if (result.beside !== result.pixels)
+		problems.push('a frame read beside the image differs from the frame read before it');
 	if (result.imageType !== 'image/png') return [...problems, `the image is ${result.imageType}`];
 	const image = decodePng(Buffer.from(result.image, 'base64'), 'the captured image');
 	if (image.width !== result.width || image.height !== result.height)

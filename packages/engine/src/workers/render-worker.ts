@@ -115,7 +115,7 @@ startWorker(
 			}
 		} else if (message.type === 'capture' && host.drawing && controlSlots) {
 			const capture = message.image ? captureImage : captureFrame;
-			await replyWithCapture(capture(host.drawing, controlSlots));
+			await replyWithCapture(message.id, capture(host.drawing, controlSlots));
 		} else if (message.type === 'stop-recording') {
 			replyToPage({ type: 'recorded', role: 'render', permutations: stopRecordingPermutations() });
 		} else if (message.type === 'lose-gpu') {

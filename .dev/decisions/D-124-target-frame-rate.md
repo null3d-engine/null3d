@@ -6,7 +6,7 @@ Summary: The engine keeps its target at the display's refresh rate, at most 60 f
 
 ## Question
 
-On a 120 Hz display, the stats overlay's header can show `120 fps` while its card reads `Target 60 fps · 16.7 ms`. The engine draws at the display's rate, but the preset check and the quality governor defend only 60 ([D-415](D-415-preset-check-thresholds.md) set the 60). How should the overlay show the two rates, and should a page be able to defend more than 60?
+On a 120 Hz display, the stats overlay's header can show `120` while its card reads `Target 60 fps · 16.7 ms`. The engine draws at the display's rate, but the preset check and the quality governor defend only 60 ([D-415](D-415-preset-check-thresholds.md) set the 60). How should the overlay show the two rates, and should a page be able to defend more than 60?
 
 ## Rule
 

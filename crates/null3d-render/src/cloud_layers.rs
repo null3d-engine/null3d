@@ -69,6 +69,11 @@ pub enum CloudKind {
 }
 
 impl CloudKind {
+    /// How far an old tower's top spreads into an anvil.
+    pub(crate) fn anvil(self) -> f32 {
+        self.profile()[3]
+    }
+
     /// The kind at `index` in the page's order, or cumulus for an index past the last.
     pub fn of(index: u32) -> Self {
         match index {
@@ -245,6 +250,11 @@ impl CloudLayers {
 }
 
 impl CloudLayer {
+    /// The width of the grid's cells that may hold a tower, in kilometres.
+    pub(crate) fn tower_cell(&self) -> f32 {
+        CELL_SIZES * self.size.max(1.0) * 1e-3
+    }
+
     /// The layer's numbers, in the order of the page's options.
     fn numbers(&self) -> [f32; 9] {
         [

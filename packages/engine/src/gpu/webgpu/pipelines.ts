@@ -355,6 +355,27 @@ export interface RenderTemplate {
 }
 
 /**
+ * True when a pipeline of `template` draws the depth prepass with the template's own vertex shader.
+ * A displaced material's prepass moves its vertices as its shading does.
+ */
+function drawsOwnPrepass(template: RenderTemplate, permutation: number): boolean {
+	return (
+		(permutation & PERMUTATION_PREPASS) !== 0 &&
+		(template.ownPrepass === true || (permutation & PERMUTATION_DISPLACEMENT) !== 0)
+	);
+}
+
+/**
+ * True when a prepass pipeline of `template` takes the build that shades and an empty fragment. A
+ * masked pair of a material that names its mask takes its own build, which returns the surface's
+ * alpha.
+ */
+function drawsShadingBuild(template: RenderTemplate, permutation: number): boolean {
+	const cutout = template.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
+	return drawsOwnPrepass(template, permutation) && !cutout;
+}
+
+/**
  * The shader of an add-on's compute pass: a whole WGSL module with a `@compute` entry point, whose
  * pipelines run it once for each workgroup of a dispatch.
  */
@@ -2275,6 +2296,17 @@ export class Pipelines {
 	}
 
 	/**
+	 * The permutation of the build that a pipeline of a template draws with, which is the build to
+	 * load for it: a prepass that draws the build that shades takes that build's permutation.
+	 */
+	buildWord(id: number, permutation: number): number {
+		const t = this.templates[id];
+		return t && drawsShadingBuild(t, permutation)
+			? (permutation & ~PERMUTATION_PREPASS) >>> 0
+			: permutation;
+	}
+
+	/**
 	 * Adds a render pipeline template under an id that no other template has. The shader of a
 	 * feature that loads on first use has no variants until its module arrives.
 	 */
@@ -2403,16 +2435,11 @@ export class Pipelines {
 	): GPURenderPipelineDescriptor {
 		const t = this.templates[template];
 		if (!t) throw new Error(`unknown render template ${template}`);
-		// A displaced material's prepass moves its vertices as its shading does.
-		const places = t.ownPrepass === true || (permutation & PERMUTATION_DISPLACEMENT) !== 0;
-		const ownPrepass = places && (permutation & PERMUTATION_PREPASS) !== 0;
-		// A masked pair of a material that names its mask draws the prepass with the shader's own
-		// build, which returns the surface's alpha; every other pair draws the empty fragment.
-		const cutoutPrepass =
-			ownPrepass && t.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
+		const ownPrepass = drawsOwnPrepass(t, permutation);
+		const cutoutPrepass = ownPrepass && !drawsShadingBuild(t, permutation);
 		const clouds = cloudsOnly(permutation, stateFlags);
 		const shaded = this.sunJoin?.buildOf(permutation, clouds) ?? permutation;
-		const build = ownPrepass && !cutoutPrepass ? (shaded & ~PERMUTATION_PREPASS) >>> 0 : shaded;
+		const build = this.buildWord(template, shaded);
 		const picked = variantFor(t.shader, build, 'wgsl')?.wgsl;
 		if (!picked)
 			throw new MissingVariantError(
