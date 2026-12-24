@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SketchContext } from '@null3d/engine';
 import { type FallSheet, fallEmitters } from './fall';
-import { createWaterfall, SINK_DEPTH, type WaterfallOptions } from './waterfall';
+import { CLEAR, createWaterfall, SINK_DEPTH, type WaterfallOptions } from './waterfall';
 
 /** What one stand-in particle buffer was told. */
 interface BufferRecord {
@@ -160,9 +160,38 @@ describe('a waterfall’s fade into a cloud', () => {
 		expect(open.shaders[0]?.uniforms.drop).toBe(16);
 	});
 
+	it('takes the clear water’s color and depth from its options', async () => {
+		const plain = await fallWith({ spray: 0 });
+		expect(plain.shaders[0]?.uniforms.clear).toBe(CLEAR);
+		const river = await fallWith({ clearColor: [0.1, 0.2, 0.3], clearDepth: 1.5, spray: 0 });
+		expect(river.shaders[0]?.uniforms.glass).toEqual([0.1, 0.2, 0.3]);
+		expect(river.shaders[0]?.uniforms.clear).toBe(1.5);
+		const docs = readFileSync(join(import.meta.dirname, '../../../docs/api/water.md'), 'utf8');
+		expect(docs).toContain(`| \`clearDepth\` | A number above 0, in meters | ${CLEAR} |`);
+	});
+
+	it('hands its shader the stones that part the water, and none by default', async () => {
+		const plain = await fallWith({ spray: 0 });
+		expect(plain.shaders[0]?.uniforms.stonesA).toEqual([0, 0, 0, 0]);
+		expect(plain.shaders[0]?.uniforms.stonesB).toEqual([0, 0, 0, 0]);
+		const three = await fallWith({
+			stones: [
+				[-1, 0.4],
+				[0.2, 0.5],
+				[1.5, 0.3],
+			],
+			spray: 0,
+		});
+		expect(three.shaders[0]?.uniforms.stonesA).toEqual([-1, 0.4, 0.2, 0.5]);
+		expect(three.shaders[0]?.uniforms.stonesB).toEqual([1.5, 0.3, 0, 0]);
+		await expect(fallWith({ stones: [[0, 0]], spray: 0 })).rejects.toThrow(/stones/);
+		await expect(fallWith({ stones: Array(5).fill([0, 1]), spray: 0 })).rejects.toThrow(/stones/);
+	});
+
 	it('refuses a height that is not a number', async () => {
 		await expect(fallWith({ fadeBelow: Number.NaN, spray: 0 })).rejects.toThrow(/fadeBelow/);
 		await expect(fallWith({ fadeDepth: 0, spray: 0 })).rejects.toThrow(/fadeDepth/);
+		await expect(fallWith({ clearDepth: -1, spray: 0 })).rejects.toThrow(/clearDepth/);
 	});
 });
 
