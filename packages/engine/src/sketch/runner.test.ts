@@ -5114,7 +5114,7 @@ describe('SketchRunner and quality presets', () => {
 			try {
 				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
 				let frames = 0;
-				await play(runner, control, () => ++frames > 30);
+				await play(runner, control, () => ++frames > 40);
 				// The first pass runs once the first frame of play has its pipelines.
 				const first = (['low', 'medium', 'low', 'high', 'low'] as const).map(morph);
 				expect(sizes()).toEqual(first);
@@ -5166,7 +5166,7 @@ describe('SketchRunner and quality presets', () => {
 			try {
 				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
 				let frames = 0;
-				await play(runner, control, () => ++frames > 30);
+				await play(runner, control, () => ++frames > 40);
 				const passes = [morph('low'), ...pass, ...pass];
 				grown();
 				// The second pass runs once the named work arrived. Nothing new builds after it, so the
@@ -5208,7 +5208,7 @@ describe('SketchRunner and quality presets', () => {
 			try {
 				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
 				let frames = 0;
-				await play(runner, control, () => ++frames > 30);
+				await play(runner, control, () => ++frames > 40);
 				const first = (['low', 'medium', 'low', 'high', 'low'] as const).map(morph);
 				expect(sizes()).toEqual(first);
 				// The sky tiers that the heavier presets draw stay while the calibration may come.
@@ -5230,6 +5230,46 @@ describe('SketchRunner and quality presets', () => {
 			}
 		},
 		scaledBudget(10_000),
+	);
+
+	it(
+		'builds one preset ahead at a time, so a stall that shows after a frame built ahead drops the next',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			Atomics.store(slots, Slot.WebglParallel, 1);
+			const sizes: number[] = [];
+			const medium = presetSettings('medium').morphTargets;
+			let mediumAt = 0;
+			const { stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+				answers: {
+					setMorphTargets: (size: number) => {
+						// The frame that builds Medium ahead is the one that the start records now.
+						if (size === medium && mediumAt === 0)
+							mediumAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+						if (size !== sizes.at(-1)) sizes.push(size);
+						return 0;
+					},
+					recordFrame: () => {
+						// The thread that draws counts the stall as it takes the frame after the one
+						// that built Medium ahead, as WebKit's builds hold that frame back.
+						if (mediumAt !== 0 && frameReached(Atomics.load(slots, Slot.FramesTaken), mediumAt + 1))
+							Atomics.store(slots, Slot.BuildsAheadStall, 1);
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			// High never builds ahead: its frame waits for the frame after Medium's, which shows the
+			// stall, and the calibration builds High at its switch.
+			expect(sizes).toEqual(morphs(['low', 'medium', 'low', 'medium', 'high']));
+		},
+		scaledBudget(30_000),
 	);
 
 	it(

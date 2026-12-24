@@ -2409,11 +2409,24 @@ export class SketchRunner {
 		if (this.quality.picked && !this.prebuilding) this.keepSkyTiers(false);
 		this.prebuildGrown();
 		const probe = this.probes[0];
-		if (!probe || this.sketch.glue.pickWaiting() !== 0) return false;
+		if (!probe || this.sketch.glue.pickWaiting() !== 0 || this.awaitsProbeGap()) return false;
 		this.probes.shift();
 		this.quality.buildAhead(probe.preset);
 		this.applyProbe(probe.settings);
 		return true;
+	}
+
+	/**
+	 * True while the thread that draws has not yet drawn the frame after the last frame that built
+	 * ahead. A build that holds the frames back shows in the gap before that frame, so one frame
+	 * builds ahead at a time, and a stall drops the builds still queued before any reaches the
+	 * thread that draws. The thread counts the frame taken before it draws it, so the wait lasts
+	 * until it takes the frame after that one.
+	 */
+	private awaitsProbeGap(): boolean {
+		if (this.probeFrame === 0) return false;
+		const taken = Atomics.load(this.sketch.control.slots, Slot.FramesTaken);
+		return !frameReached(taken, nextFrame(nextFrame(this.probeFrame)));
 	}
 
 	/**
