@@ -270,6 +270,21 @@ const RIFFLES: readonly (readonly [number, number, number, number, number])[] = 
 	[14.8, 1.2, 6, 0.05, 0.85],
 ];
 
+/**
+ * The stones that break the bare bank between the far row's end and the east lip: each one's x, its
+ * place across the creek in half widths, and its size. Some stand in the water's edge and some lie
+ * sunk in the slope over it.
+ */
+const EAST_BANK: readonly (readonly [number, number, number])[] = [
+	[19.0, -0.88, 0.34],
+	[19.32, -0.84, 0.22],
+	[19.62, -0.81, 0.15],
+	[19.12, -1.12, 0.36],
+	[19.5, -0.97, 0.18],
+	[19.4, -1.32, 0.26],
+	[18.95, -1.38, 0.24],
+];
+
 /** True for a point that lies inside the rim by at least `margin` meters. */
 export const insideRim = (x: number, z: number, margin: number) =>
 	Math.hypot(x, z) < rimRadius(bearingOf(x, z)) - margin;
@@ -354,6 +369,7 @@ export function rockPlaces(): StonePlace[] {
 		for (const across of [-0.45, 0.1, 0.55])
 			atLip(1.2 + 1.0 * next(), across + (next() - 0.5) * 0.15, 0.4 + 0.15 * next());
 	}
+	for (const [x, across, size] of EAST_BANK) add(x, across, size, 'bank');
 	return places;
 }
 

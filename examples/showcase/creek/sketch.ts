@@ -390,9 +390,9 @@ function createCreekWater(
 		wind,
 		...(reflectScale !== undefined && { reflectionScale: reflectScale }),
 		...(alwaysReflect && { reflectionEvery: { low: 1, medium: 1, high: 1, ultra: 1 } }),
-		// The water measures its depth to what stands under it, so a stone on the bed shows its lit top
-		// and its form through the water.
-		bed: 'scene',
+		// The water takes its depth from the stream's own bed, so the strip over each lip keeps the
+		// creek's color where the ground behind it falls away.
+		bed: 'shape',
 		// The tint absorbs so little over the creek's depth that the pale bed shows through
 		// everywhere, as the concept's shallow creek does.
 		material: {

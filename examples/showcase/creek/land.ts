@@ -1227,6 +1227,40 @@ export interface Land {
 	setRelief(on: boolean): void;
 }
 
+/** How far apart a quad's two diagonals pass, in meters, before its split makes a difference. */
+const SPLIT_SEEN = 0.002;
+
+/**
+ * Splits each quad of the ground's grid along the diagonal that lies nearer the real ground. A grid
+ * split one way everywhere folds against a bank that runs across it, which shows as saw teeth along
+ * the water's edge.
+ */
+function splitAlongGround(positions: Float32Array, indices: Uint32Array): void {
+	const at = (v: number, c: number) => positions[v * 3 + c] as number;
+	/** True where the triangle faces up, so it does not fold back over its neighbor. */
+	const up = (i: number, j: number, k: number) =>
+		(at(j, 2) - at(i, 2)) * (at(k, 0) - at(i, 0)) > (at(j, 0) - at(i, 0)) * (at(k, 2) - at(i, 2));
+	for (let q = 0; q < indices.length; q += 6) {
+		const a = indices[q] as number;
+		const c = indices[q + 1] as number;
+		const b = indices[q + 2] as number;
+		const d = indices[q + 5] as number;
+		const now = (at(b, 1) + at(c, 1)) / 2;
+		const other = (at(a, 1) + at(d, 1)) / 2;
+		if (Math.abs(now - other) < SPLIT_SEEN) continue;
+		const real = groundHeight(
+			(at(a, 0) + at(b, 0) + at(c, 0) + at(d, 0)) / 4,
+			(at(a, 2) + at(b, 2) + at(c, 2) + at(d, 2)) / 4,
+		);
+		if (Math.abs(real - other) >= Math.abs(real - now) || !up(a, c, d) || !up(a, d, b)) continue;
+		// The same quad, wound the same way, along its other diagonal.
+		indices[q + 2] = d;
+		indices[q + 3] = a;
+		indices[q + 4] = d;
+		indices[q + 5] = b;
+	}
+}
+
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
 export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Array } {
 	// The scans lie by the place in the world, so the mesh keeps no texture coordinates.
@@ -1239,6 +1273,7 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 		outline: rimRadius,
 	});
 	const positions = arrays.positions as Float32Array;
+	splitAlongGround(positions, arrays.indices as Uint32Array);
 	const edge = terrainEdge(quads);
 	const rim = new Float32Array(edge.length * 3);
 	edge.forEach((v, k) => {
