@@ -63,6 +63,12 @@ export interface Renderer extends CanvasHolder {
 	/** True while a pipeline is building. */
 	readonly building: boolean;
 	/**
+	 * Submits work that asks the GPU for nothing and resolves with the ms until the GPU reports it
+	 * finished, or with undefined where no report came. Work queued before it, or a build that holds
+	 * the GPU's queue, delays the report.
+	 */
+	timeIdleWork(): Promise<number | undefined>;
+	/**
 	 * The distinct pipelines that the renderer built up to and including the first frame that it
 	 * drew, which is the count of the list that `listBuilds` hears. 0 before that frame.
 	 */

@@ -195,6 +195,19 @@ export function choosePreset(request: PresetRequest, tier: Tier): QualityPreset 
 }
 
 /**
+ * The preset of a start that chooses its own preset and keeps no measured one: where the start goes
+ * on from an unfinished calibration, the preset that held there (`resumes`), else the device's own
+ * guess on `tier`, from the hints and after crashed starts. The page's named preset does not count.
+ */
+export function uncheckedPreset(
+	request: PresetRequest,
+	tier: Tier,
+	resumes?: { endedAt: QualityPreset },
+): QualityPreset {
+	return resumes?.endedAt ?? choosePreset({ ...request, wanted: 'auto' }, tier);
+}
+
+/**
  * The preset that a visitor picked in the sketch's controls, within the GPU path's ceiling and
  * lowered after crashed starts, or undefined when the visitor made no pick. A pick replaces the
  * engine's own choice and is never measured by the check (D-472).

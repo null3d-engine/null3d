@@ -145,6 +145,21 @@ describe('BuildStallNote', () => {
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
 	});
 
+	it('stores the note at once for a stall that the probe before the first frame found', () => {
+		const { storage } = memoryStorage();
+		const { slots } = controlViews(createControlBuffer(false));
+		const note = new BuildStallNote(SKETCH, SAFARI, storage);
+		note.start(slots);
+		// The probe found one stall while the first frame waited, before any build ahead began.
+		Atomics.store(slots, Slot.StallProbe, 2);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		note.follow(slots);
+		expect(visit(storage, 0)).toBe(true);
+		// The in-play rule still needs two stalls without the probe's.
+		const play = memoryStorage();
+		expect(visit(play.storage, 1)).toBe(false);
+	});
+
 	it('forgets the note for a new browser, which may build without a stall', () => {
 		const { items, storage } = memoryStorage();
 		visit(storage, 2);

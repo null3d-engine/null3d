@@ -28,6 +28,40 @@ import { FrameReplay, recordCounts } from './scene-renderer';
 /** The WebGL call timing of a benchmark page, which loads only with its switch. */
 type CallTiming = typeof import('../gpu/webgl2/call-timing');
 
+/** How long `timeFence` checks a fence before it gives the time so far. */
+const FENCE_CHECK_LIMIT_MS = 10_000;
+
+/**
+ * Times a fence placed after no new work, from its placing to the first check that finds it
+ * signaled. The browser updates a fence's state only between tasks, so each check comes in a task of
+ * its own. A fence still unsignaled at the limit gives the time so far, and a lost context none.
+ */
+function timeFence(gl: WebGL2RenderingContext): Promise<number | undefined> {
+	const at = performance.now();
+	const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+	if (!fence) return Promise.resolve(undefined);
+	gl.flush();
+	return new Promise((resolve) => {
+		const check = () => {
+			const ms = performance.now() - at;
+			let signaled: boolean;
+			try {
+				signaled = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED;
+			} catch {
+				resolve(undefined);
+				return;
+			}
+			if (!signaled && ms < FENCE_CHECK_LIMIT_MS) {
+				setTimeout(check, 0);
+				return;
+			}
+			gl.deleteSync(fence);
+			resolve(ms);
+		};
+		setTimeout(check, 0);
+	});
+}
+
 /**
  * The renderer on the canvas's WebGL2 context `gl`: the scene's renderer for a thread that draws a
  * scene with `shaders`, through `timing` where the page times each call, else one that clears to
@@ -97,6 +131,10 @@ class WebGL2Renderer implements Renderer {
 	readonly building = false;
 	/** A renderer without a scene builds no pipeline of its own. */
 	readonly firstFramePipelines = 0;
+
+	timeIdleWork(): Promise<number | undefined> {
+		return timeFence(this.gl);
+	}
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
@@ -243,6 +281,10 @@ class WebGL2SceneRenderer implements Renderer {
 			this.lostDuring(error);
 			return true;
 		}
+	}
+
+	timeIdleWork(): Promise<number | undefined> {
+		return timeFence(this.gl);
 	}
 
 	/**

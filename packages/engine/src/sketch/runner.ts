@@ -60,7 +60,12 @@ import {
 	type SceneOutput,
 } from '../page/limits';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
-import { CALIBRATION_LIMIT_MS, type PresetCheck } from '../quality/check';
+import {
+	CALIBRATION_LIMIT_MS,
+	checkTargetFps,
+	type PresetCheck,
+	roomAbove,
+} from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import { HeadroomWatch } from '../quality/headroom';
 import {
@@ -164,7 +169,7 @@ import type {
 } from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
-import type { CheckHost } from './preset-check';
+import type { CheckHost, PlayReading } from './preset-check';
 import {
 	BUILD_AHEAD,
 	type QualityStart,
@@ -192,6 +197,11 @@ export type PagePoster = (type: string, data: unknown, transfer?: Transferable[]
  * own error; at 1024 this table was still the limit.
  */
 const MAX_BATCHES = 512;
+/**
+ * The frames that the GPU finishes after the first builds ahead would start, which the start reads
+ * first to judge whether the preset that runs leaves room for the next one up.
+ */
+const ROOM_READ_FRAMES = 15;
 /**
  * How long a held frame waits for the tasks that the sketch queued before it. A task answers
  * between frames, and a hold runs its frames with no frame loop, so the held frame waits here or
@@ -1163,6 +1173,14 @@ export class SketchRunner {
 	/** The last frame that built another preset's pipelines ahead. */
 	private probeFrame = 0;
 	/**
+	 * Whether the preset that runs leaves room for the next one up, as the frames of the load read
+	 * before the first builds ahead: `reading` until they are read, then `room` or `none`. A start
+	 * without that room builds nothing ahead.
+	 */
+	private room: 'reading' | 'room' | 'none' | undefined;
+	/** The reading of those frames, once its module has loaded. */
+	private roomReading: PlayReading | undefined;
+	/**
 	 * The pipelines that the thread that draws had started to build once the last pass of builds
 	 * ahead was built, or -1 before one. Frames of the preset that runs that build more after it
 	 * met content that the pass did not see, such as a mesh whose levels arrived later.
@@ -1486,6 +1504,7 @@ export class SketchRunner {
 		const runner = this;
 		const firstFrame = this.armFirstFrame();
 		this.currentFirstFrame = firstFrame;
+		this.askStallProbe();
 		this.context = {
 			get data() {
 				return runner.contextData;
@@ -2177,17 +2196,51 @@ export class SketchRunner {
 		if (this.prebuildQueued || this.holdsFrames) return;
 		this.prebuildQueued = true;
 		if (!this.buildsAhead()) return;
+		this.room = 'reading';
+		const runner = this;
+		const host = {
+			metrics: this.metrics,
+			get preset() {
+				return runner.quality.preset;
+			},
+			maxTargetFps: this.sketch.maxTargetFps,
+			stepSharesDraw: stepSharesDraw(this.sketch.threads),
+		};
+		void import('./preset-check').then(({ PlayReading }) => {
+			this.roomReading = new PlayReading(host, ROOM_READ_FRAMES);
+		});
+	}
+
+	/**
+	 * Reads the frames of the preset that runs after the first builds ahead would start, and once
+	 * they are read, queues those builds where the preset leaves room for the next one up
+	 * (`roomAbove`). Without that room, the calibration tries no heavier preset, and the start builds
+	 * nothing ahead.
+	 */
+	private readRoom(): void {
+		const round = this.roomReading?.take();
+		if (!round) return;
+		this.roomReading = undefined;
+		const target = checkTargetFps(
+			refreshRate(this.metrics) || this.setupRefreshHz,
+			this.sketch.maxTargetFps,
+		);
+		this.room = roomAbove(round, target) ? 'room' : 'none';
+		if (!this.buildsAhead()) return;
 		this.queueProbes(this.sketch.quality.calibrateTo);
 		this.prebuildAgain = this.prebuilding && this.calibratesSettled;
 	}
 
 	/**
 	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
-	 * and its pipelines build in the background. The queue of builds also stops once a frame stalls
-	 * while they build (`queueProbes`).
+	 * its pipelines build in the background, and the preset that runs left room for the next one up
+	 * once read (`readRoom`). The queue of builds also stops once a frame stalls while they build
+	 * (`queueProbes`).
 	 */
 	private buildsAhead(): boolean {
 		if (
+			this.room === 'reading' ||
+			this.room === 'none' ||
 			this.sketch.quality.calibrateTo === undefined ||
 			this.calibrated ||
 			this.quality.picked ||
@@ -2198,6 +2251,22 @@ export class SketchRunner {
 		return (
 			this.sketch.capabilities.tier !== 'webgl2' || Atomics.load(slots, Slot.WebglParallel) !== 0
 		);
+	}
+
+	/**
+	 * Asks the thread that draws to probe the builds' stalls while the first frame waits for its
+	 * pipelines, on a start that may build the other presets ahead (`BuildStallProbe`). A stall that
+	 * it finds stops the builds ahead before any frame shows.
+	 */
+	private askStallProbe(): void {
+		if (
+			this.holdsFrames ||
+			this.sketch.quality.calibrateTo === undefined ||
+			this.quality.picked ||
+			this.aheadStalled()
+		)
+			return;
+		Atomics.store(this.sketch.control.slots, Slot.StallProbe, 1);
 	}
 
 	/** True once a frame stalled while pipelines built ahead, as the thread that draws measures. */
@@ -2294,6 +2363,7 @@ export class SketchRunner {
 			(this.calibratesSettled || this.calibratesOnCall)
 		)
 			this.prebuildPresets();
+		if (this.room === 'reading') this.readRoom();
 		// A stall drops the builds still queued: the pipelines of the presets left build at their
 		// switches.
 		if (this.probes.length > 0 && this.aheadStalled()) {

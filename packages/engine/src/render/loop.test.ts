@@ -5,11 +5,13 @@ import { setWakeByMessage } from '../shared/wake';
 import type { SketchRunner } from '../sketch/runner';
 import { runDirectLoop } from './direct-loop';
 import {
+	BuildStallProbe,
 	BuildStallWatch,
 	CAPTURE_WAIT_CALLBACKS,
 	type FramePacing,
 	HoldLoop,
 	nextFrameTaken,
+	PROBE_STALL_MS,
 	type RenderLoop,
 	runRenderLoop,
 	wakeDelayMs,
@@ -138,6 +140,53 @@ describe('the render loop', () => {
 		call(1000 / DISPLAY_HZ);
 		call(600);
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
+	});
+
+	it('probes the builds for a stall while the first frame waits for its pipelines, and only then', async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		const timed: number[] = [];
+		let reportMs = PROBE_STALL_MS * 2;
+		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () => {
+			timed.push(Atomics.load(slots, Slot.FramesPublished));
+			return Promise.resolve(reportMs);
+		};
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.left = 3;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		await Promise.resolve();
+		// The first frame waits, so the probe times the GPU's report, which comes late: a stall.
+		expect(timed).toEqual([1]);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(2);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+		// Once a stall is known, it times nothing more.
+		refresh(DISPLAY_HZ, 4);
+		expect(timed).toEqual([1]);
+		// A clean report marks nothing, and nothing is timed once the first frame drew.
+		const clean = setup();
+		const cleanTimed: number[] = [];
+		reportMs = PROBE_STALL_MS / 10;
+		(clean.renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () => {
+			cleanTimed.push(1);
+			return Promise.resolve(reportMs);
+		};
+		loop.stop();
+		loop = runRenderLoop(clean.renderer, clean.control, clean.metrics, {});
+		Atomics.store(clean.slots, Slot.StallProbe, 1);
+		clean.builds.left = 2;
+		Atomics.store(clean.slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		await Promise.resolve();
+		expect(cleanTimed.length).toBe(1);
+		expect(Atomics.load(clean.slots, Slot.StallProbe)).toBe(1);
+		expect(Atomics.load(clean.slots, Slot.BuildsAheadStall)).toBe(0);
+		refresh(DISPLAY_HZ, 6);
+		const afterFirst = cleanTimed.length;
+		clean.builds.left = 2;
+		Atomics.add(clean.slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 4);
+		expect(cleanTimed.length).toBe(afterFirst);
 	});
 
 	it('draws nothing at a callback that finds no new frame', () => {
@@ -892,6 +941,41 @@ describe("the display's rate on the page's thread", () => {
 		const before = drawn.length;
 		run(CALLS, 1000 / 30, true);
 		expect(drawn.length - before).toBe(CALLS);
+	});
+});
+
+describe('BuildStallProbe', () => {
+	/** The probe's slot and the count of stalls after one timing whose report took `ms`. */
+	const probe = async (ms: number | undefined, asked = 1, known = 0) => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.StallProbe, asked);
+		Atomics.store(slots, Slot.BuildsAheadStall, known);
+		let timings = 0;
+		const stall = new BuildStallProbe(slots, () => {
+			timings++;
+			return Promise.resolve(ms);
+		});
+		stall.step();
+		// One timing runs at a time.
+		stall.step();
+		await Promise.resolve();
+		await Promise.resolve();
+		return [
+			Atomics.load(slots, Slot.StallProbe),
+			Atomics.load(slots, Slot.BuildsAheadStall),
+			timings,
+		];
+	};
+
+	it('marks a stall where the GPU reports late, and nothing for a prompt report or none', async () => {
+		expect(await probe(PROBE_STALL_MS + 1)).toEqual([2, 1, 1]);
+		expect(await probe(PROBE_STALL_MS)).toEqual([1, 0, 1]);
+		expect(await probe(undefined)).toEqual([1, 0, 1]);
+	});
+
+	it('times nothing where the sketch asked for no probe, or where a stall is known', async () => {
+		expect(await probe(PROBE_STALL_MS * 4, 0)).toEqual([0, 0, 0]);
+		expect(await probe(PROBE_STALL_MS * 4, 1, 1)).toEqual([1, 1, 0]);
 	});
 });
 

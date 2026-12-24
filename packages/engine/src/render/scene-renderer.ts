@@ -31,13 +31,18 @@ export const BUILD_WAIT_LIMIT_MS = 300_000;
 
 /** What the scene renderers ask of a GPU backend. */
 interface SceneBackend {
-	prepare(words: Uint32Array, start: number, end: number): number;
+	/**
+	 * Starts the builds of the pipelines that the list creates at its front, and returns where its
+	 * rest starts. `ahead` marks a list that builds another preset's pipelines ahead.
+	 */
+	prepare(words: Uint32Array, start: number, end: number, ahead?: boolean): number;
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
 	/**
-	 * True while a pipeline that the list in `words[start, end)` draws or dispatches with still
-	 * builds. Read it after `building`.
+	 * True while a pipeline that the scene of the list in `words[start, end)` needs still builds:
+	 * one that a list created other than to build a preset ahead, or one that this list draws or
+	 * dispatches with. A failed pipeline is settled. Read it after `building`.
 	 */
 	waitsFor(words: Uint32Array, start: number, end: number): boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
@@ -143,8 +148,8 @@ export interface CaptureList {
  * drawn with every pipeline built, a frame waits for its pipelines. A frame from which the
  * pipelines and targets may all be new starts that wait again: a preset change, a change of
  * effects, or a setup frame, from the frame that the control block's hold names. That wait ends
- * once the pipelines that the frame draws with are built, so builds ahead for other presets never
- * hold it.
+ * once the pipelines of the frame's scene are built, so builds ahead for other presets hold it only
+ * where it draws with them.
  */
 export class FrameReplay {
 	/** The engine memory's views, which it makes again when the memory grows. */
@@ -162,7 +167,7 @@ export class FrameReplay {
 	private abandoned = false;
 	/**
 	 * True once the first frame has drawn with every pipeline built, and since the last hold began,
-	 * once a frame was ready to draw with every pipeline that it draws with.
+	 * once a frame was ready to draw with every pipeline of its scene built.
 	 */
 	private complete = false;
 	/** The first frame of the last hold that a prepared frame reached. */
@@ -257,10 +262,12 @@ export class FrameReplay {
 	/**
 	 * Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. While
 	 * the frame waits, each call publishes how many builds are left, so a loading screen can move.
-	 * The first frame that draws waits for every build. A hold waits only for the pipelines that its
-	 * frame draws with: builds that a frame of another preset started ahead keep it waiting only
-	 * where it draws with them. A load-only frame draws nothing, so a hold that names one waits at
-	 * the next frame that draws.
+	 * The first frame that draws waits for every build. A hold waits for the pipelines of its
+	 * frame's scene: each that a list created other than to build a preset ahead, so an object whose
+	 * pipeline the held frame created but a later frame draws first does not pop in late, and each
+	 * that the frame draws with. Builds that a frame of another preset started ahead keep it waiting
+	 * only where it draws with them, and a failed build keeps no frame waiting. A load-only frame
+	 * draws nothing, so a hold that names one waits at the next frame that draws.
 	 */
 	prepare(frame: number): boolean {
 		const rest = this.restOf(frame);
@@ -435,7 +442,12 @@ export class FrameReplay {
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
 		this.end = start + Atomics.load(this.slots, Slot.DrawListWords0 + parity);
 		if (frameAfter(frame, this.prepared)) {
-			this.rests[parity] = this.backend.prepare(this.views.heap(Uint32Array), start, this.end);
+			this.rests[parity] = this.backend.prepare(
+				this.views.heap(Uint32Array),
+				start,
+				this.end,
+				frameLoadsOnly(this.slots, frame),
+			);
 			this.prepared = frame;
 		}
 		return this.rests[parity] as number;

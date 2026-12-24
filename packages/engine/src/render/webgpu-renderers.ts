@@ -69,6 +69,18 @@ function submitEmpty(device: GPUDevice): void {
 	submitOne(device.queue, device.createCommandEncoder().finish());
 }
 
+/** Times an empty command buffer, from its submit to the queue's report that it finished. */
+async function timeEmpty(device: GPUDevice): Promise<number | undefined> {
+	const at = performance.now();
+	try {
+		submitEmpty(device);
+		await device.queue.onSubmittedWorkDone();
+		return performance.now() - at;
+	} catch {
+		return undefined;
+	}
+}
+
 class WebGPURenderer implements Renderer {
 	readonly transparent = false;
 	private readonly context: GPUCanvasContext;
@@ -131,6 +143,10 @@ class WebGPURenderer implements Renderer {
 	readonly building = false;
 	/** A renderer without a scene builds no pipeline of its own. */
 	readonly firstFramePipelines = 0;
+
+	timeIdleWork(): Promise<number | undefined> {
+		return timeEmpty(this.device);
+	}
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
@@ -269,6 +285,10 @@ class WebGPUSceneRenderer implements Renderer {
 
 	get building(): boolean {
 		return this.backend.building;
+	}
+
+	timeIdleWork(): Promise<number | undefined> {
+		return timeEmpty(this.device);
 	}
 
 	/**

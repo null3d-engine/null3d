@@ -17,8 +17,8 @@ import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from
  * A backend whose pipelines build while `building` is true, and whose lists draw with a pipeline
  * that still builds while `drawsWithBuilding` is true as well. Each list it prepares is seen with one
  * pipeline op at its front, and each list it scans holds three, so a list that the sketch records
- * again after a prepare moves its draw section. It lists where each list it prepared starts, and
- * where each replay started.
+ * again after a prepare moves its draw section. It lists where each list it prepared starts, whether
+ * that list built ahead, and where each replay started.
  */
 function fakeBackend() {
 	return {
@@ -28,6 +28,7 @@ function fakeBackend() {
 		holdBuilds: false,
 		replayed: 0,
 		prepared: [] as number[],
+		preparedAhead: [] as boolean[],
 		replayedFrom: [] as number[],
 		drawFlags: [] as boolean[],
 		counts: {
@@ -39,8 +40,9 @@ function fakeBackend() {
 			triangles: 0,
 			instances: 0,
 		},
-		prepare(_words: Uint32Array, start: number) {
+		prepare(_words: Uint32Array, start: number, _end: number, ahead = false) {
 			this.prepared.push(start);
+			this.preparedAhead.push(ahead);
 			return start + 1;
 		},
 		restStart(_words: Uint32Array, start: number) {
@@ -292,6 +294,8 @@ describe('FrameReplay', () => {
 		expect(replay.prepare(3)).toBe(false);
 		backend.drawsWithBuilding = false;
 		expect(replay.prepare(3)).toBe(true);
+		// The backend hears which list built ahead, so its builds keep no other frame waiting.
+		expect(backend.preparedAhead).toEqual([false, true, false]);
 	});
 
 	it('holds the first frame for every build, also those that it draws with none of', () => {

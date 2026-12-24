@@ -271,6 +271,16 @@ export class WebGPUBackend {
 	private readonly computePipelines: (GPUComputePipeline | null | undefined)[] = [];
 	/** Pipelines that are building, or that wait for their custom material's shader or a retry. */
 	private builds = 0;
+	/**
+	 * The render pipelines that build or wait for their shader or a retry, by id, each with true
+	 * where a list that builds another preset ahead created it. A pipeline that failed is settled
+	 * and leaves the map, as do joined shaders' pipelines, which no frame waits for.
+	 */
+	private readonly pendingRender = new Map<number, boolean>();
+	/** The compute pipelines that build or wait for their shader file, as `pendingRender`. */
+	private readonly pendingCompute = new Map<number, boolean>();
+	/** True while `prepare` takes the creates of a list that builds another preset ahead. */
+	private creatingAhead = false;
 	/** The builds that the browser runs now. */
 	private running = 0;
 	/**
@@ -1059,18 +1069,24 @@ export class WebGPUBackend {
 	 * Starts to build each pipeline that the list in `words[start, end)` creates before its first
 	 * other command, and returns where the rest of the list starts. The builds run without
 	 * blocking. Until a pipeline is built, `building` is true and the draws that use it draw
-	 * nothing.
+	 * nothing. `ahead` marks a list that builds another preset's pipelines ahead, whose builds keep
+	 * no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false): number {
 		this.replayWord = -1;
+		this.creatingAhead = ahead;
 		let i = start;
-		while (i < end) {
-			const header = words[i] as number;
-			const op = header & 0xff;
-			if (op !== G.OP_CREATE_RENDER_PIPELINE && op !== G.OP_CREATE_COMPUTE_PIPELINE) break;
-			this.listing.add(op, words, i + 1);
-			this.createPipeline(op, words, i + 1, true);
-			i += header >>> 8;
+		try {
+			while (i < end) {
+				const header = words[i] as number;
+				const op = header & 0xff;
+				if (op !== G.OP_CREATE_RENDER_PIPELINE && op !== G.OP_CREATE_COMPUTE_PIPELINE) break;
+				this.listing.add(op, words, i + 1);
+				this.createPipeline(op, words, i + 1, true);
+				i += header >>> 8;
+			}
+		} finally {
+			this.creatingAhead = false;
 		}
 		if (this.listing.active) this.buildAhead(words, i, end);
 		return i;
@@ -1208,27 +1224,34 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * True while a pipeline that the list in `words[start, end)` draws or dispatches with is still
-	 * building, the pipelines of the bundles that it runs included. A pipeline that the list never
-	 * sets, such as one that a frame of another preset built ahead, keeps no frame waiting. Read it
-	 * after `building`. A pipeline that failed draws nothing, as one that builds does, so a list that
-	 * sets one waits until no build is left.
+	 * True while a pipeline that the scene of the list in `words[start, end)` needs still builds:
+	 * one that a list created other than to build a preset ahead, which a later frame may draw with
+	 * first, or one that the list draws or dispatches with, its bundles' included. A pipeline built
+	 * ahead for another preset that the list never sets keeps no frame waiting, nor does one that
+	 * failed: it draws nothing from then on, and the replay reports it. Read it after `building`.
 	 */
 	waitsFor(words: Uint32Array, start: number, end: number): boolean {
 		if (this.builds === 0) return false;
+		for (const ahead of this.pendingRender.values()) if (!ahead) return true;
+		for (const ahead of this.pendingCompute.values()) if (!ahead) return true;
+		return this.setsPending(words, start, end);
+	}
+
+	/** True when the list in `words[start, end)` sets a pipeline that still builds. */
+	private setsPending(words: Uint32Array, start: number, end: number): boolean {
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const length = header >>> 8;
 			if (length === 0) return false;
 			const op = header & 0xff;
 			if (op === G.OP_SET_PIPELINE) {
-				if (this.renderPipelines[words[i + 1] as number] === null) return true;
+				if (this.pendingRender.has(words[i + 1] as number)) return true;
 			} else if (op === G.OP_SET_COMPUTE_PIPELINE) {
-				if (this.computePipelines[words[i + 1] as number] === null) return true;
+				if (this.pendingCompute.has(words[i + 1] as number)) return true;
 			} else if (op === G.OP_EXECUTE_BUNDLES) {
 				for (let k = 0; k < (words[i + 1] as number); k++) {
 					const bundle = this.bundles[words[i + 2 + k] as number];
-					if (bundle && this.waitsFor(bundle, 0, bundle.length)) return true;
+					if (bundle && this.setsPending(bundle, 0, bundle.length)) return true;
 				}
 			}
 			i += length;
@@ -1421,9 +1444,11 @@ export class WebGPUBackend {
 		}
 		table[id] = null;
 		this.builds++;
+		const pending = this.pendingOf(op);
+		this.pend(pending, id);
 		const operands = words.slice(a, a + 1 + operandsAfterId(op));
 		(early.done as Promise<T>).then(
-			(built) => this.built(table, id, built),
+			(built) => this.built(table, pending, id, built),
 			() => {
 				// A pipeline destroyed while it built needs no second build.
 				if (table[id] !== null) {
@@ -1435,6 +1460,7 @@ export class WebGPUBackend {
 					this.createPipeline(op, operands, 0, true);
 					this.builds--;
 				} catch (error) {
+					pending.delete(id);
 					this.failed(error, operands[1] as number, operands[2] as number);
 				}
 			},
@@ -1490,6 +1516,7 @@ export class WebGPUBackend {
 			} catch (error) {
 				if (!this.unavailable(error, op, operands)) throw error;
 				parked.splice(k, 1);
+				this.pendingOf(op).delete(operands[0] as number);
 				this.builds--;
 				this.counts.pipelines--;
 				continue;
@@ -1520,6 +1547,7 @@ export class WebGPUBackend {
 					// Its dispatches do nothing until its shader file arrives and the pipeline builds.
 					this.computePipelines[id] = null;
 					this.builds++;
+					this.pend(this.pendingCompute, id);
 					this.parkedCompute.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
 					return;
 				}
@@ -1551,15 +1579,17 @@ export class WebGPUBackend {
 			this.computePipelines[id] = null;
 			this.builds++;
 			this.running++;
+			this.pend(this.pendingCompute, id);
 			device.createComputePipelineAsync(descriptor).then(
 				(pipeline) => {
 					this.pipelines.release(descriptor);
 					this.running--;
-					this.built(this.computePipelines, id, pipeline);
+					this.built(this.computePipelines, this.pendingCompute, id, pipeline);
 				},
 				(error: unknown) => {
 					this.pipelines.release(descriptor);
 					this.running--;
+					this.pendingCompute.delete(id);
 					this.failed(error, template, permutation);
 				},
 			);
@@ -1572,6 +1602,7 @@ export class WebGPUBackend {
 				// Its draws draw nothing until the shader arrives and the pipeline builds.
 				this.renderPipelines[id] = null;
 				this.builds++;
+				this.pend(this.pendingRender, id);
 				// The command's header, before its operands, gives its length in words.
 				this.parked.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
 				return;
@@ -1610,6 +1641,7 @@ export class WebGPUBackend {
 		this.renderPipelines[id] = null;
 		this.builds++;
 		this.running++;
+		if (!joined) this.pend(this.pendingRender, id);
 		const start = performance.now();
 		device.createRenderPipelineAsync(descriptor).then(
 			(pipeline) => {
@@ -1617,7 +1649,7 @@ export class WebGPUBackend {
 				this.running--;
 				if (joined) this.joins.built(template, performance.now() - start);
 				if (DEV) this.buildTimes?.note(template, performance.now() - start);
-				this.built(this.renderPipelines, id, pipeline);
+				this.built(this.renderPipelines, this.pendingRender, id, pipeline);
 			},
 			(error: unknown) => {
 				this.pipelines.release(descriptor);
@@ -1703,7 +1735,10 @@ export class WebGPUBackend {
 		if (this.renderPipelines[build.id] !== null) this.builds--;
 		else if (refusedByDriver(error) && this.pipelines.drawsObjects(build.template))
 			this.retries.push(build);
-		else this.failed(error, build.template, build.permutation);
+		else {
+			this.pendingRender.delete(build.id);
+			this.failed(error, build.template, build.permutation);
+		}
 	}
 
 	/**
@@ -1717,12 +1752,13 @@ export class WebGPUBackend {
 			(pipeline) => {
 				this.pipelines.release(build.descriptor);
 				this.running--;
-				this.built(this.renderPipelines, build.id, pipeline);
+				this.built(this.renderPipelines, this.pendingRender, build.id, pipeline);
 			},
 			(error: unknown) => {
 				this.pipelines.release(build.descriptor);
 				this.running--;
 				this.builds--;
+				this.pendingRender.delete(build.id);
 				// A pipeline destroyed meanwhile is no loss.
 				if (this.renderPipelines[build.id] !== null) return;
 				const { name, reason, refused } = this.explain(error, build.template, build.permutation);
@@ -1746,10 +1782,29 @@ export class WebGPUBackend {
 		);
 	}
 
-	private built<T>(table: (T | null | undefined)[], id: number, pipeline: T): void {
+	private built<T>(
+		table: (T | null | undefined)[],
+		pending: Map<number, boolean>,
+		id: number,
+		pipeline: T,
+	): void {
 		// A pipeline destroyed while it built stays gone.
 		if (table[id] === null) table[id] = pipeline;
+		pending.delete(id);
 		this.builds--;
+	}
+
+	/** The map of the pipelines that build for the create command `op`. */
+	private pendingOf(op: number): Map<number, boolean> {
+		return op === G.OP_CREATE_COMPUTE_PIPELINE ? this.pendingCompute : this.pendingRender;
+	}
+
+	/**
+	 * Notes that the pipeline `id` of `pending` builds or waits, as built ahead where the list that
+	 * creates it builds ahead, or where it was before: a parked or retried pipeline keeps its mark.
+	 */
+	private pend(pending: Map<number, boolean>, id: number): void {
+		pending.set(id, this.creatingAhead || pending.get(id) === true);
 	}
 
 	/**
@@ -1769,6 +1824,7 @@ export class WebGPUBackend {
 			this.builds--;
 		}
 		this.renderPipelines[id] = undefined;
+		this.pendingRender.delete(id);
 		if (DEV) {
 			this.customOperands.delete(id);
 			this.swaps.delete(id);

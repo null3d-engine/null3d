@@ -303,10 +303,18 @@ export const LowestTier = 84;
 export const DisplayReadings = 85;
 /**
  * The frames that stalled while the presets' pipelines built ahead, as WebKit's builds hold the
- * frames back: the thread that draws counts them, and the page sets 1 at the start where its note
- * counted enough stalls for this sketch. While nonzero, the calibration builds no preset ahead, and
+ * frames back, and the stall that the probe before the first frame found (`StallProbe`): the thread
+ * that draws counts them, and the page sets 1 at the start where its note counted enough stalls for
+ * this sketch. While nonzero, the calibration builds no preset ahead, and
  * each preset's pipelines build at its switch, behind the frame that stays on the screen.
  */
 export const BuildsAheadStall = 86;
 /** 1 while the calibration builds the other presets' pipelines ahead, 2 once a pass of them ended. */
 export const BuildingAhead = 87;
+/**
+ * The probe of the builds' stalls before the first frame: 1 where the sketch may build presets
+ * ahead, so the thread that draws times work that asks the GPU for nothing while the first frame
+ * waits for its pipelines; 2 once such work reported late, a stall that nothing showed. The page
+ * then stores its note of stalls at once.
+ */
+export const StallProbe = 88;

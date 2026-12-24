@@ -577,6 +577,14 @@ export class WebGL2Backend {
 	 */
 	private readonly parked = new Map<number, Uint32Array>();
 	/**
+	 * The pipelines created in the background that may still wait for their shader or compile, by
+	 * id, each with true where a list that builds another preset ahead created it. `waitsFor` drops
+	 * each once it is settled. Joined shaders' pipelines, which no frame waits for, stay out.
+	 */
+	private readonly pending = new Map<number, boolean>();
+	/** True while `prepare` takes the creates of a list that builds another preset ahead. */
+	private creatingAhead = false;
+	/**
 	 * While true, a pipeline that a list asks for in the background waits instead of starting to
 	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
 	 * A browser that builds pipelines one after another on its GPU thread, as Safari does, would
@@ -846,15 +854,21 @@ export class WebGL2Backend {
 	 * other command, and returns where the rest of the list starts. Programs compile without
 	 * blocking where the context has `KHR_parallel_shader_compile`. Until one has compiled,
 	 * `building` is true and the draws that use it draw nothing. Without the extension, a program's
-	 * first draw waits for its compile.
+	 * first draw waits for its compile. `ahead` marks a list that builds another preset's pipelines
+	 * ahead, whose compiles keep no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false): number {
 		this.replayWord = -1;
+		this.creatingAhead = ahead;
 		let i = start;
-		while (i < end && ((words[i] as number) & 0xff) === G.OP_CREATE_RENDER_PIPELINE) {
-			this.listing.add(G.OP_CREATE_RENDER_PIPELINE, words, i + 1);
-			this.createPipeline(words, i + 1, true);
-			i += (words[i] as number) >>> 8;
+		try {
+			while (i < end && ((words[i] as number) & 0xff) === G.OP_CREATE_RENDER_PIPELINE) {
+				this.listing.add(G.OP_CREATE_RENDER_PIPELINE, words, i + 1);
+				this.createPipeline(words, i + 1, true);
+				i += (words[i] as number) >>> 8;
+			}
+		} finally {
+			this.creatingAhead = false;
 		}
 		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
 		return i;
@@ -927,24 +941,33 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * True while a pipeline that the list in `words[start, end)` draws with waits for its shader or
-	 * for its program's compile in the background. A pipeline that the list never sets, such as one
-	 * that a frame of another preset built ahead, keeps no frame waiting. Read it after `building`.
+	 * True while a pipeline that the scene of the list in `words[start, end)` needs waits for its
+	 * shader or for its program's compile in the background: one that a list created other than to
+	 * build a preset ahead, which a later frame may draw with first, or one that the list draws
+	 * with. A pipeline built ahead for another preset that the list never sets keeps no frame
+	 * waiting. A program that failed to link counts as compiled. Read it after `building`.
 	 */
 	waitsFor(words: Uint32Array, start: number, end: number): boolean {
+		for (const [id, ahead] of this.pending) {
+			if (this.waits(id)) {
+				if (!ahead) return true;
+			} else this.pending.delete(id);
+		}
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const length = header >>> 8;
 			if (length === 0) return false;
-			if ((header & 0xff) === G.OP_SET_PIPELINE) {
-				const id = words[i + 1] as number;
-				if (this.parked.has(id)) return true;
-				const program = this.pipelines[id]?.program;
-				if (program && !this.compiled(program)) return true;
-			}
+			if ((header & 0xff) === G.OP_SET_PIPELINE && this.waits(words[i + 1] as number)) return true;
 			i += length;
 		}
 		return false;
+	}
+
+	/** True while the pipeline `id` waits for its shader or for its program's compile. */
+	private waits(id: number): boolean {
+		if (this.parked.has(id)) return true;
+		const program = this.pipelines[id]?.program;
+		return program !== undefined && !this.compiled(program);
 	}
 
 	/** In development builds, the shaders whose programs took longest, with their times. */
@@ -1162,6 +1185,10 @@ export class WebGL2Backend {
 		// draws: its program writes the material's diffuse share rather than shading the surface.
 		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
 		if (DEV) this.buildVersions?.note(words, a);
+		if (background && !this.joins.joined(template)) {
+			const id = words[a] as number;
+			this.pending.set(id, this.creatingAhead || this.pending.get(id) === true);
+		}
 		try {
 			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
 				// The command's header, before its operands, gives its length in words.
@@ -1631,6 +1658,7 @@ export class WebGL2Backend {
 	 */
 	private destroyPipeline(id: number): void {
 		this.parked.delete(id);
+		this.pending.delete(id);
 		const program = this.pipelines[id]?.program;
 		this.pipelines[id] = undefined;
 		if (!program || this.pipelines.some((p) => p?.program === program)) return;

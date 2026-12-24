@@ -423,7 +423,7 @@ describe('WebGPUBackend', () => {
 			[G.OP_DRAW, 3, 1, 0, 0],
 			[G.OP_END_BUNDLE],
 		);
-		replayFrom(backend, ahead, backend.prepare(ahead, 0, ahead.length), false);
+		replayFrom(backend, ahead, backend.prepare(ahead, 0, ahead.length, true), false);
 		expect(backend.building).toBe(true);
 		const dispatches = (id: number) =>
 			drawList(
@@ -447,6 +447,66 @@ describe('WebGPUBackend', () => {
 		await settle();
 		expect(backend.building).toBe(false);
 		expect([waits(dispatches(2)), waits(bundle)]).toEqual([false, false]);
+	});
+
+	it('keeps a held list waiting for every pipeline of its scene, and for no failed one', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		// Each build waits until the test settles it, with a pipeline or with a refusal.
+		const builds: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[] = [];
+		device.createComputePipelineAsync = (() =>
+			new Promise((resolve, reject) =>
+				builds.push({ resolve, reject }),
+			)) as unknown as GPUDevice['createComputePipelineAsync'];
+		const renders: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[] = [];
+		device.createRenderPipelineAsync = (() =>
+			new Promise((resolve, reject) =>
+				renders.push({ resolve, reject }),
+			)) as unknown as GPUDevice['createRenderPipelineAsync'];
+		const built = { getBindGroupLayout: () => ({}) };
+		// A frame of another preset builds a pipeline ahead.
+		const ahead = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(ahead, 0, ahead.length, true);
+		// The held frame creates pipelines that only a later frame dispatches or draws with.
+		const held = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0],
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[7, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+		);
+		const rest = backend.prepare(held, 0, held.length);
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(true);
+		(builds[1] as (typeof builds)[number]).resolve(built);
+		await settle();
+		expect(backend.waitsFor(held, rest, held.length)).toBe(true);
+		(renders[0] as (typeof renders)[number]).resolve(built);
+		await settle();
+		// Only the build ahead is left, which the held frame does not dispatch with.
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
+		// A pipeline whose build failed keeps no frame waiting, even one that dispatches with it,
+		// while the build ahead still runs.
+		const failing = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 6, G.TEMPLATE_CULL, 1],
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 6],
+			[G.OP_DISPATCH, 1, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const from = backend.prepare(failing, 0, failing.length);
+		expect(backend.waitsFor(failing, from, failing.length)).toBe(true);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		(builds[2] as (typeof builds)[number]).reject(new Error('the shader is refused'));
+		await settle();
+		warn.mockRestore();
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(failing, from, failing.length)).toBe(false);
+		// The replay still reports the failure.
+		expect(() => replayFrom(backend, failing, from)).toThrow('a pipeline failed to build');
 	});
 
 	it('lists the pipelines that the lists before the first frame create, once', async () => {

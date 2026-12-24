@@ -331,6 +331,38 @@ export function holdsDisplay(
 	);
 }
 
+/**
+ * For each preset, the least ratio of the next preset up's frame cost to its own that the phones'
+ * measured pairs gave, less a margin, as D-489 records. A step that no pair measured has 1, so only
+ * a cost that already misses keeps it from a try.
+ */
+export const CLIMB_COST_RATIO: Readonly<Partial<Record<QualityPreset, number>>> = { low: 1.25 };
+
+/**
+ * A round's cost for each frame, in ms: the larger of the GPU's work, the timer's figure where the
+ * GPU path has one, else the delay, and the CPU's work. Without a GPU figure, the time of a frame
+ * at the round's rate, which a display or a frame cap may hold longer than the work takes.
+ */
+export function frameCostMs(round: PresetCheckRound): number {
+	const gpu = round.gpuMs ?? round.gpuDelayMs;
+	if (gpu === undefined) {
+		const rate = roundRate(round);
+		return rate > 0 ? 1000 / rate : Number.POSITIVE_INFINITY;
+	}
+	return Math.max(gpu, round.cpuMs ?? 0);
+}
+
+/**
+ * True when the preset of `round` leaves room for the preset above it at `targetFps`: its frame
+ * cost, raised by the least cost ratio of that step (`CLIMB_COST_RATIO`), still holds the target.
+ * A preset without that room is the last that the calibration tries, and the start builds no
+ * preset ahead.
+ */
+export function roomAbove(round: PresetCheckRound, targetFps: number): boolean {
+	const ratio = CLIMB_COST_RATIO[round.preset] ?? 1;
+	return frameCostMs(round) * ratio * targetFps * CHECK_HOLD_SHARE <= 1000;
+}
+
 /** True when `round` misses the target `targetFps` too far for a second round to make it hold. */
 export function clearlyMisses(round: PresetCheckRound, targetFps: number): boolean {
 	return roundRate(round) < targetFps * CHECK_HOLD_SHARE * CHECK_CLEAR_MISS_SHARE;

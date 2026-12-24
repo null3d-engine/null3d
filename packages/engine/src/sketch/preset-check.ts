@@ -174,7 +174,11 @@ const rateOf = (sums: RingSums) =>
  * The ms that the GPU took for each frame that `completed` took in, on average, less the time that
  * the news of each finish takes, at most its share of a frame at `fps`; undefined without frames.
  */
-export function gpuDelayMs(host: CheckHost, completed: RingSums, fps: number): number | undefined {
+export function gpuDelayMs(
+	host: Pick<CheckHost, 'metrics'>,
+	completed: RingSums,
+	fps: number,
+): number | undefined {
 	const frames = completed.sums[SUM_RECORDS] as number;
 	if (!(frames > 0)) return undefined;
 	const reportMs = new RefreshRate(host.metrics).reportMs;
@@ -269,17 +273,58 @@ async function measureWindow(
 			if (repeats()) continue;
 			return null;
 		}
-		const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
-		const gpuMs =
-			(gpu.sums[SUM_RECORDS] as number) >= CHECK_GPU_SAMPLES ? meanBusyMs(gpu) : undefined;
-		const cpuMs = cpuWork(meanBusyMs(presented), meanBusyMs(sketch) ?? 0, host.stepSharesDraw);
-		return {
-			preset: host.preset,
-			presentedFps: rateOf(presented),
-			completedFps: rateOf(completed),
-			...(delayMs !== undefined && { gpuDelayMs: tenths(delayMs) }),
-			...(gpuMs !== undefined && { gpuMs: tenths(gpuMs) }),
-			...(cpuMs !== undefined && { cpuMs: tenths(cpuMs) }),
-		};
+		return roundOf(host, presented, completed, sketch, gpu);
+	}
+}
+
+/** What a round of the preset that runs reports from the sums that its frames added. */
+function roundOf(
+	host: RoundHost,
+	presented: RingSums,
+	completed: RingSums,
+	sketch: RingSums,
+	gpu?: RingSums,
+): PresetCheckRound {
+	const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
+	const gpuMs =
+		gpu && (gpu.sums[SUM_RECORDS] as number) >= CHECK_GPU_SAMPLES ? meanBusyMs(gpu) : undefined;
+	const cpuMs = cpuWork(meanBusyMs(presented), meanBusyMs(sketch) ?? 0, host.stepSharesDraw);
+	return {
+		preset: host.preset,
+		presentedFps: rateOf(presented),
+		completedFps: rateOf(completed),
+		...(delayMs !== undefined && { gpuDelayMs: tenths(delayMs) }),
+		...(gpuMs !== undefined && { gpuMs: tenths(gpuMs) }),
+		...(cpuMs !== undefined && { cpuMs: tenths(cpuMs) }),
+	};
+}
+
+/** What a reading of the preset that runs needs of its host. */
+type RoundHost = Pick<CheckHost, 'metrics' | 'preset' | 'maxTargetFps' | 'stepSharesDraw'>;
+
+/**
+ * A reading of the preset that runs, from the frames that play draws anyway, such as those of the
+ * load after the first frame. It reads them as a round does, without the GPU's timer. `take` gives
+ * the round once the GPU has finished `frames` frames since the reading began, and undefined
+ * before that. Each call takes in the frames recorded since the last.
+ */
+export class PlayReading {
+	private readonly presented: RingSums;
+	private readonly completed: RingSums;
+	private readonly sketch: RingSums;
+
+	constructor(
+		private readonly host: RoundHost,
+		private readonly frames: number,
+	) {
+		this.presented = new RingSums(host.metrics, Role.Render);
+		this.completed = new RingSums(host.metrics, Role.Completion);
+		this.sketch = new RingSums(host.metrics, Role.Sketch);
+	}
+
+	take(): PresetCheckRound | undefined {
+		for (const sums of [this.presented, this.completed, this.sketch]) sums.add();
+		if ((this.completed.sums[SUM_RECORDS] as number) < this.frames) return undefined;
+		return roundOf(this.host, this.presented, this.completed, this.sketch);
 	}
 }

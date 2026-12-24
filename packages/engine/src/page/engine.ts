@@ -40,6 +40,7 @@ import {
 	type PresetRequest,
 	presetCapped,
 	textureMemoryCap,
+	uncheckedPreset,
 	visitorPreset,
 	withinTier,
 } from '../quality/chooser';
@@ -4007,7 +4008,7 @@ async function startEngine(
 				: calibrationStore?.result;
 		const automatic = kept
 			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
-			: (resumes?.endedAt ?? choosePreset({ ...presetRequest, wanted: 'auto' }, tier));
+			: uncheckedPreset(presetRequest, tier, resumes);
 		const preset = choosesItself ? automatic : (chosenByVisitor ?? chosen);
 		const chosenForSettings = chosenByVisitor ?? chosen;
 		// A page that names a heavier preset than WebGL2 can run gets Medium with no other sign. When
@@ -4632,6 +4633,8 @@ async function startEngine(
 				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
 				chosenPath?.drew();
+				// A stall that the probe found while the first frame waited is stored at once.
+				stallNote?.follow(slots);
 				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
 				if (hold !== undefined) {
 					events.built?.();

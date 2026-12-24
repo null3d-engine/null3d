@@ -61,6 +61,13 @@ export const STALL_PERCENT = 150;
  * during a build also stops the builds ahead, which costs only waits at the calibration's switches.
  */
 export const STALL_FLOOR_MS = 150;
+/**
+ * The longest report, in ms, of work that asks the GPU for nothing while the first frame's
+ * pipelines build, that counts as no stall. Before the first frame, the GPU's queue may still hold
+ * the scene's uploads, so the floor sits above them. A WebKit build holds the queue for its whole
+ * compile, and the first frame's builds hold it for seconds.
+ */
+export const PROBE_STALL_MS = 500;
 
 /**
  * Watches the gaps between the frames that the thread that draws takes while the calibration
@@ -108,6 +115,50 @@ export class BuildStallWatch {
 		sorted.set(this.gaps.subarray(0, n));
 		sorted.sort();
 		return sorted[n >> 1] as number;
+	}
+}
+
+/**
+ * Times work that asks the GPU for nothing while the first frame waits for its pipelines, on a start
+ * whose sketch may build presets ahead and asked for the probe in a control slot. A build that holds
+ * the GPU's queue, as WebKit's do, holds that work's report too, and the frames of the builds ahead
+ * would wait the same way. A report later than `PROBE_STALL_MS` is a stall: the probe marks it and
+ * counts a stall of the builds ahead, so the sketch builds nothing ahead and the page stores its note
+ * at once. Nothing shows meanwhile, as the first frame has not drawn. One timing runs at a time, and
+ * a probe that finds no stall leaves the builds ahead and their stall rule as they are.
+ */
+export class BuildStallProbe {
+	private timing = false;
+
+	/** `time` submits work that asks the GPU for nothing, and resolves with the ms to its report. */
+	constructor(
+		private readonly slots: Int32Array,
+		private readonly time: () => Promise<number | undefined>,
+	) {}
+
+	/** Starts a timing, unless one runs, the sketch asked for none, or a stall is known already. */
+	step(): void {
+		if (
+			this.timing ||
+			Atomics.load(this.slots, Slot.StallProbe) !== 1 ||
+			Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0
+		)
+			return;
+		this.timing = true;
+		this.time().then(
+			(ms) => {
+				this.timing = false;
+				if (
+					ms !== undefined &&
+					ms > PROBE_STALL_MS &&
+					Atomics.compareExchange(this.slots, Slot.StallProbe, 1, 2) === 1
+				)
+					Atomics.add(this.slots, Slot.BuildsAheadStall, 1);
+			},
+			() => {
+				this.timing = false;
+			},
+		);
 	}
 }
 
@@ -354,6 +405,8 @@ export class Presenter {
 	private readonly labels: LabelRegion | undefined;
 	/** The watch of the frames' gaps while the calibration builds pipelines ahead. */
 	private readonly stalls: BuildStallWatch;
+	/** The probe of the builds' stalls while the first frame waits for its pipelines. */
+	private readonly probe: BuildStallProbe;
 	/** True when a frame waited for its pipelines since the last frame was taken. */
 	private held = false;
 	readonly record: FrameRecorder;
@@ -377,6 +430,7 @@ export class Presenter {
 		this.displayChecks = !this.inWorker && pacing.displayChecks !== false;
 		this.labels = controlLabels(slots.buffer);
 		this.stalls = new BuildStallWatch(slots);
+		this.probe = new BuildStallProbe(slots, () => renderer.timeIdleWork());
 	}
 
 	/** The loss that explains a failed draw, or undefined when the GPU is still there. */
@@ -534,7 +588,11 @@ export class Presenter {
 		if (stale) return true;
 		const ready = this.renderer.prepare(frame);
 		if (!ready) this.held = true;
-		if ((this.lastPresented[0] as number) < 0) this.record.markWarmUp(this.renderer.building);
+		if ((this.lastPresented[0] as number) < 0) {
+			const building = this.renderer.building;
+			this.record.markWarmUp(building);
+			if (building) this.probe.step();
+		}
 		if (!this.renderer.building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
 			Atomics.store(this.slots, Slot.PipelinesBuilt, frame);

@@ -682,7 +682,7 @@ describe('WebGL2Backend', () => {
 		expect(compiled('pass')).toBe(6);
 	});
 
-	it('keeps a list waiting only for the programs of the pipelines that it draws with', async () => {
+	it('keeps a held list waiting for the programs of its scene, and for builds ahead only where it draws with them', async () => {
 		const programs: object[] = [];
 		const linked = new Set<unknown>();
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
@@ -705,6 +705,7 @@ describe('WebGL2Backend', () => {
 		};
 		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
 		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + 1, { shader, pipeline: 'main' });
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + 2, { shader, pipeline: 'main' });
 		const create = (id: number, template: number) =>
 			Uint32Array.of(
 				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
@@ -719,12 +720,30 @@ describe('WebGL2Backend', () => {
 		expect(backend.building).toBe(false);
 		// A frame of another preset starts its pipeline's program ahead.
 		const ahead = create(5, G.TEMPLATE_CUSTOM_FIRST + 1);
-		backend.prepare(ahead, 0, ahead.length);
+		backend.prepare(ahead, 0, ahead.length, true);
 		expect(backend.building).toBe(true);
 		expect([waits(4), waits(5)]).toEqual([false, true]);
+		// The held frame creates a pipeline that only a later frame draws with, so every list waits
+		// for its program until it links.
+		const held = create(6, G.TEMPLATE_CUSTOM_FIRST + 2);
+		backend.prepare(held, 0, held.length);
+		const program = programs.at(-1);
+		expect([waits(4), waits(6)]).toEqual([true, true]);
+		linked.add(program as object);
+		expect(backend.building).toBe(true);
+		expect([waits(4), waits(5), waits(6)]).toEqual([false, true, false]);
 		for (const program of programs) linked.add(program);
 		expect(backend.building).toBe(false);
 		expect(waits(5)).toBe(false);
+		// A pipeline whose custom material's shader has not arrived waits too: one built ahead keeps
+		// only a list that draws with it waiting, and one that the held frame created every list.
+		const parkedAhead = create(7, G.TEMPLATE_CUSTOM_FIRST + 5);
+		backend.prepare(parkedAhead, 0, parkedAhead.length, true);
+		expect(backend.building).toBe(true);
+		expect([waits(4), waits(7)]).toEqual([false, true]);
+		const parked = create(8, G.TEMPLATE_CUSTOM_FIRST + 6);
+		backend.prepare(parked, 0, parked.length);
+		expect([waits(4), waits(8)]).toEqual([true, true]);
 	});
 
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {

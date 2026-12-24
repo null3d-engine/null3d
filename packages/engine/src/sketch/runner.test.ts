@@ -8,6 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
+import type { PresetCheck } from '../quality/check';
 import { WINDOW_MS } from '../quality/governor';
 import type { HeadroomWatch } from '../quality/headroom';
 import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
@@ -525,6 +526,8 @@ interface FakeDrawing {
 	onPreset?: (preset: string) => void;
 	/** The CPU time of each frame's draw, in ms, 0 without it. */
 	drawMs?: number;
+	/** The time from each frame's submit until the GPU finished it, in ms, 0 without it. */
+	gpuDelayMs?: number;
 }
 
 /**
@@ -578,7 +581,7 @@ function drawFrames(
 		}
 		for (const [recorder, ms, busy] of [
 			[render, drawing.presentedMs, drawing.drawMs ?? 0],
-			[completion, drawing.completedMs, 0],
+			[completion, drawing.completedMs, drawing.gpuDelayMs ?? 0],
 		] as const) {
 			recorder.begin(published);
 			recorder.interval(ms);
@@ -4722,6 +4725,77 @@ describe('SketchRunner and quality presets', () => {
 		checkTiming: { ...TEST_CHECK_TIMING, limitMs: 5000 },
 	};
 
+	it('climbs and builds ahead only where the preset that runs leaves room for the next one up', async () => {
+		/** The presets in the order that their settings came, and whether any built ahead. */
+		const presets = async (gpuDelayMs: number) => {
+			const control = controlViews(createControlBuffer(false));
+			const sizes: number[] = [];
+			let ahead = false;
+			const { updates, stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				// Every preset draws at the display's rate, so only the GPU's cost tells them apart.
+				drawing: { presentedMs: 16, completedMs: 16, gpuDelayMs },
+				control,
+				answers: {
+					setMorphTargets: (size: number) => {
+						if (size !== sizes.at(-1)) sizes.push(size);
+						return 0;
+					},
+					recordFrame: () => {
+						ahead ||= Atomics.load(control.slots, Slot.BuildingAhead) !== 0;
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			return { sizes, ahead, rounds: updates.at(-1)?.check?.rounds.map((each) => each.preset) };
+		};
+		const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+			list.map((preset) => presetSettings(preset).morphTargets);
+		// Low's GPU work fills most of a frame at 60 fps: Medium's would miss, so neither is tried.
+		expect(await presets(15)).toEqual({ sizes: morphs(['low']), ahead: false, rounds: ['low'] });
+		// With room, the start builds Medium and High ahead, and the calibration climbs to High.
+		expect(await presets(4)).toEqual({
+			sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+			ahead: true,
+			rounds: ['low', 'medium', 'high'],
+		});
+	});
+
+	it('goes on from an unfinished calibration whose preset held, without measuring that preset again', async () => {
+		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+		drawing.onPreset = (preset) => {
+			drawing.completedMs = preset === 'high' ? 40 : 16;
+		};
+		// The earlier start measured Low and Medium, and its time ended before High.
+		const round = (preset: 'low' | 'medium') => ({
+			preset,
+			presentedFps: 59,
+			completedFps: 59,
+		});
+		const resumes: PresetCheck = {
+			from: 'low',
+			targetFps: 60,
+			rounds: [round('low'), round('medium')],
+			reused: false,
+			endedAt: 'medium',
+			unfinished: true,
+		};
+		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
+			quality: { ...FIRST_RUN, ...presetOf('medium'), calibrationResumes: resumes },
+			drawing,
+		});
+		stopDrawing();
+		const check = updates.at(-1)?.check;
+		// It keeps the earlier rounds, tries High, and ends finished at Medium when High misses.
+		expect(check?.rounds.map((each) => each.preset)).toEqual(['low', 'medium', 'high']);
+		expect(check?.rounds.slice(0, 2)).toEqual(resumes.rounds);
+		expect(check?.endedAt).toBe('medium');
+		expect(check?.unfinished).toBeFalsy();
+		expect(context.quality.preset).toBe('medium');
+	});
+
 	it(
 		'calibrates a first run before play, up to the preset that still holds, and tells the page',
 		async () => {
@@ -5076,6 +5150,63 @@ describe('SketchRunner and quality presets', () => {
 					morphs(['low', 'medium', 'low', 'medium', 'high']),
 				);
 			}
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'asks for the stall probe before the first frame, and builds nothing ahead once it found a stall',
+		async () => {
+			/**
+			 * The presets in the order that their settings came, and the probe's slot as the first
+			 * frame recorded. `probeStalls` acts out the thread that draws, whose probe found a stall
+			 * while the first frame waited; `stored` marks the stall from the start, as the page's note
+			 * does.
+			 */
+			const presets = async (probeStalls: boolean, stored = false) => {
+				const control = controlViews(createControlBuffer(false));
+				if (stored) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				const sizes: number[] = [];
+				let asked: number | undefined;
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							if (size !== sizes.at(-1)) sizes.push(size);
+							return 0;
+						},
+						recordFrame: () => {
+							if (asked === undefined) {
+								asked = Atomics.load(control.slots, Slot.StallProbe);
+								if (probeStalls && asked === 1) {
+									Atomics.store(control.slots, Slot.StallProbe, 2);
+									Atomics.add(control.slots, Slot.BuildsAheadStall, 1);
+								}
+							}
+							return 0;
+						},
+					},
+				});
+				stopDrawing();
+				return { sizes, asked };
+			};
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			// A clean probe leaves the builds ahead as they are.
+			expect(await presets(false)).toEqual({
+				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+				asked: 1,
+			});
+			// A probe that stalled builds each preset at the calibration's switch to it.
+			expect(await presets(true)).toEqual({ sizes: morphs(['low', 'medium', 'high']), asked: 1 });
+			// A stall that the page's note stored asks for no probe.
+			expect(await presets(false, true)).toEqual({
+				sizes: morphs(['low', 'medium', 'high']),
+				asked: 0,
+			});
 		},
 		scaledBudget(30_000),
 	);

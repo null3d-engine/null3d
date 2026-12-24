@@ -11,7 +11,8 @@
 // none does, the kept preset comes back. A lost GPU counts as a miss. A fixed time limits the
 // whole run: shader builds and switches count, and time in the background does not. A heavier
 // preset starts only while its shortest trial still fits. A run that ends with a preset still to
-// measure says that it is unfinished. The next start goes on from a preset that such a run held:
+// measure says that it is unfinished. A preset that holds climbs on only while its frame cost
+// leaves room for the next preset up, by the least cost ratio of that step that phones measured. The next start goes on from a preset that such a run held:
 // it keeps the earlier rounds, counts that preset as held, and tries the one above. The rules and
 // the times live in quality/check.ts.
 
@@ -28,6 +29,7 @@ import {
 	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
+	roomAbove,
 	settleIntervalMs,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
@@ -345,6 +347,10 @@ export async function calibratePreset(
 	for (;;) {
 		const next = above(held, highest);
 		if (next === undefined) return at(held);
+		// A preset whose cost leaves no room for the next one up is the last tried: that trial
+		// would only cost the frames of a switch and a miss.
+		const round = rounds.findLast((each) => each.preset === held);
+		if (round && !roomAbove(round, targetFps)) return at(held);
 		if (left() < trialMs) return at(held, true);
 		const tried = await change(next, at(held), TRIES);
 		if (tried === 'stopped') return undefined;

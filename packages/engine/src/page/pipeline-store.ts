@@ -120,10 +120,11 @@ interface StoredStalls {
  * The note of the stalls that builds ahead gave a sketch's starts, kept in the page's localStorage.
  * Once the starts counted `STALLS_TO_SKIP` stalls, in one start or over several, a later start
  * builds nothing ahead from its start. A start whose builds ahead ended with no stall clears the
- * count. The note holds the engine's version and the browser's user agent: a start with others
- * forgets it, as a new engine or browser may build in the background without a stall. The thread
- * that draws counts this start's stalls in a control slot, and the sketch marks its builds ahead in
- * another, 2 once a pass of them ended.
+ * count. A stall that the probe before the first frame found is enough alone, as nothing showed it.
+ * The note holds the engine's version and the browser's user agent: a start with others forgets
+ * it, as a new engine or browser may build in the background without a stall. The thread that draws
+ * counts this start's stalls in a control slot, and the sketch marks its builds ahead in another, 2
+ * once a pass of them ended.
  */
 export class BuildStallNote {
 	private readonly key: string;
@@ -157,17 +158,20 @@ export class BuildStallNote {
 
 	/**
 	 * Follows this start's stalls in the control `slots`: it adds them to the count, or clears the
-	 * count once a pass of builds ahead ended with none.
+	 * count once a pass of builds ahead ended with none. A stall that the probe before the first
+	 * frame found showed nothing, so it alone makes the count enough to skip.
 	 */
 	follow(slots: Int32Array): void {
 		if (this.skips) return;
 		const stalls = Atomics.load(slots, Slot.BuildsAheadStall);
 		const count =
-			stalls > 0
-				? this.before + Math.min(stalls, STALLS_TO_SKIP)
-				: Atomics.load(slots, Slot.BuildingAhead) === 2
-					? 0
-					: this.stored;
+			Atomics.load(slots, Slot.StallProbe) === 2
+				? Math.max(this.before + 1, STALLS_TO_SKIP)
+				: stalls > 0
+					? this.before + Math.min(stalls, STALLS_TO_SKIP)
+					: Atomics.load(slots, Slot.BuildingAhead) === 2
+						? 0
+						: this.stored;
 		if (count === this.stored) return;
 		this.stored = count;
 		this.write(count);
