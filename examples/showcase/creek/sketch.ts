@@ -207,6 +207,9 @@ const { smoothstep } = math;
 const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
 
+/** The lens's faint darkening toward the picture's corners. */
+const VIGNETTE = { intensity: 0.3, size: 1.1 } as const;
+
 /** The effects that the Creek's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts', 'fireflies'],
@@ -486,9 +489,11 @@ export default defineSketch(async (ctx) => {
 			angularSize: SUN_DISC.clear,
 		},
 	});
-	// Bloom, auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-	// occlusion starts on, so the scene's shadows read.
+	// Automatic exposure starts off, since each mood sets its own; the HUD's Post buttons turn each
+	// effect on or off.
+	const vignettes = !WITHOUT.has('vignette');
 	post.set({
+		vignette: vignettes && VIGNETTE,
 		ao: { radius: 0.5 },
 		// The stones' shaded sides and the lane under the trees open up, and the bright foam holds back.
 		localExposure: { shadows: 0.7, highlights: 0.85 },
@@ -769,11 +774,15 @@ export default defineSketch(async (ctx) => {
 			bloom: tierBloom,
 			dof: false,
 			exposure: false,
-			vignette: false,
+			vignette: vignettes,
 		},
 		supported: SUPPORTED,
+		own: ['vignette'],
 		apply(id, on) {
 			switch (id) {
+				case 'vignette':
+					post.set({ vignette: on && VIGNETTE });
+					break;
 				case 'fireflies':
 					fireflies = on;
 					showFireflies();
