@@ -67,7 +67,7 @@ export function nextDisplayRate(
 
 /**
  * Writes the display's refresh period each time the page measures a rate that a display runs at,
- * until the returned function stops it. `metrics` holds the GPU's finished frames, whose delay,
+ * and counts each reading, until the returned function stops it. `metrics` holds the GPU's finished frames, whose delay,
  * less the time that the news of each finish takes, tells a slower display from a GPU that holds
  * the callbacks back.
  */
@@ -99,6 +99,7 @@ export function watchDisplay(slots: Int32Array, metrics: ArrayBufferLike): () =>
 				if (next >= UNLISTED_DISPLAY_FLOOR_HZ) fastHz = next;
 				Atomics.store(slots, Slot.DisplayInterval, Math.round(MICROSECONDS_PER_SECOND / next));
 			}
+			Atomics.add(slots, Slot.DisplayReadings, 1);
 			finished.clear();
 		}
 		requestAnimationFrame(tick);

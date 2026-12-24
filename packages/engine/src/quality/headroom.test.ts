@@ -275,15 +275,15 @@ describe('HeadroomWatch', () => {
 	});
 
 	it('counts a frame past the line only once the report delay has passed too', () => {
-		const report = 3;
+		const report = 1;
 		for (const capped of PATHS) {
 			const headroom = new HeadroomWatch(NEED_MS, capped, () => {});
 			expect(headroom.lateMs(BUDGET_US, report) - headroom.lateMs(BUDGET_US, 0)).toBeCloseTo(
 				report,
 			);
-			// A report delay past a quarter of the budget counts that quarter only.
+			// A report delay past a tenth of the budget counts that tenth only.
 			expect(headroom.lateMs(BUDGET_US, BUDGET_US) - headroom.lateMs(BUDGET_US, 0)).toBeCloseTo(
-				BUDGET_US / 4000,
+				BUDGET_US / 10_000,
 			);
 		}
 	});

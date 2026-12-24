@@ -379,6 +379,36 @@ test("a slow display's own rate is the target, and the calibration still measure
 	}
 });
 
+test("the page's reading counts only from a block of callbacks that began with the scene's frames", async () => {
+	// The page read 30 Hz under the loading screen. The block that spans the scene's first frames
+	// still reads 30 when the warm-up ends, and only the next one reads the display's 60.
+	const host = fakeCheckHost({
+		start: 'low',
+		refreshHz: 30,
+		settledAt: 2000,
+		busyMs: 40,
+		page: { hz: 60, blockMs: 1000, slowHz: 30, slowUntil: 2200 },
+		rates: { low: 30 },
+	});
+	const result = await calibratePreset(host, { highest: 'high', start: checkStart('low', 30, 60) });
+	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
+	expect(result?.times?.warmUpMs).toBeLessThan(3000 + 500 + 100);
+});
+
+test("a page's reading of the loading screen's 30 Hz never lets presets that hold only 30 pass", async () => {
+	// The display runs at 60 in play, and the drawing thread's meter reads 30. Medium and High hold
+	// 30 but not 60, so a target of 30 would climb past the preset that holds the display's rate.
+	const host = fakeCheckHost({
+		start: 'low',
+		refreshHz: 30,
+		settledAt: 2000,
+		page: { hz: 60, blockMs: 1000, slowHz: 30, slowUntil: 2200 },
+		rates: { low: 60, medium: 40, high: 30 },
+	});
+	const result = await calibratePreset(host, { highest: 'high', start: checkStart('low', 30, 60) });
+	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
+});
+
 test('a slow rate read before the calibration that holds through the warm-up counts, with a busy GPU', async () => {
 	const host = fakeCheckHost({ start: 'low', refreshHz: 30, busyMs: 40, rates: { low: 30 } });
 	const result = await calibratePreset(host, { highest: 'high', start: checkStart('low', 30, 60) });
@@ -422,7 +452,8 @@ test('a rate read while the loading screen stood still is no target: the warm-up
 	const page = fakeCheckHost({
 		start: 'low',
 		refreshHz: 30,
-		displayHz: 60,
+		settledAt: 2000,
+		page: { hz: 60, blockMs: 533 },
 		busyMs: 40,
 		rates: { low: 30 },
 	});
@@ -455,7 +486,7 @@ test('a slow display counts as one where the GPU kept up once the report delay i
 		const host = fakeCheckHost({
 			start: 'low',
 			refreshHz: 30,
-			busyMs: 20,
+			busyMs: 17.5,
 			reportMs,
 			rates: { low: 30 },
 		});
@@ -465,7 +496,7 @@ test('a slow display counts as one where the GPU kept up once the report delay i
 		});
 		return result?.targetFps;
 	};
-	expect(await slow(4)).toBe(30);
+	expect(await slow(1.5)).toBe(30);
 	expect(await slow(0)).toBe(60);
 });
 

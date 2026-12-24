@@ -22,6 +22,12 @@ import {
 import type { QualityPreset } from '../quality/presets';
 import { markCheckMeasures, RingSums, Role, SUM_INTERVAL_MS, SUM_RECORDS } from '../shared/metrics';
 
+/** The page's latest reading of the display, as `CheckHost.pageDisplay` gives it. */
+export interface PageDisplay {
+	hz: number;
+	readings: number;
+}
+
 /** What the calibration needs from the sketch runner. */
 export interface CheckHost {
 	/** The metrics buffer, whose rings hold the presented and the completed frames. */
@@ -65,10 +71,11 @@ export interface CheckHost {
 	/** The highest target that the page's `targetFps` setting and the ?fps= switch allow. */
 	maxTargetFps: number;
 	/**
-	 * The display's rate in hertz that the page measured from its own frame callbacks, which the
-	 * GPU does not hold back, or 0 where the page measures none, as where the page's thread draws.
+	 * The page's latest reading of the display from its own frame callbacks, which the GPU does not
+	 * hold back: the rate in hertz, or 0 before the first, and the count of readings so far, 0 where
+	 * the page reads none, as where the page's thread draws.
 	 */
-	displayHz?(): number;
+	pageDisplay?(): PageDisplay;
 	/** How many times the page showed again after it was hidden, or resumed after a pause. */
 	resumes(): number;
 	/** How many times the browser took the GPU away, after which every pipeline builds again. */

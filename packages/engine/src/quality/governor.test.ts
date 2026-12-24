@@ -997,6 +997,7 @@ describe('the governor in the frame loop', () => {
 			scene,
 			setRefresh: (hz: number) => render.setRefreshHz(hz),
 			setReport: (ms: number) => done.setReportMs(ms),
+			timesGpu: () => done.timesGpu,
 		};
 	}
 
@@ -1055,18 +1056,33 @@ describe('the governor in the frame loop', () => {
 		}
 	});
 
+	it('has the GPU time its frames while the watch watches, and stops once it told', () => {
+		const told: number[] = [];
+		const { run, resolution, timesGpu } = loop();
+		resolution.governor.setOn(false);
+		expect(timesGpu()).toBe(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
+		expect(timesGpu()).toBe(true);
+		run(BUDGET, BUDGET / 2, 6000);
+		expect([told, timesGpu()]).toEqual([[1], false]);
+		// A watch that the page stops ends the timing too.
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => {}));
+		resolution.watchHeadroom(undefined);
+		expect(timesGpu()).toBe(false);
+	});
+
 	it('leaves the report delay out of the GPU delay that the watch and the governor judge', () => {
-		// The news of a finish took a quarter of the budget: the frames waited on the GPU for half.
+		// The news of a finish took a tenth of the budget: the frames waited on the GPU for 55%.
 		const watched = (report: number) => {
 			const told: number[] = [];
 			const { run, resolution, setReport } = loop();
 			setReport(report);
 			resolution.governor.setOn(false);
 			resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
-			run(BUDGET, 0.75 * BUDGET, 6000);
+			run(BUDGET, 0.65 * BUDGET, 6000);
 			return told;
 		};
-		expect(watched(BUDGET / 4)).toEqual([1]);
+		expect(watched(BUDGET / 10)).toEqual([1]);
 		expect(watched(0)).toEqual([]);
 		// A display that slows to 30 hertz, where each frame's delay passes the target's period only
 		// by the report: the target follows it once the report is left out.
@@ -1077,12 +1093,12 @@ describe('the governor in the frame loop', () => {
 			run(BUDGET, BUDGET / 2, GRACE_MS);
 			// The load comes a window before the slower reading, so the window that reads it holds
 			// the load's delays.
-			run(2 * BUDGET, 1.2 * BUDGET, WINDOW_MS);
+			run(2 * BUDGET, 1.05 * BUDGET, WINDOW_MS);
 			setRefresh(30);
-			run(2 * BUDGET, 1.2 * BUDGET, 4000);
+			run(2 * BUDGET, 1.05 * BUDGET, 4000);
 			return resolution.governor.full;
 		};
-		expect(followed(BUDGET / 4)).toBe(true);
+		expect(followed(BUDGET / 10)).toBe(true);
 		expect(followed(0)).toBe(false);
 	});
 

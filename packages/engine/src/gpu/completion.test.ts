@@ -770,16 +770,16 @@ describe('the report delay', () => {
 		expect(new RefreshRate(metrics).reportMs).toBeCloseTo(2, 5);
 		const due = () => timers.map((timer) => Math.round((timer.at - now) * 10) / 10);
 		completions.afterSubmit(1);
-		now += 10;
+		now += 30;
 		timers = [];
 		completions.afterSubmit(2);
-		expect(due()).toEqual([3, 4, 5, 6, 7, 8]);
-		// A report delay past a quarter of the time between submits waits that quarter only.
+		expect(due()).toEqual([5, 8, 11, 14, 17, 20]);
+		// A report delay past a tenth of the time between submits waits that tenth only.
 		new FrameRecorder(metrics, Role.Completion).setReportMs(4);
-		now += 10;
+		now += 30;
 		timers = [];
 		completions.afterSubmit(3);
-		expect(due()).toEqual([3.5, 4.5, 5.5, 6.5, 7.5, 8.5]);
+		expect(due()).toEqual([6, 9, 12, 15, 18, 21]);
 	});
 
 	it('keeps the least delay that any renderer published, as a later one can measure behind frames', async () => {

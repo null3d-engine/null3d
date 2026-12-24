@@ -303,7 +303,7 @@ export function sampleGpuTimes(buffer: ArrayBufferLike, on: boolean): void {
  * measure that a busy thread lengthened would show the GPU room that it lacks; this bounds the
  * error.
  */
-export const REPORT_BUDGET_PERCENT = 25;
+export const REPORT_BUDGET_PERCENT = 10;
 
 /** The report delay that readers take from each frame's delay, for a frame budget of `budgetMs`. */
 export function reportWithin(reportMs: number, budgetMs: number): number {

@@ -47,8 +47,12 @@ export interface HostOptions {
 	 * while a still loading screen shows; `refreshHz` without it.
 	 */
 	loadRefreshHz?: number;
-	/** The display's rate that the page measured from its own frame callbacks, 0 without it. */
-	displayHz?: number;
+	/**
+	 * The page's readings of the display from its own frame callbacks, one at the end of each block
+	 * of `blockMs`: `hz`, or `slowHz` for a block that began before `slowUntil`, as under a still
+	 * loading screen. Without it the page reads no display.
+	 */
+	page?: { hz: number; blockMs: number; slowHz?: number; slowUntil?: number };
 	/** How long the GPU takes over each frame, in ms. */
 	busyMs?: number;
 	/** The report delay that the thread that draws measured, in ms, 0 without it. */
@@ -192,7 +196,19 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		},
 		uploading: () => false,
 		maxTargetFps: options.maxTargetFps ?? 60,
-		displayHz: () => options.displayHz ?? 0,
+		pageDisplay: options.page
+			? () => {
+					const {
+						hz,
+						blockMs,
+						slowHz = hz,
+						slowUntil = 0,
+					} = options.page as NonNullable<HostOptions['page']>;
+					const readings = Math.floor(clock / blockMs);
+					const began = (readings - 1) * blockMs;
+					return { readings, hz: readings === 0 ? 0 : began < slowUntil ? slowHz : hz };
+				}
+			: undefined,
 		resumes: () => resumes,
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,

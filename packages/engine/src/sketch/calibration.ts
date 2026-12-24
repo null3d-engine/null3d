@@ -40,6 +40,7 @@ import {
 	type CheckHost,
 	type CheckStart,
 	drawFor,
+	drawWhile,
 	measure,
 	settle,
 	waitSettled,
@@ -102,6 +103,13 @@ type Trial = 'holds' | 'misses' | 'untested' | 'lost' | 'stopped';
  */
 const SLOW_DISPLAY_PERCENT = 50;
 
+/**
+ * The longest time, in ms, that the calibration draws on after its warm-up for the page's reading
+ * of the display from the scene's frames. Two readings of 32 callbacks each take about 2.7 s at
+ * 24 Hz, the slowest rate that a phone runs its display at.
+ */
+const DISPLAY_READ_WAIT_MS = 3000;
+
 /** The most times that a trial measures a preset which misses. */
 const TRIES = 2;
 
@@ -118,6 +126,20 @@ async function lightFor(host: CheckHost, ms: number, fps: number): Promise<boole
 	const frames = completed.sums[SUM_RECORDS] as number;
 	const delayMs = gpuDelaySumMs(completed.sums, new RefreshRate(host.metrics).reportMs, 1000 / fps);
 	return frames > 0 && delayMs * fps <= frames * 1000;
+}
+
+/**
+ * The display's rate that the page read from callbacks after the count of its readings was `from`:
+ * it draws on until two more readings came, so the second one's whole block of callbacks fell in
+ * the scene's frames, for `DISPLAY_READ_WAIT_MS` at most. Resolves with 0 where the page reads no
+ * display or no such reading came in time, and with undefined when the engine stopped.
+ */
+async function pageRate(host: CheckHost, from: number): Promise<number | undefined> {
+	if (!host.pageDisplay || from === 0) return 0;
+	const end = host.now() + DISPLAY_READ_WAIT_MS;
+	const read = () => (host.pageDisplay?.().readings ?? 0) >= from + 2;
+	if (!(await drawWhile(host, () => !read() && host.now() < end))) return undefined;
+	return read() ? (host.pageDisplay?.().hz ?? 0) : 0;
 }
 
 /** What a calibration runs with. */
@@ -232,8 +254,11 @@ export async function calibratePreset(
 	lost();
 	end = begin(spentMs);
 	const fullFps = checkTargetFps(0, host.maxTargetFps);
+	const readingsFrom = host.pageDisplay?.().readings ?? 0;
 	const light = await lightFor(clock, timing.warmUpMs, fullFps);
 	if (light === undefined) return undefined;
+	const pageHz = await pageRate(clock, readingsFrom);
+	if (pageHz === undefined) return undefined;
 	const readingMs = Math.round(spentMs);
 	times = { readingMs, warmUpMs: since() - readingMs };
 	// The target follows the display's rate as the warm-up's frames, which draw the scene, find it.
@@ -244,7 +269,6 @@ export async function calibratePreset(
 	// raises the target where the GPU had room, and sets a slower display's rate. A slow display's
 	// own rate is the target, and the presets are measured against it.
 	const meterHz = refreshRate(host.metrics);
-	const pageHz = host.displayHz?.() ?? 0;
 	if (pageHz > 0) targetFps = pageHz;
 	else {
 		if (targetFps < fullFps && !(meterHz > 0 && meterHz <= targetFps)) targetFps = 0;

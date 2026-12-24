@@ -295,3 +295,9 @@ export const LevelRaisedAt = 82;
 export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
+/**
+ * The count of the page's readings of the display's rate, each from a block of its own frame
+ * callbacks, whether or not the reading changed the display's period. A reader that waits for two
+ * more readings knows that the period then comes from callbacks after it began to wait.
+ */
+export const DisplayReadings = 85;

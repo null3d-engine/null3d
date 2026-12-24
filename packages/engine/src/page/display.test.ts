@@ -67,6 +67,8 @@ describe('watchDisplay', () => {
 		// A software GPU that draws a few frames a second holds the page's callbacks to that rate.
 		refresh(8, 40);
 		expect(interval()).toBe(0);
+		// Each reading counts, though it wrote no period.
+		expect(Atomics.load(slots, Slot.DisplayReadings)).toBeGreaterThan(0);
 		refresh(60, 40, 10_000);
 		expect(interval()).toBe(16_667);
 		// The GPU falls behind again: the display's period stays as measured.
@@ -115,9 +117,9 @@ describe('watchDisplay', () => {
 	});
 
 	it('leaves the report delay, within its share of the period, out of the GPU test', () => {
-		// At 30 Hz the GPU may take half of the period, 16.7 ms; each frame reads 20 ms, of which the
-		// news of the finish takes the report delay.
-		const follows = (reportMs: number, delayMs = 20) => {
+		// At 30 Hz the GPU may take half of the period, 16.7 ms; each frame's reading holds the
+		// report delay too.
+		const follows = (reportMs: number, delayMs: number) => {
 			const { slots, metrics, gpu, interval } = page();
 			gpu.setReportMs(reportMs);
 			const stop = watchDisplay(slots, metrics);
@@ -126,12 +128,11 @@ describe('watchDisplay', () => {
 			stop();
 			return interval();
 		};
-		expect(follows(5)).toBe(33_333);
-		expect(follows(0)).toBe(16_667);
-		expect(follows(2)).toBe(16_667);
-		// A report delay past a quarter of the period takes that quarter only.
-		expect(follows(10, 26)).toBe(16_667);
-		expect(follows(10, 24)).toBe(33_333);
+		expect(follows(2, 18)).toBe(33_333);
+		expect(follows(0, 18)).toBe(16_667);
+		// A report delay past a tenth of the period takes that tenth only.
+		expect(follows(10, 20.5)).toBe(16_667);
+		expect(follows(10, 19.5)).toBe(33_333);
 	});
 
 	it('goes back to 60 Hz when the GPU holds the callbacks at a slow rate that came in without it', () => {

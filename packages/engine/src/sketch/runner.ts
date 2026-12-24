@@ -2105,9 +2105,13 @@ export class SketchRunner {
 			drawFrame,
 			uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
 			maxTargetFps,
-			displayHz: () => {
-				const us = Atomics.load(this.sketch.control.slots, Slot.DisplayInterval);
-				return us > 0 ? Math.round(MICROSECONDS_PER_SECOND / us) : 0;
+			pageDisplay: () => {
+				const { slots } = this.sketch.control;
+				const us = Atomics.load(slots, Slot.DisplayInterval);
+				return {
+					hz: us > 0 ? Math.round(MICROSECONDS_PER_SECOND / us) : 0,
+					readings: Atomics.load(slots, Slot.DisplayReadings),
+				};
 			},
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
