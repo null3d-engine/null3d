@@ -5609,7 +5609,7 @@ export class Materials {
 		if (singleLayer && options.alphaMode === 'blend') this.shaders.need('single_layer');
 		if (features & MATERIAL_FEATURE_DECAL) this.shaders.need('decals');
 		if (bumps(options)) this.shaders.need('bump');
-		if (options.displacementMap) this.shaders.need('displacement');
+		if (options.displacementMap) this.shaders.needDisplacement(options.parallax === true);
 		const { constant = 0, slopeScale = 0 } = options.depthBias ?? {};
 		const { core } = this;
 		const id = core.checkGrowth(

@@ -142,7 +142,8 @@ fn shaded_slope(f: array<vec4f, 8>) -> null3d::relief::ReliefShadow {
     var shadow = null3d::relief::relief_shadow_start(seen_slope(f), f[7].xyz);
     while shadow.steps > 0u {
         let at = null3d::relief::relief_shadow_at(shadow);
-        null3d::relief::relief_shadow_step(&shadow, slope_height(f[6], at));
+        // The stone there may stand over the place that the view ray's steps found.
+        null3d::relief::relief_shadow_step(&shadow, slope_height(f[6], at) + f[6].w);
     }
     return shadow;
 }
@@ -482,6 +483,12 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
 #ifdef RELIEF
         case 149u: { return pair(null3d::relief::relief_uv(seen_slope(f))); }
         case 150u: { return scalar(null3d::relief::relief_light(shaded_slope(f))); }
+        case 151u: { return scalar(null3d::relief::relief_near(f[0].x, f[1].xyz, f[2].xyz)); }
+        case 152u: { return scalar(null3d::relief::relief_steps(f[0].x, f[0].y)); }
+        case 153u: { return scalar(null3d::relief::relief_shadow_steps(f[0].x, f[0].y)); }
+        case 154u: { return pair(null3d::relief::relief_across(f[0].xyz, f[1].xyz, f[2].xyz, f[0].w)); }
+        case 155u: { return scalar(null3d::relief::relief_shade(f[0].x, f[0].y, f[0].z)); }
+        case 156u: { return scalar(null3d::relief::relief_foot(f[0].x, f[0].y)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.

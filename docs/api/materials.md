@@ -502,7 +502,7 @@ scene.createMesh({ mesh: geometry.sphere({ radius: 1, widthSegments: 128, height
 | --- | --- | --- |
 | `bumpMap` | Bends the normals by the change of its heights from one pixel to the next, times `bumpScale`. The shape stays flat | Three texture reads per pixel |
 | `displacementMap` | Moves each vertex along its normal by its height times `displacementScale`, plus `displacementBias`, in the mesh's units. The shape changes | One texture read per vertex in each pass that draws it, and three per pixel where it bends the normals |
-| `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns. Joints lie in shade under a low sun | 8 to 32 texture reads per pixel, more at grazing views, and up to 9 more for the shade |
+| `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns. Joints lie in shade under a low sun | 9 to 30 texture reads per pixel, more at grazing views, and up to 8 more for the shade. The relief flattens in fewer reads as it gets finer than two pixels, and takes no reads from half a pixel on |
 
 A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other.
 
@@ -521,7 +521,7 @@ A material of your own can march through its own height texture with the same fu
 
 The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
 
-A page without relief pays nothing for it. The first material with a bump map loads the shader builds of bump maps, and the first with a displacement map those of displacement and parallax. To load them before the first frame instead, list `'bump'` and `'displacement'` in `createEngine`'s `preload` option.
+A page without relief pays nothing for it. The first material with a bump map loads the shader builds of bump maps, and the first with a displacement map those of displacement, with `parallax` or without. To load them before the first frame instead, list the ones that the scene uses in `createEngine`'s `preload` option: `'bump'`, `'displacement'`, and `'parallax'` for displacement with `parallax`.
 
 ## Decals
 

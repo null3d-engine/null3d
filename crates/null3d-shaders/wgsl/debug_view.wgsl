@@ -232,7 +232,7 @@ fn parallax_uv(in: VertexOut, front: bool) -> vec4f {
         dpdx(in.uv.zw), dpdy(in.uv.zw), normal, to_view, along_x, along_y, in.heights,
         vec3f(0.0),
     );
-    return in.uv + relief.moves;
+    return in.uv + relief[0];
 }
 #endif
 

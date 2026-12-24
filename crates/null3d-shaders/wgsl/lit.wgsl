@@ -1383,10 +1383,10 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         raw.dy1, input.normal, input.viewDirection, position_dx, position_dy * ROWS_UP,
         vec2f(height_scale, surface_height), relief_sun,
     );
-    raw.uv += relief.moves.xy;
-    raw.uv1 += relief.moves.zw;
+    raw.uv += relief[0].xy;
+    raw.uv1 += relief[0].zw;
 #ifdef RECEIVE_SHADOWS
-    own_sunlight = relief.sunlight;
+    own_sunlight = relief[1].x;
 #endif
 #endif
     if map_ready(m.maps.x) {

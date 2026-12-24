@@ -2534,17 +2534,76 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			// A slope away from the light shades nothing, and relief finer than a pixel fades.
 			slopeUnderRays(random, DEEP, -1),
 			slopeUnderRays(random, SLOPE_PIXEL),
+			// A light near the surface's plane, and one below it.
+			slopeUnderRays(random, DEEP, 1, [0.03, 0.04]),
+			slopeUnderRays(random, DEEP, 1, [0.06, 0.07]),
+			slopeUnderRays(random, DEEP, 1, [-0.05, -0.04]),
+			// Stones that stand over the place that the view ray found.
+			...samples((r) => {
+				const inputs = slopeUnderRays(r);
+				return inputs.setF(6, [...xyz(inputs.f(6)), 0.1]);
+			})(random),
 		],
 		expected: (i) => {
-			const { deep } = slopeMeeting(i);
-			const facing = dot(xyz(i.f(7)), xyz(i.f(2)));
-			const depth = i.f(0)[2];
+			const { deep, depth } = slopeMeeting(i);
+			const up = dot(xyz(i.f(7)), xyz(i.f(2)));
+			const facing = Math.max(up, 0.1);
 			const way = alongSurface(i, scale(xyz(i.f(7)), (depth * deep) / facing));
 			const rise = dot(xy(i.f(6)), way) / deep;
-			const pixel = Math.min(length(xyz(i.f(4))), length(xyz(i.f(5))));
-			return scalar(1 - saturate(((rise - 1) * facing) / 0.35) * smooth(0.5, 2, depth / pixel));
+			const shows = (depth / i.f(0)[2]) * smooth(0, 0.1, up);
+			return scalar(1 - saturate(((rise - 1) * facing) / 0.35) * shows);
 		},
 		tolerance: 5e-3,
+	},
+	{
+		name: 'relief::relief_near',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [between(r, 0.001, 0.03)])
+				.setF(1, scale(unit(r), 0.01))
+				.setF(2, scale(unit(r), between(r, 0.005, 0.05))),
+		),
+		expected: (i) =>
+			scalar(smooth(0.5, 2, i.f(0)[0] / Math.min(length(xyz(i.f(1))), length(xyz(i.f(2)))))),
+	},
+	{
+		name: 'relief::relief_steps',
+		cases: uniform(2, 0.1, 1),
+		expected: (i) => scalar(Math.max(Math.floor((32 - 24 * i.f(0)[0]) * i.f(0)[1]), 1)),
+	},
+	{
+		name: 'relief::relief_shadow_steps',
+		cases: uniform(2, 0.1, 1),
+		expected: (i) => scalar(Math.max(Math.floor((8 - 4 * i.f(0)[0]) * i.f(0)[1]), 1)),
+	},
+	{
+		name: 'relief::relief_across',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [...scale(unit(r), 3), between(r, 0.1, 1)])
+				.setF(1, scale(unit(r), 3))
+				.setF(2, unit(r)),
+		),
+		expected: (i) => {
+			const [direction, facing] = [xyz(i.f(2)), i.f(0)[3]];
+			return floats([dot(xyz(i.f(0)), direction) / facing, dot(xyz(i.f(1)), direction) / facing]);
+		},
+		tolerance: 1e-4,
+	},
+	{
+		name: 'relief::relief_shade',
+		cases: samples((r) =>
+			new Inputs().setF(0, [between(r, -0.1, 0.5), between(r, 0.05, 1), between(r, 0.1, 1)]),
+		),
+		expected: (i) => {
+			const [over, rise, facing] = i.f(0);
+			return scalar(saturate((over * facing) / (rise * 0.35)));
+		},
+	},
+	{
+		name: 'relief::relief_foot',
+		cases: samples((r) => new Inputs().setF(0, [r(), r()])),
+		expected: (i) => scalar(Math.max(i.f(0)[0], i.f(0)[1])),
 	},
 ];
 
@@ -2560,14 +2619,21 @@ function alongSurface(i: Inputs, offset: V3): V2 {
 	return [changes[0] * a + changes[2] * b, changes[1] * a + changes[3] * b];
 }
 
-/** Where a case's view ray meets its slope: the coordinates, and how deep from 0 to 1. */
-function slopeMeeting(i: Inputs): { seen: V2; deep: number } {
+/** How deep relief of `depth` looks on pixels of the size of a slope's: it flattens as it gets fine. */
+const slopeDepth = (depth: number) => depth * smooth(0.5, 2, depth / SLOPE_PIXEL);
+
+/**
+ * Where a case's view ray meets its slope: the coordinates, how deep from 0 to 1, and the depth of
+ * the whole relief as the pixel sees it.
+ */
+function slopeMeeting(i: Inputs): { seen: V2; deep: number; depth: number } {
 	const view = xyz(i.f(3));
-	const [u, v, depth] = i.f(0);
+	const [u, v] = i.f(0);
+	const depth = slopeDepth(i.f(0)[2]);
 	const across = alongSurface(i, scale(view, -depth / dot(view, xyz(i.f(2)))));
 	const [su, sv, height] = i.f(6);
 	const deep = (1 - height - su * u - sv * v) / (1 + su * across[0] + sv * across[1]);
-	return { seen: [u + across[0] * deep, v + across[1] * deep], deep };
+	return { seen: [u + across[0] * deep, v + across[1] * deep], deep, depth };
 }
 
 /** The size of a pixel on a slope's surface, and the depth of relief that many pixels span. */
@@ -2576,17 +2642,23 @@ const DEEP = 0.2;
 
 /**
  * A slope that a view ray meets between its top and its bottom, `depth` deep and rising toward the
- * light, or away from it where `toward` is -1.
+ * light, or away from it where `toward` is -1. The part of the light's way that points out of the
+ * surface lies within `light`.
  */
-function slopeUnderRays(random: () => number, depth = DEEP, toward = 1): Inputs {
+function slopeUnderRays(
+	random: () => number,
+	depth = DEEP,
+	toward = 1,
+	[low, high]: V2 = [0.15, 0.9],
+): Inputs {
 	const normal = unit(random);
 	const side = normalize(cross(normal, Math.abs(normal[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]));
 	const up = cross(normal, side);
 	const inPlane = (x: number, y: number, z = 0) =>
 		add(add(scale(side, x), scale(up, y)), scale(normal, z));
-	const ray = (low: number) => {
+	const ray = (low: number, high: number) => {
 		const angle = between(random, 0, 2 * Math.PI);
-		const z = between(random, low, 0.9);
+		const z = between(random, low, high);
 		const flat = Math.sqrt(1 - z * z);
 		return inPlane(Math.cos(angle) * flat, Math.sin(angle) * flat, z);
 	};
@@ -2602,19 +2674,20 @@ function slopeUnderRays(random: () => number, depth = DEEP, toward = 1): Inputs 
 			Math.cos(turn) * pixel * stretch,
 		])
 		.setF(2, normal)
-		.setF(3, ray(0.25))
+		.setF(3, ray(0.25, 0.9))
 		.setF(4, inPlane(pixel, 0))
 		.setF(5, inPlane(pixel * 0.2, pixel * 1.1))
-		.setF(7, ray(0.15));
+		.setF(7, ray(low, high));
 	// The slope rises along the light's way across the surface, by a little more than the light does.
 	const light = xyz(inputs.f(7));
-	const way = alongSurface(inputs, scale(light, depth / dot(light, normal)));
+	const seenDepth = slopeDepth(depth);
+	const way = alongSurface(inputs, scale(light, seenDepth / Math.max(dot(light, normal), 0.1)));
 	const rise = (toward * between(random, 1.05, 1.5)) / dot(way, way);
 	const slope: V2 = [way[0] * rise, way[1] * rise];
 	const view = xyz(inputs.f(3));
-	const across = alongSurface(inputs, scale(view, -depth / dot(view, normal)));
+	const across = alongSurface(inputs, scale(view, -seenDepth / dot(view, normal)));
 	// A ray that sinks no faster than the slope would never meet it from above.
-	if (dot(slope, across) < -0.8) return slopeUnderRays(random, depth, toward);
+	if (dot(slope, across) < -0.8) return slopeUnderRays(random, depth, toward, [low, high]);
 	const deep = between(random, 0.2, 0.8);
 	const [u, v] = inputs.f(0);
 	const seen: V2 = [u + across[0] * deep, v + across[1] * deep];
