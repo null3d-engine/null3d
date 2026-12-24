@@ -117,7 +117,7 @@ const PASS_CLAUSE =
 const withoutZeroFailures = (clause: string) =>
 	clause.replace(/\b(?:0|none)\s+failed\b/gi, '').replace(/\bno\s+[\w\s-]{0,20}failed\b/gi, '');
 
-/** A clause that starts a new date-stamped run entry, such as "smoke 2026-10-05: 51 of 51". */
+/** A clause that starts a new date-stamped run entry, such as a plan name, a date and a pass count. */
 const RUN_ENTRY = /^(?:[A-Za-z][A-Za-z0-9-]*\s+){0,4}\d{4}-\d{2}-\d{2}\b/;
 
 /**
