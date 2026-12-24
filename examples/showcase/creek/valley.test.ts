@@ -25,7 +25,6 @@ import { onSteps } from './steps';
 import { ROCK_REACH, rockPlaces } from './stones';
 import {
 	crownOf,
-	footOf,
 	GROUND_BUDGET,
 	groundTriangles,
 	LEVEL_RULER,
@@ -193,28 +192,52 @@ test('every maple stands near its mapped place, at about its mapped width, seate
 	});
 });
 
+/** How far a plant's leaves rest on the ground about its middle, as a share of its whole reach. */
+const RESTS = 0.85;
+
+/** The most air under the edge of a foot, in meters, over ground of the given height. */
+function airUnder(
+	{ x, y, z }: Pick<Spot, 'x' | 'y' | 'z'>,
+	reach: number,
+	height: (x: number, z: number) => number,
+): number {
+	let most = Number.NEGATIVE_INFINITY;
+	for (let k = 0; k < 36; k++) {
+		const angle = ((k + 0.5) / 36) * Math.PI * 2;
+		most = Math.max(most, y - height(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach));
+	}
+	return most;
+}
+
 test('no tree or plant hangs over the rim where the ground rounds down', () => {
-	/** The most air under the edge of a foot, in meters, over ground of the given height. */
-	const air = ({ x, y, z }: Spot, reach: number, height: (x: number, z: number) => number) => {
-		let most = Number.NEGATIVE_INFINITY;
-		for (let k = 0; k < 36; k++) {
-			const angle = ((k + 0.5) / 36) * Math.PI * 2;
-			most = Math.max(most, y - height(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach));
-		}
-		return most;
-	};
 	for (const spot of all) {
 		const { kind, x, z, size } = spot;
 		const tree = !PLANT_KINDS.includes(kind as PlantKind);
-		const reach = tree ? TRUNK * size : footOf(spot as Spot<PlantKind>);
+		const reach = tree ? TRUNK * size : RESTS * SIZES[kind as PlantKind].reach * size;
 		// The land without its rounded edge, with the foot as deep in it as in level ground: a plant on
 		// a hillside may stand over its slope as it does there, and the rounding adds no air of its own.
 		const whole = (px: number, pz: number) => groundHeight(px, pz) + rimRound(px, pz);
-		const before = air({ ...spot, y: whole(x, z) - (tree ? 0.1 : 0) }, reach, whole);
+		const before = airUnder({ x, y: whole(x, z) - (tree ? 0.1 : 0), z }, reach, whole);
 		expect(
-			air(spot, reach, groundHeight),
+			airUnder(spot, reach, groundHeight),
 			`the ${kind} at ${x.toFixed(2)}, ${z.toFixed(2)}: the air under its edge, in meters`,
 		).toBeLessThan(Math.max(0, before) + 0.03);
+	}
+});
+
+test('the low, wide plants lie on the ground all round, and no plant sinks out of sight', () => {
+	for (const { kind, x, y, z, size } of valley.plants) {
+		const at = `the ${kind} at ${x.toFixed(2)}, ${z.toFixed(2)}`;
+		const { height, reach } = SIZES[kind];
+		if (kind === 'autumn-clump' || kind === 'azalea')
+			expect(
+				airUnder({ x, y, z }, RESTS * reach * size, groundHeight),
+				`${at}: the air under its edge, in meters`,
+			).toBeLessThan(0.03);
+		expect(
+			(groundHeight(x, z) - y) / (height * size),
+			`${at}: how much of its height lies in the ground`,
+		).toBeLessThan(0.35);
 	}
 });
 

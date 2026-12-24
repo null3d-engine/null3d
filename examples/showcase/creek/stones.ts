@@ -314,13 +314,20 @@ export interface StonePlace {
 	top?: number;
 }
 
+let rockList: readonly StonePlace[] | undefined;
+
 /**
- * Where rocks stand: a continuous row of rounded stones along each bank, touching each other; broken
+ * Where rocks stand, found once: a continuous row of rounded stones along each bank, touching each other; broken
  * stones in the current and across the riffles; and at each lip, rock shoulders either
  * side of the narrowed creek, with stones in it where the water piles up white before it drops.
  * Every rock stands wholly inside the rim, but for the few that part the water on the lips' edges.
  */
-export function rockPlaces(): StonePlace[] {
+export function rockPlaces(): readonly StonePlace[] {
+	rockList ??= placeRocks();
+	return rockList;
+}
+
+function placeRocks(): StonePlace[] {
 	const next = random(41);
 	const places: StonePlace[] = [];
 	const add = (x: number, across: number, size: number, kind: StoneKind, wake = 1) => {

@@ -10,7 +10,7 @@ import { type LevelView, levelAt, levelDistances, math } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { Noise, random } from '../../lib/procedural';
 import { LEAFY_ERRORS, SHRUB_ERRORS } from './fronds';
-import { gardenPlaces, terraceStones, underGarden } from './garden';
+import { gardenPlaces, lowestGround, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
 	gravelPlace,
@@ -727,9 +727,28 @@ export interface Valley {
 }
 
 /**
+ * The nearest point where `fits` holds: the place itself when it does, else the first such point on
+ * rings about it, a quarter of a meter apart, out to `within` meters, or undefined.
+ */
+function nearest(
+	x: number,
+	z: number,
+	within: number,
+	fits: (x: number, z: number) => boolean,
+): [number, number] | undefined {
+	if (fits(x, z)) return [x, z];
+	for (let ring = 0.25; ring <= within; ring += 0.25)
+		for (let k = 0; k < 24; k++) {
+			const turn = (k / 24) * Math.PI * 2;
+			const [px, pz] = [x + Math.cos(turn) * ring, z + Math.sin(turn) * ring];
+			if (fits(px, pz)) return [px, pz];
+		}
+	return undefined;
+}
+
+/**
  * The nearest point to a tree's mapped place where its trunk stands on growing ground, clear of the
- * garden's models by its own reach, and where `fits` holds: the place itself when it does, else the
- * first such point on rings about it, a quarter of a meter apart, out to 4 m, or undefined.
+ * garden's models by its own reach, and where `fits` holds, within 4 m, or undefined.
  */
 function growingNear(
 	x: number,
@@ -739,18 +758,15 @@ function growingNear(
 ): [number, number] | undefined {
 	const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
 	const models = [statue, gate, ...lanterns, ...rocks, ...ring, ...terraceStones()];
-	const clear = (px: number, pz: number) =>
-		!bare(px, pz) &&
-		models.every((m) => Math.hypot(px - m.x, pz - m.z) > m.reach + trunk) &&
-		fits(px, pz);
-	if (clear(x, z)) return [x, z];
-	for (let ring = 0.25; ring <= 4; ring += 0.25)
-		for (let k = 0; k < 24; k++) {
-			const turn = (k / 24) * Math.PI * 2;
-			const [px, pz] = [x + Math.cos(turn) * ring, z + Math.sin(turn) * ring];
-			if (clear(px, pz)) return [px, pz];
-		}
-	return undefined;
+	return nearest(
+		x,
+		z,
+		4,
+		(px, pz) =>
+			!bare(px, pz) &&
+			models.every((m) => Math.hypot(px - m.x, pz - m.z) > m.reach + trunk) &&
+			fits(px, pz),
+	);
 }
 
 /**
@@ -884,11 +900,37 @@ export function placeValley(): Valley {
 				}
 			}
 	}
+	plants.forEach((plant, row) => {
+		if (seated(plant)) return;
+		const own = taken.findIndex(({ x, z }) => x === plant.x && z === plant.z);
+		const { r } = taken[own] as { r: number };
+		const others = taken.filter((_, k) => k !== own);
+		const at = (x: number, z: number) => ({ ...plant, x, y: groundHeight(x, z), z });
+		const levelWith = (room: number) =>
+			nearest(plant.x, plant.z, SLOPE.within, (x, z) => {
+				const spot = at(x, z);
+				return (
+					!others.some((t) => Math.hypot(x - t.x, z - t.z) < (r + t.r) * room) &&
+					!bare(x, z) &&
+					seated(spot) &&
+					!blocksStatue(spot) &&
+					clearOfRoute(spot)
+				);
+			});
+		const level = levelWith(SLOPE.rooms[0]) ?? levelWith(SLOPE.rooms[1]);
+		if (!level) return;
+		const [x, z] = level;
+		plants[row] = at(x, z);
+		taken[own] = { x, z, r };
+	});
 	return {
 		trees,
 		plants: plants
 			.filter((plant) => sheltered(plant, plants, trees))
-			.map((plant) => ({ ...plant, y: plant.y - rimFall(plant.x, plant.z, footOf(plant)) })),
+			.map((plant) => ({
+				...plant,
+				y: plant.y - sinkOf(plant),
+			})),
 	};
 }
 
@@ -928,6 +970,32 @@ export function anchorsOf(
 /** How far a plant's foot reaches on the ground, in meters: nearly as far as its leaves. */
 export const footOf = ({ kind, size }: Pick<Spot<PlantKind>, 'kind' | 'size'>): number =>
 	0.85 * SIZES[kind].reach * size;
+
+/**
+ * The ground plants that spread low and wide, with a flat underside that shows wherever the ground
+ * falls away under it.
+ */
+const LOW_AND_WIDE: ReadonlySet<PlantKind> = new Set(['autumn-clump', 'azalea']);
+/**
+ * How deep a plant may sink into a slope before it moves to more level ground, as a share of its
+ * height, how far it may move, in meters, and the shares of its room that it keeps from its
+ * neighbours there: the second where the first leaves it no place, so it joins a drift.
+ */
+const SLOPE = { deepest: 0.25, within: 4, rooms: [0.7, 0.4] } as const;
+
+/**
+ * How deep a plant's foot sinks, in meters, so no side of it hangs: a low, wide one to the lowest
+ * ground under it, and any other by the rim's rounding alone.
+ */
+const sinkOf = ({ kind, x, z, size }: Spot<PlantKind>): number => {
+	const reach = footOf({ kind, size });
+	return LOW_AND_WIDE.has(kind)
+		? groundHeight(x, z) - lowestGround(x, z, reach)
+		: rimFall(x, z, reach);
+};
+/** True where a plant stands without sinking too deep. */
+const seated = (plant: Spot<PlantKind>): boolean =>
+	sinkOf(plant) <= SLOPE.deepest * SIZES[plant.kind].height * plant.size;
 
 /** How near a fern or a hosta needs another plant, a tree or a stone, in meters. */
 const SHELTER = 1.2;
