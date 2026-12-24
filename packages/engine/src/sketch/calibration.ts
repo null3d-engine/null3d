@@ -36,6 +36,7 @@ import {
 	roomAbove,
 	type SwitchTimes,
 	settleIntervalMs,
+	slowestSwitches,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
 import { RingSums, Role, refreshRate } from '../shared/metrics';
@@ -209,16 +210,17 @@ export async function calibratePreset(
 	let { targetFps } = start;
 	let losses = host.losses();
 	/** The longest switch of this run and of the device's stored calibrations, in ms. */
-	let longestSwitchMs = switches?.switchMs ?? 0;
+	const stored = slowestSwitches([], switches);
+	let longestSwitchMs = stored?.switchMs ?? 0;
 	/**
 	 * The longest time of a switch for each pipeline that it built, in ms, of this run and of the
 	 * device's stored calibrations.
 	 */
-	let pipelineMs = switches?.pipelineMs ?? 0;
+	let pipelineMs = stored?.pipelineMs ?? 0;
 	/**
 	 * The time that the switch to `to` would take to build, in ms: the pipelines that the start
-	 * counted for it, at the slowest time for each pipeline of this run's switches, or else the
-	 * longest switch of this run.
+	 * counted for it, at the slowest time for each pipeline of the switches of this run and of the
+	 * stored calibrations, or else the longest of those switches.
 	 */
 	const switchBuildMs = (to: QualityPreset): number => {
 		const count = host.switchPipelines?.(to);

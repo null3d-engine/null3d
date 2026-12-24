@@ -601,6 +601,47 @@ describe('CalibrationStore, calibrating again', () => {
 		});
 	});
 
+	it('keeps the slowest stored switches through later runs whose switches the cache made quick', () => {
+		const { storage, items } = memoryStorage();
+		const at = () => new CalibrationStore(GAME, { storage });
+		const plan = () => at().plan(NO_HISTORY, undefined, { ...ENGINE, ceiling: 'ultra' });
+		const highSwitch = (ms: number): PresetCheck => ({
+			...CHECK,
+			rounds: [
+				round('low'),
+				round('medium'),
+				{ ...round('high', 20), switchMs: ms, pipelines: 10 },
+			],
+		});
+		const calibrateAgain = (check: PresetCheck) => {
+			at().markRoom();
+			expect(plan().calibrates).toBe(true);
+			const store = at();
+			store.begin();
+			store.save({ ...check, endedAt: 'medium' }, false);
+			store.save(check, true);
+			store.startLived();
+		};
+		// The first visit's switch to High built cold, at 800 ms for each pipeline, and High missed.
+		at().save(highSwitch(8000), true);
+		// The second calibrates again from Medium: High's pipelines come from the cache, at 50 ms each.
+		calibrateAgain(highSwitch(500));
+		// The third still builds by the first visit's time.
+		calibrateAgain({ ...highSwitch(400), endedAt: 'high' });
+		at().markRoom();
+		expect(plan()).toMatchObject({
+			calibrates: true,
+			switches: { switchMs: 8000, pipelineMs: 800 },
+		});
+		// A damaged stored value costs only itself: the start keeps the kept rounds' own switch.
+		const key = 'null3d.calibration:my-game';
+		const kept = JSON.parse(items.get(key) as string);
+		items.set(key, JSON.stringify({ ...kept, switches: { switchMs: 'slow', pipelineMs: null } }));
+		const damaged = at().plan(NO_HISTORY, undefined, { ...ENGINE, ceiling: 'ultra' });
+		expect(damaged.result?.check.endedAt).toBe('high');
+		expect(damaged.switches).toEqual({ switchMs: 400, pipelineMs: 40 });
+	});
+
 	it('never calibrates again without the mark while the result is young', () => {
 		const { start } = stored();
 		for (let k = 0; k < 3 * RECALIBRATE_STARTS; k++) expect(start().plan.calibrates).toBe(false);

@@ -899,17 +899,36 @@ test('estimates the next switch of a run that goes on from an earlier one by the
 	expect(blind.host.restoreCalls).toContain('high');
 });
 
-test('takes the pipelines of a switch from its count where a stall held them before it', async () => {
-	// After a stall, the frames of the other presets ask for their pipelines and the backend holds
-	// them, so they count as started before any switch, and a switch starts no new one.
-	const { measured, result, host } = await calibrate({
-		buildMs: { medium: 400, high: 3200 },
+test('does not start a cold switch on the stored time for each pipeline, and ignores a damaged one', async () => {
+	// High's pipelines come from the cache, so its switch is quick. Ultra's 16 build cold, and the
+	// stored time of 800 ms for each says that they cannot fit.
+	const builds = {
 		buildsAtSwitch: true,
-		switchPipelines: { medium: 2, high: 16 },
-		heldAhead: true,
+		buildMs: { medium: 100, high: 100, ultra: 12_800 },
+		switchPipelines: { medium: 2, high: 2, ultra: 16 },
+	};
+	const stored = await calibrate(builds, {
+		highest: 'ultra',
+		switches: { switchMs: 8000, pipelineMs: 800 },
 	});
-	expect(measured).toEqual(['low', 'medium']);
-	expect(result).toMatchObject({ endedAt: 'medium', unfinished: true });
-	expect(result?.rounds.find((round) => round.switchMs !== undefined)?.pipelines).toBe(2);
-	expect(host.restoreCalls).not.toContain('high');
+	expect(stored.host.restoreCalls).toContain('high');
+	expect(stored.host.restoreCalls).not.toContain('ultra');
+	// A time that is not a number counts as none, so High's own slow switch, at 800 ms for each
+	// pipeline, still stops Ultra's, as it does with no stored time.
+	const slowHigh = { ...builds, buildMs: { ...builds.buildMs, high: 1600 } };
+	const switches = { switchMs: Number.NaN, pipelineMs: Number.NaN };
+	const damaged = await calibrate(slowHigh, { highest: 'ultra', switches });
+	const none = await calibrate(slowHigh, { highest: 'ultra' });
+	expect(none.host.restoreCalls).not.toContain('ultra');
+	expect(damaged.host.restoreCalls).toEqual(none.host.restoreCalls);
+	expect(
+		slowestSwitches([
+			{ preset: 'high', presentedFps: 20, completedFps: 20, switchMs: Number.NaN, pipelines: 2 },
+		]),
+	).toBeUndefined();
+	// A damaged round beside a good stored time leaves that time as it was.
+	const kept = { switchMs: 500, pipelineMs: 50 };
+	const bad = { preset: 'high', presentedFps: 20, completedFps: 20 } as const;
+	expect(slowestSwitches([{ ...bad, switchMs: Number.NaN, pipelines: 2 }], kept)).toEqual(kept);
+	expect(slowestSwitches([{ ...bad, switchMs: 100, pipelines: Number.NaN }], kept)).toEqual(kept);
 });

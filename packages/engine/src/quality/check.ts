@@ -208,20 +208,29 @@ export interface SwitchTimes {
 	pipelineMs: number;
 }
 
+/** `value` where it is a finite number above 0, else 0, so a damaged time never decides. */
+const positive = (value: unknown): number =>
+	typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+
 /**
- * The slowest switches of `rounds`, or undefined where none switched. A later start finds in the
- * browser's cache the pipelines of the presets that it measured before, so the switches of the
- * earlier runs give the time of each pipeline that the next switch builds.
+ * The slower of each time of `a` and the switches of `rounds`, or undefined where neither has a
+ * switch. A later start finds in the browser's cache the pipelines of the presets that it measured
+ * before, so its fast switches never lower the times that the first, cold ones set. A time that is
+ * not a finite number above 0 counts as none.
  */
-export function slowestSwitches(rounds: readonly PresetCheckRound[]): SwitchTimes | undefined {
-	let found: SwitchTimes | undefined;
-	for (const { switchMs, pipelines } of rounds) {
-		if (switchMs === undefined) continue;
-		found ??= { switchMs: 0, pipelineMs: 0 };
-		found.switchMs = Math.max(found.switchMs, switchMs);
-		if (pipelines) found.pipelineMs = Math.max(found.pipelineMs, switchMs / pipelines);
+export function slowestSwitches(
+	rounds: readonly PresetCheckRound[],
+	a?: SwitchTimes,
+): SwitchTimes | undefined {
+	let switchMs = positive(a?.switchMs);
+	let pipelineMs = positive(a?.pipelineMs);
+	for (const round of rounds) {
+		const ms = positive(round.switchMs);
+		switchMs = Math.max(switchMs, ms);
+		const pipelines = positive(round.pipelines);
+		if (pipelines > 0) pipelineMs = Math.max(pipelineMs, ms / pipelines);
 	}
-	return found;
+	return switchMs > 0 || pipelineMs > 0 ? { switchMs, pipelineMs } : undefined;
 }
 
 /**

@@ -92,6 +92,11 @@ interface StoredCalibration {
 	holds?: number;
 	/** While a calibration runs again: the preset that it began from. */
 	again?: QualityPreset;
+	/**
+	 * The slowest switches of every calibration that the store saved. Each save can raise them and
+	 * none lowers them, since a later run's switches find their pipelines in the browser's cache.
+	 */
+	switches?: SwitchTimes;
 }
 
 const NOTHING: StoredCalibration = { ended: false, loads: 0 };
@@ -140,6 +145,7 @@ function parseCalibration(text: string | null): StoredCalibration {
 			room: stored.room === true,
 			holds: isCount(stored.holds) ? Math.min(stored.holds, RECALIBRATE_BACK_OFFS) : undefined,
 			again: isPreset(stored.again) ? stored.again : undefined,
+			switches: slowestSwitches([], stored.switches),
 		};
 	} catch {
 		return NOTHING;
@@ -249,8 +255,7 @@ export class CalibrationStore {
 			history.crashed === 0 &&
 			(from !== 'low' || ceiling !== 'low');
 		if (!open) return { result, calibrates: false };
-		const { check, unfinished } = this.stored();
-		const switches = slowestSwitches([...(check?.rounds ?? []), ...(unfinished?.rounds ?? [])]);
+		const { switches } = this.stored();
 		const calibrates = { calibrates: true, ...(switches && { switches }) };
 		if (!result) return { result, ...calibrates, resumes: fresh ? undefined : this.resumes() };
 		if (this.dueAgain(ceiling)) return { result, ...calibrates };
@@ -510,9 +515,12 @@ export class CalibrationStore {
 		}
 	}
 
+	/** Writes `stored`, with the slowest switches of every save so far and of its own rounds. */
 	private write(stored: StoredCalibration): void {
 		try {
-			this.storage?.setItem(this.key, JSON.stringify(stored));
+			const rounds = [...(stored.check?.rounds ?? []), ...(stored.unfinished?.rounds ?? [])];
+			const switches = slowestSwitches(rounds, this.stored().switches);
+			this.storage?.setItem(this.key, JSON.stringify({ ...stored, switches }));
 		} catch {
 			// The next start calibrates again.
 		}
