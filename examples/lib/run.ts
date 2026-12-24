@@ -334,6 +334,7 @@ export async function startDemo({
 			largeWorld: demo.largeWorld,
 			hdr: demo.hdr,
 			momentTransparency: demo.momentTransparency,
+			targetFps: demo.targetFps,
 			transparent: behind,
 			// A demo whose page takes the input itself keeps the engine from listening.
 			...(demo.pagePart ? { input: false } : {}),

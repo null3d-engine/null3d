@@ -81,6 +81,7 @@ run('demo-calibration', async () => {
 		largeWorld: demo.largeWorld,
 		hdr: demo.hdr,
 		momentTransparency: demo.momentTransparency,
+		targetFps: demo.targetFps,
 		stats: false,
 		storageKey,
 		onProgress: (stage, report) => {

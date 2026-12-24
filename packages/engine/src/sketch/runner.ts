@@ -2180,7 +2180,8 @@ export class SketchRunner {
 
 	/**
 	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
-	 * and its pipelines build in the background.
+	 * and its pipelines build in the background, without holding the frames back. WebKit's builds
+	 * on an Apple GPU hold them back, so there each preset builds at its switch.
 	 */
 	private buildsAhead(): boolean {
 		if (
@@ -2191,9 +2192,9 @@ export class SketchRunner {
 		)
 			return false;
 		const { slots } = this.sketch.control;
-		return (
-			this.sketch.capabilities.tier !== 'webgl2' || Atomics.load(slots, Slot.WebglParallel) !== 0
-		);
+		return this.sketch.capabilities.tier === 'webgl2'
+			? Atomics.load(slots, Slot.WebglParallel) !== 0
+			: Atomics.load(slots, Slot.WebgpuBuildsStall) === 0;
 	}
 
 	/**

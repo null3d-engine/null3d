@@ -111,6 +111,12 @@ export interface Demo {
 	 */
 	momentTransparency?: boolean;
 	/**
+	 * The frame rate that the demo's page asks the engine to defend, as the `targetFps` option of
+	 * `createEngine`: a cinematic scene asks for 30, so the calibration and the governor choose the
+	 * richest picture that holds 30 frames a second.
+	 */
+	targetFps?: number;
+	/**
 	 * True for a demo whose mouse look wants the pointer lock: a click on the canvas asks the
 	 * browser for it, and Esc gives the pointer back.
 	 */
@@ -177,6 +183,7 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
+		targetFps: 30,
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
 		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
 		// while the machine runs other work.

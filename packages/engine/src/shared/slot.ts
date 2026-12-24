@@ -301,3 +301,9 @@ export const LowestTier = 84;
  * more readings knows that the period then comes from callbacks after it began to wait.
  */
 export const DisplayReadings = 85;
+/**
+ * Nonzero when the WebGPU device builds its pipelines in a way that holds the frames back, as an
+ * Apple GPU in WebKit does. The calibration of a first run then builds no preset ahead, and each
+ * preset's pipelines build at its switch, behind the frame that stays on the screen.
+ */
+export const WebgpuBuildsStall = 86;

@@ -5007,6 +5007,33 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(10_000),
 	);
 
+	it('builds nothing ahead on WebGPU where builds hold the frames back, as on an Apple GPU in WebKit', async () => {
+		/** The presets in the order that their settings came, for a WebGPU start. */
+		const presets = async (stalls: boolean) => {
+			const control = controlViews(createControlBuffer(false));
+			if (stalls) Atomics.store(control.slots, Slot.WebgpuBuildsStall, 1);
+			const { calls, stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+			});
+			stopDrawing();
+			return calls
+				.filter((call) => call[0] === 'setMorphTargets')
+				.map((call) => call[1])
+				.filter((size, at, all) => size !== all[at - 1]);
+		};
+		const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+			list.map((preset) => presetSettings(preset).morphTargets);
+		// Each preset builds at the calibration's switch to it.
+		expect(await presets(true)).toEqual(morphs(['low', 'medium', 'high']));
+		// Elsewhere the start builds Medium and High ahead first.
+		expect(await presets(false)).toEqual(
+			morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+		);
+	});
+
 	it('builds nothing ahead on WebGL2 without background compiles', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
 		const { calls, stopDrawing } = await start(() => ({}), undefined, {
