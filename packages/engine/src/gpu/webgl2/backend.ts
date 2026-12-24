@@ -39,7 +39,6 @@ import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
 import {
-	holdsVariant,
 	MissingVariantError,
 	reportMissingVariant,
 	reportUnavailableShader,
@@ -49,7 +48,6 @@ import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
 	isNormalized,
-	locationOfAttribute,
 	type VertexAttribute,
 	vertexStride,
 } from '../vertex-format';
@@ -96,9 +94,6 @@ const SCALE_PROGRAM = 'mipmap scale';
  * scale pipeline reads both.
  */
 const SCALE_SIZE_BITS = 10;
-
-/** The shader location of a mesh's vertex colors. */
-const COLOR_LOCATION = locationOfAttribute(G.VERTEX_COLOR);
 
 // Attachment names, for invalidating what a pass does not store.
 const COLOR_ATTACHMENT0 = 0x8ce0;
@@ -605,10 +600,10 @@ export class WebGL2Backend {
 	waitForPrograms = true;
 	/**
 	 * The shaders that pipelines which a prepared list creates after other commands wait for, with
-	 * each pipeline's template, permutation, vertex format and whether it draws a mask. The frames
-	 * wait for them too, and once one arrives, its program starts as `compileAhead` starts it.
+	 * each pipeline's template, permutation and whether it draws a mask. The frames wait for them
+	 * too, and once one arrives, its program starts as `compileAhead` starts it.
 	 */
-	private readonly awaited = new Map<string, readonly [number, number, number, boolean]>();
+	private readonly awaited = new Map<string, readonly [number, number, boolean]>();
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
@@ -775,11 +770,6 @@ export class WebGL2Backend {
 	private colorMask = true;
 	private blend = 0;
 	private alphaToCoverage = false;
-	/**
-	 * The permutation bits that the current pipeline's program adds to its own (see
-	 * `drawnPermutation`), which set the values that the attributes without a vertex array give.
-	 */
-	private folded = 0;
 	private offsetFactor = 0;
 	private offsetUnits = 0;
 	// Fractions passed to WebGL become new number objects, so the clear values and the depth range
@@ -968,17 +958,11 @@ export class WebGL2Backend {
 					if (this.joins.joined(template)) {
 						// A joined shader's program compiles when its pipeline comes.
 					} else {
-						const format = words[i + 8] as number;
 						const mask = (words[i + 4] as number) === G.FORMAT_R8_UNORM;
 						if (this.templateReady(template, permutation)) {
-							if (starts) this.startAhead(template, permutation, format, mask);
+							if (starts) this.programOf(template, permutation, true, mask);
 						} else
-							this.awaited.set(`${template} ${permutation} ${format} ${mask}`, [
-								template,
-								permutation,
-								format,
-								mask,
-							]);
+							this.awaited.set(`${template} ${permutation} ${mask}`, [template, permutation, mask]);
 					}
 				} catch {
 					// The pipeline's own command meets the error.
@@ -1283,12 +1267,11 @@ export class WebGL2Backend {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			const drawn = this.drawnPermutation(template, permutation, operands[7] as number);
 			const glsl = this.need(this.templates, template, 'render pipeline template');
 			// Without background compiles, a program of the scene's objects waits in the queue, as
 			// on a first visit: here its compile would hold the first frame.
 			if (!this.queue.background && glsl.objects === true) return null;
-			this.compileEarly(template, drawn, 'listed', permutation);
+			this.compileEarly(template, permutation, 'listed');
 			return null;
 		});
 	}
@@ -1297,19 +1280,18 @@ export class WebGL2Backend {
 	 * Starts to compile a program ahead of the pipelines that may take it, as `early` names it: one
 	 * of the last start's list, whose use ends with the first frame, or one that a preload asked
 	 * for. No frame waits for it until a pipeline takes it. In the background it waits its turn
-	 * behind the programs that frames wait for. `named` is the permutation that the list named.
+	 * behind the programs that frames wait for.
 	 */
 	private compileEarly(
 		template: number,
 		permutation: number,
 		early: 'listed' | 'preloaded' = 'preloaded',
-		named = permutation,
 	): void {
 		const key = `${template} ${permutation}`;
 		if (this.programs.has(key)) return;
 		const glsl = this.need(this.templates, template, 'render pipeline template');
 		const waits = this.queue.background;
-		const program = createProgram(this.gl, glsl, permutation, false, waits, named);
+		const program = createProgram(this.gl, glsl, permutation, false, waits);
 		program.early = early;
 		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
 		if (waits) this.queue.add(program);
@@ -1356,21 +1338,12 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Starts the program of a pipeline that a list creates after other commands, of `template` and
-	 * `permutation`, whose vertex format is `format` and which draws a mask with `mask`.
-	 */
-	private startAhead(template: number, permutation: number, format: number, mask: boolean): void {
-		const drawn = this.drawnPermutation(template, permutation, format);
-		this.programOf(template, drawn, true, mask, permutation);
-	}
-
-	/**
 	 * Starts the program of each awaited shader that has arrived, so a build runs for it before the
 	 * frame loop names a frame as drawn with every pipeline built, and forgets each whose file
 	 * failed to load: the pipeline's own command meets that error.
 	 */
 	private checkAwaited(): void {
-		for (const [key, [template, permutation, format, mask]] of this.awaited) {
+		for (const [key, [template, permutation, mask]] of this.awaited) {
 			try {
 				if (!this.templateReady(template, permutation)) continue;
 			} catch (error) {
@@ -1380,7 +1353,7 @@ export class WebGL2Backend {
 			}
 			this.awaited.delete(key);
 			try {
-				this.startAhead(template, permutation, format, mask);
+				this.programOf(template, permutation, true, mask);
 			} catch {
 				// The pipeline's own command meets the error.
 			}
@@ -1431,35 +1404,15 @@ export class WebGL2Backend {
 				this.counts.pipelines++;
 				return;
 			}
-			const drawn = this.drawnPermutation(template, permutation, words[a + 7] as number);
-			const program = this.programOf(template, drawn, background, mask, permutation);
-			this.installPipeline(words, a, program, (drawn & ~permutation) >>> 0);
+			this.installPipeline(words, a, this.programOf(template, permutation, background, mask));
 		} catch (error) {
 			if (!(error instanceof ShaderLoadError)) throw error;
 			this.installPipeline(words, a, this.unavailableProgram(template, permutation, error));
 		}
 	}
 
-	/**
-	 * The permutation whose program draws a pipeline, so that pipelines which draw alike share one
-	 * program, one compile fewer. A pipeline of an engine template without vertex colors, whose
-	 * meshes have none, draws with the vertex color build: the mesh's color input then reads white.
-	 */
-	private drawnPermutation(template: number, permutation: number, format: number): number {
-		const glsl = this.templates[template];
-		if (!glsl) return permutation;
-		const holds = (word: number) => holdsVariant(glsl.shader, buildPermutation(glsl, word), 'glsl');
-		const colored = (permutation | G.PERMUTATION_VERTEX_COLOR) >>> 0;
-		return glsl.whiteColor &&
-			colored !== permutation &&
-			(format & G.VERTEX_COLOR) === 0 &&
-			holds(colored)
-			? colored
-			: permutation;
-	}
-
 	/** Stores the pipeline of a create command that draws with `program`. */
-	private installPipeline(words: Uint32Array, a: number, program: Program, folded = 0): void {
+	private installPipeline(words: Uint32Array, a: number, program: Program): void {
 		const template = words[a + 1] as number;
 		const flags = words[a + 6] as number;
 		const depth = words[a + 4] !== G.FORMAT_NONE;
@@ -1480,7 +1433,6 @@ export class WebGL2Backend {
 			vertexFormat: words[a + 7] as number,
 			mode: flags & G.STATE_LINE_LIST ? this.gl.LINES : this.gl.TRIANGLES,
 			vertices: this.templates[template]?.vertices,
-			folded,
 		};
 		this.counts.pipelines++;
 	}
@@ -1949,7 +1901,6 @@ export class WebGL2Backend {
 		permutation: number,
 		background: boolean,
 		mask = false,
-		listed = permutation,
 	): Program {
 		const key = `${template} ${permutation}${mask ? ' mask' : ''}`;
 		let program = this.programs.get(key);
@@ -1966,7 +1917,7 @@ export class WebGL2Backend {
 				: background && glsl.objects === true && !joins;
 			const linking = performance.now();
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask, waits, listed);
+				program = createProgram(this.gl, glsl, permutation, mask, waits);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.
@@ -3506,18 +3457,6 @@ export class WebGL2Backend {
 		this.setPolygonOffset(p.offsetFactor, p.offsetUnits);
 		if (p.blend !== this.blend) this.setBlend(p.blend);
 		this.setAlphaToCoverage(p.alphaToCoverage);
-		if (p.folded !== this.folded) this.setFolded(p.folded);
-	}
-
-	/**
-	 * Sets the value that the color location gives a pipeline whose meshes have no color array:
-	 * white where its program is the vertex color build, which `folded` names, otherwise GL's
-	 * default, black with full alpha.
-	 */
-	private setFolded(folded: number): void {
-		const white = folded & G.PERMUTATION_VERTEX_COLOR ? 1 : 0;
-		this.gl.vertexAttrib4f(COLOR_LOCATION, white, white, white, 1);
-		this.folded = folded;
 	}
 
 	/** GL's depth function that passes nearer surfaces in the backend's depth mode. */

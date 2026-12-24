@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
-	holdsVariant,
 	listedWord,
 	MissingShaderError,
 	MissingVariantError,
@@ -103,20 +102,6 @@ describe('variantFor', () => {
 		variantFor(variants, 4, 'wgsl');
 		expect(reported).toEqual([4, 0, 4]);
 		reportPermutations(() => {});
-	});
-
-	it('records the word that the pipeline asked for, where a backend draws it with another variant', () => {
-		recordPermutations();
-		expect(variantFor(variants, 4, 'wgsl', 0)?.permutation).toBe(4);
-		expect(stopRecordingPermutations()).toEqual([0]);
-	});
-
-	it('finds whether a loaded module holds a variant, and records nothing', () => {
-		recordPermutations();
-		expect(holdsVariant(variants, 4, 'wgsl')).toBe(true);
-		expect(holdsVariant(variants, 8, 'wgsl')).toBe(false);
-		expect(holdsVariant(variants, 4, 'glsl')).toBe(false);
-		expect(stopRecordingPermutations()).toEqual([]);
 	});
 
 	it('leaves a miss to the caller that waited for every module', () => {

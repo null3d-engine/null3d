@@ -615,7 +615,7 @@ describe('WebGL2Backend', () => {
 		]);
 	});
 
-	it('draws a pipeline without colors on a mesh without them with the build that has them', async () => {
+	it('draws each pipeline with its own build, whether its meshes have colors or not', async () => {
 		const { gl, log } = fakeContext(false, (name) => (name === 'getParameter' ? 16 : undefined));
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
 		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
@@ -634,7 +634,7 @@ describe('WebGL2Backend', () => {
 		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, {
 			shader,
 			pipeline: 'main',
-			whiteColor: true,
+			meshPrepass: true,
 			objects: true,
 		});
 		const words: number[] = [];
@@ -660,18 +660,11 @@ describe('WebGL2Backend', () => {
 			log.filter(([name]) => name === 'shaderSource').map(([, , source]) => source);
 		const before = sources().length;
 		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
-		// The mesh without colors shares the colored build; a pipeline with row values keeps its own
-		// build, and so does the mesh with colors whose pipeline reads none.
-		expect(new Set(sources().slice(before))).toEqual(
-			new Set([`build ${color}`, `build ${color | rows}`, 'build 0']),
-		);
-		const attributes = log
-			.filter(([name]) => name === 'vertexAttrib4f')
-			.map(([, ...values]) => values);
-		expect(attributes).toEqual([
-			[5, 1, 1, 1, 1],
-			[5, 0, 0, 0, 1],
-		]);
+		// A pipeline without colors on a mesh without them draws with the build without colors, not
+		// with the colored build, whose interpolated white need not be exact.
+		expect(new Set(sources().slice(before))).toEqual(new Set([`build ${color | rows}`, 'build 0']));
+		// No pipeline sets the value that the color location gives a mesh without a color array.
+		expect(log.filter(([name]) => name === 'vertexAttrib4f')).toEqual([]);
 	});
 
 	it("drops the stored list's programs that no pipeline took and that wait at the first frame", async () => {
