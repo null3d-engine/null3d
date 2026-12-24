@@ -1907,6 +1907,7 @@ impl CpuCulledRenderer {
         rebuilt: bool,
     ) -> Result<bool, RecordError> {
         let limit = self.config.max_texture_size;
+        let [seconds, _] = self.settings.clock_seconds();
         let remade = if rebuilt {
             let mut remade = self.textures.size(list, &self.layout, limit)?;
             let meshes = self.settings.meshes();
@@ -1976,7 +1977,7 @@ impl CpuCulledRenderer {
         ] {
             for k in 0..count {
                 let view = culling.view(k);
-                let listed = culling.size(list, view, input.frame, limit)?;
+                let listed = culling.size(list, view, input.frame, seconds, limit)?;
                 let new_view = k >= first_new;
                 if rebuilt || listed || new_view {
                     draws.size(list, view, layout, skins, remade.any || listed || new_view)?;
@@ -3295,14 +3296,7 @@ impl FrameBuilder for CpuCulledRenderer {
         for layout in [&self.layout, &self.outlined, &self.scattering, &self.tone] {
             layout.account(&mut layouts);
         }
-        for culling in [
-            &self.culling,
-            &self.cascade_culling,
-            &self.tile_culling,
-            &self.outline_culling,
-            &self.skin_culling,
-            &self.tone_culling,
-        ] {
+        for culling in self.cullings() {
             culling.account(&mut layouts);
         }
         layouts.add(self.cull_space.memory_use());
