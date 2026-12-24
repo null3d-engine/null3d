@@ -391,7 +391,7 @@ const HEADING_SPAN = 1.2;
 export const CAR_HALF_LENGTH = 2.1;
 export const CAR_HALF_WIDTH = 0.9;
 export const BUS_HALF_LENGTH = 4.3;
-export const BUS_HALF_WIDTH = 1.2;
+export const BUS_HALF_WIDTH = 1.24;
 /** The least gap that a follower keeps between its body and another vehicle's body, in meters. */
 const VEHICLE_GAP = 0.5;
 /**

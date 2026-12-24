@@ -82,8 +82,11 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 const DRIVE = {
 	every: 25,
 	ahead: 45,
-	/** The camera's height over the road, and its height where the leg joins the road. */
-	height: 3.2,
+	/**
+	 * The camera's height over the road, which is over the roof of a bus and under the trees' branches,
+	 * and its height where the leg joins the road.
+	 */
+	height: 4.12,
 	high: 45,
 	/** How far along the road the camera glides down to its height, in meters. */
 	descent: 110,
@@ -286,7 +289,7 @@ export const SHOTS: readonly Shot[] = [
 	{ position: [-95, 170, -470], target: [10, 100, -590], seconds: 6 },
 	...driveShots(),
 	// Down the main street, then stop facing the church's blue dome.
-	{ position: [-58, 14, 165], target: DRIVE.dome, seconds: 6 },
+	{ position: [-58, 17, 165], target: DRIVE.dome, seconds: 6 },
 	// Pull slowly back and up from the dome, then rise out to the opening view.
 	{ position: [-58, 60, 125], target: [-92, 25, 186], seconds: 10 },
 	{ position: [150, 150, 250], target: [-40, 40, 100], seconds: 18 },
@@ -856,7 +859,7 @@ export default defineSketch(
 				land.update(eye);
 				town.update(t);
 				sea.update();
-				traffic.update(time.now);
+				traffic.update(film.clock);
 				birds.update();
 				trees?.update();
 				cloth?.update();
