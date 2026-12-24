@@ -56,6 +56,11 @@ interface SceneBackend {
 	readonly pendingBuilds: number;
 	/** While true, a pipeline that a list asks for in the background waits to start its build. */
 	holdBuilds: boolean;
+	/**
+	 * While true, a pipeline that a list building ahead asks for waits until a list that does not
+	 * build ahead sets it.
+	 */
+	holdAhead: boolean;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -449,6 +454,8 @@ export class FrameReplay {
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
 		this.end = start + Atomics.load(this.slots, Slot.DrawListWords0 + parity);
 		if (frameAfter(frame, this.prepared)) {
+			// Once a build ahead stalled a frame, the builds ahead that remain wait for a switch.
+			this.backend.holdAhead = Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0;
 			this.rests[parity] = this.backend.prepare(
 				this.views.heap(Uint32Array),
 				start,

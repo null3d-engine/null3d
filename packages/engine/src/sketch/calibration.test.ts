@@ -80,6 +80,19 @@ test('a preset that holds a low target settles after its switch, though its fram
 	expect(result?.endedAt).toBe('medium');
 });
 
+test('discards a round that a pipeline build shared, and measures again once builds settle', async () => {
+	// A build of the scene's pipelines slows Low's frames into its first round.
+	const { result, measured } = await calibrate(
+		{ prebuilt: ['medium', 'high'], building: { untilMs: 1500, fps: 20 } },
+		{ highest: 'medium' },
+	);
+	expect(measured).toEqual(['low', 'medium']);
+	const low = result?.rounds[0];
+	expect(low?.presentedFps).toBeGreaterThan(55);
+	expect(result).toMatchObject({ endedAt: 'medium' });
+	expect(result?.unfinished).toBeUndefined();
+});
+
 test('never tries a preset above the ceiling', async () => {
 	const { measured, host } = await calibrate({}, { highest: 'medium' });
 	expect(measured).toEqual(['low', 'medium']);

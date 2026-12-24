@@ -21,6 +21,8 @@ const PRESET_PIPELINES = 12;
 export interface HostOptions {
 	/** The longest wait of the probe for a build stall before the first frame, in ms. */
 	stallProbeMs?: number;
+	/** A pipeline that builds until the clock reaches `untilMs`, while the frames draw at `fps`. */
+	building?: { untilMs: number; fps: number };
 	/** The reading of the room for the next preset up, once one ended. */
 	roomReading?: RoomReading;
 	/** True where each preset builds its pipelines at the switch to it, not ahead of it. */
@@ -211,7 +213,9 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			}
 			const { hitch } = options;
 			const slow = hitch?.preset === preset && clock - switchedAt < hitch.untilMs;
-			const interval = 1000 / (slow ? hitch.fps : (rates[preset] ?? 60));
+			const { building } = options;
+			const busy = building !== undefined && clock < building.untilMs;
+			const interval = 1000 / (busy ? building.fps : slow ? hitch.fps : (rates[preset] ?? 60));
 			clock += interval;
 			const completedInterval = draws <= slowFrames ? 1000 : interval;
 			presented.begin(frame);
@@ -250,6 +254,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		resumes: () => resumes,
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,
+		pipelinesBuilding: () => options.building !== undefined && clock < options.building.untilMs,
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,
 		buildsAtSwitch: () => options.buildsAtSwitch === true,

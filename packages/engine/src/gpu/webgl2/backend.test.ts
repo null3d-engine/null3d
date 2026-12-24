@@ -746,6 +746,57 @@ describe('WebGL2Backend', () => {
 		expect([waits(4), waits(8)]).toEqual([true, true]);
 	});
 
+	it('holds the programs ahead after a stall until a list that does not build ahead draws with them', async () => {
+		const linked = new Set<object>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0] as object);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const create = (id: number) =>
+			Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[
+					id,
+					G.TEMPLATE_CUSTOM_FIRST,
+					0,
+					G.FORMAT_RGBA8_UNORM,
+					G.FORMAT_NONE,
+					1,
+					G.STATE_CULL_NONE,
+					0,
+					0,
+					0,
+				],
+			);
+		const sets = (id: number) => Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), id);
+		backend.holdAhead = true;
+		const ahead = create(5);
+		backend.prepare(ahead, 0, ahead.length, true);
+		// The held program counts as no build, and stays held for a list that never draws with it.
+		expect(backend.building).toBe(false);
+		expect(backend.pendingBuilds).toBe(0);
+		const play = sets(4);
+		backend.prepare(play, 0, play.length);
+		expect(backend.building).toBe(false);
+		expect(backend.waitsFor(play, 0, play.length)).toBe(false);
+		// A list that draws with it lets it compile, and waits for it.
+		const switched = sets(5);
+		backend.prepare(switched, 0, switched.length);
+		expect(backend.building).toBe(true);
+		expect(backend.pendingBuilds).toBe(1);
+		expect(backend.waitsFor(switched, 0, switched.length)).toBe(true);
+	});
+
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
 		let linked = false;
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };

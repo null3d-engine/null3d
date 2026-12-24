@@ -2150,6 +2150,8 @@ export class SketchRunner {
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
+			pipelinesBuilding: () =>
+				Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0,
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 			roomReading: () => this.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),

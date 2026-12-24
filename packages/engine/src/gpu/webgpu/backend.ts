@@ -321,6 +321,16 @@ export class WebGPUBackend {
 	 * otherwise build a later frame's before it shows the first one.
 	 */
 	holdBuilds = false;
+	/**
+	 * While true, once a build ahead stalled a frame, a pipeline that a list building ahead asks
+	 * for waits instead of starting to build, and so does one that such a list asked for before.
+	 * It builds once a list that does not build ahead draws or dispatches with it, as at a switch
+	 * to its preset. A browser that holds the frames while it builds, as Safari can, would
+	 * otherwise stall a frame for each pipeline that the builds ahead handed it already.
+	 */
+	holdAhead = false;
+	/** True while the list that the last `prepare` found builds another preset ahead. */
+	private listAhead = false;
 	/** In development builds, how long each shader's render pipelines took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions();
@@ -1075,6 +1085,7 @@ export class WebGPUBackend {
 	prepare(words: Uint32Array, start: number, end: number, ahead = false): number {
 		this.replayWord = -1;
 		this.creatingAhead = ahead;
+		this.listAhead = ahead;
 		let i = start;
 		try {
 			while (i < end) {
@@ -1088,8 +1099,35 @@ export class WebGPUBackend {
 		} finally {
 			this.creatingAhead = false;
 		}
-		if (this.listing.active) this.buildAhead(words, i, end);
+		if (!ahead && this.holdAhead && (this.parked.length > 0 || this.parkedCompute.length > 0))
+			this.releaseAhead(words, i, end);
+		if (this.listing.active && !(ahead && this.holdAhead)) this.buildAhead(words, i, end);
 		return i;
+	}
+
+	/**
+	 * Lets each pipeline held as built ahead that the list in `words[start, end)` sets, its
+	 * bundles' included, build as the scene's own: the list draws or dispatches with it.
+	 */
+	private releaseAhead(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return;
+			const op = header & 0xff;
+			const id = words[i + 1] as number;
+			if (op === G.OP_SET_PIPELINE) {
+				if (this.pendingRender.get(id) === true) this.pendingRender.set(id, false);
+			} else if (op === G.OP_SET_COMPUTE_PIPELINE) {
+				if (this.pendingCompute.get(id) === true) this.pendingCompute.set(id, false);
+			} else if (op === G.OP_EXECUTE_BUNDLES) {
+				for (let k = 0; k < id; k++) {
+					const bundle = this.bundles[words[i + 2 + k] as number];
+					if (bundle) this.releaseAhead(bundle, 0, bundle.length);
+				}
+			}
+			i += length;
+		}
 	}
 
 	/**
@@ -1220,7 +1258,18 @@ export class WebGPUBackend {
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
-		return this.builds > 0;
+		return this.builds > this.heldAhead();
+	}
+
+	/** The pipelines held as built ahead after a stall, which build only once a list sets them. */
+	private heldAhead(): number {
+		if (!this.holdAhead) return 0;
+		let held = 0;
+		for (const operands of this.parked)
+			if (this.pendingRender.get(operands[0] as number) === true) held++;
+		for (const operands of this.parkedCompute)
+			if (this.pendingCompute.get(operands[0] as number) === true) held++;
+		return held;
 	}
 
 	/**
@@ -1274,7 +1323,7 @@ export class WebGPUBackend {
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
-		return this.builds;
+		return this.builds - this.heldAhead();
 	}
 
 	/**
@@ -1521,7 +1570,8 @@ export class WebGPUBackend {
 				this.counts.pipelines--;
 				continue;
 			}
-			if (!isReady) continue;
+			if (!isReady || (this.holdAhead && this.pendingOf(op).get(operands[0] as number) === true))
+				continue;
 			parked.splice(k, 1);
 			this.builds--;
 			this.counts.pipelines--;
@@ -1539,7 +1589,7 @@ export class WebGPUBackend {
 		const device = this.device;
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
-		const held = background && this.holdBuilds;
+		const held = (background && this.holdBuilds) || (this.creatingAhead && this.holdAhead);
 		if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 			let descriptor: GPUComputePipelineDescriptor;
 			try {
@@ -2148,7 +2198,12 @@ export class WebGPUBackend {
 				case G.OP_CREATE_COMPUTE_PIPELINE:
 					// A list that creates a pipeline after other commands builds it at once.
 					this.listing.add(op, words, a);
-					this.createPipeline(op, words, a, false);
+					this.creatingAhead = this.listAhead;
+					try {
+						this.createPipeline(op, words, a, false);
+					} finally {
+						this.creatingAhead = false;
+					}
 					break;
 				case G.OP_CREATE_BIND_GROUP:
 					this.counts.objects++;

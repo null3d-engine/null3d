@@ -97,6 +97,8 @@ export interface CheckHost {
 	losses(): number;
 	/** How many pipelines the thread that draws started to build since the engine started. */
 	pipelinesStarted?(): number;
+	/** True while the thread that draws builds a pipeline that the scene may draw with. */
+	pipelinesBuilding?(): boolean;
 	/**
 	 * The longest wait of the probe for a build stall before the first frame, in ms, or 0 where no
 	 * probe ran.
@@ -239,8 +241,8 @@ export function checkStart(
  * upload, with the GPU's delay and the CPU's work for each frame, and the GPU's time from the
  * timer queries where the GPU path has them. The timer times every frame from the grace until the
  * window ends.
- * A round during which the page was hidden measures again while `repeats` allows it, and gives null
- * otherwise. Undefined when the engine stopped.
+ * A round during which the page was hidden, or a pipeline built, measures again while `repeats`
+ * allows it, and gives null otherwise. Undefined when the engine stopped.
  */
 export async function measure(
 	host: CheckHost,
@@ -281,9 +283,16 @@ async function measureWindow(
 		const gpu = new RingSums(host.metrics, Role.Gpu);
 		const sketch = new RingSums(host.metrics, Role.Sketch);
 		const windowEnd = host.now() + timing.windowMs;
-		if (!(await drawWhile(host, () => host.now() < windowEnd))) return undefined;
+		const started = host.pipelinesStarted?.();
+		let built = true;
+		const measuring = () => {
+			if (host.pipelinesBuilding?.()) built = false;
+			return host.now() < windowEnd;
+		};
+		if (!(await drawWhile(host, measuring))) return undefined;
 		for (const sums of [presented, completed, gpu, sketch]) sums.add();
-		if (host.resumes() !== resumes) {
+		// A build shares the GPU with the frames, so a round with one measures a busy GPU.
+		if (host.resumes() !== resumes || !built || host.pipelinesStarted?.() !== started) {
 			if (repeats()) continue;
 			return null;
 		}

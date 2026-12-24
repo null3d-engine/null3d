@@ -77,7 +77,8 @@ export const PROBE_STALL_MS = 1500;
  * builds the other presets' pipelines ahead, and counts a stall in a control slot at each gap that
  * passes both the recent median by `STALL_PERCENT` and `STALL_FLOOR_MS`. A gap across a
  * hidden page, or one in which a frame waited for its own pipelines, is no stall of the builds
- * ahead.
+ * ahead. A stall past `PROBE_STALL_MS` also marks the probe's slot, so the page stores its note
+ * at once. From the first stall, the builds ahead that remain wait for a switch to their preset.
  */
 export class BuildStallWatch {
 	private readonly gaps = new Float64Array(STALL_GAPS);
@@ -105,8 +106,12 @@ export class BuildStallWatch {
 			this.count > 0 &&
 			Atomics.load(this.slots, Slot.BuildingAhead) === 1 &&
 			gap * 100 > this.median() * STALL_PERCENT
-		)
+		) {
 			Atomics.add(this.slots, Slot.BuildsAheadStall, 1);
+			// A gap past the probe's line is longer than a collection or an upload gives, so the
+			// page stores its note at once, as for a stall that the probe found.
+			if (gap > PROBE_STALL_MS) Atomics.compareExchange(this.slots, Slot.StallProbe, 1, 2);
+		}
 		this.gaps[this.count % STALL_GAPS] = gap;
 		this.count++;
 	}

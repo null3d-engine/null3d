@@ -26,6 +26,7 @@ function fakeBackend() {
 		drawsWithBuilding: true,
 		pendingBuilds: 0,
 		holdBuilds: false,
+		holdAhead: false,
 		replayed: 0,
 		prepared: [] as number[],
 		preparedAhead: [] as boolean[],
@@ -302,6 +303,11 @@ describe('FrameReplay', () => {
 		// The backend hears which list built ahead, so its builds keep no other frame waiting, and
 		// the builds of every other list keep a held frame waiting.
 		expect(backend.preparedAhead).toEqual([false, true, false, false]);
+		// Once a build ahead stalled a frame, the next list holds the builds ahead that remain.
+		expect(backend.holdAhead).toBe(false);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		expect(replay.prepare(5)).toBe(true);
+		expect(backend.holdAhead).toBe(true);
 	});
 
 	it('holds the first frame for every build, also those that it draws with none of', () => {

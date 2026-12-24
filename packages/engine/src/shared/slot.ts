@@ -314,8 +314,9 @@ export const BuildingAhead = 87;
 /**
  * The probe of the builds' stalls before the first frame: 1 where the sketch may build presets
  * ahead, so the thread that draws times work that asks the GPU for nothing while the first frame
- * waits for its pipelines; 2 once such work reported late, a stall that nothing showed. The page
- * then stores its note of stalls at once.
+ * waits for its pipelines; 2 once such work reported late, a stall that nothing showed, or once a
+ * frame stalled past the probe's line while the presets built ahead. The page then stores its note
+ * of stalls at once.
  */
 export const StallProbe = 88;
 /**

@@ -449,6 +449,61 @@ describe('WebGPUBackend', () => {
 		expect([waits(dispatches(2)), waits(bundle)]).toEqual([false, false]);
 	});
 
+	it('holds the builds ahead after a stall until a list that does not build ahead sets them', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const started: string[] = [];
+		const ends: (() => void)[] = [];
+		const built = { getBindGroupLayout: () => ({}) };
+		device.createComputePipelineAsync = (() => {
+			started.push('compute');
+			return new Promise((resolve) => ends.push(() => resolve(built)));
+		}) as unknown as GPUDevice['createComputePipelineAsync'];
+		// One build ahead started before the stall; the next lists that build ahead hand none over.
+		const first = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(first, 0, first.length, true);
+		expect(started).toEqual(['compute']);
+		backend.holdAhead = true;
+		const second = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 3, G.TEMPLATE_CULL, 1]);
+		backend.prepare(second, 0, second.length, true);
+		const third = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		replayFrom(backend, third, backend.prepare(third, 0, third.length, true), false);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		// The held builds count as no build, so a switch or a settle that waits for quiet ends.
+		expect(backend.building).toBe(false);
+		expect(backend.pendingBuilds).toBe(0);
+		expect(started).toEqual(['compute']);
+		// A frame of the preset that runs, which never dispatches with them, keeps them held, and
+		// waits for neither.
+		const play = drawList([G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]);
+		expect(backend.waitsFor(play, backend.prepare(play, 0, play.length), play.length)).toBe(false);
+		expect(backend.building).toBe(false);
+		expect(started).toEqual(['compute']);
+		// The switch to their preset dispatches with one, which then builds, and its frame waits.
+		const switched = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 3],
+			[G.OP_DISPATCH, 1, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const rest = backend.prepare(switched, 0, switched.length);
+		expect(backend.building).toBe(true);
+		expect(started).toEqual(['compute', 'compute']);
+		expect(backend.waitsFor(switched, rest, switched.length)).toBe(true);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.waitsFor(switched, rest, switched.length)).toBe(false);
+		// The one that no list set stays held.
+		expect(backend.building).toBe(false);
+		expect(started).toEqual(['compute', 'compute']);
+	});
+
 	it('keeps a held list waiting for every pipeline of its scene, and for no failed one', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);

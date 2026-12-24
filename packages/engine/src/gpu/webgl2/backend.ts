@@ -591,6 +591,12 @@ export class WebGL2Backend {
 	 * otherwise build a later frame's before it shows the first one.
 	 */
 	holdBuilds = false;
+	/**
+	 * While true, once a build ahead stalled a frame, a program that a list building ahead asks for
+	 * waits instead of starting to compile, and so does one that such a list asked for before. It
+	 * compiles once a list that does not build ahead draws with it, as at a switch to its preset.
+	 */
+	holdAhead = false;
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -870,8 +876,24 @@ export class WebGL2Backend {
 		} finally {
 			this.creatingAhead = false;
 		}
+		if (!ahead && this.holdAhead && this.parked.size > 0) this.releaseAhead(words, i, end);
 		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
 		return i;
+	}
+
+	/**
+	 * Lets each program held as built ahead that the list in `words[start, end)` draws with
+	 * compile as the scene's own.
+	 */
+	private releaseAhead(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			if (header >>> 8 === 0) return;
+			const id = words[i + 1] as number;
+			if ((header & 0xff) === G.OP_SET_PIPELINE && this.pending.get(id) === true)
+				this.pending.set(id, false);
+			i += header >>> 8;
+		}
 	}
 
 	/**
@@ -937,7 +959,15 @@ export class WebGL2Backend {
 				compiling.pop();
 			}
 		}
-		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
+		return compiling.length > 0 || this.parked.size > this.heldAhead() || this.swapping.size > 0;
+	}
+
+	/** The programs held as built ahead after a stall, which compile only once a list sets them. */
+	private heldAhead(): number {
+		if (!this.holdAhead) return 0;
+		let held = 0;
+		for (const id of this.parked.keys()) if (this.pending.get(id) === true) held++;
+		return held;
 	}
 
 	/**
@@ -986,7 +1016,7 @@ export class WebGL2Backend {
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
-		return this.compiling.length + this.parked.size + this.swapping.size;
+		return this.compiling.length + this.parked.size - this.heldAhead() + this.swapping.size;
 	}
 
 	/**
@@ -1158,7 +1188,7 @@ export class WebGL2Backend {
 				this.installPipeline(operands, 0, this.unavailableProgram(template, permutation, error));
 				continue;
 			}
-			if (!ready) continue;
+			if (!ready || (this.holdAhead && this.pending.get(id) === true)) continue;
 			this.parked.delete(id);
 			this.counts.pipelines--;
 			this.createPipeline(operands, 0, true);
@@ -1190,7 +1220,10 @@ export class WebGL2Backend {
 			this.pending.set(id, this.creatingAhead || this.pending.get(id) === true);
 		}
 		try {
-			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
+			if (
+				(background && (this.holdBuilds || (this.creatingAhead && this.holdAhead))) ||
+				!this.templateReady(template, permutation)
+			) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,

@@ -1083,6 +1083,27 @@ describe('BuildStallWatch', () => {
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
 	});
 
+	it("marks the probe's slot for a stall past its line, so the page stores its note at once", () => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		Atomics.store(slots, Slot.StallProbe, 1);
+		const watch = new BuildStallWatch(slots);
+		let at = 0;
+		for (let k = 0; k < 20; k++) {
+			at += 1000 / 60;
+			watch.taken(at, false);
+		}
+		// A stall below the probe's line counts once, and leaves the note to the stalls' count.
+		at += 600;
+		watch.taken(at, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+		// One past it, as Safari's builds give, marks the probe's slot.
+		watch.taken(at + PROBE_STALL_MS + 190, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(2);
+	});
+
 	it('marks nothing outside the builds ahead, across a hidden page, or for a frame that waited for its pipelines', () => {
 		expect(stalls(600, (slots) => Atomics.store(slots, Slot.BuildingAhead, 0))).toBe(false);
 		expect(stalls(600, (slots) => Atomics.add(slots, Slot.Resumes, 1))).toBe(false);
