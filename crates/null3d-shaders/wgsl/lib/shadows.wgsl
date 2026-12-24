@@ -129,9 +129,6 @@ struct SunSoftClouds {
     /// unclamped, and how much of it a receiver loses for each unit it climbs.
     above: vec4f,
     climb: vec4f,
-    /// The mean light that each layer of clouds lets through, which stands in for the map past the
-    /// shadows' reach.
-    mean: vec4f,
 }
 #endif
 
@@ -824,6 +821,14 @@ fn sun_soft_cloud_layers(relative: vec3f) -> vec4f {
         far.y * (near.x * sun_soft_cloud_map(vec2f(low.x, high.y)) + far.x * sun_soft_cloud_map(high));
 }
 
+/// The mean light that each layer lets through, over many clouds round the camera, which the map
+/// holds in a block of its first corner. Each sample blends four of the block's texels.
+fn sun_soft_cloud_mean() -> vec4f {
+    let texel = shadows.clouds.place.w / SUN_SOFT_CLOUD_TEXELS;
+    return 0.25 * (sun_soft_cloud_map(vec2f(1.0) * texel) + sun_soft_cloud_map(vec2f(3.0) * texel) +
+        sun_soft_cloud_map(vec2f(1.0, 3.0) * texel) + sun_soft_cloud_map(vec2f(3.0, 1.0) * texel));
+}
+
 /// The share of the sun's light that the sky's clouds let through to the point at `relative`: all of
 /// it above the clouds. Past the shadows' reach each layer gives its mean, so far land under much
 /// cloud is as dark as the land near the camera.
@@ -833,7 +838,10 @@ fn sun_soft_clouds(relative: vec3f) -> f32 {
         return 1.0;
     }
     let past = smoothstep(0.75, 1.0, length(relative) * clouds.down.w);
-    var through = clouds.mean;
+    var through = vec4f(1.0);
+    if past > 0.0 {
+        through = sun_soft_cloud_mean();
+    }
     if past < 1.0 {
         through = mix(sun_soft_cloud_layers(relative), through, past);
     }

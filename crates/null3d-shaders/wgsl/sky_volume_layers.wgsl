@@ -33,6 +33,7 @@
 #ifdef SHADOW_MAP
 #import null3d::atmosphere::{cloud_cover}
 #import null3d::cloud_volume::{CloudField, cloud_depth_along}
+#import null3d::cloud_volume::{CLOUD_PATTERN_TEXELS, CLOUD_DRIFT_TEXELS}
 #endif
 #import null3d::sky_cloud_planes::{cloud_plane, WEATHER_SCALE}
 #import null3d::sky_cloud_planes::{GRAZE_NEAR, GRAZE_FAR, GRAZE_COVER}
@@ -1416,14 +1417,12 @@ fn plain_shade(ground: vec2f) -> f32 {
         return cloud_depth_along(foot / height, shadow_map.sun.xy, texel / height, field, steps);
     }
     let across = ground + shadow_map.sun.xy * (height - shadow_map.corner.w);
-    let cover = cloud_cover(
-        normalize(vec3f(across.x, height, across.y)),
-        values.clouds,
-        values.cloud_place,
-        shadow_map.corner.z / height,
-    );
-    let depth = max(cover.density - cover.threshold, 0.0) * cover.horizon_fade;
-    return depth * PLAIN_DEPTH * values.clouds.w * cover.mask;
+    let toward = normalize(vec3f(across.x, height, across.y));
+    // The sky fades its clouds and their detail out toward the horizon, which no shadow has.
+    let detail = shadow_map.corner.z / height * toward.y * toward.y;
+    let cover = cloud_cover(toward, values.clouds, values.cloud_place, detail);
+    let mask = cover.mask / max(cover.horizon_fade, 1e-4);
+    return max(cover.density - cover.threshold, 0.0) * PLAIN_DEPTH * values.clouds.w * mask;
 }
 
 /// The optical depth of layer `i` straight up, taken along the ray that meets the map's
@@ -1480,19 +1479,85 @@ fn cloud_passes(depth: f32) -> f32 {
     return passed / (4.0 / 3.0 + TURNED_BACK * depth);
 }
 
+/// Texels along each side of the map, and of the block in its first corner that holds the clouds'
+/// mean light. No receiver within the shadows' reach reads that corner.
+const MAP_TEXELS: f32 = 256.0;
+const MEAN_TEXELS: f32 = 4.0;
+/// The rays along each side of the square that the mean spans, and half of them, over which a ray's
+/// weight falls to 0.
+const MEAN_RAYS: f32 = 16.0;
+const MEAN_REACH: f32 = 8.0;
+/// The clouds' own texels between two rays of the mean: for the layers, a share of the period that
+/// their pattern repeats over, so the rays keep their clouds as a layer's place wraps. The rays
+/// stand at another place in each cell of the pattern. The clouds without a height
+/// vary over wider banks for the size of a cloud, so their rays stand twice as far apart.
+const MEAN_SPACING: f32 = 64.0 / 7.0;
+/// Where the rays stand between the pattern's own cell borders.
+const MEAN_PHASE: f32 = 0.37;
+
+/// The place of layer `i`'s pattern: in `xy` its texels at the map's origin, in `z` its texels in each
+/// kilometre, 0 for a layer without clouds, and in `w` the texels between two rays of the mean.
+fn mean_pattern(i: u32) -> vec4f {
+    if values.layered.x > 0.0 {
+        let layer = values.cloud_layers[i];
+        let texels = select(0.0, layer.shape.y, layer.heights.w > 0.0);
+        return vec4f(layer.place.xy, texels, MEAN_SPACING);
+    }
+    if i > 0u || values.clouds.z <= 0.0 {
+        return vec4f(0.0);
+    }
+    let elevation = mix(1.0, 0.1, values.cloud_place.x);
+    let texels = values.clouds.x * CLOUD_PATTERN_TEXELS / (elevation * max(shadow_map.sun.w, 0.01));
+    let speed = select(CLOUD_PATTERN_TEXELS, CLOUD_DRIFT_TEXELS, values.view.w > 0.0);
+    let drift = values.cloud_place.y * values.clouds.y * speed;
+    return vec4f(drift, drift, texels, MEAN_SPACING * 2.0);
+}
+
+/// The light that layer `i` lets through at the map's pixel `position`. In the map's first corner,
+/// each texel holds a share of the layer's mean light, and the block's mean is that of all its
+/// rays. They span many clouds round the camera and go through the same clouds as the map's own, so land
+/// past the map is as dark as the land in it under any kind of cloud. Each ray keeps its place in
+/// the clouds as they drift and as the camera moves, and its weight falls to 0 before it leaves, so the
+/// mean changes slowly and without a step.
+fn layer_light(i: u32, position: vec2f) -> f32 {
+    let place = shadow_map.corner.xy
+        + shadow_map.steps.xy * position.x
+        + shadow_map.steps.zw * position.y;
+    let mean = all(position < vec2f(MEAN_TEXELS));
+    let pattern = mean_pattern(i);
+    if mean && pattern.z <= 0.0 {
+        return 1.0;
+    }
+    let middle = shadow_map.corner.xy
+        + (shadow_map.steps.xy + shadow_map.steps.zw) * (MAP_TEXELS * 0.5);
+    let start = (middle * pattern.z + pattern.xy) / max(pattern.w, 1.0) - MEAN_PHASE;
+    let first = ceil(start) - MEAN_REACH + floor(position);
+    let across = select(1.0, MEAN_RAYS / MEAN_TEXELS, mean);
+    var light = 0.0;
+    // One ray for a texel of the map, and an even share of the square's rays for a texel of the mean.
+    for (var ray = 0.0; ray < across * across; ray += 1.0) {
+        let row = floor(ray / across);
+        let at = first + vec2f(ray - row * across, row) * MEAN_TEXELS;
+        let near = 0.5 + 0.5 * cos((at - start) * (PI / MEAN_REACH));
+        let spread = ((at + MEAN_PHASE) * pattern.w - pattern.xy) / max(pattern.z, 1e-6);
+        let ground = select(place, spread, mean);
+        // Along each side, the weights of a texel's rays add up to half their count.
+        let weight = select(1.0, near.x * near.y * 4.0 / (across * across), mean);
+        light += weight * cloud_passes(layer_shade(i, ground) * values.discs.x);
+    }
+    return light;
+}
+
 /// The map of the clouds' shadows: the light that each layer lets through, in a channel of its own.
 /// The sky draws its clouds thinner than real ones, so the map's own copy of the sky's values holds
 /// a factor of their depth in the place of the first of the discs' values.
 @fragment
 fn fs_shadow(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let ground = shadow_map.corner.xy
-        + shadow_map.steps.xy * position.x
-        + shadow_map.steps.zw * position.y;
     return vec4f(
-        cloud_passes(layer_shade(0u, ground) * values.discs.x),
-        cloud_passes(layer_shade(1u, ground) * values.discs.x),
-        cloud_passes(layer_shade(2u, ground) * values.discs.x),
-        cloud_passes(layer_shade(3u, ground) * values.discs.x),
+        layer_light(0u, position.xy),
+        layer_light(1u, position.xy),
+        layer_light(2u, position.xy),
+        layer_light(3u, position.xy),
     );
 }
 #endif

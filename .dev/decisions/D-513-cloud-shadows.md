@@ -68,27 +68,11 @@ The sky and the map agree. On High, the cloud along 25 rays toward the sky was r
 - Clouds of the five flat keys follow the camera as a picture does. Their shadows stay with the scene, as if the camera stood at its origin. A shadow that follows the camera was rejected: the ground would swim under every step.
 - `clouds` names layers for the shadows alone. It serves a scene that draws its own clouds. A texture as the map was rejected: it would need a binding and a second way to state wind and height.
 - The shadows fade out from a sun of 12 degrees to one of 5 degrees.
-- Past the shadows' distance, each layer gives its mean light in place of the map's. The processor works the mean out from the layer's coverage and depth, by the rule of the fog's shade. A fade to full sun was rejected: under a sky with six tenths of cloud, the land past the distance stood as a bright band below the horizon. The mean follows the layer's own coverage and not the banks near the camera, so far land does not change as the camera travels. A far mountain above a layer still stands in the sun.
-
-The mean light of the rule against the drawn map, as a share of the light of open ground. The view looks down on 16 km of white ground under a sun 55 degrees high, and "flat" is the sky's own `cloudCoverage`:
-
-| Coverage | Cumulus map | Stratocumulus map | Rule for layers | Flat map | Rule for flat clouds |
-| --- | --- | --- | --- | --- | --- |
-| 0.3 | 0.97 | 0.95 | 0.98 | 1.00 | 1.00 |
-| 0.4 | 0.92 | 0.87 | 0.90 | 0.99 | 1.00 |
-| 0.5 | 0.80 | 0.74 | 0.77 | 0.87 | 0.87 |
-| 0.6 | 0.64 | 0.57 | 0.61 | 0.56 | 0.61 |
-| 0.7 | 0.48 | 0.43 | 0.46 | 0.35 | 0.38 |
-| 0.85 | 0.32 | 0.32 | 0.31 | 0.26 | 0.33 |
-
-The table holds the clouds that the map marches. Flat sheets need a rule of their own: a sheet has a wide, soft rim, which stays thin however thick its middle is. The marched rule left up to 0.33 too little light under thick sheets, so far land lay in a dark strip on WebGL2 and on Medium. The rules for sheets come from the sheets' own formula, worked out on the processor with random noise over ten coverages, seven depths and four heights of the sun:
-
-| Clouds | Mean error | Largest error | Largest error of the marched rule |
-| --- | --- | --- | --- |
-| Layers drawn as sheets | 0.02 | 0.04 | 0.33 |
-| The sky's own clouds drawn flat | 0.02 | 0.05 | 0.35 |
-
-A unit test repeats this for the layers. It uses noise of the same kind, not the GPU's own.
+- Past the shadows' distance, each layer gives its mean light in place of the map's. A fade to full sun was rejected: under a sky with six tenths of cloud, the land past the distance stood as a bright band below the horizon. A far mountain above a layer still stands in the sun.
+- The map measures that mean itself. A block of 4 x 4 texels in its first corner, which no receiver within the distance reads, holds the mean light of 256 rays. They go through the same clouds by the same code, so the mean holds for every kind, layer, tower and sun height. A formula of coverage and depth was built first and rejected: it left out the sun's height and the towers, and gave 0.83 for a sky of towers whose drawn map held 0.49.
+- The rays span about 18 cloud widths round the camera. The mean of the map's own texels was rejected, because the map is too small for it: a layer's coverage changes over about 13 cloud widths, 32 km for the default cloud, and the map spans 8 km. Far land would then brighten and darken with each bank that passes. The rays keep their places in the clouds, and the weight of each falls to 0 before it leaves the square, so the mean has no step as the camera moves or the clouds drift.
+- The volumetric fog still takes its shade from the processor, by the formula of coverage and depth. Under thick marched clouds and towers it is lighter than the land.
+- The flat clouds of the five keys fade out toward the horizon in the sky. Their shadows leave that fade out, because it would thin the shadows with the distance from the scene's origin.
 
 ## Consequences
 
