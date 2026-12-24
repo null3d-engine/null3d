@@ -188,6 +188,7 @@ use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, T
 use crate::fullscreen::FullscreenIds;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
+use crate::local_exposure::LocalExposureIds;
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Packing};
 use crate::moment::MomentIds;
@@ -480,8 +481,10 @@ mod ids {
     pub const EXPOSURE: u32 = FOG_VOLUME + 1;
     pub const EXPOSURE_HISTOGRAM: u32 = EXPOSURE + 1;
     pub const EXPOSURE_STATE: u32 = EXPOSURE_HISTOGRAM + 1;
+    /// The uniform buffer of local exposure's steps.
+    pub const LOCAL_EXPOSURE: u32 = EXPOSURE_STATE + 1;
     /// The still-camera accumulation's blend's values.
-    pub const ACCUMULATE: u32 = EXPOSURE_STATE + 1;
+    pub const ACCUMULATE: u32 = LOCAL_EXPOSURE + 1;
     /// The settings of the final pass's still build, which draws a still view's accumulated color.
     pub const STILL_SETTINGS: u32 = ACCUMULATE + 1;
     /// The uniform buffer of temporal anti-aliasing's resolve.
@@ -589,9 +592,11 @@ mod ids {
     pub const EXPOSURE_CELLS: u32 = BLANK_MAP + 1;
     pub const EXPOSURE_TEXEL: u32 = EXPOSURE_CELLS + 1;
     pub const EXPOSURE_STORED: u32 = EXPOSURE_TEXEL + 1;
+    /// The targets of local exposure's steps.
+    pub const LOCAL_EXPOSURE_TEXTURES: u32 = EXPOSURE_STORED + 1;
     /// The blank color grading table and outline mask that the final pass's still build owns, so
     /// that it never destroys the final pass's.
-    pub const STILL_BLANK_LUT: u32 = EXPOSURE_STORED + 1;
+    pub const STILL_BLANK_LUT: u32 = LOCAL_EXPOSURE_TEXTURES + crate::local_exposure::STEPS as u32;
     pub const STILL_BLANK_OUTLINE: u32 = STILL_BLANK_LUT + 1;
     /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
     /// through (see [`crate::probes::ProbeTextures`]).
@@ -656,9 +661,11 @@ mod ids {
     pub const FOG_SAMPLER: u32 = FULLSCREEN_SAMPLER + 1;
     /// The linear sampler of the automatic exposure's meter.
     pub const EXPOSURE_SAMPLER: u32 = FOG_SAMPLER + 1;
+    /// The linear sampler of local exposure's steps.
+    pub const LOCAL_EXPOSURE_SAMPLER: u32 = EXPOSURE_SAMPLER + 1;
     /// The linear sampler of the first step of the two-step pass's color grading table, which it
     /// owns so that it never destroys the final pass's.
-    pub const OUTPUT_LUT_SAMPLER: u32 = EXPOSURE_SAMPLER + 1;
+    pub const OUTPUT_LUT_SAMPLER: u32 = LOCAL_EXPOSURE_SAMPLER + 1;
     /// The color grading table's sampler that the final pass's still build owns.
     pub const STILL_LUT_SAMPLER: u32 = OUTPUT_LUT_SAMPLER + 1;
     /// The linear sampler of temporal anti-aliasing's history.
@@ -797,8 +804,10 @@ mod ids {
     pub const FOG_GROUPS: u32 = MATERIAL_SCENE_GROUPS + 2;
     /// The bind groups of the automatic exposure's meter, after the fog's.
     pub const EXPOSURE_GROUPS: u32 = FOG_GROUPS + crate::fog_volume::GROUPS;
+    /// The bind group of each step of local exposure, after the meter's.
+    pub const LOCAL_EXPOSURE_GROUPS: u32 = EXPOSURE_GROUPS + crate::exposure::GROUPS;
     /// The motion view's frame group for each frame parity.
-    const MOTION_FRAME_GROUPS: u32 = EXPOSURE_GROUPS + crate::exposure::GROUPS;
+    const MOTION_FRAME_GROUPS: u32 = LOCAL_EXPOSURE_GROUPS + crate::local_exposure::STEPS as u32;
 
     pub const fn motion_frame_group(parity: usize) -> u32 {
         MOTION_FRAME_GROUPS + parity as u32
@@ -1311,6 +1320,12 @@ impl GpuDrivenRenderer {
                             buffer: ids::FOG_VOLUME,
                             sampler: ids::FOG_SAMPLER,
                             first_group: ids::FOG_GROUPS,
+                        },
+                        local_exposure: LocalExposureIds {
+                            buffer: ids::LOCAL_EXPOSURE,
+                            sampler: ids::LOCAL_EXPOSURE_SAMPLER,
+                            first_texture: ids::LOCAL_EXPOSURE_TEXTURES,
+                            first_group: ids::LOCAL_EXPOSURE_GROUPS,
                         },
                         exposure: ExposureIds {
                             buffer: ids::EXPOSURE,
@@ -2242,6 +2257,8 @@ impl GpuDrivenRenderer {
             input.canvas,
         ));
         self.graph.set_exposure(self.settings.exposure_frame());
+        self.graph
+            .set_local_exposure(self.settings.local_exposure());
         created_pipelines |= self.graph.create_exposure_pipelines(list, input.frame)?;
         self.graph.set_fog_volume(self.settings.fog_volume_frame(
             input.scene,
