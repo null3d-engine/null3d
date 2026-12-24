@@ -209,7 +209,8 @@ export function dressQuayside(
 	) => {
 		const stands = places[form] ?? [];
 		places[form] = stands;
-		stands.push({ x, y, z, yaw, size: 1 });
+		// The walk rises and falls along the front, so each stands at the height of its own place.
+		stands.push({ x, y: quaysideHeight(x, z) ?? y, z, yaw, size: 1 });
 	};
 	for (const { item, x, y, z } of spots(taken)) {
 		const own = placeShare(x, z, 123);

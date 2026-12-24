@@ -9,6 +9,7 @@
 // every visit finds the same town.
 import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart } from '../../lib/blender-models';
+import { hash01 } from '../../lib/compare-scene';
 import { sampleUrl } from '../../lib/samples';
 import { OBJECT_LAYERS } from './object-layers';
 
@@ -156,10 +157,12 @@ export async function loadObjects(ctx: SketchContext, load?: LoadGltfOptions): P
 /** Where the copies of each form stand. */
 export type ObjectPlaces = Partial<Record<ObjectForm, Stand[]>>;
 
+/** The steps in a meter that tell two places apart. */
+const PLACE_GRAIN = 1024;
+
 /** A steady share from 0 to 1 for a place, which differs for each `salt`. */
 export function placeShare(x: number, z: number, salt = 0): number {
-	const s = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
-	return s - Math.floor(s);
+	return hash01(Math.round(x * PLACE_GRAIN), Math.round(z * PLACE_GRAIN), salt);
 }
 
 /** Adds a copy of a form, sized by up to the share `vary` about its true size. */
