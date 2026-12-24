@@ -1115,6 +1115,15 @@ const S5_REPEAT_COUNT = 24;
 const S5_FREE_GROUPING = { compat: { fxaa: { pixels: 30_000, levels: 44 } } };
 
 /**
+ * The grass's bound of free pixel grouping in compatibility mode, where its bounce light keeps HDR
+ * color with FXAA. In 12 runs on an M3 Max the engine handed the GPU the same lists, and each later
+ * picture differed from the first by 272 to 409 of 921,600 pixels, by up to 24 levels. Two runs that
+ * each differ from the first may differ from each other at the pixels of both, up to 818, so the
+ * bound holds a little more; the levels keep the 6 that S5's bound adds over its most (D-499).
+ */
+const GRASS_FREE_GROUPING = { compat: { fxaa: { pixels: 1000, levels: 30 } } };
+
+/**
  * The small S5 crowd's bound of free pixel grouping without anti-aliasing. Its thread modes
  * differed in 9 of 12 runs on WebGPU and 7 of 12 in compatibility mode on an M3 Max, by up to 219
  * pixels and 20 levels; WebGL2 matched in 12 of 12 (D-499).
@@ -3369,6 +3378,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [1280, 720],
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
+		freeGrouping: GRASS_FREE_GROUPING,
 	},
 	// The wind add-on's own page: a field of cards that reads the air at each vertex. A gust
 	// crosses the field between the first hold and the second, so the pairs change where the gust

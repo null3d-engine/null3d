@@ -445,3 +445,41 @@ fn a_still_view_accumulates_no_frame_whose_copies_wait_for_the_order_passes() {
     world.pipelines_built = u32::MAX;
     rest(&mut world, &mut device);
 }
+
+/// The frame that the order passes are held back to: enough frames before it for a still view to
+/// rest, were unordered frames allowed to accumulate.
+const ORDER_HELD_UNTIL: u32 = 40;
+
+#[test]
+fn a_still_view_accumulates_no_frame_while_the_order_passes_are_held_back() {
+    let (mut world, _) = worlds(Antialias::Msaa);
+    let mut device = device();
+    let mut created = HashMap::new();
+    let mut first_ordered: Option<u32> = None;
+    let mut most = 0;
+    // The graph asks for the still view's pipelines under the same condition as the culling asks
+    // for the order passes, the thread that draws having drawn a frame, so the frame inputs alone
+    // always build the two together, and the still view could not accumulate an unordered frame
+    // even without its own rule. The hook holds back only the order passes, as a change that
+    // split the two requests would: every other pipeline builds one frame behind, and each frame
+    // before the order passes are built draws its copies unordered.
+    world.renderer.hold_order_until(ORDER_HELD_UNTIL);
+    for _ in 0..REST_FRAMES {
+        world.pipelines_built = world.frame;
+        let commands = step(&mut world, &mut device);
+        if orders(&commands, &mut created) {
+            first_ordered.get_or_insert(world.frame);
+        }
+        if first_ordered.is_none() {
+            most = most.max(world.renderer.still().samples());
+        }
+    }
+    assert!(first_ordered.is_some_and(|frame| frame > ORDER_HELD_UNTIL));
+    assert_eq!(most, 0, "an unordered frame accumulated");
+    assert!(
+        world.renderer.still().samples() > 0,
+        "the ordered frames accumulate"
+    );
+    world.pipelines_built = u32::MAX;
+    rest(&mut world, &mut device);
+}

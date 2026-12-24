@@ -953,6 +953,7 @@ fn a_live_start_builds_the_order_passes_behind_its_first_frame_and_orders_once_t
         !creates_order(&first),
         "the first frame never waits for the order passes"
     );
+    assert!(world.renderer.late_pipelines_pending());
     assert_eq!(dispatched(&first, &templates), [template::CULL]);
     let waiting = world.step(&mut mock, false);
     assert!(!creates_order(&waiting));
@@ -967,6 +968,10 @@ fn a_live_start_builds_the_order_passes_behind_its_first_frame_and_orders_once_t
     let building = world.step(&mut mock, false);
     assert!(!creates_order(&building), "the frame creates them once");
     assert_eq!(dispatched(&building, &templates), [template::CULL]);
+    assert!(
+        world.renderer.late_pipelines_pending(),
+        "the scene has not settled while the order passes build"
+    );
     // The thread that draws reports the frame that created them, and every later one, as built.
     world.pipelines_built = world.frame - 1;
     let built = world.step(&mut mock, false);
@@ -974,6 +979,7 @@ fn a_live_start_builds_the_order_passes_behind_its_first_frame_and_orders_once_t
         dispatched(&built, &templates),
         [template::CULL, template::CULL_ORDER]
     );
+    assert!(!world.renderer.late_pipelines_pending());
 }
 
 #[test]
@@ -991,4 +997,5 @@ fn fixed_frames_order_their_copies_from_the_first_frame() {
         dispatched(&first, &templates),
         [template::CULL, template::CULL_ORDER]
     );
+    assert!(!world.renderer.late_pipelines_pending());
 }

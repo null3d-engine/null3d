@@ -113,7 +113,7 @@ use crate::accumulate::AccumulateIds;
 use crate::ao::{self, AoIds};
 use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
-use crate::bounce::BounceIds;
+use crate::bounce::{BounceIds, MeasureIds};
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
@@ -237,8 +237,11 @@ mod ids {
     pub const SSR: u32 = FULLSCREEN + 1;
     /// The uniform buffer of screen-space bounce light's steps.
     pub const BOUNCE: u32 = SSR + 1;
+    /// The uniform buffer of the bounce light's measure, and the buffer that its counts copy into.
+    pub const BOUNCE_MEASURE: u32 = BOUNCE + 1;
+    pub const BOUNCE_READ: u32 = BOUNCE_MEASURE + 1;
     /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
-    pub const FOG_VOLUME: u32 = BOUNCE + 1;
+    pub const FOG_VOLUME: u32 = BOUNCE_READ + 1;
     /// The uniform buffer of the automatic exposure's meter.
     pub const EXPOSURE: u32 = FOG_VOLUME + 1;
     /// The still-camera accumulation's blend's values.
@@ -337,9 +340,11 @@ mod ids {
     pub const EXPOSURE_CELLS: u32 = CLOUD_NOISE + 1;
     pub const EXPOSURE_TEXEL: u32 = EXPOSURE_CELLS + 1;
     pub const EXPOSURE_STORED: u32 = EXPOSURE_TEXEL + 1;
+    /// The grid of counts that the bounce light's measure draws.
+    pub const BOUNCE_COUNTS: u32 = EXPOSURE_STORED + 1;
     /// The blank color grading table and outline mask that the final pass's still build owns, so
     /// that it never destroys the final pass's.
-    pub const STILL_BLANK_LUT: u32 = EXPOSURE_STORED + 1;
+    pub const STILL_BLANK_LUT: u32 = BOUNCE_COUNTS + 1;
     pub const STILL_BLANK_OUTLINE: u32 = STILL_BLANK_LUT + 1;
     /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
     /// through (see [`crate::probes::ProbeTextures`]).
@@ -494,7 +499,7 @@ mod ids {
     /// The bind group of each step of screen-space bounce light, after screen-space reflections'.
     pub const BOUNCE_GROUPS: u32 = SSR_GROUPS + crate::ssr::STEPS as u32;
     /// The bind group of the motion debug view's step, after screen-space bounce light's.
-    pub const MOTION_VIEW_GROUP: u32 = BOUNCE_GROUPS + crate::bounce::STEPS as u32;
+    pub const MOTION_VIEW_GROUP: u32 = BOUNCE_GROUPS + crate::bounce::GROUPS;
     /// The bind group of the still-camera accumulation's blend, after the motion view's step.
     pub const ACCUMULATE_GROUP: u32 = MOTION_VIEW_GROUP + 1;
     /// The bind group of the final pass's still build.
@@ -852,6 +857,12 @@ impl CpuCulledRenderer {
                         bounce: BounceIds {
                             buffer: ids::BOUNCE,
                             first_group: ids::BOUNCE_GROUPS,
+                            measure: MeasureIds {
+                                block: ids::BOUNCE_MEASURE,
+                                read: ids::BOUNCE_READ,
+                                counts: ids::BOUNCE_COUNTS,
+                                group: ids::BOUNCE_GROUPS + crate::bounce::STEPS as u32,
+                            },
                         },
                         effects: EffectIds {
                             buffer: ids::EFFECTS,
@@ -3134,6 +3145,14 @@ impl FrameBuilder for CpuCulledRenderer {
         &self.settings
     }
 
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
+        self.graph.take_bounce_measure()
+    }
+
+    fn bounce_measure_pending(&self) -> bool {
+        self.graph.bounce_measure_pending()
+    }
+
     fn settings_mut(&mut self) -> &mut SceneSettings {
         &mut self.settings
     }
@@ -3225,6 +3244,8 @@ impl FrameBuilder for CpuCulledRenderer {
             .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
+        self.graph
+            .set_bounce_measure(settings.bounce_measure_frame());
         let prepass_changed = self.graph.depth_prepass() != self.layout_prepass;
         let mask_changed = self.graph.draws_surface_mask() != self.layout_mask;
         // A pick that waits declares the pick's passes, and builds the layout again with their

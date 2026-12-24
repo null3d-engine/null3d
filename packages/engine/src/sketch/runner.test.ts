@@ -8,6 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
+import { MEASURED_FRAMES, SETTLE_FRAMES } from '../quality/bounce-verdict';
 import { GovernorLoop } from '../quality/governor';
 import {
 	checkedSettings,
@@ -3287,6 +3288,104 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
 	};
 
+	it("sends compatibility mode back to MSAA where High's bounce light adds nothing, and never back and forth", async () => {
+		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
+		const msaa: SceneOutput = {
+			...output,
+			sceneColor: FORMAT_CANVAS,
+			effectsSceneColor: FORMAT_RGBA16_FLOAT,
+			effectsAntialias: C.ANTIALIAS_FXAA,
+		};
+		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
+		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
+		// Each call to the core's measure, as its run, or -1 where it forgets the measure.
+		const runs: number[] = [];
+		let values: Float64Array | undefined;
+		let landing: { counted: number; texels: number } | undefined;
+		let lights = 0;
+		const scene = await settling(undefined, {
+			quality: high,
+			device: compat,
+			answers: {
+				// Each light that the scene makes takes the core's next light id.
+				createLight: () => ++lights,
+				measureBounce: (run: number, slot = 0) => {
+					runs.push(slot === Slot.BounceMeasure ? run : -1);
+					return 0;
+				},
+				takeBounceMeasure: () => {
+					const count = landing;
+					landing = undefined;
+					if (count === undefined || values === undefined) return 0;
+					values[0] = count.texels;
+					return count.counted + 1;
+				},
+			},
+		});
+		values = (
+			scene.runner as unknown as { core: { callValues(): Float64Array } }
+		).core.callValues();
+		const moves = () =>
+			scene.calls
+				.filter((call) => call[0] === 'setCanvasOutput')
+				.map((call) => (call[1] === FORMAT_CANVAS ? 'msaa' : 'fxaa'));
+		const land = (counted: number) => {
+			landing = { counted, texels: 160 * 90 };
+			Atomics.add(scene.control.slots, Slot.BounceMeasure, 1);
+			scene.frames(50);
+		};
+		const world = scene.context.scene;
+		const lamp = world.createDirectionalLight();
+		scene.firstFrame();
+		scene.frames(50);
+		expect(moves()).toEqual(['fxaa']);
+		// The measure is readied from the start, so its pipeline builds behind the first frame, and
+		// counts only once the scene stays the same in HDR color: no count lands before.
+		expect(runs).toEqual([0]);
+		scene.frames(50 * (SETTLE_FRAMES - 3));
+		expect(runs).toEqual([0]);
+		land(0);
+		scene.frames(50 * 5);
+		expect(runs).toEqual([0, 1]);
+		// The settled signal waits for the verdict.
+		expect(scene.heard).toEqual([]);
+		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
+		expect(moves()).toEqual(['fxaa', 'msaa']);
+		expect(runs).toEqual([0, 1, 0]);
+		settlesAfterWindow(scene, scene.now() - 50);
+		// Objects that come and go on their own, as shots do, measure nothing again: no AA change.
+		for (let k = 0; k < 3; k++) {
+			const shot = world.createGroup();
+			scene.frames(50 * 4);
+			shot.destroy();
+			scene.frames(50 * (SETTLE_FRAMES + 2));
+		}
+		world.createGroup();
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		expect(moves()).toEqual(['fxaa', 'msaa']);
+		expect(runs).toEqual([0, 1, 0]);
+		// A light that hides measures again once the scene settles.
+		lamp.setVisible(false);
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa']);
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
+		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa', 'msaa']);
+		// So does a scene that loads in place of the last, once it settles.
+		for (let k = 0; k < 3; k++) world.createGroup();
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa', 'msaa', 'fxaa']);
+		// A frame that shows the light keeps HDR color for good, through any later change.
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		land(160 * 90);
+		for (let k = 0; k < 6; k++) {
+			lamp.setVisible(k % 2 === 0);
+			scene.frames(50 * (SETTLE_FRAMES + 2));
+			land(0);
+		}
+		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa', 'msaa', 'fxaa']);
+	});
+
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
 		const scene = await settling();
 		scene.frames(2000);
@@ -3440,6 +3539,21 @@ describe('SketchRunner and the settled signal', () => {
 		scene.frames(100);
 		expect(scene.heard.length).toBe(1);
 		expect(scene.heard[0]).toBeGreaterThan(quiet + 10_000);
+	});
+
+	it('waits for the pipelines that the core builds behind the first frame, past a quiet window', async () => {
+		// A slow device asks for those pipelines after a quiet window: until it has built them, a
+		// frame draws without them, and no pipeline builds in the meantime.
+		let late = 1;
+		const scene = await settling(undefined, {
+			answers: { latePipelinesPending: () => late },
+		});
+		scene.firstFrame();
+		scene.frames(2000);
+		expect(scene.heard).toEqual([]);
+		late = 0;
+		scene.frames(50);
+		settlesAfterWindow(scene, scene.now());
 	});
 
 	it('reports once: work, loads and builds after the scene settled do not report it again', async () => {

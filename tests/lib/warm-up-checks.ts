@@ -20,6 +20,12 @@ export interface WarmUpResult {
 	firstFramePreset: string | null;
 	/** The preset in force while the sketch added the object and warmed it up. */
 	playPreset: string | null;
+	/**
+	 * The anti-aliasing that the frames drew with while the object warmed up. Compatibility mode
+	 * draws the bounce light, which reads depth, only in HDR color with FXAA: where the light adds
+	 * nothing to the scene, the frames go back to MSAA without it (D-499).
+	 */
+	playAntialias?: 'none' | 'fxaa' | 'msaa';
 	/** Time from the first build's start until none was building. */
 	warmUpMs: number | null;
 	/** Pipelines built while the scene played. */
@@ -87,12 +93,15 @@ const ADDED_PIXELS = 100;
 /** True at High and Ultra. */
 const highUp = (preset: string): boolean => preset === 'high' || preset === 'ultra';
 /**
- * True where the screen texture reads depth at this path and preset: the bounce light, which the
- * preset table turns on at High and above, and at WebGL2's Medium. The engine draws the depth
+ * True where the screen texture reads depth at this path, preset and anti-aliasing: the bounce
+ * light, which the preset table turns on at High and above, and at WebGL2's Medium. Compatibility
+ * mode draws it only in HDR color with FXAA, not on MSAA's 8-bit path. The engine draws the depth
  * prepass wherever the screen texture reads depth, whatever the prepass setting says.
  */
-const screenReadsDepth = (tier: string, preset: string): boolean =>
-	tier === 'webgl2' ? preset !== 'low' : highUp(preset);
+const screenReadsDepth = (tier: string, preset: string, antialias: string | undefined): boolean =>
+	tier === 'webgl2'
+		? preset !== 'low'
+		: highUp(preset) && !(tier === 'webgpu-compat' && antialias === 'msaa');
 
 /**
  * What is wrong with a warm-up page's result on a GPU path; empty when nothing is. The first frame
@@ -145,7 +154,7 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 		// and wherever the screen texture reads depth whatever the setting says. A page that reports
 		// no setting holds its path's: on for WebGL2, off for the other paths.
 		const setting = result.depthPrepass ?? tier === 'webgl2';
-		const drawsPrepass = setting || screenReadsDepth(tier, playPreset);
+		const drawsPrepass = setting || screenReadsDepth(tier, playPreset, result.playAntialias);
 		// GPU occlusion culling, which WebGPU and compatibility mode draw from High up, builds the
 		// quad a depth pipeline for the occluders' pass too, with or without the prepass. A device
 		// that draws directly culls on the CPU, so it builds no such pipeline.

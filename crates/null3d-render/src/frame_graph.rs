@@ -171,7 +171,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 use crate::accumulate::{self, AccumulateIds, AccumulatePass};
 use crate::ao::{self, Ao, AoIds, AoPass, Contact, StepSources};
 use crate::bloom::{self, Bloom, BloomIds, BloomPass, ChainFrame, LEVELS, STEPS};
-use crate::bounce::{self, BounceFrame, BounceIds, BouncePass};
+use crate::bounce::{self, BounceFrame, BounceIds, BounceMeasure, BouncePass, MeasureFrame};
 use crate::camera::Mat4;
 use crate::cloud_history::{self, CloudFrame, CloudSteps};
 use crate::compute::{ComputePassIds, ComputePasses};
@@ -1212,6 +1212,11 @@ pub(crate) struct FrameGraph {
     /// True once screen-space bounce light's pipelines, ambient occlusion's steps' and the color
     /// copy's are built.
     bounce_built: bool,
+    /// The bounce light's measure, what it counts with while the page asks for it, and whether its
+    /// pipeline is built.
+    bounce_measure: BounceMeasure,
+    measure_frame: Option<MeasureFrame>,
+    measure_built: bool,
     /// The camera's view in the frame whose color copy the next frame's reflections read, with the
     /// copy's texture as that frame made it, or `None` before a frame copied for them.
     last_view: Option<(LastView, MadeTexture)>,
@@ -1561,6 +1566,9 @@ impl FrameGraph {
             bounce_ids: ids.bounce,
             bounce: None,
             bounce_built: false,
+            bounce_measure: BounceMeasure::new(ids.bounce.measure),
+            measure_frame: None,
+            measure_built: false,
             last_view: None,
             views: 0,
             debug_lines: None,
@@ -1883,6 +1891,33 @@ impl FrameGraph {
         self.bounce.is_some() && self.bounce_built
     }
 
+    /// Readies the bounce light's measure with `frame` while the page asks for it, which counts
+    /// while its run is not 0, or forgets it with `None`. A count reads only frames that draw the
+    /// bounce light.
+    pub(crate) fn set_bounce_measure(&mut self, frame: Option<MeasureFrame>) {
+        self.measure_frame = frame;
+    }
+
+    /// True while the page asks for the bounce light's measure in a frame that asks for the light:
+    /// the frame may still move between HDR color and the 8-bit path, so a still view does not
+    /// count it as finished.
+    pub(crate) fn bounce_measuring(&self) -> bool {
+        self.measure_frame.is_some_and(|frame| frame.run != 0) && self.bounce.is_some()
+    }
+
+    /// True while a count of the bounce light's measure is on its way back.
+    pub(crate) fn bounce_measure_pending(&self) -> bool {
+        self.bounce_measure.pending()
+    }
+
+    /// Takes the count of the bounce light's measure that came back, once the page saw its control
+    /// slot rise: the texels that the light changes and the texels read, or nothing when no count
+    /// was on its way or it belongs to an earlier run.
+    pub(crate) fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
+        let run = self.measure_frame.map_or(0, |frame| frame.run);
+        self.bounce_measure.take(run)
+    }
+
     /// Screen-space bounce light's steps, made when first asked for.
     fn bounce_steps(&mut self) -> &mut BouncePass {
         self.bounce_pass
@@ -2148,6 +2183,11 @@ impl FrameGraph {
         };
         let bounce = if self.bounce_draws() {
             BouncePass::UPLOAD_BYTES
+                + if self.measure_frame.is_some() {
+                    BounceMeasure::UPLOAD_BYTES
+                } else {
+                    0
+                }
         } else {
             0
         };
@@ -5409,6 +5449,18 @@ impl FrameGraph {
                 self.declared = false;
             }
         }
+        // The measure's pipeline is asked for only while the page readies the measure, behind the
+        // first frame like the other late pipelines, so a count that starts later finds it built.
+        // Held frames, which are all recorded before the thread that draws reports one drawn, ask
+        // for it with the frames that count. A frame counts nothing until it is built.
+        let counts = self.measure_frame.is_some_and(|frame| frame.run != 0);
+        self.measure_built = self.measure_frame.is_some()
+            && self.bounce.is_some()
+            && (pipelines_built != 0 || counts)
+            && {
+                let id = self.bounce_measure.request_pipeline(pipelines);
+                pipelines.built(id, pipelines_built)
+            };
         let weighted_built = self.weighted_wanted && {
             let composite =
                 self.weighted
@@ -6530,6 +6582,7 @@ impl FrameGraph {
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
+        self.bounce_measure.note_frame(self.bounce_draws());
         let Some(frame) = self.bounce.filter(|_| self.bounce_draws()) else {
             return Ok(());
         };
@@ -6537,6 +6590,7 @@ impl FrameGraph {
             self.sampled_id(name)
                 .expect("each step of screen-space bounce light reads a planned texture")
         };
+        let screen = id(AO_TARGETS[ao::STEPS - 1]);
         let depth = id(AO_TARGETS[0]);
         let normals = id(AO_TARGETS[1]);
         let mask = id(SURFACE_MASK);
@@ -6546,7 +6600,19 @@ impl FrameGraph {
         let corner = ao::corner(self.canvas, self.scale, self.screen_scale());
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
         self.bounce_steps()
-            .prepare(list, arena, &frame, canvas, scale, corner, &sources, made)
+            .prepare(list, arena, &frame, canvas, scale, corner, &sources, made)?;
+        self.bounce_measure.prepare(
+            list,
+            arena,
+            &frame,
+            self.measure_frame,
+            self.measure_built,
+            canvas,
+            scale,
+            corner,
+            [depth, normals, screen, mask],
+            made,
+        )
     }
 
     /// Makes each texture of the plan whose shape or size differs from what the draw lists made,
@@ -6968,6 +7034,14 @@ impl FrameGraph {
                     });
                     if finals && let Some(meter) = self.exposure_pass.as_ref() {
                         meter.record(list)?;
+                    }
+                    // The bounce light's measure counts the screen texture that the camera's
+                    // opaque pass is about to read, once the denoise has written it.
+                    let opaque = passes.iter().any(|&pass| {
+                        matches!(self.roles[pass.index()], Role::Opaque(ViewId::CAMERA))
+                    });
+                    if opaque && let Some(measure) = self.measure_frame {
+                        self.bounce_measure.record(list, measure.slot)?;
                     }
                     // The outline mask, the layers' targets and the skin pass's light start from
                     // nothing; so does the pick's id target, whose 0 names no object.
@@ -7519,6 +7593,7 @@ impl FrameGraph {
         if let Some(ssr) = self.ssr_pass.as_mut() {
             ssr.reset_gpu();
         }
+        self.bounce_measure.reset_gpu();
         if let Some(bounce) = self.bounce_pass.as_mut() {
             bounce.reset_gpu();
         }
@@ -8903,6 +8978,12 @@ mod tests {
         bounce: BounceIds {
             buffer: 25,
             first_group: 230,
+            measure: crate::bounce::MeasureIds {
+                block: 3001,
+                read: 3002,
+                counts: 3003,
+                group: 232,
+            },
         },
         weighted: WeightedIds { first_group: 140 },
         single: SingleIds { first_group: 280 },

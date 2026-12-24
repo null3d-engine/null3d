@@ -36,6 +36,7 @@ import {
 import type { EulerOrder, Mat4Like, QuatLike, Vec3Like } from '../math/types';
 import { transformQuat } from '../math/vec3';
 import { rowLimitWarning } from '../page/limits';
+import { SceneComposition } from '../quality/bounce-verdict';
 import { controlViews, createControlBuffer, nextFrame } from '../shared/control';
 import { importOnce } from '../shared/import-once';
 import type { Animator, SceneAnimations } from './animation';
@@ -1135,6 +1136,8 @@ export const LIGHT_SHINE_GROUND = 4;
 export class Object3D implements Described {
 	/** @internal */
 	destroyedFrame = -1;
+	/** @internal The object's number in the scene's count of objects that come and go. */
+	serial = 0;
 	/**
 	 * @internal The row of the scene arrays that the object's calls read and write: its slot, or,
 	 * once it is destroyed, row 0, which no object has. So a call on a destroyed object never
@@ -1478,8 +1481,10 @@ export class Object3D implements Described {
 	setVisible(visible: boolean): void {
 		if (DEV) checkLive('setVisible', this);
 		this.scene.command(C.COMMAND_SET_VISIBLE, this.handle, visible ? 1 : 0, 0, 'setVisible');
-		if ((this.flags & C.FLAG_VISIBLE) !== (visible ? C.FLAG_VISIBLE : 0))
+		if ((this.flags & C.FLAG_VISIBLE) !== (visible ? C.FLAG_VISIBLE : 0)) {
 			this.scene.lightingEdits++;
+			if (this instanceof Light) this.scene.lightFacts++;
+		}
 		this.keepFlag(C.FLAG_VISIBLE, visible);
 	}
 
@@ -1542,6 +1547,10 @@ export class Object3D implements Described {
 		// The core checks the handle's generation, so a second destroy frees no other object, even
 		// once the slot's generations have come round.
 		this.scene.command(C.COMMAND_DESTROY, this.handle, 0, 0, 'destroy');
+		if (this.destroyedFrame === -1) {
+			this.scene.composition.remove(this.serial);
+			if (this instanceof Light) this.scene.lightFacts++;
+		}
 		this.destroyedFrame = this.scene.frame;
 		this.scene.lightingEdits++;
 		this.row = 0;
@@ -2458,6 +2467,7 @@ export class Light extends Object3D {
 		if (shine === this.shine) return;
 		this.shine = shine;
 		this.scene.lightingEdits++;
+		this.scene.lightFacts++;
 	}
 
 	/** @internal */
@@ -3096,6 +3106,8 @@ export class InstanceBatch implements ViewHolder {
 	};
 	/** @internal */
 	destroyedFrame = -1;
+	/** @internal The batch's number in the scene's count of objects that come and go. */
+	serial = 0;
 	/** @internal The batch's pointer event handlers, from its first `on`. */
 	pointerListeners: PointerListeners | undefined = undefined;
 	/**
@@ -3409,6 +3421,7 @@ export class InstanceBatch implements ViewHolder {
 		}
 		this.scene.forgetListeners(this);
 		if (this.face) this.scene.forgetListeners(this.face);
+		if (this.destroyedFrame === -1) this.scene.composition.remove(this.serial);
 		this.destroyedFrame = this.scene.frame;
 		this.scene.lightingEdits++;
 		// The next read of the arrays asks the core for them again, and the core refuses a
@@ -4131,6 +4144,18 @@ export class Scene implements ViewHolder {
 	get lightingChanges(): number {
 		return this.lightingEdits + Texture.destroys;
 	}
+	/**
+	 * @internal The changes so far of what lights the scene: a light that comes, goes, hides or
+	 * shows, or whose intensity or color reaches 0 or leaves it; another environment; another kind
+	 * or source of background; and a sky layer that comes or goes. The bounce light's verdict
+	 * measures again after one.
+	 */
+	lightFacts = 0;
+	/** @internal The objects and batches that come and go, which find a change of the scene as a whole. */
+	readonly composition = new SceneComposition();
+	/** The environment and the background's source that lit the scene last, or none. */
+	private litEnvironment: Environment | null = null;
+	private litBackground: unknown = null;
 	/** The lighting report's and check's rules, once their module has loaded. */
 	private lighting: SceneLighting | undefined;
 	/** What the lighting check does, as the sketch's options set it. */
@@ -4647,6 +4672,8 @@ export class Scene implements ViewHolder {
 	private remember(object: Object3D): void {
 		this.objectSlots[object.slot] = object;
 		this.lightingEdits++;
+		object.serial = this.composition.add();
+		if (object instanceof Light) this.lightFacts++;
 		const { name } = object;
 		if (!name) return;
 		const known = this.names.get(name);
@@ -4674,6 +4701,7 @@ export class Scene implements ViewHolder {
 		this.batchSlots[batch.id & SLOT_MASK] = batch;
 		for (const part of batch.parts) this.batchSlots[part & SLOT_MASK] = batch;
 		this.lightingEdits++;
+		batch.serial = this.composition.add();
 	}
 
 	/**
@@ -6179,12 +6207,21 @@ export class Scene implements ViewHolder {
 			isSkyBackground(background) ||
 			isAtmosphereBackground(background)
 		) {
+			this.noteBackground(background);
 			this.sceneBackground.set(background, options);
 			return;
 		}
+		this.noteBackground(null);
 		writeLinearColor(this.core.callValues(), background, 'setBackground', 0, BRIGHTEST);
 		this.core.glue.setBackground();
 		this.sceneBackground.clear();
+	}
+
+	/** Counts a background of another kind or source than the last as a change of what lights the scene. */
+	private noteBackground(source: unknown): void {
+		if (source === this.litBackground) return;
+		this.litBackground = source;
+		this.lightFacts++;
 	}
 
 	/**
@@ -6211,6 +6248,7 @@ export class Scene implements ViewHolder {
 			this.makers?.materials.shaderTemplates ?? new ShaderTemplates(),
 		);
 		this.skyLayer.install(description, options, 'setSkyLayer');
+		this.lightFacts++;
 		return this.skyLayer;
 	}
 
@@ -6219,7 +6257,9 @@ export class Scene implements ViewHolder {
 	 * core sky its full sun back. A call with no layer installed does nothing.
 	 */
 	clearSkyLayer(): void {
-		this.skyLayer?.clear();
+		if (!this.skyLayer) return;
+		this.skyLayer.clear();
+		this.lightFacts++;
 	}
 
 	/**
@@ -6293,6 +6333,10 @@ export class Scene implements ViewHolder {
 		this.sceneEnvironment.set(environment, options);
 		// A sketch may turn the environment in every frame, so only one that comes or goes counts.
 		if (this.sceneEnvironment.lights !== lit) this.lightingEdits++;
+		if (environment !== this.litEnvironment) {
+			this.litEnvironment = environment;
+			this.lightFacts++;
+		}
 	}
 
 	/** @internal What reflection probes need from the sketch, which the sketch runner gives. */

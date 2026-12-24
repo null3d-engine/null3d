@@ -150,6 +150,9 @@ pub(super) struct Culling {
     order_created: Option<u32>,
     /// True while the order passes' pipelines are built, so the views that order their copies do.
     order_ready: bool,
+    /// The first frame that may ask for the order passes, which a test of the renderer sets.
+    #[cfg(feature = "testing")]
+    order_held_until: u32,
 }
 
 /// How a view's culling dispatch culls.
@@ -308,7 +311,8 @@ impl Culling {
         pipelines_built: u32,
         fixed: bool,
     ) -> Result<(), RecordError> {
-        if self.order_created.is_none() && (fixed || pipelines_built != 0) {
+        let asks = fixed || pipelines_built != 0;
+        if self.order_created.is_none() && asks && !self.order_held(frame) {
             create_order_pipelines(list)?;
             self.order_created = Some(frame);
         }
@@ -316,6 +320,24 @@ impl Culling {
             .order_created
             .is_some_and(|created| built_by_or_first(created, pipelines_built));
         Ok(())
+    }
+
+    /// Holds the order passes' request back until frame `frame`, for a test.
+    #[cfg(feature = "testing")]
+    pub(super) fn hold_order_until(&mut self, frame: u32) {
+        self.order_held_until = frame;
+    }
+
+    /// True while a test holds the order passes' request back in frame `frame`.
+    #[cfg(feature = "testing")]
+    fn order_held(&self, frame: u32) -> bool {
+        frame < self.order_held_until
+    }
+
+    /// True while a test holds the order passes' request back: never, outside the tests.
+    #[cfg(not(feature = "testing"))]
+    fn order_held(&self, _frame: u32) -> bool {
+        false
     }
 
     /// True when `view` puts its copies in the order of their sources in this frame: a view that

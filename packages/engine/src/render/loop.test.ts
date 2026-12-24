@@ -316,6 +316,31 @@ describe('the hold loop', () => {
 		expect(Atomics.load(slots, Slot.FramesSkipped)).toBe(0);
 	});
 
+	it('draws a later held frame only once no pipeline builds', async () => {
+		const { metrics, slots, drawn, builds, renderer } = setup();
+		const hold = new HoldLoop(slots, renderer, metrics);
+		// A round of held frames goes on after the first: the second frame asks for pipelines that
+		// build behind the first, as the bounce light's measure does. It draws once they are built,
+		// as the sketch counted them when it recorded it, so every run draws the same frames.
+		Atomics.store(slots, Slot.HeldFrom, 1);
+		Atomics.store(slots, Slot.HeldRound, 1);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		const held = hold.drawHeld();
+		refresh(DISPLAY_HZ, 1);
+		expect(drawn).toEqual([1]);
+		builds.left = 3;
+		Atomics.store(slots, Slot.FramesPublished, 2);
+		refresh(DISPLAY_HZ, 2);
+		expect(drawn).toEqual([1]);
+		refresh(DISPLAY_HZ, 1);
+		expect(drawn).toEqual([1, 2]);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(2);
+		Atomics.store(slots, Slot.HeldRound, 0);
+		refresh(DISPLAY_HZ, 1);
+		await held;
+		expect(drawn).toEqual([1, 2]);
+	});
+
 	it('fails by the stopped clock when the page runs no callbacks', async () => {
 		const { metrics, slots, renderer } = setup();
 		const hold = new HoldLoop(slots, renderer, metrics);

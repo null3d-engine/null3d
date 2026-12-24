@@ -9,6 +9,7 @@ import {
 	checkedSettings,
 	checkSettings,
 	describeValues,
+	drawsBounceLight,
 	drawsHdrLight,
 	fitTextureSize,
 	LIVE_SETTINGS,
@@ -792,6 +793,7 @@ describe('drawsHdrLight', () => {
 		chose: () => false,
 		probeGrid: false,
 		screenLight: true,
+		debugView: false,
 		scatters: true,
 		...more,
 	});
@@ -818,6 +820,13 @@ describe('drawsHdrLight', () => {
 		expect(
 			drawsHdrLight(facts('high', 'webgpu-compat', { screenLight: false, scatters: false })),
 		).toBe(false);
+	});
+
+	it("is false for the bounce light while one of the core's debug views replaces the lit picture", () => {
+		const view = facts('high', 'webgpu-compat', { debugView: true });
+		expect(drawsBounceLight(view)).toBe(false);
+		expect(drawsHdrLight(view)).toBe(true);
+		expect(drawsHdrLight({ ...view, scatters: false })).toBe(false);
 	});
 
 	it('is true at any preset where the page or the sketch gives the light itself', () => {

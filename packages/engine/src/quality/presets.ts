@@ -918,25 +918,40 @@ export interface HdrLightFacts {
 	probeGrid: boolean;
 	/** False when the page left out the screen's light, so the bounce light never draws. */
 	screenLight: boolean;
+	/** True while one of the core's debug views replaces the lit picture, without the bounce light. */
+	debugView: boolean;
 	/** True while a live material has a scatter radius, which the subsurface blur spreads. */
 	scatters: boolean;
 }
 
 /**
  * True when the frame draws light that only HDR color holds: the screen-space bounce light while
- * the page keeps the screen's light and no light probe grid replaces it, and the subsurface blur
- * while a material scatters. A preset
- * gives that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce
- * light draws only where the device's color is HDR already. A page or a sketch that gives the
+ * it draws (`drawsBounceLight`), and the subsurface blur while a material scatters. A preset gives
+ * that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce light
+ * draws only where the device's color is HDR already. A page or a sketch that gives the
  * setting itself asks for it at any preset. On a device that keeps to the 8-bit path for MSAA
  * alone, such as compatibility mode, which cannot multisample float targets, this light moves the
  * engine to HDR color with FXAA, as bloom does.
  */
 export function drawsHdrLight(facts: HdrLightFacts): boolean {
+	return drawsBounceLight(facts) || drawsScatterLight(facts);
+}
+
+/**
+ * True when the frame draws the screen-space bounce light: the settings ask for it, the page keeps
+ * the screen's light, no light probe grid replaces it, and no debug view of the core replaces the
+ * lit picture. On a device that keeps to the 8-bit path
+ * for MSAA alone, a measure of what the light adds decides whether it keeps HDR color (D-499).
+ */
+export function drawsBounceLight(facts: HdrLightFacts): boolean {
 	return (
-		(asksHdrLight(facts, 'bounceRays') && facts.screenLight && !facts.probeGrid) ||
-		(asksHdrLight(facts, 'subsurfaceSamples') && facts.scatters)
+		asksHdrLight(facts, 'bounceRays') && facts.screenLight && !facts.probeGrid && !facts.debugView
 	);
+}
+
+/** True when the frame draws the subsurface blur: the settings ask for it and a material scatters. */
+export function drawsScatterLight(facts: HdrLightFacts): boolean {
+	return asksHdrLight(facts, 'subsurfaceSamples') && facts.scatters;
 }
 
 /** True when the frame's settings ask for `name`'s light, which only HDR color holds. */

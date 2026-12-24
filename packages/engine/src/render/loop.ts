@@ -473,6 +473,15 @@ export class Presenter {
 	}
 
 	/**
+	 * True when a held frame may draw: as `ready`, and once no pipeline builds. The sketch records
+	 * held frames that count the pipelines of the frames before them as built, so every run draws
+	 * the same frames, whenever their pipelines finish.
+	 */
+	readyHeld(frame: number, stale: boolean): boolean {
+		return this.ready(frame, stale) && (stale || !this.renderer.building);
+	}
+
+	/**
 	 * Draws a frame and records its CPU time and the interval since the previous one, and gives the
 	 * page the frame's labels. A frame whose draw list was recorded for a GPU device the browser took
 	 * away is skipped: its list names objects that the new device lacks. A caller that judged the
@@ -574,6 +583,17 @@ export class HoldLoop implements RenderLoop {
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
 				const frame = drawn > 0 ? drawn + 1 : from > 0 && from <= published ? from : published;
+				// A second round of held frames may still come, once the bounce light's measure of
+				// the frames drawn so far is back (D-499).
+				const rounds = Atomics.load(this.slots, Slot.HeldRound) !== 0;
+				if (!this.stopped && drawn > 0 && frame > published) {
+					if (rounds) requestAnimationFrame(attempt);
+					else {
+						clearTimeout(clock);
+						resolve();
+					}
+					return;
+				}
 				if (this.stopped) {
 					clearTimeout(clock);
 					reject(new Error('the engine stopped before it drew the held frame'));
@@ -586,7 +606,7 @@ export class HoldLoop implements RenderLoop {
 						// held frame changed leaves an earlier one safe. Only a list of an older GPU
 						// device is skipped, and the work that only it records is lost with it.
 						const stale = this.presenter.deviceStale(frame);
-						if (!this.presenter.ready(frame, stale)) {
+						if (!this.presenter.readyHeld(frame, stale)) {
 							requestAnimationFrame(attempt);
 							return;
 						}
@@ -594,7 +614,7 @@ export class HoldLoop implements RenderLoop {
 						Atomics.store(this.slots, Slot.FramesTaken, frame);
 						this.presenter.draw(frame, timestamp, stale);
 						drawn = frame;
-						if (frame < published) requestAnimationFrame(attempt);
+						if (frame < published || rounds) requestAnimationFrame(attempt);
 						else {
 							clearTimeout(clock);
 							resolve();

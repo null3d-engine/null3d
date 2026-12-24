@@ -373,6 +373,7 @@ impl<'a> StillMarks<'a> {
         Self {
             settled: settled(input, settings.still_enabled())
                 && graph.still_eligible()
+                && !graph.bounce_measuring()
                 && !pipelines.reads_clock(),
             words: graph.word_marks(),
             weight_at: graph.weight_at(),
@@ -442,6 +443,19 @@ pub trait FrameBuilder {
     /// first frame must create every pipeline that a later frame draws with. A live start builds
     /// some behind its first frame instead. Elsewhere it does nothing.
     fn set_fixed_frames(&mut self, _fixed: bool) {}
+    /// True while a pipeline that a live start builds behind its first frame is not yet built, or
+    /// not yet asked for: until then a frame draws without it, so the scene has not settled.
+    /// Elsewhere it is false.
+    fn late_pipelines_pending(&self) -> bool {
+        false
+    }
+    /// Takes the count of the bounce light's measure that came back, once the page saw the slot
+    /// that [`SceneSettings::measure_bounce`] named rise: the texels that the light changes and the
+    /// texels read, or nothing when no count of the current run came back.
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)>;
+    /// True while a count of the bounce light's measure is on its way back: a recorded frame
+    /// counted, and the page has not taken the count yet.
+    fn bounce_measure_pending(&self) -> bool;
     /// The ranges of cluster-tree patches that a recorded frame's views draw, the shadow views
     /// included, where the builder walks the trees. Zero where the views draw the trees' whole
     /// levels. `None` where the GPU path picks the patches itself.
@@ -1246,6 +1260,9 @@ pub struct SceneSettings {
     sky_light_buffers: u32,
     /// The control slot that a capture raises once its coefficients are in engine memory.
     sky_light_slot: u32,
+    /// The page's run of the bounce light's measure and the control slot that a count raises, while
+    /// the page measures.
+    bounce_measure: Option<(u32, u32)>,
     /// The CPU model of the physical sky's air, once the scene drew a physical sky.
     air: Option<AirModel>,
     /// True while the quality settings draw the physical sky, else the analytic sky stands in.
@@ -1507,6 +1524,7 @@ impl SceneSettings {
             sky_layer: None,
             sky_light_buffers: 0,
             sky_light_slot: 0,
+            bounce_measure: None,
             air: None,
             physical_sky: true,
             cloud_steps: 0,
@@ -2148,6 +2166,32 @@ impl SceneSettings {
             bounce,
             projection: self.camera_projection(canvas)?,
             mirrors,
+        })
+    }
+
+    /// Readies the bounce light's measure while control slot `slot` is not 0, so its pipeline
+    /// builds behind the first frame that draws the light, and has it count in run `run`, from 1,
+    /// raising the slot when a count lands. A run of 0 counts nothing. Slot 0, the frame counter,
+    /// never takes a count, and forgets the measure.
+    pub fn measure_bounce(&mut self, run: u32, slot: u32) {
+        self.bounce_measure = (slot > 0).then_some((run, slot));
+    }
+
+    /// What the bounce light's measure counts with in a frame, while the page readies it: the
+    /// brightest diffuse light that the bounce light may take the place of is the environment's,
+    /// or unbounded while a reflection probe may light a surface.
+    pub(crate) fn bounce_measure_frame(&self) -> Option<bounce::MeasureFrame> {
+        let (run, slot) = self.bounce_measure?;
+        let brightest = if self.probes.any() {
+            bounce::UNBOUNDED_LIGHT
+        } else {
+            let (_, uniform) = self.environment_map(0);
+            bounce::brightest_diffuse(&uniform.sh, uniform.params[1])
+        };
+        Some(bounce::MeasureFrame {
+            slot,
+            run,
+            brightest,
         })
     }
 

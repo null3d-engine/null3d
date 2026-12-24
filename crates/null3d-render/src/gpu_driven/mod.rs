@@ -165,7 +165,7 @@ use crate::accumulate::AccumulateIds;
 use crate::ao::{self, AoIds};
 use crate::background::{BackgroundIds, BackgroundPass, Place};
 use crate::bloom::BloomIds;
-use crate::bounce::BounceIds;
+use crate::bounce::{BounceIds, MeasureIds};
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
@@ -470,8 +470,11 @@ mod ids {
     pub const SSR: u32 = FULLSCREEN + 1;
     /// The uniform buffer of screen-space bounce light's steps.
     pub const BOUNCE: u32 = SSR + 1;
+    /// The uniform buffer of the bounce light's measure, and the buffer that its counts copy into.
+    pub const BOUNCE_MEASURE: u32 = BOUNCE + 1;
+    pub const BOUNCE_READ: u32 = BOUNCE_MEASURE + 1;
     /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
-    pub const FOG_VOLUME: u32 = BOUNCE + 1;
+    pub const FOG_VOLUME: u32 = BOUNCE_READ + 1;
     /// The automatic exposure's meter: its uniform buffer, its histogram and its stored exposure.
     pub const EXPOSURE: u32 = FOG_VOLUME + 1;
     pub const EXPOSURE_HISTOGRAM: u32 = EXPOSURE + 1;
@@ -585,9 +588,11 @@ mod ids {
     pub const EXPOSURE_CELLS: u32 = BLANK_MAP + 1;
     pub const EXPOSURE_TEXEL: u32 = EXPOSURE_CELLS + 1;
     pub const EXPOSURE_STORED: u32 = EXPOSURE_TEXEL + 1;
+    /// The grid of counts that the bounce light's measure draws.
+    pub const BOUNCE_COUNTS: u32 = EXPOSURE_STORED + 1;
     /// The blank color grading table and outline mask that the final pass's still build owns, so
     /// that it never destroys the final pass's.
-    pub const STILL_BLANK_LUT: u32 = EXPOSURE_STORED + 1;
+    pub const STILL_BLANK_LUT: u32 = BOUNCE_COUNTS + 1;
     pub const STILL_BLANK_OUTLINE: u32 = STILL_BLANK_LUT + 1;
     /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
     /// through (see [`crate::probes::ProbeTextures`]).
@@ -779,7 +784,7 @@ mod ids {
     pub const BOUNCE_GROUPS: u32 = SSR_GROUPS + crate::ssr::STEPS as u32;
     /// The bind group of the motion debug view's step, and of the blank map of the motion view,
     /// after screen-space bounce light's.
-    pub const MOTION_VIEW_GROUP: u32 = BOUNCE_GROUPS + crate::bounce::STEPS as u32;
+    pub const MOTION_VIEW_GROUP: u32 = BOUNCE_GROUPS + crate::bounce::GROUPS;
     pub const BLANK_MAP_GROUP: u32 = MOTION_VIEW_GROUP + 1;
     /// The bind group of the still-camera accumulation's blend, after the motion view's.
     pub const ACCUMULATE_GROUP: u32 = BLANK_MAP_GROUP + 1;
@@ -1265,6 +1270,12 @@ impl GpuDrivenRenderer {
                         bounce: BounceIds {
                             buffer: ids::BOUNCE,
                             first_group: ids::BOUNCE_GROUPS,
+                            measure: MeasureIds {
+                                block: ids::BOUNCE_MEASURE,
+                                read: ids::BOUNCE_READ,
+                                counts: ids::BOUNCE_COUNTS,
+                                group: ids::BOUNCE_GROUPS + crate::bounce::STEPS as u32,
+                            },
                         },
                         effects: EffectIds {
                             buffer: ids::EFFECTS,
@@ -1896,6 +1907,8 @@ impl GpuDrivenRenderer {
             .set_ssr(settings.ssr_frame(input.canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
+        self.graph
+            .set_bounce_measure(settings.bounce_measure_frame());
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -4445,6 +4458,15 @@ impl GpuDrivenRenderer {
         self.transparent.captured(view)
     }
 
+    /// Holds the culling's order passes back until frame `frame`, while every other pipeline
+    /// builds as usual. A test that the still view accumulates no unordered frame asks for it: the
+    /// still view's own pipelines otherwise build with the order passes, which hides that rule.
+    /// Only the renderer's own tests compile it.
+    #[cfg(feature = "testing")]
+    pub fn hold_order_until(&mut self, frame: u32) {
+        self.culling.hold_order_until(frame);
+    }
+
     /// Forgets what each view's sorted instance buffer holds, so the next recorded frame writes
     /// every row again. A test that measures a skipped frame against a full write asks for it.
     #[doc(hidden)]
@@ -4524,6 +4546,14 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn settings(&self) -> &SceneSettings {
         &self.settings
+    }
+
+    fn take_bounce_measure(&mut self) -> Option<(u32, u32)> {
+        self.graph.take_bounce_measure()
+    }
+
+    fn bounce_measure_pending(&self) -> bool {
+        self.graph.bounce_measure_pending()
     }
 
     fn settings_mut(&mut self) -> &mut SceneSettings {
@@ -4620,6 +4650,10 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn set_fixed_frames(&mut self, fixed: bool) {
         self.fixed_frames = fixed;
+    }
+
+    fn late_pipelines_pending(&self) -> bool {
+        !self.config.direct_draws && self.culling.order_pending()
     }
 
     fn casts_tile_shadows(&self) -> bool {

@@ -1349,6 +1349,7 @@ describe("judging a run's result", () => {
 			's5-single-sample-compat-pipelined {"none":{"pixels":250,"levels":24}}',
 			's5-single-sample-webgpu-low-latency {"none":{"pixels":250,"levels":24}}',
 			's5-single-sample-webgpu-pipelined {"none":{"pixels":250,"levels":24}}',
+			'vegetation-grass-shadow-compat-pipelined {"fxaa":{"pixels":1000,"levels":30}}',
 		]);
 	});
 

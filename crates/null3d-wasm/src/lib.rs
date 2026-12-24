@@ -5910,6 +5910,45 @@ pub fn set_fixed_frames(fixed: bool) -> u32 {
     })
 }
 
+/// Readies the bounce light's measure while control slot `slot` is not 0, and has it count in run
+/// `run`, from 1, each count raising the slot once it is in engine memory. A run of 0 counts
+/// nothing, and a slot of 0 forgets the measure.
+#[wasm_bindgen(js_name = measureBounce)]
+pub fn measure_bounce(run: u32, slot: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().measure_bounce(run, slot);
+        0
+    })
+}
+
+/// Takes the count of the bounce light's measure that came back, once the page saw its slot rise:
+/// the texels that the light changes plus 1, or 0 when no count of the current run came back. The
+/// texels that the count read go in the call values' first word.
+#[wasm_bindgen(js_name = takeBounceMeasure)]
+pub fn take_bounce_measure() -> u32 {
+    with_engine(|e| match e.renderer.take_bounce_measure() {
+        Some((counted, texels)) => {
+            e.call_values[0] = f64::from(texels);
+            counted.saturating_add(1)
+        }
+        None => 0,
+    })
+}
+
+/// 1 while a count of the bounce light's measure is on its way back: a recorded frame counted, and
+/// the page has not taken the count yet; else 0.
+#[wasm_bindgen(js_name = bounceMeasurePending)]
+pub fn bounce_measure_pending() -> u32 {
+    with_engine(|e| u32::from(e.renderer.bounce_measure_pending()))
+}
+
+/// 1 while a pipeline that a live start builds behind its first frame is not yet built or not yet
+/// asked for, so frames still draw without it; 0 once every such pipeline is built.
+#[wasm_bindgen(js_name = latePipelinesPending)]
+pub fn late_pipelines_pending() -> u32 {
+    with_engine(|e| u32::from(e.renderer.late_pipelines_pending()))
+}
+
 /// Sets the pixels that software occlusion culling's buffer holds about from the next frame on,
 /// or 0 for the core's default, where the frame builder culls on the CPU.
 #[wasm_bindgen(js_name = setOcclusionBuffer)]

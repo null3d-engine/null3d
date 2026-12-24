@@ -300,3 +300,14 @@ export const LowestTier = 84;
  * changes one byte of the first drawn frame's first buffer upload.
  */
 export const DigestLists = 85;
+/**
+ * Raised by one each time a count of the bounce light's measure is in engine memory, so the sketch
+ * thread takes it (D-499).
+ */
+export const BounceMeasure = 86;
+/**
+ * Nonzero while hold mode's held frames may take a second round: the sketch thread waits for the
+ * bounce light's measure of the first round's frames, and may publish frames that draw with MSAA
+ * instead. The thread that draws keeps drawing what is published until it is zero.
+ */
+export const HeldRound = 87;
