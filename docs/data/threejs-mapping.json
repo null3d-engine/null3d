@@ -1985,6 +1985,17 @@
       "detect": "\\b(Tree|Foliage|Vegetation)(Generator|Factory)\\b|\\bSapling\\b|\\bez-tree\\b"
     },
     {
+      "id": "cloth",
+      "category": "Geometry",
+      "three": "A cloth simulated on the CPU into a PlaneGeometry, an AmmoPhysics soft body, or a flag moved by a sine in onBeforeCompile",
+      "status": "changed",
+      "target": "const cloth = createCloth(ctx, { camera, air: { speed, heading, gust } }) from @null3d/cloth; cloth.flag, cloth.awning, cloth.sheet, cloth.bunting or cloth.rope for each piece; cloth.update() in onUpdate",
+      "notes": "A port replaces the solver loop, its vertex uploads and its normals with one call for each piece. The add-on solves the pieces near the camera on the engine's workers and bends the rest in the vertex shader. A sphere, capsule or plane that the old cloth collided with becomes a `cloth.collider`.",
+      "details": "Pinned particles become `pins` on a sheet. `through` sets how much light passes through the cloth, in place of a translucent material. A page with the wind add-on passes its wind, so that the cloth and the plants share one gust. The solver does not tear cloth or drop it from its pins, and pieces do not touch each other.",
+      "docs": "api/cloth",
+      "detect": "\\b(ClothFunction|simulateCloth|createSoftVolume|btSoftBody\\w*)\\b"
+    },
+    {
       "id": "css-renderers",
       "category": "Sprites, points, lines and labels",
       "three": "CSS2DRenderer / CSS3DRenderer (HTML labels)",

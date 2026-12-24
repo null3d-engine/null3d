@@ -53,7 +53,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
 - Water: a thing that hangs over the water, such as a bridge or a branch, can leave a little of its color on the water just behind it. On rough water, it can also leave faint streaks far behind it, up to the far shore, and a thing in the water leaves faint dashes and a few dark pixels. A near bank can draw a faint line to both sides of a thing. docs/api/water.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
-- No cloth or rope solver. No page covers it. Move the vertices in a custom material, or run a physics library in the sketch worker.
+- Cloth: does not read the pushes that a page gives to the air, pieces do not touch each other, and cloth does not tear or drop from its pins. docs/api/cloth.md. For a body that passes, move a `cloth.collider` with it.
 - No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
 - Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
 - No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
