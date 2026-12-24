@@ -416,6 +416,23 @@ describe('FrameReplay', () => {
 		expect(backend.replayedFrom).toEqual([103]);
 	});
 
+	it('fails a capture with the error that stopped the frames, once neither list draws', async () => {
+		const { slots, replay, words } = setup();
+		// Both frames stopped, so their lists hold no word.
+		Atomics.store(slots, Slot.DrawListAddress0, 400);
+		Atomics.store(slots, Slot.DrawListAddress1, 800);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		Atomics.store(slots, Slot.DrawListFrame1, 5);
+		Atomics.store(slots, Slot.FramesTaken, 5);
+		Atomics.store(slots, Slot.FrameStopped, 1109);
+		await expect(replay.builtTaken()).rejects.toMatchObject({ code: 'E1109' });
+		// A frame that stopped leaves the other parity's list to draw.
+		Atomics.store(slots, Slot.DrawListWords0, 10);
+		words[100] = 0x0104;
+		words[103] = 5;
+		expect((await replay.builtTaken()).frame).toBe(4);
+	});
+
 	it('stops a capture that waits for builds when the renderer is destroyed', async () => {
 		const { slots, backend, replay } = setup();
 		Atomics.store(slots, Slot.FramesTaken, 1);
