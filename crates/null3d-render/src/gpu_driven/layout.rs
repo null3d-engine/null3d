@@ -471,11 +471,8 @@ fn write_rows(
     table: &[u32],
     rows: Range<u32>,
 ) -> Result<(), RecordError> {
-    let (at, bytes) = arena.push(words_as_bytes(
-        &table[rows.start as usize..rows.end as usize],
-    ))?;
-    list.push(Op::WriteBuffer, &[buffer, rows.start * 4, at, bytes])?;
-    Ok(())
+    let words = &table[rows.start as usize..rows.end as usize];
+    arena.write_buffer(list, buffer, rows.start * 4, words_as_bytes(words))
 }
 
 /// Sets the entries of `table` at `rows` to the values `wanted` gives by row, and returns the rows
@@ -1197,8 +1194,7 @@ impl Layout {
             self.order_uploaded = false;
         }
         if !self.order_uploaded && !self.order.sources().is_empty() {
-            let (at, bytes) = arena.push(words_as_bytes(self.order.sources()))?;
-            list.push(Op::WriteBuffer, &[ids::ORDER, 0, at, bytes])?;
+            arena.write_buffer(list, ids::ORDER, 0, words_as_bytes(self.order.sources()))?;
             self.order_uploaded = true;
         }
         Ok(())
@@ -2485,13 +2481,13 @@ impl Layout {
         }
         let words = &self.bucket_records[range.start as usize * BUCKET_WORDS as usize
             ..range.end as usize * BUCKET_WORDS as usize];
-        let (at, bytes) = arena.push(words_as_bytes(words))?;
         let (_, records) = self.table_ids();
-        list.push(
-            Op::WriteBuffer,
-            &[records, range.start * BUCKET_BYTES, at, bytes],
-        )?;
-        Ok(())
+        arena.write_buffer(
+            list,
+            records,
+            range.start * BUCKET_BYTES,
+            words_as_bytes(words),
+        )
     }
 
     /// Makes the distance ranges texture big enough for the sources, with room to grow, and at
@@ -2697,9 +2693,7 @@ impl Layout {
         if !std::mem::take(&mut self.ranges_pending) {
             return Ok(());
         }
-        let (at, bytes) = arena.push(self.object_ranges.bytes())?;
-        list.push(Op::WriteBuffer, &[ids::OBJECT_RANGES, 0, at, bytes])?;
-        Ok(())
+        arena.write_buffer(list, ids::OBJECT_RANGES, 0, self.object_ranges.bytes())
     }
 
     /// Uploads changed world matrices from a copy of the core's world buffers of this parity in the
@@ -2800,12 +2794,12 @@ impl Layout {
         if let Some(changed) = changed {
             changed.add((base + start) * MATRIX_BYTES, count * MATRIX_BYTES);
         }
-        let (at, bytes) = arena.push(floats_as_bytes(floats))?;
-        list.push(
-            Op::WriteBuffer,
-            &[ids::MATRICES, (base + start) * MATRIX_BYTES, at, bytes],
-        )?;
-        Ok(())
+        arena.write_buffer(
+            list,
+            ids::MATRICES,
+            (base + start) * MATRIX_BYTES,
+            floats_as_bytes(floats),
+        )
     }
 }
 
@@ -3973,7 +3967,7 @@ mod tests {
         let stride = null3d_gpu::drawlist::vertex::stride(0) as usize;
         for (k, &index) in layout.cluster_indices.iter().enumerate() {
             let at = (index + cluster.base_vertex) as usize * stride;
-            let own = u32::from_le_bytes(page.vertices[at..at + 4].try_into().unwrap());
+            let own = u32::from_le_bytes(page.vertices.bytes::<4>(at));
             assert_eq!(own, 90_000 - 3 + k as u32, "index {k}");
         }
     }

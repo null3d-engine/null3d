@@ -130,7 +130,7 @@ use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage, MeshBuffers,
     ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, bind_frame_group, drawn_rows,
-    joined_rows, settled, unbound_buffer_bytes, words_as_bytes,
+    joined_rows, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -3818,8 +3818,8 @@ fn patch_upload_bytes(
         .map(|(cluster, tree, slot)| {
             let vertices: usize = if cluster.own_vertices {
                 meshes
-                    .part_vertices(slot)
-                    .map(|bytes| bytes.len() + 4)
+                    .part_vertex_ranges(slot)
+                    .map(|(_, range)| range.len() + 4)
                     .sum()
             } else {
                 0
@@ -3871,17 +3871,19 @@ fn upload_patches(
                 Some(part) if !cluster.own_vertices => part.first_vertex,
                 _ => 0,
             };
-            let (at, length) = if first_vertex == 0 {
-                arena.push(words_as_bytes(tree.indices()))?
-            } else {
-                let shifted: Vec<u32> = tree
-                    .indices()
-                    .iter()
-                    .map(|&index| index + first_vertex)
-                    .collect();
-                arena.push(words_as_bytes(&shifted))?
-            };
-            list.push(Op::WriteBuffer, &[ids::patch_index(mesh), 0, at, length])?;
+            let indices = tree.indices();
+            arena.write_buffer_with(
+                list,
+                ids::patch_index(mesh),
+                0,
+                indices.len() * 4,
+                |at, piece| {
+                    let words = &indices[at / 4..][..piece.len() / 4];
+                    for (bytes, &index) in piece.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+                        bytes.copy_from_slice(&(index + first_vertex).to_le_bytes());
+                    }
+                },
+            )?;
         }
         if !cluster.own_vertices {
             continue;
@@ -3902,13 +3904,11 @@ fn upload_patches(
         if new_vertices || rebuilt || made.updates != slot.updates {
             made.updates = slot.updates;
             let mut offset = 0;
-            for part in meshes.part_vertices(slot) {
-                let (at, length) = arena.push(part)?;
-                list.push(
-                    Op::WriteBuffer,
-                    &[ids::patch_vertices(mesh), offset, at, length],
-                )?;
-                offset += part.len() as u32;
+            for (vertices, range) in meshes.part_vertex_ranges(slot) {
+                let len = range.len();
+                let runs = vertices.slices(range);
+                arena.write_buffer_runs(list, ids::patch_vertices(mesh), offset, len, runs)?;
+                offset += len as u32;
             }
         }
     }
@@ -4124,12 +4124,15 @@ mod patch_tests {
             .filter(|(op, o)| *op == Op::WriteBuffer && o[0] == ids::patch_vertices(mesh))
             .map(|(_, o)| o)
             .collect();
-        assert_eq!(
-            writes.len(),
-            meshes.parts(&slot, false).len(),
-            "a write per part"
-        );
-        assert_eq!(writes.iter().map(|o| o[3]).sum::<u32>(), copy);
+        // The writes cover the copy in order, each from one ordinary block of the arena.
+        let mut next = 0;
+        for o in &writes {
+            assert_eq!(o[1], next, "the writes leave no gap");
+            assert!(o[3] as usize <= crate::frame::UPLOAD_BLOCK);
+            next += o[3];
+        }
+        assert_eq!(next, copy);
+        assert!(writes.len() >= meshes.parts(&slot, false).len());
         // Each index names the copy's vertex that holds the mesh's own vertex.
         let copied: Vec<u8> = meshes.part_vertices(&slot).flatten().copied().collect();
         for k in 0..3 {

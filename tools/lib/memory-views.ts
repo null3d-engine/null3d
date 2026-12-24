@@ -15,6 +15,9 @@
 //   reached the class through another object, where the types no longer say so. A view around the
 //   buffer of an array that the class keeps itself, in a property or a constructor's parameter
 //   property, passes: it keeps no buffer that the class's own array does not.
+// - Only such a class stores on itself a view made around a buffer that it is given, such as the
+//   memory's buffer handed to a method, since that buffer may be the memory's. A view around a
+//   buffer that the class makes, or keeps itself, passes.
 //
 // A class stores a value on itself when it assigns it to a property or gives it as a property's
 // initializer. Any view, or call that makes one, in such a value fails. It also stores a value when
@@ -29,8 +32,7 @@
 // - views inside an object that another object hands over, such as the scene's set of views, whose
 //   types do not show that they view the memory;
 // - a view that a closure keeps in a variable, such as one that a factory function makes;
-// - a value that a local takes after its initializer, since only the initializer is followed;
-// - a view around a buffer that a parameter or another object's property gives.
+// - a value that a local takes after its initializer, since only the initializer is followed.
 import ts from 'typescript';
 
 /** The module that makes every view of the engine's memory, from the engine's source folder. */
@@ -140,8 +142,48 @@ function isViewAroundBuffer(node: ts.Node, checker: ts.TypeChecker): boolean {
 	if (!ts.isNewExpression(node) || !isBufferView(checker.getTypeAtLocation(node), checker))
 		return false;
 	const buffer = node.arguments?.[0];
-	const source = buffer && viewOfBuffer(buffer, checker, new Set());
-	return source !== undefined && !isOwnArray(source, checker);
+	if (buffer === undefined) return false;
+	const source = viewOfBuffer(buffer, checker, new Set());
+	if (source !== undefined) return !isOwnArray(source, checker);
+	return isGivenBuffer(buffer, checker, new Set());
+}
+
+/** True when `type`, less null and undefined, is an `ArrayBuffer`, a `SharedArrayBuffer` or either. */
+function isBuffer(type: ts.Type, checker: ts.TypeChecker): boolean {
+	const buffer = checker.getNonNullableType(type);
+	if (buffer.isUnion()) return buffer.types.every((member) => isBuffer(member, checker));
+	const name = (buffer.getSymbol() ?? buffer.aliasSymbol)?.getName();
+	return name === 'ArrayBuffer' || name === 'SharedArrayBuffer';
+}
+
+/**
+ * True when `node` is a buffer that a method's parameter gives, such as the engine's memory handed
+ * to each frame's replay: a later call may hand the buffer of a grown memory. A buffer that a local
+ * holds stands for its initializer, and `followed` holds the locals already read. A constructor's
+ * buffer, such as a shared block of figures, and one that a helper function turns into views, pass.
+ */
+function isGivenBuffer(
+	node: ts.Expression,
+	checker: ts.TypeChecker,
+	followed: Set<ts.Node>,
+): boolean {
+	if (!isBuffer(checker.getTypeAtLocation(node), checker)) return false;
+	if (
+		ts.isAsExpression(node) ||
+		ts.isSatisfiesExpression(node) ||
+		ts.isNonNullExpression(node) ||
+		ts.isParenthesizedExpression(node)
+	)
+		return isGivenBuffer(node.expression, checker, followed);
+	const initializer = localInitializer(node, checker, followed);
+	if (initializer) return isGivenBuffer(initializer, checker, followed);
+	if (!ts.isIdentifier(node)) return false;
+	const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
+	return (
+		declaration !== undefined &&
+		ts.isParameter(declaration) &&
+		ts.isMethodDeclaration(declaration.parent)
+	);
 }
 
 /**

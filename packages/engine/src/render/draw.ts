@@ -8,6 +8,7 @@ import { controlViews, Slot } from '../shared/control';
 import { encodeFrame } from '../shared/frame-image';
 import type { GpuState, LossFacts } from '../shared/gpu-state';
 import { ImageTable, receiveImages } from '../shared/images';
+import { headerTimes } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
 import type { SketchRunner } from '../sketch/runner';
 import { runDirectLoop } from './direct-loop';
@@ -82,7 +83,7 @@ export async function startDrawing(
 	const { slots } = controlViews(control);
 	const early = setup.early ?? new EarlyStart();
 	early.steps.mark('init');
-	early.steps.publish(metrics);
+	early.steps.publish(headerTimes(metrics));
 	const imageTable = setup.imageTable ?? new ImageTable();
 	imageTable.loadGeneratorsWith(generatorLoader(setup.tier, (setup.cloudSteps ?? 0) > 0));
 	const receiving = setup.imagePort && receiveImages(setup.imagePort, imageTable, slots);

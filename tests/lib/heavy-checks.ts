@@ -34,24 +34,29 @@ export const HEAVY_CHECKS: readonly HeavyCheck[] = [
 	{ file: 'tests/lib/shader-set.test.ts', ceilingMiB: 8192 },
 	// The engine's programs, read for every build the build wrote. The GLSL sources are most of the
 	// generated set's bytes, and one process that reads every build of it holds 16,839 MiB on a
-	// Mac, past what CI's runner holds beside the rest of the job. So the check runs in three parts,
-	// each in a process of its own: a part reads every third build of the set, and the parts together
+	// Mac, past what CI's runner holds beside the rest of the job. So the check runs in four parts,
+	// each in a process of its own: a part reads every fourth build of the set, and the parts together
 	// read them all. A part holds about 6,000 MiB, and each takes the 7,680 ceiling the whole check
 	// had, with room for a busy machine.
 	{
 		file: 'packages/engine/src/gpu/webgl2/programs.test.ts',
 		ceilingMiB: 7680,
-		env: { [PART_ENV]: '1/3' },
+		env: { [PART_ENV]: '1/4' },
 	},
 	{
 		file: 'packages/engine/src/gpu/webgl2/programs.test.ts',
 		ceilingMiB: 7680,
-		env: { [PART_ENV]: '2/3' },
+		env: { [PART_ENV]: '2/4' },
 	},
 	{
 		file: 'packages/engine/src/gpu/webgl2/programs.test.ts',
 		ceilingMiB: 7680,
-		env: { [PART_ENV]: '3/3' },
+		env: { [PART_ENV]: '3/4' },
+	},
+	{
+		file: 'packages/engine/src/gpu/webgl2/programs.test.ts',
+		ceilingMiB: 7680,
+		env: { [PART_ENV]: '4/4' },
 	},
 	// The WebGPU pipeline layouts, read for every build the build wrote. A layout comes from the
 	// WGSL side of a build alone, so this check reads the modules of the WGSL target and leaves the
