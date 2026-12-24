@@ -110,12 +110,12 @@ export default defineSketch(
 				sky.sunIntensity = day.atmosphere.sunIntensity;
 				sky.moonIntensity = day.atmosphere.moonIntensity * NIGHT_MOON;
 				sky.stars = day.atmosphere.stars;
-				// The extra stops grow from just before sunset into the blue hour, and close before the
+				// The extra stops grow from sunset into the blue hour, and close before the
 				// moon's light grows, so the picture only darkens until night. The night stops join once
 				// the sun is deep below the horizon, so the moonlit sea stays visible.
 				const below = -math.radToDeg(Math.asin(day.atmosphere.sunPosition[1]));
 				const nightfall = math.smoothstep(below, 5, 12);
-				const dusk = math.smoothstep(below, -3, 6) * (1 - nightfall);
+				const dusk = math.smoothstep(below, 0, 7) * (1 - nightfall);
 				const night = math.smoothstep(below, 9, 16);
 				cloudSettings(clock, state, sky);
 				// The view rises above the cloud tops as night falls, so the moon's light shows on the
