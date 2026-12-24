@@ -513,8 +513,12 @@ fn fs(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
 		expect(Object.keys(built.variants).sort()).toEqual([
 			'webgl2',
 			'webgl2_draw_index',
+			'webgl2_draw_index_receive_shadows',
 			'webgl2_draw_index_tone_map',
+			'webgl2_draw_index_tone_map_receive_shadows',
+			'webgl2_receive_shadows',
 			'webgl2_tone_map',
+			'webgl2_tone_map_receive_shadows',
 			'webgpu',
 			'webgpu_receive_shadows',
 			'webgpu_tone_map',
