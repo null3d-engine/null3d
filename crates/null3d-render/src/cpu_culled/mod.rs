@@ -3690,6 +3690,10 @@ impl FrameBuilder for CpuCulledRenderer {
         self.lists.list(frame)
     }
 
+    fn skip(&mut self, frame: u32) {
+        self.lists.skip(frame);
+    }
+
     fn plan_epoch(&self) -> u32 {
         self.graph.plan_epoch()
     }
