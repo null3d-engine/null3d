@@ -21,6 +21,7 @@ import type { Comparison } from '../compare/comparisons';
 import { type SceneSignature, SIGNATURE_MESSAGE } from '../compare/scene-signature';
 import { threeBuildOf } from '../compare/three-builds';
 import { allEffects, type Effects, effectsToText, type ThreePipeline } from './compare-scene';
+import { settleFailure, warnUnsettled } from './progress';
 import {
 	type DeviceClass,
 	deviceClass,
@@ -90,6 +91,8 @@ export interface ComparisonOptions {
 	onProgress?: (stage: StartupStage, progress?: StartupProgress) => void;
 	/** Hears the message that a null3D sketch posts as it loads its files, for that card. */
 	onLoading?: (data: unknown) => void;
+	/** Stops the null3D engine while its scene still loads, and rejects the start. */
+	signal?: AbortSignal;
 }
 
 /** What a measurement of a running comparison gives. */
@@ -224,7 +227,7 @@ async function gpuPath(choice: GpuChoice): Promise<'webgpu' | 'webgl2'> {
 	return adapter ? 'webgpu' : 'webgl2';
 }
 
-/** Starts a comparison with one engine, and resolves once it draws. */
+/** Starts a comparison with one engine, and resolves once it draws its whole scene. */
 export async function startComparison(options: ComparisonOptions): Promise<ComparisonRun> {
 	const { canvas, comparison } = options;
 	const cls = thisDeviceClass();
@@ -379,7 +382,25 @@ async function startNull3d(
 		destroy: () => engine.destroy({ release: true }),
 	};
 	if (options.hold !== undefined) run.held = await engine.captureFrame();
-	else await engine.firstFrame;
+	else {
+		await engine.firstFrame;
+		const endWarning = warnUnsettled();
+		const stop = () => void run.destroy().catch(() => {});
+		options.signal?.addEventListener('abort', stop, { once: true });
+		try {
+			options.signal?.throwIfAborted();
+			await engine.settled;
+		} catch (error) {
+			// A scene that misses a part still draws, so the comparison shows it.
+			if (settleFailure((error as { code?: string } | undefined)?.code, true) !== 'show') {
+				await engine.destroy({ release: true });
+				throw error;
+			}
+		} finally {
+			endWarning();
+			options.signal?.removeEventListener('abort', stop);
+		}
+	}
 	return run;
 }
 
@@ -494,7 +515,7 @@ async function startThree(
 				failure = data.message;
 				return;
 			case 'drawn':
-				// A live run starts at its first frame that draws, as null3D's starts at its first frame.
+				// The worker compiles the scene's programs before its first frame, so a live run starts at it.
 				if (!held) started({ label });
 				return;
 			case 'held':
