@@ -26,7 +26,7 @@ import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
@@ -39,6 +39,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import {
 	MissingVariantError,
 	reportMissingVariant,

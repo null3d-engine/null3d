@@ -12,7 +12,7 @@ import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
@@ -31,6 +31,7 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import {
 	MissingShaderError,
 	MissingVariantError,

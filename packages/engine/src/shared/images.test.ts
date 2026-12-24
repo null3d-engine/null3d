@@ -5,7 +5,7 @@ import {
 	PERMUTATION_TONE_MAP,
 	TEMPLATE_CUSTOM_FIRST,
 } from '../generated/gpu';
-import { ShaderLoadError } from '../gpu/device-shaders';
+import { ShaderLoadError } from '../gpu/shader-load-error';
 import { controlViews, createControlBuffer, Slot } from './control';
 import {
 	type CustomShader,
