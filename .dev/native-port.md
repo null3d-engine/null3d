@@ -2448,13 +2448,20 @@ Sound has no picture, so it has three checks of its own:
 
 The app of commit 3354959d5 passes on a Pixel 9 with Android 17 and on a Galaxy S20 with Android 10.
 Each played 60 seconds with no underrun, and at most 1.7% of a second was silent. The silent run on the
-Pixel 9 is refused for silence alone. The records are in `bench/native-h2/sound/results/`. No person
-has listened yet, so the third check is open until someone does.
+Pixel 9 is refused for silence alone. The records are in `bench/native-h2/sound/results/`.
 
 The app of commit 3cfaa516 passes the same check on a Pixel 9 with Android 17. Its normal run held 60
 readings with no underrun and at most 1.7% of a second silent. Its silent run was refused for silence
 alone. The records are `bench/native-h2/sound/results/sound-phone-pixel9-3cfaa516.json` and
 `sound-phone-pixel9-silent-3cfaa516.json`.
+
+The owner listened on headphones through a Galaxy S24+ with Android 17: still knocks came from the
+right place, front and back, and still knocks and blasts did not crackle. A moving sound with the
+ear filters crackled; Chrome's panner has the same crackle, and the owner chose to smooth the ear
+filters for a moving sound ([D-521](decisions/D-521-smooth-ear-filters-for-a-moving-sound.md)). On
+the fixed build the owner heard no crackle on the moving engine or birds and gave the verdict pass
+with notes. The listen's scenes are not committed: a test sketch under `tests/pages/sketches` was
+built for the listen and removed after it.
 
 A High-preset timing run of the live app on a Pixel 9 with Android 17 measured panning in the real
 sound callback. It compared plain panning in the same run. The control's middle part passed limit 1

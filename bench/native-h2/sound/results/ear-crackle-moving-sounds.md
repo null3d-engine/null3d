@@ -1,7 +1,7 @@
 # Ear-filter crackle on the circling engine: Chrome comparison
 
 Recorded on 2026-12-25 at head 7c693d2db. The analysis logs quoted in this report sit beside it as
-`ear-crackle-*.log`; the scratch scripts were under `target/ws1/ear/` on the Mac that ran them.
+`ear-crackle-*.log`; the scratch scripts were under `target/ws1/ear/` on this computer.
 
 **Verdict: yes, Chrome's own HRTF panner renders the same circling scene with the same block-rate
 noise. The native HRTF panner is a faithful copy of that Chrome behaviour, not a port divergence.**

@@ -1,7 +1,8 @@
 # D-521: A native app smooths the ear filters for a sound that moves
 
-Status: decided and built for Android. The owner chose it after the first headphone listen; a second
-listen on headphones is pending.
+Status: decided and built for Android. The owner chose it after the first headphone listen, and the
+second listen on the fixed build heard no crackle on the moving engine or birds (verdict: pass with
+notes).
 
 Summary: The first person's listen of the native sound failed on a subtle crackle in a moving sound with the ear filters on. Chrome's own HRTF panner has the same crackle, with the per-block delay update and the idle filter that the port copied. The owner chose to depart from Chrome: the native panner moves the ear's wait across each block instead of stepping it at the block's edge, and runs both of an ear's filters every block so the idle one keeps its history. The between-tone noise of a circling engine falls from -49.5 to -67.9 dB of the total in 900-2000 Hz, at or below plain panning (-65.4 dB), and the block-rate line of its high-band envelope falls from 0.190 to 0.029.
 
@@ -15,7 +16,7 @@ A sound that moves must carry no more noise between its tones than the same kind
 
 ## Data
 
-The scene is one positional loop of the sound check's engine file (90, 450, 2300 and 7100 Hz), level 1, near 2 m, far 40 m, circling a listener at [0, 1.6, 0] once in 12 s at 6 m, 24 s long at 48 kHz. It was rendered by the native mixer and by Chrome 156.0.8078.80 in an offline audio context with the sound add-on's page half, on the Mac that ran them. The bands are Hann-windowed 8192-point spectra relative to the total; the 375 Hz line and the ticks a second come from the 1 ms envelope of the sound above 8 kHz. The report is `bench/native-h2/sound/results/ear-crackle-moving-sounds.md`, with its logs beside it.
+The scene is one positional loop of the sound check's engine file (90, 450, 2300 and 7100 Hz), level 1, near 2 m, far 40 m, circling a listener at [0, 1.6, 0] once in 12 s at 6 m, 24 s long at 48 kHz. It was rendered by the native mixer and by Chrome 156.0.8078.80 in an offline audio context with the sound add-on's page half, on this computer. The bands are Hann-windowed 8192-point spectra relative to the total; the 375 Hz line and the ticks a second come from the 1 ms envelope of the sound above 8 kHz. The report is `bench/native-h2/sound/results/ear-crackle-moving-sounds.md`, with its logs beside it.
 
 | Measure | Port at 7c693d2db, same as Chrome | With this record | Plain panning | Still source, ear filters |
 | --- | ---: | ---: | ---: | ---: |
@@ -35,7 +36,7 @@ The scene is one positional loop of the sound check's engine file (90, 450, 2300
 
 ## Look
 
-The owner listened on headphones through a Galaxy S24+ with Android 17: the ear filters crackled on the circling engine and very faintly on the circling birds, and did not crackle on still knocks or blasts. With plain panning there was no crackle. The smoothed render's between-tone bands match a still sound and plain panning; the baseline's are 16 dB above them in 900-2000 Hz. The owner has not heard the smoothed build yet.
+The owner listened on headphones through a Galaxy S24+ with Android 17: the ear filters crackled on the circling engine and very faintly on the circling birds, and did not crackle on still knocks or blasts. With plain panning there was no crackle. The smoothed render's between-tone bands match a still sound and plain panning; the baseline's are 16 dB above them in 900-2000 Hz. The owner heard the smoothed build on the same phone and earbuds: no crackle on the moving engine or the birds, and the plain-panning "vibrate" the owner had noticed was attributed by the owner to their own hearing. In the owner's phone recording the between-tone noise in 900-2000 Hz fell from -49 to -68 dB of the total (plain panning -65 dB, and 3000-6500 Hz from -53 to -65 dB against -62.5 dB), and the 375 Hz block-rate repeat was no longer among the strongest. The verdict is pass with notes, with the notes that the engine's front and back were not asked again, that the app now differs from Chrome for moving sounds on purpose, and that the cost of the fix on a phone was still to be measured when the verdict was given (measured afterwards; see Consequences).
 
 ## Decision
 
@@ -51,6 +52,6 @@ Rejected:
 ## Consequences
 
 - On a moving sound the ear filters no longer give Chrome's output. A still sound and plain panning are unchanged, and the checks against Chrome still pass. The Android replay log `bench/native-h2/sound/results/sound-android-emulator-3cfaa516.log` was recorded before this change.
-- The mixer costs 0.1-0.6 ms more processor time per rendered audio second in the circling scene, from one more filter per ear every block. The High-preset cost on the Pixel 9 of [D-499](D-499-chromes-ear-model-in-native-apps.md) is not measured again.
+- On a Galaxy Tab A9+ with Android 15 (SM-X210, TestMu cloud, the D-499 High probe with five 30 s parts and 32 panned sounds, 16 of them holding the ear voices), the panning time before and after 6d5e41687 was, per 128-frame block: 16 ear voices still, median wall 0.1250 and 0.2426 ms, mean CPU 0.1940 and 0.3592 ms, p99 wall 0.4472 and 0.7957 ms; moving, median wall 0.2686 and 0.2291 ms, mean CPU 0.2181 and 0.3696 ms, p99 wall 0.6133 and 0.8273 ms. Whole-mixer wall p99 was 1.0787 and 1.0922 ms after, under the 1.333 ms limit. The control matched between the runs (median wall 0.0498 and 0.0499 ms). So the second filter running every block roughly doubles the ear filters' cost for still sounds (1.85 to 1.94 times) and raises the moving mean CPU 1.69 times. Record: `bench/native-h2/sound/results/ear-cost-galaxytab-a9plus.md`, with the two JSON results beside it.
 - [native-port.md](../native-port.md) and the sound API guide state the smoothing and the new figures of the mixed-sound check.
 - [D-499](D-499-chromes-ear-model-in-native-apps.md) records the owner's listen and points here for the moving sound.
