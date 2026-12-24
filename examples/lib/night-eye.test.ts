@@ -30,6 +30,28 @@ test('a lamp, a lit window and the moon keep their color to the last step of the
 	}
 });
 
+test('the dim edge of lamplight stays warm, and red leaves and grass there still lose color', () => {
+	const seen = (r: number, g: number, b: number) => nightSight(r / 255, g / 255, b / 255);
+	// The warm light of a lantern and of a sodium lamp as they fade out over pale ground.
+	for (const [r, g, b] of [
+		[63, 48, 29],
+		[39, 29, 16],
+		[39, 24, 5],
+	] as const) {
+		const edge = seen(r, g, b);
+		expect(edge[0]).toBeGreaterThan(edge[1]);
+		expect(edge[0]).toBeGreaterThan(edge[2] * 1.7);
+		expect(edge[0]).toBeGreaterThan((r / 255) * 0.93);
+	}
+	for (const [r, g, b] of [
+		[85, 8, 15],
+		[49, 6, 9],
+	] as const)
+		expect(seen(r, g, b)[0]).toBeLessThan((r / 255) * 0.75);
+	const grass = seen(21, 37, 13);
+	expect(colorful(grass)).toBeLessThan(0.75 * colorful([21, 37, 13]));
+});
+
 test('black stays black, and a brighter gray never comes out darker', () => {
 	expect(Math.max(...nightSight(0, 0, 0))).toBeLessThan(1e-3);
 	let last = [0, 0, 0];

@@ -41,9 +41,10 @@ function staged(
 		exposure?: number;
 		lut?: unknown;
 		lutIntensity?: number;
-		sunColor?: readonly number[];
 		sunIntensity?: number;
-	} = {};
+		/** The work that the scene settles after. */
+		settles: Promise<unknown>[];
+	} = { settles: [] };
 	const scene = {
 		setBackground: (background: unknown, options?: { intensity?: number }) => {
 			last.background = background;
@@ -69,13 +70,13 @@ function staged(
 		scene,
 		post: {
 			set(settings: { exposure?: number; lut?: unknown; lutIntensity?: number }) {
-				last.exposure = settings.exposure;
-				last.lut = settings.lut;
-				last.lutIntensity = settings.lutIntensity;
+				// A setting that a call leaves out keeps its value, as in the engine.
+				Object.assign(last, settings);
 			},
 		},
 		assets: { lutFromData: () => Promise.resolve(NIGHT_TABLE) },
 		time: { now: 0 },
+		engine: { settleAfter: (work: Promise<unknown>) => last.settles.push(work) },
 	};
 	const stage = createMoods(
 		context as never,
@@ -545,13 +546,12 @@ test('layered clouds and the air’s haze reach the sky only when a scene asks f
 
 test('night sight comes in with the dark, never by day or in the studio, and only when asked', async () => {
 	const { stage, last, frames } = staged({ nightEye: 0.8 });
-	await stage.ready();
+	// The scene settles only with the table in the picture, whether or not it waits for the stage.
+	expect(last.settles).toHaveLength(1);
+	await last.settles[0];
 	frames(1);
 	expect(last.lut).toBe(NIGHT_TABLE);
 	expect(last.lutIntensity).toBeCloseTo(0.8, 6);
-	stage.set('Midday');
-	frames(400);
-	expect(last.lut).toBe(false);
 	stage.setHour(18.7);
 	frames(400);
 	expect(last.lutIntensity as number).toBeGreaterThan(0);
@@ -564,5 +564,36 @@ test('night sight comes in with the dark, never by day or in the studio, and onl
 	const plain = staged();
 	await plain.stage.ready();
 	plain.frames(10);
+	expect(plain.last.settles).toEqual([]);
 	expect(plain.last.lut).toBeUndefined();
+	expect(plain.last.lutIntensity).toBeUndefined();
+});
+
+test('night sight glides away with the exposure when a mood is picked, and then leaves the table alone', async () => {
+	const { stage, last, frames } = staged({ nightEye: 0.8 });
+	await stage.ready();
+	frames(1);
+	const nightExposure = last.exposure as number;
+	stage.set('Midday');
+	frames(400);
+	const dayExposure = last.exposure as number;
+	expect(last.lut).toBe(false);
+	expect(last.lutIntensity).toBe(1);
+	// A table of the scene's own keeps its place and its strength through the day.
+	const own = { name: 'own table' };
+	last.lut = own;
+	last.lutIntensity = 0.5;
+	stage.setHour(14);
+	frames(400);
+	expect(last.lut).toBe(own);
+	expect(last.lutIntensity).toBe(0.5);
+
+	stage.set('Night');
+	frames(400);
+	stage.set('Midday');
+	for (let k = 0; k < 40; k++) {
+		frames(1);
+		const left = ((last.exposure as number) - dayExposure) / (nightExposure - dayExposure);
+		expect((last.lutIntensity as number) / 0.8).toBeCloseTo(left, 3);
+	}
 });
