@@ -913,6 +913,11 @@ fn world_normal(found: Instance, normal: vec3f) -> vec3f {
     return transform_normal(transform_of(found), normal);
 }
 
+/// The unit direction toward the main directional light, whose light is zero in a scene without one.
+fn to_sun() -> vec3f {
+    return -frame.sun_direction.xyz;
+}
+
 /// The exposed light that reaches a surface with unit `normal` from the frame's ambient and
 /// hemisphere lights.
 fn ambient_light(normal: vec3f) -> vec3f {

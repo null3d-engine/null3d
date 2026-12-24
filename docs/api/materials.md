@@ -475,7 +475,7 @@ const poster = materials.standard({ color: '#e8554e', depthBias: { constant: -4,
 
 ## Relief
 
-Three maps give a surface relief. Each reads heights from its red channel, in the `linear` color space. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) holds their builds, and [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) the parallax march.
+Three maps give a surface relief. Each reads heights from its red channel, in the `linear` color space. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) holds their builds, and [relief.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/relief.wgsl) the parallax march.
 
 ![Hills, boulders, a brick wall and a wireframe frame drawn with displacement, parallax and bump maps.](../images/api/materials/relief.webp)
 
@@ -502,7 +502,7 @@ scene.createMesh({ mesh: geometry.sphere({ radius: 1, widthSegments: 128, height
 | --- | --- | --- |
 | `bumpMap` | Bends the normals by the change of its heights from one pixel to the next, times `bumpScale`. The shape stays flat | Three texture reads per pixel |
 | `displacementMap` | Moves each vertex along its normal by its height times `displacementScale`, plus `displacementBias`, in the mesh's units. The shape changes | One texture read per vertex in each pass that draws it, and three per pixel where it bends the normals |
-| `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns | 8 to 32 texture reads per pixel, more at grazing views |
+| `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns. Joints lie in shade under a low sun | 8 to 32 texture reads per pixel, more at grazing views, and up to 9 more for the shade |
 
 A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other.
 
@@ -515,7 +515,9 @@ The map moves vertices after skinning and morph targets.
 - Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
 - Raycasts, outlines and debug views see the mesh before it moves.
 
-`parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and shadows keep the vertices' shape. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).
+`parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and the shadows that the object casts keep the vertices' shape. The relief shades itself where the sun casts shadows and the object receives them. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).
+
+A material of your own can march through its own height texture with the same functions: [Relief in a surface function](../shaders/surface-functions.md#relief-in-a-surface-function).
 
 The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
 

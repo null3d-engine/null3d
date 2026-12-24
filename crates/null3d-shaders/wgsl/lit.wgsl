@@ -278,6 +278,12 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::lights::{face_light, face_shade}
 #import null3d::shadows::{shadows}
 #endif
+#ifdef CUSTOM_SUNLIGHT
+#import null3d::shadows::{shadows}
+#endif
+#ifdef PARALLAX
+#import null3d::shadows::{shadows}
+#endif
 #endif
 #ifdef COAT_SHEEN
 #import null3d::globals::{MaterialCoatSheen}
@@ -401,12 +407,41 @@ var<private> lod: vec2f;
 var<private> material: Uniforms;
 #endif
 
+#ifdef CUSTOM_SUNLIGHT
+#ifdef RECEIVE_SHADOWS
+/// How much of the sun's light the surface itself lets reach the pixel, from 0 to 1: a relief's own
+/// shade.
+var<private> own_sunlight: f32 = 1.0;
+
+/// The share of the sun's light that a pixel gets where the sun's shadows leave `shadow` of it. The
+/// surface's own shade joins by the smaller of the two, so a shadow that falls on a joint darkens it
+/// once. It follows the strength of the sun's shadow, and a sun without shadows has none.
+fn own_share(shadow: f32) -> f32 {
+    let strength = select(0.0, shadows.cascades.biases.w, shadows.cascades.forward.w > 0.0);
+    return min(shadow, mix(1.0, own_sunlight, strength));
+}
+#endif
+#endif
+
 #ifdef DISPLACEMENT
 /// The pixel's displacement per unit of the displacement map, in world units.
 var<private> height_scale: f32;
 #endif
 
 #ifdef PARALLAX
+#ifdef RECEIVE_SHADOWS
+/// How much of the sun's light the surface itself lets reach the pixel, from 0 to 1: a relief's own
+/// shade.
+var<private> own_sunlight: f32 = 1.0;
+
+/// The share of the sun's light that a pixel gets where the sun's shadows leave `shadow` of it. The
+/// surface's own shade joins by the smaller of the two, so a shadow that falls on a joint darkens it
+/// once. It follows the strength of the sun's shadow, and a sun without shadows has none.
+fn own_share(shadow: f32) -> f32 {
+    let strength = select(0.0, shadows.cascades.biases.w, shadows.cascades.forward.w > 0.0);
+    return min(shadow, mix(1.0, own_sunlight, strength));
+}
+#endif
 /// How far the displacement moved the surface at the pixel, past the bias, in world units.
 var<private> surface_height: f32;
 /// The material that the pixel shows, whose custom values hold the displacement map's.
@@ -1151,6 +1186,13 @@ struct Surface {
     /// fade reaches zero before the first such triangle. It is zero unless the function sets it.
     faceShade: f32,
 #endif
+#ifdef CUSTOM_SUNLIGHT
+    /// How much of the sun's light the surface itself lets reach the pixel, from 0 to 1, such as the
+    /// shade of a stone's own relief in its joints. The surface takes the smaller of this and the
+    /// sun's shadow, so the two never darken it twice. It is one unless the function sets it, and it
+    /// has no effect on a mesh that takes no shadows or under a sun that casts none.
+    sunlight: f32,
+#endif
     /// The unit normal that lights the surface's diffuse and ambient light, in world space, where a
     /// surface function names one of its own. It is the mesh's normal unless the function sets it,
     /// so a crown of leaves can light as the volume it stands for and keep each leaf's own normal
@@ -1326,15 +1368,26 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
 #ifdef PARALLAX
     // Parallax shifts the coordinates of the set that the displacement map reads, where the view
     // ray meets its relief. The march works in that map's own coordinates, so its shift comes back
-    // through the map's scale and turn, and each map then takes it through its own transform.
+    // through the map's scale and turn, and each map then takes it through its own transform. On a
+    // surface that takes the sun's shadow, a second march finds the relief's own shade.
+#ifdef RECEIVE_SHADOWS
+    let relief_sun = select(
+        vec3f(0.0), -engine_frame.sun_direction.xyz, shadows.cascades.forward.w > 0.0,
+    );
+#else
+    let relief_sun = vec3f(0.0);
+#endif
     let relief_rows = slot_uv_rows(NORMAL_SLOT);
-    let relief_moves = parallax_moves(
+    let relief = parallax_moves(
         pixel_material, relief_rows.u, relief_rows.v, raw.uv, raw.dx, raw.dy, raw.uv1, raw.dx1,
         raw.dy1, input.normal, input.viewDirection, position_dx, position_dy * ROWS_UP,
-        vec2f(height_scale, surface_height),
+        vec2f(height_scale, surface_height), relief_sun,
     );
-    raw.uv += relief_moves.xy;
-    raw.uv1 += relief_moves.zw;
+    raw.uv += relief.moves.xy;
+    raw.uv1 += relief.moves.zw;
+#ifdef RECEIVE_SHADOWS
+    own_sunlight = relief.sunlight;
+#endif
 #endif
     if map_ready(m.maps.x) {
         let texel = straight_texel(m, base_color_texel(m.maps.x, map_uv(flags, 0u, raw)));
@@ -1623,6 +1676,9 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
 #endif
 #ifdef CUSTOM_FACE_SHADE
     s.faceShade = 0.0;
+#endif
+#ifdef CUSTOM_SUNLIGHT
+    s.sunlight = 1.0;
 #endif
     // The diffuse light takes the surface's own normal unless the function names another.
     s.diffuseNormal = input.normal;
@@ -2313,7 +2369,11 @@ fn light_surface(
     // the surface itself in its way.
     let seen = shadow_point + engine_frame.shadow_origin.xyz;
     let facing = dot(normal, to_sun) > 0.0;
+#ifdef CUSTOM_SUNLIGHT
+    sun_color *= own_share(sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing));
+#else
     sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
+#endif
 #else
     // A surface that faces away from the sun gets none of its light whatever the shadow map
     // holds, so it skips the lookup and the filter's reads. A coat that faces the sun still
@@ -2325,7 +2385,13 @@ fn light_surface(
     let facing = dot(normal, to_sun);
 #endif
     if facing > 0.0 {
+#ifdef PARALLAX
+        sun_color *= own_share(sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact);
+#else ifdef CUSTOM_SUNLIGHT
+        sun_color *= own_share(sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact);
+#else
         sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
+#endif
 #ifdef CUSTOM_FACE_SHADE
         // The fade follows the strength of the sun's shadow, and a sun without shadows has none.
         if shadows.cascades.forward.w > 0.0 {
@@ -2767,6 +2833,11 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #ifdef CUSTOM_FACE_SHADE
 #ifdef RECEIVE_SHADOWS
     face_shade = vec4f(input.normal, saturate(s.faceShade));
+#endif
+#endif
+#ifdef CUSTOM_SUNLIGHT
+#ifdef RECEIVE_SHADOWS
+    own_sunlight = saturate(s.sunlight);
 #endif
 #endif
     let reflected = light_surface(

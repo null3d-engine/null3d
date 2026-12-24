@@ -3535,6 +3535,43 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
 		timeoutSeconds: 150,
 	},
+	// Bricks and paving whose joints have depth from a height map alone, under a low sun, drawn by a
+	// surface function through the shader library's relief module, head on, from the side and nearly
+	// along the wall. A correct picture shows sunk joints with soft shade on the side away from the
+	// sun, and the post's shadow keeps one tone where it crosses a joint.
+	{
+		name: 'relief-march-front',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=front',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'relief-march-side',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'relief-march-graze',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same wall with mirrored and turned texture coordinates: the light must still fall into the
+	// joints from the sun's side.
+	{
+		name: 'relief-march-turned',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&turn=on',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same maps on the standard material, whose parallax runs through the same module.
+	{
+		name: 'relief-march-standard',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard',
+		hold: 0,
+		size: [640, 360],
+	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct
 	// picture carries those folds as bands of light and shade across each coarse block, on the

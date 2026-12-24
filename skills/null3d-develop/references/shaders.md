@@ -69,6 +69,7 @@ struct Surface {
   shadowOffset: vec3f,     // where the sun's shadow lookup reads, relative to the point and in world space; zero reads the point itself
   lampOffset: vec3f,       // where point, spot and area lights light the point, relative to it; zero by default, and only WGSL that names it pays
   faceShade: f32,          // 0 to 1; 1 fades lights out before the lit side's edge, so triangles do not show under a normal map with shadowSide 'both'; only WGSL that names it pays
+  sunlight: f32,           // 0 to 1, one by default; the share of the sun's light that the surface's own relief lets through, joined with the sun's shadow by the smaller; only WGSL that names it pays
   transmission: f32,       // share of the light behind that passes through; WGSL that sets it builds the see-through shaders
   transmissionColor: vec3f,  // linear color of the light that passes by transmission, so baseColor colors only the scattered light; starts as the material's color, and only WGSL that names it pays
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
@@ -319,7 +320,7 @@ fn fs(in: Varyings) -> @location(0) vec4f {
 
 - Mesh locations: 0 position, 1 normal, 2 uv, 3 uv1, 4 tangent, 5 color, 6 joints (`vec4u`), 7 weights, 8 vertex record (`vec4f`, from `geometry.fromArrays({ targets })`). A mesh draws only with every attribute the shader reads.
 - Read the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv` (`null3d::vertex`). WebGPU reads a mesh's plain integer attributes as fractions, and these scale them back.
-- `null3d::mesh` gives `find_instance`, `clip_position`, `relative_position`, `world_normal` and `finish`; positions are relative to the camera.
+- `null3d::mesh` gives `find_instance`, `clip_position`, `relative_position`, `world_normal`, `to_sun` and `finish`; positions are relative to the camera.
 - Full shaders get no lighting, shadows or fog, no standard values and no uniforms. Import `null3d::lighting` or `null3d::fog` helpers for your own.
 
 ## 6. Custom post effects and tone curves
@@ -467,6 +468,7 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::fog`: the curves `fog_linear`, `fog_exp2` and `fog_exponential`. `fog_linear` is a smooth step from 0 at `near` to 1 at `far`, and `fog_exp2` is `1 - exp(-(density * distance)^2)`. Pass each curve the point's straight-line distance from the camera, as the engine does, so the fog stays put as the camera turns. The module also has `fog_height_ratio`, which thins the fog with height, `fog_color`, which adds the sun's glow, and `apply_fog`.
 - `null3d::vertex`: instance transforms, `transform_normal` for uneven scale, and `to_clip`.
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
+- `null3d::relief`: parallax through a height texture that your own loop reads, for deep joints in flat stone. `var m = relief_start(uv, dx, dy, normal, viewDirection, dpdx(relativePosition), dpdy(relativePosition), depth); while m.steps > 0u { relief_step(&m, <height at relief_at(m)>); }`, then read the maps at `relief_uv(m)`. For the joints' shade, do the same with `relief_shadow_start(m, to_sun())`, `relief_shadow_at` and `relief_shadow_step`, and set `s.sunlight = relief_light(shade)`. Heights run from 0 to 1, depth is in world units, and depth 0 takes no steps. Read with `textureSampleGrad`. `shaders/surface-functions` has the full example.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
 
 A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 gives their calls.

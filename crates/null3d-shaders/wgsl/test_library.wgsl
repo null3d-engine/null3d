@@ -42,6 +42,9 @@
 #ifdef REFLECTION
 #import null3d::reflection
 #endif
+#ifdef RELIEF
+#import null3d::relief
+#endif
 #ifdef SDF
 #import null3d::sdf
 #endif
@@ -114,6 +117,34 @@ fn test_fog(u: array<vec4u, 8>, r: array<vec4f, 8>) -> null3d::fog::Fog {
 #ifdef LIGHTING
 fn material(r: array<vec4f, 8>) -> null3d::lighting::PbrMaterial {
     return null3d::lighting::pbr_material(r[0].xyz, r[0].w, r[1].x, r[1].y);
+}
+#endif
+
+#ifdef RELIEF
+/// The height at `at` of an even slope: its rise along each coordinate, then its height at zero.
+fn slope_height(slope: vec4f, at: vec2f) -> f32 {
+    return dot(slope.xy, at) + slope.z;
+}
+
+/// The view ray of a case, after it has met the slope.
+fn seen_slope(f: array<vec4f, 8>) -> null3d::relief::Relief {
+    var march = null3d::relief::relief_start(
+        f[0].xy, f[1].xy, f[1].zw, f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[0].z,
+    );
+    while march.steps > 0u {
+        null3d::relief::relief_step(&march, slope_height(f[6], null3d::relief::relief_at(march)));
+    }
+    return march;
+}
+
+/// The light's ray of a case, from the place that its view ray met, after its last step.
+fn shaded_slope(f: array<vec4f, 8>) -> null3d::relief::ReliefShadow {
+    var shadow = null3d::relief::relief_shadow_start(seen_slope(f), f[7].xyz);
+    while shadow.steps > 0u {
+        let at = null3d::relief::relief_shadow_at(shadow);
+        null3d::relief::relief_shadow_step(&shadow, slope_height(f[6], at));
+    }
+    return shadow;
 }
 #endif
 
@@ -441,6 +472,10 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 145u: { return scalar(null3d::ground::ground_wet(f[0].x, f[0].y)); }
         case 146u: { return triple(null3d::ground::ground_soak(f[0].xyz, f[0].w)); }
         case 147u: { return scalar(null3d::ground::ground_known(f[0].xy)); }
+#endif
+#ifdef RELIEF
+        case 148u: { return pair(null3d::relief::relief_uv(seen_slope(f))); }
+        case 149u: { return scalar(null3d::relief::relief_light(shaded_slope(f))); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
