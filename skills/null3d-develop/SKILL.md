@@ -155,16 +155,17 @@ Check this table before you write a generator, control, effect or loader. Each a
 | Orbit, map, fly or first-person cameras, and drag, rotate or scale handles | `@null3d/controls` | `api/controls` |
 | Torus knots, polyhedra, lathes, extrusions and tubes | `@null3d/geometry` | `api/geometry` |
 | Far objects as camera-facing cards, or one mesh per far grid cell | `@null3d/impostors` | `api/impostors` |
-| Fire, smoke, sparks, rain and other particle effects | `@null3d/particles` | `api/particles` |
+| Fire, smoke, sparks, rain, particles | `@null3d/particles` | `api/particles` |
 | Gaussian splats from SPZ or `KHR_gaussian_splatting` files | `@null3d/splats` | `api/splats` |
-| Hills, valleys and other ground from a height field | `@null3d/terrain` | `api/terrain` |
-| Grass that sways in the wind | `@null3d/grass` | `api/grass` |
+| Ground from a height field | `@null3d/terrain` | `api/terrain` |
+| Grass in the wind | `@null3d/grass` | `api/grass` |
 | Rigid bodies, joints and character movement | Rapier or cannon-es, run in the sketch worker; null3D has no physics API | `guides/physics` (recipe 11) |
 | Text in the scene | HTML labels with `ui.trackLabel`, a text texture, or a text mesh baked into glTF; null3D draws no text of its own | `api/ui` |
-| A river, a lake or a waterfall, with waves, foam, soft shores and a surface seen from below | `@null3d/water` | `api/water` |
-| An open sea whose waves come from GPU-transformed spectra | `@null3d/water` | `api/water` |
+| Flags, laundry, awnings and ropes in the wind | `@null3d/cloth` | `api/cloth` (recipe 27) |
+| A river, a lake or a waterfall, with foam, soft shores and an underwater view | `@null3d/water` | `api/water` |
+| An open sea of wave spectra | `@null3d/water` | `api/water` |
 | Trees that sway in the wind | a glTF or code-made mesh, with a material that reads `@null3d/wind`'s field | `api/wind` (recipe 24) |
-| Wind that plants, flags and smoke read, with travelling gusts and pushes | `@null3d/wind` | `api/wind` |
+| Wind that plants, cloth and smoke read, with gusts and pushes | `@null3d/wind` | `api/wind` |
 | Sound placed in the scene, from a sea bed to a street of cars | `@null3d/sound` | `api/sound` |
 | three.js's Reinhard and Cineon tone curves and `OutlinePass`'s soft outline. It runs no three.js code: port a scene with null3d-port-threejs | `@null3d/three-compat` | `api/three-compat` |
 

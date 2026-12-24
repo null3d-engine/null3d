@@ -13,9 +13,9 @@ import { join } from 'node:path';
 import { buildModules } from './build-addon-wasm';
 
 /**
- * A checkout, another build folder, and a stub `cargo` first on the PATH that writes an empty file
- * for each package it builds, and the compiler options it was given, into the folder that cargo
- * itself would use: `--target-dir`, else `CARGO_TARGET_DIR`, else the checkout's `target`. The
+ * A checkout, another build folder, and a stub `cargo` first on the PATH that writes a file
+ * for each package it builds, which holds the compiler options it was given, into the folder that
+ * cargo itself would use: `--target-dir`, else `CARGO_TARGET_DIR`, else the checkout's `target`. The
  * environment names the other folder, as in a copy whose shell shares one build folder.
  */
 function withStubCargo(run: (checkout: string, elsewhere: string) => void): void {
@@ -37,8 +37,9 @@ while [ $# -gt 0 ]; do
 	shift
 done
 mkdir -p "$dir/wasm32-unknown-unknown/release"
-for name in $packages; do : > "$dir/wasm32-unknown-unknown/release/$name.wasm"; done
-printf '%s' "$CARGO_ENCODED_RUSTFLAGS" > "$dir/rustflags"
+for name in $packages; do
+	printf '%s' "$CARGO_ENCODED_RUSTFLAGS" > "$dir/wasm32-unknown-unknown/release/$name.wasm"
+done
 `,
 	);
 	chmodSync(join(bin, 'cargo'), 0o755);
@@ -63,12 +64,13 @@ describe('buildModules', () => {
 				'null3d-wind-wasm',
 				'null3d-water-wasm',
 				'null3d-particles-wasm',
+				'null3d-cloth-wasm',
 			]);
-			for (const { path } of modules) {
+			for (const { crate, path } of modules) {
 				expect(path.startsWith(join(checkout, 'target'))).toBe(true);
-				expect(existsSync(path)).toBe(true);
+				const wide = crate === 'null3d-cloth-wasm' ? '\x1f-Ctarget-feature=+simd128' : '';
+				expect(readFileSync(path, 'utf8')).toBe(`-Ca\x1f-Cb${wide}`);
 			}
-			expect(readFileSync(join(checkout, 'target', 'rustflags'), 'utf8')).toBe('-Ca\x1f-Cb');
 		}));
 
 	it('builds into the folder that the override names, and reads each module from it', () =>

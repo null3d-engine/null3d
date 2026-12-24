@@ -1,0 +1,261 @@
+// The cloth of the page cloth-life.html, one part for each message of the page. `ride` moves a flag
+// in every frame and reports where its solved mesh stood and where its free end was drawn, as the
+// shader draws it. `steady` is the same ride with no slow frame and no busy worker on purpose. `churn` makes
+// and removes more pieces than the material table holds, then whole cloth systems. `crowd` stands
+// flags too far away for the solver.
+import { type Cloth, createCloth } from '@null3d/cloth';
+import { defineSketch, type InstanceBatch, runTask, type Task } from '@null3d/engine';
+
+const SPEED = 5;
+const RIDE_FRAMES = 240;
+/** The frames of the ride that take long on purpose, and their time in ms. */
+const SLOW: Record<number, number> = { 150: 100, 180: 500 };
+/** The frame of the ride after which other work holds the job workers, and for how many ms. */
+const BUSY = { frame: 210, ms: 800 };
+const BUSY_TASK: Task = { name: 'busy', script: new URL('./busy-task.ts', import.meta.url) };
+/** The pieces that `churn` makes in a frame, and its frames. */
+const EACH = 60;
+const CHURN_FRAMES = 25;
+const SYSTEMS = 20;
+
+export interface Ride {
+	/** The frames that drew the solved mesh. */
+	solved: number;
+	/** How far the solved mesh stood from its pole, at most. */
+	apart: number;
+	/** The number of a new far piece's lean, before any answer. */
+	born: number;
+	/** Where a lantern on a rope that moves too lies from the rope's middle, along the way. */
+	lantern: number[];
+	/** The free end's place from the pole in each frame, in meters along the way, and its time. */
+	end: number[];
+	at: number[];
+}
+
+export default defineSketch((ctx) => {
+	const { scene, time, page, geometry, textures } = ctx;
+	scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], castShadows: true });
+	const camera = scene.createPerspectiveCamera({
+		position: [0, 2, 8],
+		target: [0, 2, 0],
+		far: 400,
+	});
+	scene.setActiveCamera(camera);
+
+	// What the add-on gives the engine for its solved meshes, which the ride and the touch read.
+	const slots: { batch: InstanceBatch; end: number; rest: number; z: number; at: number[] }[] = [];
+	let alpha = 0;
+	/** Picks the vertex to watch, from its place: the one with the largest number. */
+	let watching: ((x: number, y: number, z: number) => number) | undefined;
+	let lanterns: InstanceBatch | undefined;
+	const lantern = geometry.box({ width: 0.2, height: 0.2, depth: 0.2 });
+	const { fromArrays } = geometry;
+	const ends = new WeakMap<object, { batch?: InstanceBatch; end: number; rest: number }>();
+	geometry.fromArrays = (options) => {
+		const mesh = fromArrays.call(geometry, options);
+		if (!watching) return mesh;
+		const p = options.positions as Float32Array;
+		const place = (v: number) => [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]] as [number, number, number];
+		let end = 0;
+		for (let v = 0; v < p.length / 3; v++)
+			if (watching(...place(v)) > watching(...place(end))) end = v;
+		const slot = { end, rest: p[end * 3] as number, z: 0, at: [0, 0, 0] } as (typeof slots)[number];
+		const back = p[end * 3 + 2] as number;
+		ends.set(mesh, slot);
+		const { updateVertices } = mesh;
+		mesh.updateVertices = (name, values, ...rest) => {
+			if (name === 'targets') {
+				const packed = values[end * 4 + 3] as number;
+				slot.at[0] = values[end * 4] as number;
+				slot.z = back + (values[end * 4 + 2] as number);
+				slot.at[2] = ((Math.floor(packed / 4096) - 2048) / 2047) * 0.3;
+			}
+			if (name === 'tangents') slot.at[1] = (values[end * 4] as number) / 32767;
+			updateVertices.call(mesh, name, values, ...rest);
+		};
+		slots.push(slot);
+		return mesh;
+	};
+	const createInstances = scene.createInstances.bind(scene) as (...a: unknown[]) => InstanceBatch;
+	(scene as { createInstances: unknown }).createInstances = (mesh: object, ...rest: unknown[]) => {
+		const batch = createInstances(mesh, ...rest);
+		const slot = ends.get(mesh);
+		if (slot) slot.batch = batch;
+		if (mesh === lantern) lanterns = batch;
+		return batch;
+	};
+	const { shader } = ctx.materials;
+	(ctx.materials as { shader: unknown }).shader = (options: Parameters<typeof shader>[0]) => {
+		const material = shader.call(ctx.materials, options);
+		const setUniform = material.setUniform as (name: string, value: number[]) => void;
+		(material as { setUniform: unknown }).setUniform = (name: string, value: number[]) => {
+			if (name === 'alpha') alpha = value[0] as number;
+			setUniform.call(material, name, value);
+		};
+		return material;
+	};
+
+	let cloth: Cloth | undefined;
+	let part: (() => void) | undefined;
+	/** Moves a flag and a rope at an even speed. A `hard` ride has slow frames and busy workers. */
+	const ride = (name: string, hard: boolean) => {
+		slots.length = 0;
+		watching = (x) => x;
+		cloth = createCloth(ctx, { camera, air: { speed: 4, heading: Math.PI, gust: 0 } });
+		const flag = cloth.flag({ at: [0, 3, 0] });
+		watching = undefined;
+		const rope = cloth.rope({
+			from: [-2, 1.5, 0],
+			to: [2, 1.5, 0],
+			sag: 0.5,
+			hang: { mesh: lantern, material: ctx.materials.standard({}), count: 1 },
+		});
+		const born = (slots[0] as (typeof slots)[number]).batch.values?.[0] as number;
+		const from = time.now;
+		const rode: Ride = { solved: 0, apart: 0, born, lantern: [], end: [], at: [] };
+		const settle = 90;
+		let frame = 0;
+		let x = 0;
+		let now = 0;
+		// What the frame before drew, once its answers and its clock are in.
+		const read = () => {
+			const solved = slots[1] as (typeof slots)[number];
+			if (Math.hypot(...solved.at) === 0) return;
+			rode.solved++;
+			const stands = solved.batch.positions[0] as number;
+			rode.apart = Math.max(rode.apart, Math.abs(stands - x));
+			const [start, moved, curve] = solved.at as [number, number, number];
+			rode.end.push(stands - x + solved.rest + start + alpha * (moved + 0.5 * alpha * curve));
+			rode.at.push(now);
+			rode.lantern.push((lanterns?.positions[0] as number) - x);
+		};
+		return () => {
+			if (frame++ > settle) read();
+			const until = performance.now() + (hard ? (SLOW[frame] ?? 0) : 0);
+			while (performance.now() < until);
+			if (hard && frame === BUSY.frame)
+				for (let k = 0; k < navigator.hardwareConcurrency; k++)
+					void runTask(BUSY_TASK, Date.now() + BUSY.ms);
+			if (frame > settle + RIDE_FRAMES) {
+				cloth?.destroy();
+				cloth = undefined;
+				page.post(name, rode);
+				part = undefined;
+				return;
+			}
+			now = time.now;
+			x = SPEED * (now - from);
+			flag.move({ at: [x, 3, 0] });
+			rope.move({ from: [x - 2, 1.5, 0], to: [x + 2, 1.5, 0] });
+			camera.setPosition(x, 2, 8);
+		};
+	};
+	const parts: Record<string, () => () => void> = {
+		ride: () => ride('ride', true),
+		steady: () => ride('steady', false),
+		touch() {
+			slots.length = 0;
+			watching = (x, y) => -y - Math.abs(x);
+			camera.setPosition(0, 2, 8);
+			cloth = createCloth(ctx, { camera, air: { speed: 0, gust: 0 } });
+			cloth.sheet({
+				corners: [
+					[-0.5, 2.5, 0],
+					[0.5, 2.5, 0],
+					[0.5, 1.5, 0],
+					[-0.5, 1.5, 0],
+				],
+				pins: 'topEdge',
+			});
+			watching = undefined;
+			const ball = (z: number) => ({ sphere: { at: [0, 1.6, z] as const, radius: 0.3 } });
+			const pusher = cloth.collider(ball(-2));
+			const start = time.now;
+			const z: number[] = [];
+			return () => {
+				const now = time.now - start;
+				const hem = (slots[1] as (typeof slots)[number]).z;
+				// The ball comes from behind, stands in the cloth's way, and goes.
+				if (z.length === 0 && now > 1.5) z.push(hem);
+				if (z.length === 1) pusher.move(ball(Math.min(0, now - 3.5)));
+				if (z.length === 1 && now > 5) {
+					z.push(hem);
+					pusher.destroy();
+				}
+				if (z.length === 2 && now > 9) {
+					page.post('touch', [...z, hem]);
+					cloth?.destroy();
+					cloth = undefined;
+					part = undefined;
+				}
+			};
+		},
+		churn() {
+			cloth = createCloth(ctx, { camera });
+			const refusals: string[] = [];
+			const refused = (call: () => unknown) => {
+				try {
+					call();
+					refusals.push('');
+				} catch (e) {
+					refusals.push((e as Error).message);
+				}
+			};
+			refused(() => createCloth(ctx, { camera }));
+			cloth.flag({ at: [0, 3, 0] });
+			let frame = 0;
+			let bytes = 0;
+			return () => {
+				if (frame === CHURN_FRAMES + 30) {
+					page.post('churn', {
+						made: EACH * CHURN_FRAMES,
+						bytes: textures.memoryBytes - bytes,
+						refusals,
+					});
+					part = undefined;
+					return;
+				}
+				frame++;
+				if (frame <= CHURN_FRAMES) {
+					const pieces = Array.from({ length: EACH }, () =>
+						(cloth as Cloth).flag({ at: [0, 3, 0], colors: ['#ffffff', '#204080'] }),
+					);
+					for (const piece of pieces) piece.destroy();
+				}
+				if (frame === CHURN_FRAMES) {
+					bytes = textures.memoryBytes;
+					// A page has one cloth system at a time.
+					const old = cloth as Cloth;
+					old.destroy();
+					refused(() => old.flag({ at: [0, 3, 0] }));
+					cloth = undefined;
+					for (let k = 0; k < SYSTEMS; k++) {
+						const other = createCloth(ctx, { camera });
+						other.awning({ at: [0, 3, 0], width: 2, depth: 1 });
+						other.destroy();
+					}
+				}
+			};
+		},
+		crowd() {
+			cloth = createCloth(ctx, { camera });
+			camera.setPosition(0, 2, 8);
+			for (let k = 0; k < 64; k++) cloth.flag({ at: [(k % 16) * 3 - 24, 2 + (k >> 4) * 2, -142] });
+			let frame = 0;
+			return () => {
+				if (frame++ < 60) return;
+				page.post('crowd');
+				part = undefined;
+			};
+		},
+	};
+	page.onMessage((name) => {
+		part = parts[name]?.();
+	});
+	return {
+		onUpdate() {
+			part?.();
+			cloth?.update();
+		},
+	};
+});
