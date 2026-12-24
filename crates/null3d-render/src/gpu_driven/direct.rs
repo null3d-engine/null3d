@@ -19,8 +19,9 @@ use std::collections::TryReserveError;
 
 use null3d_core::cells::{CELL_SHIFT, ORIGIN_CELL};
 use null3d_core::culling::{
-    BY_ROW, BucketedCull, CullRun, CullSet, CullView, Frustum, LevelChoice, LevelRows, NO_BUCKET,
-    RowBiases, RowCells, RowRadii, RowRanges, SetLayers, SetOrder, batch_ranges, cull_into_buckets,
+    BY_ROW, BucketedCull, CullRun, CullSet, CullSpace, CullView, Frustum, LevelChoice, LevelRows,
+    NO_BUCKET, RowBiases, RowCells, RowRadii, RowRanges, SetLayers, SetOrder, batch_ranges,
+    cull_into_buckets,
 };
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
@@ -62,6 +63,8 @@ pub(super) struct Direct {
     /// draws into the frame's upload arena before the next view culls, so the views share one
     /// output, sized for the largest, and a growth moves one list rather than one per view.
     cull: BucketedCull,
+    /// The working space of the view being culled.
+    space: CullSpace,
     /// Each view's instance count per bucket, in its layout's bucket order, which the draws read.
     counts: Vec<Vec<u32>>,
     /// The runs of the view being culled.
@@ -77,6 +80,7 @@ impl Direct {
     /// Adds the bytes that the culling output, the counts and the scratch hold to `use_`.
     pub(super) fn account(&self, use_: &mut MemoryUse) {
         use_.add(self.cull.memory_use());
+        use_.add(self.space.memory_use());
         for counts in &self.counts {
             use_.add(vec_bytes(counts));
         }
@@ -220,8 +224,10 @@ impl Direct {
             .iter()
             .filter(|run| choice.run_looks_up(run.bucket, run.set))
             .count();
-        self.cull
-            .try_reserve(drawn.cull_rows(), runs.len() as u32, by_row as u32, buckets)
+        let rows = drawn.cull_rows();
+        self.space
+            .try_reserve(rows, runs.len() as u32, by_row as u32, buckets)
+            .and_then(|()| self.cull.try_reserve(rows, buckets))
             .map_err(out_of_memory)?;
         let cull_view = CullView {
             frustum: &frame.frustum,
@@ -239,6 +245,7 @@ impl Direct {
             drawn.cull_buckets(),
             buckets,
             rows_look_up.then_some(&choice),
+            &mut self.space,
             cull,
         );
         let source_rows = SourceRows {

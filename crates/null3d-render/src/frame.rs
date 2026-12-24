@@ -401,9 +401,16 @@ pub trait FrameBuilder {
     /// this device.
     fn max_sources(&self) -> u32;
     /// Makes room for a layout of `sources` sources in the tables and upload space that grow with
-    /// the scene, or fails when memory cannot grow for them. Called before the scene grows, so a
-    /// later frame never runs out of memory while it records.
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError>;
+    /// the scene, or fails when memory cannot grow for them. Called before the scene grows by the
+    /// rows `added`, whose arrays the caller then makes. A builder whose views cull on the CPU
+    /// checks here that memory also has room for the views' lists.
+    fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError>;
+    /// Notes that rows joined the scene after [`FrameBuilder::reserve_sources`] made room for them,
+    /// so a later call before the next frame counts them too. They are the rows of `batch`, or new
+    /// scene slots where it is [`Handle::NONE`].
+    fn note_added(&mut self, _batch: Handle, _added: &AddedRows) {}
+    /// Notes that `batch` left the scene, so its rows count no more.
+    fn note_removed(&mut self, _batch: Handle) {}
     /// Finds the frame's visible objects, where the builder does that on the CPU. The frame's
     /// `record` then draws them, and culls itself if this did not run for the frame.
     fn cull(&mut self, _input: &FrameInput<'_>) -> Result<(), RecordError> {
@@ -764,6 +771,17 @@ pub(crate) fn clamp_sampler(
             1,
         ],
     )?)
+}
+
+/// Rows that are about to join the scene.
+#[derive(Clone, Copy, Debug)]
+pub struct AddedRows {
+    pub rows: u32,
+    /// The engine id of the mesh that every row draws, or 0 for scene slots, whose objects come
+    /// later.
+    pub mesh: u32,
+    /// The bytes that the rows' own arrays take, which the caller asks for next.
+    pub bytes: u64,
 }
 
 /// The most bytes that a layout's rebuild asks for with plain pushes, for each source: its rows in
