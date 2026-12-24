@@ -1486,12 +1486,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The other backgrounds: three.js's sky with clouds, an environment that blurs, dims and turns
 	// behind spheres it lights, and a cube map of six pictures. The parity test compares each with
 	// three.js.
+	// The sky names High's step count, so the software renderer marches its clouds too and does not
+	// draw the flat layer of `background-sky-flat`.
 	...BACKGROUND_SCENES.map(
 		(bg): ImageTest => ({
 			name: `background-${bg}`,
 			sketch: `tests/pages/sketches/backgrounds-sketch.ts?bg=${bg}`,
 			size: [BACKGROUNDS_IMAGE.width, BACKGROUNDS_IMAGE.height],
 			hold: 0,
+			...(bg === 'sky' && { switches: ['cloudSteps=32'], timeoutSeconds: 120 }),
 		}),
 	),
 	// The sky with the flat layer, a picture of its own for the pair below: the tier's march blends

@@ -36,7 +36,7 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 	{
 		tests: ['background-sky', 'background-sky-flat'],
 		reason:
-			'On SwiftShader the harness draws every sky that names no step count of its own flat, so both tests draw the flat layer there. On a Mac with an Apple GPU they differ by 35 levels on average.',
+			"SwiftShader's references of background-sky show the flat layer, which the harness drew there before the test named High's step count; CI's next drawing run replaces them with the clouds. On a Mac with an Apple GPU the two differ by 35 levels on average.",
 	},
 	{
 		tests: ['bloom-strong', 'bloom-scale-50'],
