@@ -1171,7 +1171,7 @@ mod tests {
         cache.create_new(&mut list, 5).unwrap();
         cache.note_list(5, &list);
         // A later frame gains a pass whose compute pipeline is created outside the cache, as the
-        // light clustering's is when the first point light comes.
+        // light clustering's is in the frame after the first.
         let mut later = DrawList::with_capacity(64);
         later.push(Op::CreateComputePipeline, &[1, 2, 0]).unwrap();
         cache.note_list(9, &later);
