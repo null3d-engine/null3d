@@ -736,6 +736,43 @@ function lipSeat(x: number, z: number): number {
 	);
 }
 
+/**
+ * How the ground rounds down into the rock along the rim: how far in from the edge it begins, how far
+ * it falls by the edge and the share of both that is uneven, in meters; and the half widths from the
+ * creek's middle over which it grows, so the banks at the lips stand as they are.
+ */
+const RIM_ROUND = { wide: 0.75, deep: 0.34, uneven: 0.45, beside: [1.5, 2.3] } as const;
+/** No part of the rim lies nearer the cliff's middle than this, in meters. */
+const RIM_LEAST = RIM * 0.75;
+
+/** The rim's radius at even steps of the bearing, for the many points of the ground that ask for it. */
+let rimTable: Float32Array | undefined;
+const RIM_STEPS = 8192;
+
+/** The rim's radius at a bearing, to within a few millimeters, from the table. */
+function rimNear(bearing: number): number {
+	rimTable ??= Float32Array.from({ length: RIM_STEPS + 1 }, (_, k) =>
+		rimRadius((k / RIM_STEPS) * 2 * Math.PI - Math.PI),
+	);
+	const at = Math.min(RIM_STEPS - 1e-6, Math.max(0, (bearing / (2 * Math.PI) + 0.5) * RIM_STEPS));
+	const k = Math.floor(at);
+	return lerp(rimTable[k] as number, rimTable[k + 1] as number, at - k);
+}
+
+/** How far the ground has rounded down at a point, in meters: a quarter turn that ends at the rim. */
+function rimRound(x: number, z: number): number {
+	const away = Math.hypot(x, z);
+	if (away < RIM_LEAST - RIM_ROUND.wide * 2) return 0;
+	const edge = rimNear(bearingOf(x, z)) - away;
+	if (edge > RIM_ROUND.wide * 2) return 0;
+	const clear = smoothstep(fromStream(x, z), RIM_ROUND.beside[0], RIM_ROUND.beside[1]);
+	if (clear === 0) return 0;
+	const vary = 1 + RIM_ROUND.uneven * noise.fbm2(x * 0.7 + 57, z * 0.7, 2) * 2;
+	const t = 1 - edge / (RIM_ROUND.wide * vary);
+	if (t <= 0) return 0;
+	return clear * RIM_ROUND.deep * vary * (1 - Math.sqrt(1 - Math.min(t, 0.98) ** 2));
+}
+
 /** The height of the ground at a point, on the cliff's top. */
 export function groundHeight(x: number, z: number): number {
 	const d = fromStream(x, z);
@@ -745,7 +782,7 @@ export function groundHeight(x: number, z: number): number {
 	const sill = Math.min(-0.5 * LIP_BED.under, LIP_BED.uneven * cobbles - LIP_BED.under);
 	const bed = cut + (sill - cut) * nearLip(x, LIP_BED.reach);
 	const { from, to } = bankAt(x);
-	return bed + (landHeight(x, z) - bed) * smoothstep(d, from, to);
+	return bed + (landHeight(x, z) - bed) * smoothstep(d, from, to) - rimRound(x, z);
 }
 
 /** The bearing of a point about the cliff's middle, from +x toward +z. */
