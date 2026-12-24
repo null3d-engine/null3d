@@ -760,7 +760,7 @@ function rimNear(bearing: number): number {
 }
 
 /** How far the ground has rounded down at a point, in meters: a quarter turn that ends at the rim. */
-function rimRound(x: number, z: number): number {
+export function rimRound(x: number, z: number): number {
 	const away = Math.hypot(x, z);
 	if (away < RIM_LEAST - RIM_ROUND.wide * 2) return 0;
 	const edge = rimNear(bearingOf(x, z)) - away;
@@ -771,6 +771,19 @@ function rimRound(x: number, z: number): number {
 	const t = 1 - edge / (RIM_ROUND.wide * vary);
 	if (t <= 0) return 0;
 	return clear * RIM_ROUND.deep * vary * (1 - Math.sqrt(1 - Math.min(t, 0.98) ** 2));
+}
+
+/**
+ * How much further the ground rounds down at the edge of a round foot than at its middle, in meters:
+ * how deep a wide plant on the rim sinks, so its low side does not hang over the slope.
+ */
+export function rimFall(x: number, z: number, reach: number): number {
+	let most = 0;
+	for (let k = 0; k < 16; k++) {
+		const angle = (k / 16) * Math.PI * 2;
+		most = Math.max(most, rimRound(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach));
+	}
+	return Math.max(0, most - rimRound(x, z));
 }
 
 /** The height of the ground at a point, on the cliff's top. */

@@ -31,7 +31,6 @@ import {
 	foamMap,
 	type Water,
 	type Waterfall,
-	type WaterShape,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
 import { bounceGrid } from '../../lib/bounce-grid';
@@ -62,10 +61,6 @@ import {
 	createLand,
 	FALL,
 	LIPS,
-	POOL,
-	streamCurrent,
-	streamCurrentInto,
-	streamDepth,
 	streamHalf,
 	streamSlope,
 	streamZ,
@@ -84,6 +79,7 @@ import { createLips } from './lip';
 import { createCreekStage, STAGE } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
+import { creekSheet } from './river';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
@@ -206,7 +202,6 @@ const BOUNCE = {
  */
 const OPEN_SKY = { cloud: 0.12, sky: 0.72, afternoon: 0.8 } as const;
 
-const { smoothstep } = math;
 /** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
 const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
@@ -338,22 +333,6 @@ const CLOSE_SHOT: Shot = {
 	seconds: 1,
 	move: 'hold',
 };
-/** The rows across the water's sheet. */
-const WATER_ROWS = 56;
-/** How far the water's sheet reaches past the creek's edge, in half widths: to where the bed rises out. */
-const WATER_REACH = 1.36;
-/**
- * How far the sheet reaches at each lip, in half widths: as far as the fall, so no edge of the sheet
- * runs on past it over the rim.
- */
-const WATER_AT_LIP = FALL.width;
-/**
- * How far the sheet's north side draws in at the east lip, in half widths, so its corner ends inside
- * the boulder there and does not stand out of the cliff's face beyond.
- */
-const LIP_TUCK = 0.13;
-/** The water's depth under its middle line, in meters: the mean bed that the creek cuts. */
-const STREAM_DEPTH = 0.62;
 /** How far the foam reaches round each mark of the foam map, in meters. */
 const FOAM_REACH = 0.25;
 /** The foam map's box on the ground, over the whole creek. */
@@ -377,36 +356,8 @@ function createCreekWater(
 	reflectScale: 0.25 | 0.5 | 1 | undefined,
 	wind: WindField,
 ): Water {
-	const xs = Array.from(
-		{ length: columns + 1 },
-		(_, k) => LIPS.west + ((LIPS.east - LIPS.west) * k) / columns,
-	);
-	/** The share of a lip's own shape that the sheet takes at `x`: whole on the edge, none upstream. */
-	const atLip = (x: number) => 1 - smoothstep(Math.min(x - LIPS.west, LIPS.east - x), 0.5, 2.5);
-	/** Half of what the sheet draws in on its north side at `x`, in half widths. */
-	const tuck = (x: number) => (x > POOL.x ? 0.5 * LIP_TUCK * atLip(x) : 0);
-	const sheet: WaterShape = {
-		kind: 'river',
-		// The middle moves over as one side draws in, square to the creek, so the other side stays.
-		middle: xs.map((x) => {
-			const slope = streamSlope(x);
-			const over = (tuck(x) * streamHalf(x)) / Math.hypot(1, slope);
-			return [x - slope * over, streamZ(x) + over] as const;
-		}),
-		// Near each lip the sheet narrows to the water that shows, so it never runs on past the rim.
-		halfWidth: xs.map((x) => {
-			const reach = WATER_REACH + (WATER_AT_LIP - WATER_REACH) * atLip(x);
-			return streamHalf(x) * (reach - tuck(x));
-		}),
-		depth: STREAM_DEPTH,
-		current: streamCurrent,
-		currentInto: streamCurrentInto,
-		bed: streamDepth,
-		// The columns are the sheet's own, and the bed ends the surface, so the mesh needs no shore band.
-		mesh: { step: 1e9, across: WATER_ROWS, reach: 1 },
-	};
 	return createWater(ctx, {
-		shapes: [sheet],
+		shapes: [creekSheet(columns)],
 		level: WATER,
 		camera,
 		layers: 1 | PLANT_LAYER,

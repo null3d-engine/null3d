@@ -17,6 +17,7 @@ import {
 	groundHeight,
 	islandDistance,
 	LANDING,
+	rimFall,
 	rimRadius,
 	streamHalf,
 	streamZ,
@@ -753,6 +754,13 @@ function growingNear(
 }
 
 /**
+ * The height of a tree's foot: a little under the ground, and deeper where the rim rounds down under
+ * its roots, so none of them shows air under it.
+ */
+const rootedAt = (x: number, z: number, size: number): number =>
+	groundHeight(x, z) - Math.max(0.1, rimFall(x, z, TRUNK * size));
+
+/**
  * Places the garden: the trees by hand, then each rule of the ground cover over a jittered grid,
  * where the ground suits it, with room from what stood before, clear of the view to the statue
  * and of the route.
@@ -770,7 +778,7 @@ export function placeValley(): Valley {
 		([, x, z, kind, size, turn, width]): Spot<TreeKind> => ({
 			kind,
 			x,
-			y: groundHeight(x, z) - 0.1,
+			y: rootedAt(x, z, size),
 			z,
 			yaw: broadSideToCamera(x, z) + turn,
 			size,
@@ -790,7 +798,7 @@ export function placeValley(): Valley {
 			const at = (x: number, z: number): Spot<TreeKind> => ({
 				kind: 'maple',
 				x,
-				y: groundHeight(x, z) - 0.1,
+				y: rootedAt(x, z, size),
 				z,
 				yaw,
 				size,
@@ -876,7 +884,12 @@ export function placeValley(): Valley {
 				}
 			}
 	}
-	return { trees, plants: plants.filter((plant) => sheltered(plant, plants, trees)) };
+	return {
+		trees,
+		plants: plants
+			.filter((plant) => sheltered(plant, plants, trees))
+			.map((plant) => ({ ...plant, y: plant.y - rimFall(plant.x, plant.z, footOf(plant)) })),
+	};
 }
 
 /**
@@ -911,6 +924,10 @@ export function anchorsOf(
 			.map(({ kind, x, z, size }) => ({ x, z, r: SIZES[kind as PlantKind].reach * size * 0.8 })),
 	];
 }
+
+/** How far a plant's foot reaches on the ground, in meters: nearly as far as its leaves. */
+export const footOf = ({ kind, size }: Pick<Spot<PlantKind>, 'kind' | 'size'>): number =>
+	0.85 * SIZES[kind].reach * size;
 
 /** How near a fern or a hosta needs another plant, a tree or a stone, in meters. */
 const SHELTER = 1.2;

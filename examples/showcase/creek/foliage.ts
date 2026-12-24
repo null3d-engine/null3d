@@ -69,18 +69,43 @@ interface LeafPoint {
 /** A vein's ridge: 1 on its line and 0 past its `width`. */
 const ridge = (away: number, width: number) => 1 - smoothstep(Math.abs(away), 0, width);
 
-/** A shrub's leaf at a point: a midrib, side veins that bend toward the tip, and a toothed edge. */
-function shrubLeaf(look: LeafLook, noise: Noise, along: number, across: number): LeafPoint {
-	const away = Math.abs(across);
+/** What a shrub's leaf keeps along one row of its picture: the half width of each side, and its midrib's. */
+interface LeafRow {
+	readonly near: number;
+	readonly far: number;
+	readonly midrib: number;
+}
+
+/** The toothed, uneven edge of a shrub's leaf at a place along it. */
+function shrubRow(look: LeafLook, noise: Noise, along: number): LeafRow {
 	const tooth = 0.5 - 0.5 * Math.cos(((along * look.teeth) % 1) ** 0.6 * Math.PI * 2);
-	const width =
-		leafWidth(along, look.widest) *
-		(1 - look.cut * tooth) *
-		(1 + 0.05 * noise.value2(along * 6 + 3, Math.sign(across) * 5));
-	const veins = (along - look.slant * away ** 0.8 * (1 - 0.35 * away)) * look.veins;
+	const width = leafWidth(along, look.widest) * (1 - look.cut * tooth);
+	const edge = (side: number) => width * (1 + 0.05 * noise.value2(along * 6 + 3, side * 5));
+	return { near: edge(-1), far: edge(1), midrib: 0.05 * (1.15 - along) };
+}
+
+/** How far a side vein has bent toward the tip at a distance from the midrib, before the leaf's slant. */
+const veinBend = (away: number) => away ** 0.8 * (1 - 0.35 * away);
+
+/**
+ * A shrub's leaf at a point: a midrib, side veins that bend toward the tip, and a toothed edge.
+ *
+ * @param bend The veins' bend at `across`, from `veinBend`.
+ */
+function shrubLeaf(
+	look: LeafLook,
+	noise: Noise,
+	row: LeafRow,
+	along: number,
+	across: number,
+	bend: number,
+): LeafPoint {
+	const away = Math.abs(across);
+	const width = across < 0 ? row.near : row.far;
+	const veins = (along - look.slant * bend) * look.veins;
 	const line = veins - Math.round(veins);
 	const side = ridge(line, 0.09) * smoothstep(away, 0, 0.05) * (1 - 0.6 * away);
-	const middle = ridge(across, 0.05 * (1.15 - along));
+	const middle = ridge(across, row.midrib);
 	const vein = Math.max(middle, 0.75 * side);
 	const mottle = noise.fbm2(along * 9, across * 7 + 21, 2);
 	const share = width > 0.001 ? away / width : 2;
@@ -115,25 +140,34 @@ const WITHERED = [0.95, 0.7, 0.48] as const;
 /** How steep the leaves' relief reads: the slope that one step of height over one texel makes. */
 const RELIEF = 3;
 
+/** Fills a picture with one color. */
+function fillTexels(data: Uint8Array, texel: readonly [number, number, number, number]): void {
+	data.set(texel);
+	// Each copy doubles the part that is filled.
+	for (let done = 4; done < data.length; done *= 2) data.copyWithin(done, 0, done);
+}
+
 /** The leaves' picture and the relief that goes with it: colors near white over each leaf's own. */
 export function leafTexels(): { color: Uint8Array; relief: Uint8Array } {
 	const color = new Uint8Array(SIDE * SIDE * 4).fill(255);
 	const relief = new Uint8Array(SIDE * SIDE * 4);
-	for (let k = 0; k < relief.length; k += 4) relief.set([128, 128, 255, 255], k);
+	fillTexels(relief, [128, 128, 255, 255]);
 	const noise = new Noise(311);
 	const heights = new Float32Array(CELL * CELL);
+	const spread = (texel: number) => 0.5 + ((texel + 0.5) / CELL - 0.5) / LEAF_FILL;
+	const acrossAt = Float64Array.from({ length: CELL }, (_, i) => 2 * spread(i) - 1);
+	const bendAt = acrossAt.map((across) => veinBend(Math.abs(across)));
 	for (const cell of ['shrub', 'worn', 'hosta'] as const) {
 		const [column, row] = CELLS[cell];
-		const place = (texel: number) => (texel + 0.5) / CELL;
-		const spread = (share: number) => 0.5 + (share - 0.5) / LEAF_FILL;
-		for (let j = 0; j < CELL; j++)
+		for (let j = 0; j < CELL; j++) {
+			const along = spread(j);
+			const edge = cell === 'hosta' ? undefined : shrubRow(LOOKS[cell], noise, along);
 			for (let i = 0; i < CELL; i++) {
-				const along = spread(place(j));
-				const across = 2 * spread(place(i)) - 1;
+				const across = acrossAt[i] as number;
 				const leaf =
-					cell === 'hosta'
+					cell === 'hosta' || !edge
 						? hostaLeaf(noise, along, across)
-						: shrubLeaf(LOOKS[cell], noise, along, across);
+						: shrubLeaf(LOOKS[cell], noise, edge, along, across, bendAt[i] as number);
 				heights[j * CELL + i] = leaf.height;
 				const k = ((row * CELL + j) * SIDE + column * CELL + i) * 4;
 				// Clear texels keep the leaf's color, so its edge takes no dark or bright line.
@@ -141,19 +175,20 @@ export function leafTexels(): { color: Uint8Array; relief: Uint8Array } {
 					color[k + c] = 255 * clamp(leaf.light * lerp(1, WITHERED[c] as number, leaf.dry), 0, 1);
 				color[k + 3] = 255 * leaf.cover;
 			}
-		for (let j = 0; j < CELL; j++)
+		}
+		for (let j = 0; j < CELL; j++) {
+			const [low, high] = [Math.max(j - 1, 0) * CELL, Math.min(j + 1, CELL - 1) * CELL];
 			for (let i = 0; i < CELL; i++) {
-				const at = (x: number, y: number) =>
-					heights[clamp(y, 0, CELL - 1) * CELL + clamp(x, 0, CELL - 1)] as number;
-				const x = -(at(i + 1, j) - at(i - 1, j)) * RELIEF;
-				const y = -(at(i, j + 1) - at(i, j - 1)) * RELIEF;
-				const size = Math.hypot(x, y, 1);
+				const [left, right] = [j * CELL + Math.max(i - 1, 0), j * CELL + Math.min(i + 1, CELL - 1)];
+				const x = ((heights[left] as number) - (heights[right] as number)) * RELIEF;
+				const y = ((heights[low + i] as number) - (heights[high + i] as number)) * RELIEF;
+				const scale = 127.5 / Math.sqrt(x * x + y * y + 1);
 				const k = ((row * CELL + j) * SIDE + column * CELL + i) * 4;
-				relief.set(
-					[x, y, 1].map((part) => 127.5 + (127.5 * part) / size),
-					k,
-				);
+				relief[k] = 127.5 + x * scale;
+				relief[k + 1] = 127.5 + y * scale;
+				relief[k + 2] = 127.5 + scale;
 			}
+		}
 	}
 	return { color, relief };
 }
@@ -231,7 +266,9 @@ const NEEDLE_TONES = {
  */
 export function coniferTexels(): Uint8Array {
 	const data = new Uint8Array(SIDE * SIDE * 4);
-	for (let k = 0; k < data.length; k += 4) data.set([88, 92, 46, 0], k);
+	fillTexels(data, [88, 92, 46, 0]);
+	// The color of the stroke that is being laid, which its steps share.
+	const tone = new Float64Array(3);
 	const next = random(317);
 	for (const [index, [column, row]] of (
 		[
@@ -240,28 +277,46 @@ export function coniferTexels(): Uint8Array {
 			[0, 0],
 		] as const
 	).entries()) {
-		/** Lays a round spot of a stroke on the cell, `x` and `y` up from its foot, over what is there. */
+		/**
+		 * Lays a round spot of a stroke on the cell, `x` and `y` up from its foot, over what is there. A
+		 * spot with a `light` has a pale rib down its middle, and a dark side and a light one, across the
+		 * stroke's own direction, `side`.
+		 */
 		const spot = (
 			x: number,
 			y: number,
 			half: number,
-			toneOf: (share: number) => readonly number[],
-			side: readonly [number, number],
+			light: number,
+			sideX: number,
+			sideY: number,
 		) => {
 			const [px, py] = [x * CELL, y * CELL];
 			const reach = Math.ceil(half + 1);
-			for (let j = Math.floor(py) - reach; j <= py + reach; j++)
-				for (let i = Math.floor(px) - reach; i <= px + reach; i++) {
-					if (i < 1 || j < 0 || i >= CELL - 1 || j >= CELL - 1) continue;
-					const [dx, dy] = [i + 0.5 - px, j + 0.5 - py];
-					const cover = clamp(half - Math.hypot(dx, dy) + 0.5, 0, 1);
-					if (cover === 0) continue;
-					const tone = toneOf((dx * side[0] + dy * side[1]) / Math.max(half, 0.5));
+			const [left, right] = [
+				Math.max(1, Math.floor(px) - reach),
+				Math.min(CELL - 2, Math.floor(px + reach)),
+			];
+			const [foot, top] = [
+				Math.max(0, Math.floor(py) - reach),
+				Math.min(CELL - 2, Math.floor(py + reach)),
+			];
+			for (let j = foot; j <= top; j++)
+				for (let i = left; i <= right; i++) {
+					const dx = i + 0.5 - px;
+					const dy = j + 0.5 - py;
+					const cover = Math.min(1, half - Math.sqrt(dx * dx + dy * dy) + 0.5);
+					if (cover <= 0) continue;
+					const share = (dx * sideX + dy * sideY) / Math.max(half, 0.5);
+					const rib = light === 0 ? 1 : light * (0.88 + 0.22 * share + 0.34 * ridge(share, 0.35));
 					const k = ((row * CELL + CELL - 1 - j) * SIDE + column * CELL + i) * 4;
 					const under = (data[k + 3] as number) / 255;
 					const over = under === 0 ? 1 : cover;
 					for (let c = 0; c < 3; c++)
-						data[k + c] = lerp(data[k + c] as number, 255 * clamp(tone[c] as number, 0, 1), over);
+						data[k + c] = lerp(
+							data[k + c] as number,
+							255 * clamp(rib * (tone[c] as number), 0, 1),
+							over,
+						);
 					data[k + 3] = 255 * Math.max(under, cover);
 				}
 		};
@@ -269,9 +324,9 @@ export function coniferTexels(): Uint8Array {
 		const needle = (x: number, y: number, angle: number, side: number, light: number) => {
 			const length = lerp(NEEDLES.long[0], NEEDLES.long[1], next()) * CELL;
 			const bend = -side * lerp(NEEDLES.bend[0], NEEDLES.bend[1], next());
-			const green = NEEDLE_TONES.green[next() < 0.5 ? 0 : 1] as readonly number[];
+			const green = NEEDLE_TONES.green[next() < 0.5 ? 0 : 1];
 			const withers = next();
-			const dry = withers < NEEDLES.dried;
+			const blade = withers < NEEDLES.dried ? NEEDLE_TONES.dry : green;
 			const brown = withers < NEEDLES.browned ? 0.72 + 0.2 * next() : 2;
 			let [px, py] = [x, y];
 			for (let step = 0; step < length; step++) {
@@ -282,25 +337,9 @@ export function coniferTexels(): Uint8Array {
 				const half = NEEDLES.half * CELL * Math.min(1, 0.6 + 3 * s) * (1 - 0.85 * s ** 3);
 				const age = smoothstep(s, brown, brown + 0.1);
 				const deep = light * (0.6 + 0.55 * Math.min(1, 1.6 * s));
-				// A pale rib runs down the middle, with a dark side and a light one.
-				spot(
-					px,
-					py,
-					half,
-					(share) => {
-						const rib = deep * (0.88 + 0.22 * share + 0.34 * ridge(share, 0.35));
-						return green.map(
-							(part, c) =>
-								rib *
-								lerp(
-									dry ? (NEEDLE_TONES.dry[c] as number) : part,
-									NEEDLE_TONES.tip[c] as number,
-									age,
-								),
-						);
-					},
-					[Math.sin(heading), -Math.cos(heading)],
-				);
+				for (let c = 0; c < 3; c++)
+					tone[c] = lerp(blade[c] as number, NEEDLE_TONES.tip[c] as number, age);
+				spot(px, py, half, deep, Math.sin(heading), -Math.cos(heading));
 			}
 		};
 		/** Grows a twig from a point, with its needles, and gives the points and headings along it. */
@@ -308,11 +347,12 @@ export function coniferTexels(): Uint8Array {
 			const steps = Math.ceil(long * CELL);
 			const path: [number, number, number][] = [];
 			let [px, py] = [x, y];
+			tone.set(NEEDLE_TONES.twig);
 			for (let step = 0; step <= steps; step++) {
 				const s = step / steps;
 				const heading = angle + bend * s;
 				path.push([px, py, heading]);
-				spot(px, py, 0.008 * CELL * (1 - 0.6 * s), () => NEEDLE_TONES.twig, [1, 0]);
+				spot(px, py, 0.008 * CELL * (1 - 0.6 * s), 0, 1, 0);
 				px += Math.cos(heading) / CELL;
 				py += Math.sin(heading) / CELL;
 			}
