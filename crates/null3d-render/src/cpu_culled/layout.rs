@@ -563,13 +563,7 @@ impl Layout {
                 return None;
             }
             let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
-            let pipeline = if pipeline.template == template::DEBUG_VIEW {
-                settings.receiving(pipeline, receives)
-            } else if receives {
-                settings.receiving(pipeline, true)
-            } else {
-                pipeline
-            };
+            let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
             // The skin pass draws the pair with its own builds, which bind the same maps.
@@ -723,7 +717,7 @@ impl Layout {
                 0 => key.4,
                 own => own,
             };
-            let object = if key.0.permutation & permutation::RECEIVE_SHADOWS != 0 {
+            let object = if key.0.receives_objects() {
                 flags::RECEIVE_SHADOWS
             } else {
                 0
@@ -1220,6 +1214,15 @@ impl Clusters {
     pub(super) fn current_order(&self, slot: &BatchSlot) -> Option<&[u32]> {
         let set = self.sets.get(slot.id.slot() as usize)?;
         (set.id == slot.id && set.current).then(|| set.clusters.order())
+    }
+
+    /// Makes every batch's clusters stale, after a frame that did not look at the rows that changed
+    /// in it. Each batch at rest builds its clusters again when a frame next refreshes them.
+    pub(super) fn go_stale(&mut self) {
+        for set in &mut self.sets {
+            set.current = false;
+            set.unfit = false;
+        }
     }
 
     /// Keeps a static batch's clusters in step with its rows: they go stale while the batch

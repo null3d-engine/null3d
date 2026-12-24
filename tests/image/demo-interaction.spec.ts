@@ -328,15 +328,20 @@ for (const demo of ['instances', 'replay']) {
 	});
 }
 
-test('a demo whose shaders the GPU refuses on a named path shows why', async ({ page }) => {
+test('a demo whose shaders the GPU refuses on a named path shows why', async ({
+	browser,
+	page,
+}) => {
 	await prefixEngineScripts(page, SHADERS_REFUSED);
 	await page.goto('/examples/index.html?demo=instances&preset=low&gpu=webgpu');
 	await expect(page.locator('.loader--error')).toContainText(REFUSED_TEXT, { timeout: PATIENCE });
 	await expect(page.locator('.loader')).toHaveCount(1);
 	restoreEngineScripts(page);
+	await waitForNextContext(browser, page);
 });
 
 test('a page part that does not load is the only failure on the page, also after refused shaders', async ({
+	browser,
 	page,
 }) => {
 	await watchFailures(page);
@@ -352,6 +357,7 @@ test('a page part that does not load is the only failure on the page, also after
 	await expect(page.locator('.loader')).toHaveCount(1);
 	expect(await failuresSeen(page)).toHaveLength(1);
 	restoreEngineScripts(page);
+	await waitForNextContext(browser, page);
 });
 
 test('a key swaps the weighted demo between its two blends, as the HUD does, and the pointer does not', async ({

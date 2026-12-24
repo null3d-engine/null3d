@@ -1,7 +1,7 @@
 //! Allocation that reports an error instead of aborting when WebAssembly memory cannot grow, for
 //! the arrays whose size the scene's author chooses.
 
-use std::collections::TryReserveError;
+use std::collections::{TryReserveError, TryReserveErrorKind};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A vector of `len` copies of `value`, or an error when memory cannot grow for it.
@@ -32,6 +32,15 @@ pub fn renew_room<T>(v: &mut Vec<T>, len: usize) -> Result<(), TryReserveError> 
     let spare = if held == 0 { 0 } else { len / 8 };
     v.try_reserve_exact(len.saturating_add(spare))
         .or_else(|_| v.try_reserve_exact(len))
+}
+
+/// The bytes of the request that `error` refused: the size of the allocation that memory could not
+/// give, or the largest size for a request past what an address reaches.
+pub fn refused_bytes(error: &TryReserveError) -> u64 {
+    match error.kind() {
+        TryReserveErrorKind::AllocError { layout, .. } => layout.size() as u64,
+        TryReserveErrorKind::CapacityOverflow => u64::MAX,
+    }
 }
 
 /// The room at the top of the memory that only small requests may take, in bytes. They cannot report

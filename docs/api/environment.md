@@ -273,9 +273,95 @@ Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its b
 
 On Low, the analytic sky stands in for the physical sky. The layer that hides the most of the sky then draws as the analytic sky's flat layer.
 
-The layered clouds cast no shadow on the ground or on objects, and they draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
+The layered clouds shade the ground only after a call to [`setCloudShadows`](#shadows-of-the-clouds). They draw no light shafts. A tower casts no shade on a layer beside it. The march finds each pixel's last value by its direction alone. A camera that flies through a layer therefore sees it smear for a few frames.
 
 The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `clouds` on a preset that marches them. A page that never sets `clouds` downloads nothing more and draws as before.
+
+### Shadows of the clouds
+
+`scene.setCloudShadows(options)` lets the sky's clouds shade the scene. Each patch of shade has the shape of its cloud, lies along the sun's rays from it and drifts with it. `null` turns the shadows off, and they are off by default.
+
+![A mountain valley under white cumulus clouds. A cloud's shade darkens the green slope, and the stony shore in front lies in the sun.](../images/api/scene/cloud-shadows.webp)
+
+The shade of one big cloud on a slope.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(({ scene, time }) => {
+  const day = timeOfDay(10, { model: 'physical' });
+  const clouds = { layers: [{ kind: 'cumulus', base: 900, coverage: 0.4, size: 900 }] } as const;
+  scene.createDirectionalLight(day.light);
+  scene.setCloudShadows({ distance: 4000 });
+  return {
+    onUpdate() {
+      // The wind moves the clouds, and their shadows move with them.
+      scene.setBackground({ atmosphere: { ...day.atmosphere, time: time.now, clouds } });
+    },
+  };
+});
+```
+
+| Option | Range | Default | What it sets |
+| --- | --- | --- | --- |
+| `intensity` | 0 to 2 | 1 | How much of the clouds' shade the scene draws. 1 matches how opaque each cloud looks. Above 1, the shade counts the clouds as so many times deeper |
+| `distance` | 1 to 1,000,000 units | 4,000 | How far from the camera the shadows reach, in every direction, up and down too. Over the last quarter they fade into one even shade |
+| `height` | 1 to 50,000 m | 1,500 | The height of clouds that come from `cloudCoverage`, which has no height of its own |
+| `clouds` | [Layered clouds](#layered-clouds) | none | Layers that cast the shadows in place of the sky's |
+| `time` | any number of seconds | 0 | The time that moves the layers of `clouds` |
+
+Cloud shadows fall on everything the sun lights, also where `receiveShadows` is off. The sun is the main directional light, which needs no `castShadows` for this. Custom materials, terrain and water take the shade too, and so does the sun's glint on the water. Unlit materials keep their color. Lamps and the light of the sky keep their strength.
+
+The strength of each shadow follows from how opaque the cloud looks from below. With the sun 55 degrees high:
+
+| Blue sky that the cloud hides | Direct sunlight left on the ground |
+| --- | --- |
+| 10% | 93% |
+| 50% | 65% |
+| 90% | 33% |
+| 95% | 28% |
+| 99% | 20% |
+
+The sky draws its clouds thinner than real ones, so that their soft edges show. The map therefore counts more depth than the sky draws, by the same factor for every `kind`. Cirrus then shades more than real cirrus does. A sky with cirrus alone looks right with a lower `intensity`, such as 0.3.
+
+Clear patches need clouds with solid middles and open sky between them. A good start is a cumulus layer with a `thickness` of 500 m, a `density` of 2, a `coverage` of 0.45 and a `size` of 500. In a mountain valley under these clouds, the slope below a big cloud keeps about 40% of the sun's direct light, and the ground in the gaps keeps all of it. Shallow, broken clouds are mostly soft edges, and their patches look pale.
+
+Two settings change the shade. A layer's `density` changes the cloud and its shadow together. `intensity` changes the shadows alone: raise it above 1 for darker patches under pale clouds, and lower it for softer ones.
+
+Point the light the way the sky's sun shines, so that each shadow lies where the eye expects it.
+
+A place above a cloud stays in the sun. A mountain that rises through a layer is shaded up to the cloud and lit over it.
+
+As the sun sinks from 12 to 5 degrees above the horizon, the shadows fade out. With the sun at 5 degrees or lower there are none, so a golden hour with a very low sun shows no patches. The rays then run so flat through the clouds that nearly all the ground would lie in one even shade.
+
+Under a closed layer of cloud, the ground therefore grows brighter between 12 and 5 degrees. If that shows, dim the light yourself over the same angles.
+
+The clouds of `cloudCoverage`, on the physical sky and on the analytic sky, follow the camera like a picture on a dome. Their shadows stay on the ground. The two match near the scene's origin, and drift apart as the camera travels. Layered clouds match everywhere. On Low, the sky draws the layers as a simple picture of clouds, so there the shadows follow the layers and not that picture.
+
+A scene that draws its own clouds, or has a color or an image as its background, can name layers for the shadows alone. Nothing draws them:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, time }) => {
+  scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], intensity: 3 });
+  scene.setBackground('#9fc3e6');
+  const clouds = { layers: [{ kind: 'cumulus', base: 600, coverage: 0.4, size: 700 }], wind: 6 } as const;
+  return {
+    onUpdate() {
+      scene.setCloudShadows({ clouds, time: time.now });
+    },
+  };
+});
+```
+
+If a sketch already dims its sun by hand when clouds pass, stop that, or set a lower `intensity`. Otherwise the ground darkens twice.
+
+The shadows come from a map of 256 x 256 texels round the main camera, so a shorter `distance` gives finer edges. At the default, a texel covers 31 m, and an edge blurs over about two of them. Give a camera that flies high a longer `distance`, because the ground under it counts too. Past the distance, the land takes the mean shade of the clouds, so under a cloudy sky far hills are as dark as near ones on average. Reflections and other views read the same map, so in them the patches also end at that distance from the main camera. The map draws again only when the clouds, the sun or the texel under the camera change. A still sky draws it once. Where `cloudSteps` is above 0, the map marches the layers. Elsewhere it takes each layer as a flat sheet, which costs less.
+
+The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call draws as it does without the feature. Its shader files are about 10 bytes larger, and those of a scene with soft shadow edges about 600. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
+
+The [volumetric fog](#fog) takes one value of shade for the whole view. The engine works it out in each frame from the cover and depth of the clouds between the camera and the sun. Haze dims as a bank of cloud passes, and shows no shafts between the clouds. The light that bounces off the ground does not follow the clouds.
 
 ### Rules for every background
 

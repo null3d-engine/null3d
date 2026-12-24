@@ -2,7 +2,7 @@
 
 The code review covers all the code that ships in a game: the engine package and the controls package. Each finding is confirmed by reading the code path end to end, by a probe, or by a test. A finding ID names the reviewer's area and number, such as R4-07.
 
-This page lists the findings that are still open, each with what the engine needs and why. The [technique review](technique-review.md) lists the open changes from the comparison with other engines.
+This page lists the findings that are still open, each with what the engine needs and why. The [technique review](technique-review.md) lists where null3D's method falls short of other engines.
 
 ## Queries test skinned characters in their bind pose (R4-07)
 

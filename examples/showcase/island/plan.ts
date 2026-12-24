@@ -102,13 +102,13 @@ export interface TerraceWall {
 	bz: number;
 }
 
-/** A shrub or a climbing flower: its place and size, and whether it is in flower. */
+/** A shrub: its place and size, and whether it is wild scrub, away from the gardens and the roads. */
 export interface ShrubSpot {
 	x: number;
 	y: number;
 	z: number;
 	scale: number;
-	flower: boolean;
+	wild: boolean;
 }
 
 /**
@@ -420,6 +420,39 @@ export function groundHeight(x: number, z: number): number {
 	return bakedHeight(x, z);
 }
 
+/** The sides of the grids that the ground is drawn on near the camera and a little way off, in cells. */
+const DRAWN_GRIDS = [1024, 768, 512, 384] as const;
+/** How far over the ground a thin sheet may lie to clear the ground's faces, in meters. */
+const MOST_LIFT = 0.28;
+
+/**
+ * The height of the ground's drawn faces at a point, or of the ground itself where that is higher. A
+ * thin sheet that lies on this shows, where one on the ground's own height would sink into the
+ * straight faces that span each of the ground's hollows.
+ */
+export function facedGround(x: number, z: number): number {
+	const ground = groundHeight(x, z);
+	let high = ground;
+	for (const cells of DRAWN_GRIDS) {
+		const side = GROUND / cells;
+		const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
+		const [i, k] = [Math.floor(u), Math.floor(v)];
+		const [s, t] = [u - i, v - k];
+		const corner = (a: number, c: number) =>
+			groundHeight((i + a) * side - GROUND / 2, (k + c) * side - GROUND / 2);
+		const [h00, h10, h01, h11] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+		// A cell's square may be split along either diagonal, so both are read.
+		const one =
+			s > t ? h00 + s * (h10 - h00) + t * (h11 - h10) : h00 + t * (h01 - h00) + s * (h11 - h01);
+		const other =
+			s + t < 1
+				? h00 + s * (h10 - h00) + t * (h01 - h00)
+				: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
+		high = Math.max(high, one, other);
+	}
+	return Math.min(high, ground + MOST_LIFT);
+}
+
 /** The ground's steepness at a point, as the rise over the run. */
 export function slopeAt(x: number, z: number): number {
 	bakeStored();
@@ -430,6 +463,78 @@ export function slopeAt(x: number, z: number): number {
 export function roadEdge(x: number, z: number): number {
 	bakeStored();
 	return bakedRoadEdge(x, z);
+}
+
+/** How high a road's edge lies over the road's own line, and how far its middle stands over that. */
+export const ROAD_LIFT = 0.3;
+export const ROAD_CROWN = 0.06;
+/**
+ * How far a road's flat shoulder reaches past its asphalt, in meters, and how far under the asphalt
+ * it lies. The shoulder holds a car parked at the kerb, whose wheels sit inside the body's edge,
+ * rather than leaving them over the falling skirt.
+ */
+export const ROAD_VERGE = 1.35;
+export const VERGE_DROP = 0.03;
+/** How far a shoulder's skirt runs, in meters, and where it ends against the road's own line. */
+export const ROAD_SKIRT = 0.9;
+export const SKIRT_END = -0.15;
+
+/** One straight piece of a road's line, with the road's half width. */
+interface RoadPiece {
+	readonly a: RoadPoint;
+	readonly b: RoadPoint;
+	readonly half: number;
+}
+/** The side of a cell that lists road pieces, and how far from a piece a cell still lists it, in meters. */
+const PIECE_CELL = 16;
+const PIECE_REACH = 14;
+let roadPieces: Map<number, RoadPiece[]> | undefined;
+const pieceKey = (i: number, j: number) => i * 4096 + j;
+const pieceCell = (value: number) => Math.floor(value / PIECE_CELL) + 2048;
+
+/** The road pieces that pass near a point, or nothing far from every road. */
+function piecesNear(x: number, z: number): readonly RoadPiece[] {
+	if (!roadPieces) {
+		roadPieces = new Map();
+		for (const { points, half } of ROADS)
+			for (let k = 0; k + 1 < points.length; k++) {
+				const [a, b] = [points[k] as RoadPoint, points[k + 1] as RoadPoint];
+				const [i0, i1] = [Math.min(a.x, b.x) - PIECE_REACH, Math.max(a.x, b.x) + PIECE_REACH];
+				const [j0, j1] = [Math.min(a.z, b.z) - PIECE_REACH, Math.max(a.z, b.z) + PIECE_REACH];
+				for (let i = pieceCell(i0); i <= pieceCell(i1); i++)
+					for (let j = pieceCell(j0); j <= pieceCell(j1); j++) {
+						const list = roadPieces.get(pieceKey(i, j));
+						if (list) list.push({ a, b, half });
+						else roadPieces.set(pieceKey(i, j), [{ a, b, half }]);
+					}
+			}
+	}
+	return roadPieces.get(pieceKey(pieceCell(x), pieceCell(z))) ?? [];
+}
+
+/**
+ * The height of the drawn surface at a point, in meters: a road's crowned asphalt, its flat shoulder
+ * or its falling skirt, or the bare ground. An object by a road stands on it.
+ */
+export function drawnGround(x: number, z: number): number {
+	const ground = groundHeight(x, z);
+	if (roadEdge(x, z) > ROAD_VERGE + ROAD_SKIRT + 0.5) return ground;
+	let [near, wide, line] = [Infinity, 0, 0];
+	for (const { a, b, half } of piecesNear(x, z)) {
+		const [dx, dz] = [b.x - a.x, b.z - a.z];
+		const t = Math.max(
+			0,
+			Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)),
+		);
+		const d = hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+		if (d < near) [near, wide, line] = [d, half, a.y + (b.y - a.y) * t];
+	}
+	if (near <= wide) return line + ROAD_LIFT + ROAD_CROWN * (1 - (near / wide) ** 2);
+	const shoulder = line + ROAD_LIFT - VERGE_DROP;
+	const past = near - wide - ROAD_VERGE;
+	if (past <= 0) return shoulder;
+	if (past >= ROAD_SKIRT) return ground;
+	return Math.max(ground, shoulder + ((line + SKIRT_END - shoulder) * past) / ROAD_SKIRT);
 }
 
 /**
@@ -835,6 +940,16 @@ function nearestTerraceWall(x: number, z: number): { d: number; nx: number; nz: 
 	return { d: bestD, nx: bestX, nz: bestZ };
 }
 
+/** How far from a terrace wall the soil and the old leaves that gather at it reach, in meters. */
+const WALL_FOOT = 1.8;
+
+/** How much dark soil lies at the foot of a terrace's wall, from 0 away from it to 1 beside it. */
+export function terraceFoot(x: number, z: number): number {
+	growPlan();
+	if (!terracedAt(x, z)) return 0;
+	return Math.max(0, 1 - nearestTerraceWall(x, z).d / WALL_FOOT);
+}
+
 /** A place moved just clear of the terrace wall it stands on, so a tree's trunk does not rise through it. */
 function offTerraceWall(x: number, z: number): readonly [number, number] {
 	const { d, nx, nz } = nearestTerraceWall(x, z);
@@ -1153,8 +1268,8 @@ export function wayOf(lot: Lot): { x: number; y: number; z: number }[] | undefin
 /** The cells of the ground's canopy grid, in meters, and how many trees close a cell. */
 const CANOPY_CELL = 8;
 const CANOPY_FULL = 1.2;
-/** How much an olive counts toward closing a cell of the canopy, since its crown is small. */
-const OLIVE_SHADE = 0.7;
+/** How much an olive counts toward closing a cell of the canopy: its crown is small and open, so grass grows under it. */
+const OLIVE_SHADE = 0.15;
 const CANOPY_SIDE = Math.ceil(GROUND / CANOPY_CELL) + 1;
 
 /** How much of the ground at each cell lies under the trees given, from 0 to 1, spread a little. */
@@ -1194,14 +1309,17 @@ export function canopyAt(x: number, z: number): number {
 	return top * (1 - t) + bottom * t;
 }
 
-/** Places the shrubs and climbing flowers of the plots and the roadsides. */
+/** How far from a road the bushes that people planted reach, in meters. */
+const ROADSIDE = 5;
+
+/** Places the shrubs of the plots and the roadsides, and the wild scrub of the open ground. */
 function placeShrubs(): ShrubSpot[] {
 	const next = random(211);
 	const spots: ShrubSpot[] = [];
-	const add = (x: number, z: number, scale: number, flower: boolean) => {
+	const add = (x: number, z: number, scale: number, wild: boolean) => {
 		if (read(edgeGrid, x, z) < 0.8 || inland(x, z) < 5) return;
 		if (inWater(x, z)) return;
-		spots.push({ x, y: groundHeight(x, z) - 0.1, z, scale, flower });
+		spots.push({ x, y: groundHeight(x, z) - 0.1, z, scale, wild });
 	};
 	for (const lot of LOTS) {
 		const [w, back, front] = lot.plot;
@@ -1226,7 +1344,7 @@ function placeShrubs(): ShrubSpot[] {
 				GOLF.z - 200 + j * 5 + (next() - 0.5) * 4,
 			];
 			const scale = 0.9 + next() * 1.1;
-			if (golfShare(x, z) > 0.02 && slopeAt(x, z) > BANK_SCRUB) add(x, z, scale, false);
+			if (golfShare(x, z) > 0.02 && slopeAt(x, z) > BANK_SCRUB) add(x, z, scale, true);
 		}
 	// The town's yards fill with shrubs between the houses.
 	for (let i = -70; i <= 40; i++)
@@ -1265,7 +1383,7 @@ function placeShrubs(): ShrubSpot[] {
 				: clumps.fbm2(x * 0.022 + 13, z * 0.022 + 5, 2) > 0.02
 					? 0.75
 					: 0.1;
-			if (next() < drift) add(x, z, 0.8 + next() * 1.4, false);
+			if (next() < drift) add(x, z, 0.8 + next() * 1.4, read(edgeGrid, x, z) > ROADSIDE);
 		}
 	return spots;
 }
@@ -1316,7 +1434,7 @@ export const fillSpots = (): readonly TreeSpot[] => growPlan().fills;
 export const shrubSpots = (): readonly ShrubSpot[] => growPlan().shrubs;
 
 /** The fingerprint of the stored plan, which the plan tests and the browser test both hold it to. */
-export const PLAN_FINGERPRINT = 2604729754;
+export const PLAN_FINGERPRINT = 2413478600;
 
 /**
  * A number that changes with any road, house, tree, wall or sample of the ground, to the millimeter. A

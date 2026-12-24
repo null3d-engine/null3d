@@ -1147,8 +1147,8 @@ struct Surface {
 #ifdef CUSTOM_FACE_SHADE
     /// How far each light that casts shadows fades, from 0 to 1, where the mesh's own normal turns
     /// away from it. A normal map can light a triangle that faces away from the light, and a material
-    /// that casts both faces then shows the triangle's dark shape. The fade reaches zero before the
-    /// first such triangle. It is zero unless the function sets it.
+    /// that casts both faces then shows the triangle's dark shape. On a smooth, even shape the
+    /// fade reaches zero before the first such triangle. It is zero unless the function sets it.
     faceShade: f32,
 #endif
     /// The unit normal that lights the surface's diffuse and ambient light, in world space, where a
@@ -1173,6 +1173,13 @@ struct Surface {
     /// How much of the light behind the surface passes through it, from 0 to 1, in place of that
     /// share of its diffuse light, where the material lets light through.
     transmission: f32,
+#ifdef CUSTOM_TRANSMISSION_COLOR
+    /// The linear color that the light from behind takes as it passes through by `transmission`. It
+    /// is the base color as `defaultSurface` gives it unless the function sets it. The light that the
+    /// surface reflects then keeps a color of its own, as a pale film on stained glass does, or the
+    /// deep of a sea over its bed.
+    transmissionColor: vec3f,
+#endif
     /// The thickness of the volume under the surface, in the mesh's own units, which bends the
     /// light that passes through: 0 for a thin wall. Over it, the volume's color tints the light
     /// that passes through a thin surface.
@@ -1627,6 +1634,10 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     // The surface's occlusion multiplies screen-space occlusion unless the function says it
     // already holds that shade.
     s.occlusionByMinimum = false;
+#endif
+#ifdef CUSTOM_TRANSMISSION_COLOR
+    // The light from behind takes the base color unless the function names another.
+    s.transmissionColor = s.baseColor;
 #endif
 #endif
 #ifdef TRANSMISSION
@@ -2801,7 +2812,11 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         transmission_row.attenuation,
         object_scale,
         volume_dispersion,
+#ifdef CUSTOM_TRANSMISSION_COLOR
+    ) * (s.transmissionColor * (1.0 - pbr.metalness)) * (1.0 - fresnel);
+#else
     ) * pbr.diffuse * (1.0 - fresnel);
+#endif
 #ifdef TONE_MAP
     let emitted = s.emissive * engine_frame.output.exposure;
     let outgoing = reflected - diffuse_light * share + emitted;

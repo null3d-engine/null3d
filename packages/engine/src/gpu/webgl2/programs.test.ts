@@ -476,7 +476,7 @@ describe("WebGL2 links that Safari's Metal translator broke", () => {
 			meshPrepass: true,
 		};
 		const context = fakeContext(['']);
-		const program = createProgram(context.gl, mesh, PERMUTATION_PREPASS, true);
+		const program = createProgram(context.gl, mesh, PERMUTATION_PREPASS, 'mask');
 		expect(program.source.fragment.source).toContain('precision highp float;');
 		expect(program.source.fragment.source).toContain('surface_mask = vec4(1.0);');
 	});
@@ -511,7 +511,7 @@ describe('WebGL2 programs that wait their turn to compile', () => {
 		} as unknown as WebGL2RenderingContext;
 		const queue = new ProgramQueue(gl, COMPLETED);
 		const programs = Array.from({ length: count }, () =>
-			createProgram(gl, template, 0, false, true),
+			createProgram(gl, template, 0, undefined, true),
 		);
 		for (const program of programs) queue.add(program);
 		return { queue, programs, linked, done, lost, gl };
@@ -544,12 +544,16 @@ describe('WebGL2 programs that wait their turn to compile', () => {
 
 	it('compile in the order that frames asked for them, ahead of the early ones', () => {
 		const { queue, programs, linked, done, gl } = queueOf(COMPILES_AT_ONCE);
-		const early = Array.from({ length: 4 }, () => createProgram(gl, template, 0, false, true));
+		const early = Array.from({ length: 4 }, () => createProgram(gl, template, 0, undefined, true));
 		for (const program of early) {
 			program.early = 'listed';
 			queue.add(program);
 		}
-		const [fresh, taken, next] = [createProgram(gl, template, 0, false, true), early[2], early[3]];
+		const [fresh, taken, next] = [
+			createProgram(gl, template, 0, undefined, true),
+			early[2],
+			early[3],
+		];
 		queue.add(fresh);
 		for (const program of [taken, next] as Program[]) {
 			program.early = undefined;

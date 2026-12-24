@@ -28,6 +28,7 @@ use crate::instances::{BatchTable, InstanceBatch};
 use crate::jobs::JobSystem;
 use crate::layers::shares_layer;
 use crate::levels::{DrawRange, LevelLink, LevelRule, Picked};
+use crate::memory::{MemoryUse, vec_bytes};
 use crate::occlusion::OcclusionBuffer;
 use crate::shared::SharedMut;
 use crate::world::{SphereArrays, UNBOUNDED_RADIUS};
@@ -1014,6 +1015,23 @@ pub struct CullSpace {
 }
 
 impl CullSpace {
+    /// The bytes that the working space's arrays hold and use.
+    pub fn memory_use(&self) -> MemoryUse {
+        let mut use_ = MemoryUse::default();
+        for array in [
+            &self.scratch,
+            &self.run_offsets,
+            &self.run_counts,
+            &self.run_hidden,
+            &self.run_positions,
+            &self.histograms,
+            &self.cursors,
+        ] {
+            use_.add(vec_bytes(array));
+        }
+        use_
+    }
+
     /// Makes room to cull `rows` rows in `runs` runs, `by_row_runs` of them looking up their rows'
     /// buckets, into `buckets` buckets, or fails when memory cannot grow. Room only grows.
     pub fn try_reserve(
@@ -1047,6 +1065,15 @@ pub struct BucketedCull {
 }
 
 impl BucketedCull {
+    /// The bytes that the output's arrays hold and use.
+    pub fn memory_use(&self) -> MemoryUse {
+        let mut use_ = MemoryUse::default();
+        for array in [&self.indices, &self.bucket_starts] {
+            use_.add(vec_bytes(array));
+        }
+        use_
+    }
+
     /// Makes room for `rows` words in the list and for `buckets` buckets, or fails when memory
     /// cannot grow. Room only grows. An output without enough room for either loses what it listed.
     /// So call it just before the cull that fills the output, once no upload reads the list. Rows

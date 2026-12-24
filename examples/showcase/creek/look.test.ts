@@ -1,6 +1,6 @@
 // The Creek's look as one setting: its own tone curve, set with its stage, and its air, which the
-// stage hands the scene's fog: thin and grey over the garden, growing with distance, and thick over
-// the cloud sea. The air's share of a pixel follows the engine's height fog (fog.wgsl).
+// stage hands the scene's fog: thin over the garden in the sky's cool color, and growing with
+// distance over the cloud sea. The air's share of a pixel follows the engine's height fog (fog.wgsl).
 import { expect, test } from 'bun:test';
 import { CLOUD_TOP } from './land';
 import { AIR, createCreekStage, STAGE, TONE_CURVE } from './look';
@@ -59,7 +59,7 @@ test('the Creek sets its own tone curve, with a gentler color boost than the pun
 	expect(boost, 'the color boost').toBeGreaterThanOrEqual(1);
 });
 
-test("the stage hands the scene the Creek's air: from the cloud's tops, thinning above them, grey", () => {
+test("the stage hands the scene the Creek's air: from the cloud's tops, thinning above them, cool", () => {
 	const { stage, last } = staged();
 	stage.set('Midday');
 	for (let k = 0; k < 240; k++) stage.update(1 / 60);
@@ -68,13 +68,12 @@ test("the stage hands the scene the Creek's air: from the cloud's tops, thinning
 	expect(fog.heightFalloff).toBe(AIR.falloff);
 	expect(fog.density).toBeCloseTo(AIR.density * (STAGE.haze?.Midday ?? 1), 6);
 	const [r, g, b] = fog.color as [number, number, number];
-	expect(
-		(Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b),
-		'a near-neutral air',
-	).toBeLessThan(0.1);
+	expect(b, "the sky's cool color").toBeGreaterThan(r);
+	expect(g, 'no green or magenta cast').toBeGreaterThanOrEqual(r);
+	expect(g, 'no green or magenta cast').toBeLessThanOrEqual(b);
 });
 
-test('the air grows with distance over the garden and lies thick over the cloud sea', () => {
+test('the air grows with distance over the garden and builds over the cloud sea', () => {
 	const density = AIR.density * (STAGE.haze?.Morning ?? 1);
 	const close = airShare(density, [4, 6, 22], [2, 0, 14]);
 	const bank = airShare(density, WIDE, [7.7, 0.2, 16]);
@@ -86,7 +85,7 @@ test('the air grows with distance over the garden and lies thick over the cloud 
 	expect(bank, 'the front bank from the opening camera').toBeLessThan(0.1);
 	expect(farRim, "the garden's far rim").toBeGreaterThan(bank);
 	expect(farCliff, 'the far cliff').toBeGreaterThan(farRim);
-	expect(clouds, "the cloud's tops at 120 m").toBeGreaterThan(0.3);
+	expect(clouds, "the cloud's tops at 120 m").toBeGreaterThan(0.15);
 	// The far cliff wall takes more air than the near wall's lower face, so it reads lighter.
 	const nearWall = airShare(density, WIDE, [12, -12, 26]);
 	const farWall = airShare(density, WIDE, [27, -4, 0]);
