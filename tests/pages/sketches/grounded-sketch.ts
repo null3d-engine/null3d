@@ -6,6 +6,8 @@
 // `sun=low` rakes the ground, and `sun=45` puts the high sun at that many degrees;
 // `sun=lamp` lights the stone by a lamp alone, which `view=back` sees from the shaded side; `view=far` steps back; `view=stone` and `view=root` come close,
 // and `view=back` and `view=side` see the stone away from the sun and across its light;
+// `view=ball` shows a smooth ball in place of the uneven stones, whose normal map bends the light far
+// around it, so the triangles behind the light's edge show where they cast shadows on themselves;
 // `ground=wide` stretches the ground far past the view, so the sun's shadow maps turn coarse;
 // `edge` and `height` change the band.
 import { defineSketch, type SketchContext, type Texture } from '@null3d/engine';
@@ -85,6 +87,9 @@ const stoneHeight = (u: number, v: number) => {
 	const crack = Math.min(1, Math.abs(noise(u * 5, v * 5, 5, 3) - 0.5) * 14);
 	return (broad + noise(u * 40, v * 40, 40, 4) * 0.2) * (0.45 + 0.55 * crack);
 };
+/** One round hollow, whose slopes light places that the flat surface would leave dark. */
+const bowlHeight = (u: number, v: number) =>
+	1 - Math.sqrt(Math.max(0.1, 1 - 2.9 * ((u - 0.5) ** 2 + (v - 0.5) ** 2)));
 /** Bricks in rows, with sunk mortar. */
 const brickHeight = (u: number, v: number) => {
 	const row = v * 8;
@@ -167,6 +172,17 @@ const stone =
 		] as Point;
 	};
 
+/** A ball that sinks into the ground by a fifth. */
+const ball = (x: number, z: number) => (u: number, v: number) => {
+	const turn = -u * Math.PI * 2;
+	const fall = Math.min(Math.max(1 - v, 2e-3), 1 - 2e-3) * Math.PI;
+	return [
+		x + 0.6 * Math.cos(turn) * Math.sin(fall),
+		hill(x, z) + 0.36 + 0.6 * Math.cos(fall),
+		z + 0.6 * Math.sin(turn) * Math.sin(fall),
+	] as Point;
+};
+
 /** A trunk whose foot flares into five roots. */
 const trunk = (x: number, z: number) => (u: number, v: number) => {
 	const turn = -u * Math.PI * 2;
@@ -192,6 +208,7 @@ const VIEWS = {
 	stone: { fov: 45, position: [-0.9, 0.95, 2.6], target: [-0.9, 0.2, 0.5] },
 	back: { fov: 45, position: [-0.7, 0.9, -1.9], target: [-1.1, 0.15, 0.2] },
 	side: { fov: 45, position: [-2.3, 0.95, -1.6], target: [-1.1, 0.15, 0.2] },
+	ball: { fov: 40, position: [-1.1, 0.9, 2.6], target: [-1.1, 0.4, 0.2] },
 	root: { fov: 45, position: [1.9, 1.05, 2.6], target: [1.75, 0.15, 0.1] },
 } satisfies Record<string, { fov: number; position: Point; target: Point }>;
 
@@ -205,16 +222,17 @@ export default defineSketch(async (ctx) => {
 		castShadows: true,
 	});
 	scene.createAmbientLight({ color: '#b9cfe8', intensity: LOW ? 1.4 : 1.6 });
+	const view = VIEWS[switches.get('view') as keyof typeof VIEWS] ?? VIEWS.near;
 	if (LAMP)
 		scene.createSpotLight({
-			position: [-0.5, 1.7, 3.6],
+			// Beside the ball, the light's edge runs across the view.
+			position: view === VIEWS.ball ? [-4.5, 1, 1.5] : [-0.5, 1.7, 3.6],
 			target: [-1, 0.1, 0.4],
 			intensity: 160,
 			range: 20,
 			angle: 0.8,
 			castShadows: true,
 		});
-	const view = VIEWS[switches.get('view') as keyof typeof VIEWS] ?? VIEWS.near;
 	const eye = view.position;
 	const camera = scene.createPerspectiveCamera({ near: 0.05, far: 200, ...view });
 	scene.setActiveCamera(camera);
@@ -264,7 +282,10 @@ export default defineSketch(async (ctx) => {
 	const grey = (h: number): Point => [70 + 95 * h, 68 + 92 * h, 62 + 86 * h];
 	const rock = objectMaps(ctx, stoneHeight, (_, __, h) => grey(h), 5);
 	const stones = material(rock);
-	place(sheet(120, 60, stone(3, 0.75, -1.1, 0.2), [3, 1.5]), stones);
+	if (view === VIEWS.ball) {
+		const hollow = objectMaps(ctx, bowlHeight, () => [150, 145, 138], 60);
+		place(sheet(128, 64, ball(-1.1, 0.2), [1, 1]), material(hollow));
+	} else place(sheet(120, 60, stone(3, 0.75, -1.1, 0.2), [3, 1.5]), stones);
 	place(sheet(120, 60, stone(5, 0.95, -3.3, -0.9, 0.38), [4, 2]), stones);
 	place(sheet(90, 45, stone(8, 0.4, 0.25, 0.75), [2, 1]), material(rock, 0.1));
 
