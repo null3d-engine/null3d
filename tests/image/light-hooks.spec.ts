@@ -1,6 +1,7 @@
-// The surface's two light hooks on every tier, drawn by `light-hooks-sketch.ts`: a normal for the
-// sky's light alone (`s.ambientNormal`), and the switch that joins the surface's occlusion with
-// screen-space ambient occlusion by the smaller of the two (`s.occlusionByMinimum`).
+// The surface's light hooks on every tier, drawn by `light-hooks-sketch.ts`: a normal for the
+// sky's light alone (`s.ambientNormal`), the switch that joins the surface's occlusion with
+// screen-space ambient occlusion by the smaller of the two (`s.occlusionByMinimum`), and the color of
+// the light that passes through the surface (`s.transmissionColor`).
 //
 // Each test draws the cases it needs and compares them pixel by pixel. A material that names a
 // hook and leaves it at its default draws the picture of a material that names none, down to the
@@ -122,5 +123,25 @@ for (const tier of TIERS) {
 		// Without ambient occlusion, both joins give the surface's own occlusion.
 		const alone = differing(unshaded, await room('minimum', 'off'));
 		expect(alone, `${alone} pixels differ without ambient occlusion`).toBe(0);
+	});
+
+	test(`the light that passes through a surface takes a color of its own on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		for (const glass of ['clear', 'rough', 'thick']) {
+			const pass = (color: string) => draw(page, tier, `hook=pass&glass=${glass}&color=${color}`);
+			const plain = await pass('plain');
+			// Named and given the glass's own color, the hook draws the plain picture.
+			const same = differing(plain, await pass('same'));
+			expect(same, `${same} pixels of ${glass} glass differ at the glass's own color`).toBe(0);
+			// All the diffuse light passes, so the color of the surface shows nowhere.
+			const apart = differing(plain, await pass('apart'));
+			expect(apart, `${apart} pixels of ${glass} glass show the surface's color`).toBe(0);
+			const white = differing(plain, await pass('white'));
+			expect(white, `${white} pixels of ${glass} glass change with the color`).toBeGreaterThan(
+				ACTS,
+			);
+		}
 	});
 }

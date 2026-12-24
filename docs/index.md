@@ -35,6 +35,7 @@ Each `api/` page links to its API reference, which the engine's doc comments gen
 - Working with a coding agent: [Working with AI agents](guides/agents.md).
 - Shipping: [Hosting and cross-origin isolation](getting-started/hosting.md) and [Deploying](guides/deploying.md). To add a scene to a website that has its own build, see [Add null3D to an existing website](guides/existing-websites.md).
 - Before you publish a game: [Choose the devices that your game supports](guides/choose-devices.md).
+- A scene that looks like the best current games: [The AAA look](guides/aaa-look.md) lists every technique and its setting.
 - A slow scene: the [performance guide](guides/performance.md), [Phones and tablets](guides/phones.md) and [Quality presets](concepts/quality-presets.md).
 - Common tasks: the [Cookbook](cookbook/index.md).
 - Writing an add-on: [Building an add-on](guides/add-ons.md), then [Add-on feature descriptions](api/features.md).

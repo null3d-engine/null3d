@@ -20,14 +20,11 @@ pub const fn shades_area_lights(template: u32) -> bool {
         || template == template::LINE_LIT
 }
 
-/// Whether the lit templates shade area lights, and the pipelines that the switch waits for.
+/// Whether the lit templates shade area lights.
 #[derive(Debug, Default)]
 pub struct AreaShading {
     /// True while the lit templates draw with their `AREA_LIGHTS` builds.
     on: bool,
-    /// The ids of the `AREA_LIGHTS` pipelines that must be built before area shading turns on,
-    /// empty before they are asked for.
-    waiting: Vec<u32>,
 }
 
 impl AreaShading {
@@ -49,35 +46,18 @@ impl AreaShading {
         pipelines_built: u32,
     ) -> bool {
         if !wanted {
-            self.waiting.clear();
             return std::mem::replace(&mut self.on, false);
         }
-        if self.on {
+        let with = |key: PipelineKey| {
+            (shades_area_lights(key.template) && key.permutation & permutation::AREA_LIGHTS == 0)
+                .then_some(PipelineKey {
+                    permutation: key.permutation | permutation::AREA_LIGHTS,
+                    ..key
+                })
+        };
+        if self.on || (pipelines_built != 0 && !pipelines.others_built(with, pipelines_built)) {
             return false;
         }
-        if pipelines_built != 0 {
-            if self.waiting.is_empty() {
-                for k in 0..pipelines.keys().len() {
-                    let key = pipelines.keys()[k];
-                    if shades_area_lights(key.template)
-                        && key.permutation & permutation::AREA_LIGHTS == 0
-                    {
-                        let with = key.permutation | permutation::AREA_LIGHTS;
-                        let id = pipelines.id(PipelineKey {
-                            permutation: with,
-                            ..key
-                        });
-                        self.waiting.push(id);
-                    }
-                }
-                if !self.waiting.is_empty() {
-                    return false;
-                }
-            } else if !pipelines.all_built(self.waiting.iter().copied(), pipelines_built) {
-                return false;
-            }
-        }
-        self.waiting.clear();
         self.on = true;
         true
     }

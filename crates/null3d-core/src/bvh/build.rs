@@ -126,12 +126,23 @@ struct Task {
 }
 
 /// Working space for [`build_sah`]: the stack of nodes waiting to be split, and the packed
-/// boxes.
+/// boxes. [`build_sah_parallel`] also keeps the parts that the job workers build, and one copy of
+/// a part's boxes and ids for each thread, which its count of each part's nodes splits.
 #[derive(Clone, Debug, Default)]
 pub struct SahScratch {
     tasks: Vec<Task>,
     subtasks: Vec<SubTask>,
     boxes: Vec<Box4>,
+    copy_boxes: Vec<Box4>,
+    copy_ids: Vec<u32>,
+}
+
+/// The room that a list of a tree's build takes when it must grow to hold `n` entries: a sixty-fourth
+/// more. A scene that gains a few items lists them again in the same room, and a list that moves
+/// to a larger buffer needs a free run of memory of its new size, which a heap near its cap may
+/// not have.
+pub(super) const fn room_for(n: usize) -> usize {
+    n + n / 64
 }
 
 impl SahScratch {
@@ -143,8 +154,10 @@ impl SahScratch {
             self.tasks.try_reserve_exact(tasks - self.tasks.len())?;
         }
         if self.boxes.capacity() < primitives {
-            self.boxes
-                .try_reserve_exact(primitives - self.boxes.len())?;
+            // Each build loads the boxes afresh, so the old buffer goes before the larger one
+            // comes, and the two are never held at once.
+            self.boxes = Vec::new();
+            self.boxes.try_reserve_exact(room_for(primitives))?;
         }
         Ok(())
     }
@@ -211,6 +224,21 @@ fn load(boxes: &mut Vec<Box4>, ids: &[u32], box_of: &impl Fn(u32) -> Aabb) -> Pa
         bounds,
         centres,
     }
+}
+
+/// The box of the root of a tree over `count` primitives, whose boxes `box_of` gives, without
+/// building the tree: the box around every primitive, widened as each node widens its children's
+/// boxes. It is the box that [`build_sah`]'s root gives, to the bit, so a query can bound an item
+/// before its tree is built. No primitives give the empty box.
+pub fn tree_bounds(count: u32, box_of: impl Fn(u32) -> Aabb) -> Aabb {
+    if count == 0 {
+        return Aabb::EMPTY;
+    }
+    let mut bounds = Box4::EMPTY;
+    for i in 0..count {
+        bounds.grow(&Box4::of(&box_of(i)));
+    }
+    bounds.aabb().widened()
 }
 
 /// Builds a tree over the primitives that `order[range]` lists, whose boxes `box_of` gives, and
@@ -290,13 +318,16 @@ struct SubTask {
 /// Builds one tree per run of `groups` over the primitives that `order` lists, whose boxes
 /// `box_of` gives, with the same splits as [`build_sah`], and writes each run's root node to
 /// `roots`. Returns how many node slots the trees use, from the first: `nodes` holds the trees
-/// there.
+/// there, with no slot left empty.
 ///
 /// One thread splits the parts of more than [`GRAIN`](super::GRAIN) primitives, and the job
-/// workers build the smaller parts' subtrees at once. A part of `m` primitives writes its nodes
-/// into its own `m - 1` slots, and empties the slots it leaves unused, so the tree is the same for
-/// any number of threads and a refit can walk every slot. It allocates nothing once `nodes` and
-/// the scratch have room for [`node_room`](super::morton::node_room) nodes and the primitives.
+/// workers build the smaller parts' subtrees at once. A part's subtree has as many nodes as its
+/// splits make, which only a build shows, so the workers first split a copy of each part and count
+/// its nodes. Each part then takes exactly that many slots, after the parts before it, and the
+/// workers build each part again into its own slots. The build depends only on its input, so the
+/// second build makes the nodes that the first counted, and the tree is the same for any number of
+/// threads. The node list holds exactly the tree, where room for the most nodes that any split
+/// could make would take a node for every primitive.
 ///
 /// # Errors
 /// When `nodes` or the scratch cannot grow.
@@ -317,23 +348,24 @@ pub fn build_sah_parallel(
     assert!((1..=child::MAX_LEAF_COUNT).contains(&max_leaf));
     assert!(order.len() as u64 <= u64::from(child::MAX_PRIMITIVES));
     assert!(roots.len() >= groups.len());
-    let room = super::morton::node_room(order.len() as u32, groups.len() as u32);
-    grow(nodes, room, Node::EMPTY)?;
     scratch.try_reserve(order.len())?;
-    if scratch.subtasks.capacity() < order.len() / 2 {
-        scratch
-            .subtasks
-            .try_reserve_exact(order.len() / 2 - scratch.subtasks.len())?;
-    }
+    let threads = jobs.thread_count() as usize;
+    let copies = threads * super::GRAIN as usize;
+    grow(&mut scratch.copy_boxes, copies, Box4::EMPTY)?;
+    grow(&mut scratch.copy_ids, copies, 0)?;
     let all = load(&mut scratch.boxes, order, &box_of);
     let boxes = &mut scratch.boxes[..];
     scratch.subtasks.clear();
     scratch.tasks.clear();
+    // The upper nodes, which this thread splits, come first. Their count is not known until the
+    // splits end, so the list grows as they come.
+    nodes.clear();
     let mut next = 0u32;
     for (g, run) in groups.iter().enumerate() {
         assert!(!run.is_empty() && run.end <= all.end);
         let (bounds, centres) = bounds_of(&boxes[run.start as usize..run.end as usize]);
         roots[g] = next;
+        push_node(nodes)?;
         scratch.tasks.push(Task {
             node: next,
             part: Part {
@@ -353,6 +385,10 @@ pub fn build_sah_parallel(
                 let word = if len <= max_leaf {
                     child::leaf(part.start, len)
                 } else if len > super::GRAIN {
+                    push_node(nodes)?;
+                    if scratch.tasks.len() == scratch.tasks.capacity() {
+                        scratch.tasks.try_reserve(1)?;
+                    }
                     scratch.tasks.push(Task {
                         node: next,
                         part: *part,
@@ -361,6 +397,9 @@ pub fn build_sah_parallel(
                     next += 1;
                     next - 1
                 } else {
+                    if scratch.subtasks.len() == scratch.subtasks.capacity() {
+                        scratch.subtasks.try_reserve(1)?;
+                    }
                     scratch.subtasks.push(SubTask {
                         parent: task.node,
                         slot: slot as u32,
@@ -375,44 +414,91 @@ pub fn build_sah_parallel(
             nodes[task.node as usize] = node;
         }
     }
+    // Each part's nodes, counted on a copy of its boxes and ids, which the count's splits reorder.
+    let shared_subtasks = SharedMut::new(&mut scratch.subtasks[..]);
+    let (shared_boxes, shared_ids) = (
+        SharedMut::new(&mut scratch.copy_boxes[..]),
+        SharedMut::new(&mut scratch.copy_ids[..]),
+    );
+    let parts = scratch.subtasks.len() as u32;
+    let primitives = scratch.subtasks.iter().map(|sub| sub.part.len()).sum();
+    {
+        let (boxes, order) = (&*boxes, &*order);
+        jobs.parallel_for_work(parts, 1, primitives, &|range, worker| {
+            let at = worker.index() * super::GRAIN as usize;
+            for k in range {
+                // SAFETY: each chunk reads and writes only its own parts, and each thread writes
+                // only its own copy, of GRAIN entries, which holds any part a worker builds.
+                let sub = unsafe { &mut shared_subtasks.slice(k as usize, 1)[0] };
+                let (s, len) = (sub.part.start as usize, sub.part.len() as usize);
+                let (copy_boxes, copy_ids) =
+                    unsafe { (shared_boxes.slice(at, len), shared_ids.slice(at, len)) };
+                copy_boxes.copy_from_slice(&boxes[s..s + len]);
+                copy_ids.copy_from_slice(&order[s..s + len]);
+                sub.base = build_subtree(copy_boxes, copy_ids, None, sub, max_leaf);
+            }
+        });
+    }
     // Each part's slots follow the upper nodes, in part order.
+    let mut total = next as usize;
     for sub in &mut scratch.subtasks {
-        sub.base = next;
-        next += sub.part.len() - 1;
+        let count = sub.base;
+        sub.base = total as u32;
+        total += count as usize;
         nodes[sub.parent as usize].children[sub.slot as usize] = sub.base;
     }
-    debug_assert!(next as usize <= room);
+    if nodes.capacity() < total {
+        // The upper nodes move to a list of the exact size. The old list goes first, so the two
+        // are never held at once.
+        let mut upper = Vec::new();
+        upper.try_reserve_exact(nodes.len())?;
+        upper.extend_from_slice(nodes);
+        *nodes = Vec::new();
+        nodes.try_reserve_exact(room_for(total))?;
+        nodes.extend_from_slice(&upper);
+    }
+    grow(nodes, total, Node::EMPTY)?;
+    // Every part's slots lie inside the list, which the writes below rely on in every build.
+    assert!(nodes.len() >= total);
     let shared_nodes = SharedMut::new(&mut nodes[..]);
     let shared_boxes = SharedMut::new(boxes);
     let shared_ids = SharedMut::new(order);
     let subtasks = &scratch.subtasks;
-    let primitives = subtasks.iter().map(|sub| sub.part.len()).sum();
-    jobs.parallel_for_work(subtasks.len() as u32, 1, primitives, &|range, _| {
-        for sub in &subtasks[range.start as usize..range.end as usize] {
+    let ends = |k: usize| subtasks.get(k + 1).map_or(total as u32, |next| next.base);
+    jobs.parallel_for_work(parts, 1, primitives, &|range, _| {
+        let (first, last) = (range.start as usize, range.end as usize);
+        for (k, sub) in subtasks[first..last]
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (first + i, s))
+        {
             let (s, len) = (sub.part.start as usize, sub.part.len() as usize);
+            let slots = (ends(k) - sub.base) as usize;
             // SAFETY: each part owns its run of the boxes and ids and its node slots, which no
-            // other part touches.
+            // other part touches, and the slots lie inside the list.
             let (boxes, ids, mine) = unsafe {
                 (
                     shared_boxes.slice(s, len),
                     shared_ids.slice(s, len),
-                    shared_nodes.slice(sub.base as usize, len - 1),
+                    shared_nodes.slice(sub.base as usize, slots),
                 )
             };
-            build_subtree(boxes, ids, mine, sub, max_leaf);
+            build_subtree(boxes, ids, Some(mine), sub, max_leaf);
         }
     });
-    Ok(next)
+    Ok(total as u32)
 }
 
-/// Builds one part's subtree into its own node slots, depth first, and empties the slots left.
+/// Builds one part's subtree depth first, into its own node slots `mine` when given, and returns
+/// how many nodes it makes. Without slots it only counts them. A subtree that needs more slots than
+/// `mine` holds stops the build: indexing past the slots fails in every build.
 fn build_subtree(
     boxes: &mut [Box4],
     ids: &mut [u32],
-    mine: &mut [Node],
+    mut mine: Option<&mut [Node]>,
     sub: &SubTask,
     max_leaf: u32,
-) {
+) -> u32 {
     let start = sub.part.start;
     let local = Part {
         start: 0,
@@ -435,12 +521,14 @@ fn build_subtree(
             };
             node.set_child(slot, word, &p.bounds.aabb());
         }
-        mine[at as usize] = node;
+        if let Some(mine) = mine.as_deref_mut() {
+            mine[at as usize] = node;
+        }
     }
-    mine[next..].fill(Node::EMPTY);
+    next as u32
 }
 
-fn push_node(nodes: &mut Vec<Node>) -> Result<u32, TryReserveError> {
+pub(super) fn push_node(nodes: &mut Vec<Node>) -> Result<u32, TryReserveError> {
     if nodes.len() == nodes.capacity() {
         nodes.try_reserve(1)?;
     }

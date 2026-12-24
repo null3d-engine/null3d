@@ -962,6 +962,61 @@ fn off_the_shore(rise: vec2f) -> vec2f {
     return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
 }
 
+/// The bed's rise for each meter farther away up to which a rise counts as a shore, and the rise from
+/// which none does.
+const SHORE_SLOPE: vec2f = vec2f(0.3, 0.6);
+
+/// The part of `rise`, the offset to the horizon, that a lookup near a shore is held by. Past the shore
+/// the mirror holds bare sky under the bank, which would draw a pale line along the water's edge. The
+/// bed's change from one pixel to the next, `across` and `down` the picture, tells how far ahead it
+/// comes up through the surface from `depth` meters below, so no read of the scene is needed. The part
+/// shrinks with that way, and a lookup held by it ends before the shore. Only a bed that rises gently
+/// as it gets farther away along `ahead` counts. A steep side does not, and neither does the outline of
+/// a thing under water, where the ground seen comes nearer as it rises. `still` is the share of the
+/// rule that counts (`stillness`).
+fn to_shore(
+    rise: vec2f,
+    depth: f32,
+    across: vec3f,
+    down: vec3f,
+    ahead: vec2f,
+    still: f32,
+) -> vec2f {
+    let pixels = rise * frame.resolution * mirror_turn();
+    let climb = across * pixels.x + down * pixels.y;
+    let ashore = max(depth, 0.0) / max(climb.y, 1e-6);
+    let slope = climb.y / max(dot(climb.xz, ahead), 1e-6);
+    let gentle = 1.0 - smoothstep(SHORE_SLOPE.x, SHORE_SLOPE.y, slope);
+    return rise * mix(1.0, clamp(ashore / MIRROR_RISE, 1e-3, 1.0), gentle * still);
+}
+
+/// The slope that the fine ripples of a ripple strength of 1 spread the mirror by, as the root of the
+/// mean of their squares, where a pixel resolves none of them.
+const RIPPLE_SPREAD: f32 = 0.06;
+
+/// The spread of the mirror up to which the whole shore rule counts, and the spread from which none of
+/// it does.
+const SHARP_SPREAD: vec2f = vec2f(0.026, 0.038);
+
+/// How still and smooth the water is, from 0 to 1. Waves or a current bend the mirror so much that the
+/// facets of the bed would show as seams in it. Strong ripples or a rough surface of `roughness`
+/// gather the mirror over more than the bank's image, which already softens the shore, and a gather
+/// held short of the shore would show the sky there instead. A bed that the shape describes is not the
+/// ground behind the pixel, so such water counts as moving.
+fn stillness(speed: f32, roughness: f32) -> f32 {
+    let waves = smoothstep(0.1, 0.3, material.ripple * material.waveAmplitude);
+    let spread = material.ripple * RIPPLE_SPREAD + roughness * roughness;
+    let sharp = 1.0 - smoothstep(SHARP_SPREAD.x, SHARP_SPREAD.y, spread);
+    let flows = smoothstep(0.05, 0.2, speed);
+    return (1.0 - waves) * (1.0 - flows) * sharp * (1.0 - material.bedFromShape);
+}
+
+/// How the mirror's columns and rows run against the picture's: its columns run the other way, and its
+/// rows do so on some GPU paths.
+fn mirror_turn() -> vec2f {
+    return vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+}
+
 /// How much nearer than the water a thing must stand, as a share of the water's distance, before it
 /// counts as standing in front of it. Waves lift the water off its level by less.
 const MIRROR_FRONT: f32 = 0.01;
@@ -1000,8 +1055,7 @@ fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
     // The lookup's part toward the camera, as a share of the way to the horizon.
     let nearer = -toward / dot(rise, rise);
     let down = -rise * nearer;
-    // The mirror's columns run against the picture's, and its rows do so on some GPU paths.
-    let turn = vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+    let turn = mirror_turn();
     let pixels = frame.resolution * turn;
     let long = length(down * pixels);
     if long < 1.0 {
@@ -1086,8 +1140,8 @@ fn fold_below(offset: vec2f, rise: vec2f) -> vec2f {
 /// resolves every wave keeps a glassy, sharp mirror. The four diagonal taps are held to a level that
 /// their own middle sets, raised to the center: a compact bright source then draws at the pixel whose
 /// center tap holds it, rather than once at each tap. Without the hold, a wide cone repeats the sun in
-/// five spots. Every tap stays below the horizon, `rise` away: the center by `hold_below`, and the
-/// others, which stand around it, by `fold_below`.
+/// five spots. Every tap stays below the horizon, `rise` away, and short of the shore, by `shore`
+/// (`to_shore`): the center by `hold_below`, and the others, which stand around it, by `fold_below`.
 ///
 /// At a low view, waves stretch a reflection toward the camera and hardly to the sides. So the taps
 /// close in on the line toward the horizon as `steepness`, the view's downward share, falls. Wide taps
@@ -1100,6 +1154,7 @@ fn mirror_at(
     offset: vec2f,
     radius: f32,
     rise: vec2f,
+    shore: vec2f,
     steepness: f32,
     place: vec2f,
     distance: f32,
@@ -1110,15 +1165,15 @@ fn mirror_at(
     let aside = vec2f(-ahead.y, ahead.x) * select(1.0, steepness, far > 0.0);
     let a = ahead + aside;
     let b = ahead - aside;
-    let middle = in_view(hold_below(offset, rise), rise, place, distance);
+    let middle = in_view(hold_below(offset, shore), rise, place, distance);
     let center = textureSampleLevel(mirror, mirrorSampler, uv + middle.xy, 0.0).rgb;
-    let at_p = in_view(fold_below(middle.xy + a, rise), rise, place, distance);
+    let at_p = in_view(fold_below(middle.xy + a, shore), rise, place, distance);
     let p = textureSampleLevel(mirror, mirrorSampler, uv + at_p.xy, 0.0).rgb;
-    let at_n = in_view(fold_below(middle.xy - a, rise), rise, place, distance);
+    let at_n = in_view(fold_below(middle.xy - a, shore), rise, place, distance);
     let n = textureSampleLevel(mirror, mirrorSampler, uv + at_n.xy, 0.0).rgb;
-    let at_q = in_view(fold_below(middle.xy + b, rise), rise, place, distance);
+    let at_q = in_view(fold_below(middle.xy + b, shore), rise, place, distance);
     let q = textureSampleLevel(mirror, mirrorSampler, uv + at_q.xy, 0.0).rgb;
-    let at_r = in_view(fold_below(middle.xy - b, rise), rise, place, distance);
+    let at_r = in_view(fold_below(middle.xy - b, shore), rise, place, distance);
     let r = textureSampleLevel(mirror, mirrorSampler, uv + at_r.xy, 0.0).rgb;
     let lp = luminance(p);
     let ln = luminance(n);
@@ -1146,6 +1201,26 @@ fn distance_of(depth: f32) -> f32 {
         return near * far / (near + depth * (far - near));
     }
     return far - depth * (far - near);
+}
+
+/// The depth in meters over which foam lies on the edge of water that moves.
+const EDGE_FOAM_DEPTH: f32 = 0.05;
+/// The width in meters of that band on a gentle beach.
+const EDGE_FOAM_WIDTH: f32 = 0.5;
+
+/// The foam on the shallow edge of the water: where waves of the height `lift` run up the shore, and
+/// where a current of `speed` meters a second rubs along a bank, which `flecks` break into pieces.
+/// Still, calm water has none. A band narrower than a pixel shows at the share of the pixel that it
+/// covers. At full strength, a far shore would carry a hard white line that breaks into dashes, and
+/// the dashes would sparkle as the water moves. Two measures give the band's width in pixels:
+/// `change`, how far the depth moves from one pixel to the next, and `span`, the meters of level water
+/// that a pixel covers along the view. The span holds where a crest hides all but a sliver of the band.
+fn edge_foam(depth: f32, lift: f32, speed: f32, flecks: f32, change: f32, span: f32) -> f32 {
+    let waves = min(material.ripple * material.waveAmplitude, 1.0);
+    let washed = smoothstep(0.0, 0.03, lift + 0.012 * waves);
+    let rubbed = 0.5 * smoothstep(0.1, 0.8, speed) * smoothstep(0.35, 0.65, flecks);
+    let pixels = min(EDGE_FOAM_DEPTH / max(change, 1e-5), EDGE_FOAM_WIDTH / max(span, 1e-5));
+    return (1.0 - smoothstep(0.0, EDGE_FOAM_DEPTH, depth)) * max(washed, rubbed) * min(pixels, 1.0);
 }
 
 /// The meters that a pixel covers where thin foam's lace has given way to its mean.
@@ -1206,26 +1281,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let clip = camera.viewProjection * vec4f(seen, 1.0);
     let mirrorUv = reflection_uv(clip, vec2f(0.0));
     let rise = to_horizon(seen, mirrorUv);
-    // The pixel's mirror reads the slope that it resolves as a bend of the image. The waves' slope
-    // that it cannot resolve still scatters the light, and the surface's roughness spreads it
-    // further: their spread widens the gather, so a reflected bank seen through ripples meets the
-    // sheet on a soft edge rather than on a cut one.
-    let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
     let place = input.fragCoord.xy / frame.resolution;
     let distance = distance_of(input.fragCoord.z);
-    s.reflection = mirror_at(
-        mirrorUv + off_the_shore(rise),
-        slope * MIRROR_SLOPE,
-        cone,
-        rise,
-        abs(input.viewDirection.y),
-        place,
-        distance,
-    );
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth. The depth below the surface is that gap
     // measured against the view's slope.
-    let gap = max(sceneDistance(place) - distance, 0.0);
+    let ground = sceneDistance(place);
+    let behind = ground - distance;
+    let gap = max(behind, 0.0);
     // A bed that the shape describes rides in each vertex's color, and the water reads it in place
     // of the depth behind the pixel. Its alpha is 1 on a surface that takes no vertex colors.
     let depth = mix(
@@ -1233,12 +1296,39 @@ fn surface(input: SurfaceInput) -> Surface {
         max(input.vertexColor.a, 0.0),
         material.bedFromShape,
     );
+    // The same depth with the ground above the water below zero, so that its change on screen holds
+    // across the water's edge.
+    let level = mix(behind * abs(input.viewDirection.y), input.vertexColor.a, material.bedFromShape);
+    // The point of the bed behind the pixel, from the camera. The waves do not move it. The rows of the
+    // picture may run against the direction in which the GPU takes a change.
+    let bedPoint = input.relativePosition * (ground / max(distance, 1e-4));
+    let shore = to_shore(
+        rise,
+        input.relativePosition.y - w.x - bedPoint.y,
+        dpdx(bedPoint),
+        dpdy(bedPoint) * dpdy(input.fragCoord.y),
+        normalize(input.relativePosition.xz + vec2f(1e-6, 0.0)),
+        stillness(current.z * share, s.roughness),
+    );
+    // The pixel's mirror reads the slope that it resolves as a bend of the image. The waves' slope
+    // that it cannot resolve still scatters the light, and the surface's roughness spreads it
+    // further: their spread widens the gather, so a reflected bank seen through ripples meets the
+    // sheet on a soft edge rather than on a cut one.
+    let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
+    s.reflection = mirror_at(
+        mirrorUv + off_the_shore(shore),
+        slope * MIRROR_SLOPE,
+        cone,
+        rise,
+        shore,
+        abs(input.viewDirection.y),
+        place,
+        distance,
+    );
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
     s.thickness = max(mix(depth, gap, material.viewPath * grazing), 0.02);
-    // Shallow water at the edges carries a little foam.
-    let edgeFoam = (1.0 - smoothstep(0.0, 0.05, depth)) * smoothstep(0.0, 0.03, w.x + 0.012);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
@@ -1254,6 +1344,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // breaks up at its edges rather than ending in a hard line; the share of foam stays the same.
     let foamEdge = mix(0.24, 0.14, smoothstep(0.004, 0.03, footprint));
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
+    let across = min(length(dpdx(p)), length(dpdy(p)));
+    let span = across / max(abs(input.viewDirection.y), 1e-3);
+    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, fwidth(level), span);
     var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {

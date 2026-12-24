@@ -169,6 +169,7 @@ use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
+use crate::cloud_shadow::{CloudShadowIds, CloudShadowPass};
 use crate::compute::ComputePassIds;
 use crate::data_texture::DataTexture;
 use crate::debug_lines::LinesPass;
@@ -273,8 +274,10 @@ fn probe_array(probes: Option<(u32, u32)>) -> u32 {
 }
 
 /// The error of a table that memory could not grow for.
-fn out_of_memory(_: std::collections::TryReserveError) -> RecordError {
-    RecordError::OutOfMemory { bytes: u32::MAX }
+fn out_of_memory(error: std::collections::TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
+    }
 }
 
 /// The builder's GPU objects. It owns every id it uses; each view has a range of its own, the
@@ -399,8 +402,10 @@ mod ids {
         pub SUBSURFACE = TONE_RECORDS + 1, 1;
         /// The uniform buffer of the physical sky's values.
         pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
+        /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
+        pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
         /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = PHYSICAL_SKY + 1, 1;
+        pub FULLSCREEN = CLOUD_SHADOW + 2, 1;
         /// The uniform buffer of screen-space reflections' steps.
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
@@ -608,9 +613,13 @@ mod ids {
         pub MOMENT_SEARCH = MOMENT_AREA + 1, 1;
         /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
         pub CLOUD_NOISE = MOMENT_SEARCH + 1, 1;
+        /// The view of the layer that holds the map of the clouds' shadows.
+        pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
+        /// The texels that the map binds in the place of the noise field and of the sky's tables.
+        pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
         /// The texel that a full-screen pass without an input image reads, and the one that it
         /// binds in place of the scene's depth when it reads none.
-        pub BLANK_PASS_COLOR = CLOUD_NOISE + 1, 1;
+        pub BLANK_PASS_COLOR = CLOUD_SHADOW_FIELD + 2, 1;
         pub BLANK_PASS_DEPTH = BLANK_PASS_COLOR + 1, 1;
         /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
         /// culling pass copies into the instances of buckets that such objects share.
@@ -709,8 +718,10 @@ mod ids {
         pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
+        /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
+        pub CLOUD_SHADOW_SAMPLER = MOTION_BLUR_SAMPLER + 1, 1;
         /// The samplers of materials' maps.
-        pub SAMPLERS = MOTION_BLUR_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
+        pub SAMPLERS = CLOUD_SHADOW_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
     }
 
     id_table! { COMPUTE_PIPELINE_IDS:
@@ -804,8 +815,10 @@ mod ids {
         pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
         /// The physical sky's bind groups, after the particles'.
         pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        /// The bind groups of the map of the clouds' shadows.
+        pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = SKY_GROUPS + crate::physical_sky::GROUPS, MAX_VIEWS as u32;
+        pub FULLSCREEN_GROUPS = CLOUD_SHADOW_GROUP + 3, MAX_VIEWS as u32;
         /// The bind group of each step of screen-space reflections, after the full-screen passes'.
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
@@ -1178,6 +1191,7 @@ pub struct GpuDrivenRenderer {
     particles: ParticlePass,
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
+    cloud_shadow: CloudShadowPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The point and spot lights of each camera view.
@@ -1520,6 +1534,16 @@ impl GpuDrivenRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+            }),
+            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
+                buffers: ids::CLOUD_SHADOW,
+                view: ids::CLOUD_SHADOW_VIEW,
+                blanks: ids::CLOUD_SHADOW_FIELD,
+                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                groups: ids::CLOUD_SHADOW_GROUP,
+                settings: ids::SHADOWS,
+                offset: sizes::SHADOW_CLOUDS_OFFSET,
             }),
             cloud_noise_made: false,
             lights: LightGrids::new(config.light_limits, true),
@@ -1988,7 +2012,11 @@ impl GpuDrivenRenderer {
             .settings
             .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
+        let clouds_switched = self
+            .settings
+            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
         let upload_everything = particles_changed
+            || clouds_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
             || !self.layout.built
@@ -2399,6 +2427,8 @@ impl GpuDrivenRenderer {
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+        self.cloud_shadow
+            .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         created_pipelines |= self.skinning.create_pipeline(list, input.frame)?;
         // Occlusion culling's shaders load on first use: its pipelines wait for the scene's first
         // marked occluder.
@@ -2762,6 +2792,10 @@ impl GpuDrivenRenderer {
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.cloud_shadow
+            .record(list, arena, &self.settings, sky_camera, |id| {
+                input.draws && self.pipelines.built(id, input.pipelines_built)
+            })?;
         self.graph.set_probe_filter(self.settings.probes().filter());
         // The frame's texture work made the passes' targets and uploads ready, so the textures
         // of the effects and the full-screen passes sample from this frame on.
@@ -4475,7 +4509,7 @@ impl GpuDrivenRenderer {
             + self.moving.upload_bound();
 
         let lights = self.lights.upload_room() + LightDepths::UPLOAD_BYTES;
-        let shadows = (sizes::SHADOW_UNIFORM_BYTES + sizes::SHADOW_TILES_UNIFORM_BYTES) as usize;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
         let sorted = Transparent::upload_bound(&self.sorted, camera_views)
             + Transparent::upload_bound(&self.decal_layout, 1)
             + Transparent::upload_bound(&self.redraw_layout, 1);
@@ -4581,6 +4615,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         for layout in [&self.layout, &self.outlined, &self.moving, &self.scattering] {
             layout.account(&mut layouts);
         }
+        self.direct.account(&mut layouts);
         register.add(null3d_core::memory::area::LAYOUTS, layouts);
         let mut casters = null3d_core::memory::MemoryUse::default();
         self.casters.account(&mut casters);
@@ -4741,6 +4776,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.background.reset_gpu();
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
+        self.cloud_shadow.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();
@@ -4792,6 +4828,10 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn list(&self, frame: u32) -> &DrawList {
         self.lists.list(frame)
+    }
+
+    fn skip(&mut self, frame: u32) -> bool {
+        self.lists.skip(frame)
     }
 
     fn plan_epoch(&self) -> u32 {

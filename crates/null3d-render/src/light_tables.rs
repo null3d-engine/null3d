@@ -4,9 +4,9 @@
 //! half floats at binding 3 of the frame's group on both GPU paths (`null3d::tables`), which the
 //! environment's filtering sampler reads.
 //!
-//! - Layer 0 is spare: it held the split-sum table before the probes took the array over. WebGL2
-//!   reads the split-sum table beside the material table, and WebGPU in the materials' custom
-//!   values, so no layer holds it.
+//! - Layer 0 holds the map of the clouds' shadows ([`crate::cloud_shadow`]) while the scene has
+//!   them, and nothing otherwise. WebGL2 reads the split-sum table beside the material table, and
+//!   WebGPU in the materials' custom values, so no layer holds that one.
 //! - Layers 1 and 2 ([`AREA_LAYER`]) hold the two tables of area lights in their corner, 64 x 64
 //!   texels: the values of the inverse matrices that fit GGX by linearly transformed cosines, and
 //!   the scale and bias of their Fresnel terms, with two zeros. They load on first use. Until they
@@ -174,9 +174,18 @@ pub struct LightTables {
     images: Vec<Image>,
     /// The probe layers that the array holds, from the last frame's shape: the images follow them.
     probe_layers: u32,
+    /// True once the scene's clouds cast shadows, whose map takes layer 0.
+    cloud_map: bool,
 }
 
 impl LightTables {
+    /// Makes the array wide enough for the map of the clouds' shadows
+    /// ([`crate::cloud_shadow`]), from the next frame on. It keeps that width, so shadows that go
+    /// off and on again do not make the array and the lights' images in it again.
+    pub(crate) fn keep_cloud_map(&mut self) {
+        self.cloud_map = true;
+    }
+
     /// The half floats of the two area tables, for the sketch thread to fill. The first call makes
     /// room for them, outside any frame. Returns `None` when memory cannot grow.
     pub fn area_texels_mut(&mut self) -> Option<&mut [u16]> {
@@ -428,7 +437,11 @@ impl LightTables {
             TABLE_SIZE
         };
         Shape {
-            size,
+            size: if self.cloud_map {
+                size.max(crate::cloud_shadow::MAP_SIZE)
+            } else {
+                size
+            },
             layers: FIRST_IMAGE_LAYER + probe_layers + images,
             levels: if images > 0 { levels_of(image) } else { 1 },
         }

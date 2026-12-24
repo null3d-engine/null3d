@@ -8,12 +8,13 @@
 // its kind, so a form's hundreds of copies cost a few draw calls and each copy picks its own level.
 // A plot keeps its approved footprint, height and yaw: every form stands at its kind's own extents,
 // with the front toward +z, as the code-built house forms do.
-import type { InstanceBatch, LoadGltfOptions, SketchContext } from '@null3d/engine';
+import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
+import { type TownScans, townSurface, type WindowGlass, windowGlass } from './surfaces';
 
 /** The parts that a house's file may hold. The walls and the roof are always there. */
-export const HOUSE_PARTS = ['walls', 'trim', 'roof', 'timber', 'glass', 'paint', 'vine'] as const;
+export const HOUSE_PARTS = ['walls', 'trim', 'roof', 'timber', 'glass', 'paint'] as const;
 export type HousePartName = (typeof HOUSE_PARTS)[number];
 
 /** A house's parts. A form that has no shutters, trim or leaves leaves them out. */
@@ -24,7 +25,89 @@ export interface HouseParts {
 	readonly timber: Part | undefined;
 	readonly glass: Part | undefined;
 	readonly paint: Part | undefined;
-	readonly vine: Part | undefined;
+}
+
+/** The meters that one repeat of the walls' texture coordinates covers, as the script lays them. */
+export const WALL_TILE = 1.8;
+
+/** How high the ground's grass and earth climb the foot of a wall in open ground, in meters. */
+export const FOOT_CLIMB = 0.16;
+
+/** The materials that the houses share, one for each part that a scanned surface draws. */
+export interface HouseLook {
+	readonly plaster: Material;
+	readonly rubble: Material;
+	readonly trim: Material;
+	readonly roof: Material;
+	readonly timber: Material;
+	readonly paint: Material;
+	readonly glass: WindowGlass;
+}
+
+/** Makes the houses' shared materials from the town's scanned surfaces. */
+export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScans): HouseLook {
+	return {
+		plaster: townSurface(ctx, scans, 'plaster', {
+			foot: WALL_TILE,
+			stains: 0.35,
+			bare: 0.1,
+			// The floors' string courses and the eaves, which most of the houses share.
+			ledges: [3.05, 6.1, 9.15, 12.2],
+			relief: 1.4,
+			drift: 0.3,
+			climb: FOOT_CLIMB,
+		}),
+		rubble: townSurface(ctx, scans, 'rubble', {
+			foot: WALL_TILE,
+			stains: 0.4,
+			hue: 0.7,
+			climb: FOOT_CLIMB,
+		}),
+		trim: townSurface(ctx, scans, 'limestone', {
+			hue: 0.4,
+			drift: 0.4,
+			foot: 1.2,
+			stains: 0.9,
+			climb: FOOT_CLIMB,
+		}),
+		roof: townSurface(ctx, scans, 'tile', { hue: 0.75, drift: 0.7, relief: 1.2 }),
+		timber: townSurface(ctx, scans, 'boards', { tile: 1.2 }),
+		paint: townSurface(ctx, scans, 'paint', { hue: 0.6, roughness: 0.75, planks: 14 }),
+		glass: windowGlass(ctx),
+	};
+}
+
+/** The colors of the plastered walls: whitewash most of all, with cream, ochre and pale rose. */
+const PLASTERS = [
+	[0.74, 0.71, 0.65],
+	[0.77, 0.74, 0.69],
+	[0.72, 0.65, 0.53],
+	[0.74, 0.71, 0.65],
+	[0.68, 0.53, 0.35],
+	[0.75, 0.73, 0.68],
+	[0.7, 0.55, 0.45],
+] as const;
+/** The tones of the bare stone walls. */
+const STONES = [
+	[0.52, 0.43, 0.31],
+	[0.46, 0.4, 0.31],
+	[0.56, 0.48, 0.36],
+] as const;
+/** The tones of the fired tiles: orange, brown, a pale old rose and a dark red. */
+const TILES = [
+	[0.5, 0.21, 0.1],
+	[0.38, 0.17, 0.09],
+	[0.55, 0.3, 0.18],
+	[0.44, 0.19, 0.1],
+	[0.5, 0.33, 0.24],
+	[0.33, 0.13, 0.08],
+	[0.52, 0.25, 0.12],
+] as const;
+
+/** One of a list's colors, by a house's place, so neighbors differ and each house keeps its own. */
+function colorAt<T>(colors: readonly T[], { x, z }: Stand, salt: number): T {
+	const h = Math.imul(Math.round(x * 8) * 73 + Math.round(z * 8) * 179 + salt, 2654435761) >>> 0;
+	return colors[((h ^ (h >>> 15)) >>> 0) % colors.length] as T;
 }
 
 /** One form of house, and the plan's house kind that it stands. */
@@ -42,6 +125,9 @@ export interface HouseLot {
 	readonly yaw: number;
 	readonly kind: number;
 }
+
+/** The forms whose walls are bare stone. */
+const STONE_FORMS: ReadonlySet<string> = new Set(['farm', 'veranda', 'block', 'cottage']);
 
 /** The one file that holds every house form. */
 export const HOUSES_MODEL = sampleUrl('sources/showcase/island-houses/houses.glb');
@@ -104,7 +190,6 @@ export async function loadHouses(
 				timber: optionalPart(part, partName(form, 'timber')),
 				glass: optionalPart(part, partName(form, 'glass')),
 				paint: optionalPart(part, partName(form, 'paint')),
-				vine: optionalPart(part, partName(form, 'vine')),
 			},
 		};
 	});
@@ -134,12 +219,32 @@ export function standHouse(
 	ctx: SketchContext,
 	model: HouseModel,
 	stands: readonly Stand[],
+	look?: HouseLook,
 ): InstanceBatch[] {
 	const made: InstanceBatch[] = [];
+	const stone = STONE_FORMS.has(model.form);
+	const materials: Partial<Record<HousePartName, Material>> = look
+		? {
+				walls: stone ? look.rubble : look.plaster,
+				trim: look.trim,
+				roof: look.roof,
+				timber: look.timber,
+				paint: look.paint,
+				glass: look.glass,
+			}
+		: {};
+	const colors: Partial<Record<HousePartName, readonly (readonly [number, number, number])[]>> = {
+		walls: stone ? STONES : PLASTERS,
+		roof: TILES,
+	};
 	try {
 		for (const name of HOUSE_PARTS) {
 			const part = model.parts[name];
-			if (part) made.push(standPart(ctx, part, stands, part.material));
+			if (!part) continue;
+			const palette = look && colors[name];
+			// A part with no palette takes white, so all the parts share one set of the shader's builds.
+			const colorOf = !palette || ((stand: Stand) => colorAt(palette, stand, name.length));
+			made.push(standPart(ctx, part, stands, materials[name] ?? part.material, true, colorOf));
 		}
 	} catch (error) {
 		for (const batch of made) batch.destroy();

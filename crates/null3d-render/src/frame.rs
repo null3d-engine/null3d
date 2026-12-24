@@ -559,6 +559,12 @@ pub trait FrameBuilder {
     fn allow_motion(&mut self, one_sample: bool, multisampled: bool);
     /// The list recorded for a frame's parity, as the render worker replays it.
     fn list(&self, frame: u32) -> &DrawList;
+    /// Empties the list of a frame that failed or that stops before it records, so the thread that
+    /// draws replays nothing for it. What changed in that frame then never reached the GPU, and the
+    /// next frame's changes do not name it. So it returns true when the next frame must build its
+    /// tables and upload every row again, as after a structure change. It returns false for a
+    /// builder that a failure halted, which starts again from nothing once it records.
+    fn skip(&mut self, frame: u32) -> bool;
     /// The generation of the plan's texture list. A list recorded under an older generation names
     /// textures that a later plan replaced, so the thread that draws skips that frame.
     fn plan_epoch(&self) -> u32;
@@ -766,13 +772,19 @@ pub(crate) fn clamp_sampler(
 pub(crate) const REBUILD_BYTES_PER_SOURCE: usize = 72;
 
 /// The bytes of an ordinary block of an [`UploadArena`]. A larger copy takes a block of its own size.
-const UPLOAD_BLOCK: usize = 256 << 10;
+pub(crate) const UPLOAD_BLOCK: usize = 256 << 10;
 /// The share of a large copy, as its divisor, that a new block for it holds to spare, so the same
 /// copy a little larger in a later frame still fits.
 const LARGE_BLOCK_SPARE: usize = 8;
-/// The frames with no large copy after which an arena gives its large blocks back. Scenes that change
-/// often keep them, so those frames take no new block.
+/// The frames with no large copy after which an arena first gives its large blocks back. Scenes that
+/// change often keep them, so those frames take no new block.
 const LARGE_BLOCK_FRAMES: u32 = 30;
+/// The most frames with no large copy that an arena waits before it gives its room back. The wait
+/// doubles each time room that went back is needed again within the wait.
+const LARGE_BLOCK_FRAMES_MAX: u32 = 32 * LARGE_BLOCK_FRAMES;
+/// The fewest bytes that a piece of a split write puts in the rest of a block, so a long write
+/// does not spend a command on a sliver.
+const MIN_PIECE: usize = 4 << 10;
 
 /// Copies of data a frame's list uploads, in blocks that never move, so addresses stay valid until
 /// the arena is reset for the next frame of the same parity. It takes a block when a copy needs one,
@@ -793,11 +805,22 @@ pub(crate) struct UploadArena {
     high_water: usize,
     /// The frames since the last with a copy in a large block.
     frames_since_large: u32,
+    /// Whether the frame made a write longer than one block.
+    long_write: bool,
+    /// The most blocks that a frame with no large copy and no long write used.
+    quiet_blocks: usize,
+    /// The frames with no large copy after which the arena gives its room back, or 0 before the
+    /// first doubling, which stands for [`LARGE_BLOCK_FRAMES`]. A scene whose large copies come at a
+    /// steady pace, just past the wait, would otherwise free and take the same room again and again.
+    wait_frames: u32,
+    /// The frames since the arena last gave room back, while that room has not been needed again.
+    since_give_back: Option<u32>,
 }
 
 impl UploadArena {
     /// Empties the arena, whose last frame's list has been replayed. Once frames have gone on for a
-    /// while with no large copy, the large blocks go back to the heap: a first frame's copies of every
+    /// while with no large copy and no write longer than a block, the large blocks and the ordinary
+    /// blocks past what those quiet frames fill go back to the heap: a first frame's copies of every
     /// mesh leave no room standing for frames that never use it. One ordinary block stands ready, so
     /// a steady frame's first copy takes none.
     pub(crate) fn begin_frame(&mut self) -> Result<(), RecordError> {
@@ -810,11 +833,46 @@ impl UploadArena {
         {
             self.frames_since_large = 0;
         }
-        let drop_large = self.frames_since_large >= LARGE_BLOCK_FRAMES;
+        let used = if self.blocks.is_empty() {
+            0
+        } else {
+            self.at + 1
+        };
+        if self.long_write {
+            self.frames_since_large = 0;
+        } else if self.frames_since_large > 0 {
+            self.quiet_blocks = self.quiet_blocks.max(used);
+        }
+        self.long_write = false;
+        let wait = self.wait_frames.max(LARGE_BLOCK_FRAMES);
+        if let Some(since) = self.since_give_back {
+            // Room that went back is needed again within the wait: the next wait is twice as long.
+            if self.frames_since_large == 0 {
+                self.since_give_back = None;
+                if since < wait {
+                    self.wait_frames = wait.saturating_mul(2).min(LARGE_BLOCK_FRAMES_MAX);
+                }
+            } else {
+                self.since_give_back = Some(since.saturating_add(1));
+            }
+        }
+        // After frames with no large copy and no long write, the room that those copies took goes
+        // back: large blocks, and the ordinary blocks past what the quiet frames fill.
+        let drop_large = self.frames_since_large >= self.wait_frames.max(LARGE_BLOCK_FRAMES);
+        let keep = self.quiet_blocks.max(1);
+        let held = self.blocks.len();
+        let mut ordinary = 0;
         self.blocks.retain_mut(|block| {
             block.clear();
-            !drop_large || block.capacity() <= UPLOAD_BLOCK
+            if block.capacity() > UPLOAD_BLOCK {
+                return !drop_large;
+            }
+            ordinary += 1;
+            !drop_large || ordinary <= keep
         });
+        if self.blocks.len() < held {
+            self.since_give_back = Some(0);
+        }
         self.at = 0;
         self.before = 0;
         self.volatile.clear();
@@ -967,6 +1025,79 @@ impl UploadArena {
         Ok(result)
     }
 
+    /// Records writes of `len` bytes to the buffer `id` from byte `offset` on, from pieces in the
+    /// arena's ordinary blocks: one write per piece, each piece within one block, so no copy needs
+    /// a free run of the heap longer than one block however long the bytes are. `fill` gets each
+    /// piece in order, with the piece's first byte as a count from the start of the bytes. Every
+    /// piece but the last holds whole four-byte words.
+    pub(crate) fn write_buffer_with(
+        &mut self,
+        list: &mut DrawList,
+        id: u32,
+        offset: u32,
+        len: usize,
+        mut fill: impl FnMut(usize, &mut [u8]),
+    ) -> Result<(), RecordError> {
+        self.long_write |= len > UPLOAD_BLOCK;
+        let mut done = 0;
+        while done < len {
+            let room = self
+                .blocks
+                .get(self.at)
+                .map_or(0, |block| (block.capacity() - block.len()) & !3);
+            let whole = (len - done).min(UPLOAD_BLOCK);
+            // The present block's room takes the piece, or its rest when that is worth a write;
+            // otherwise the piece starts a block of its own.
+            let piece = if room >= whole.next_multiple_of(4) || room < MIN_PIECE {
+                whole
+            } else {
+                room
+            };
+            let (at, bytes) = self.push_zeroed(piece)?;
+            let padded = bytes.len() as u32;
+            fill(done, &mut bytes[..piece]);
+            list.push(Op::WriteBuffer, &[id, offset + done as u32, at, padded])?;
+            done += piece;
+        }
+        Ok(())
+    }
+
+    /// Records writes of `len` bytes, given as runs in order, in pieces as
+    /// [`UploadArena::write_buffer_with`] makes them.
+    pub(crate) fn write_buffer_runs<'a>(
+        &mut self,
+        list: &mut DrawList,
+        id: u32,
+        offset: u32,
+        len: usize,
+        runs: impl IntoIterator<Item = &'a [u8]>,
+    ) -> Result<(), RecordError> {
+        let mut runs = runs.into_iter();
+        let mut run: &[u8] = &[];
+        self.write_buffer_with(list, id, offset, len, |_, mut piece| {
+            while !piece.is_empty() {
+                if run.is_empty() {
+                    run = runs.next().expect("the runs hold `len` bytes");
+                }
+                let take = run.len().min(piece.len());
+                piece[..take].copy_from_slice(&run[..take]);
+                (piece, run) = (&mut piece[take..], &run[take..]);
+            }
+        })
+    }
+
+    /// Records writes of `bytes` to the buffer `id` from byte `offset` on, in pieces as
+    /// [`UploadArena::write_buffer_runs`] makes them.
+    pub(crate) fn write_buffer(
+        &mut self,
+        list: &mut DrawList,
+        id: u32,
+        offset: u32,
+        bytes: &[u8],
+    ) -> Result<(), RecordError> {
+        self.write_buffer_runs(list, id, offset, bytes.len(), [bytes])
+    }
+
     /// Adds `len` zero bytes, padded to four bytes, for the caller to fill in place, and returns
     /// their address and the bytes.
     pub(crate) fn push_zeroed(&mut self, len: usize) -> Result<(u32, &mut [u8]), RecordError> {
@@ -1112,7 +1243,7 @@ impl ParityLists {
     pub(crate) fn restore(
         &mut self,
         frame: u32,
-        mut list: DrawList,
+        list: DrawList,
         mut arena: UploadArena,
         marks: StillMarks<'_>,
         result: Result<bool, RecordError>,
@@ -1139,10 +1270,6 @@ impl ParityLists {
             if !same && let Some(at) = marks.weight_at {
                 arena.patch(at, &1.0f32.to_le_bytes());
             }
-        } else {
-            // A frame that failed compared nothing: the next frame of this parity starts again.
-            self.snapshots[parity].forget();
-            self.still = self.still.after(false);
         }
         if let Err(error) = result {
             if !list.is_empty() {
@@ -1151,16 +1278,29 @@ impl ParityLists {
                 self.halted_forecast = figures.forecast;
                 self.halted_sources = figures.active;
             }
-            list.clear();
-        }
-        // A failed frame's copies never replay, and the memory they hold is what the frame that
-        // records next may need.
-        if result.is_err() {
+            // A failed frame's copies never replay, and the memory they hold is what the frame
+            // that records next may need.
             arena.give_back();
         }
         self.lists[parity] = list;
         self.arenas[parity] = arena;
+        if result.is_err() {
+            self.skip(frame);
+        }
         result
+    }
+
+    /// Empties the list of the frame's parity, for a frame that failed or that stops before it
+    /// records. Without this the parity would publish the list of two frames ago again, which makes
+    /// and copies objects that the lists after it replaced or destroyed. Returns what
+    /// [`FrameBuilder::skip`] does.
+    pub(crate) fn skip(&mut self, frame: u32) -> bool {
+        let parity = (frame & 1) as usize;
+        self.lists[parity].clear();
+        // The frame compared nothing: the next frame of this parity starts again.
+        self.snapshots[parity].forget();
+        self.still = self.still.after(false);
+        self.halted.is_none()
     }
 
     /// Lets frames record again, which the builder fills from the start: a new GPU device holds
@@ -1415,6 +1555,11 @@ pub struct SceneSettings {
     mirror_halvings: u8,
     /// The area lights' tables and the lights' images, and their texture's state.
     light_tables: LightTables,
+    /// How the sky's clouds shade the scene, or none while they cast no shadows.
+    cloud_shadows: Option<crate::cloud_shadow::CloudShadows>,
+    /// True while the objects that receive no other shadows draw with the pipelines that read the
+    /// clouds'.
+    cloud_shading: bool,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1617,6 +1762,8 @@ impl SceneSettings {
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
             light_tables: LightTables::default(),
+            cloud_shadows: None,
+            cloud_shading: false,
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1667,6 +1814,44 @@ impl SceneSettings {
     /// Takes the read that a frame recorded, once its copy is on that frame's list.
     pub fn take_pass_read(&mut self) -> Option<crate::readback::PassRead> {
         self.pass_read.take()
+    }
+
+    /// Sets how the sky's clouds shade the scene, from the next frame on, or `None` for no shadows.
+    pub fn set_cloud_shadows(&mut self, shadows: Option<crate::cloud_shadow::CloudShadows>) {
+        self.cloud_shadows = shadows;
+        if shadows.is_some() {
+            self.light_tables.keep_cloud_map();
+        }
+    }
+
+    /// Moves the objects that receive no other shadows to or from the pipelines that read the clouds'
+    /// shadows, once those are built, so no object goes missing meanwhile. Before the first frame,
+    /// while `pipelines_built` is 0, it moves at once, as that frame waits for every pipeline.
+    /// Returns true when it moves them, so the layouts take their keys again.
+    pub(crate) fn update_cloud_shading(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let wanted = self.cloud_shadows.is_some();
+        if self.cloud_shading == wanted
+            || (pipelines_built != 0
+                && !pipelines.others_built(|key| key.clouded(wanted), pipelines_built))
+        {
+            return false;
+        }
+        self.cloud_shading = wanted;
+        true
+    }
+
+    /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
+    pub fn cloud_shadows(&self) -> Option<&crate::cloud_shadow::CloudShadows> {
+        self.cloud_shadows.as_ref()
+    }
+
+    /// The direction that the main directional light's rays travel in.
+    pub(crate) fn sun_direction(&self) -> [f32; 4] {
+        self.lighting.sun_direction
     }
 
     /// The area lights' tables and the lights' images.
@@ -2409,6 +2594,12 @@ impl SceneSettings {
         let drawn = (self.fog_slices >> self.fog_halvings.min(31)).max(fog_volume::SLICES_PER_ROW);
         let [x, y, z, _] = self.lighting.sun_direction;
         let [r, g, b, _] = self.lighting.sun_color;
+        // One value for the whole view, so the fog's shaders read nothing more.
+        let through = if self.cloud_shading {
+            crate::cloud_shadow::light_through(self, at.map(|value| value as f32))
+        } else {
+            1.0
+        };
         Some(FogVolumeFrame {
             volumetric,
             slices: self.fog_slices,
@@ -2421,7 +2612,7 @@ impl SceneSettings {
             perspective: matches!(lens, Lens::Perspective(_)),
             camera: at,
             sun_direction: [x, y, z],
-            sun_color: [r, g, b],
+            sun_color: [r * through, g * through, b * through],
         })
     }
 
@@ -3460,6 +3651,24 @@ impl SceneSettings {
         }
     }
 
+    /// The sky whose clouds shade the scene, whatever draws it on this quality setting. The analytic
+    /// sky has the clouds of the five flat keys alone.
+    pub(crate) fn clouded_sky(&self) -> Option<Atmosphere> {
+        match self.background?.source {
+            BackgroundSource::Atmosphere(atmosphere) => Some(atmosphere),
+            BackgroundSource::Sky(sky) => Some(Atmosphere {
+                cloud_scale: sky.cloud_scale,
+                cloud_speed: sky.cloud_speed,
+                cloud_coverage: sky.cloud_coverage,
+                cloud_density: sky.cloud_density,
+                cloud_elevation: sky.cloud_elevation,
+                time: sky.time,
+                ..Atmosphere::default()
+            }),
+            _ => None,
+        }
+    }
+
     /// Brings the sky maps, the air's model and the analytic stand-in in line with the background
     /// and the quality settings.
     fn update_sky(&mut self) {
@@ -4198,6 +4407,7 @@ impl SceneSettings {
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
         self.area_shading.forget_gpu();
+        self.cloud_shading = false;
     }
 
     /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
@@ -4533,17 +4743,14 @@ impl SceneSettings {
     /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
     /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
     /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
-    /// standard material does, so they receive shadows too.
+    /// standard material does, so they receive shadows too. While the sky's clouds cast shadows,
+    /// they fall on everything that the sun lights, so an object that receives no shadows takes the
+    /// clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
-        } else if receives && debug_view::shades_with_lights(pipeline.template) {
-            DrawKey {
-                permutation: pipeline.permutation | permutation::RECEIVE_SHADOWS,
-                ..pipeline
-            }
         } else {
-            pipeline
+            pipeline.shadowed(receives, self.cloud_shading)
         }
     }
 
@@ -5151,7 +5358,8 @@ impl MeshBuffers {
             .sum()
     }
 
-    /// Uploads the pages' data added since the last upload, from copies in the frame's arena. A
+    /// Uploads the pages' data added since the last upload, from copies in the frame's arena, in
+    /// pieces of at most one of its ordinary blocks. A
     /// page whose buffers are too small gets new ones, with room to grow, and uploads again whole.
     /// Returns true when it made a buffer again, which a recorded bundle that draws from it must
     /// see. Writes land on four-byte boundaries, so index uploads start at an even index; the index
@@ -5200,22 +5408,22 @@ impl MeshBuffers {
             let (first, end) = std::mem::take(&mut buffers.changed);
             let end = end.min(buffers.vertices);
             if first < end {
-                let (at, bytes) = arena.push(&page.vertices[first..end])?;
-                list.push(Op::WriteBuffer, &[vertex_id, first as u32, at, bytes])?;
+                let runs = page.vertices.slices(first..end);
+                arena.write_buffer_runs(list, vertex_id, first as u32, end - first, runs)?;
             }
-            let new_vertices = &page.vertices[buffers.vertices..];
-            if !new_vertices.is_empty() {
-                let offset = buffers.vertices as u32;
-                let (at, bytes) = arena.push(new_vertices)?;
-                list.push(Op::WriteBuffer, &[vertex_id, offset, at, bytes])?;
-                buffers.vertices = page.vertices.len();
+            let (held, len) = (buffers.vertices, page.vertices.len());
+            if held < len {
+                let runs = page.vertices.slices(held..len);
+                arena.write_buffer_runs(list, vertex_id, held as u32, len - held, runs)?;
+                buffers.vertices = len;
             }
             if buffers.indices < page.indices.len() {
                 let first = buffers.indices & !1;
                 let offset = (first * 2) as u32;
-                let (at, bytes) = arena.push(indices_as_bytes(&page.indices[first..]))?;
-                list.push(Op::WriteBuffer, &[index_id, offset, at, bytes])?;
-                buffers.indices = page.indices.len();
+                let len = page.indices.len();
+                let runs = page.indices.slices(first..len).map(indices_as_bytes);
+                arena.write_buffer_runs(list, index_id, offset, (len - first) * 2, runs)?;
+                buffers.indices = len;
             }
         }
         Ok(remade)
@@ -5613,6 +5821,131 @@ mod tests {
             reserved <= most * 3 / 2,
             "{reserved} bytes reserved for frames of at most {most}"
         );
+    }
+
+    /// The buffer bytes that a list's writes put in place, read back from the arena's blocks.
+    fn written(list: &DrawList, arena: &UploadArena, size: usize) -> Vec<u8> {
+        let mut out = vec![0u8; size];
+        for command in null3d_gpu::drawlist::decode(list.words()) {
+            let command = command.unwrap();
+            assert_eq!(command.op, Op::WriteBuffer);
+            let &[_, offset, at, len] = command.operands else {
+                panic!("a write has four operands");
+            };
+            let block = arena
+                .blocks
+                .iter()
+                .find(|block| {
+                    let start = address(block);
+                    (start..start + block.len() as u32).contains(&at)
+                })
+                .expect("each write reads from one block");
+            let start = (at - address(block)) as usize;
+            let len = (len as usize).min(size - offset as usize);
+            out[offset as usize..][..len].copy_from_slice(&block[start..start + len]);
+        }
+        out
+    }
+
+    /// A write far longer than a block lands whole and in order, from pieces that each lie in one
+    /// ordinary block, so the frame never asks the heap for a long free run.
+    #[test]
+    fn a_long_buffer_write_lands_whole_from_pieces_in_ordinary_blocks() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        arena.push(&[9u8; 1000]).unwrap();
+        let bytes: Vec<u8> = (0..5 * UPLOAD_BLOCK + 1234)
+            .map(|i| (i * 7 + i / 251) as u8)
+            .collect();
+        // Runs of uneven lengths, as a mesh page's blocks give them.
+        let runs = bytes.chunks(UPLOAD_BLOCK / 3 + 17);
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer_runs(&mut list, 5, 64, bytes.len(), runs)
+            .unwrap();
+        assert!(
+            arena
+                .blocks
+                .iter()
+                .all(|block| block.capacity() <= UPLOAD_BLOCK)
+        );
+        let mut wanted = vec![0u8; 64];
+        wanted.extend_from_slice(&bytes);
+        assert_eq!(written(&list, &arena, wanted.len())[64..], wanted[64..]);
+        // The first piece fills the rest of the block that the earlier copy began.
+        let pieces = null3d_gpu::drawlist::decode(list.words()).count();
+        assert!(
+            pieces <= bytes.len().div_ceil(UPLOAD_BLOCK) + 1,
+            "{pieces} writes"
+        );
+    }
+
+    /// A short write stays one write.
+    #[test]
+    fn a_short_buffer_write_stays_one_write() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(16);
+        arena
+            .write_buffer(&mut list, 3, 0, &[1, 2, 3, 4, 5, 6])
+            .unwrap();
+        assert_eq!(null3d_gpu::drawlist::decode(list.words()).count(), 1);
+        assert_eq!(written(&list, &arena, 6), [1, 2, 3, 4, 5, 6]);
+    }
+
+    /// The ordinary blocks that one large upload took go back after frames that need fewer, so a
+    /// one-time upload leaves no room standing.
+    #[test]
+    fn an_upload_arena_gives_back_ordinary_blocks_that_frames_no_longer_fill() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
+            .unwrap();
+        assert!(arena.blocks.len() >= 20);
+        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+            arena.push(&[1u8; 100]).unwrap();
+        }
+        assert_eq!(arena.blocks.len(), 1);
+    }
+
+    /// Room that goes back and is needed again soon after makes the arena wait twice as long before
+    /// it gives the room back again, so large copies at a steady pace stop freeing and taking it.
+    #[test]
+    fn an_upload_arena_waits_longer_when_room_it_gave_back_is_needed_again() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let large = vec![2u8; UPLOAD_BLOCK * 3];
+        let holds_large = |arena: &UploadArena| {
+            arena
+                .blocks
+                .iter()
+                .any(|block| block.capacity() > UPLOAD_BLOCK)
+        };
+        // A large copy every few frames past the first wait: the room goes back after the first
+        // copy, and the second copy, which needs it again, doubles the wait.
+        let pace = LARGE_BLOCK_FRAMES + 5;
+        arena.push(&large).unwrap();
+        for _ in 0..pace {
+            arena.begin_frame().unwrap();
+        }
+        assert!(!holds_large(&arena));
+        arena.push(&large).unwrap();
+        for _ in 0..pace {
+            arena.begin_frame().unwrap();
+            assert!(
+                holds_large(&arena),
+                "the room stays through the longer wait"
+            );
+        }
+        arena.push(&large).unwrap();
+        // With no more large copies, the room still goes back after the longer wait.
+        for _ in 0..=2 * LARGE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+        }
+        assert!(!holds_large(&arena));
     }
 
     #[test]
