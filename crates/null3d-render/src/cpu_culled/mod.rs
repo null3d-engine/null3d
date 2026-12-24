@@ -749,11 +749,6 @@ pub struct CpuCulledRenderer {
     /// True when the check of what pieces cull changed a mesh's mode in the frame before, which
     /// rebuilds the layouts.
     pieces_switched: bool,
-    /// True when the scene's layout was built with the depth prepass's pipelines.
-    layout_prepass: bool,
-    /// True when the layout was built while the depth prepass wrote the bounce light's surface
-    /// term, which changes the prepass pipelines' color target.
-    layout_mask: bool,
     clusters: Clusters,
     /// Each mesh's tree of cluster patches, as its GPU buffers, by the mesh's id minus one.
     patch_buffers: Vec<PatchBuffers>,
@@ -1053,8 +1048,6 @@ impl CpuCulledRenderer {
             motion_moving: Vec::new(),
             layouts_picked: false,
             pieces_switched: false,
-            layout_prepass: false,
-            layout_mask: false,
             clusters: Clusters::default(),
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
@@ -1428,8 +1421,6 @@ impl CpuCulledRenderer {
             split_trees: self.config.first_provoking_vertex,
         };
         let targets = self.with_draw_index(self.graph.scene_targets());
-        self.layout_prepass = self.graph.depth_prepass();
-        self.layout_mask = self.graph.draws_surface_mask();
         let prepass = self.graph.depth_pass(Prepass::OwnVertexShader);
         let motion_targets = motion.then(|| self.with_draw_index(self.graph.motion_targets()));
         let pick_targets = self.with_draw_index(self.graph.pick_targets());
@@ -3447,13 +3438,29 @@ impl FrameBuilder for CpuCulledRenderer {
             .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
-        let prepass_changed = self.graph.depth_prepass() != self.layout_prepass;
-        let mask_changed = self.graph.draws_surface_mask() != self.layout_mask;
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
         let requested = settings.picking();
         let picking = requested || self.pick.keep > 0;
+        // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
+        // builds, and the passes that fit them, until the layouts' new pipelines are built.
+        let coming = (self.layout.coming().iter())
+            .chain(self.casters.coming())
+            .chain(self.outlined.coming())
+            .chain(self.scattering.coming())
+            .chain(self.tone.coming())
+            .copied();
+        let at_once = input.pipelines_built == 0 || !self.layout.built;
+        let builds_switched = self.settings.step_switches(
+            self.graph.wants_prepass(),
+            self.graph.wants_surface_mask(),
+            at_once,
+            || self.pipelines.all_built(coming, input.pipelines_built),
+        );
+        let switches = self.settings.switches();
+        self.graph
+            .hold_builds(switches.next().map(|_| switches.drawn()));
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -3487,8 +3494,7 @@ impl FrameBuilder for CpuCulledRenderer {
             || wanted.scatters != self.layouts_scattered
             || wanted.tones != self.layouts_toned
             || wanted.motion != self.layouts_moving
-            || prepass_changed
-            || mask_changed
+            || builds_switched
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear

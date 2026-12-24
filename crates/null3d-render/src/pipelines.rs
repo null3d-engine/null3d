@@ -150,6 +150,19 @@ impl PassTargets {
         }
     }
 
+    /// The targets of the depth prepass before this pass: its color is the surface term where the
+    /// prepass writes one.
+    pub(crate) const fn prepass(self) -> PassTargets {
+        PassTargets {
+            color_format: if self.mask_format == format::NONE {
+                self.color_format
+            } else {
+                self.mask_format
+            },
+            ..self
+        }
+    }
+
     /// The occluders' pass of occlusion culling: the depth target alone, with one sample, whatever
     /// the scene's samples.
     pub(crate) const fn occluder_depth(self) -> PassTargets {

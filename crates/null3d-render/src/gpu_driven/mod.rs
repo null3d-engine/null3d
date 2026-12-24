@@ -1140,11 +1140,6 @@ pub struct GpuDrivenRenderer {
     layouts_toned: bool,
     /// True once the tone view's GPU objects exist.
     tone_made: bool,
-    /// True when the scene's layout was built with the depth prepass's pipelines.
-    layout_prepass: bool,
-    /// True when the layout was built while the depth prepass wrote the bounce light's surface
-    /// term, which changes the prepass pipelines' color target.
-    layout_mask: bool,
     /// The views whose depth prepass has its bind group.
     prepass_views: usize,
     /// Grid-cell culling: the scene's still objects in cell order, and each cell's box.
@@ -1479,8 +1474,6 @@ impl GpuDrivenRenderer {
             tone: Layout::new(Drawn::Tone, config.index_instances, fixed),
             layouts_toned: false,
             tone_made: false,
-            layout_prepass: false,
-            layout_mask: false,
             prepass_views: 0,
             cells: CellCulling::new(config.cell_culling, config.direct_draws),
             culling: Culling::new(config.index_instances),
@@ -1998,6 +1991,25 @@ impl GpuDrivenRenderer {
             .set_ssr(settings.ssr_frame(input.canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
+        // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
+        // builds, and the passes that fit them, until the layouts' new pipelines are built.
+        let coming = (self.layout.coming().iter())
+            .chain(self.casters.coming())
+            .chain(self.outlined.coming())
+            .chain(self.moving.coming())
+            .chain(self.scattering.coming())
+            .chain(self.tone.coming())
+            .copied();
+        let at_once = input.pipelines_built == 0 || !self.layout.built;
+        let builds_switched = self.settings.step_switches(
+            self.graph.wants_prepass(),
+            self.graph.wants_surface_mask(),
+            at_once,
+            || self.pipelines.all_built(coming, input.pipelines_built),
+        );
+        let switches = self.settings.switches();
+        self.graph
+            .hold_builds(switches.next().map(|_| switches.drawn()));
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -2026,8 +2038,7 @@ impl GpuDrivenRenderer {
             || scatters != self.layouts_scattered
             || tones != self.layouts_toned
             || motion != self.layouts_moving
-            || self.graph.depth_prepass() != self.layout_prepass
-            || self.graph.draws_surface_mask() != self.layout_mask
+            || builds_switched
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
@@ -2068,8 +2079,6 @@ impl GpuDrivenRenderer {
                 picking,
                 cluster_binding,
             )?;
-            self.layout_prepass = self.graph.depth_prepass();
-            self.layout_mask = self.graph.draws_surface_mask();
             self.layout_epoch = self.layout_epoch.wrapping_add(1);
             self.occluder_buckets.reset(&self.layout);
             let (skinning, layout) = (&self.skinning, &self.layout);
@@ -3082,7 +3091,7 @@ impl GpuDrivenRenderer {
                     view,
                     layout,
                     meshes,
-                    scene_targets,
+                    scene_targets.prepass(),
                     depth,
                     first_draw,
                     &hidden,

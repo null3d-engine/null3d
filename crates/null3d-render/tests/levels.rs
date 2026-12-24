@@ -224,40 +224,31 @@ fn a_level_that_switches_at_once_adds_no_fade_bucket() {
 
 #[test]
 fn a_measured_level_fades_only_above_the_governed_threshold() {
-    // The quality settings report a rebuild only where a threshold that the governor raised crosses
-    // the point where a measured switch shows.
-    let mut world = World::new();
-    give_levels(&mut world, 0);
-    let settings = world.renderer.settings_mut();
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 4.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(!settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 1.0,
-        ..LevelQuality::default()
-    }));
     // A preset's own threshold, such as Low's two pixels, never makes a measured level fade: only
-    // the governor's raise does, so a preset pays for no fade bucket until its frames run late.
-    assert!(!settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 4.0,
-        ..LevelQuality::default()
-    }));
+    // the governor's raise past the point where a measured switch shows does, so a preset pays for
+    // no fade bucket until its frames run late.
+    for (threshold, governed, fades) in [
+        (1.0, false, false),
+        (2.0, false, false),
+        (4.0, false, false),
+        (2.0, true, true),
+        (4.0, true, true),
+    ] {
+        let mut world = World::new();
+        give_levels(&mut world, 0b110 << 16);
+        let crisp = indirect_draws(&mut world);
+        let mut world = World::new();
+        give_levels(&mut world, 0b110 << 16);
+        world
+            .renderer
+            .settings_mut()
+            .set_level_quality(LevelQuality {
+                threshold,
+                governed,
+                ..LevelQuality::default()
+            });
+        assert_eq!(indirect_draws(&mut world) > crisp, fades, "{threshold}");
+    }
     // Above it, a measured set draws the buckets of a set that names its fades, and at the default
     // threshold it draws none of them.
     let mut measured = World::new();
@@ -291,7 +282,11 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
         governed: true,
         ..LevelQuality::default()
     });
-    cpu.record(true);
+    // The change asks for the fading pipelines first, and draws with them once they are built.
+    for _ in 0..3 {
+        cpu.record(true);
+        cpu.frame += 1;
+    }
     assert!(draws(&cpu).len() > at_once);
 }
 

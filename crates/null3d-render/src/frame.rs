@@ -83,6 +83,7 @@ use crate::shadows::{
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame};
+use crate::switches::{Builds, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
@@ -1580,6 +1581,8 @@ pub struct SceneSettings {
     /// True while the objects that receive no other shadows draw with the pipelines that read the
     /// clouds'.
     cloud_shading: bool,
+    /// The builds that the opaque objects draw with, and the ones that the settings want.
+    switches: Switches,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1784,6 +1787,7 @@ impl SceneSettings {
             light_tables: LightTables::default(),
             cloud_shadows: None,
             cloud_shading: false,
+            switches: Switches::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1862,6 +1866,29 @@ impl SceneSettings {
         }
         self.cloud_shading = wanted;
         true
+    }
+
+    /// Takes the builds of the opaque objects that this frame's settings want: `prepass` and `mask`
+    /// as the frame's passes ask, and the levels' fades. See [`Switches::step`].
+    pub(crate) fn step_switches(
+        &mut self,
+        prepass: bool,
+        mask: bool,
+        at_once: bool,
+        built: impl FnOnce() -> bool,
+    ) -> bool {
+        let wanted = Builds {
+            prepass,
+            mask,
+            bands: self.level_quality.distance_bands,
+            measured: self.level_quality.measured_fades(),
+        };
+        self.switches.step(wanted, at_once, built)
+    }
+
+    /// The builds that the opaque objects draw with, and the ones that a switch waits for.
+    pub(crate) fn switches(&self) -> Switches {
+        self.switches
     }
 
     /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
@@ -3319,14 +3346,10 @@ impl SceneSettings {
         self.level_quality
     }
 
-    /// Sets how the levels of detail are picked. Returns true when the buckets change: the
-    /// distance bands turned on or off, or measured levels started or stopped fading. Either way
-    /// the scene's structure must count as changed.
-    pub fn set_level_quality(&mut self, quality: LevelQuality) -> bool {
-        let rebuild = quality.distance_bands != self.level_quality.distance_bands
-            || quality.measured_fades() != self.level_quality.measured_fades();
+    /// Sets how the levels of detail are picked. Bands or measured levels that start to fade do so
+    /// once the pipelines for it are built.
+    pub fn set_level_quality(&mut self, quality: LevelQuality) {
         self.level_quality = quality;
-        rebuild
     }
 
     /// Sets the render scale that the levels of detail pick by: the frame's.
@@ -3366,19 +3389,6 @@ impl SceneSettings {
     /// True while the page records its shader list, as [`SceneSettings::set_lists_fades`] set it.
     pub(crate) fn lists_fades(&self) -> bool {
         self.lists_fades
-    }
-
-    /// True when the buckets of sources that draw in a distance band get fade buckets, which the
-    /// quality settings turn on.
-    pub(crate) fn levels_fade(&self) -> bool {
-        self.level_quality.distance_bands
-    }
-
-    /// True when a measured level hands over in a fading band: the governor raised the threshold
-    /// far enough that a measured switch shows, so the level fades where it would otherwise switch
-    /// at once.
-    pub(crate) fn measured_levels_fade(&self) -> bool {
-        self.level_quality.measured_fades()
     }
 
     /// The level inputs of `view`, for a canvas of `canvas` pixels drawn at the frame's render scale.
