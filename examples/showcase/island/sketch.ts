@@ -552,6 +552,7 @@ export default defineSketch(
 			cloudCoverage: 0.3,
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
+				Dawn: 2,
 				Golden: 2,
 				Dusk: 4.2,
 				Night: 0.8,

@@ -416,7 +416,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `fadeDepth` | A number above 0, in meters | 2.5 | How far below `fadeBelow` the last of the water vanishes. At 2.5 the fall ends in a short, torn hem at the cloud's top. At 6 a tall fall melts slowly into the mist that climbs round its foot; set `fadeBelow` higher then, so the water is gone where the cloud starts |
 | `clearColor` | Linear red, green and blue | `[0.05, 0.075, 0.068]` | The color of the clear water that bends over the edge, before it turns white. The default is a dark gray green. Give it the color of the river above, and the river runs over the edge with no line between the two |
 | `clearDepth` | A number above 0, in meters | 0.7 | How far down the water stays clear. At 0.7 it turns white soon after the edge. At 1.5 clear water runs well down the drop first. A fall with a low `narrow` parts into strands that turn white at heights of their own, from just under the edge to about twice this depth. A small value, such as 0.1, brings white water up to the edge |
-| `stones` | Up to 4 pairs of a place and a half width, in meters | none | The stones that stand on the edge and part the water. The place counts from the lip's middle to the water's right. Below each stone the fall has a notch with white water down both sides, and each notch closes at a depth of its own, from a little over half a stone width to one and a half stone widths down. The option draws no stone: place your own at the same spots, sunk in the bed |
+| `stones` | Up to 4 pairs of a place and a half width, in meters | none | The stones that stand on the edge and part the water. The place counts from the lip's middle to the water's right. Below each stone the fall has a notch between white threads of water. Each thread ends at a depth of its own, from a quarter of a stone width to two stone widths down, so the notch has a ragged foot. Close to the camera, loose drops fall through it. The option draws no stone: place your own at the same spots, sunk in the bed |
 | `spray` | A number from 0 to 3 | 1 | The spray and the mist, as a factor of the fall's own. At 0 the fall makes no particles, and neither `@null3d/particles` nor the engine's particle code loads |
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |
 | `layers` | A 32-bit mask | Layer 0 | The layers that the sheet and the spray draw on |
@@ -543,6 +543,15 @@ near the eye and spends its vertices far away.
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
   colors and the surface reads that instead, for a bed that the scene states rather than draws.
+- **Tight bends.** A river may turn more tightly than its half width. On the inside of such a bend,
+  each row of the mesh ends where the next one would cross it, so the surface does not fold over its
+  own back. The rows of the rest of the bend cover the water there. Give a sharp hairpin more than one
+  point. A single corner of more than 90 degrees can still fold where the rows lie about half the
+  river's width apart, or further.
+- **Which depth to use.** Keep `'scene'` where the shape does not know its bed, such as a lake on a
+  terrain, or where piers, boats and fish stand in the water. Use `'shape'` where each shape
+  describes its bed, such as a stream with a `bed` function. There, `'scene'` can draw a faint second
+  outline around a sunken stone, and it turns water that hangs over an edge dark.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
 - **Things over the water.** A bridge or a branch that hangs over the water can leave a little of its color on the water just behind it. In rough water, it can also leave faint streaks far behind it, up to the far shore. Things that stand in the water leave no color just behind them.

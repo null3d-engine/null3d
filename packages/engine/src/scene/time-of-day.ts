@@ -50,9 +50,9 @@ export interface TimeOfDayAtmosphere {
 	sunPosition: [number, number, number];
 	/** The sun's own light, in the units of the physical sky. */
 	sunIntensity: number;
-	/** The moon's place, opposite the sun and never below the height that lights the sky. */
+	/** The moon's place, opposite the sun: it rises as the sun sets, and is under the horizon by day. */
 	moonPosition: [number, number, number];
-	/** The moon's light on the air, 0 while the sun is up. */
+	/** The moon's light on the air, which grows from 0 as the moon rises. It is 0 while the sun is up. */
 	moonIntensity: number;
 	/** The stars' brightness, rising from 0 as night falls. */
 	stars: number;
@@ -70,8 +70,8 @@ export interface TimeOfDay {
 	/**
 	 * The sky's settings for `scene.setBackground({ sky })`: its sun and its air. At night the
 	 * sky's sun stands at the moon's place, so the sky is lit from there and its disc is the moon.
-	 * As night falls the second sky, the moon's, fades in over the sunset's sky; at other times
-	 * its weight is 0.
+	 * From sunset until night has fallen the moon's sky is the second sky. It shows the rising disc
+	 * at first, and then fades in over the sunset's sky; at other times its weight is 0.
 	 */
 	sky: {
 		sunPosition: [number, number, number];
@@ -95,8 +95,10 @@ export interface TimeOfDay {
 	 */
 	skyIntensity: number;
 	/**
-	 * The main directional light: the sun while it is up, and the moon at night. `direction`
-	 * points from the light into the scene, as `setDirection` takes it. `color` is linear.
+	 * The main directional light: the sun while it is up, and the moon at night. Its intensity is 0
+	 * from sunset until the moon stands clear of the horizon, and in that time it turns from the one
+	 * to the other. Dawn is the mirror of dusk. `direction` points from the light into the scene, as
+	 * `setDirection` takes it. `color` is linear.
 	 */
 	light: {
 		direction: [number, number, number];
@@ -145,6 +147,24 @@ const DUSK_SUN = -1.2;
  * and the sun's disc drawn as the moon.
  */
 const NIGHTFALL = [-6, -12] as const;
+/**
+ * The share of the dusk's light that the moon's sky takes while the moon rises, before night falls.
+ * It is enough for the disc to show, and too little to change the sky around it.
+ */
+const MOONRISE_SHARE = 0.002;
+
+/**
+ * The moon's heights, in degrees, between which its sky's air clears as the moon sinks: the haze and
+ * the air of a high moon above the second, and the air of a low one under the first. The sky's model
+ * is made for a sun, so in a hazy air a low moon would draw a sunset's warm, bright glow.
+ */
+const LOW_MOON = [15, 45] as const;
+/** The sun heights, in degrees, over which the dusk's air clears before the moon's sky fades in. */
+const AIR_CLEARS = [-4, -8] as const;
+/** The sky's haze by day, under a high moon, and under a low one. */
+const [HAZE, LOW_MOON_HAZE] = [0.005, 0.0002] as const;
+/** How strongly the air scatters blue light under a high moon, and under a low one. */
+const [NIGHT_AIR, LOW_MOON_AIR] = [1.2, 0.8] as const;
 
 /**
  * The sky's intensity by day. three.js's sky is about 5 at the horizon. Lights take colors
@@ -167,30 +187,23 @@ const DUSK: readonly (readonly [number, number])[] = [
 
 /** The sun's light intensity high in a clear sky, in lux of three.js's scale. */
 const SUN_INTENSITY = 3.2;
-/** The moon's light: its linear color, its intensity, and its lowest elevation in degrees. */
+/** The moon's light: its linear color, and its intensity high in the analytic night sky. */
 const MOON_COLOR: Vec3 = [0.55, 0.68, 1];
 const MOON_INTENSITY = 0.4;
 /** The fog's glow toward the sky's sun once the sun has set. */
 const NIGHT_GLOW = 0.3;
 /**
- * The moon's lowest height, in degrees. The analytic sky and its main light keep the moon at least
- * this high, so the night sky's horizon does not glow. The physical model's main light instead
- * meets the moon on the horizon (see `physicalDay`), so the two sources never jump apart.
+ * The sun heights, in degrees, over which the moon's light grows as the night deepens: none above the
+ * first height, and all of it below the second. The sun is down and the moon's disc is up by the
+ * first, and the twilight has gone by the second, so the growing light never outshines the dusk.
  */
-const MOON_FLOOR = 25;
+const MOON_LIGHT = [-5, -21] as const;
 /**
- * The sun heights, in degrees, over which the physical model hands over from the sun to the moon:
- * the moon's light and its sky take no part above the first, and all of it below the second. The
- * sun is down by the first, so the moon never lights the scene while the sun stands up.
+ * The sun heights, in degrees, over which the sun's light goes out as its disc sets: gone at the
+ * first, and full at the second. Once the disc is down, the glowing sky lights the scene through the
+ * ambient light and the sky's environment, and no light comes from the sun's own place.
  */
-const MOON_LIGHT = [-5, -18] as const;
-/**
- * The sun heights, in degrees, over which the physical model's sun light goes out as its disc sets:
- * full at the first, and gone at the second. Once the disc is down, the glowing sky lights the scene
- * through the ambient light and the sky's environment, and no light comes from the sun's own place.
- * A key held on at the horizon would lay a glint across water long after sunset.
- */
-const SUN_SET = [0, -1] as const;
+const SUN_LIGHT = [0, 3] as const;
 
 /** The exposure as the sun sinks: sun heights in degrees and exposures, linear between them. */
 const EXPOSURE: readonly (readonly [number, number])[] = [
@@ -203,7 +216,8 @@ const EXPOSURE: readonly (readonly [number, number])[] = [
 /**
  * Works out the settings of a time of day: an hour from 0 to 24, or a named preset. The sun rises
  * at 6, stands highest at 12 and sets at 18. After sunset the sky dims to a deep blue, and then to
- * a navy night sky lit from the moon's place, and the moon takes over as the main light.
+ * a navy night sky lit from the moon's place. The moon rises opposite the setting sun, and takes
+ * over as the main light once it stands clear of the horizon.
  *
  * Each value comes from the model of the sky that the background draws, so the fog takes that sky's horizon
  * color by day and its average at dusk. With the physical model it takes the sky's mean light by
@@ -249,11 +263,11 @@ export function timeOfDay(
 	SUN[2] = -up * Math.cos(noonElevation);
 	turn(SUN, SUN, heading);
 	const elevation = Math.asin(SUN[1]) / DEGREE;
-	// The moon: opposite the sun, never lower than its floor.
-	scale(OPPOSITE, SUN, -1);
-	atElevation(MOON, OPPOSITE, Math.max(-elevation, MOON_FLOOR));
-	// After sunset the sky keeps its sun just under the horizon. As night falls the moon's sky
-	// fades in over it as a second sky, and once night has fallen the sky's sun is the moon.
+	// The moon stands opposite the sun, so it rises as the sun sets.
+	scale(MOON, SUN, -1);
+	// After sunset the sky keeps its sun just under the horizon, where its disc does not show. As
+	// night falls the moon's sky fades in over it as a second sky, and once night has fallen the
+	// sky's sun is the moon.
 	const nightfall = smoothstep(NIGHTFALL[0], NIGHTFALL[1], elevation);
 	if (nightfall === 1) copyVec(SKY_SUN, MOON);
 	else if (elevation < DUSK_SUN) atElevation(SKY_SUN, SUN, DUSK_SUN);
@@ -261,11 +275,14 @@ export function timeOfDay(
 	// Haze and scattering grow as the sky's sun nears the horizon, which warms a low sun. The moon's
 	// sky, whose sun stands high, has clear air, and the air clears as it fades in.
 	const haze = mix(smoothstep(2, 15, Math.asin(SKY_SUN[1]) / DEGREE), 1, nightfall);
+	const lowMoon =
+		smoothstep(AIR_CLEARS[0], AIR_CLEARS[1], elevation) *
+		smoothstep(LOW_MOON[1], LOW_MOON[0], -elevation);
 	const sky = out.sky;
 	copyVec(sky.sunPosition, SKY_SUN);
 	sky.turbidity = mix(4, 2.5, haze);
-	sky.rayleigh = mix(2, 1.2, haze);
-	sky.mieCoefficient = 0.005;
+	sky.rayleigh = mix(mix(2, NIGHT_AIR, haze), LOW_MOON_AIR, lowMoon);
+	sky.mieCoefficient = mix(HAZE, LOW_MOON_HAZE, lowMoon);
 	sky.mieDirectionalG = 0.8;
 	copyVec(sky.secondSunPosition, MOON);
 	sky.secondSkyWeight = 0;
@@ -273,11 +290,17 @@ export function timeOfDay(
 	copyVec(atmosphere.sunPosition, SUN);
 	atmosphere.sunIntensity = SUN_ABOVE_AIR;
 	copyVec(atmosphere.moonPosition, MOON);
-	atmosphere.moonIntensity = MOON_SKY_LIGHT * nightfall;
+	atmosphere.moonIntensity =
+		MOON_SKY_LIGHT *
+		mix(
+			MOON_DISC_SHARE * smoothstep(0, -1, elevation),
+			1,
+			smoothstep(MOON_SKY_RISE[0], MOON_SKY_RISE[1], elevation),
+		);
 	atmosphere.stars = nightfall;
 	if (skyModelName === 'physical') return physicalDay(hour, atmosphere, elevation, out);
 	fillAir(AIR_DAY, SKY_SUN, sky.turbidity, sky.rayleigh, sky.mieCoefficient);
-	const moonSky = nightfall > 0 && nightfall < 1;
+	const moonSky = elevation < 0 && nightfall < 1;
 	if (moonSky) fillAir(AIR_MOON, MOON, sky.turbidity, sky.rayleigh, sky.mieCoefficient);
 
 	// By day the sky keeps the model's own light. From late afternoon it follows the dusk table.
@@ -290,7 +313,7 @@ export function timeOfDay(
 		fillAir(AIR_HIGH, HIGH_SUN, sky.turbidity, sky.rayleigh, sky.mieCoefficient);
 		airAround(HIGH_AVERAGE, AIR_HIGH, 35, AROUND_DIR, AROUND_LIGHT, FEX);
 		const target = between(DUSK, elevation, DAY_SKY * luminance(HIGH_AVERAGE), true);
-		const share = moonSky ? nightfall : 0;
+		const share = moonSky ? mix(MOONRISE_SHARE * smoothstep(0, -1, elevation), 1, nightfall) : 0;
 		airAround(DAY_AVERAGE, AIR_DAY, 35, AROUND_DIR, AROUND_LIGHT, FEX);
 		skyIntensity = ((1 - share) * target) / Math.max(luminance(DAY_AVERAGE), 1e-9);
 		if (moonSky) {
@@ -300,27 +323,12 @@ export function timeOfDay(
 		}
 	}
 
-	// The sun's light and its glow in the fog go out over its last degree above the horizon, so the
-	// hand-over to the moon at the horizon happens with no light to jump.
-	const setting = smoothstep(0, 1, elevation);
-	const light = out.light;
-	if (elevation > 0) {
-		// The sun's light, reddened by the air it crosses, and fading as it nears the horizon.
-		airExtinction(FEX, AIR_DAY, SKY_SUN);
-		const peak = Math.max(FEX[0], FEX[1], FEX[2]);
-		light.direction[0] = -SUN[0];
-		light.direction[1] = -SUN[1];
-		light.direction[2] = -SUN[2];
-		scale(light.color, FEX, 1 / peak);
-		light.intensity = SUN_INTENSITY * peak * smoothstep(-1, 6, elevation) * setting;
-	} else {
-		// The moon, brightening as the dusk deepens.
-		light.direction[0] = -MOON[0];
-		light.direction[1] = -MOON[1];
-		light.direction[2] = -MOON[2];
-		copyVec(light.color, MOON_COLOR);
-		light.intensity = MOON_INTENSITY * smoothstep(0, 6, -elevation);
-	}
+	// The sun's light, reddened by the air it crosses, and fading as it nears the horizon.
+	airExtinction(FEX, AIR_DAY, SKY_SUN);
+	const peak = Math.max(FEX[0], FEX[1], FEX[2], 1e-9);
+	scale(SUN_COLOR, FEX, 1 / peak);
+	const sunIntensity = SUN_INTENSITY * peak * smoothstep(-1, 6, elevation);
+	mainLight(out.light, elevation, sunIntensity, MOON_INTENSITY);
 
 	// The fog takes the sky's color along the horizon, and turns to its average color at dusk,
 	// when only the side of the sunset glows. The ambient light takes the sky's average.
@@ -349,7 +357,7 @@ export function timeOfDay(
 	scale(ambient, ambient, 1 / brightest);
 	out.hours = hour;
 	out.skyIntensity = skyIntensity;
-	out.fog.sunGlow = mix(NIGHT_GLOW, mix(1.5, 0.5, haze), setting);
+	out.fog.sunGlow = mix(NIGHT_GLOW, mix(1.5, 0.5, haze), sunLightShare(elevation));
 	out.ambient.intensity = Math.PI * brightest;
 	out.exposure = between(EXPOSURE, elevation, 1, false);
 	return out;
@@ -382,14 +390,12 @@ const MOON_SKY_HORIZON: Vec3 = [0, 0, 0];
 const MEAN: Vec3 = [0, 0, 0];
 const SET_THROUGH: Vec3 = [0, 0, 0];
 const SET_MEAN: Vec3 = [0, 0, 0];
-const SET_HORIZON: Vec3 = [0, 0, 0];
 const MOON_MEAN: Vec3 = [0, 0, 0];
 const MOON_HORIZON: Vec3 = [0, 0, 0];
 const DAY_MEAN: Vec3 = [0, 0, 0];
 const SUN_COLOR: Vec3 = [0, 0, 0];
 const SKY_MEAN: Vec3 = [0, 0, 0];
 const AMBIENT: Vec3 = [0, 0, 0];
-const OPPOSITE: Vec3 = [0, 0, 0];
 const JUNK_A: Vec3 = [0, 0, 0];
 const JUNK_B: Vec3 = [0, 0, 0];
 
@@ -437,11 +443,41 @@ export function emptyTimeOfDay(): TimeOfDay {
 const SUN_ABOVE_AIR = 3.6;
 
 /**
- * The lowest height, in degrees, of the physical model's main light. The sun's place sinks below
- * the horizon while its light goes out, so the light is held here as it sets, and turns from here
- * to the moon's place, instead of shining up from under the ground.
+ * The lowest height, in degrees, of the main light. The light is held here through the sun's last
+ * moments and while it is out, so it never shines up from under the ground.
  */
 const LIGHT_FLOOR = 1;
+
+/** The share of its light that the sun gives as its disc sets, by its height in degrees. */
+function sunLightShare(elevation: number): number {
+	return smoothstep(SUN_LIGHT[0], SUN_LIGHT[1], elevation);
+}
+
+/** The share of its light that the moon gives as the night deepens, by the sun's height in degrees. */
+function moonLightShare(elevation: number): number {
+	return smoothstep(MOON_LIGHT[0], MOON_LIGHT[1], elevation);
+}
+
+/**
+ * Writes the main light of a sun height in degrees, from the light that the sun and the moon would
+ * each give in an open sky. The sun's light goes out as its disc sets, and the moon's grows only
+ * once the sun is further down. In between, the light gives none, and it turns from the sun's place
+ * to the moon's: a light that swept the horizon while still on would light slopes and glint on water
+ * from where neither stands.
+ */
+function mainLight(light: TimeOfDay['light'], elevation: number, sun: number, moon: number): void {
+	const turned = smoothstep(SUN_LIGHT[0], MOON_LIGHT[0], elevation);
+	const height =
+		mix(Math.max(elevation, LIGHT_FLOOR), Math.max(-elevation, LIGHT_FLOOR), turned) * DEGREE;
+	const bearing = Math.atan2(SUN[2], SUN[0]) + Math.PI * turned;
+	const across = Math.cos(height);
+	light.direction[0] = -across * Math.cos(bearing);
+	light.direction[1] = -Math.sin(height);
+	light.direction[2] = -across * Math.sin(bearing);
+	for (let c = 0; c < 3; c++)
+		light.color[c] = mix(SUN_COLOR[c] as number, MOON_COLOR[c] as number, turned);
+	light.intensity = sun * sunLightShare(elevation) + moon * moonLightShare(elevation);
+}
 
 /**
  * The physical sky's light for a light of 1 above the earth's default air, by the light's height
@@ -487,9 +523,27 @@ const MOON_SKY_FLOOR = 40;
 /**
  * The sun height, in degrees, at which the sun's own sky light stops falling as it sets. The
  * physical sky's mean drops away fast below the horizon, so its light is held here and then hands
- * over to the moon's, which keeps the twilight's fill from going out between the two skies.
+ * over to the moon's, which keeps the twilight's fill from going out between the two skies. The
+ * exposure is near its limit at this height, so the held light never grows brighter than the sunset.
  */
-const SUN_SKY_HOLD = 5;
+const SUN_SKY_HOLD = -1;
+/**
+ * The sun height, in degrees, below which the sun's sky light keeps its hue. The mean of the sky
+ * turns to a dull red at the horizon, which would tint the fog and each shaded surface brown.
+ */
+const SUN_SKY_HUE = 5;
+/** The hue that the sun's sky light turns to in twilight, where the ozone high in the air leaves blue. */
+const TWILIGHT_HUE: Vec3 = [0.24, 0.42, 1];
+/** The sun heights, in degrees, over which it turns. */
+const TWILIGHT = [-1, -6] as const;
+/**
+ * The sun heights, in degrees, over which the moon's light on the air comes in. A moon near the
+ * horizon shines red through the air, so its full light there would set the clouds aglow a second
+ * time once the sunset has left them.
+ */
+const MOON_SKY_RISE = [-5, -14] as const;
+/** The share of its light on the air that the rising moon has before that, which shows its disc. */
+const MOON_DISC_SHARE = 0.01;
 /** The highest exposure of the physical model, at the darkest dusk before the moon's sky. */
 const PHYSICAL_EXPOSURE_LIMIT = 4;
 /**
@@ -506,7 +560,7 @@ const PHYSICAL_MOON = 0.3;
  * dusk's to the night's. The exposure follows the sun alone, so it holds steady through the night
  * and never rises as the moon sinks toward dawn.
  */
-const NIGHT_EXPOSURE_DEPTH = [6, 14] as const;
+const NIGHT_EXPOSURE_DEPTH = [6, 19] as const;
 /**
  * The physical model's exposure once night has fallen. It is below the analytic model's 3.5: the
  * physical night sky is brighter.
@@ -581,46 +635,29 @@ function physicalDay(
 	elevation: number,
 	out: TimeOfDay,
 ): TimeOfDay {
-	const sun = atmosphere.sunPosition;
 	physicalAt(JUNK_A, MEAN, JUNK_B, elevation);
-	// The main light meets the moon on the horizon as the sun sets, and the moon rises as the night
-	// deepens, so no light jumps to a moon already high. The physical sky shows the same moon.
-	const moonHeight = Math.max(-elevation, 0);
-	scale(OPPOSITE, sun, -1);
-	atElevation(atmosphere.moonPosition, OPPOSITE, moonHeight);
 	// The moon's light and its sky are brightest at midnight, where it stands highest, and fade as
 	// it sinks toward dusk and dawn, so a low moon never glows like a sun.
-	const moonShare = moonShareAt(moonHeight);
+	const moonShare = moonShareAt(-elevation);
 	atmosphere.moonIntensity *= moonShare;
 	const sunLight = atmosphere.sunIntensity;
-	// The main light is the sun while it stands up, and the moon as night falls. The sun's light goes
-	// out as its disc sets, and the moon's rises only once the sun is further down. In between, the
-	// light gives none, and its direction turns from the sun's place to the moon's: a light that
-	// swept the horizon while still on would light slopes and glint on water from where neither
-	// stands.
-	const handover = 1 - smoothstep(MOON_LIGHT[1], MOON_LIGHT[0], elevation);
-	const turn = 1 - smoothstep(MOON_LIGHT[0], SUN_SET[1], elevation);
 	physicalAt(SET_THROUGH, JUNK_A, JUNK_B, Math.max(elevation, 0));
 	const sunPeak = Math.max(SET_THROUGH[0], SET_THROUGH[1], SET_THROUGH[2]);
-	const sunIntensity = sunLight * sunPeak * smoothstep(SUN_SET[1], SUN_SET[0], elevation);
-	const moonIntensity = PHYSICAL_MOON * handover * moonShare;
 	scale(SUN_COLOR, SET_THROUGH, 1 / Math.max(sunPeak, 1e-9));
-	const bearing = Math.atan2(sun[2] as number, sun[0] as number) + Math.PI * turn;
-	// The main light's height, which the sun's own place and the moon's blend between as it turns.
-	// The sun's own place is held just above the horizon once it sinks to it, so the light grazes
-	// the ground instead of shining up from under it.
-	const sunHeight = Math.max(elevation, LIGHT_FLOOR) * DEGREE;
-	const height = mix(sunHeight, moonHeight * DEGREE, turn);
-	const across = Math.cos(height);
-	const light = out.light;
-	light.direction[0] = -across * Math.cos(bearing);
-	light.direction[1] = -Math.sin(height);
-	light.direction[2] = -across * Math.sin(bearing);
+	mainLight(out.light, elevation, sunLight * sunPeak, PHYSICAL_MOON * moonShare);
+	const handover = moonLightShare(elevation);
+	physicalAt(JUNK_A, SET_MEAN, JUNK_B, Math.max(elevation, SUN_SKY_HUE));
+	physicalAt(JUNK_A, SKY_MEAN, JUNK_B, Math.max(elevation, SUN_SKY_HOLD));
+	const twilight = smoothstep(TWILIGHT[0], TWILIGHT[1], elevation);
+	const hueSize = Math.max(luminance(SET_MEAN), 1e-12);
 	for (let c = 0; c < 3; c++)
-		light.color[c] = mix(SUN_COLOR[c] as number, MOON_COLOR[c] as number, turn);
-	light.intensity = sunIntensity + moonIntensity;
-	physicalAt(JUNK_A, SET_MEAN, SET_HORIZON, Math.max(elevation, SUN_SKY_HOLD));
-	physicalAt(JUNK_A, MOON_MEAN, MOON_HORIZON, Math.max(moonHeight, MOON_SKY_FLOOR));
+		SET_MEAN[c] = mix(
+			(SET_MEAN[c] as number) / hueSize,
+			(TWILIGHT_HUE[c] as number) / luminance(TWILIGHT_HUE),
+			twilight,
+		);
+	scale(SET_MEAN, SET_MEAN, luminance(SKY_MEAN));
+	physicalAt(JUNK_A, MOON_MEAN, MOON_HORIZON, Math.max(-elevation, MOON_SKY_FLOOR));
 	// The sky's horizon and mean light, where the sun's sky cross-fades to the moon's night sky, so
 	// the twilight's fill does not fall away between the two.
 	const sunShare = sunLight * (1 - handover);
