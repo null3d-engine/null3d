@@ -151,6 +151,26 @@ code, and the water row goes when the water is destroyed. `packages/water/src/ca
 the preset moves the cadence and the overlay figure, the governor's steps double it, a caller's row
 is stepped too, and a page with no water has no row.
 
+### Bends tighter than the river
+
+A river's mesh lays its rows square to the middle line. On the inside of a bend tighter than the half
+width, the rows crossed, and the surface folded over its own back. The Creek turns by 38 degrees in
+the last 2 m before its east lip. There, 203 of its 33,600 triangles faced down on High, and the
+view from close by showed them as torn dark lines and flat blue pieces, since a downward face draws
+as the water seen from below.
+
+Each row now ends where it meets its neighbor's line, on each side by itself. All points of one row
+then lie on one side of the next, so the triangles between them do not turn over. The water past such a cut
+lies nearer to another part of the river, whose own rows draw it, so the inside of the bend stays
+covered. On the Creek the cut takes at most 0.05 m² of water from the 370 m² sheet. At a sharp corner
+of the middle line, the corner's row first turns halfway, or it would lie along the river itself.
+A single corner of more than 90 degrees can still fold where the rows lie about half the river's width
+apart, or further. The water page asks for more points there, and the mesh has no extra code for it.
+
+A first version turned the rows until none crossed. It moved rows far from the bend, its cost grew
+with the square of the length, and a tight meander still folded. The cut is one pass, and a river
+without such a bend keeps the mesh that it had, vertex for vertex.
+
 ### Where bodies meet
 
 Each body draws its own mesh at the water's level, and the meshes overlap where a river runs into a
@@ -547,6 +567,21 @@ brighter puffs read as separate balls of cotton against the cloud. The mist and 
 after the column, over its lower part, so the water dissolves into them. A scene whose own cloud
 draws the mist at the fall's foot, as the Creek's does, passes `mist: 0`: the fall's puffs take
 the scene's spray light, not the cloud's, and drew a gray patch over the cloud's brighter mist.
+
+**The threads under a stone.** A stone on the lip leaves a notch in the fall. The first build drew
+each notch as two smooth white bands that met in a point. From 10 m away the Creek's fall then
+showed a clean zigzag. Now the two finest layers of threads cut the bands, in their cover as well as
+in their shade, so dark gaps show. Each thread ends at its own depth, so the notch has a ragged foot.
+The same threads start at the lip, and stand out most over the first meter.
+
+At the lip itself the notch is only the narrow lee of the stone, and it widens as the water falls
+clear of the rock. A notch as wide as the stone at the lip showed the edge of the bed as a dry slab.
+
+A few drops fall through the notch, in loose groups that come off its edges. Each column of drops
+has its own start and speed, because drops on an even grid read as perforated paper. Their cells
+count seconds and not meters, so the drops draw apart and grow longer as they fall faster. Where a
+pixel covers most of a drop, the drops give way to a faint veil. On the apron before the lip, the
+water keeps its soft froth.
 
 **The spray.** The water add-on depends on `@null3d/particles` at the exact version. As
 [D-173](D-173-addon-hooks.md) allows, the grass add-on depends on the wind add-on the same way. A
