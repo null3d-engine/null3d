@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
-import type { CustomShader } from '../shared/images';
+import type { BuildsSender, CustomShader } from '../shared/images';
 import { ShaderTemplates } from './shader-templates';
 
 /** A build for one GPU path. */
@@ -36,7 +36,7 @@ const SKIN = 64;
 /** Templates that record what they send, for the GPU path `target` and a device that tone maps. */
 function recording(target?: 'wgsl' | 'glsl') {
 	const sent: [number, CustomShader][] = [];
-	const builds: [number, number, ShaderVariants | string][] = [];
+	const builds: Parameters<BuildsSender>[] = [];
 	const templates = new ShaderTemplates(
 		(template, sentShader) => sent.push([template, sentShader]),
 		target,
@@ -124,6 +124,18 @@ describe('the templates of compiled WGSL', () => {
 		);
 		await settle();
 		expect(builds).toEqual([[template, TONE_MAP, 'the network failed']]);
+	});
+
+	test('send the fault in the WGSL of a build as the dev server gives it', async () => {
+		const { templates, builds } = recording('wgsl');
+		const fault = { fault: 'line 3: no such name' };
+		const template = templates.of(
+			{},
+			() => [shader(true)],
+			() => Promise.resolve(fault),
+		);
+		await settle();
+		expect(builds).toEqual([[template, TONE_MAP, fault]]);
 	});
 
 	test('give compiled WGSL of one content key one template, however many values carry it', () => {

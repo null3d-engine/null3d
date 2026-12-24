@@ -207,9 +207,10 @@ export class ImageTable {
 	askBuilds: (template: number, set: number) => void = () => {};
 	/**
 	 * The sets of each template's builds that the table asked for or that arrived, by their bits:
-	 * true once a set arrived, false while it is on its way, or why it failed to load.
+	 * true once a set arrived, false while it is on its way, why it failed to
+	 * load, or the error of a build whose WGSL has a fault.
 	 */
-	private readonly sets = new Map<number, Map<number, boolean | string>>();
+	private readonly sets = new Map<number, Map<number, boolean | string | ShaderLoadError>>();
 	/** Each distinct text of the builds that arrived, so that equal text is kept once. */
 	private readonly texts = new Map<string, string>();
 
@@ -218,8 +219,8 @@ export class ImageTable {
 	 * `target`, as far as its builds that load on first use go: it holds the build, or the set that
 	 * holds it has arrived, so the backend builds the pipeline or reports its error. The first call
 	 * that needs a set asks for it, and the calls return false until it arrives. Throws E1424 when
-	 * the set failed to load. A single build of the dev server that failed throws the error of a
-	 * missing shader file instead, so the frames go on without what it draws while the page shows
+	 * the set failed to load. A build whose WGSL has a fault, which only the dev server finds this
+	 * late, throws the error of a missing shader file instead, so the frames go on without what it draws while the page shows
 	 * the WGSL's error.
 	 */
 	buildsReady(template: number, permutation: number, target: 'wgsl' | 'glsl'): boolean {
@@ -233,7 +234,7 @@ export class ImageTable {
 			this.sets.set(template, sets);
 		}
 		const state = sets.get(set);
-		if (words && typeof state === 'string') throw new ShaderLoadError(state, state);
+		if (DEV && state instanceof ShaderLoadError) throw state;
 		if (typeof state === 'string')
 			throw new Error(`E1424: the builds of a custom shader did not load: ${state}.`);
 		if (state === undefined) {
@@ -245,9 +246,9 @@ export class ImageTable {
 
 	/**
 	 * Adds a set of builds that loaded on first use to the shader of `template`, whose pipelines then
-	 * build from them, or keeps why the set failed to load.
+	 * build from them, or keeps why the set failed to load or what is wrong in its WGSL.
 	 */
-	addBuilds(template: number, set: number, builds: ShaderVariants | string): void {
+	addBuilds(template: number, set: number, builds: ShaderVariants | BuildFault | string): void {
 		const shader = this.shaders.get(template);
 		if (!shader?.builds) return;
 		let sets = this.sets.get(template);
@@ -259,9 +260,13 @@ export class ImageTable {
 			sets.set(set, builds);
 			return;
 		}
+		if (DEV && isFault(builds)) {
+			sets.set(set, new ShaderLoadError(builds.fault, builds.fault));
+			return;
+		}
 		sets.set(set, true);
 		// The backends' templates hold the shader's object of variants, so they see the new builds.
-		Object.assign(shader.variants, keepTextOnce(builds, this.texts));
+		Object.assign(shader.variants, keepTextOnce(builds as ShaderVariants, this.texts));
 	}
 
 	/** The features whose shader files the sketch asked for, which every renderer loads. */
@@ -438,10 +443,27 @@ export type ShaderSender = (template: number, shader: CustomShader) => void;
 export type PreloadSender = (features: readonly string[]) => void;
 
 /**
+ * What is wrong in the WGSL of a build that the dev server compiled for a pipeline. The page shows
+ * it, and the frames go on without what the pipeline draws until a save cures it.
+ */
+export interface BuildFault {
+	readonly fault: string;
+}
+
+/** True when `builds` holds what is wrong in the WGSL in place of a set's builds. */
+function isFault(builds: ShaderVariants | BuildFault): builds is BuildFault {
+	return typeof builds.fault === 'string';
+}
+
+/**
  * Sends a set of a shader's builds that loaded on first use, under its template and the set's
  * permutation bits, to the thread that draws, or why the set did not load.
  */
-export type BuildsSender = (template: number, set: number, builds: ShaderVariants | string) => void;
+export type BuildsSender = (
+	template: number,
+	set: number,
+	builds: ShaderVariants | BuildFault | string,
+) => void;
 
 /** Answers an ask of the thread that draws for a set of a template's builds. */
 export type BuildsAsker = (template: number, set: number) => void;
@@ -454,7 +476,7 @@ type DrawingMessage =
 	| { id: number; image: ImageBitmap }
 	| { id: number; generator: GeneratorSource }
 	| { template: number; shader: CustomShader }
-	| { template: number; set: number; builds: ShaderVariants | string }
+	| { template: number; set: number; builds: ShaderVariants | BuildFault | string }
 	| { preload: readonly string[] };
 
 /** The message in which the thread that draws asks for a set of a template's builds. */

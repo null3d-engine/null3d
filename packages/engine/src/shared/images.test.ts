@@ -364,8 +364,17 @@ describe("custom materials' builds that load on first use", () => {
 		table.addBuilds(template, skinned, { a: build(skinned) });
 		expect(table.buildsReady(template, skinned, 'wgsl')).toBe(true);
 		expect(table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toBe(false);
-		table.addBuilds(template, PERMUTATION_SKIN, 'the WGSL has a fault');
+		table.addBuilds(template, PERMUTATION_SKIN, { fault: 'the WGSL has a fault' });
 		expect(() => table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toThrow(ShaderLoadError);
+	});
+
+	test('fail with E1424 when the request for a build of the dev server failed', () => {
+		const table = new ImageTable();
+		table.setShader(template, { ...later(), words: true });
+		table.addBuilds(template, PERMUTATION_SKIN, 'Failed to fetch');
+		expect(() => table.buildsReady(template, PERMUTATION_SKIN, 'wgsl')).toThrow(
+			'E1424: the builds of a custom shader did not load: Failed to fetch.',
+		);
 	});
 
 	test('cross the port of the images both ways', () => {

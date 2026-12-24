@@ -190,8 +190,8 @@ describe('the builds of a custom material on the dev server', () => {
 		const id = await idOf(words, 'broken');
 		const heard = reports();
 		const answers = await words.answer([ask(id, 2), ask(id, 34), ask(id, 66)], heard);
-		expect(answers.map((answer) => Object.keys(answer)[0])).toEqual(['builds', 'error', 'error']);
-		expect(answers[1]).toEqual({ error: 'the message of the overlay' });
+		expect(answers.map((answer) => Object.keys(answer)[0])).toEqual(['builds', 'fault', 'fault']);
+		expect(answers[1]).toEqual({ fault: 'the message of the overlay' });
 		expect(heard.all.failed).toHaveLength(1);
 		const [failedId, problems] = heard.all.failed[0] ?? [];
 		expect(failedId).toBe(id);

@@ -36,9 +36,13 @@ export interface WordAsk {
 	readonly word: number;
 }
 
-/** The answer to one ask: the build by its name, or none for a word that the material lacks. */
+/**
+ * The answer to one ask: the build by its name, or none for a word that the material lacks. A fault
+ * is in the WGSL itself, so a save can cure it. An error says why the server compiled nothing.
+ */
 export type WordAnswer =
 	| { readonly builds: Readonly<Record<string, ShaderVariant>> }
+	| { readonly fault: string }
 	| { readonly error: string };
 
 /**
@@ -174,7 +178,7 @@ export class WordBuilds {
 			if (typeof result === 'string') return { error: result };
 			return result.ok
 				? { builds: result.material.variants }
-				: { error: messages.get(id) ?? 'the WGSL did not compile' };
+				: { fault: messages.get(id) ?? 'the WGSL did not compile' };
 		});
 	}
 

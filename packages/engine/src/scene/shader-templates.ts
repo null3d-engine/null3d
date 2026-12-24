@@ -19,13 +19,19 @@ import { messageOf } from '../errors/message';
 import { SHADING_CUSTOM_FIRST } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
 import type { PieceBuilds, ShaderPiece } from '../gpu/effect-join';
-import type { BuildsSender, CustomShader, ShaderSender } from '../shared/images';
+import type { BuildFault, BuildsSender, CustomShader, ShaderSender } from '../shared/images';
 
 /** The GPU path whose builds a page draws with. */
 export type ShaderTarget = 'wgsl' | 'glsl';
 
-/** Imports a set of a compiled shader's builds that load on first use, by its permutation bits. */
-export type BuildsLoader = (target: ShaderTarget, set: number) => Promise<ShaderVariants>;
+/**
+ * Imports a set of a compiled shader's builds that load on first use, by its permutation bits. On
+ * the dev server, the fault in the WGSL can come in place of a build.
+ */
+export type BuildsLoader = (
+	target: ShaderTarget,
+	set: number,
+) => Promise<ShaderVariants | BuildFault>;
 
 /** The builds of `builds` that have output for `target`. */
 function only<T extends { readonly wgsl: unknown; readonly glsl: unknown }>(
@@ -196,7 +202,7 @@ export class ShaderTemplates {
 			this.sendBuilds(template, set, 'the sketch holds no such builds');
 			return;
 		}
-		const send = (builds: ShaderVariants | string) => {
+		const send = (builds: ShaderVariants | BuildFault | string) => {
 			if (this.later.get(template) === load) this.sendBuilds(template, set, builds);
 		};
 		load(target, set).then(send, (error: unknown) => send(messageOf(error)));
