@@ -9,7 +9,7 @@ use std::path::Path;
 use null3d_gpu::drawlist::{permutation, vertex};
 use null3d_shaders::{
     BuildError, Compiler, Inputs, Manifest, MaterialOutput, MaterialSource, MaterialTemplate,
-    Problem, Share,
+    OneBuild, Problem, Share, Target,
 };
 
 /// The display path of a custom material's WGSL in the tests.
@@ -49,6 +49,7 @@ fn compile_with(
             source: source.to_owned(),
             share,
             words: None,
+            build: None,
             modules: Vec::new(),
         },
         only,
@@ -64,6 +65,7 @@ fn compile_listed(source: &str, words: &[u32]) -> Result<MaterialOutput, BuildEr
             source: source.to_owned(),
             share: None,
             words: Some(words.iter().copied().collect()),
+            build: None,
             modules: Vec::new(),
         },
         &[],
@@ -141,6 +143,7 @@ fn compile_variant(
             source: source.to_owned(),
             share: None,
             words: None,
+            build: None,
             modules: Vec::new(),
         },
     )
@@ -1417,6 +1420,7 @@ fn a_shader_list_and_a_share_build_the_listed_builds_of_the_share() {
                 source: STRIPES.to_owned(),
                 share: Some(Share { index, count }),
                 words: Some([0].into()),
+                build: None,
                 modules: Vec::new(),
             },
             &[],
@@ -1426,6 +1430,56 @@ fn a_shader_list_and_a_share_build_the_listed_builds_of_the_share() {
         joined.extend(share.variants);
     }
     assert_eq!(joined, whole.variants);
+}
+
+/// Builds one word of a custom material, as a page asks the dev server for it.
+fn compile_one(word: u32, target: Option<Target>) -> MaterialOutput {
+    compile_request(
+        &MaterialSource {
+            path: PATH.to_owned(),
+            source: STRIPES.to_owned(),
+            share: None,
+            words: None,
+            build: Some(OneBuild { word, target }),
+            modules: Vec::new(),
+        },
+        &[],
+    )
+    .expect("the build compiles")
+}
+
+#[test]
+fn a_request_for_one_build_makes_it_as_a_whole_compile_does() {
+    let word = permutation::RECEIVE_SHADOWS | permutation::TONE_MAP;
+    let whole = compile_with(STRIPES, None, &[0, word]).expect("the builds compile");
+    for target in [Target::Wgsl, Target::Glsl] {
+        let one = compile_one(word, Some(target));
+        assert_eq!(one.variants.len(), 1);
+        for (name, build) in &one.variants {
+            assert_eq!(build.permutation, word);
+            assert_eq!(build.wgsl.is_some(), target == Target::Wgsl);
+            assert_eq!(Some(build), whole.variants.get(name));
+        }
+        assert_eq!(one.permutations, whole.permutations);
+    }
+}
+
+#[test]
+fn a_request_for_the_plain_word_makes_it_for_both_targets_with_the_vertex_inputs() {
+    let whole = compile_with(STRIPES, None, &[0]).expect("the builds compile");
+    let plain = compile_one(0, None);
+    assert_eq!(
+        plain.variants.keys().collect::<Vec<_>>(),
+        ["webgl2", "webgpu"]
+    );
+    assert_eq!(plain.locations, whole.locations);
+    assert_eq!(plain.attributes, whole.attributes);
+}
+
+#[test]
+fn a_request_for_a_build_that_the_material_lacks_makes_none() {
+    let lacking = compile_one(permutation::HALF, None);
+    assert!(lacking.variants.is_empty());
 }
 
 #[test]
