@@ -5,7 +5,9 @@
 // bed the color of sand and the water a turquoise tint, as a bay has them. `?view=below` looks up at
 // the sky and a white panel through the surface of that bay instead. `?flat=` lays a white bed at one
 // depth in meters, under water with the add-on's own tint, and `?foam=on` breaks thin foam over all
-// of the sea. `?body=off` leaves the water's own color out.
+// of the sea. `?view=swim` looks along the add-on's own waves with the eye a hand's width above the
+// still sea, where a wave stands higher than the eye two seconds in. `?body=off` leaves the water's
+// own color out.
 import { defineSketch } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 
@@ -13,20 +15,21 @@ const params = new URL(import.meta.url).searchParams;
 const red = params.get('bed') === 'red';
 const screen = params.get('look') === 'screen';
 const below = params.get('view') === 'below';
-const bay = screen || below;
-const flat = Number(params.get('flat') ?? (below ? 20 : 0));
+const swim = params.get('view') === 'swim';
+const bay = screen || below || swim;
+const flat = Number(params.get('flat') ?? (below || swim ? 20 : 0));
 
 export default defineSketch((ctx) => {
 	const { scene, geometry, materials, post } = ctx;
-	scene.setBackground(below ? '#87a9c4' : '#000000');
+	scene.setBackground(below || swim ? '#87a9c4' : '#000000');
 	if (!screen) post.set({ toneMapping: 'none' });
 	scene.createAmbientLight({ color: '#ffffff', intensity: Number(params.get('light') ?? 2) });
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,
-		near: 1,
+		near: swim ? 0.1 : 1,
 		far: 500,
-		position: [0, below ? -6 : 60, 0],
-		target: [0, 0, -0.01],
+		position: [0, swim ? 0.1 : below ? -6 : 60, 0],
+		target: [0, 0, swim ? -20 : -0.01],
 	});
 	scene.setActiveCamera(camera);
 	scene.createMesh({
@@ -52,10 +55,15 @@ export default defineSketch((ctx) => {
 		});
 	const ocean = createOcean(ctx, {
 		camera,
-		bands: [
-			{ tile: 200, height: 0.02, wind: 5, direction: 0, seed: 1 },
-			{ tile: 40, height: 0.01, wind: 4, direction: 0.4, seed: 2 },
-		],
+		// The add-on's own waves stand above a swimmer's eye. Every other view takes a calm sea.
+		...(swim
+			? {}
+			: {
+					bands: [
+						{ tile: 200, height: 0.02, wind: 5, direction: 0, seed: 1 },
+						{ tile: 40, height: 0.01, wind: 4, direction: 0.4, seed: 2 },
+					],
+				}),
 		...(params.get('foam') === 'on' ? { foam: 0.002 } : {}),
 		...(params.get('body') === 'off'
 			? {}
@@ -67,7 +75,7 @@ export default defineSketch((ctx) => {
 				}),
 		material: {
 			color: '#ffffff',
-			...(flat && !below
+			...(flat && !bay
 				? {}
 				: { attenuationColor: bay ? '#38b9e4' : '#ffffff', attenuationDistance: 12 }),
 		},

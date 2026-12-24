@@ -521,8 +521,8 @@ Weaker light needs more red, and 0.044 keeps this color free of the line at dusk
 
 The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
 one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
-leaves that color out and takes no light away, so the sky and what stands above the sea show
-through. The color and the distance hold for the life of the sea: to change them, destroy it and
+leaves that color out and absorbs nothing. The sky and what stands above the sea show through, in
+the tint of the material's `color`, so the dark default darkens them too. The color and the distance hold for the life of the sea: to change them, destroy it and
 make another.
 
 ### The ocean object
