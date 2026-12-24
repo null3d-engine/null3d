@@ -1386,6 +1386,8 @@ struct CloudShadowMap {
     /// How far a sun ray runs along x and z for each unit it climbs, the length of its path, and the
     /// height, in kilometres, of the clouds that the sky draws without one.
     sun: vec4f,
+    /// How much of the light that the clouds scatter each layer leaves out, from 0 to 1.
+    scattered: vec4f,
 }
 
 /// The fewest steps through a layer's shadow, and the most, which the rays of a low sun take.
@@ -1471,13 +1473,13 @@ fn layer_shade(i: u32, ground: vec2f) -> f32 {
 /// scatters nearly all its light and most of it forward, so even a thick one passes a good part.
 /// This is the two-stream solution of Eddington for a cloud that takes no light. The narrow peak of
 /// the light scattered straight on counts as light that kept its way, so no cloud passes more than
-/// falls on it. Where the light of the scene's sky holds what its clouds scatter, only the light that
-/// kept its way is left here, because the other part comes from the whole sky and casts no shadow.
-fn cloud_passes(depth: f32) -> f32 {
+/// falls on it. Where the light of the scene's sky holds the share `scattered` of what its clouds
+/// scatter, that part is left out here, because it comes from the whole sky and casts no shadow.
+fn cloud_passes(depth: f32, scattered: f32) -> f32 {
     let height = 1.0 / shadow_map.sun.z;
     let beam = exp(-depth * TURNED_BACK * (2.0 - TURNED_BACK) * shadow_map.sun.z);
     let passed = 2.0 / 3.0 + height + (2.0 / 3.0 - height) * beam;
-    return mix(passed / (4.0 / 3.0 + TURNED_BACK * depth), beam, values.discs.y);
+    return mix(passed / (4.0 / 3.0 + TURNED_BACK * depth), beam, scattered);
 }
 
 /// Texels along each side of the map, and of the block in its first corner that holds the clouds'
@@ -1544,15 +1546,14 @@ fn layer_light(i: u32, position: vec2f) -> f32 {
         let ground = select(place, spread, mean);
         // Along each side, the weights of a texel's rays add up to half their count.
         let weight = select(1.0, near.x * near.y * 4.0 / (across * across), mean);
-        light += weight * cloud_passes(layer_shade(i, ground) * values.discs.x);
+        light += weight * cloud_passes(layer_shade(i, ground) * values.discs.x, shadow_map.scattered[i]);
     }
     return light;
 }
 
 /// The map of the clouds' shadows: the light that each layer lets through, in a channel of its own.
 /// The sky draws its clouds thinner than real ones, so the map's own copy of the sky's values holds
-/// a factor of their depth in the place of the first of the discs' values, and in that of the second how
-/// much of the light that they scatter the map leaves out.
+/// a factor of their depth in the place of the first of the discs' values.
 @fragment
 fn fs_shadow(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(

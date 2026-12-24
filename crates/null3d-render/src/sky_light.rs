@@ -510,4 +510,20 @@ mod tests {
             "the shader keeps {constant}, the noise's variance is {variance:.4}"
         );
     }
+
+    #[test]
+    fn the_flat_clouds_close_at_full_cover_and_stay_as_they_are_below() {
+        for density in [0.0, 0.2, 0.5, 0.9, 1.0] {
+            for region in [0.2, 0.5, 0.8] {
+                let excess = |coverage: f32| {
+                    let (height, threshold) = cloud_heights(density, region, coverage);
+                    (height, height - threshold)
+                };
+                // The edge of a cloud is where its excess passes 0.3, so a closed sky has none.
+                assert!(excess(1.0).1 >= 0.3 - 1e-6, "{density}, {region}");
+                assert_eq!(excess(0.9).0, density);
+            }
+        }
+        assert!(cloud_heights(0.0, 0.2, 0.8).0 < cloud_heights(0.0, 0.2, 0.8).1);
+    }
 }
