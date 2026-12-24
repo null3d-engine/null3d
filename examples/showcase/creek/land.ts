@@ -44,7 +44,9 @@ export const LIPS = { west: -20.3, east: 20 } as const;
  * creek its water starts, in meters, so it covers the river's square end and piles froth toward the
  * brink; and the speed at which it leaves the lip, in meters a second: slower than the creek's
  * current there, so it drops near upright, close to the rock under the lip, as the concept's falls
- * do; and the meters above the cloud's tops over which it melts into the spray.
+ * do; the meters above the cloud's tops over which it melts into the spray; how
+ * far down it stays clear, in meters, before the last of it turns white; and the linear color of
+ * that clear water, which is the creek's own.
  */
 export const FALL = {
 	drop: 21,
@@ -54,6 +56,8 @@ export const FALL = {
 	apron: 2.5,
 	speed: 0.3,
 	melt: 4.5,
+	clear: 0.95,
+	color: [0.12, 0.2, 0.2],
 } as const;
 /**
  * A bay in the rim beside the west lip, on the side toward the opening view: its bearing, its depth
@@ -686,9 +690,9 @@ function slopeHeight(x: number, z: number): number {
 	return top + (level - top) * gravel;
 }
 
-/** How near x lies to either lip: 1 at the lip, 0 some meters up the creek. */
-const nearLip = (x: number) =>
-	1 - smoothstep(Math.min(Math.abs(x - LIPS.west), Math.abs(LIPS.east - x)), 0.5, 2.5);
+/** How near x lies to either lip: 1 up to `from` meters from the lip, 0 some meters up the creek. */
+const nearLip = (x: number, from = 0.5) =>
+	1 - smoothstep(Math.min(Math.abs(x - LIPS.west), Math.abs(LIPS.east - x)), from, 2.5);
 
 /**
  * Where the creek's bank rises out of the bed, in half widths from the middle. At a lip it stands
@@ -703,8 +707,11 @@ function bankAt(x: number): { from: number; to: number } {
 	};
 }
 
-/** The least depth of the water over the bed at a lip, in meters. */
-const LIP_BED = { under: 0.2 } as const;
+/**
+ * The sill that the bed rises to at a lip: how deep it lies under the water, in meters, and the share
+ * of the bed's unevenness that it keeps, and how far up the creek it lies level, in meters.
+ */
+const LIP_BED = { under: 0.2, uneven: 0.35, reach: 1.4 } as const;
 
 /** The height of the ground at a point, on the cliff's top. */
 export function groundHeight(x: number, z: number): number {
@@ -712,7 +719,8 @@ export function groundHeight(x: number, z: number): number {
 	const cobbles = 0.07 * noise.fbm2(x * 0.9, z * 0.9, 3);
 	const cut = -channelDepth(x) + cobbles;
 	// At a lip no stone of the bed stands out of the water, so the sheet passes the edge whole.
-	const bed = cut + Math.min(0, -LIP_BED.under - cut) * nearLip(x);
+	const sill = Math.min(-0.5 * LIP_BED.under, LIP_BED.uneven * cobbles - LIP_BED.under);
+	const bed = cut + (sill - cut) * nearLip(x, LIP_BED.reach);
 	const { from, to } = bankAt(x);
 	return bed + (landHeight(x, z) - bed) * smoothstep(d, from, to);
 }
@@ -813,8 +821,6 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	// The bed's cobbles: soft pale and dark shapes that show through the clear water, with no edge
 	// sharp enough to read as a line.
 	const pool = poolShare(x);
-	// At a lip the current has swept the gravel off the dark rock.
-	const brink = 0.85 * nearLip(x);
 	const cobble =
 		0.78 +
 		(0.3 + 0.5 * pool) * noise.fbm2(x * 2.1 + 41, z * 2.1, 2) -
@@ -826,8 +832,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
 		const gravel = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;
-		const bed = gravel + ((STONE[c] as number) - gravel) * brink;
-		const ground = shore + (bed * cobble - shore) * under;
+		const ground = shore + (gravel * cobble - shore) * under;
 		const rockyHigh = Math.max(rocky, high * 0.25);
 		const stone = ground + ((STONE[c] as number) - ground) * rockyHigh;
 		const paved = stone + ((PAVING[c] as number) - stone) * shelf;

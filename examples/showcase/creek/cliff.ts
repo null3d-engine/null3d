@@ -53,25 +53,26 @@ const RIM_TEETH = { out: 1.3, from: 0.25, to: [1.2, 4.2] as const } as const;
 const SOIL = { depth: 0.75 } as const;
 /**
  * The rock round each lip: how far past the fall's width on each side the rock still follows the
- * water down, in meters; the shares of the creek's half width where the water's sheet runs on under
- * the banks and the rock stands flush, and where no buttress may stand proud enough to hide the
- * fall; how far the rock stands proud there, in meters, and the share of any crag past that which
- * folds back into the wall as a hollow instead.
+ * water down, in meters; the share of the creek's half width where no buttress may stand proud enough
+ * to hide the fall; how far the rock stands proud there, in meters, the share of any crag past that
+ * which folds back into the wall as a hollow instead, and how deep the hollows go, so no crack opens
+ * into a black slot beside the white water.
  */
 const LIP_RECESS = {
-	margin: 2.6,
-	sheet: 1.45,
+	margin: 0.4,
 	clear: 3,
 	proud: 0.15,
 	fold: 0.6,
+	deep: 1.1,
 } as const;
 /**
  * Under each fall the rock follows the water down, so the fall drops against the dark wall as the
  * concept's do. The water's back stands out from the lip's line about `reach` times the fall's
  * speed times the depth over 2 m to the `power`, as the water add-on's fall does (at 1.2 m/s, 0.6 m
- * out 2 m down and 1.3 m out 13 m down), and the rock stands `gap` meters behind it.
+ * out 2 m down and 1.3 m out 13 m down), and the rock stands `gap` meters behind it, with
+ * hollows up to `hollow` meters deep.
  */
-const HUG = { reach: 0.5, power: 0.41, gap: 0.3 } as const;
+const HUG = { reach: 0.5, power: 0.41, gap: 0.3, hollow: 0.3 } as const;
 /** How deep the upright fissures cut into the face beside each lip, and how far its ledges step. */
 const LIP_BREAK = { fissure: 0.7, ledge: 0.45 } as const;
 /**
@@ -295,28 +296,31 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const depth = top - y;
 			const run = along[column % count] as number;
 			const { offset, fine, crack, tone } = relief(list, length, run, depth);
-			// Under each lip the rock follows the falling water down. Beside it, under the banks, where
-			// the water's sheet runs on under the ground, the rock stands flush, so the sheet stays
-			// inside it; and on round, no buttress stands proud enough to hide the fall.
-			const { sheet, clear, hug } = lipShares(x, z);
+			// Under each lip the rock stays behind the falling water, and on round either side no
+			// buttress stands proud enough to hide the fall.
+			const { clear, hug } = lipShares(x, z);
 			const raw = offset + UNDERCUT;
 			// A crag that would stand proud folds back into the wall as a hollow, so the face beside the
 			// fall stays broken and still never stands out far enough to hide it.
-			const pressed =
+			const folded =
 				raw > LIP_RECESS.proud
 					? LIP_RECESS.proud - LIP_RECESS.fold * (raw - LIP_RECESS.proud)
 					: raw;
+			// The deep cracks close up there, and keep their small crags.
+			const pressed = Math.max(folded, 0.3 * fine - LIP_RECESS.deep);
 			// Beside the lip the face breaks into blocks: deep upright fissures and stepped ledges,
 			// all cut into the wall, so it reads as broken rock and still stands back from the fall.
 			const fissure =
 				1 - smoothstep(Math.abs(aroundNoise(run, length, 0.7, depth * 0.3 + 41, 2)), 0, 0.12);
 			const ledge = Math.round(aroundNoise(run, length, 0.45, depth * 0.5 + 47, 2) * 4) / 4;
 			const broken = pressed - LIP_BREAK.fissure * fissure - LIP_BREAK.ledge * (ledge + 0.5);
-			const capped = offset + (Math.min(broken, pressed) - offset) * clear;
-			const flush = capped + (Math.max(pressed, 0) - capped) * sheet;
-			// Under each fall the rock follows the water down, a little behind it.
+			const flush = offset + (Math.min(broken, pressed) - offset) * clear;
+			// Under each fall the same broken rock stands a little behind the water at the nearest.
 			const behind = FALL.speed * HUG.reach * (depth / 2) ** HUG.power - HUG.gap;
-			const shaped = flush + (behind - flush) * hug;
+			// The deeper a hollow would go there, the less it gains, so the rock keeps close to the water.
+			const hollow = Math.max(0, behind - flush);
+			const near = behind - HUG.hollow * (1 - Math.exp(-hollow / HUG.hollow));
+			const shaped = flush + (near - flush) * hug;
 			// The rock starts at the rim's own line, and its relief, its teeth and its cracks grow in
 			// just below the land's edge.
 			const grow = smoothstep(depth, 0, 0.55);
@@ -324,7 +328,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const flared = shaped + (FLARE * depth + lower) * (1 - clear);
 			// Away from the falls a crag's foot runs on down in place of an overhang, with the small crags
 			// still on it.
-			const holds = smoothstep(depth, HANG.from, HANG.to) * (1 - Math.max(sheet, clear));
+			const holds = smoothstep(depth, HANG.from, HANG.to) * (1 - clear);
 			const broad = flared - fine;
 			const held = Math.max(broad, (furthest[column] as number) - HANG.most);
 			const settled = broad + (held - broad) * holds;
@@ -343,7 +347,9 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const light = 0.55 * tone + 0.45 * lighter;
 			// The hollows between the pillars see less of the sky, and what stands proud weathers pale.
 			const proud = smoothstep(offset, -0.55, 0.5);
-			const dark = Math.max(0, 1 - 1.5 * crack * grow) * (1 + grow * (0.55 + 0.7 * proud - 1));
+			const dark =
+				Math.max(0, 1 - 1.5 * crack * grow * (1 - 0.6 * clear)) *
+				(1 + grow * (0.55 + 0.7 * proud - 1));
 			// Under the turf the rock's top reads as the soil and roots that the edge overhangs.
 			const soil = (1 - smoothstep(depth, 0, SOIL.depth)) * 0.7;
 			for (let c = 0; c < 3; c++) {
@@ -367,24 +373,21 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 }
 
 /**
- * How near a point of the rim lies to a lip: `sheet`, from 0 to 1 over the banks either side, where
- * the water's sheet runs on under the ground; `clear`, on round the rim either side, where the fall
- * must show past the rock; and `hug`, across the fall's width and its margin, where the rock follows
- * the water down.
+ * How near a point of the rim lies to a lip, from 0 to 1: `clear`, round the rim either side, where
+ * the fall must show past the rock; and `hug`, across the fall's width and its margin, where the
+ * rock stands behind the water.
  */
-function lipShares(x: number, z: number): { sheet: number; clear: number; hug: number } {
-	let sheet = 0;
+function lipShares(x: number, z: number): { clear: number; hug: number } {
 	let clear = 0;
 	let hug = 0;
 	for (const lip of [LIPS.west, LIPS.east]) {
 		const half = streamHalf(lip);
 		const reach = Math.hypot(x - lip, z - streamZ(lip));
 		const share = (from: number, over: number) => 1 - smoothstep(reach, from, from + over);
-		hug = Math.max(hug, share(half * FALL.width + LIP_RECESS.margin, 0.15));
-		sheet = Math.max(sheet, share(half * LIP_RECESS.sheet, 0.8));
+		hug = Math.max(hug, share(half * FALL.width + LIP_RECESS.margin, 1.2));
 		clear = Math.max(clear, share(half * LIP_RECESS.clear, 3));
 	}
-	return { sheet, clear, hug };
+	return { clear, hug };
 }
 
 /**
