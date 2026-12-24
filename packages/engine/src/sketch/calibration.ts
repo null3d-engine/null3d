@@ -271,6 +271,9 @@ export async function calibratePreset(
 	const change = async (to: QualityPreset, check: PresetCheck, tries: number): Promise<Trial> => {
 		const from = clock.now();
 		const builds = host.pipelinesStarted?.() ?? 0;
+		// A pipeline that a stall held counted as started when a frame first asked for it, so the
+		// count that the start made for the preset gives what the switch builds.
+		const counted = host.switchPipelines?.(to) ?? 0;
 		await host.change(check, to, () => {
 			tick();
 			return left() >= trialMs;
@@ -280,7 +283,7 @@ export async function calibratePreset(
 		if (lost()) return 'lost';
 		const switchMs = Math.round(clock.now() - from);
 		longestSwitchMs = Math.max(longestSwitchMs, switchMs);
-		const pipelines = (host.pipelinesStarted?.() ?? 0) - builds;
+		const pipelines = Math.max(counted, (host.pipelinesStarted?.() ?? 0) - builds);
 		if (pipelines > 0) pipelineMs = Math.max(pipelineMs, switchMs / pipelines);
 		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
 	};

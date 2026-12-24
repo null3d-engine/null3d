@@ -58,6 +58,12 @@ export interface HostOptions {
 	buildMs?: Partial<Record<QualityPreset, number>>;
 	/** The pipelines that the switch to each preset builds, which the host counted ahead. */
 	switchPipelines?: Partial<Record<QualityPreset, number>>;
+	/**
+	 * True where the frames of the other presets asked for their pipelines before the calibration,
+	 * and a stall held them: the thread that draws counts a held pipeline as started when a frame
+	 * asks for it, so the count of started pipelines does not grow when a switch builds it.
+	 */
+	heldAhead?: boolean;
 	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
 	prebuilt?: readonly QualityPreset[];
 	/** The engine stops once the check has switched back to this preset. */
@@ -132,7 +138,9 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	let resumed = false;
 	let resumes = 0;
 	let losses = 0;
-	let pipelines = 0;
+	let pipelines = options.heldAhead
+		? Object.values(options.switchPipelines ?? {}).reduce((sum, count) => sum + count, 0)
+		: 0;
 	/** When the preset that runs drew first. */
 	let switchedAt = 0;
 	const lowerCalls: QualityPreset[] = [];
@@ -191,7 +199,8 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			(restores ? restoreCalls : lowerCalls).push(to);
 			heard.push(check);
 			preset = to;
-			if (!built.has(to)) pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
+			if (!built.has(to) && !options.heldAhead)
+				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
 			while (clock < builtAt) {
 				clock += FRAME_MS;

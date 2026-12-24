@@ -858,3 +858,18 @@ test('estimates a switch by the pipelines counted for it, at the slowest time fo
 	const uncounted = await calibrate(builds);
 	expect(uncounted.host.restoreCalls).toContain('high');
 });
+
+test('takes the pipelines of a switch from its count where a stall held them before it', async () => {
+	// After a stall, the frames of the other presets ask for their pipelines and the backend holds
+	// them, so they count as started before any switch, and a switch starts no new one.
+	const { measured, result, host } = await calibrate({
+		buildMs: { medium: 400, high: 3200 },
+		buildsAtSwitch: true,
+		switchPipelines: { medium: 2, high: 16 },
+		heldAhead: true,
+	});
+	expect(measured).toEqual(['low', 'medium']);
+	expect(result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	expect(result?.rounds.find((round) => round.switchMs !== undefined)?.pipelines).toBe(2);
+	expect(host.restoreCalls).not.toContain('high');
+});
