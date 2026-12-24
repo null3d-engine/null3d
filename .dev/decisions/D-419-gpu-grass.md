@@ -100,7 +100,9 @@ which the CPU fills.
 frustum. It keeps a share of the far tufts from their roots' hashes. The fade reaches its floor at 24.31
 meters, shortened from the authored 45: under 10 meters from the camera it keeps all of them; at 10
 to 20 meters, 71 per cent; at 20 to 30, 28; and past 30, 25. A kept far tuft's blades widen by the
-inverse of its share, so the cover stays the same. The shortening removes 36.9 per cent of the drawn
+inverse of its share. The wide blades of one tuft hide each other: on a sparse patch, the kept
+quarter covers 53 to 57 per cent of what every tuft covers, against 25 to 29 without the
+widening. The shortening removes 36.9 per cent of the drawn
 tufts, and it costs 0.768 per cent of the hill crest's pixels and 0.085 per cent of the demo's
 horizon against the pictures at the authored distance. The draw shader holds
 the same block, so WebGL2's batch collapses the tufts that the share leaves out. Both paths then draw

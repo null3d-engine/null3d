@@ -48,7 +48,7 @@ const TILE_RADIUS: f32 = 4.0;
 // <tuft-density>
 /// The share of a tuft that the far ground draws, from all of it near the camera to this share far
 /// from it, and the distances where the share falls. A tuft's place keeps one share, and its
-/// blades widen by the inverse, so the hill's cover stays the same.
+/// blades widen by the inverse, which keeps most of the ground's cover.
 const DENSITY_FAR: f32 = 0.25;
 const DENSITY_START: f32 = 10.0;
 const DENSITY_END: f32 = 25.59;
