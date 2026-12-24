@@ -119,6 +119,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Physical sky | Every scene with open sky | `scene.setBackground({ atmosphere })` ([The physical sky](../api/environment.md#the-physical-sky)) |
 | Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
 | Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. High and Ultra march them ([Layered clouds](../api/environment.md#layered-clouds)) |
+| Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })` ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
 | Haze and height fog | Every outdoor scene, for distance and scale | `scene.setFog` ([Fog](../api/environment.md#fog)) |
@@ -218,7 +219,7 @@ These techniques are missing. Some have a substitute.
 
 | Missing | What to use |
 | --- | --- |
-| Shadows of the clouds on the land | Nothing |
+| Rays between the clouds in the fog | Nothing. The fog takes one mean shade of the clouds for the whole view |
 | Shadows past the last cascade | Raise the shadow `distance` |
 | Several fog layers, and mist in one place | Soft particles for the mist |
 | Particles that take light and shadow | Color each effect for its place |
