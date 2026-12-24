@@ -758,7 +758,7 @@ export default defineSketch(async (ctx) => {
 			});
 		openSky = opened;
 		moodSkies.setLook(look);
-		clouds.setEvening(moodShare(look, 'Dusk'));
+		clouds.setOutdoors(1 - moodShare(look, 'Studio'));
 		lanternFire.setLook(look);
 		plants?.setGlow(leafGlow(look));
 		showFireflies();
@@ -885,7 +885,7 @@ export default defineSketch(async (ctx) => {
 	/** The bow follows the eye and the sun. The moon and the afterglow draw none. */
 	const bendLight = () =>
 		rainbow?.update(stage.light, 1 - moodShare(look, 'Night') - moodShare(look, 'Dusk'));
-	clouds.update(stage.airColor, stage.light);
+	clouds.update(stage.airColor, stage.light, stage.sunToward);
 	lightFalls();
 
 	const film = createCinematic(ctx, camera, {
@@ -945,7 +945,7 @@ export default defineSketch(async (ctx) => {
 			plants?.update();
 			bounce?.update();
 			stage.update(dt);
-			clouds.update(stage.airColor, stage.light);
+			clouds.update(stage.airColor, stage.light, stage.sunToward);
 			lightFalls();
 			controls.update(t);
 			// In Auto the look follows the hour: the fireflies, the mist and the caustics move to the

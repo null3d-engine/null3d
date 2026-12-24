@@ -114,8 +114,8 @@ const DOMES = [
 const TINT = [0.935, 0.93, 1.12] as const;
 /** The tint under an open sky: white cloud, with no lilac. */
 const CLEAR_TINT = [0.97, 1, 1.04] as const;
-/** The violet that the afterglow gives the cloud. */
-const EVENING_TINT = [0.92, 0.74, 1.35] as const;
+/** The air's hue over the sea in twilight, at a luminance of one: the violet of the sky's horizon. */
+const TWILIGHT_AIR = [1.16, 0.86, 1.9] as const;
 
 /**
  * The cloud itself, drawn on the inside of a sphere round the camera with no depth test, so every
@@ -511,7 +511,10 @@ fn unlit(input: SurfaceInput) -> vec4f {
                     let rise = cloud_at(vec3f(toward.x, p.y, toward.y), lod + 1.0).x - (p.y + sun.y / across * d);
                     shadow = min(shadow, 1.0 - 0.75 * smoothstep(0.0, 3.0, rise));
                 }
-                let lambert = clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0) * shadow;
+                // With no main light, as between sunset and the moon's light, no side is the bright one.
+                let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
+                let facing = clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0) * shadow;
+                let lambert = mix(0.5, facing, smoothstep(0.0, 0.05, peak));
                 // How far this top stands over or under the billows round it, from the map's
                 // coarse level: a top over its neighbours takes the sky's full light, and a hollow
                 // among them lies in their shade, whatever the sun's height.
@@ -689,9 +692,13 @@ struct Uniforms {
     toward: vec3f,
     reach: f32,
     sun: vec3f,
-    evening: f32,
+    twilight: f32,
     tint: vec3f,
     clear: f32,
+    sunward: vec2f,
+    glow: f32,
+    sunk: f32,
+    dim: f32,
 }
 
 // light {
@@ -727,7 +734,7 @@ fn aerial(color: vec3f, distance: f32) -> vec3f {
 }
 // } light
 
-/// The afterglow's linear colors: overhead, over the horizon, and where the sun went down.
+/// The twilight's linear colors: overhead, over the horizon, and over the place of the low sun.
 const AFTERGLOW_HIGH: vec3f = vec3f(0.004, 0.0085, 0.028);
 const AFTERGLOW_LOW: vec3f = vec3f(0.036, 0.03, 0.062);
 const AFTERGLOW_SUN: vec3f = vec3f(0.12, 0.045, 0.012);
@@ -754,27 +761,92 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let day = mix(aerial(color, distance) * overhead, pale, open);
     // Higher up it lends the sky a deep, clear blue.
     let deep = 0.88 * open * smoothstep(0.02, 0.2, dir.y);
-    // After sunset the dome draws the afterglow itself: a violet band over the horizon that deepens
-    // to blue overhead, and turns to rose and gold on the side where the sun went down, which lies
-    // across from the moon that lights the scene.
-    let west = saturate(dot(normalize(dir.xz + vec2f(1e-5)), -normalize(material.toward.xz + vec2f(1e-5))) * 0.5 + 0.5);
+    // In twilight a thin layer lies over the sky: a violet band at the horizon that deepens to blue
+    // overhead. The sky's own clouds, the moon and the first stars show through it.
     let high = smoothstep(0.0, 0.55, dir.y);
-    let band = exp(-max(dir.y, 0.0) * 7.0);
-    let glow = mix(AFTERGLOW_HIGH, AFTERGLOW_LOW, 1.0 - high) + AFTERGLOW_SUN * band * west * west * west;
-    let share = material.evening * smoothstep(-0.03, 0.04, dir.y);
-    return vec4f(mix(day, glow, share), max(max(cover, max(haze, deep)), material.evening));
+    let over = smoothstep(-0.03, 0.04, dir.y);
+    let bands = mix(AFTERGLOW_LOW, AFTERGLOW_HIGH, high) * material.dim;
+    let layer = material.twilight * over * mix(0.75, 0.45, high);
+    let under = max(cover, max(haze, deep));
+    let alpha = 1.0 - (1.0 - under) * (1.0 - layer);
+    // Rose and gold lie wide along the horizon over the place where the sun sets or rises, whatever
+    // light the scene has. The band sinks with the sun.
+    let side = saturate(dot(normalize(dir.xz + vec2f(1e-5)), material.sunward) * 0.5 + 0.5);
+    let low = exp(-max(dir.y, 0.0) * mix(7.0, 20.0, material.sunk));
+    let warm = AFTERGLOW_SUN * low * side * side * side * material.glow * over;
+    return vec4f((day * under * (1.0 - layer) + bands * layer) / max(alpha, 1e-3) + warm, alpha);
 }
 `;
 
+/**
+ * How far under the horizon the sun is when its glow is gone, as the sine of its depth: five
+ * degrees, before the moon starts to light the scene.
+ */
+export const GLOW_END = 0.087;
+/** How high the sun stands when its glow starts to show, as the sine of its height. */
+const GLOW_START = 0.07;
+
+/**
+ * The rose and gold of the low sun's sky at a height of the sun, as the sine of its elevation:
+ * how strong it is, from 0 to 1, and how far the sun has sunk toward the glow's end. It is whole as
+ * the sun's disc crosses the horizon and only fades from there, so nothing brightens after sunset.
+ * It falls fastest at first, faster than a lens opens for the dusk. Dawn runs the same way back.
+ */
+export function sunGlow(height: number): { share: number; sunk: number } {
+	const sunk = Math.min(1, Math.max(0, -height / GLOW_END));
+	return { share: (1 - smooth(height, 0, GLOW_START)) * (1 - sunk) ** 2, sunk };
+}
+
+/** The sun's depth, as a sine, at which the twilight starts to give way to the night and is gone. */
+const TWILIGHT_END = [0.15, 0.3] as const;
+
+/**
+ * The twilight at a height of the sun, as the sine of its elevation: `share` is how much of its
+ * violet the sky and the sea take, whole from sunset until the sky darkens; `dim` is how bright its
+ * layer over the sky is; and `sea` is how many times the horizon's air lights the sea of cloud. With
+ * the sun down the whole sky lights the sea, until the moon does. The lens opens as the sun sinks,
+ * and each fades so that nothing brightens from sunset until the moon stands high.
+ */
+export function twilight(height: number): { share: number; dim: number; sea: number } {
+	const depth = Math.max(0, -height);
+	const lasts = 1 - smooth(depth, ...TWILIGHT_END);
+	return {
+		share: (1 - smooth(height, 0, GLOW_START)) * lasts,
+		dim: Math.exp(-depth / 0.13),
+		sea: 1 + 3.4 * (1 - smooth(height, -0.015, 0.05)) * (1 - smooth(depth, -0.12, 0.31)) ** 1.5,
+	};
+}
+
+/**
+ * The air's linear color that lights the sea of cloud, written into `out`: the horizon's own, turned
+ * to the twilight's violet and raised by what the twilight sky gives. `outdoors` is 0 in the studio.
+ */
+export function seaAir(
+	air: readonly [number, number, number],
+	dusk: ReturnType<typeof twilight>,
+	outdoors: number,
+	out: [number, number, number],
+): void {
+	const luminance = 0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2];
+	const violet = dusk.share * outdoors;
+	const lit = math.lerp(1, dusk.sea, outdoors);
+	for (let c = 0; c < 3; c++)
+		out[c] = math.lerp(air[c] as number, luminance * (TWILIGHT_AIR[c] as number), violet) * lit;
+}
+
 /** The cloud sea round the cliff, and what each frame and preset change on it. */
 export interface Clouds {
-	/** Gives the clouds the air's linear color at the horizon and the main light, from the stage. */
-	update(air: readonly [number, number, number], light: Stage['light']): void;
 	/**
-	 * Sets how far the sky has gone into its afterglow, from 0 to 1: the dome then draws the glow, and
-	 * the cloud takes its violet.
+	 * Gives the clouds the air's linear color at the horizon, the main light and the direction toward
+	 * the sun itself, from the stage.
 	 */
-	setEvening(share: number): void;
+	update(
+		air: readonly [number, number, number],
+		light: Stage['light'],
+		sunToward: Stage['sunToward'],
+	): void;
+	/** Sets how much of the picture is outdoors, from 0 in the studio to 1: only there is a twilight. */
+	setOutdoors(share: number): void;
 	/** Sets how open the sky is, from 0 under the overcast to 1, which thins the haze over the horizon. */
 	setClear(share: number): void;
 	/** Takes a preset's march: fewer steps on weaker devices. */
@@ -1006,6 +1078,7 @@ export async function createClouds(
 	const toward: [number, number, number] = [0, 1, 0];
 	const sun: [number, number, number] = [0, 0, 0];
 	const tint: [number, number, number] = [...TINT];
+	const sunward: [number, number] = [0, 1];
 	// The billow map follows the preset: its texels at each size are built once and kept, so a
 	// preset that changes back and forth builds nothing again.
 	const built = new Map<number, Uint8Array<ArrayBuffer>>();
@@ -1084,7 +1157,20 @@ export async function createClouds(
 		alphaMode: 'blend',
 		depthWrite: false,
 		doubleSided: true,
-		uniforms: { air, toward, sun, tint, evening: 0, clear: 0, top: CLOUD.top, reach: CLOUD.reach },
+		uniforms: {
+			air,
+			toward,
+			sun,
+			tint,
+			twilight: 0,
+			clear: 0,
+			top: CLOUD.top,
+			reach: CLOUD.reach,
+			sunward,
+			glow: 0,
+			sunk: 0,
+			dim: 1,
+		},
 	});
 	scene
 		.createMesh({
@@ -1095,23 +1181,23 @@ export async function createClouds(
 		})
 		.setRenderOrder(-20);
 	const shaded = [cloud, dome];
-	/** How far the sky has opened, and how far it has gone into its afterglow, from 0 to 1. */
+	/** How far the sky has opened, and how much of the picture is outdoors, from 0 to 1. */
 	let open = 0;
-	let evening = 0;
+	let outdoors = 1;
 	/** Tints the cloud for the hour. */
 	const tone = (): void => {
 		for (let c = 0; c < 3; c++) {
-			const day = math.lerp(TINT[c] as number, CLEAR_TINT[c] as number, open);
-			tint[c] = math.lerp(day, EVENING_TINT[c] as number, evening);
+			tint[c] = math.lerp(TINT[c] as number, CLEAR_TINT[c] as number, open);
 		}
 		cloud.setUniform('tint', tint);
 		seabed.setUniform('tint', tint);
 		dome.setUniform('tint', tint);
 	};
 	return {
-		update(nextAir, light) {
+		update(nextAir, light, sunToward) {
+			const dusk = twilight(sunToward[1]);
+			seaAir(nextAir, dusk, outdoors, air);
 			for (let c = 0; c < 3; c++) {
-				air[c] = nextAir[c] as number;
 				toward[c] = light.toward[c] as number;
 				sun[c] = light.color[c] as number;
 			}
@@ -1123,16 +1209,23 @@ export async function createClouds(
 			}
 			seabed.setUniform('air', air);
 			seabed.setUniform('sun', sun);
+			const flat = Math.hypot(sunToward[0], sunToward[2]) || 1;
+			sunward[0] = sunToward[0] / flat;
+			sunward[1] = sunToward[2] / flat;
+			const { share: glow, sunk } = sunGlow(sunToward[1]);
+			dome.setUniform('sunward', sunward);
+			dome.setUniform('glow', glow * outdoors);
+			dome.setUniform('sunk', sunk);
+			dome.setUniform('twilight', dusk.share * outdoors);
+			dome.setUniform('dim', dusk.dim);
 		},
 		setClear(share) {
 			dome.setUniform('clear', share);
 			open = share;
 			tone();
 		},
-		setEvening(share) {
-			evening = share;
-			tone();
-			dome.setUniform('evening', share);
+		setOutdoors(share) {
+			outdoors = share;
 		},
 		fit(next) {
 			cloud.setUniform('steps', STEPS[next]);
