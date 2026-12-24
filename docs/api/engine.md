@@ -255,8 +255,9 @@ A group reports once a second while any of its work remains: a load that runs, a
 or a full chain. The wait then grows, and the stall appears without another count change.
 
 The page warns in the console when no report arrives for 30 seconds while a group has work left.
-The warning names the last item and its reason, because the thread that loads is then blocked. A
-group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
+The warning names the last item and its reason. A development build also says which part of the
+start the scene is in: its setup has not started, or it still builds a number of GPU programs, or
+neither, and then the thread that loads may be blocked. A group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
 start does not warn.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.

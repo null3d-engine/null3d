@@ -32,6 +32,9 @@ export const RESIDENT_WAIT = 'null3d:resident-wait';
 /** The seconds without a change of counts after which a texture load is stalled. */
 export const TEXTURE_STALL_SECONDS = 30;
 
+/** The step that a development build's sketch worker reports as the sketch's setup begins. */
+export const SETUP_STARTED = 'setup started';
+
 /**
  * The development warning of a wait, by `call`, for the residency group `group` that no load or
  * texture has named for the stall's seconds, counted from the first frame or from the wait when it

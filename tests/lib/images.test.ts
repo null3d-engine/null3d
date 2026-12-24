@@ -32,6 +32,7 @@ import {
 	readPng,
 	referenceFileProblems,
 	referenceOf,
+	reportProblems,
 	runIn,
 	runWordList,
 	sharedReferenceProblems,
@@ -1232,5 +1233,23 @@ describe('environmentNamed', () => {
 		expect(() => environmentNamed('production build')).toThrow(
 			'image tests run in the Playwright projects chromium-swiftshader and chrome-real-gpu, not production build',
 		);
+	});
+});
+
+describe('reportProblems', () => {
+	it('names every error of a test that expects none', () => {
+		expect(reportProblems(['E1206: a', 'E1101: b'], undefined)).toEqual(['E1206: a', 'E1101: b']);
+	});
+
+	it('lets the expected error pass and no other', () => {
+		expect(reportProblems(['E1206: lacks colors', 'E1101: b'], 'lacks colors')).toEqual([
+			'E1101: b',
+		]);
+	});
+
+	it('fails when the expected error does not come', () => {
+		expect(reportProblems([], 'lacks colors')).toEqual([
+			'the page did not report the error that its test expects: lacks colors',
+		]);
 	});
 });

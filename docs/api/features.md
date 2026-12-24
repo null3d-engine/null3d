@@ -204,7 +204,7 @@ The name and the package follow these rules:
 - A name takes 1 to 32 lowercase letters, digits or underscore characters, and it starts with a letter.
 - The package takes 1 to 128 characters with no spaces.
 - The engine reserves `null3d` for both the name and the shader library.
-- The engine's own error codes lie below 2000. An add-on's range therefore lies from 2000 to 9999, and two add-ons' ranges do not overlap. The engine's add-ons hold 2100 to 2599: splats 2100 to 2199, water 2200 to 2299, wind 2400 to 2499 and sound 2500 to 2599.
+- The engine's own error codes lie below 2000. An add-on's range therefore lies from 2000 to 9999, and two add-ons' ranges do not overlap. The engine's add-ons hold 2100 to 2699. Splats have 2100 to 2199, water 2200 to 2299 and wind 2400 to 2499. Sound has 2500 to 2599 and cloth 2600 to 2699.
 - A quality key must not be a key of the engine's [quality table](../concepts/quality-presets.md#the-settings-of-each-preset) or another add-on's.
 
 `FeatureHost` takes the namespace. A feature that the host registers exports its name, its outputs and its lighting slots to the whole thread. A second add-on that registers one of them is refused. The host's budgets carry the add-on's name too, so two add-ons keep their own budgets. A host refuses a namespace that the thread's registry does not hold.
