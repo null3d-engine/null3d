@@ -864,6 +864,77 @@ fn a_static_batch_at_rest_is_culled_and_drawn_by_cluster() {
     }
 }
 
+/// The rows of the camera view's index list textures that the list creates, or `None`.
+fn made_list_rows(commands: &[(Op, Vec<u32>)]) -> Option<u32> {
+    let mut made = commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateTexture && (VISIBLE..VISIBLE + 3).contains(&o[0]))
+        .map(|(_, o)| o[2]);
+    let rows = made.next()?;
+    assert_eq!(made.collect::<Vec<_>>(), [rows; 2], "the whole ring");
+    Some(rows)
+}
+
+/// The textures of a view's index list hold what the view sees, and not all that the scene has. A
+/// list that outgrows them makes them again in its own frame, before anything reads them.
+#[test]
+fn a_views_index_list_textures_follow_what_the_view_sees() {
+    const ROWS: u32 = 60_000;
+    let whole = ROWS.div_ceil(sizes::INDICES_PER_TEXTURE_ROW);
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    let mut mock = MockBackend::default();
+    let batch = world.batches.create(ROWS, true, false, 1, 1, 0.9).unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(ROWS).unwrap();
+    let look = |world: &mut World<CpuCulledRenderer>, away: bool| {
+        let yaw = if away { std::f32::consts::PI } else { 0.0 };
+        world.aim([0.0, 0.0, 20.0], yaw, 0.0);
+    };
+    look(&mut world, true);
+    world.record(true);
+    mock.replay(world.renderer.list(1).words()).unwrap();
+    let small = made_list_rows(&world.commands()).unwrap();
+    assert!(small < whole / 2, "{small} rows for a view of nothing");
+    for _ in 0..3 {
+        step(&mut world, &mut mock, false);
+        assert_eq!(made_list_rows(&world.commands()), None);
+    }
+    // Every row comes into view at once.
+    look(&mut world, false);
+    step(&mut world, &mut mock, false);
+    let commands = world.commands();
+    let large = made_list_rows(&commands).unwrap();
+    assert!(large >= whole);
+    let last_made = commands
+        .iter()
+        .rposition(|(op, o)| *op == Op::CreateTexture && (VISIBLE..VISIBLE + 3).contains(&o[0]));
+    let bound = commands.iter().position(|(op, o)| {
+        *op == Op::CreateBindGroup
+            && o[3..]
+                .as_chunks::<5>()
+                .0
+                .iter()
+                .any(|entry| entry[2] == VISIBLE)
+    });
+    assert!(last_made < bound, "the groups bind the new textures");
+    let written: u32 = (0..3)
+        .flat_map(|listed| texture_writes(&commands, VISIBLE + listed))
+        .map(|write| write[4])
+        .sum();
+    assert!(written >= ROWS * 4);
+    // A short look away keeps them, and a long one gives the room back.
+    look(&mut world, true);
+    step(&mut world, &mut mock, false);
+    assert_eq!(made_list_rows(&world.commands()), None);
+    let made = (0..1000)
+        .filter_map(|_| {
+            step(&mut world, &mut mock, false);
+            made_list_rows(&world.commands())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(made, [small]);
+}
+
 #[test]
 fn a_changed_static_batch_is_culled_by_row_until_it_is_at_rest_again() {
     let mut world = world(true);
