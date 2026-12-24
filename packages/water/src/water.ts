@@ -67,6 +67,13 @@ export interface WaterWind {
 		readonly sent: readonly number[];
 		readonly surge: readonly number[];
 	};
+	/**
+	 * Writes the steady air at a ground place into `out`, as x and z in meters a second. `place`
+	 * holds x, z and the sketch time. The surface's shader works out the same air from `air`, which it
+	 * reads at half precision, so a field that rounds its settings in the same way keeps the height
+	 * that the page reads on the drawn surface.
+	 */
+	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
 }
 
 /**
@@ -234,13 +241,15 @@ export interface Water {
 	update(): void;
 	/**
 	 * The height of the water's surface at a point and a sketch time, in meters, as its long waves
-	 * move it. It uses the current of the body that the point lies over. Where two bodies meet, it
+	 * and the wind move it. It uses the current of the body that the point lies over. Where two bodies meet, it
 	 * follows the surface there, which lies flat and mixes the river's waves into the lake's.
 	 */
 	surfaceHeight(x: number, z: number, t: number): number;
 	/**
 	 * The surface's height and the current at a point and a sketch time, in one call for a frame's
-	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z.
+	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z. An
+	 * `out` of six also takes what a view needs to work out the surface near the point: the height
+	 * factor of the long waves there, then the height and the phase of the wave that the wind lifts.
 	 * The lists carry the fractions, so a call that the browser does not inline boxes none.
 	 */
 	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
@@ -264,6 +273,12 @@ function rainAmount(amount: number): number {
 		throw new Error(`@null3d/water: the rain must be from 0 to 1, and it is ${amount}`);
 	return amount;
 }
+
+/**
+ * The wave that the wind lifts, as the surface's shader holds it: its height for each meter a second
+ * of air, its wave vector, how fast it runs, and how the air's direction shifts it.
+ */
+const LIFT = { height: 0.035, x: 0.35, z: 0.15, speed: 2, airX: 0.919, airZ: 0.394 } as const;
 
 /** The passes that the add-on added, so that each one names a texture of its own. */
 let passes = 0;
@@ -442,7 +457,7 @@ const READING_TEXELS = 5;
  * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
  * a value that the texture rounds would look changed in every frame.
  */
-function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+function writeTexel(v: ArrayLike<number>, out: Float32Array, k: number): boolean {
 	let changed = false;
 	for (let c = 0; c < 4; c++) {
 		const n = Math.fround((v[c] ?? 0) as number);
@@ -455,15 +470,34 @@ function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean
 }
 
 /**
+ * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
+ * hold a whole number of steps exactly for hours, and the short rest to within milliseconds. They
+ * hold the rest exactly too for the times that the wind add-on gives.
+ */
+const SENT_STEP = 32;
+/** The swirl and the sent gust as the texture takes them, kept so that a frame allocates nothing. */
+const swirlTexel = new Float64Array(4);
+const sentTexel = new Float64Array(4);
+
+/**
  * Writes the field's settings into `out`, one vector to a texel: the air, the gust, the swirl, the
- * sent gust and the long gusts. Answers whether any of them changed.
+ * sent gust and the long gusts. The sent gust's texel holds the time it was sent in whole steps, and
+ * the swirl's last number, which the field leaves free, holds the rest. Answers whether any of them
+ * changed.
  */
 function writeReading(air: WaterWind['air'], out: Float32Array): boolean {
 	// Each write runs, so a change to an early vector does not leave a later one behind.
 	const base = writeTexel(air.base, out, 0);
 	const gust = writeTexel(air.gust, out, 1);
-	const swirl = writeTexel(air.swirl, out, 2);
-	const sent = writeTexel(air.sent, out, 3);
+	for (let c = 0; c < 3; c++) {
+		swirlTexel[c] = air.swirl[c] ?? 0;
+		sentTexel[c] = air.sent[c] ?? 0;
+	}
+	const sentAt = air.sent[3] ?? 0;
+	sentTexel[3] = Math.round(sentAt / SENT_STEP) * SENT_STEP;
+	swirlTexel[3] = sentAt - (sentTexel[3] as number);
+	const swirl = writeTexel(swirlTexel, out, 2);
+	const sent = writeTexel(sentTexel, out, 3);
 	const surge = writeTexel(air.surge, out, 4);
 	return base || gust || swirl || sent || surge;
 }
@@ -551,6 +585,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// The wind is a plain texture and its box. Without one the surface still declares the field's
 	// textures, which a page that names no field never reads.
 	const wind = options.wind;
+	if (wind && typeof wind.steadyAt !== 'function')
+		throw new Error(
+			"@null3d/water: the wind field needs a steadyAt function, as the field of the wind add-on's createWind has",
+		);
 	const calm = stillWind(ctx.textures);
 	const windTexture = wind?.texture ?? calm.wind;
 	/** The field's settings as the texture holds them, so a change costs one upload. */
@@ -660,7 +698,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// public calls with numbers write before they reach the list forms.
 	const mix = new Float64Array(2);
 	const callPlace = new Float64Array(3);
-	const callSample = new Float64Array(3);
+	const callSample = new Float64Array(6);
+	// The long waves' height factor, then the height and the phase of the wind's wave; and the air.
+	const lift = new Float64Array(3);
+	const air = new Float64Array(2);
 	// The body that owns a point: the one that the junction map names, else a lake whose shore holds
 	// it, else the first body that holds it, as the surface draws them.
 	const overAt = (place: ArrayLike<number>): SampledBody | undefined => {
@@ -677,8 +718,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		return first;
 	};
 	// The surface's height at a point, with the junction's mix of the river's and the lake's waves,
-	// written into `out[0]`. The current there is the owning body's.
-	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+	// written into `out[0]`, and the waves' height factor there into `lift[0]`. The current there is
+	// the owning body's.
+	const wavesAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		lift[0] = ripple * waveAmplitude;
 		if (!junction) {
 			waveHeightAt(place, current, waveSettings, out);
 			return;
@@ -697,6 +740,25 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			height += ((out[0] as number) - height) * (1 - share);
 		}
 		out[0] = level + (height - level) * (1 - flatness);
+		lift[0] *= 1 - flatness;
+	};
+	// The surface's height with the wave that the wind lifts, whose height and phase go into `lift`.
+	// The shader lifts each vertex by the same steady air.
+	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		wavesAt(place, out);
+		if (!wind) return;
+		wind.steadyAt(place, air);
+		const x = air[0] as number;
+		const z = air[1] as number;
+		const height = waveAmplitude * LIFT.height * Math.sqrt(x * x + z * z);
+		const phase = x * LIFT.airX + z * LIFT.airZ;
+		lift[1] = height;
+		lift[2] = phase;
+		const run =
+			(place[0] as number) * LIFT.x +
+			(place[1] as number) * LIFT.z +
+			(place[2] as number) * LIFT.speed;
+		out[0] = (out[0] as number) + height * Math.sin(run + phase);
 	};
 	// The height and the current at a point, which the view from under the water asks for in every
 	// frame. The lists carry the fractions, so no call boxes one. Outside every body the current is
@@ -712,6 +774,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			out[2] = 0;
 		}
 		heightAt(place, out);
+		for (let k = 0; k < 3; k++) out[3 + k] = lift[k] as number;
 	};
 	return {
 		level,
