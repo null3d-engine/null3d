@@ -3,6 +3,10 @@
 		"clearTimeout": 1,
 		"performance": 2
 	},
+	"packages/engine/src/gpu/webgpu/joined-writes.ts": {
+		"performance": 1,
+		"setTimeout": 1
+	},
 	"packages/engine/src/page/core-path.ts": {
 		"navigator.gpu": 1
 	},
