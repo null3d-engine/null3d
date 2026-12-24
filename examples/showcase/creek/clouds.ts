@@ -757,7 +757,8 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // An open sky's haze is the air itself, pale and blue, where the overcast's is the cloud's lilac.
     let brightness = dot(material.air, vec3f(0.2126, 0.7152, 0.0722));
     let open = material.clear * smoothstep(-0.035, -0.005, dir.y);
-    let pale = brightness * mix(vec3f(1.7, 2.3, 3.0), vec3f(0.06, 0.42, 2.0), pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
+    let blue = mix(vec3f(0.28, 0.72, 1.9), vec3f(0.06, 0.42, 2.0), smoothstep(0.35, 0.8, dir.y));
+    let pale = brightness * mix(vec3f(1.7, 2.3, 3.0), blue, pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
     let day = mix(aerial(color, distance) * overhead, pale, open);
     // Higher up it lends the sky a deep, clear blue.
     let deep = 0.88 * open * smoothstep(0.02, 0.2, dir.y);
