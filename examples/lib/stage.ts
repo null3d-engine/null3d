@@ -129,6 +129,39 @@ export function moodMix(hours: number, out: MoodMix = { from: 'Night', to: 'Nigh
 	return out;
 }
 
+/**
+ * The hours round the day at which the sun's own hour is known, each with the mood that gives the
+ * difference between the two. The night's edges take the difference of the twilight beside them.
+ */
+const SUN_KNOTS = [
+	[NIGHT_HOURS.end, 'Dawn'],
+	...LIT_MOODS.map(([mood, hour]) => [hour, mood] as const),
+	[NIGHT_HOURS.start, 'Dusk'],
+	[HOURS.Night, 'Night'],
+] as const satisfies readonly (readonly [number, FixedMood])[];
+
+/**
+ * The hour that the sun stands at while the day's own hour is `hours`, from the sun's hour at each
+ * mood that has one of its own. Between two moods the sun runs evenly from the one's hour to the
+ * other's, so it moves one way through the whole day: it sets once, and stays down until its rise.
+ * The twilights run at the clock's own speed, and the dark hours take up the difference.
+ */
+export function sunHour(hours: number, at: Partial<Record<FixedMood, number>>): number {
+	const count = SUN_KNOTS.length;
+	// The hours after the last knot and before the first one lie between the two, across midnight.
+	const next = Math.max(
+		SUN_KNOTS.findIndex(([hour]) => hours < hour),
+		0,
+	);
+	const from = SUN_KNOTS[(next + count - 1) % count] as (typeof SUN_KNOTS)[number];
+	const to = SUN_KNOTS[next] as (typeof SUN_KNOTS)[number];
+	const own = ([hour, mood]: (typeof SUN_KNOTS)[number]) =>
+		hour + (at[mood] ?? HOURS[mood]) - HOURS[mood];
+	const first = own(from);
+	const span = (own(to) - first + 24) % 24;
+	return first + (span * ((hours - from[0] + 24) % 24)) / ((to[0] - from[0] + 24) % 24);
+}
+
 /** The share of `mood` in a mix, from 0 to 1. */
 export function moodShare(mix: MoodMix, mood: Mood): number {
 	return (mix.from === mood ? 1 - mix.share : 0) + (mix.to === mood ? mix.share : 0);
@@ -144,6 +177,15 @@ const STUDIO_FOG_DENSITY = 0.012;
 const MINUTES_PER_DAY = 4 / 3;
 /** Seconds for a value to settle most of the way to its target: a fast, smooth ease. */
 const EASE = 0.14;
+/** Seconds for the main light to go out most of the way before it turns to another place. */
+const TURN_OUT = 0.04;
+/**
+ * The cosine of the farthest step of the target that the lit main light follows: 6 degrees. The sun
+ * of a day that runs, or of a slider that moves, steps by less from one frame to the next.
+ */
+const FOLLOW = Math.cos(Math.PI / 30);
+/** The strength below which the main light counts as out, so it may turn. */
+const OUT = 0.01;
 /** How close a value must be to its target before the look counts as settled, in size. */
 const STILL = 1e-4;
 /** The sun's height, as the sine of its elevation, above which a town's lamps are out. */
@@ -218,8 +260,8 @@ export interface StageOptions {
 	turnAt?: Partial<Record<FixedMood, number>>;
 	/**
 	 * The hour whose sun stands in the sky in some moods, such as a midday whose sun is still low
-	 * enough for shadows with length. It moves from mood to mood with the light. A mood that it
-	 * leaves out has the sun of its own hour.
+	 * enough for shadows with length. The sun runs evenly from each mood's hour to the next one's. A
+	 * mood that it leaves out has the sun of its own hour.
 	 */
 	sunHourAt?: Partial<Record<FixedMood, number>>;
 	/** The density of the outdoor fog. */
@@ -311,12 +353,6 @@ export interface StageOptions {
 	 * keeps the sun's full light. The default is 1. The studio keeps its own light.
 	 */
 	sunScale?: number;
-	/**
-	 * The glow that the sun leaves on its side of the sky once it has set, as the main light: a low,
-	 * wide light that gives the land a warm side until the moon takes over. `height` is the light's
-	 * height over the horizon, from 0 to 1. Without it, the main light is dark between the two.
-	 */
-	afterglow?: { color: Vec3; intensity: number; height: number };
 	/**
 	 * A factor on the brightness of the sky itself, for a scene whose lights read against a brighter
 	 * sky than the hour gives. The default is 1.
@@ -461,7 +497,6 @@ export function createMoods(
 		exposureScale = 1,
 		environmentScale = 1,
 		sunScale = 1,
-		afterglow,
 		skyScale = 1,
 		starScale = 1,
 	} = options;
@@ -498,6 +533,8 @@ export function createMoods(
 	 * bright the picture reads; the physical model's own exposure would even every hour out instead.
 	 */
 	const noonExposure = timeOfDay(12, { heading, model: 'physical' }).exposure;
+	/** The exposure that the moonlit night asks for. */
+	const nightExposure = timeOfDay(0, { heading, model: 'physical' }).exposure;
 	const clouds = { cloudCoverage, time: 0 };
 	let mood: Mood = 'Afternoon';
 	let wasAuto = false;
@@ -506,6 +543,8 @@ export function createMoods(
 	let manualHours: number | null = null;
 	/** True once the first target is in use, so the first frame does not fade in from nothing. */
 	let started = false;
+	/** True from a jump of the main light's target until the light has gone out and turned to it. */
+	let turning = false;
 	/** The hours that the target was made for, so a fixed mood computes it once. */
 	let targetHours = Number.NaN;
 	/** The parts of the look that are on. A part that is off is written once, when it turns off. */
@@ -570,20 +609,27 @@ export function createMoods(
 		const turnFrom = turnAt[mix.from as FixedMood] ?? 0;
 		const apart = (turnAt[mix.to as FixedMood] ?? 0) - turnFrom;
 		const turn = turnFrom + Math.atan2(Math.sin(apart), Math.cos(apart)) * mix.share;
-		const lead = (at: FixedMood) => (sunHourAt[at] ?? HOURS[at]) - HOURS[at];
-		const sunHours =
-			hours + blend(lead(mix.from as FixedMood), lead(mix.to as FixedMood), mix.share);
-		const day = timeOfDay(sunHours, { heading: heading + turn, model: 'physical' });
+		const day = timeOfDay(sunHour(hours, sunHourAt), {
+			heading: heading + turn,
+			model: 'physical',
+		});
+		const toward = day.light.direction;
+		if (target.dir[0] * toward[0] + target.dir[1] * toward[1] + target.dir[2] * toward[2] < FOLLOW)
+			turning = true;
 		// The target's own arrays are written, never replaced: Auto aims again every frame.
 		for (let k = 0; k < 3; k++) {
 			target.dir[k] = day.light.direction[k] as number;
-			target.color[k] =
+			// One mood's tint meets the light of the next while the look moves between them, so the
+			// tinted color is held in the range that a light takes.
+			target.color[k] = Math.min(
+				1,
 				(day.light.color[k] as number) *
-				blend(
-					sunTintAt[mix.from as FixedMood]?.[k] ?? 1,
-					sunTintAt[mix.to as FixedMood]?.[k] ?? 1,
-					mix.share,
-				);
+					blend(
+						sunTintAt[mix.from as FixedMood]?.[k] ?? 1,
+						sunTintAt[mix.to as FixedMood]?.[k] ?? 1,
+						mix.share,
+					),
+			);
 			target.fog[k] = day.fog.color[k] as number;
 			target.sunPosition[k] = day.atmosphere.sunPosition[k] as number;
 			target.moonPosition[k] = day.atmosphere.moonPosition[k] as number;
@@ -592,44 +638,59 @@ export function createMoods(
 		target.skyIntensity = day.skyIntensity * weather.light * factor(environmentAt);
 		target.density = fogDensity * factor(haze) * weather.fog;
 		target.glow = day.fog.sunGlow;
-		// The exposure holds the one that midday asks for while the sun is up, so the day's own light
-		// makes midday the brightest hour. It opens up a little as the sun nears the horizon, where a
-		// camera would, and rises to the physical night exposure as the sun sinks, which lights the
-		// moonlit scene without brightening the dusk. A scene's own scale then opens it further at
-		// every hour, which a scene lit by its own lamps asks for.
+		// The exposure holds the one that midday asks for while the sun stands high, so the day's own
+		// light makes midday the brightest hour. It opens up a little as the sun nears the horizon,
+		// where a camera would, and goes on to the night's exposure as the sun sinks. It moves one way
+		// from midday to night, so the picture never swells after sunset. A scene's own scale then opens
+		// it further at every hour, which a scene lit by its own lamps asks for.
 		const sunHeight = day.atmosphere.sunPosition[1] as number;
-		const lowSun = smoothstep(0.45, 0.08, sunHeight) * smoothstep(-0.08, 0.02, sunHeight);
-		const daylight = noonExposure * (1 + LOW_SUN_OPEN * lowSun);
+		const daylight = noonExposure * (1 + LOW_SUN_OPEN * smoothstep(0.45, 0.08, sunHeight));
 		const high = smoothstep(0.08, 0.45, sunHeight);
 		for (let k = 0; k < 3; k++)
 			target.fog[k] = (target.fog[k] as number) * blend(1, fogTint[k] as number, high);
 		target.lamps = lampShare(sunHeight);
 		target.exposure =
-			blend(daylight, day.exposure, smoothstep(-0.05, -0.35, sunHeight)) *
+			blend(daylight, nightExposure, smoothstep(0, -0.25, sunHeight)) *
 			exposureScale *
 			factor(exposureAt);
 		target.sunLight = day.atmosphere.sunIntensity * weather.light;
 		target.moonLight = day.atmosphere.moonIntensity * weather.light;
-		if (afterglow) {
-			const share = smoothstep(0.02, -0.06, sunHeight) * smoothstep(-0.14, -0.1, sunHeight);
-			if (share > 0) {
-				for (const k of [0, 2]) target.dir[k] = -(target.sunPosition[k] as number);
-				target.dir[1] = blend(target.dir[1] as number, -afterglow.height, share);
-				for (let k = 0; k < 3; k++)
-					target.color[k] = blend(target.color[k] as number, afterglow.color[k] as number, share);
-				target.intensity = blend(target.intensity, afterglow.intensity * weather.light, share);
-			}
-		}
 		target.stars = day.atmosphere.stars * starScale;
 		target.clouds = weather.cloud ?? cloudCoverage;
 		targetHours = hours;
+	};
+
+	/**
+	 * Moves the main light toward its target by the frame's `share`. The light follows a sun or a moon
+	 * that moves on its path. When the target jumped to another place, the light goes out, turns while
+	 * it is out, and comes back, so no lit light sweeps over the scene.
+	 */
+	const turnLight = (dt: number, share: number): void => {
+		const { dir, color } = current;
+		if (turning) {
+			current.intensity *= Math.exp(-dt / TURN_OUT);
+			if (current.intensity > OUT) return;
+			current.intensity = 0;
+			turning = false;
+			for (let k = 0; k < 3; k++) {
+				dir[k] = target.dir[k] as number;
+				color[k] = target.color[k] as number;
+			}
+		}
+		for (let k = 0; k < 3; k++) {
+			dir[k] = blend(dir[k] as number, target.dir[k] as number, share);
+			color[k] = blend(color[k] as number, target.color[k] as number, share);
+		}
+		const length = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+		for (let k = 0; k < 3; k++) dir[k] = (dir[k] as number) / length;
+		current.intensity = blend(current.intensity, target.intensity, share);
 	};
 
 	/** Eases each value toward its target by the frame's share. */
 	const ease = (dt: number): void => {
 		const share = 1 - Math.exp(-dt / EASE);
 		const mix = (a: number, b: number) => a + (b - a) * share;
-		current.intensity = mix(current.intensity, target.intensity);
+		turnLight(dt, share);
 		current.skyIntensity = mix(current.skyIntensity, target.skyIntensity);
 		current.density = mix(current.density, target.density);
 		current.glow = mix(current.glow, target.glow);
@@ -640,9 +701,7 @@ export function createMoods(
 		current.clouds = mix(current.clouds, target.clouds);
 		current.lamps = mix(current.lamps, target.lamps);
 		for (let k = 0; k < 3; k++) {
-			current.color[k] = mix(current.color[k] as number, target.color[k] as number);
 			current.fog[k] = mix(current.fog[k] as number, target.fog[k] as number);
-			current.dir[k] = mix(current.dir[k] as number, target.dir[k] as number);
 			current.sunPosition[k] = mix(
 				current.sunPosition[k] as number,
 				target.sunPosition[k] as number,
@@ -652,11 +711,6 @@ export function createMoods(
 				target.moonPosition[k] as number,
 			);
 		}
-		// Ease the sun's direction as a vector, then normalise, so it never wraps the long way.
-		const length = Math.hypot(current.dir[0], current.dir[1], current.dir[2]) || 1;
-		current.dir[0] = (current.dir[0] as number) / length;
-		current.dir[1] = (current.dir[1] as number) / length;
-		current.dir[2] = (current.dir[2] as number) / length;
 		// Once every value sits on its target, the frame leaves the look alone: the chase is over and
 		// the scene already holds these values to within a step nothing can see.
 		still =
@@ -697,6 +751,7 @@ export function createMoods(
 			current.moonPosition[k] = target.moonPosition[k] as number;
 		}
 		started = true;
+		turning = false;
 		apply();
 	};
 
