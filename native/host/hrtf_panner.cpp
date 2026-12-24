@@ -51,6 +51,12 @@ constexpr int kAround = kMeasuredAround * kBetween;
 /** The longest that a sound may reach one ear after the other, in samples. */
 constexpr size_t kMostDelay = kEarModelRate / 500;
 
+/**
+ * Blocks of delayed input kept per ear: enough of the sound's recent past to rebuild a resting
+ * filter's state and its place in the transform.
+ */
+constexpr size_t kHistoryBlocks = 2 * (kFftHalf / kAudioBlock) + 1;
+
 using Samples = std::array<float, kFftSize>;
 
 std::complex<double> At(const Spectrum& spectrum, size_t k) {
@@ -300,6 +306,17 @@ public:
 		std::copy(made.begin() + kFftHalf, made.end(), tail_.begin());
 	}
 
+	/** Drops all history, so the next block starts a new first frame. */
+	void Reset() {
+		in_ = {};
+		out_ = {};
+		tail_ = {};
+		at_ = 0;
+	}
+
+	/** How far into the current frame the filter stands. */
+	size_t At() const { return at_; }
+
 private:
 	static_assert(kFftHalf % kAudioBlock == 0);
 	/** The sound since the last transform, with a silent second half for the filter's end. */
@@ -334,22 +351,41 @@ public:
 			now.placed = true;
 		}
 		// A sound that moves fades from one filter to the next. One fade ends before another starts.
-		if (now.fade == 0 && now.headings[now.side] != heading) {
+		// A filter that rested while the sound stood still is first rebuilt to the state it would
+		// hold had it run through every block, so the fade starts as it would have.
+		const bool changed = now.headings[now.side] != heading;
+		if (now.fade == 0 && changed) {
+			if (now.resting) {
+				ReplayIdle();
+				now.resting = false;
+			}
 			now.fade = now.side == 0 ? kFadeStep : -kFadeStep;
 			now.headings[1 - now.side] = heading;
+			now.settled = 0;
 		}
 		for (size_t ear = 0; ear < 2; ++ear) AddEar(ear, share, block[channels == 1 ? 0 : ear], mix);
-		if (now.fade == 0) return;
-		now.mix += now.fade * kAudioBlock;
-		if (now.mix > 0 && now.mix < 1) return;
-		now.side = now.fade > 0 ? 1 : 0;
-		now.fade = 0;
+		if (now.fade != 0) {
+			now.mix += now.fade * kAudioBlock;
+			if (now.mix > 0 && now.mix < 1) return;
+			now.side = now.fade > 0 ? 1 : 0;
+			now.fade = 0;
+			now.resting = false;
+			now.settled = 0;
+			return;
+		}
+		if (!changed) {
+			if (++now.settled >= kFilterBlocks) now.resting = true;
+		} else {
+			now.settled = 0;
+		}
 	}
 
 private:
 	/** How much of the new filter each sample of a fade brings. */
 	static constexpr float kFadeStep = 1.0f / 2048;
 	static_assert(2048 % kAudioBlock == 0, "a fade ends with a block");
+	/** Settled blocks after which the idle filter stops. */
+	static constexpr int kFilterBlocks = kFftSize / kAudioBlock;
 
 	/** The filter that a sound gets, and the height that chose it. */
 	struct Heading {
@@ -362,6 +398,14 @@ private:
 	struct Ear {
 		DelayLine delay;
 		std::array<Convolver, 2> sides;
+		/** The latest blocks of delayed input that the ear's filters took, oldest overwritten. */
+		std::array<std::array<float, kAudioBlock>, kHistoryBlocks> history{};
+		size_t historyWrite = 0;
+
+		void Remember(const std::array<float, kAudioBlock>& held) {
+			history[historyWrite] = held;
+			historyWrite = (historyWrite + 1) % kHistoryBlocks;
+		}
 	};
 
 	struct State {
@@ -373,7 +417,35 @@ private:
 		/** How much of the second filter sounds, and how much each sample of the fade adds. */
 		float mix = 0;
 		float fade = 0;
+		/** Settled blocks since the last change, and true while the idle filter rests. */
+		int settled = 0;
+		bool resting = false;
 	};
+
+	/**
+	 * Rebuilds the idle filter as if it had run through the resting blocks: its state is cleared,
+	 * then the recent input that the ear's filters took is run through it again with the filter
+	 * that it held. Enough blocks are replayed to end on the transform place of the filter in use.
+	 */
+	void ReplayIdle() {
+		State& now = state_;
+		const size_t idle = 1 - now.side;
+		const int direction = now.headings[idle].direction;
+		const size_t phase = state_.ears[0].sides[now.side].At();
+		const size_t replay = kHistoryBlocks - (phase == 0 ? 1 : 0);
+		for (size_t ear = 0; ear < 2; ++ear) {
+			Ear& earState = state_.ears[ear];
+			Convolver& convolver = earState.sides[idle];
+			convolver.Reset();
+			std::array<float, kAudioBlock> discard;
+			for (size_t k = 0; k < replay; ++k) {
+				const size_t at =
+					(earState.historyWrite + kHistoryBlocks - replay + k) % kHistoryBlocks;
+				convolver.Process(
+					ears_->At(ear, direction).spectrum, earState.history[at], &discard);
+			}
+		}
+	}
 
 	void AddEar(
 		size_t ear, double share, const std::array<float, kAudioBlock>& in, AudioBlock* mix) {
@@ -383,14 +455,19 @@ private:
 		};
 		std::array<float, kAudioBlock> held;
 		state_.ears[ear].delay.Process(in, std::lerp(delay(0), delay(1), double{now.mix}), &held);
+		state_.ears[ear].Remember(held);
 		std::array<std::array<float, kAudioBlock>, 2> made;
 		const auto filter = [&](size_t side) {
 			state_.ears[ear].sides[side].Process(
 				ears_->At(ear, now.headings[side].direction).spectrum, held, &made[side]);
 		};
 		auto& out = (*mix)[ear];
-		// Both filters run every block, so the filter that stands idle through a settled stretch
-		// keeps its history for the fade back to it.
+		// Both filters run, except that the idle one rests while a sound is settled.
+		if (now.resting) {
+			filter(now.side);
+			for (uint32_t i = 0; i < kAudioBlock; ++i) out[i] += made[now.side][i];
+			return;
+		}
 		filter(0);
 		filter(1);
 		if (now.fade == 0) {

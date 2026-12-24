@@ -2415,11 +2415,12 @@ Sound has no picture, so it has three checks of its own:
   agree within 0.5 dB, and the worst differs by 0.02 dB. Swapped ears and filters of a neighbouring
   direction must fail.
   A sound that moves with the ear filters is smoothed, unlike Chrome. The wait of each ear moves
-  from the previous block's to this block's across the 128 samples, and both of an ear's filters
-  run every block so the one that stands idle keeps its history for the fade back to it
-  ([D-521](decisions/D-521-smooth-ear-filters-for-a-moving-sound.md)). Chrome steps the wait once
-  per block and runs only the sounding filter, which gives a moving sound a crackle at the block
-  rate that the owner heard in the first listen. In the circling engine scene the noise between
+  from the previous block's to this block's across the 128 samples. Both of an ear's filters run
+  while a sound moves or fades; once its heading has not changed for four blocks the idle filter
+  rests, and it is rebuilt from the last four or five blocks of its input when the sound moves
+  again ([D-521](decisions/D-521-smooth-ear-filters-for-a-moving-sound.md)). Chrome steps the wait
+  once per block and runs only the sounding filter, which gives a moving sound a crackle at the
+  block rate that the owner heard in the first listen. In the circling engine scene the noise between
   the tones in 900-2000 Hz is -67.9 dB of the total against -65.4 dB for plain panning and -49.5 dB
   for Chrome's way, and the 375 Hz line of the high-band envelope is 0.029 against 0.190. The
   mixer costs 0.1 to 0.6 ms more processor time per rendered audio second.

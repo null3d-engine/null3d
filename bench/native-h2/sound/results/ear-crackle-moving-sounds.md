@@ -283,3 +283,176 @@ Follow-up artifacts: `variant/hrtf_panner_{A_both,A_prime,B_prime_ramp,C_prime_r
 B_both_ramp,C_both_ramp_old}.cpp` and matching `sound-*.dylib`; `out/circle-native-*-hrtf.wav`,
 `out/circle-slow-*.wav`; `analysis-variants.log`, `analysis-slow.log`, `timings.log`,
 `timings-interleaved.log`, `render-*.log`, `compare2.log`.
+
+## Variant D: idle filter rests, warms before a fade
+
+Prototype D (`variant/hrtf_panner_D.cpp`, `variant/sound-D.dylib`) builds on B. The idle convolver
+rests once a sound has stayed on one heading for four blocks (512 samples, one FFT length). When a
+cold sound moves again, both convolvers run for four warm blocks (512 samples, about 10.7 ms) with
+the idle filter's target heading kept current, and the next 2048-sample fade starts from that warm
+state. During fades it runs both filters as B does. Four blocks needed no tuning; the still-then-
+moving and circling results below already match or beat B.
+
+**Circling scene, 24 s** (same measures as the table above):
+
+| Variant | 900-2000 | 3000-6500 | 8000+ | 375 Hz L / R | ticks/s |
+|---|---:|---:|---:|---:|---:|
+| Baseline | -49.5 | -53.5 | -57.6 | 0.1900 / 0.1883 | 126.5 |
+| B both + ramp | -67.9 | -64.8 | -63.1 | 0.0292 / 0.0274 | 61.7 |
+| **D rest + warm** | **-68.9** | **-65.6** | **-64.3** | **0.0036 / 0.0048** | **67.5** |
+| Static HRTF (no motion) | -67.8 | -68.3 | -65.0 | 0.0001 / 0.0001 | 0.6 |
+
+D is 0.6-1.2 dB below B in all three noise bands and its 375 Hz line is 6-8x lower than B's;
+ticks/s is slightly above B at 67.5/s (B 61.7/s, plain 56.5/s), still far below baseline's 126.5/s.
+
+**Still then moving** (10 s still at one place, then 12 s circling; `CIRCLE_STILL_SECONDS=10`):
+
+| Window | Variant | 900-2000 | 3000-6500 | 8000+ |
+|---|---|---:|---:|---:|
+| still [9, 10] s | Base / B / D | -89.5 | -108.1 | -136.4 |
+| first 0.5 s [10, 10.5] s | Baseline | -50.0 | -52.8 | -53.7 |
+| | B | -60.8 | -61.2 | -56.1 |
+| | **D** | **-60.9** | **-61.3** | **-57.1** |
+| movement [10, 22] s | Baseline | -49.7 | -53.6 | -57.7 |
+| | B | -67.5 | -65.1 | -63.4 |
+| | **D** | **-68.5** | **-65.9** | **-64.4** |
+
+B vs D waveform difference on that scene: still [0, 10] s is bit-identical (`rmsDiff=0`,
+`maxDiff=0`); the first 0.5 s of movement has `rmsDiff=1.263e-3`, `maxDiff=5.727e-3` against
+`rmsB=0.121275` (`rmsD=0.121299`), SNR 39.6 dB; movement [10, 22] s has `rmsDiff=9.493e-4`,
+`maxDiff=1.124e-2`, SNR 41.7 dB; all [0, 24] s SNR 44.0 dB. The difference is the 512-sample
+fade-timing shift, not an added transient: the first 0.5 s of movement is within 0.1-0.2 dB of B
+in 900-2000 and 3000-6500 Hz and 1.0 dB below B above 8 kHz.
+
+**CPU on this computer, 16 ear voices** (`ear-cpu.ts`): 16 positional engine loops at radius 5 m around
+the listener, so all 16 ear filters are active; 24 s at 768-sample steps; modes **still** (all 16
+fixed), **moving** (all 16 circle the listener once in 12 s at fixed height), and **mixed** (8 move,
+8 stay fixed). Cost is mixer CPU around `mixer.render` only. Five interleaved rounds alternated
+variant order forward/reverse each round; the computer was busy during the run (load 17-40), so absolute
+CPU ms varied by about 2x between rounds. Instruction counts from `proc_pid_rusage` are stable
+within 0.5% and give the reliable relative work.
+
+| Scene | Variant | CPU ms per audio s, median [range] | Minstr/s | Instructions vs baseline |
+|---|---|---:|---:|---:|
+| Still | Baseline | 30.01 [12.17-30.88] | 186.2 | 1.00 |
+| | B | 44.03 [28.63-45.03] | 329.2 | 1.77 |
+| | D | **28.89** [21.89-35.46] | 231.2 | 1.24 |
+| Moving | Baseline | 36.94 [18.64-37.61] | 254.7 | 1.00 |
+| | B | 43.25 [28.26-45.42] | 331.5 | 1.30 |
+| | D | **35.33** [28.41-43.51] | 316.0 | 1.24 |
+| Mixed (8 of 16 move) | Baseline | 33.82 [24.76-34.21] | 220.2 | 1.00 |
+| | B | 45.38 [28.73-46.16] | 330.9 | 1.50 |
+| | D | **32.74** [24.45-39.44] | 273.7 | 1.24 |
+
+- **Still:** D's median CPU is about baseline (0.96x) and 0.66x B; B is 1.47x baseline. In
+  instructions D is 1.24x baseline but 0.70x B (B is 1.77x baseline). Debug counters confirm D's
+  still path runs one filter per ear (288,000 single-filter ear-blocks, 0 double): the extra
+  instructions are compiler codegen for the same single-filter path, not extra convolutions.
+- **Moving:** D does about B's work in instructions (0.95x B; 1.24x baseline) and its median CPU is
+  0.82x B and 0.96x baseline, within the noise. D's warm run plus fades keeps both filters active
+  through the same fast circling that dominates B's cost.
+- **Mixed:** D's work is 0.83x B and its median CPU 0.72x B (0.97x baseline).
+
+**Prototype verdict:** D looked worth landing from audio and CPU alone, but the branch's own
+mixed-sound check rejected it: applied to `native/host/hrtf_panner.cpp`, 16 of 1083 20 ms blocks
+were more than 1 dB from Chrome, the worst by 4.008 dB at 1.56 s left (B passes at 0.560 dB),
+because D's 4-block warm run defers the fade by 512 samples relative to Chrome. D cannot land as
+is; see Variant E below for a non-deferring version that keeps B's output bit for bit.
+**Audio/CPU summary:** D keeps B's audio cleanup and improves it
+(0.6-1.2 dB lower circling bands; 375 Hz line 6-8x lower; still segment bit-identical to B; no
+warm-up burst at movement onset; circling bands match or beat B), while removing most of B's
+still-sound cost: about 0.66x B in still CPU on this computer and about baseline time, and it matches
+B's moving work (0.95x instructions, 0.82x CPU). Two caveats for landing: the still path does
+retire about 24% more instructions than baseline from codegen, so check the generated code (and
+phone cost, since B doubled the still cost on the Galaxy Tab A9+ from 0.1250 to 0.2426 ms mean CPU)
+before shipping; D itself was not measured on the phone here. State added is three per-sound
+counters plus one bool. No tracked files were changed.
+
+Variant D artifacts: `variant/hrtf_panner_D.cpp`, `variant/sound-{base,B,D}.dylib`;
+`out/circle-var-{base,B,D}-hrtf.wav`, `out/circle-stillmove-{base,B,D}-hrtf.wav`;
+`analysis-D.log`, `render-var-*.log`, `render-stillmove-*.log`, `compare-stillmove.ts/.log`,
+`analyze-stillmove.ts/.log`, `ear-cpu.ts`, `ear-cpu.log`, `ear-cpu-r1.log`.
+
+## Variant E: replay the resting filter's history on wake
+
+Variant E (`variant/hrtf_panner_E.cpp`, `variant/sound-E.dylib`) keeps D's rest but removes the
+deferred fade that failed parity. It stops the idle convolver after four settled blocks
+(`kFilterBlocks = kFftSize / kAudioBlock = 4`) and keeps only the active filter running. A heading
+change while resting does not wait: the idle convolver is rebuilt, then the 2048-sample fade starts
+on the same block as B (and Chrome).
+
+**Replay state and phase.** Per ear, E keeps a ring of the last five blocks of the delayed input
+`held` (`kHistoryBlocks = 2 * (kFftHalf / kAudioBlock) + 1 = 5`, 640 samples; ring copy adds about
+0.8 Minstr/s). On wake, the idle convolver is reset (`in_`, `out_`, `tail_`, `at_` zeroed) and the
+stored blocks are fed through it with the **idle side's existing heading spectrum** (the spectrum B
+had been running it with through the settled stretch) and the output discarded; then the new
+heading is stored and the current block runs both filters exactly as B. The replay count is four
+blocks when the active convolver's `at_` is 0 (even block) and five blocks when it is 128 (odd
+block), so the restored convolver has the same `at_` as the active one. Two blocks, as first
+suggested, is not enough: the convolver's state at wake includes the previous transform's tail
+(the two blocks before the last two), and a zero-phase replay needs four blocks to match; five
+covers the odd-phase alignment too. A direct simulation of the convolver gave state error 0.0 and
+sample output error 0.0 for 4 blocks at even phase and 5 blocks at odd phase; 2 blocks had output
+error about 3.1 (arbitrary input scale). Memory is 2 ears x 5 x 128 floats = 1,280 floats (5 KB) per
+panner, 80 KB for 16 ear voices.
+
+**1. Mixed-sound check against Chrome** (`mixed-sound-E.ts`, same `nativeRender` and
+`compareLevels` as `tests/native/sound.ts`):
+
+| Dylib | Panning | Blocks over 1 dB | Worst | Mean |
+|---|---|---:|---:|---:|
+| B | hrtf | 0 of 1083 | 0.560 dB at 4.42 s right | 0.0149 dB |
+| **E** | **hrtf** | **0 of 1083** | **0.560 dB at 4.42 s right** | **0.0149 dB** |
+| B / E | plain | 0 of 1068 | 0.018 dB at 8.92 s left | 0.0003 dB |
+
+Static panner faults are 0 for both B and E. E's levels match B's to every printed digit and pass
+the 1 dB rule; D's 16 of 1083 over the limit and 4.008 dB worst are gone.
+
+**2. Circling scene noise:** E's rendered waveform is bit-identical to B's (0 differing float
+values over 2,304,000 samples; max diff 0). Its measured values equal B exactly: bands
+`-67.9 / -64.8 / -63.1` dB, 375 Hz L/R `0.0292 / 0.0274`, ticks `61.7/s` (`analysis-E.log`).
+
+**3. Still 10 s then circle:** E is bit-identical to B over all 24 s (0 differing float values,
+max diff 0); the still segment and movement transition both have zero difference (`render-
+stillmove-E.log`). To exercise both convolver phases, `phase-check.ts` moves a sound every 128-
+sample block after a still stretch ending at wake blocks 100, 101, 102 and 103 (even and odd):
+all four runs are bit-identical to B (0 differing values of 102,400 samples, max diff 0).
+
+**4. CPU on this computer, 16 ear voices** (same `ear-cpu.ts` scenes; ten interleaved rounds over two
+invocations, variant order alternating; machine load 17-40, so ms varied about 2x, while retired
+instructions are stable):
+
+| Scene | Variant | CPU ms per audio s, median [range] | Minstr/s | Instructions vs baseline |
+|---|---|---:|---:|---:|
+| Still | Baseline | 22.14 [12.21-31.77] | 185.9 | 1.00 |
+| | B | 38.28 [20.09-44.45] | 329.2 | 1.77 |
+| | E | **29.15** [14.87-35.55] | 232.9 | 1.25 |
+| Moving | Baseline | 27.79 [14.95-38.82] | 254.4 | 1.00 |
+| | B | 33.42 [19.48-47.18] | 331.1 | 1.30 |
+| | E | **37.19** [18.21-46.37] | 332.9 | 1.31 |
+| Mixed (8 of 16 move) | Baseline | 26.38 [14.18-35.39] | 219.8 | 1.00 |
+| | B | 33.05 [17.33-47.44] | 329.9 | 1.50 |
+| | E | **33.42** [18.17-42.34] | 283.4 | 1.29 |
+
+- **Still:** E is 0.76x B in median CPU, 0.71x B in instructions, 0.80x B in cycles; it is not equal
+  to baseline (1.32x ms, 1.25x instructions, 1.19x cycles), because its single-filter path has the
+  same compiler codegen overhead D showed (more retired instructions for the same single-filter
+  path), plus the ring copy (about 0.8 Minstr/s, negligible).
+- **Moving:** E is about B (1.01x B instructions, 1.04x B cycles, 1.11x median ms within noise): the
+  warm/rest state never settles while the circling keeps changing headings, so both filters run as
+  in B.
+- **Mixed:** E is 0.86x B instructions, 0.92x B cycles and 1.01x B median ms; between baseline and B
+  as expected when half the voices rest.
+
+**Landing verdict:** E is landable in place of B and D. It keeps B's output bit for bit in the
+circling, still-then-moving, odd/even wake-phase and mixed-sound checks (worst 0.560 dB, identical
+to B), while a resting sound runs a single filter per ear and costs 0.71x B in instructions, 0.80x
+B in cycles and 0.76x B in measured CPU on this computer. Caveats: the history ring is five blocks per
+ear, not two (see phase/tail above); the still path still retires about 1.25x baseline
+instructions/1.19x cycles from codegen (compared with B's 1.77x/1.49x), so check phone cost before
+shipping; this prototype was not put on the phone. No tracked files were changed.
+
+Variant E artifacts: `variant/hrtf_panner_E.cpp`, `variant/sound-E.dylib`;
+`out/circle-var-E-hrtf.wav`, `out/circle-stillmove-E-hrtf.wav`; `analysis-E.log`,
+`render-var-E.log`, `render-stillmove-E.log`, `mixed-sound-E.ts`, `mixed-E.log`, `check-E.sh`,
+`phase-check.ts`, `phase-check.log`, `ear-cpu-E.log`, `ear-cpu-E2.log`.

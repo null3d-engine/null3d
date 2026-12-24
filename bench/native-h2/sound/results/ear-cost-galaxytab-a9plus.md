@@ -100,3 +100,78 @@ ms).
   reused the unchanged native Rust/decoder/replay/Dawn libraries from the before scratch build and
   rebuilt the host C++ from each commit's source. The packaged `libnative_host.so` differs between
   the synced APKs, and both carry the `timingPart` probe stat.
+
+## E after the rest (402e84bb8)
+
+| Run | Commit | APK sha256 | TestMu session | Open - close (local) |
+|---|---|---|---|---|
+| E after the rest | 402e84bb8 | `5f89511743a05fa53c30493688b825f7d631f8ac87a0b89f712616bbca84d7e0` | 035e31b0-893d-4fa0-855e-4ab6312cff99 | 05:54:40 - 05:57:44 |
+
+The E APK is a full arm64-v8a build of a scratch copy at commit 402e84bb8 (which holds Variant E in
+`native/host/hrtf_panner.cpp`) with the same D-499 `target/ws15/probe.patch` and the same five-part
+plan as the before and B runs: 1 control plain moving, 2 16 ear voices still, 3 16 ear voices
+moving, 4 16 ear voices still, 5 16 ear voices moving, 32 panned sounds in every part. Device was
+the same Galaxy Tab A9+ (SM-X210, Android 15, SDK 35, region ap). The run passed: 5 whole parts,
+11,250 counted blocks each, 32 panned sounds, 0 ear voices in the control and 16 in every model
+part, 0 lost calls, 0 gaps/underruns, High preset in every started second, and 0 motion
+mismatches. Motion alignment from per-second records: timingPart 0 moving 26 s, 1 still 33 s, 2
+moving 33 s, 3 still 33 s, 4 moving 33 s, plus 2 trailing seconds after the fifth part labelled
+moving; drawn frames 1-4 per second (median 4). Battery/temperature were not readable through the
+adb bridge.
+
+### E per-part measurements (ms per 128-frame block, 2.667 ms block)
+
+| Part | Ears | Motion | Blocks | Panning wall mean / median / p99 | Panning CPU mean / median / p99 | Whole-mixer wall p99 |
+|---|---:|---:|---:|---|---|---:|
+| 1 | 0 | moving (control) | 11250 | 0.0499 / 0.0499 / 0.0888 | 0.0465 / 0.0479 / 0.0755 | 0.3968 |
+| 2 | 16 | still | 11250 | 0.2549 / 0.1784 / 0.5205 | 0.2411 / 0.1656 / 0.4386 | 0.8006 |
+| 3 | 16 | moving | 11250 | 0.2904 / 0.2181 / 0.7465 | 0.2772 / 0.1869 / 0.7064 | 1.0318 |
+| 4 | 16 | still | 11250 | 0.2631 / 0.1947 / 0.5349 | 0.2490 / 0.1746 / 0.4464 | 0.8077 |
+| 5 | 16 | moving | 11250 | 0.2906 / 0.2170 / 0.7523 | 0.2762 / 0.1841 / 0.7036 | 1.0398 |
+
+### Averages of the two still parts and the two moving parts
+
+| Metric | Before still | Before moving | B still | B moving | E still | E moving |
+|---|---:|---:|---:|---:|---:|---:|
+| Panning wall mean (ms) | 0.2055 | 0.2322 | 0.3787 | 0.3959 | **0.2590** | **0.2905** |
+| Panning wall median (ms) | 0.1250 | 0.2686 | 0.2426 | 0.2291 | **0.1865** | **0.2175** |
+| Panning wall p99 (ms) | 0.4472 | 0.6133 | 0.7957 | 0.8273 | **0.5277** | **0.7494** |
+| Panning mean CPU (ms) | 0.1940 | 0.2181 | 0.3592 | 0.3696 | **0.2450** | **0.2767** |
+| Whole-mixer wall p99 (ms) | 0.7378 | 0.8761 | 1.0787 | 1.0922 | **0.8041** | **1.0358** |
+| Control median wall / mean CPU (ms) | 0.0498 / 0.0464 | same | 0.0499 / 0.0477 | same | 0.0499 / 0.0465 | same |
+
+### Answer
+
+**E brings still cost most of the way back, but not all the way to the before run; moving stays
+at or slightly below B.**
+
+- **Still (E vs B):** median wall 0.2426 -> 0.1865 ms (0.77x B), mean wall 0.3787 -> 0.2590
+  (0.68x), p99 wall 0.7957 -> 0.5277 (0.66x), mean CPU 0.3592 -> 0.2450 (0.68x), whole-mixer p99
+  1.0787 -> 0.8041 (0.75x). E removes about a quarter to a third of B's still overhead.
+- **Still (E vs before):** median wall is still 1.49x before (0.1865 vs 0.1250 ms), mean wall 1.26x,
+  p99 wall 1.18x, mean CPU 1.26x, whole-mixer p99 1.09x. B was 1.84-1.94x before on those wall and
+  CPU measures; E roughly halves that penalty but is not equal to before.
+- **Moving (E vs B):** median wall 0.2291 -> 0.2175 ms (0.95x B), mean wall 0.3959 -> 0.2905
+  (0.73x), p99 wall 0.8273 -> 0.7494 (0.91x), mean CPU 0.3696 -> 0.2767 (0.75x), whole-mixer p99
+  1.0922 -> 1.0358 (0.95x). Moving is about B or slightly better (brief rests between heading
+  changes), and still 1.18-1.27x before on mean wall/CPU and p99.
+- **Control:** median wall / mean CPU 0.0499 / 0.0465 ms matches before (0.0498 / 0.0464) and B
+  (0.0499 / 0.0477), so device load was comparable.
+- **Limits:** E's still median wall (0.1865) and mean CPU (0.2450) are both under the old 0.267 ms
+  D-499 reference; moving median wall (0.2175) is under it and moving mean CPU (0.2767) is just
+  over; whole-mixer p99 is 0.80-1.04 ms, under the 1.333 ms block limit.
+
+E therefore restores the still saving without changing B's output, while moving cost remains close
+to B. The remaining gap to the before run is the codegen overhead seen in this computer's measurements plus
+the five-block history copy, not the idle filter running.
+
+### E evidence
+
+- `results/e.json` (sha256 `1c79800a037848a892d1c113f5679721c3eb31c8a56d80266ba17bab9f8fb907`), tracked
+  beside this report as `ear-cost-galaxytab-a9plus-e.json` (formatted, raw-log path made
+  repository-relative),
+  `results/e-raw.log` (sha256 `f5a8ad7fd2a9b466f555ba2af11cbd72524ce9e68893dabd349a4c9c6ff98300`),
+  `run-e.log`, `apks/e.apk`, `build-e.log`, `e/` scratch tree; `results/summary-e.txt` has the
+  `summarize.py` dump for all three runs.
+- Packaged `libnative_host.so` sha256: before `678df395...`, B `7b8d2e2f...`, E `6a7a0daf...`; all
+  three APKs carry the `TimingPart` probe stat and `NULL3D_TIMING` log marker.
