@@ -2112,6 +2112,13 @@ impl MaterialTable {
         Ok(self.shading[id as usize])
     }
 
+    /// True when `material`, a mesh's material id plus one, or 0 for none, draws with a whole shader
+    /// of the sketch's.
+    pub(crate) fn draws_whole_shader(&self, material: u32) -> bool {
+        self.shading(material.wrapping_sub(1))
+            .is_ok_and(Shading::is_full_shader)
+    }
+
     /// The ids that materials have taken, destroyed ones included.
     pub fn len(&self) -> u32 {
         self.shading.len() as u32

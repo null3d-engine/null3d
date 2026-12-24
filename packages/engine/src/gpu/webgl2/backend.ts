@@ -472,6 +472,14 @@ function linearMips(format: number, usage: number, layers: number, mips: number)
 	);
 }
 
+/** A program that takes the place of another once it has linked. */
+interface ProgramSwap {
+	/** What the console says before why it failed. */
+	readonly refusal: string;
+	/** The template that gives its sources. */
+	readonly defined: GlslTemplate;
+}
+
 function glTexture(
 	texture: WebGLTexture | null,
 	renderbuffer: WebGLRenderbuffer | null,
@@ -606,10 +614,9 @@ export class WebGL2Backend implements ViewHolder {
 		{ program: Program; relinked: boolean; refusal: string }
 	>();
 	/**
-	 * The programs that a new one replaces whose compile has not started, each with what the console
-	 * says when its new one fails.
+	 * The new programs whose compile has not started, each under the key of the program it replaces.
 	 */
-	private readonly swapsToBuild = new Map<string, string>();
+	private readonly swapsToBuild = new Map<string, ProgramSwap>();
 	/**
 	 * The device shaders that load another module when a pipeline needs builds with other fixed
 	 * bits. Without it, every pipeline's build must be in the shaders that the backend got.
@@ -974,28 +981,40 @@ export class WebGL2Backend implements ViewHolder {
 
 	/**
 	 * Starts to compile the program that takes the place of the one at `key`, and returns false while
-	 * its build of the shader loads. `refusal` is what the console says when that fails.
+	 * its build of the shader loads. When that fails, the program at `key` stays.
 	 */
-	private buildSwap(key: string, refusal: string): boolean {
+	private buildSwap(key: string, { refusal, defined }: ProgramSwap): boolean {
 		// A program that its last pipeline let go meanwhile stays gone.
 		if (!this.programs.has(key)) return true;
 		const [owner, word, made] = key.split(' ');
 		const role = made as ProgramRole;
 		const template = Number(owner);
 		const permutation = Number(word);
-		const defined = this.templates[template] as GlslTemplate;
 		try {
-			if (!this.buildsReady(template, permutation, role)) return false;
+			// The builds of a shader that an edit has replaced load no more.
+			if (defined === this.templates[template] && !this.buildsReady(template, permutation, role))
+				return false;
+			const waits = this.queue !== undefined;
+			const program = createProgram(this.gl, defined, permutation, role, waits, this.sunJoin);
+			program.background = true;
+			this.queue?.add(program);
+			this.swapping.set(key, { program, relinked: false, refusal });
 		} catch (error) {
-			console.error(`${refusal}: ${messageOf(error)}`);
-			return true;
+			if (refusal === SOFT_REFUSED && error instanceof MissingVariantError)
+				reportMissingVariant(pipelineName(template, permutation), error.word);
+			else this.refuseSwap(key, refusal, messageOf(error));
 		}
-		const waits = this.queue !== undefined;
-		const program = createProgram(this.gl, defined, permutation, role, waits, this.sunJoin);
-		program.background = true;
-		this.queue?.add(program);
-		this.swapping.set(key, { program, relinked: false, refusal });
 		return true;
+	}
+
+	/**
+	 * Says why the program at `key` stays in place of a new one. When an edited shader failed, the
+	 * program takes the soft edges that arrived meanwhile.
+	 */
+	private refuseSwap(key: string, refusal: string, reason: string): void {
+		console.error(`${refusal}: ${reason}`);
+		const held = this.programs.get(key);
+		if (DEV && refusal === NEW_WGSL_REFUSED && this.sunJoin.ready && held) this.soften(key, held);
 	}
 
 	/**
@@ -1011,42 +1030,47 @@ export class WebGL2Backend implements ViewHolder {
 			const shader = this.images.shaders.get(template);
 			// A template that no pipeline has used takes the new shader at its first use.
 			if (!shader || !this.templates[template]) continue;
-			this.templates[template] = customTemplate(shader);
+			const defined = customTemplate(shader);
+			this.templates[template] = defined;
 			for (const key of this.programs.keys()) {
 				const [owner] = key.split(' ');
-				if (Number(owner) === template) this.swap(key, NEW_WGSL_REFUSED);
+				if (Number(owner) === template) this.swap(key, { refusal: NEW_WGSL_REFUSED, defined });
 			}
 		}
 	}
 
-	/**
-	 * Compiles each program with hard shadow edges again once the code of the soft edges has arrived,
-	 * as `swapReplaced` does for a new shader. A program that still waits for its turn has compiled
-	 * nothing yet, so it takes the soft edges in place, unless an edited shader's program is there to
-	 * take over from it, which is made again in its turn.
-	 */
+	/** Compiles each program with hard shadow edges again once the code of the soft edges has arrived. */
 	private swapHardEdged(): void {
-		for (const [key, held] of this.programs) {
-			const [owner, permutation, role] = key.split(' ');
-			if (!this.templates[Number(owner)] || !readsSun(Number(permutation)) || !held.source)
-				continue;
-			// The program of a surface that takes the clouds' shadows alone read none until now, so
-			// it needs another build.
-			const clouds = role === 'clouds';
-			const soft = clouds ? undefined : this.sunJoin.glsl(held.source);
-			if (soft === held.source) continue;
-			const edited = this.swapping.has(key) || this.swapsToBuild.has(key);
-			if (soft && held.waiting && !edited) held.source = soft;
-			else this.swap(key, SOFT_REFUSED);
-		}
+		for (const [key, held] of this.programs) this.soften(key, held);
+	}
+
+	/**
+	 * Compiles the program `held` at `key` again with soft edges if its own are hard, as
+	 * `swapReplaced` does for a new shader, and from the shader that it has now. A program that still
+	 * waits for its turn has compiled nothing yet, so it takes the soft edges in place, unless an edited
+	 * shader's program is there to take over from it, which is made again in its turn.
+	 */
+	private soften(key: string, held: Program): void {
+		const [owner, permutation, role] = key.split(' ');
+		const newest = this.templates[Number(owner)];
+		// A program that stands in for a missing build reads nothing.
+		if (!newest || !readsSun(Number(permutation)) || held.objects?.refused) return;
+		// The program of a surface that takes the clouds' shadows alone read none until now, so it
+		// needs another build.
+		const soft = role === 'clouds' ? undefined : this.sunJoin.glsl(held.source);
+		if (soft === held.source) return;
+		const edit = this.swapping.get(key) ?? this.swapsToBuild.get(key);
+		if (edit) this.swap(key, { refusal: edit.refusal, defined: newest });
+		else if (soft && held.waiting) held.source = soft;
+		else this.swap(key, { refusal: SOFT_REFUSED, defined: held.defined ?? newest });
 	}
 
 	/** Asks for a program that takes the place of the one at `key`, and drops an earlier one. */
-	private swap(key: string, refusal: string): void {
+	private swap(key: string, swap: ProgramSwap): void {
 		const earlier = this.swapping.get(key);
 		if (earlier) this.deleteProgram(earlier.program);
 		this.swapping.delete(key);
-		this.swapsToBuild.set(key, refusal);
+		this.swapsToBuild.set(key, swap);
 		this.counts.pipelines++;
 	}
 
@@ -1056,8 +1080,10 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	private finishSwaps(): void {
 		const gl = this.gl;
-		for (const [key, refusal] of this.swapsToBuild)
-			if (this.buildSwap(key, refusal)) this.swapsToBuild.delete(key);
+		for (const [key, swap] of [...this.swapsToBuild]) {
+			this.swapsToBuild.delete(key);
+			if (!this.buildSwap(key, swap)) this.swapsToBuild.set(key, swap);
+		}
 		for (const [key, swap] of this.swapping) {
 			const program = swap.program;
 			if (!this.compiled(program)) continue;
@@ -1071,7 +1097,7 @@ export class WebGL2Backend implements ViewHolder {
 			}
 			this.swapping.delete(key);
 			if (!old || !linked) {
-				if (old) console.error(`${swap.refusal}: ${linkLogs(gl, program)}`);
+				if (old) this.refuseSwap(key, swap.refusal, linkLogs(gl, program));
 				this.deleteProgram(program);
 				continue;
 			}
@@ -1113,7 +1139,8 @@ export class WebGL2Backend implements ViewHolder {
 		const first = this.sunJoin.buildOf(permutation, role === 'clouds');
 		const ready = (word: number) =>
 			this.images.buildsReady(template, buildPermutation(defined, word), 'glsl');
-		return ready(permutation) && (first === permutation || ready(first));
+		const own = ready(permutation);
+		return (first === permutation || ready(first)) && own;
 	}
 
 	/**

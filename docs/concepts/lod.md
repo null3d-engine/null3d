@@ -332,6 +332,7 @@ A level that switches in at once can pop. The engine fades only where a switch w
 
   When the governor raises the threshold above about one and a half pixels, the switch shows, and the level fades then. A preset's own threshold, Low's two pixels among them, never makes it fade. A file's error counts as measured only where the file also gives the coverage that the tool writes beside it.
 - A level given by a distance, by a coverage or by a hand-set error changes the picture more. It fades at every threshold.
+- A mesh with a [full shader](../guides/custom-shaders.md#full-shaders) switches at once, because its shader has no code for the fade.
 
 A fading level hands over in a short band past its switch distance. The band is 8% of the distance long, and the old level and the new one both draw in it. A 4 × 4 dither pattern gives each pixel to one of them, and the share of the new level grows across the band.
 
