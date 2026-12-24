@@ -4,12 +4,10 @@
 // Every mover is also held clear of the island's standing objects at a fine step of its timeline.
 import { describe, expect, it } from 'bun:test';
 import type { Material, MeshGeometry, SketchContext } from '@null3d/engine';
-import { QUAY_FROM, QUAY_TO, quayWallZ, SEA_LEVEL, sandAt, TOWN, townShare } from './island';
+import { QUAY_FROM, QUAY_TO, quayWallZ, SEA_LEVEL, sandAt } from './island';
 import { HOUSE_KINDS } from './kit';
-import { doorOf, groundHeight, LOTS, ROADS, roadEdge, STAIRS, slopeAt } from './plan';
-import { LOUNGER_OFFSETS } from './props';
-import { LANE, PARKS, STREET } from './routes';
-import { parasolSpots } from './town';
+import { doorOf, LOTS, ROADS, roadEdge, slopeAt } from './plan';
+import { STREET } from './routes';
 import {
 	BUS_HALF_LENGTH,
 	BUS_HALF_WIDTH,

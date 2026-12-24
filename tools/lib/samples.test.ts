@@ -81,6 +81,17 @@ describe('the pinned sample content', () => {
 	});
 });
 
+describe("the island's list of sample files", () => {
+	it('holds the files that the repository pins', () => {
+		// The list keeps an older pin from drawing an older town. `bun tools/samples/island-files.ts`
+		// writes it from the pin.
+		const list = join(repoRoot, 'examples/showcase/island/files.json');
+		expect(JSON.parse(readFileSync(list, 'utf8'))).toEqual(
+			sampleHashes(repoRoot, ['examples/showcase/island']),
+		);
+	});
+});
+
 describe('sampleProblems', () => {
 	const bytes = new Uint8Array([1, 2, 3]);
 	const at = { file: 'tests/pages/gltf.ts', line: 4 };
