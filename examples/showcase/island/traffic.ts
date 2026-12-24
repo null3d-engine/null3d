@@ -261,6 +261,8 @@ export interface TrafficPart {
 	readonly tint?: TintRole;
 	/** How the part turns, when it is a wheel. */
 	readonly wheel?: WheelSpin;
+	/** True for a patch that lies on the ground, which casts no shadow and takes none. */
+	readonly flat?: boolean;
 }
 
 /** A mesh node of a skinned walker, and the colour that its clothing takes. */
@@ -455,7 +457,7 @@ const MOVING_CAR_COLOURS = [
 	'#d9d3c4',
 ] as const;
 /** The palette of the cars at the kerb, which shares no color with the moving ones. */
-const PARKED_CAR_COLOURS = ['#9aa3a8', '#8899ab', '#6f938c', '#cfc6b1'] as const;
+const PARKED_CAR_COLOURS = ['#cfc6b1', '#9aa3a8', '#8899ab', '#5f8f80'] as const;
 /** The bus's hull and its band. */
 const BUS_PAINT = '#2f5d85';
 const BUS_BAND = '#e8e0cc';
@@ -3197,8 +3199,8 @@ function bindParts(
 		batch: ctx.scene.createInstances(part.mesh, count, {
 			material: part.material,
 			...(dynamic && { dynamic: true }),
-			castShadows: true,
-			receiveShadows: true,
+			castShadows: !part.flat,
+			receiveShadows: !part.flat,
 			...(part.tint !== undefined && { colors: true }),
 		}),
 		part,
