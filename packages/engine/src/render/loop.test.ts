@@ -189,6 +189,34 @@ describe('the render loop', () => {
 		expect(cleanTimed.length).toBe(afterFirst);
 	});
 
+	it("leaves the frame callbacks' own work out of the probe's wait", async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		let report: (ms: number) => void = () => {};
+		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () =>
+			new Promise((resolve) => {
+				report = resolve;
+			});
+		// Each frame callback copies for a while, as a large texture's upload does.
+		const prepare = renderer.prepare.bind(renderer);
+		renderer.prepare = (frame) => {
+			const until = performance.now() + 60;
+			while (performance.now() < until) {}
+			return prepare(frame);
+		};
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.left = 10;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 3);
+		// The report came within the line once the callbacks' work is left out.
+		report(PROBE_STALL_MS + 100);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 80);
+	});
+
 	it('draws nothing at a callback that finds no new frame', () => {
 		const { control, metrics, slots, drawn, renderer } = setup();
 		loop = runRenderLoop(renderer, control, metrics, {});
@@ -945,8 +973,11 @@ describe("the display's rate on the page's thread", () => {
 });
 
 describe('BuildStallProbe', () => {
-	/** The probe's slot and the count of stalls after one timing whose report took `ms`. */
-	const probe = async (ms: number | undefined, asked = 1, known = 0) => {
+	/**
+	 * The probe's slot, the count of stalls, the timings and the longest wait after one timing whose
+	 * report took `ms`, while the thread's own work took `ownMs`.
+	 */
+	const probe = async (ms: number | undefined, asked = 1, known = 0, ownMs = 0) => {
 		const { slots } = controlViews(createControlBuffer(false));
 		Atomics.store(slots, Slot.StallProbe, asked);
 		Atomics.store(slots, Slot.BuildsAheadStall, known);
@@ -955,27 +986,38 @@ describe('BuildStallProbe', () => {
 			timings++;
 			return Promise.resolve(ms);
 		});
+		// Work before the timing is no part of it.
+		stall.worked(PROBE_STALL_MS);
 		stall.step();
 		// One timing runs at a time.
 		stall.step();
+		stall.worked(ownMs);
 		await Promise.resolve();
 		await Promise.resolve();
 		return [
 			Atomics.load(slots, Slot.StallProbe),
 			Atomics.load(slots, Slot.BuildsAheadStall),
 			timings,
+			Atomics.load(slots, Slot.StallProbeMs),
 		];
 	};
 
 	it('marks a stall where the GPU reports late, and nothing for a prompt report or none', async () => {
-		expect(await probe(PROBE_STALL_MS + 1)).toEqual([2, 1, 1]);
-		expect(await probe(PROBE_STALL_MS)).toEqual([1, 0, 1]);
-		expect(await probe(undefined)).toEqual([1, 0, 1]);
+		expect(await probe(PROBE_STALL_MS + 1)).toEqual([2, 1, 1, PROBE_STALL_MS + 1]);
+		expect(await probe(PROBE_STALL_MS)).toEqual([1, 0, 1, PROBE_STALL_MS]);
+		expect(await probe(undefined)).toEqual([1, 0, 1, 0]);
+		// A prompt report still shows that the probe ran.
+		expect(await probe(0.2)).toEqual([1, 0, 1, 1]);
+	});
+
+	it("leaves the thread's own work out of the wait, as a texture copy that holds the report", async () => {
+		expect(await probe(PROBE_STALL_MS + 300, 1, 0, 400)).toEqual([1, 0, 1, PROBE_STALL_MS - 100]);
+		expect(await probe(PROBE_STALL_MS + 300, 1, 0, 200)).toEqual([2, 1, 1, PROBE_STALL_MS + 100]);
 	});
 
 	it('times nothing where the sketch asked for no probe, or where a stall is known', async () => {
-		expect(await probe(PROBE_STALL_MS * 4, 0)).toEqual([0, 0, 0]);
-		expect(await probe(PROBE_STALL_MS * 4, 1, 1)).toEqual([1, 1, 0]);
+		expect(await probe(PROBE_STALL_MS * 4, 0)).toEqual([0, 0, 0, 0]);
+		expect(await probe(PROBE_STALL_MS * 4, 1, 1)).toEqual([1, 1, 0, 0]);
 	});
 });
 

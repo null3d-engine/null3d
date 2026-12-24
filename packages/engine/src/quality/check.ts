@@ -213,6 +213,12 @@ export interface CalibrationTimes {
 	warmUpMs: number;
 	/** The ms of the limit that were left when the calibration ended. */
 	leftMs: number;
+	/**
+	 * The longest wait, in ms, of the probe that looked for a stall of pipeline builds before the
+	 * first frame: the time to the GPU's report of work that asks it for nothing, less the time that
+	 * the thread that draws spent on its own work meanwhile. Absent where no probe ran.
+	 */
+	stallProbeMs?: number;
 }
 
 /**

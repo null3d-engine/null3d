@@ -318,3 +318,15 @@ export const BuildingAhead = 87;
  * then stores its note of stalls at once.
  */
 export const StallProbe = 88;
+/**
+ * The longest wait of the probe's work beyond the thread's own work in that time, in whole ms
+ * rounded up, so a probe that ran reads at least 1. 0 while no probe ran.
+ */
+export const StallProbeMs = 89;
+/**
+ * The frame that builds other presets' pipelines ahead, by frame parity, or 0: a load-only frame
+ * that the sketch thread records for the builds ahead, which a held frame does not wait for. The
+ * load-only frames that pace the setup's texture uploads carry no such mark.
+ */
+export const BuildAheadFrame0 = 90;
+export const BuildAheadFrame1 = 91;

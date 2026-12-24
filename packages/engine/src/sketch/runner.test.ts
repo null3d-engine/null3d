@@ -528,6 +528,8 @@ interface FakeDrawing {
 	drawMs?: number;
 	/** The time from each frame's submit until the GPU finished it, in ms, 0 without it. */
 	gpuDelayMs?: number;
+	/** Takes each frame that the thread takes as one that builds presets ahead. */
+	aheadFrames?: number[];
 }
 
 /**
@@ -568,6 +570,8 @@ function drawFrames(
 			Atomics.store(slots, Slot.PipelinesBuilt, published);
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
+		if (Atomics.load(slots, Slot.BuildAheadFrame0 + (published & 1)) === published)
+			drawing.aheadFrames?.push(published);
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
 		if (drawing.emptyHz && Atomics.load(slots, Slot.LoadFrame0 + (published & 1)) === published)
 			render.setRefreshHz(drawing.emptyHz);
@@ -1097,6 +1101,8 @@ describe('SketchRunner', () => {
 		const first = runner.step(0);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (first & 1))).toBe(first);
 		expect(Atomics.load(control.slots, Slot.FrameRest0 + (first & 1))).toBe(0);
+		// It builds nothing ahead, so a held frame waits for the builds that it starts.
+		expect(Atomics.load(control.slots, Slot.BuildAheadFrame0 + (first & 1))).toBe(0);
 		// A frame that still has an upload waiting is load-only too.
 		const second = runner.step(16);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (second & 1))).toBe(second);
@@ -4872,7 +4878,9 @@ describe('SketchRunner and quality presets', () => {
 			const control = controlViews(createControlBuffer(false));
 			// WebGL2 compiles in the background here, so the start builds ahead.
 			Atomics.store(control.slots, Slot.WebglParallel, 1);
-			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+			// The probe for a build stall before the first frame found a short wait.
+			Atomics.store(control.slots, Slot.StallProbeMs, 42);
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, aheadFrames: [] };
 			const { context, updates, calls, stopDrawing } = await start(() => ({}), undefined, {
 				quality: FIRST_RUN,
 				drawing,
@@ -4880,6 +4888,11 @@ describe('SketchRunner and quality presets', () => {
 			});
 			stopDrawing();
 			expect(context.quality.preset).toBe('high');
+			// The thread that draws hears which frames build ahead, so a held frame waits for no build
+			// of theirs.
+			expect(drawing.aheadFrames?.length).toBeGreaterThanOrEqual(2);
+			// The calibration's result gives the probe's wait.
+			expect(updates.at(-1)?.check?.times?.stallProbeMs).toBe(42);
 			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
 				'low',
 				'medium',

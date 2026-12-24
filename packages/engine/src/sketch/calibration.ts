@@ -210,8 +210,13 @@ export async function calibratePreset(
 		reused: false,
 		endedAt: preset,
 		...(unfinished && { unfinished }),
-		...(times && { times: { ...times, leftMs: Math.max(0, Math.round(left())) } }),
+		...(times && { times: { ...times, leftMs: Math.max(0, Math.round(left())), ...probed() } }),
 	});
+	/** The probe's longest wait for a build stall, where one ran. */
+	const probed = () => {
+		const stallProbeMs = host.stallProbeMs?.() ?? 0;
+		return stallProbeMs > 0 ? { stallProbeMs } : {};
+	};
 	/**
 	 * Measures the preset that runs, at most `tries` times while it misses and time is left. The
 	 * first round carries `switched`, what the switch to the preset took, where one came first.

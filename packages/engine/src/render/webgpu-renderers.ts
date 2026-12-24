@@ -70,7 +70,7 @@ function submitEmpty(device: GPUDevice): void {
 }
 
 /** Times an empty command buffer, from its submit to the queue's report that it finished. */
-async function timeEmpty(device: GPUDevice): Promise<number | undefined> {
+export async function timeEmpty(device: GPUDevice): Promise<number | undefined> {
 	const at = performance.now();
 	try {
 		submitEmpty(device);

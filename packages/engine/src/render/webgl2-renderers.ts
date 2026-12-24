@@ -36,7 +36,7 @@ const FENCE_CHECK_LIMIT_MS = 10_000;
  * signaled. The browser updates a fence's state only between tasks, so each check comes in a task of
  * its own. A fence still unsignaled at the limit gives the time so far, and a lost context none.
  */
-function timeFence(gl: WebGL2RenderingContext): Promise<number | undefined> {
+export function timeFence(gl: WebGL2RenderingContext): Promise<number | undefined> {
 	const at = performance.now();
 	const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 	if (!fence) return Promise.resolve(undefined);

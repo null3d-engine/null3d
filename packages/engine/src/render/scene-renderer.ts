@@ -10,7 +10,14 @@ import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
-import { controlViews, frameAfter, frameLoadsOnly, frameReached, Slot } from '../shared/control';
+import {
+	controlViews,
+	frameAfter,
+	frameBuildsAhead,
+	frameLoadsOnly,
+	frameReached,
+	Slot,
+} from '../shared/control';
 import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
@@ -446,7 +453,7 @@ export class FrameReplay {
 				this.views.heap(Uint32Array),
 				start,
 				this.end,
-				frameLoadsOnly(this.slots, frame),
+				frameBuildsAhead(this.slots, frame),
 			);
 			this.prepared = frame;
 		}

@@ -2147,6 +2147,7 @@ export class SketchRunner {
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
+			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 		};
 		return calibration.calibratePreset(host, {
 			highest: calibrateTo ?? quality.highest,
@@ -4424,8 +4425,10 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
 		// A load-only frame runs the frame's uploads and creates, so a still view must not rest it.
 		Atomics.store(slots, Slot.FrameRest0 + parity, loadsOnly ? 0 : glue.frameRests() ? 1 : 0);
-		if (this.loadFrames || loadsOnly)
+		if (this.loadFrames || loadsOnly) {
 			Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
+			Atomics.store(slots, Slot.BuildAheadFrame0 + parity, probe ? frame : 0);
+		}
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
 		// The frame may have made the plan's targets again, which leaves the other parity's list
 		// naming textures that the new plan replaced.

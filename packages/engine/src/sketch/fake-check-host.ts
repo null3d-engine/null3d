@@ -19,6 +19,8 @@ const PRESET_PIPELINES = 12;
 
 /** What a test's host answers. */
 export interface HostOptions {
+	/** The longest wait of the probe for a build stall before the first frame, in ms. */
+	stallProbeMs?: number;
 	/** The frame rate at each preset; an absent preset draws at 60. */
 	rates?: Partial<Record<QualityPreset, number>>;
 	start?: QualityPreset;
@@ -244,6 +246,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		resumes: () => resumes,
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,
+		stallProbeMs: () => options.stallProbeMs ?? 0,
 	};
 	return host;
 }

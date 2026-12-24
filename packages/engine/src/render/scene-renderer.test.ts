@@ -288,14 +288,20 @@ describe('FrameReplay', () => {
 		// A frame that builds ahead draws nothing, though an effect turned on in it.
 		backend.building = true;
 		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadFrame0, 2);
 		Atomics.store(slots, Slot.PipelineHold, 2);
 		expect(replay.prepare(2)).toBe(true);
 		replay.replay(2, false);
 		expect(replay.prepare(3)).toBe(false);
 		backend.drawsWithBuilding = false;
 		expect(replay.prepare(3)).toBe(true);
-		// The backend hears which list built ahead, so its builds keep no other frame waiting.
-		expect(backend.preparedAhead).toEqual([false, true, false]);
+		replay.replay(3);
+		// A load-only frame that paces the setup's texture uploads builds nothing ahead.
+		Atomics.store(slots, Slot.LoadFrame0, 4);
+		expect(replay.prepare(4)).toBe(true);
+		// The backend hears which list built ahead, so its builds keep no other frame waiting, and
+		// the builds of every other list keep a held frame waiting.
+		expect(backend.preparedAhead).toEqual([false, true, false, false]);
 	});
 
 	it('holds the first frame for every build, also those that it draws with none of', () => {

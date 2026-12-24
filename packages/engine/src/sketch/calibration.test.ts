@@ -224,6 +224,10 @@ test('the result gives where the limit went: the reading, the warm-up, each roun
 	}
 	expect(times?.leftMs).toBeGreaterThan(0);
 	expect(at + (times?.leftMs ?? 0)).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS);
+	// No probe for a build stall ran, so the result gives no wait of one.
+	expect(times && 'stallProbeMs' in times).toBe(false);
+	const probed = await calibrate({ prebuilt: ['medium', 'high'], stallProbeMs: 37 }, { spentMs });
+	expect(probed.result?.times?.stallProbeMs).toBe(37);
 });
 
 test('the time that went by before the calibration counts in its limit and its reports', async () => {

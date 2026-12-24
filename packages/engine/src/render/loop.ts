@@ -62,10 +62,11 @@ export const STALL_PERCENT = 150;
  */
 export const STALL_FLOOR_MS = 150;
 /**
- * The longest report, in ms, of work that asks the GPU for nothing while the first frame's
- * pipelines build, that counts as no stall. Before the first frame, the GPU's queue may still hold
- * the scene's uploads, so the floor sits above them. A WebKit build holds the queue for its whole
- * compile, and the first frame's builds hold it for seconds.
+ * The longest wait, in ms, for the report of work that asks the GPU for nothing while the first
+ * frame's pipelines build, that counts as no stall. The thread's own work in that time, such as a
+ * texture copy, does not count. Before the first frame, the GPU's queue may still hold the scene's
+ * uploads, so the floor sits above them. A WebKit build holds the queue for its whole compile, and
+ * the first frame's builds hold it for seconds.
  */
 export const PROBE_STALL_MS = 500;
 
@@ -129,6 +130,8 @@ export class BuildStallWatch {
  */
 export class BuildStallProbe {
 	private timing = false;
+	/** The ms of the thread's own work since the timing started. */
+	private own = 0;
 
 	/** `time` submits work that asks the GPU for nothing, and resolves with the ms to its report. */
 	constructor(
@@ -136,7 +139,19 @@ export class BuildStallProbe {
 		private readonly time: () => Promise<number | undefined>,
 	) {}
 
-	/** Starts a timing, unless one runs, the sketch asked for none, or a stall is known already. */
+	/**
+	 * Counts `ms` of the thread's own work, such as a frame callback that copies a texture. That
+	 * time holds the report's callback back too, so it is no wait of the GPU's queue.
+	 */
+	worked(ms: number): void {
+		if (this.timing) this.own += ms;
+	}
+
+	/**
+	 * Starts a timing, unless one runs, the sketch asked for none, or a stall is known already. Its
+	 * wait, the report's time less the thread's own work, goes to a control slot when it is the
+	 * longest yet, and a wait past `PROBE_STALL_MS` is a stall.
+	 */
 	step(): void {
 		if (
 			this.timing ||
@@ -145,12 +160,17 @@ export class BuildStallProbe {
 		)
 			return;
 		this.timing = true;
+		this.own = 0;
 		this.time().then(
 			(ms) => {
 				this.timing = false;
+				if (ms === undefined) return;
+				const wait = Math.max(0, ms - this.own);
+				const whole = Math.max(1, Math.ceil(wait));
+				if (whole > Atomics.load(this.slots, Slot.StallProbeMs))
+					Atomics.store(this.slots, Slot.StallProbeMs, whole);
 				if (
-					ms !== undefined &&
-					ms > PROBE_STALL_MS &&
+					wait > PROBE_STALL_MS &&
 					Atomics.compareExchange(this.slots, Slot.StallProbe, 1, 2) === 1
 				)
 					Atomics.add(this.slots, Slot.BuildsAheadStall, 1);
@@ -577,6 +597,11 @@ export class Presenter {
 		);
 	}
 
+	/** Counts a frame callback that began at `began` as the thread's own work for the stall probe. */
+	worked(began: number): void {
+		this.probe.worked(performance.now() - began);
+	}
+
 	/**
 	 * True when a frame may draw. The first call for a frame starts to build the pipelines that its
 	 * list creates, and the frame waits for them until the renderer has drawn a frame with every
@@ -702,6 +727,7 @@ export class HoldLoop implements RenderLoop {
 				clockMs,
 			);
 			const attempt = (timestamp: number) => {
+				const began = performance.now();
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
 				const frame = drawn > 0 ? drawn + 1 : from > 0 && from <= published ? from : published;
@@ -718,12 +744,14 @@ export class HoldLoop implements RenderLoop {
 						// device is skipped, and the work that only it records is lost with it.
 						const stale = this.presenter.deviceStale(frame);
 						if (!this.presenter.ready(frame, stale)) {
+							this.presenter.worked(began);
 							requestAnimationFrame(attempt);
 							return;
 						}
 						this.presenter.applyResize();
 						Atomics.store(this.slots, Slot.FramesTaken, frame);
 						this.presenter.draw(frame, timestamp, stale);
+						this.presenter.worked(began);
 						drawn = frame;
 						if (frame < published) requestAnimationFrame(attempt);
 						else {
@@ -766,6 +794,7 @@ export function runRenderLoop(
 		(timestamp) => {
 			browserCalls++;
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
+			const began = performance.now();
 			presenter.tick(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
@@ -783,6 +812,7 @@ export function runRenderLoop(
 					presenter.draw(taken, timestamp, stale);
 				}
 			}
+			presenter.worked(began);
 			requestAnimationFrame(frame);
 		},
 		fault,

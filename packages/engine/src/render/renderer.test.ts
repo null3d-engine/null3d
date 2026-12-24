@@ -16,6 +16,8 @@ import {
 	pathOf,
 	type RenderCanvas,
 } from './renderer';
+import { timeFence } from './webgl2-renderers';
+import { timeEmpty } from './webgpu-renderers';
 
 type ContextRequest = { type: string; settings: unknown };
 
@@ -439,5 +441,71 @@ describe("a GPU path's shader modules", () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+});
+
+describe("the stall probe's timers", () => {
+	const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+	it("times an empty submit to the queue's report that the work finished", async () => {
+		const submitted: unknown[][] = [];
+		let done = (): Promise<unknown> => later(40);
+		const device = {
+			createCommandEncoder: () => ({ finish: () => 'commands' }),
+			queue: {
+				submit: (list: unknown[]) => submitted.push([...list]),
+				onSubmittedWorkDone: () => {
+					// The report covers the work submitted before it was asked for.
+					expect(submitted).toEqual([['commands']]);
+					return done();
+				},
+			},
+		} as unknown as GPUDevice;
+		const ms = await timeEmpty(device);
+		expect(ms).toBeGreaterThanOrEqual(35);
+		expect(ms).toBeLessThan(1000);
+		// A lost device gives no time.
+		submitted.length = 0;
+		done = () => Promise.reject(new Error('the device was lost'));
+		expect(await timeEmpty(device)).toBeUndefined();
+	});
+
+	it('times a fence to the first check that finds it signaled, each check in a task of its own', async () => {
+		const SIGNALED = 0x9119;
+		const calls: string[] = [];
+		let signalAt = performance.now() + 40;
+		let lost = false;
+		const gl = {
+			SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+			SYNC_STATUS: 0x9114,
+			SIGNALED,
+			fenceSync: () => {
+				calls.push('fence');
+				return {};
+			},
+			flush: () => calls.push('flush'),
+			getSyncParameter: () => {
+				calls.push('check');
+				if (lost) throw new Error('the context was lost');
+				return performance.now() >= signalAt ? SIGNALED : 0x9118;
+			},
+			deleteSync: () => calls.push('delete'),
+		} as unknown as WebGL2RenderingContext;
+		const timing = timeFence(gl);
+		// The fence is sent to the GPU at once, and checked only in a later task.
+		expect(calls).toEqual(['fence', 'flush']);
+		const ms = await timing;
+		expect(ms).toBeGreaterThanOrEqual(35);
+		expect(ms).toBeLessThan(1000);
+		expect(calls.filter((call) => call === 'check').length).toBeGreaterThan(1);
+		expect(calls.at(-1)).toBe('delete');
+		// A lost context gives no time.
+		calls.length = 0;
+		signalAt = Number.POSITIVE_INFINITY;
+		lost = true;
+		expect(await timeFence(gl)).toBeUndefined();
+		// Nor does a context that makes no fence.
+		const none = { ...gl, fenceSync: () => null } as unknown as WebGL2RenderingContext;
+		expect(await timeFence(none)).toBeUndefined();
 	});
 });

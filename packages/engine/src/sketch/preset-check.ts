@@ -96,6 +96,11 @@ export interface CheckHost {
 	losses(): number;
 	/** How many pipelines the thread that draws started to build since the engine started. */
 	pipelinesStarted?(): number;
+	/**
+	 * The longest wait of the probe for a build stall before the first frame, in ms, or 0 where no
+	 * probe ran.
+	 */
+	stallProbeMs?(): number;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */
@@ -304,27 +309,46 @@ type RoundHost = Pick<CheckHost, 'metrics' | 'preset' | 'maxTargetFps' | 'stepSh
 
 /**
  * A reading of the preset that runs, from the frames that play draws anyway, such as those of the
- * load after the first frame. It reads them as a round does, without the GPU's timer. `take` gives
- * the round once the GPU has finished `frames` frames since the reading began, and undefined
- * before that. Each call takes in the frames recorded since the last.
+ * load after the first frame. It reads them as a round does, with the GPU's timer on every frame
+ * while it reads, so a GPU path with a timer gives the GPU's busy time, which leaves out the time
+ * that frames wait in the queue. `take` gives the round once the GPU has finished `frames` frames
+ * since the reading began, and undefined before that. Where the timer timed some of those frames,
+ * it reads on until the timer timed enough for a mean, for twice the frames at most. Each call takes
+ * in the frames recorded since the last. The timer goes back to play's rate once the round is given,
+ * or at `stop`.
  */
 export class PlayReading {
 	private readonly presented: RingSums;
 	private readonly completed: RingSums;
+	private readonly gpu: RingSums;
 	private readonly sketch: RingSums;
+	private timing = true;
 
 	constructor(
 		private readonly host: RoundHost,
 		private readonly frames: number,
 	) {
+		sampleGpuTimes(host.metrics, true, true);
 		this.presented = new RingSums(host.metrics, Role.Render);
 		this.completed = new RingSums(host.metrics, Role.Completion);
+		this.gpu = new RingSums(host.metrics, Role.Gpu);
 		this.sketch = new RingSums(host.metrics, Role.Sketch);
 	}
 
 	take(): PresetCheckRound | undefined {
-		for (const sums of [this.presented, this.completed, this.sketch]) sums.add();
-		if ((this.completed.sums[SUM_RECORDS] as number) < this.frames) return undefined;
-		return roundOf(this.host, this.presented, this.completed, this.sketch);
+		for (const sums of [this.presented, this.completed, this.gpu, this.sketch]) sums.add();
+		const completed = this.completed.sums[SUM_RECORDS] as number;
+		const timed = this.gpu.sums[SUM_RECORDS] as number;
+		if (completed < this.frames) return undefined;
+		if (timed > 0 && timed < CHECK_GPU_SAMPLES && completed < this.frames * 2) return undefined;
+		this.stop();
+		return roundOf(this.host, this.presented, this.completed, this.sketch, this.gpu);
+	}
+
+	/** Puts the GPU's timer back to play's rate, once. */
+	stop(): void {
+		if (!this.timing) return;
+		this.timing = false;
+		sampleGpuTimes(this.host.metrics, false, true);
 	}
 }

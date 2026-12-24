@@ -1,9 +1,9 @@
 // The calibration's measurements on a fake thread that draws, which fake-check-host.ts gives.
 import { expect, test } from 'bun:test';
 import { CALIBRATION_TIMING, CHECK_SETTLE_QUIET_MS } from '../quality/check';
-import { checkMeasuresAt } from '../shared/metrics';
+import { checkMeasuresAt, FrameRecorder, Role } from '../shared/metrics';
 import { fakeCheckHost as host } from './fake-check-host';
-import { checkStart, measure, settle, waitSettled } from './preset-check';
+import { checkStart, measure, PlayReading, settle, waitSettled } from './preset-check';
 
 test('the wait for the scene ends after a quiet time, and records when the measurement begins', async () => {
 	const settles = host({ settledAt: 1000 });
@@ -49,4 +49,30 @@ test('a calibration starts its target at the rate that the meter read before it,
 	expect(checkStart('high', 90, 60).targetFps).toBe(60);
 	expect(checkStart('high', 30, 60).targetFps).toBe(30);
 	expect(checkStart('high', 90, 30).targetFps).toBe(30);
+});
+
+test("a reading of play gives the GPU timer's busy time where the GPU path has a timer", async () => {
+	/** The round of a reading of 15 frames, and whether the timer ran every frame meanwhile. */
+	const read = async (gpuMs?: number) => {
+		const timed = host({ ...(gpuMs !== undefined && { gpuMs }) });
+		const timer = new FrameRecorder(timed.metrics, Role.Gpu);
+		const reading = new PlayReading(timed, 15);
+		let everyFrame = false;
+		for (let k = 0; k < 60; k++) {
+			everyFrame ||= timer.timesEveryFrame;
+			await timed.drawFrame();
+			const round = reading.take();
+			if (round) return { round, everyFrame, after: timer.timesEveryFrame };
+		}
+		return undefined;
+	};
+	const timed = await read(12);
+	expect(timed?.round.gpuMs).toBe(12);
+	expect(timed?.everyFrame).toBe(true);
+	// The timer goes back to play's rate once the reading ends.
+	expect(timed?.after).toBe(false);
+	// Without a timer the reading gives the delay alone, after the frames that it asked for.
+	const untimed = await read();
+	expect(untimed?.round.gpuMs).toBeUndefined();
+	expect(untimed?.round.gpuDelayMs).toBeDefined();
 });
