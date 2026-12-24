@@ -459,9 +459,8 @@ fn function_name(item: &str) -> Option<&str> {
 
 /// The items of `piece` that `host` lacks, without the hooks, in the order of `piece`.
 ///
-/// A function that the host defines is the host's own, even where its text differs: naga makes
-/// some names unique across the whole module, such as the flag that each GLSL loop keeps, so the
-/// effect's items before a host function can change that function's text in the piece's build.
+/// A function that the host defines is the host's own, even where its text differs, as where the
+/// piece's build gives one of the function's names a number that the host's build does not.
 /// Each host function stays once, where the host's build puts it. A piece that held one again
 /// would define it twice, and the joined GLSL would call the functions after the chain before it
 /// defines them.
@@ -486,17 +485,24 @@ fn added_items(host: &str, piece: &[String]) -> Vec<String> {
 /// them across the whole shader, so a function's text would change with the functions before it.
 const GLSL_MADE_NAMES: [&str; 4] = ["param", "local", "loop_init", "should_continue"];
 
-/// The base of `name` when the GLSL writer made it: a base of `GLSL_MADE_NAMES` alone, or that
-/// base, `_` and a number.
-fn made_base(name: &str) -> Option<&'static str> {
-    GLSL_MADE_NAMES.into_iter().find(|base| {
-        name.strip_prefix(base).is_some_and(|rest| {
-            rest.is_empty()
-                || rest.strip_prefix('_').is_some_and(|number| {
-                    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
-                })
-        })
-    })
+/// The name of a value that the GLSL writer keeps in a local. The value's place in its function's
+/// code follows it, with nothing between, so the same function reads another way in a build whose
+/// code differs only in parts that the build leaves out.
+const GLSL_VALUE_NAME: &str = "_e";
+
+/// The base of `name` when the GLSL writer made it, and what stands between that base and a
+/// number: a base of `GLSL_MADE_NAMES` alone or with `_` and a number, or `GLSL_VALUE_NAME` with a
+/// number.
+fn made_base(name: &str) -> Option<(&'static str, &'static str)> {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if name.strip_prefix(GLSL_VALUE_NAME).is_some_and(is_number) {
+        return Some((GLSL_VALUE_NAME, ""));
+    }
+    let base = GLSL_MADE_NAMES.into_iter().find(|base| {
+        name.strip_prefix(base)
+            .is_some_and(|rest| rest.is_empty() || rest.strip_prefix('_').is_some_and(is_number))
+    })?;
+    Some((base, "_"))
 }
 
 /// The identifiers of GLSL text, each with its byte range and whether a `.` comes right before it,
@@ -546,9 +552,10 @@ fn glsl_outside_names(items: &[String]) -> HashSet<&str> {
 }
 
 /// `function`, a GLSL function, with the names that the GLSL writer made numbered from the start of
-/// the function, for each base in the order of their first place: `param`, `param_1` and so on.
-/// The function's text then follows from the function alone, as the join of pieces needs. A name
-/// in `outside` belongs to the whole shader: it keeps its place, and no made name takes it.
+/// the function, for each base in the order of their first place: `param`, `param_1` and so on, and
+/// `_e0`, `_e1` and so on. Each keeps to the names that `made_base` knows, all of which are numbered
+/// again, so none meets a name that the shader's author gave.
+/// A name in `outside` belongs to the whole shader: it keeps its place, and no made name takes it.
 fn renumber_made_names(function: &str, outside: &HashSet<&str>) -> String {
     let mut given: HashMap<&str, String> = HashMap::new();
     let mut counts: HashMap<&str, usize> = HashMap::new();
@@ -559,15 +566,15 @@ fn renumber_made_names(function: &str, outside: &HashSet<&str>) -> String {
         if member || outside.contains(name) {
             continue;
         }
-        let Some(base) = made_base(name) else {
+        let Some((base, gap)) = made_base(name) else {
             continue;
         };
         let renamed = given.entry(name).or_insert_with(|| {
             let count = counts.entry(base).or_default();
             loop {
                 let candidate = match *count {
-                    0 => base.to_owned(),
-                    n => format!("{base}_{n}"),
+                    0 if !gap.is_empty() => base.to_owned(),
+                    n => format!("{base}{gap}{n}"),
                 };
                 *count += 1;
                 if !outside.contains(candidate.as_str()) {
@@ -583,11 +590,31 @@ fn renumber_made_names(function: &str, outside: &HashSet<&str>) -> String {
     text
 }
 
+/// `source`, a GLSL shader, with the names that the GLSL writer made numbered from the start of each
+/// function. A function's text then follows from the function alone, which the join of pieces needs,
+/// and builds that hold the same function share its text.
+pub(crate) fn number_made_names(source: &str) -> String {
+    let items = top_level_items(source);
+    let outside = glsl_outside_names(&items);
+    let mut text = String::with_capacity(source.len());
+    let mut copied = 0;
+    for item in items.iter().filter(|item| function_name(item).is_some()) {
+        let item = item.trim_end();
+        let at = copied
+            + source[copied..]
+                .find(item)
+                .expect("an item is a part of its source");
+        text.push_str(&source[copied..at]);
+        text.push_str(&renumber_made_names(item, &outside));
+        copied = at + item.len();
+    }
+    text.push_str(&source[copied..]);
+    text
+}
+
 /// The piece that a build of the host with an effect or a curve adds to the host's own build of
 /// the same target, for the render pipeline `pipeline`. `run` is the name of the piece's function
-/// that the chain or the hook calls, which must be among its items. Each GLSL function of the
-/// piece numbers the names that the GLSL writer made from its own start, so a function reads the
-/// same in every piece that holds it.
+/// that the chain or the hook calls, which must be among its items.
 pub(crate) fn extract(
     host: &VariantOutput,
     piece: &VariantOutput,
@@ -616,15 +643,7 @@ pub(crate) fn extract(
                 return Err(format!("a host build has no GLSL program `{pipeline}`"));
             };
             let (host, piece) = (&host.fragment, &piece.fragment);
-            let all = top_level_items(&piece.source);
-            let outside = glsl_outside_names(&all);
-            let items: Vec<String> = added_items(&host.source, &all)
-                .into_iter()
-                .map(|item| match function_name(&item) {
-                    Some(_) => renumber_made_names(&item, &outside),
-                    None => item,
-                })
-                .collect();
+            let items = added_items(&host.source, &top_level_items(&piece.source));
             if !has_run(&items) {
                 return Err(format!(
                     "the piece's GLSL lost its function `{run}`, which is a bug in the shader build"
@@ -872,6 +891,39 @@ fn effect(input: EffectInput) -> vec4f {
         );
     }
 
+    #[test]
+    fn a_function_reads_the_same_whatever_stands_before_it() {
+        let shader = |before: &str, first: u32| {
+            let (a, b, c) = (first, first + 3, first + 9);
+            format!(
+                "#version 300 es\n\nprecision highp float;\n\nuniform vec4 _e0;\nstruct P {{\n    float _e7;\n}};\n{before}float f(float param_{a}, float param_{b}) {{\n    float _e{c} = param_{a}.x;\n    float _e{b} = (_e{c} * param_{b});\n    float e_{a}_kept = p._e7;\n    return (_e{b} + _e0.x);\n}}\n\nvoid main() {{\n    float _e{c} = f(1.0, 2.0);\n    return;\n}}\n"
+            )
+        };
+        let own = |source: &str| -> Vec<String> {
+            let mut items = top_level_items(&number_made_names(source));
+            items.split_off(items.len() - 2)
+        };
+        let other = "vec3 g(vec3 param) {\n    return param;\n}\n\n";
+        let alone = own(&shader("", 1).replace("e_1_kept", "kept"));
+        assert_eq!(alone, own(&shader(other, 4).replace("e_4_kept", "kept")));
+        // The uniform and the member keep their names, and no value's local takes the uniform's.
+        assert_eq!(
+            alone[0],
+            "float f(float param, float param_1) {\n    float _e1 = param.x;\n    float _e2 = (_e1 * param_1);\n    float kept = p._e7;\n    return (_e2 + _e0.x);\n}\n"
+        );
+    }
+
+    #[test]
+    fn numbering_the_made_names_keeps_the_rest_of_the_text() {
+        let source = "#version 300 es\n\nprecision highp float;\n\n\nfloat f(float x) {\n\n    return x;\n}\n\nvoid main() {\n    return;\n}\n\n";
+        assert_eq!(number_made_names(source), source);
+        let numbered = number_made_names(&source.replace('x', "local_12"));
+        assert_eq!(numbered, source.replace('x', "local"));
+        assert_eq!(number_made_names(&numbered), numbered);
+        let named = "float f(float _e) {\n    float _e4 = _e;\n    return _e4;\n}\n";
+        assert_eq!(number_made_names(named), named.replace("_e4", "_e0"));
+    }
+
     /// The folder of the naga crate that this crate builds with, as Cargo resolves it.
     fn naga_folder() -> std::path::PathBuf {
         let cargo = |args: &[&str]| -> Vec<u8> {
@@ -951,7 +1003,7 @@ fn effect(input: EffectInput) -> vec4f {
     /// naga's GLSL writer gives its namer some names as fixed text: the names of things without a
     /// name of their own, and the flags that it adds. The namer counts each across the shader, so
     /// each that a function can hold must be in `GLSL_MADE_NAMES`, which numbers them again in each
-    /// function of a piece. The others name a struct's member, which has its own count in each
+    /// function. The others name a struct's member, which has its own count in each
     /// struct, or items of the whole shader, which keep their place. A naga update that adds such a
     /// name fails here until the name joins one list or the other.
     #[test]

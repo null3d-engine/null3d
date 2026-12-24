@@ -80,6 +80,7 @@ import {
 	SPRAY,
 	sprayLight as sprayLightOf,
 } from './lights';
+import { createLips } from './lip';
 import { createCreekStage, STAGE } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
@@ -185,15 +186,18 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 
 /**
  * The garden's bounce light: the box of its probes, from under the rim to the statue's head, their
- * spacing in meters, and the linear colors that a surface sends back, by how far it faces up.
+ * spacing in meters, and the linear colors that a surface sends back, by how far it faces up. The
+ * stream sends back the color of its pale bed. The bake's rays stop at the water, so one layer of
+ * the probes stands just over it, and the stones under the water take their light from there.
  */
 const BOUNCE = {
-	min: [-28, -8, -28],
-	max: [28, 8, 28],
+	min: [-28, -7.95, -28],
+	max: [28, 8.05, 28],
 	spacing: 2,
 	samples: 128,
 	ground: [0.1, 0.085, 0.045],
 	rock: [0.12, 0.11, 0.095],
+	stream: [0.18, 0.17, 0.125],
 } as const;
 /**
  * The open sky of the moods whose sun stands in the open: the share of it that clouds cover, its
@@ -207,6 +211,28 @@ const { smoothstep } = math;
 const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
 
+/** The lens's faint darkening toward the picture's corners. */
+const VIGNETTE = { intensity: 0.3, size: 1.1 } as const;
+
+/**
+ * How the eye adapts along the route in each mood: the middle of its range, in stops of light, and
+ * how far it opens and closes about it. Each middle is the mean that the eye asks for over an open
+ * view, the garden, a view under the water and one under the trees, so a mood keeps its brightness.
+ * It opens less by day, when more would turn the open view pale, and closes less at night, when more
+ * would lose the cliff in the dark.
+ */
+const EYE: Record<Mood, { middle: number; opens: number; closes: number }> = {
+	Auto: { middle: -0.85, opens: 1 / 6, closes: 1 / 3 },
+	Dawn: { middle: 0.96, opens: 1 / 3, closes: 1 / 3 },
+	Morning: { middle: -0.85, opens: 1 / 6, closes: 1 / 3 },
+	Midday: { middle: -0.38, opens: 1 / 6, closes: 1 / 3 },
+	Afternoon: { middle: -0.39, opens: 1 / 6, closes: 1 / 3 },
+	Golden: { middle: 0.04, opens: 1 / 6, closes: 1 / 3 },
+	Dusk: { middle: 0.62, opens: 1 / 3, closes: 1 / 3 },
+	Night: { middle: 2.16, opens: 1 / 3, closes: 1 / 6 },
+	Studio: { middle: 0, opens: 1 / 6, closes: 1 / 3 },
+};
+
 /** The effects that the Creek's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts', 'fireflies'],
@@ -218,9 +244,9 @@ const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
- * The parts of the scene that the address leaves out, any of `plants`, `water`, `fog`, `clouds` and
- * `bounce`, for a bisect or a measure by difference. Without fog, the mist over the water goes too,
- * as the HUD's fog switch takes it. Without clouds, their dome stays.
+ * The parts and effects of the scene that the address leaves out, any of `plants`, `water`, `fog`,
+ * `clouds`, `bounce` and `exposure`, for a bisect or a measure by difference. Without fog, the mist
+ * over the water goes too, as the HUD's fog switch takes it. Without clouds, their dome stays.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /**
@@ -384,9 +410,11 @@ function createCreekWater(
 		wind,
 		...(reflectScale !== undefined && { reflectionScale: reflectScale }),
 		...(alwaysReflect && { reflectionEvery: { low: 1, medium: 1, high: 1, ultra: 1 } }),
+		// The water takes its depth from the stream's own bed, so the strip over each lip keeps the
+		// creek's color where the ground behind it falls away.
 		bed: 'shape',
-		// The stream's own bed gives the water all its depth. Its tint absorbs so little over that
-		// depth that the pale bed shows through everywhere, as the concept's shallow creek does.
+		// The tint absorbs so little over the creek's depth that the pale bed shows through
+		// everywhere, as the concept's shallow creek does.
 		material: {
 			alphaMode: 'opaque',
 			attenuationColor: '#3f9aa8',
@@ -486,9 +514,10 @@ export default defineSketch(async (ctx) => {
 			angularSize: SUN_DISC.clear,
 		},
 	});
-	// Bloom, auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-	// occlusion starts on, so the scene's shadows read.
+	// Each mood sets its own automatic exposure; the HUD's Post buttons turn each effect on or off.
+	const vignettes = !WITHOUT.has('vignette');
 	post.set({
+		vignette: vignettes && VIGNETTE,
 		ao: { radius: 0.5 },
 		// The stones' shaded sides and the lane under the trees open up, and the bright foam holds back.
 		localExposure: { shadows: 0.7, highlights: 0.85 },
@@ -518,6 +547,7 @@ export default defineSketch(async (ctx) => {
 	const scans = await loadScans(ctx);
 	const land = createLand(ctx, detail.land, scans);
 	const wallShrubs = createCliff(ctx, land.rim, scans);
+	createLips(ctx, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(
@@ -702,6 +732,19 @@ export default defineSketch(async (ctx) => {
 		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
 	/** How far the sky has opened now, from 0 to 1. */
 	let openSky = 0;
+	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
+	const eye = { minEv: 0, maxEv: 0, compensation: 0, speedUp: 0.5, speedDown: 0.35 };
+	let adapts = !WITHOUT.has('exposure');
+	const showEye = (): void => {
+		const from = EYE[look.from];
+		const to = EYE[look.to];
+		const middle = math.lerp(from.middle, to.middle, look.share);
+		// The range counts the scene's light, so a brighter picture stands lower in it.
+		eye.minEv = -middle - math.lerp(from.opens, to.opens, look.share);
+		eye.maxEv = -middle + math.lerp(from.closes, to.closes, look.share);
+		eye.compensation = -middle;
+		post.set({ autoExposure: adapts && eye });
+	};
 	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
@@ -720,6 +763,7 @@ export default defineSketch(async (ctx) => {
 		lanternFire.setLook(look);
 		plants?.setGlow(leafGlow(look));
 		showFireflies();
+		showEye();
 		air.setLook(look);
 		const a = CAUSTICS[look.from];
 		const b = CAUSTICS[look.to];
@@ -733,10 +777,9 @@ export default defineSketch(async (ctx) => {
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
 		const { Dawn, Dusk } = SHADED_WATER;
-		land.setBed(
-			rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk,
-			open + Dawn.bedLight * dawn + Dusk.bedLight * dusk,
-		);
+		const ripples = rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk;
+		stones.setRipples(ripples);
+		land.setBed(ripples, open + Dawn.bedLight * dawn + Dusk.bedLight * dusk);
 		for (let c = 0; c < 3; c++)
 			deepLight[c] =
 				(DEEP_LIGHT[c] as number) +
@@ -768,12 +811,20 @@ export default defineSketch(async (ctx) => {
 			environment: true,
 			bloom: tierBloom,
 			dof: false,
-			exposure: false,
-			vignette: false,
+			exposure: adapts,
+			vignette: vignettes,
 		},
 		supported: SUPPORTED,
+		own: ['exposure', 'vignette'],
 		apply(id, on) {
 			switch (id) {
+				case 'exposure':
+					adapts = on;
+					showEye();
+					break;
+				case 'vignette':
+					post.set({ vignette: on && VIGNETTE });
+					break;
 				case 'fireflies':
 					fireflies = on;
 					showFireflies();
@@ -862,8 +913,11 @@ export default defineSketch(async (ctx) => {
 				spacing: BOUNCE.spacing,
 				samples: BOUNCE.samples,
 				layers: 1,
-				albedo: (_object, _instance, normal) =>
-					(normal[1] as number) > 0.55 ? BOUNCE.ground : BOUNCE.rock,
+				albedo: (object, _instance, normal) => {
+					const up = normal[1] as number;
+					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
+					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
+				},
 			});
 	if (grownFirst) {
 		await bounce?.ready;
