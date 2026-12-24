@@ -24,6 +24,7 @@ import {
 	packageNeeds,
 	packageProblems,
 	protectedConstructors,
+	publicPackages,
 	repositoryOnlyFiles,
 	rewriteAddresses,
 	shaderDeclarationFiles,
@@ -124,6 +125,22 @@ describe('the declared dependencies', () => {
 				});
 			}
 		}
+	});
+});
+
+describe('the npm descriptions', () => {
+	// The npm registry cuts a longer description at this length, often in the middle of a sentence.
+	const MAX_DESCRIPTION = 255;
+
+	it('gives every public package a description that npm shows whole', () => {
+		const wrong = publicPackages(ROOT).flatMap((name) => {
+			const { description = '' } = JSON.parse(
+				readFileSync(join(ROOT, 'packages', name, 'package.json'), 'utf8'),
+			) as { description?: string };
+			const { length } = description;
+			return length > 0 && length <= MAX_DESCRIPTION ? [] : [`${name}: ${length} characters`];
+		});
+		expect(wrong).toEqual([]);
 	});
 });
 

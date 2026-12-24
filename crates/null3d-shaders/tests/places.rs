@@ -176,6 +176,7 @@ fn build_words(path: &str, source: &str, words: &[u32]) -> (Vec<(u32, String)>, 
                 source: source.to_owned(),
                 share: None,
                 words: None,
+                build: None,
                 modules: Vec::new(),
             },
         )

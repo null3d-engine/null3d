@@ -5,6 +5,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { VERSION } from '../../packages/engine/src/shared/version.ts';
 import { rewriteWorkerReady } from '../lib/engine-scripts.ts';
+import { failMaterialBuilds } from '../lib/material-builds.ts';
 import { otherVersion } from '../lib/other-version.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -120,7 +121,7 @@ test('E1438 is not retried, and names the caches to purge', async ({ page }) => 
 
 test('E1424 is not retried, and says to fix the deploy and reload', async ({ page }) => {
 	// A custom material's build files answer with an error, as the failures spec makes them.
-	await page.context().route(/\/material-(wgsl|glsl)-\d+-[0-9a-f]+/, (route) => route.abort());
+	await failMaterialBuilds(page);
 	await page.goto('failures.html?case=retry-e1424');
 	const result = await pageResult<RetryResult & { error?: string }>(page, 90_000);
 	expect(result.error).toBeUndefined();

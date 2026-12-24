@@ -65,6 +65,7 @@ export interface CompiledMaterial<Uniforms extends Readonly<Record<string, Unifo
 		readonly [Name in keyof Uniforms & string]: CompiledUniform<Name, Uniforms[Name]>;
 	}[keyof Uniforms & string][];
 	readonly variants: Readonly<Record<string, ShaderVariant>>;
+	readonly words?: string;
 }
 
 export interface CompiledShader {

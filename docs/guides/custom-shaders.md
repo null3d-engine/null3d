@@ -211,7 +211,7 @@ A custom material has many builds: one for each variant of the standard material
 
 Custom materials build without the half-precision builds that the standard material uses on devices with `shader-f16`. Their color math therefore runs at 32-bit precision.
 
-The material's value in your module holds only its uniforms, its textures, its vertex inputs and a function that imports a file. A device downloads another file only when it needs one: the builds that skin, for the material's first skinned mesh, or the builds without tone mapping, when bloom or depth of field turns on. In `vite build`, the files go into the assets folder with the build's other files. On the dev server, the plugin serves them from memory.
+The material's value in your module holds only its uniforms, its textures, its vertex inputs and a function that imports a file. A device downloads another file only when it needs one: the builds that skin, for the material's first skinned mesh, or the builds without tone mapping, when bloom or depth of field turns on. In `vite build`, the files go into the assets folder with the build's other files. The dev server has no such files: it compiles each build when a page first draws with it. The first frame, and the first frame after `quality.setPreset`, wait for the builds that they need. At any other time, an object stays missing while its build compiles, for example after a light first casts shadows. A production build has its builds ready made, so that wait is shorter.
 
 A custom effect and a custom tone curve build into every variant of their template, on each GPU path. An effect or a curve gets one file for each GPU path, named `effect-*.js` or `curve-*.js`, and its value holds its uniforms, its textures and a function that imports a file.
 
@@ -311,7 +311,8 @@ src/sketch.ts:14:23: expected `;`, found "2.0"
 ```
 
 - On the dev server, the error shows in Vite's overlay on the page and in the terminal. The engine's start fails too, with [E1410](../errors/E1410.md), because the sketch module did not load.
-- In `vite build`, the build fails with the same message.
+- An error that only some builds have shows when a page first draws with such a build. An example is WGSL under `#ifdef RECEIVE_SHADOWS`. The message names the builds. The objects that need them do not draw until you fix the WGSL, and then the page reloads.
+- In `vite build`, the build checks every variant, or every listed one, and fails with the same message.
 - A shader that passes more values between its stages than some Android phones have room for builds with a warning, on the dev server and in `vite build`. The build of a native app stops with an error instead, also for a shader that an installed package ships compiled. Both name the shader's file, the count and the phones ([Values between the stages](../shaders/wgsl-rules.md#values-between-the-stages)).
 
 The engine raises these errors for a custom material:
@@ -331,15 +332,15 @@ The engine raises these errors for a custom material:
 On the dev server, the plugin sends a shader that you change to the running page, as [hot.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/hot.ts) does. The page does not reload, so the sketch keeps its state, its camera and its time:
 
 1. You save a `.wgsl` file, a shared module, or a script file whose only change is the WGSL of its tagged literals.
-2. The plugin compiles the new WGSL, or each shader that reaches the shared module. It sends the result to each page of the dev server, with its builds.
+2. The plugin compiles the new WGSL, or each shader that reaches the shared module. It tells each page of the dev server, and the page asks for the builds that it draws with.
 3. The engine builds the new shader's pipelines in the background. The old shader draws until they are ready, so no frame loses an object.
 
-On a desktop computer, an edit shows within about a second. Most of that time is the compile, which builds every variant of a custom material for both GPU paths.
+On a desktop computer, an edit shows within about a second. Most of that time is the compile of the builds that the page draws with.
 
 These rules apply:
 
 - A change to other code in the script file runs the module again, so Vite reloads the page as it does for any module.
-- WGSL that does not compile shows in Vite's overlay and in the terminal. The page keeps drawing with the last shader that compiled. The overlay closes when your fix compiles.
+- WGSL that does not compile shows in Vite's overlay and in the terminal. The page keeps drawing with the last shader that compiled. The overlay closes when your fix compiles. For an error that only some builds have, the page reloads too.
 - A file that does not compile stops only its own update. After an edit to a shared module, each shader that compiles goes to the page. The overlay shows the error of a shader that does not.
 - When a `.wgsl` file or a shared module does not compile as the page loads, the page reloads once your fix compiles.
 - A change to the uniforms, the textures or the vertex attributes of a custom material needs a new load of the module. So does a change between a surface function and a full shader, or of the scene inputs that the WGSL reads. A vertex offset that you add or remove needs one too. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
@@ -355,7 +356,7 @@ The plugin compiles WGSL on worker threads, so the dev server answers the page's
 <details>
 <summary>Technical details: how the plugin compiles on worker threads</summary>
 
-It starts one thread for each core but one, at most 8, and each takes about 20 MB. It splits each custom material's variants among the threads. The pool is in [compile-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compile-pool.ts).
+It starts one thread for each core but one, at most 8, and each takes about 20 MB. In a build of the project, it splits each custom material's variants among the threads. On the dev server, the builds that a page asks for together go to the threads together, one build to a thread. The pool is in [compile-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compile-pool.ts).
 
 </details>
 

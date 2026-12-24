@@ -58,6 +58,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 1,
 		why: 'downloads the addresses that the sketch asks for, through the host network service',
 	},
+	'packages/engine/src/scene/word-builds.ts': {
+		fetch: 1,
+		why: "asks the page's own dev server for the shader builds that a frame needs; a built page holds them as files and never asks",
+	},
 	'packages/engine/src/shared/worker-start.ts': {
 		fetch: 1,
 		why: "reads a worker script's status while the engine names a startup failure",

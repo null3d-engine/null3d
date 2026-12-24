@@ -461,6 +461,14 @@ The engine's first-visit test scene has 10 custom materials in its first view. W
 | Galaxy S23, Chrome, first visit | 1.8 s | 1.1 s |
 | Galaxy S23, Chrome, repeat visit | 1.1 s | 0.5 s |
 
+A real homepage that uses environment light left out the other three kinds. From opening the page to its first frame, the median of three visits, on the same release:
+
+| Phone and visit | Whole lighting | Left out |
+| --- | --- | --- |
+| iPhone 17 Pro Max, Safari, first visit | 14.7 s | 13.7 s |
+| Pixel 9, Chrome, first visit | 7.6 s | 7.0 s |
+| Pixel 9, Chrome, repeat visit | 6.0 s | 5.5 s |
+
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>
 

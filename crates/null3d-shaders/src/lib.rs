@@ -59,7 +59,7 @@ pub use features::ALLOWED_LANGUAGE_FEATURES;
 pub use library::ModuleSource;
 pub use literals::literals_safari_refuses;
 pub use manifest::{BUILD_BUDGET, BuildCounts, Manifest, Pipeline, Target, Variant};
-pub use material::{MaterialOutput, MaterialSource, MaterialTemplate, Share};
+pub use material::{MaterialOutput, MaterialSource, MaterialTemplate, OneBuild, Share};
 pub use narrow::narrowed;
 pub use output::{
     Binding, FEATURE_JOIN, FirstUseFeatures, GlslProgram, GlslStage, GlslTexture, GlslUniformBlock,
@@ -882,7 +882,7 @@ impl Compiler {
     }
 
     /// Builds the variants of one entry shader, each once for every combination of its
-    /// permutation bits, by build name: all of them, or the builds that `share` holds. `words`
+    /// permutation bits, by build name: all of them, or the builds that `pick` takes. `words`
     /// narrows them to a project's listed words, in place of the compiler's own list. `host` says
     /// that the builds are a piece's builds of a host's variant, and what that variant's own build
     /// names. Problems go to `errors`, each named with the `label` of its build.
@@ -893,7 +893,7 @@ impl Compiler {
         source: &str,
         pipelines: &BTreeMap<String, Pipeline>,
         variants: &BTreeMap<String, Variant>,
-        share: Option<Share>,
+        pick: Option<material::Pick>,
         words: Option<&BTreeSet<u32>>,
         host: Option<&HostNames>,
         label: &dyn Fn(&str) -> String,
@@ -901,7 +901,7 @@ impl Compiler {
     ) -> BTreeMap<String, VariantOutput> {
         let mut built = BTreeMap::new();
         let held = |place, variant: &Variant, permutation| {
-            share.is_none_or(|share| share.holds(place, variant, permutation))
+            pick.is_none_or(|pick| pick.holds(place, variant, permutation))
         };
         let planned = planned_builds(variants, words.unwrap_or(&self.only), held);
         for (variant, build) in planned {

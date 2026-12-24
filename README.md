@@ -6,13 +6,11 @@
 </h1>
 
 <p align="center">
-  <strong>High-performance 3D engine for browsers, powered by Rust.</strong>
+  <strong>High-performance 3D engine for AAA-quality graphics in the browser.</strong>
 </p>
 
 <p align="center">
-  Faster than three.js. In a battle of soldiers and mechs, each with its own animation, three.js
-  drops below 20 fps at 597. null3D draws 10,000 at 30 fps on the same laptop. Runs well on
-  computers, tablets and phones. Made for coding agents.
+  Built for maximum compatibility across devices and browsers. Powered by Rust. Made for coding agents.
 </p>
 
 <div align="center">
@@ -26,7 +24,8 @@
 <p align="center">
   <a href="https://null3d.dev/">Website</a>
   · <a href="https://null3d.dev/demos/">Live demos</a>
-  · <a href="#speed-tests-against-threejs">Speed tests</a>
+  · <a href="#where-it-runs">Where it runs</a>
+  · <a href="#performance">Performance</a>
   · <a href="https://null3d.dev/docs/">Docs</a>
   · <a href="#quickstart">Quickstart</a>
 </p>
@@ -45,10 +44,11 @@
 
 ## Why null3D
 
-null3D aims at three things: speed, wide device compatibility and coding with agents.
+null3D aims at four things: AAA-quality graphics, wide device compatibility, speed and coding with agents.
 
-- **Faster than three.js.** Each speed test adds load until either engine drops below 20 fps, on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
-- **Runs well on a wide range of devices.** The same scene runs in the browser on computers, tablets and phones, old and new. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs), including the devices that its tests run on.
+- **AAA-quality graphics.** The engine has physically based materials, sun and lamp shadows, reflections, probe lighting, layered clouds, fog, depth of field and color grading. [Features](#features) lists them, and the [live demos](https://null3d.dev/demos/) show them.
+- **Tested on a wide range of devices and browsers.** The same scene runs on computers, tablets and phones. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. [Where it runs](#where-it-runs) names the devices that pass its full check.
+- **High performance.** The work of a frame runs on several threads, and on WebGPU the GPU itself picks what to draw. [Performance](#performance) has the benchmarks, and speed tests that you can run in your own browser.
 - **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine, and the prompt below starts a scene or a port. Every engine error has a code and a fix, with a [page that explains it](https://null3d.dev/docs/errors/index/). The command line tool lets an agent see and change the live scene.
 
 The core is Rust compiled to WebAssembly, and it runs on worker threads. The page's main thread stays free for the page. You write scenes in TypeScript.
@@ -142,6 +142,8 @@ When you put the game online:
 - **Serve the page over HTTPS.** Browsers give WebGPU only to secure pages. Over plain HTTP, the engine draws with WebGL2.
 
 ## Performance
+
+null3D is faster than three.js in all three speed tests below, and in five of its six benchmark scenes.
 
 ### Speed tests against three.js
 

@@ -15,7 +15,8 @@ import { openBroadcastChannel } from '../host/services/messaging';
 import { setTimeout } from '../host/services/timers';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
-import { type DeviceShaderSet, loadError, ShaderLoadError } from './device-shaders';
+import { type DeviceShaderSet, loadError } from './device-shaders';
+import { ShaderLoadError } from './shader-load-error';
 
 /** The module that joins shaders. */
 type Joiner = typeof import('./effect-joiner');

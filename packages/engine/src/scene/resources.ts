@@ -191,6 +191,7 @@ import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
 import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
+import { wordLoader } from './word-builds';
 
 /**
  * @internal What a destroy asks before it frees anything: a description of the first live object
@@ -2823,6 +2824,8 @@ interface CompiledMaterial extends CompiledWgsl, TemplateKeys {
 	readonly variants: ShaderVariants;
 	/** Imports a set of the builds, which load on first use, by GPU path and permutation bits. */
 	readonly builds?: BuildsLoader;
+	/** On the dev server, the address that gives the builds one at a time. */
+	readonly words?: string;
 	/** Every permutation bit of the builds, joined, where the value leaves the builds out. */
 	readonly permutations?: number;
 	readonly locations: readonly number[];
@@ -2849,7 +2852,7 @@ interface CompiledMaterial extends CompiledWgsl, TemplateKeys {
 
 /**
  * What the thread that draws builds a custom material's pipelines from. Its builds come on first
- * use, unless the compiled WGSL holds them, as a hot update's does.
+ * use, unless the compiled WGSL holds them.
  */
 function customShader(compiled: CompiledMaterial): CustomShader {
 	return {
@@ -2862,7 +2865,13 @@ function customShader(compiled: CompiledMaterial): CustomShader {
 		...(compiled.functions.includes('coverage') && { coverage: true }),
 		...(compiled.alpha === true && { alpha: true }),
 		...(compiled.builds && { builds: true }),
+		...(DEV && compiled.words !== undefined && { builds: true, words: true }),
 	};
+}
+
+/** What loads the builds of a custom material that its compiled WGSL leaves out, if anything. */
+function loaderOf(compiled: CompiledMaterial): BuildsLoader | undefined {
+	return DEV && compiled.words !== undefined ? wordLoader(compiled.words) : compiled.builds;
 }
 
 /** True when one of a custom material's builds has any of the permutation bits of `bits`. */
@@ -5888,7 +5897,7 @@ export class Materials {
 	 * under its hot update key.
 	 */
 	private templateOf(compiled: CompiledMaterial): number {
-		return this.templates.of(compiled, () => [customShader(compiled)], compiled.builds);
+		return this.templates.of(compiled, () => [customShader(compiled)], loaderOf(compiled));
 	}
 
 	/**
@@ -5900,7 +5909,8 @@ export class Materials {
 		if (!DEV) return;
 		for (const { key, shader } of updates) {
 			if (shader.kind !== 'material') continue;
-			this.templates.update(key, [customShader(shader as CompiledMaterial)]);
+			const compiled = shader as CompiledMaterial;
+			this.templates.update(key, [customShader(compiled)], loaderOf(compiled));
 		}
 	}
 }
