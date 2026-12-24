@@ -178,13 +178,13 @@ Each piece of work lands through a pull request of its own, and CI's run of that
     - **Porting advice**, when a difference from three.js changes: the mapping entry and the port skill.
     - **Checklists and templates**, when a recommended step, option or command changes: both skills' checklists and the project templates.
 
-47. Every showcase demo looks AAA, as the best current games do. This covers every scene under `examples/showcase/`, on its whole camera route and at every time of day. A showcase uses each technique that suits its scene, from four groups:
+47. Every showcase demo looks AAA, as the best current games do. This covers every scene under `examples/showcase/`, on its whole camera route and at every time of day. A showcase uses every technique whose subject its scene contains, from four groups:
     - Light and air: balanced sun, sky light and exposure, bounce light, soft and contact shadows, ambient occlusion, haze, sun shafts, and clouds with their shadows.
     - Surfaces: full material maps, close-up detail, large color variation, decals and wet surfaces.
-    - Plants and water: light through leaves, dense ground cover, wind, reflections, depth color and foam.
-    - Camera and finish: a tone curve with grading, bloom, automatic exposure in narrow limits, smooth and sharp edges, motion blur for fast scenes, and depth of field for close shots.
+    - Plants and water: light through leaves, dense ground cover, wind, moving cloth, rocks and walls that blend into the ground, reflections, depth color and foam.
+    - Camera and finish: a tone curve with grading, bloom, automatic exposure in narrow limits, local exposure, smooth and sharp edges, motion blur for fast scenes, and depth of field for close shots.
 
-    [AAA rendering](.dev/aaa-rendering.md) lists every technique, with what the engine has. These effects start on. The target is 60 frames a second on a desktop at High. A technique stays on where the scene misses that rate: first remove cost that nobody sees, and report the real rate. There is one standard for every device: calibration and the quality presets scale it, and no scene ships a lighter look of its own. A change to a showcase is judged on full-size pictures from before and after, at several points of its route. A showcase that falls below this standard does not land. This is the owner's ruling.
+    [AAA rendering](.dev/aaa-rendering.md) lists every technique and its state. An author never leaves a technique out for its cost. Only the engine's quality control or a preset turns one off, at runtime, when the measured frame rate requires it. Rain in a dry scene has nothing to draw, and no subject is the only reason to leave a technique out. These effects start on. The target is 60 frames a second on a desktop at High. A technique stays on where the scene misses that rate: first remove cost that nobody sees, and report the real rate. There is one standard for every device: calibration and the quality presets scale it, and no scene ships a lighter look of its own. A change to a showcase is judged on full-size pictures from before and after, at several points of its route. A showcase that falls below this standard does not land. This is the owner's ruling.
 
 ## Performance work
 

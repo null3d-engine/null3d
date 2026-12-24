@@ -235,7 +235,6 @@ Rank is the value to users per unit of effort, among every gap that the comparis
 | 18 | `KHR_materials_variants` | Babylon.js, PlayCanvas | M | M3. The loader refuses such a file with E1417 |
 | 19 | Root motion | Godot, Babylon.js | M | M3 |
 | 20 | Shape casts and closest-point queries | three-mesh-bvh | M | M3, with physics |
-| 26 | Motion blur | Most engines | M | M3 ([D-132](decisions/D-132-showcase-look-and-features.md)) |
 | 30 | WebXR | Babylon.js, PlayCanvas, three.js | L | After 1.0, as its own milestone ([D-179](decisions/D-179-technique-rulings.md) ruling 28). XR needs the thread mode that draws on the main thread, so that mode stays working |
 
 Global illumination is the leak-free probe volume on the light probe grid ([D-179](decisions/D-179-technique-rulings.md) ruling 12, [D-146](decisions/D-146-light-probe-grid.md)). Each probe holds a validity mask and how much sky it sees, which the shader multiplies by the live environment's light. The volume runs on phones and WebGL2.
@@ -319,9 +318,9 @@ A phone cost is a published figure unless it says "estimate".
 
 After 1.0 come OpenPBR, once glTF and MaterialX carry it, and distance-field shadows, behind a hook that lets an add-on own the shadow term. Hair comes as a content pack, and WebXR as its own milestone ([D-179](decisions/D-179-technique-rulings.md) rulings 20 and 28).
 
-Not planned: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. Both need a temporal resolve, which the engine does not ship ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
+Two need a base first: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. Both need a temporal resolve, which the engine does not ship ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
 
-Watch list, with no work planned:
+Watch list, with no work planned for browsers. The native port can take up those that need ray queries or tensor hardware ([what a native build could add later](aaa-rendering.md#what-a-native-build-could-add-later)):
 
 - 3D radiance cascades and surfel lighting: the papers give no phone figures.
 - Stochastic light sampling per pixel (ReSTIR, Unreal's MegaLights) and Bevy's Solari: they need ray queries.
