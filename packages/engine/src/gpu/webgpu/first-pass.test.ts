@@ -6,6 +6,7 @@ import { webgpuRenderer } from '../../render/webgpu-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import type { FrameRecorder } from '../../shared/metrics';
 import type { DeviceShaderSet } from '../device-shaders';
+import type { WebGPUBackend } from './backend';
 import { FirstPass } from './first-pass';
 
 const scope = globalThis as Record<string, unknown>;
@@ -85,19 +86,53 @@ describe('the first pass on a device', () => {
 		expect(scene.log).toEqual(['first pass', 'submit', 'frame', 'submit', 'frame', 'submit']);
 	});
 
-	it('replays a load-only frame without its draws, and every other frame with them', () => {
+	it('replays a load-only frame without its draws, a hidden one with them into a stand-in, and every other frame with them', async () => {
 		const scene = sceneRenderer();
-		const replay = spyOn(FrameReplay.prototype, 'replay');
+		scene.build();
+		await settle();
+		const backend = (scene.renderer as unknown as { backend: WebGPUBackend }).backend;
+		/** Where each replay drew, and whether it drew a frame that the loop replayed already. */
+		const drawnInto: [boolean, boolean][] = [];
+		const seen = () => drawnInto.push([backend.canvasTarget !== undefined, backend.redraws]);
+		const { replay: original } = FrameReplay.prototype;
+		const replay = spyOn(FrameReplay.prototype, 'replay').mockImplementation(function (
+			this: FrameReplay,
+			...args
+		) {
+			seen();
+			original.apply(this, args);
+		});
+		const capture = spyOn(FrameReplay.prototype, 'replayForCapture').mockImplementation(seen);
+		const taken = spyOn(FrameReplay.prototype, 'builtTaken').mockResolvedValue({
+			frame: FRAME,
+			from: 0,
+			end: 0,
+		} as never);
 		try {
 			const { slots } = controlViews(scene.control);
 			Atomics.store(slots, Slot.LoadFrame0 + (FRAME & 1), FRAME);
 			scene.renderer.drawFrame({ frame: FRAME } as never, RECORDER);
 			expect(replay).toHaveBeenLastCalledWith(FRAME, false);
+			// A load-only frame asked to draw hidden draws into a stand-in, as a first draw.
+			scene.renderer.drawFrame({ frame: FRAME } as never, RECORDER, true);
+			expect(replay).toHaveBeenLastCalledWith(FRAME, true, true);
+			expect(backend.canvasTarget).toBeUndefined();
 			Atomics.store(slots, Slot.LoadFrame0 + (FRAME & 1), 0);
 			scene.renderer.drawFrame({ frame: FRAME + 1 } as never, RECORDER);
 			expect(replay).toHaveBeenLastCalledWith(FRAME + 1, true);
+			// A capture draws again the frame that the loop drew already.
+			await scene.renderer.capture({ frame: FRAME } as never);
+			expect(drawnInto).toEqual([
+				[false, false],
+				[true, false],
+				[false, false],
+				[true, true],
+			]);
+			expect([backend.canvasTarget, backend.redraws]).toEqual([undefined, false]);
 		} finally {
 			replay.mockRestore();
+			capture.mockRestore();
+			taken.mockRestore();
 		}
 	});
 

@@ -683,6 +683,11 @@ export class WebGL2Backend implements ViewHolder {
 	/** Where drawing into the canvas goes during a capture; the canvas itself otherwise. */
 	canvasTarget: CanvasTarget | undefined;
 	/**
+	 * True while a capture draws again a frame that the loop replayed already: that frame's buffers,
+	 * reads and light capture exist or ran, so the replay makes and reads none of them again.
+	 */
+	redraws = false;
+	/**
 	 * What the replays since the last reset uploaded, drew and built, the other objects they made,
 	 * and the draw commands they skipped because the program was still compiling. The triangles and
 	 * instances are those that the draws drew.
@@ -1472,7 +1477,7 @@ export class WebGL2Backend implements ViewHolder {
 				case G.OP_CREATE_BUFFER:
 					// A capture draws the frame again, and the buffers of that frame exist already:
 					// making one again would destroy the buffer that a read waits on.
-					if (this.canvasTarget && this.buffers[words[a] as number]) break;
+					if (this.redraws && this.buffers[words[a] as number]) break;
 					this.counts.objects++;
 					this.createBuffer(words[a] as number, words[a + 1] as number, words[a + 2] as number);
 					break;
@@ -1541,10 +1546,10 @@ export class WebGL2Backend implements ViewHolder {
 					break;
 				// A capture replays a frame that the loop replayed already, whose reads would land twice.
 				case G.OP_COPY_TEXTURE_TO_BUFFER:
-					if (!this.canvasTarget) this.copyTextureToBuffer(words, a);
+					if (!this.redraws) this.copyTextureToBuffer(words, a);
 					break;
 				case G.OP_READ_BUFFER:
-					if (!this.canvasTarget) this.readBuffer(words, a);
+					if (!this.redraws) this.readBuffer(words, a);
 					break;
 				case G.OP_CREATE_SAMPLER:
 					this.counts.objects++;
@@ -2532,7 +2537,7 @@ export class WebGL2Backend implements ViewHolder {
 			// A capture draws the frame again to read it back, and the light capture already ran in
 			// the frame that it draws again.
 			const readback =
-				capture === 0 || this.canvasTarget
+				capture === 0 || this.redraws
 					? undefined
 					: (this.need(this.buffers, capture, 'buffer').buffer as WebGLBuffer);
 			code.skyStage(
@@ -2548,7 +2553,7 @@ export class WebGL2Backend implements ViewHolder {
 				layer,
 				readback,
 				noise,
-				this.canvasTarget !== undefined,
+				this.redraws,
 			);
 		} else code.run(this.programHost, target, width, mips, this.images.generator(id)[0]);
 		this.afterGenerator();

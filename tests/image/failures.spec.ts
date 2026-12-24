@@ -382,6 +382,15 @@ interface NamedWorkResult {
 	error?: string;
 }
 
+interface HeldWorkResult {
+	listAsked: boolean;
+	listBeforeFirstFrame: boolean;
+	/** The hidden frame's control slot, where the page can read the control block. */
+	hiddenFrame?: number;
+	frames: number;
+	error?: string;
+}
+
 for (const mode of ENGINE_MODES) {
 	test(`named work that fails rejects sceneBuilt and settled, ${mode.name}`, async ({ page }) => {
 		const errors = consoleErrors(page, 'missing.png');
@@ -434,6 +443,32 @@ for (const mode of ENGINE_MODES) {
 		expect(thrown).toHaveLength(2);
 		expect(pageErrors).toEqual([]);
 		expect(result.unhandled).toEqual([]);
+	});
+
+	test(`marked work holds the first frame while the sketch downloads the build's materials list, ${mode.name}`, async ({
+		page,
+	}) => {
+		const errors = consoleErrors(page, '');
+		const asked: string[] = [];
+		await page.context().route('**/held-start-materials.json', async (route) => {
+			asked.push(new URL(route.request().url()).pathname);
+			await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+			await page.evaluate(() => {
+				(globalThis as { listAsked?: boolean }).listAsked = true;
+			});
+		});
+		await page.goto(`failures.html?case=held-work&${mode.query}`);
+		const result = await pageResult<HeldWorkResult>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		// The page hands the list's address on to the sketch's thread, wherever it runs, and the
+		// sketch downloads it once while the hold stands.
+		expect(asked).toEqual(['/tests/pages/held-start-materials.json']);
+		expect(result.listBeforeFirstFrame).toBe(true);
+		// One frame drew hidden under the hold. The page reads the control block where the sketch
+		// runs in a worker, from the message that starts it.
+		if (mode.sketchThread === 'worker') expect(result.hiddenFrame).toBe(2);
+		expect(result.frames).toBeGreaterThan(0);
+		expect(errors).toEqual([]);
 	});
 
 	test(`destroy() with named work in flight reports nothing of it, ${mode.name}`, async ({

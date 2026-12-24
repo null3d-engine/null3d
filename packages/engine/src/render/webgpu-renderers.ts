@@ -366,6 +366,7 @@ class WebGPUSceneRenderer implements Renderer {
 		const { width, height } = this.canvas;
 		const pixels = await captureWebGPU(this.device, width, height, this.format, (texture) => {
 			this.backend.canvasTarget = texture;
+			this.backend.redraws = true;
 			try {
 				this.frames.replayForCapture(list);
 			} finally {

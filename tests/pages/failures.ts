@@ -54,7 +54,16 @@
 //   engine while the named work runs, and must hear nothing of that work. With &work=setup, the
 //   setup also names work that has failed already, and the `onSketchError` option throws at each
 //   failure: the start must end, and the engine's own handler must hear the later failure.
+// - held-work: the page stores a note that the browser's builds stall and a build's note that it
+//   wrote a list of the held materials, and the sketch marks work that holds the first frame. The
+//   page waits for the test to see the list's download, ends the work, and reports whether the
+//   list downloaded before the first frame and whether a frame drew hidden under the hold.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+import { STALLS_TO_SKIP } from '../../packages/engine/src/page/pipeline-store';
+import { START_FILES_SLOT } from '../../packages/engine/src/page/start-files';
+import { Slot } from '../../packages/engine/src/shared/control';
+import { VERSION } from '../../packages/engine/src/shared/version';
+import { engineSlots } from './lib/engine-watch';
 import { framesDrawn } from './lib/measure';
 import { liveWorkers, progress, progressTrail, run } from './lib/result';
 import type { FailuresSketch } from './sketches/failures-sketch';
@@ -181,6 +190,45 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 	);
 	if (!stopped) await engine.destroy();
 	return { built, settled, option, handler, unhandled, frames, marks, after };
+}
+
+/** The early core script that the held-work case names, beside which its materials list lies. */
+const HELD_START = 'held-start.js';
+/** How long the held-work case waits for the test to see the list's download. */
+const LIST_WAIT_MS = 20_000;
+
+/**
+ * Starts the sketch whose marked work holds the first frame, where the stored note says the
+ * browser's builds stall and the build wrote a list of the held materials, and reports what the
+ * hold did. The test answers the list's download and sets `listAsked`.
+ */
+async function heldWork(): Promise<Record<string, unknown>> {
+	const url = new URL('./sketches/named-work-sketch.ts', import.meta.url);
+	url.searchParams.set('work', 'held');
+	const note = { facts: JSON.stringify([VERSION, navigator.userAgent]), stalls: STALLS_TO_SKIP };
+	localStorage.setItem(`null3d.builds-ahead-stall:${url.href}`, JSON.stringify(note));
+	(globalThis as Record<symbol, unknown>)[START_FILES_SLOT] = {
+		base: new URL(HELD_START, location.href).href,
+		held: 1,
+	};
+	const scope = globalThis as { listAsked?: boolean };
+	let firstFrame = false;
+	const engine = await createEngine({ canvas, sketch: url });
+	void engine.firstFrame.then(() => {
+		firstFrame = true;
+	});
+	const asked = performance.now();
+	while (!scope.listAsked && performance.now() - asked < LIST_WAIT_MS)
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	const listBeforeFirstFrame = scope.listAsked === true && !firstFrame;
+	progress('the materials list downloaded');
+	engine.postToSketch('load');
+	await engine.firstFrame;
+	const frames = await framesDrawn(engine);
+	const slots = engineSlots();
+	const hiddenFrame = slots ? Atomics.load(slots, Slot.SightWarm) : undefined;
+	await engine.destroy();
+	return { listAsked: scope.listAsked === true, listBeforeFirstFrame, hiddenFrame, frames };
 }
 
 /**
@@ -602,5 +650,6 @@ run('failures', async () => {
 		return { afterDestroy, whileAnotherRuns, destroyed: left.destroyed, frames };
 	}
 	if (which === 'named-work') return namedWork(params.get('work'));
+	if (which === 'held-work') return heldWork();
 	throw new Error(`unknown case ${which}`);
 });

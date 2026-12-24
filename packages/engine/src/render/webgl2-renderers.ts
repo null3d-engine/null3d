@@ -360,6 +360,7 @@ class WebGL2SceneRenderer implements Renderer {
 		const gl = this.gl;
 		const { width, height } = this.canvas;
 		const { framebuffer, color } = this.canvasStandIn(width, height);
+		this.backend.redraws = true;
 		try {
 			this.frames.replayForCapture(list);
 		} catch (error) {
@@ -367,6 +368,7 @@ class WebGL2SceneRenderer implements Renderer {
 			throw new Error('the browser took the WebGL2 context away during the capture');
 		} finally {
 			this.backend.canvasTarget = undefined;
+			this.backend.redraws = false;
 			this.backend.resetCounts();
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
