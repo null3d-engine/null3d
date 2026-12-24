@@ -617,7 +617,13 @@ export function createStones(
 		tints.map((tone, tint) => {
 			const batch = scene.createInstances(mesh, capacity, {
 				// The bare scanned rock, in warm tones, a little darkened by the water at the shore.
-				material: mossyRock(materials, scans, { rockTile: 0.5, tone, growth: 0, wet: 0.2 }),
+				material: mossyRock(materials, scans, {
+					rockTile: 0.5,
+					relief: 0.5,
+					tone,
+					growth: 0,
+					wet: 0.2,
+				}),
 				receiveShadows: true,
 				layers: UNREFLECTED_LAYER,
 			});

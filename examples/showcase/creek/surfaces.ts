@@ -102,10 +102,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let dy = dpdy(p);
     // The faces of the world's axes that the surface looks along, sharpened so few pixels mix them.
     // Where the mesh turns sharply, its smooth normal leaves the true face. A scan laid along an axis
-    // that the face stands beside would smear down it, so that axis gives way.
+    // that the face leans away from would stretch into fibers down it, so both decide, and that axis
+    // gives way.
     let face = abs(cross(dx, dy));
     let facing = face / max(length(face), 1e-20);
-    var axes = pow(abs(n) + 0.05, vec3f(6.0)) * (smoothstep(vec3f(0.12), vec3f(0.4), facing) + 1e-4);
+    var axes = pow((abs(n) + 0.05) * (facing + 0.05), vec3f(3.0)) * (smoothstep(vec3f(0.3), vec3f(0.56), facing) + 1e-4);
     axes /= axes.x + axes.y + axes.z;
 
     var rock = vec4f(0.0);
@@ -192,8 +193,8 @@ fn surface(input: SurfaceInput) -> Surface {
     if (share > 0.05) {
         // Moss lies on what faces up, so one plane serves it, tilted by the slope on steep faces.
         let m = 1.0 / material.mossTile;
-        let steep = axes.y < 0.4;
-        let side = axes.x > axes.z;
+        let steep = facing.y < 0.6;
+        let side = facing.x > facing.z;
         let uv = select(p.xz, select(p.xy, p.zy, side), steep) * m;
         let ux = select(dx.xz, select(dx.xy, dx.zy, side), steep) * m;
         let uy = select(dy.xz, select(dy.xy, dy.zy, side), steep) * m;
@@ -228,8 +229,8 @@ fn surface(input: SurfaceInput) -> Surface {
         if (away < 2.0 * reach) {
             let cover = ground_strongest(ground_weights(textureSampleLevel(groundHeights, groundHeightsSampler, at, 1, 0.0)));
             let tint = ground_tint(textureSampleLevel(groundTints, groundTintsSampler, at, 0.0)).rgb;
-            let steep = axes.y < 0.4;
-            let side = axes.x > axes.z;
+            let steep = facing.y < 0.6;
+            let side = facing.x > facing.z;
             let uv = select(p.xz, select(p.xy, p.zy, side), steep);
             let ux = select(dx.xz, select(dx.xy, dx.zy, side), steep);
             let uy = select(dy.xz, select(dy.xy, dy.zy, side), steep);
@@ -245,7 +246,8 @@ fn surface(input: SurfaceInput) -> Surface {
                     laidDetail += weight * textureSampleGrad(scanDetail, scanDetailSampler, uv / about.w, layer, ux / about.w, uy / about.w);
                 }
             }
-            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3);
+            // Nothing lies on a side that leans out over the ground.
+            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.35, 0.1, n.y);
             let t = laidDetail.xy * 2.0 - 1.0;
             let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
             color = mix(color, tint * laid.rgb, climbs);
@@ -280,6 +282,11 @@ fn surface(input: SurfaceInput) -> Surface {
         color = mix(color, vec3f(0.062, 0.07, 0.04), 0.5 * film);
     }
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet);
+    // Pale silt and algae lie on a stone under the water, so its shaded side still shows there.
+    if (material.splash > 0.0) {
+        let sunk = smoothstep(0.02, 0.35, material.water - p.y);
+        s.baseColor = mix(s.baseColor, vec3f(0.17, 0.18, 0.115) * (0.7 + 0.6 * fine), 0.6 * sunk);
+    }
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
     // damp up, so it turns dark and cool and gains no shine.
     if (material.damp > 0.0) {
