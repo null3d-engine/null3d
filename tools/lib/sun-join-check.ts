@@ -24,6 +24,8 @@ const MODULE = /^shaders-.*\.(ts|js)$/;
 const READS_SUN = /\bsun_shadow\w*\(/;
 /** The start of the names that only the soft edges have. */
 const OWN_NAME = /\b(?:sun_soft_|SunSoft|SUN_SOFT_)\w*/;
+/** The builds that ship them: the volumetric fog's under clouds, which no join reaches. */
+const OF_CLOUDS = /_cloud_fog\b/;
 
 /** The names of the modules in `folder` that hold builds, without those of the soft edges. */
 export function builtModules(folder: string): string[] {
@@ -58,7 +60,7 @@ function joinBelow(
 			joined += joinBelow(part, `${path} ${name}`, joiners, faults);
 		return joined;
 	}
-	const own = OWN_NAME.exec(source);
+	const own = !OF_CLOUDS.test(path) && OWN_NAME.exec(source);
 	if (own) faults.push(`${path} ships ${own[0]}, which only the soft edges may hold`);
 	if (!READS_SUN.test(source)) return 0;
 	try {
