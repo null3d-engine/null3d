@@ -983,6 +983,25 @@ function inParkSightLine(x: number, z: number): boolean {
 	return Math.abs((x - ex) * dz - (z - ez) * dx) < near + Math.max(0, along) * spread;
 }
 
+/**
+ * The trees that stand beside the tour's way down to the coast road and along it: the place of each in
+ * x and z, and the largest size it grows to, so that the camera passes its crown and not through it.
+ */
+const TRIMMED: readonly (readonly [x: number, z: number, scale: number])[] = [
+	[68.5, -497.2, 1.44],
+	[80.2, -490.3, 1.22],
+	[246.2, -469.8, 0.88],
+	[429.3, -343, 0.82],
+	[83.7, 93, 1.2],
+];
+
+/** The size of a tree at a place, held down where the tour passes its crown. */
+function trimmed(x: number, z: number, scale: number): number {
+	for (const [tx, tz, most] of TRIMMED)
+		if (Math.abs(x - tx) < 0.5 && Math.abs(z - tz) < 0.5) return Math.min(scale, most);
+	return scale;
+}
+
 /** Places the trees, with an olive near each of the terraces' olive places. */
 function placeTrees(terraceOlives: readonly (readonly [number, number])[]): TreeSpot[] {
 	const natural = naturalGrid();
@@ -1023,7 +1042,7 @@ function placeTrees(terraceOlives: readonly (readonly [number, number])[]): Tree
 			y: y - 0.15,
 			z,
 			turn: own() * Math.PI * 2,
-			scale: size[0] + (size[1] - size[0]) * own(),
+			scale: trimmed(x, z, size[0] + (size[1] - size[0]) * own()),
 		};
 		spots.push(spot);
 		const key = lookupKey(x, z);
@@ -1217,7 +1236,7 @@ function placeFills(): TreeSpot[] {
 				y: y - 0.15,
 				z,
 				turn,
-				scale: low ? 0.8 : 1 + size * 0.5,
+				scale: trimmed(x, z, low ? 0.8 : 1 + size * 0.5),
 			});
 		}
 	return spots;

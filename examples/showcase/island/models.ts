@@ -331,13 +331,24 @@ const WHEELS = [
 	{ name: 'wheel-br', front: false },
 ] as const;
 
-/** Each vehicle's measures in meters: the radius of its wheels, and how it stands on the road. */
-const VEHICLES: Readonly<Record<'hatchback' | 'minibus', { radius: number; stance: Stance }>> = {
+/**
+ * Each vehicle's size as a share of its model's, and the model's measures in meters: the radius of its
+ * wheels, and how it stands on the road. The minibus is modeled as small as a van, and the town's bus
+ * carries people who stand.
+ */
+const VEHICLES: Readonly<
+	Record<'hatchback' | 'minibus', { size: number; radius: number; stance: Stance }>
+> = {
 	hatchback: {
+		size: 1,
 		radius: 0.29,
 		stance: { body: [0.755, 1.81], track: 0.655, front: 1.13, rear: -1.05 },
 	},
-	minibus: { radius: 0.34, stance: { body: [0.95, 2.44], track: 0.82, front: 1.46, rear: -1.28 } },
+	minibus: {
+		size: 1.3,
+		radius: 0.34,
+		stance: { body: [0.95, 2.44], track: 0.82, front: 1.46, rear: -1.28 },
+	},
 };
 
 /** The materials that both vehicles share. */
@@ -368,9 +379,9 @@ function optionalModelPart(part: (name: string) => Part, name: string): Part | u
 	}
 }
 
-/** A loaded part as an instance part, with the place that its node gives it. */
-function trafficPartOf(part: Part, tint?: TintRole): TrafficPart {
-	const place = placed(part, [0, 0, 0], 0, 1);
+/** A loaded part as an instance part, with the place that its node gives it at the model's size. */
+function trafficPartOf(part: Part, tint?: TintRole, size = 1): TrafficPart {
+	const place = placed(part, [0, 0, 0], 0, size);
 	return {
 		mesh: part.mesh,
 		material: part.material,
@@ -392,12 +403,18 @@ function vehicleParts(
 	hidden: string[],
 	looks: VehicleLooks,
 ): TrafficPart[] {
-	const { radius, stance } = VEHICLES[name];
-	const parts: TrafficPart[] = [shadePart(ctx, stance)];
+	const { size, radius, stance } = VEHICLES[name];
+	const stands: Stance = {
+		body: [stance.body[0] * size, stance.body[1] * size],
+		track: stance.track * size,
+		front: stance.front * size,
+		rear: stance.rear * size,
+	};
+	const parts: TrafficPart[] = [shadePart(ctx, stands)];
 	const add = (id: string, tint?: TintRole, material?: Material): boolean => {
 		const found = optionalModelPart(part, `${name}-${id}`);
 		if (!found) return false;
-		parts.push({ ...trafficPartOf(found, tint), ...(material && { material }) });
+		parts.push({ ...trafficPartOf(found, tint, size), ...(material && { material }) });
 		hidden.push(`${name}-${id}`);
 		return true;
 	};
@@ -411,9 +428,9 @@ function vehicleParts(
 			const found = optionalModelPart(part, `${name}-${wheel.name}`);
 			if (found) {
 				parts.push({
-					...trafficPartOf(found),
+					...trafficPartOf(found, undefined, size),
 					material: looks.trim,
-					wheel: { radius, front: wheel.front },
+					wheel: { radius: radius * size, front: wheel.front },
 				});
 				hidden.push(`${name}-${wheel.name}`);
 			}
