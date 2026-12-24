@@ -216,9 +216,10 @@ impl BatchSlot {
     }
 }
 
-/// The room that each view's culling output needs for the layout: rows, culling runs, runs that
-/// look up their rows' buckets, and buckets, and the batches whose culling each frame notes.
-/// Views that see many grid cells cull more, shorter runs, and grow their room as they need it.
+/// The room that culling the layout needs. Each view's output has room for the rows and buckets.
+/// The working space, which the views share, also has room for the culling runs, and for those that
+/// look up their rows' buckets. Each frame notes the culling of the batches. A view that sees many
+/// grid cells culls more, shorter runs, and grows the working space as it needs.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct CullRoom {
     pub(super) rows: u32,

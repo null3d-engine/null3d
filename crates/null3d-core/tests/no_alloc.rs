@@ -19,8 +19,8 @@ use null3d_core::arena::{ArenaPool, FrameArena};
 use null3d_core::cells::{CellPosition, MAX_CELLS, ORIGIN_CELL};
 use null3d_core::clusters::{ClusterScratch, RowCells, RowClusters};
 use null3d_core::culling::{
-    BY_ROW, BucketedCull, CULL_CHUNK, CullOutput, CullRun, CullSet, CullView, Frustum, ROW_CELLS,
-    SetLayers, SetOrder, cull_into_buckets, cull_parallel,
+    BY_ROW, BucketedCull, CULL_CHUNK, CullOutput, CullRun, CullSet, CullSpace, CullView, Frustum,
+    ROW_CELLS, SetLayers, SetOrder, cull_into_buckets, cull_parallel,
 };
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
@@ -68,6 +68,7 @@ struct World {
     batch_culled: CullOutput,
     /// The scene and both batches culled into draw buckets, as the WebGL2 frame builder culls.
     bucketed: BucketedCull,
+    cull_space: CullSpace,
     runs: Vec<CullRun>,
     row_buckets: Vec<u32>,
     /// The offset from the camera to each cell.
@@ -138,8 +139,13 @@ fn build() -> World {
         batch_culled: CullOutput::with_capacity(20_000),
         bucketed: {
             let mut out = BucketedCull::default();
-            out.try_reserve(8193 + 40_000 + 313, 17, 3, 4).unwrap();
+            out.try_reserve(8193 + 40_000 + 313, 4).unwrap();
             out
+        },
+        cull_space: {
+            let mut space = CullSpace::default();
+            space.try_reserve(8193 + 40_000 + 313, 17, 3, 4).unwrap();
+            space
         },
         runs: Vec::with_capacity(16),
         row_buckets: (0..8193).map(|slot| slot % 3).collect(),
@@ -357,6 +363,7 @@ fn frame(world: &mut World, jobs: &JobSystem, frame: u32, rng: &mut Rng) {
         &world.row_buckets,
         4,
         None,
+        &mut world.cull_space,
         &mut world.bucketed,
     );
 

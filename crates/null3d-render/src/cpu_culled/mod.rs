@@ -98,8 +98,9 @@ mod transparent;
 
 use std::collections::TryReserveError;
 
+use null3d_core::alloc::keep_blocks;
 use null3d_core::cells::CELL_SHIFT;
-use null3d_core::culling::{BucketedCull, NO_BUCKET};
+use null3d_core::culling::{BucketedCull, CullSpace, NO_BUCKET};
 use null3d_core::handle::Handle;
 use null3d_core::instances::InstanceBatch;
 use null3d_core::snapshot::SCENE_TARGET;
@@ -726,6 +727,8 @@ pub struct CpuCulledRenderer {
     patch_buffers: Vec<PatchBuffers>,
     /// Grid-cell culling: the still scene objects in cell order, and each cell's box.
     cells: CellCulling,
+    /// The working space that every view's culling uses in turn.
+    cull_space: CullSpace,
     culling: Culling,
     /// The camera's blockers for software occlusion culling.
     occluders: Occluders,
@@ -1019,6 +1022,7 @@ impl CpuCulledRenderer {
             clusters: Clusters::default(),
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
+            cull_space: CullSpace::default(),
             culling: Culling::new(ViewId::CAMERA),
             occluders: Occluders::default(),
             opaque: Opaque::new(ViewId::CAMERA, config.multi_draw),
@@ -1548,7 +1552,10 @@ impl CpuCulledRenderer {
             .classify(input.scene, &culled)
             .map_err(out_of_memory)?;
         let views = self.settings.views().len();
-        self.culling.reserve(room, views).map_err(out_of_memory)?;
+        let space = &mut self.cull_space;
+        self.culling
+            .reserve(room, views, space)
+            .map_err(out_of_memory)?;
         self.culling
             .reserve_sorted(&self.sorted, &self.decal_layout, &self.redraw_layout)
             .map_err(out_of_memory)?;
@@ -1561,30 +1568,32 @@ impl CpuCulledRenderer {
         self.redraws
             .reserve(&self.redraw_layout, 1)
             .map_err(out_of_memory)?;
-        let cascades = self.cascades();
+        let (cascades, tiles) = (self.cascades(), self.tile_count());
+        let (outlines, skins) = (self.outline_views(), self.skin_views());
+        let tones = self.tone_views();
+        let space = &mut self.cull_space;
         self.cascade_culling
-            .reserve(self.casters.room, cascades)
+            .reserve(self.casters.room, cascades, space)
             .map_err(out_of_memory)?;
-        let tiles = self.tile_count();
         self.tile_culling
-            .reserve(self.casters.room, tiles)
+            .reserve(self.casters.room, tiles, space)
             .map_err(out_of_memory)?;
         self.outline_culling
-            .reserve(self.outlined.room, self.outline_views())
+            .reserve(self.outlined.room, outlines, space)
             .map_err(out_of_memory)?;
         self.skin_culling
-            .reserve(self.scattering.room, self.skin_views())
+            .reserve(self.scattering.room, skins, space)
             .map_err(out_of_memory)?;
         self.tone_culling
-            .reserve(self.tone.room, self.tone_views())
+            .reserve(self.tone.room, tones, space)
             .map_err(out_of_memory)?;
         self.layout.built = true;
         self.layout.built_in = input.frame;
         Ok(())
     }
 
-    /// Gives each view and each shadow cascade that has none yet its culling output, with room for
-    /// its layout. A view added after the frame culled draws nothing until the next frame culls it.
+    /// Gives each view and each shadow cascade that has none yet its culling output. A view added
+    /// after the frame culled draws nothing until the next frame culls it.
     fn add_culled_views(&mut self) -> Result<(), RecordError> {
         let views = self.settings.views().len();
         let new_views = self.culling.views() < views;
@@ -1593,22 +1602,18 @@ impl CpuCulledRenderer {
         let outlines = self.outline_views();
         let skins = self.skin_views();
         let tones = self.tone_views();
-        for (culling, layout, count) in [
-            (&mut self.culling, &self.layout, views),
-            (&mut self.cascade_culling, &self.casters, cascades),
-            (&mut self.tile_culling, &self.casters, tiles),
-            (&mut self.outline_culling, &self.outlined, outlines),
-            (&mut self.skin_culling, &self.scattering, skins),
-            (&mut self.tone_culling, &self.tone, tones),
+        let out_of_memory = |_| RecordError::OutOfMemory {
+            bytes: (views + cascades + tiles) as u32 * size_of::<cull::ViewCull>() as u32,
+        };
+        for (culling, count) in [
+            (&mut self.culling, views),
+            (&mut self.cascade_culling, cascades),
+            (&mut self.tile_culling, tiles),
+            (&mut self.outline_culling, outlines),
+            (&mut self.skin_culling, skins),
+            (&mut self.tone_culling, tones),
         ] {
-            if culling.views() < count {
-                let room = layout.room;
-                culling
-                    .add_views(room, count)
-                    .map_err(|_| RecordError::OutOfMemory {
-                        bytes: room.rows.saturating_mul(8),
-                    })?;
-            }
+            culling.add_views(count).map_err(out_of_memory)?;
         }
         // The camera views' transparent pass needs room for the sorted rows of the new views.
         if new_views {
@@ -3212,12 +3217,20 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError> {
-        self.culling.reserve_sources(sources)?;
-        self.cascade_culling.reserve_sources(sources)?;
-        self.tile_culling.reserve_sources(sources)?;
-        self.outline_culling.reserve_sources(sources)?;
-        self.skin_culling.reserve_sources(sources)?;
-        self.tone_culling.reserve_sources(sources)
+        self.cull_space.try_reserve(sources, 0, 0, 0)?;
+        // Each view's lists grow as the view culls, so here the heap shows that they all fit.
+        let short = [
+            &self.culling,
+            &self.cascade_culling,
+            &self.tile_culling,
+            &self.outline_culling,
+            &self.skin_culling,
+            &self.tone_culling,
+        ]
+        .iter()
+        .map(|culling| culling.short_lists(sources))
+        .sum();
+        keep_blocks(short, sources as usize * size_of::<u32>())
     }
 
     fn cull(&mut self, input: &FrameInput<'_>) -> Result<(), RecordError> {
@@ -3369,6 +3382,7 @@ impl FrameBuilder for CpuCulledRenderer {
                     materials: settings.materials(),
                     override_material: settings.override_material(),
                 }),
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.layout))?;
         self.lights
@@ -3412,6 +3426,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 Some(settings.patches()),
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.casters))?;
         self.tile_culling
@@ -3425,6 +3440,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 Some(settings.patches()),
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.casters))?;
         // The outline view sees what the camera's view sees, while some object is outlined. It
@@ -3443,6 +3459,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.outlined))?;
         // The subsurface view sees what the camera's view sees, while some object's material has a
@@ -3459,6 +3476,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.scattering))?;
         // The tone view sees what the camera's view sees, while some object's material keeps its
@@ -3475,6 +3493,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.tone))?;
         // The check of what pieces cull reads the camera's counts of this frame, and a change of a
