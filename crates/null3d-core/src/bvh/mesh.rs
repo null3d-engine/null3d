@@ -80,7 +80,9 @@ pub struct MeshCopy {
     /// Each mesh's end in `indices`, its first byte in `bytes`, the bytes of one of its positions
     /// and its vertex format.
     meshes: Vec<[u32; 4]>,
-    /// Reads a position from its bytes, given the vertex format, as the mesh itself reads it.
+    /// Reads a position from its bytes, given the vertex format, as the mesh itself reads it. One
+    /// reader serves every mesh of the copy, and each mesh that is copied sets it, so the meshes of
+    /// one copy must all be of one kind.
     pub read: fn(u32, &[u8]) -> [f32; 3],
 }
 
