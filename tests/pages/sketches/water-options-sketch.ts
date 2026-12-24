@@ -17,7 +17,7 @@
 //
 // `plain` leaves the mirror out, `dim` the bed's caustics, and `gray` the colors of the balls and the
 // post, so a test can tell what each one adds. `bare` leaves out the row's balls and posts and the
-// bank, and `eye` sets the camera's height in meters.
+// bank, `eye` sets the camera's height in meters, and `solid` the share of white water in the foam.
 import { defineSketch } from '@null3d/engine';
 import {
 	createOcean,
@@ -218,7 +218,7 @@ export default defineSketch(async (ctx) => {
 				ctx,
 				foam.map((strength, k) => {
 					const [x, z, r] = BALLS[k] as Ball;
-					return { x, z, r, strength, solid: view.solid ?? 0 };
+					return { x, z, r, strength, solid: Number(switches.get('solid') ?? view.solid ?? 0) };
 				}),
 				{ origin: [-20, -20], size: [40, 40], width: 512, height: 512, reach: 1.2 },
 			),

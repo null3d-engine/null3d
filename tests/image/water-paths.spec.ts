@@ -50,3 +50,15 @@ for (const [name, sketch, part, most] of [
 		console.log(`${name}: ${(share * 100).toFixed(2)}% of its pixels differ on WebGL2`);
 		expect(share).toBeLessThan(most);
 	});
+
+test('a trace of solid foam near the camera looks like plain foam, so the two meet with no edge', async ({
+	page,
+}) => {
+	test.setTimeout(240_000);
+	const sketch = 'water-options-sketch.ts?view=white&solid=';
+	const plain = await draw(page, 'webgl2', `${sketch}0`);
+	const trace = await draw(page, 'webgl2', `${sketch}0.02`);
+	const share = apart(plain, trace, [0, 200, 960, 540], 12);
+	console.log(`a trace of solid foam: ${(share * 100).toFixed(2)}% of the pixels differ`);
+	expect(share).toBeLessThan(0.02);
+});
