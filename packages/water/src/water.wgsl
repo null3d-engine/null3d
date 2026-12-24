@@ -923,6 +923,26 @@ fn distance_of(depth: f32) -> f32 {
     return far - depth * (far - near);
 }
 
+/// The depth in meters over which foam lies on the edge of water that moves.
+const EDGE_FOAM_DEPTH: f32 = 0.05;
+/// The width in meters of that band on a gentle beach.
+const EDGE_FOAM_WIDTH: f32 = 0.5;
+
+/// The foam on the shallow edge of the water: where waves of the height `lift` run up the shore, and
+/// where a current of `speed` meters a second rubs along a bank, which `flecks` break into pieces.
+/// Still, calm water has none. A band narrower than a pixel shows at the share of the pixel that it
+/// covers. At full strength, a far shore would carry a hard white line that breaks into dashes, and
+/// the dashes would sparkle as the water moves. Two measures give the band's width in pixels:
+/// `change`, how far the depth moves from one pixel to the next, and `span`, the meters of level water
+/// that a pixel covers along the view. The span holds where a crest hides all but a sliver of the band.
+fn edge_foam(depth: f32, lift: f32, speed: f32, flecks: f32, change: f32, span: f32) -> f32 {
+    let waves = min(material.ripple * material.waveAmplitude, 1.0);
+    let washed = smoothstep(0.0, 0.03, lift + 0.012 * waves);
+    let rubbed = 0.5 * smoothstep(0.1, 0.8, speed) * smoothstep(0.35, 0.65, flecks);
+    let pixels = min(EDGE_FOAM_DEPTH / max(change, 1e-5), EDGE_FOAM_WIDTH / max(span, 1e-5));
+    return (1.0 - smoothstep(0.0, EDGE_FOAM_DEPTH, depth)) * max(washed, rubbed) * min(pixels, 1.0);
+}
+
 /// The meters that a pixel covers where thin foam's lace has given way to its mean.
 const LACE_FAR: f32 = 0.06;
 
@@ -998,7 +1018,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth. The depth below the surface is that gap
     // measured against the view's slope.
-    let gap = max(sceneDistance(place) - distance, 0.0);
+    let behind = sceneDistance(place) - distance;
+    let gap = max(behind, 0.0);
     // A bed that the shape describes rides in each vertex's color, and the water reads it in place
     // of the depth behind the pixel. Its alpha is 1 on a surface that takes no vertex colors.
     let depth = mix(
@@ -1006,12 +1027,13 @@ fn surface(input: SurfaceInput) -> Surface {
         max(input.vertexColor.a, 0.0),
         material.bedFromShape,
     );
+    // The same depth with the ground above the water below zero, so that its change on screen holds
+    // across the water's edge.
+    let level = mix(behind * abs(input.viewDirection.y), input.vertexColor.a, material.bedFromShape);
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
     s.thickness = max(mix(depth, gap, material.viewPath * grazing), 0.02);
-    // Shallow water at the edges carries a little foam.
-    let edgeFoam = (1.0 - smoothstep(0.0, 0.05, depth)) * smoothstep(0.0, 0.03, w.x + 0.012);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
@@ -1026,6 +1048,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // breaks up at its edges rather than ending in a hard line; the share of foam stays the same.
     let foamEdge = mix(0.24, 0.14, smoothstep(0.004, 0.03, footprint));
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
+    let across = min(length(dpdx(p)), length(dpdy(p)));
+    let span = across / max(abs(input.viewDirection.y), 1e-3);
+    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, fwidth(level), span);
     var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {
