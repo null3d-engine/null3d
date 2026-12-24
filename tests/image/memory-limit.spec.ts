@@ -138,7 +138,8 @@ for (const [tier, gpu] of [
 				expect(result.error).toBeUndefined();
 				expect(result.tier).toBe(tier);
 				expect(result.heard?.join('\n')).toContain('E1109');
-				expect(result.whileFull).toContain('E1109');
+				// The capture fails with the frame's own error, which names the cause.
+				expect(result.whileFull).toContain('E1109: the frame failed');
 				expect(result.answerMs).toBeLessThan(ANSWER_MS);
 				// Each square covers a part of its quarter, and the quarter that they left is empty.
 				expect(result.quarters?.topLeft).toBeLessThan(1);

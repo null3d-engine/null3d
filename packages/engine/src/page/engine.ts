@@ -3164,7 +3164,10 @@ async function startEngine(
 	 */
 	const earlyFailures: EngineError[] = [];
 	const reported = new Set<string>();
+	/** The newest error that stopped a frame, which names the cause that a capture's code cannot. */
+	let frameError: Error | undefined;
 	const onSketchError = (error: Error) => {
+		if (error.message.includes('the frame failed')) frameError = error;
 		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
 	if (options.onSketchError) sketchErrorHandlers.add(options.onSketchError);
@@ -4721,17 +4724,26 @@ async function startEngine(
 			);
 		/** Hold mode's frame, read back once. */
 		let held: CapturedFrame | undefined;
-		/** The error of a thread that draws when it could not capture a frame. */
-		const captureFailure = (reply: WorkerReply | undefined) => {
+		/**
+		 * Throws a capture's error. A capture that failed because every frame stopped knows only the
+		 * code, so the error that the frame reported, with its cause, takes its place.
+		 */
+		const failCapture = (error: unknown): never => {
+			throw error instanceof EngineError && frameError?.message.startsWith(error.code)
+				? frameError
+				: error;
+		};
+		/** Throws the error of a thread that draws when it could not capture a frame. */
+		const captureFailure = (reply: WorkerReply | undefined): never => {
 			const cause = reply?.type === 'capture-failed' ? reply.message : undefined;
-			return (
+			return failCapture(
 				(cause && errorOfMessage(cause)) ||
-				new Error(`the frame could not be captured${cause ? `: ${cause}` : ''}`)
+					new Error(`the frame could not be captured${cause ? `: ${cause}` : ''}`),
 			);
 		};
 		/** Draws a frame offscreen on the thread that draws, and reads it back. */
 		const capture = async (): Promise<CapturedFrame> => {
-			if (localDrawing && draw) return draw.captureFrame(localDrawing, slots);
+			if (localDrawing && draw) return draw.captureFrame(localDrawing, slots).catch(failCapture);
 			const reply = await rendererHost?.request({ type: 'capture' });
 			if (reply?.type === 'captured')
 				return {
@@ -4740,7 +4752,7 @@ async function startEngine(
 					pixels: reply.pixels,
 					frame: reply.frame,
 				};
-			throw captureFailure(reply);
+			return captureFailure(reply);
 		};
 		/**
 		 * Draws a frame offscreen on the thread that draws, which encodes it as a PNG file. Hold
@@ -4748,10 +4760,10 @@ async function startEngine(
 		 */
 		const captureImage = async (): Promise<Blob> => {
 			if (held) return encodeFrame({ ...held, pixels: held.pixels.slice() }, device.transparent);
-			if (localDrawing && draw) return draw.captureImage(localDrawing, slots);
+			if (localDrawing && draw) return draw.captureImage(localDrawing, slots).catch(failCapture);
 			const reply = await rendererHost?.request({ type: 'capture', image: true });
 			if (reply?.type === 'captured-image') return reply.image;
-			throw captureFailure(reply);
+			return captureFailure(reply);
 		};
 		/**
 		 * The pixel that the sketch's probe asks the page for, from the next frame it reads back. A
