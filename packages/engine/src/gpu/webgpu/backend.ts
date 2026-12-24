@@ -1266,7 +1266,8 @@ export class WebGPUBackend {
 				`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${messageOf(error)}`,
 			);
 		try {
-			if (wanted() && !this.images.buildsReady(template, permutation, 'wgsl')) return false;
+			const build = this.pipelines.buildWord(template, permutation);
+			if (wanted() && !this.images.buildsReady(template, build, 'wgsl')) return false;
 		} catch (error) {
 			keep(error);
 			this.builds--;
@@ -1306,8 +1307,9 @@ export class WebGPUBackend {
 			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
 			this.pipelines.defineCustom(template, shader);
 		}
-		if (!this.images.buildsReady(template, permutation, 'wgsl')) return false;
-		return this.moreShaders?.ready(this.pipelines.variants(template), permutation, 'wgsl') ?? true;
+		const build = this.pipelines.buildWord(template, permutation);
+		if (!this.images.buildsReady(template, build, 'wgsl')) return false;
+		return this.moreShaders?.ready(this.pipelines.variants(template), build, 'wgsl') ?? true;
 	}
 
 	/**
