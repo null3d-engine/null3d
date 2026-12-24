@@ -1,0 +1,5 @@
+native vs chrome hrtf: n=2304000 rmsA=0.113249 rmsB=0.113254 rmsDiff=1.367e-5 maxDiff=1.669e-4 SNR=78.4 dB
+native vs chrome plain: n=2304000 rmsA=0.080876 rmsB=0.080876 rmsDiff=5.339e-9 maxDiff=5.960e-8 SNR=143.6 dB
+baseline vs ramp hrtf: n=2304000 rmsA=0.113249 rmsB=0.113248 rmsDiff=5.698e-4 maxDiff=1.574e-2 SNR=46.0 dB
+baseline vs nojump hrtf: n=2304000 rmsA=0.113249 rmsB=0.113248 rmsDiff=1.701e-3 maxDiff=2.047e-2 SNR=36.5 dB
+baseline vs both hrtf: n=2304000 rmsA=0.113249 rmsB=0.113247 rmsDiff=1.676e-3 maxDiff=2.048e-2 SNR=36.6 dB

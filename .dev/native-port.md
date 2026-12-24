@@ -2402,9 +2402,10 @@ Sound has no picture, so it has three checks of its own:
   it leaves a replaced shot and a loop that ends alone, so no louder voice hides a fault there. Each
   voice missing in turn, swapped channels and a sound 100 ms late must each fail, and so must the
   other way of panning. `bun run test:native-sound` checks both ways. With plain panning, no block of
-  1,068 is over 0.02 dB from Chrome 156. With the ear filters, no block of 1,083 is over 0.49 dB.
-  The largest differences come where one shot replaces another, for a reason that is not known.
-  Elsewhere the two agree within 0.03 dB. `tests/native/sound-reference.json` keeps Chrome's levels.
+  1,068 is over 0.02 dB from Chrome 156. With the ear filters, no block of 1,083 is over 0.56 dB, and
+  the mean is 0.015 dB. The largest differences come where a sound moves, which the app smooths
+  ([D-516](decisions/D-516-smooth-ear-filters-for-a-moving-sound.md)), and where one shot replaces
+  another, for a reason that is not known. `tests/native/sound-reference.json` keeps Chrome's levels.
   The same command holds the panner to Chrome's from 299 places, with one channel and with two.
   They go around the listener, straight above and below, a hair beside both, and through the top.
   Chrome plays a sound almost straight above or below in the middle, so a rounding error in its
@@ -2413,11 +2414,22 @@ Sound has no picture, so it has three checks of its own:
   The ear filters are held to Chrome's from 70 directions: each of 7 octaves in each ear must
   agree within 0.5 dB, and the worst differs by 0.02 dB. Swapped ears and filters of a neighbouring
   direction must fail.
+  A sound that moves with the ear filters is smoothed, unlike Chrome. The wait of each ear moves
+  from the previous block's to this block's across the 128 samples, and both of an ear's filters
+  run every block so the one that stands idle keeps its history for the fade back to it
+  ([D-516](decisions/D-516-smooth-ear-filters-for-a-moving-sound.md)). Chrome steps the wait once
+  per block and runs only the sounding filter, which gives a moving sound a crackle at the block
+  rate that the owner heard in the first listen. In the circling engine scene the noise between
+  the tones in 900-2000 Hz is -67.9 dB of the total against -65.4 dB for plain panning and -49.5 dB
+  for Chrome's way, and the 375 Hz line of the high-band envelope is 0.029 against 0.190. The
+  mixer costs 0.1 to 0.6 ms more processor time per rendered audio second.
   The scripted scene and the mixed scene also run on the library that a phone gets.
   `tests/native/sound-android.ts` records every call of both on the computer, and a program on the
   device replays them. Both replays passed on an Android 16 emulator: 6,000 blocks are equal bit
   for bit, plain panning is within 0.018 dB in 1,068 blocks and the ear filters within 0.484 dB in
-  1,083 blocks, the 13 MP3 files decode as in Chrome, and the output opened and closed 20 times.
+  1,083 blocks (at 3cfaa516, before the moving-sound smoothing of
+  [D-516](decisions/D-516-smooth-ear-filters-for-a-moving-sound.md)), the 13 MP3 files decode as
+  in Chrome, and the output opened and closed 20 times.
   The log is `bench/native-h2/sound/results/sound-android-emulator-3cfaa516.log`. The panner's
   299 places and the ear filters' 70 directions run on the computer alone.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that

@@ -1,7 +1,9 @@
 # D-499: A native app uses Chrome's ear model for sounds from places
 
-Status: decided and built for Android. The owner enabled it where possible. A person has not listened
-to it on headphones yet.
+Status: decided and built for Android. The owner enabled it where possible. The owner listened on
+headphones: the ear filters crackled on a moving sound, which Chrome's panner shares, and the owner
+chose to smooth the ear filters for a moving sound in
+[D-516](D-516-smooth-ear-filters-for-a-moving-sound.md). A second listen is pending.
 
 Summary: A native app places sounds around the head with a copy of Chrome's HRTF model, for the 16 loudest sounds from places. Steam Audio, the strongest library found, was not clearly better: a computed listener mixed up front and back in 34.6 of 100 cases with it and in 32.5 with Chrome's model. Its data is also about twenty times as large.
 
@@ -51,8 +53,8 @@ The final rule measured the real sound thread on the two phones. It gave no resu
 log, on the Tab A9 Plus, is empty, and there is no Nova run or judge output. Under its rule, no
 result is not a pass, so it did not pass on both phones. The owner ruled: "Let's enable it where
 possible." The preset gate makes it possible on a device that reaches High or Ultra, and a weaker
-device pays nothing. Listening on headphones remains open. The High run of the finished app on a
-Pixel 9 failed limits 1-3, as Consequences records.
+device pays nothing. The owner's listen on headphones is in Consequences. The High run of the
+finished app on a Pixel 9 failed limits 1-3, as Consequences records.
 
 ## Decision
 
@@ -91,7 +93,11 @@ Rejected:
   of shared probe overhead leaves the model median near 0.50 ms, over 0.267 ms. Whole-mixer p99
   stays over 1.333 ms.
 - The owner chose to keep the ear model for the 16 loudest placed sounds on High and Ultra with this
-  measured cost. Other High-capable phones remain unmeasured. Listening on headphones remains open.
+  measured cost. Other High-capable phones remain unmeasured. On headphones the owner heard the
+  ear filters place still knocks from the right place, front and back, and found no crackle on
+  knocks or blasts; a moving sound with the ear filters crackled, and Chrome's panner has the
+  same crackle. The owner chose to smooth the ear filters for a moving sound in
+  [D-516](D-516-smooth-ear-filters-for-a-moving-sound.md); no person has heard that change yet.
   The record is `bench/native-h2/sound/results/d499-high-pixel9.json`, with its raw log, judge and
   trial note beside it.
 - Chrome's newer code changes direction less often while a sound moves up or down. When Chrome releases it, the sound check fails, and the copy follows.

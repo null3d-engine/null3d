@@ -240,35 +240,44 @@ private:
 
 namespace {
 
-/** Holds a sound back by a time that may change in every block and lie between two samples. */
+/**
+ * Holds a sound back by a time that may change in every block and lie between two samples. The wait
+ * moves from the previous block's time to this block's across the block, so a sound that moves does
+ * not step its wait at the block's edge.
+ */
 class DelayLine {
 public:
 	void Process(const std::array<float, kAudioBlock>& in, double delay,
 		std::array<float, kAudioBlock>* out) {
-		double read =
-			static_cast<double>(write_ + kSize) - std::clamp(delay, 0.0, double{kMostDelay});
-		if (read >= kSize) read -= kSize;
-		const size_t first = static_cast<size_t>(read);
-		const float share = static_cast<float>(read - static_cast<double>(first));
-		const size_t head = std::min<size_t>(kAudioBlock, kSize - write_);
-		std::copy_n(in.begin(), head, samples_.begin() + static_cast<std::ptrdiff_t>(write_));
+		const double target = std::clamp(delay, 0.0, double{kMostDelay});
+		const double from = last_delay_ < 0 ? target : last_delay_;
+		last_delay_ = target;
+		const size_t w = write_;
+		const size_t head = std::min<size_t>(kAudioBlock, kSize - w);
+		std::copy_n(in.begin(), head, samples_.begin() + static_cast<std::ptrdiff_t>(w));
 		std::copy(in.begin() + static_cast<std::ptrdiff_t>(head), in.end(), samples_.begin());
-		write_ = (write_ + kAudioBlock) % kSize;
-		std::array<float, kAudioBlock + 1> run;
-		const size_t part = std::min(run.size(), kSize - first);
-		std::copy_n(samples_.begin() + static_cast<std::ptrdiff_t>(first), part, run.begin());
-		std::copy_n(
-			samples_.begin(), run.size() - part, run.begin() + static_cast<std::ptrdiff_t>(part));
-		// With no wait at all, the sample after the last one has not come yet.
-		if (share == 0) run[kAudioBlock] = 0;
-		for (uint32_t i = 0; i < kAudioBlock; ++i)
-			(*out)[i] = run[i] + share * (run[i + 1] - run[i]);
+		write_ = (w + kAudioBlock) % kSize;
+		for (uint32_t i = 0; i < kAudioBlock; ++i) {
+			const double wait = from + (target - from) * (static_cast<double>(i) / kAudioBlock);
+			double read = static_cast<double>(w + i) - wait;
+			while (read < 0) read += kSize;
+			while (read >= kSize) read -= kSize;
+			const size_t first = static_cast<size_t>(read);
+			const float share = static_cast<float>(read - static_cast<double>(first));
+			const size_t next = (first + 1) % kSize;
+			const float a = samples_[first];
+			// With no wait at all, the sample after the last one has not come yet.
+			const float b = share == 0 ? 0.0f : samples_[next];
+			(*out)[i] = a + share * (b - a);
+		}
 	}
 
 private:
 	static constexpr size_t kSize = kMostDelay + kAudioBlock;
 	std::array<float, kSize> samples_{};
 	size_t write_ = 0;
+	/** The wait that the previous block ended at, or a negative value before the first block. */
+	double last_delay_ = -1;
 };
 
 /** Filters a sound block by block. The filtered sound comes out half a transform later. */
@@ -380,13 +389,14 @@ private:
 				ears_->At(ear, now.headings[side].direction).spectrum, held, &made[side]);
 		};
 		auto& out = (*mix)[ear];
+		// Both filters run every block, so the filter that stands idle through a settled stretch
+		// keeps its history for the fade back to it.
+		filter(0);
+		filter(1);
 		if (now.fade == 0) {
-			filter(now.side);
 			for (uint32_t i = 0; i < kAudioBlock; ++i) out[i] += made[now.side][i];
 			return;
 		}
-		filter(0);
-		filter(1);
 		for (uint32_t i = 0; i < kAudioBlock; ++i) {
 			const float second = now.mix + now.fade * static_cast<float>(i);
 			out[i] += (1 - second) * made[0][i] + second * made[1][i];
