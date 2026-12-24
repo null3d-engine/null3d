@@ -145,8 +145,8 @@ test('the showroom floor holds still on a still camera', async ({ page, context 
 	// opening view for three seconds, so the press lands on that view.
 	await page.keyboard.press('c');
 	await page.waitForTimeout(600);
-	// The demo's loading card covers the canvas until the scene settles, then fades out. Its dark
-	// glass moves the floor's mean by several levels, so a capture that spans its leaving reads the
+	// The demo's loading card covers the canvas until the scene settles, then fades out. Its solid
+	// ground hides the floor, so a capture that spans its leaving reads the
 	// card's change as the floor's swing. Wait for the card to leave the page, and for one composed
 	// frame after it.
 	await page.waitForFunction(

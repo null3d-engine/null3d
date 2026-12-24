@@ -1471,12 +1471,13 @@ fn layer_shade(i: u32, ground: vec2f) -> f32 {
 /// scatters nearly all its light and most of it forward, so even a thick one passes a good part.
 /// This is the two-stream solution of Eddington for a cloud that takes no light. The narrow peak of
 /// the light scattered straight on counts as light that kept its way, so no cloud passes more than
-/// falls on it.
+/// falls on it. Where the light of the scene's sky holds what its clouds scatter, only the light that
+/// kept its way is left here, because the other part comes from the whole sky and casts no shadow.
 fn cloud_passes(depth: f32) -> f32 {
     let height = 1.0 / shadow_map.sun.z;
     let beam = exp(-depth * TURNED_BACK * (2.0 - TURNED_BACK) * shadow_map.sun.z);
     let passed = 2.0 / 3.0 + height + (2.0 / 3.0 - height) * beam;
-    return passed / (4.0 / 3.0 + TURNED_BACK * depth);
+    return mix(passed / (4.0 / 3.0 + TURNED_BACK * depth), beam, values.discs.y);
 }
 
 /// Texels along each side of the map, and of the block in its first corner that holds the clouds'
@@ -1550,7 +1551,8 @@ fn layer_light(i: u32, position: vec2f) -> f32 {
 
 /// The map of the clouds' shadows: the light that each layer lets through, in a channel of its own.
 /// The sky draws its clouds thinner than real ones, so the map's own copy of the sky's values holds
-/// a factor of their depth in the place of the first of the discs' values.
+/// a factor of their depth in the place of the first of the discs' values, and in that of the second how
+/// much of the light that they scatter the map leaves out.
 @fragment
 fn fs_shadow(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(
