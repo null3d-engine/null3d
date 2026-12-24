@@ -47,7 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
     Builder, Plant, arguments, branch_phase, cells, close_up, crown_cards, dilate, export, fbm,
     frame_of, half, image, leaf_part, material, needle_atlas, normal_map, occlusion_of, orm, over, paint_leaf,
-    paint_line, plant_reach, plant_top, preview, smoothstep, sprig_atlas, tent, tube, value_noise,
+    paint_line, plant_reach, plant_top, preview, smoothstep, sprig_atlas, stage, tent, tube, value_noise,
 )
 
 SEED = 20261118
@@ -57,23 +57,62 @@ SEED = 20261118
 # ---------------------------------------------------------------------------------------------
 
 
-def clump_atlas(size, rng, leaves, length, width, tones, twig, gloss):
+def paint_sprigs(tile, rng, sprigs, leaves, length, width, tone, twig, mottle, gloss):
+    """
+    Paints a card's sprays from its back to its front: thin twigs that part from places near the
+    card's middle and end at unequal reaches, each with `leaves` separate leaves in turn along its
+    sides. Sky shows between them, and the ends make a ragged outline. Each leaf has its own tone,
+    and the front sprays stand brighter than those behind them.
+    """
+    turn = rng.random() * 2 * math.pi
+    for place, k in enumerate(rng.permutation(sprigs)):
+        a = turn + k * 2.39996
+        inner = 0.16 * math.sqrt(rng.random())
+        foot = np.array([0.5 + inner * math.cos(a), 0.5 + inner * math.sin(a)])
+        heading = a + rng.normal(0, 0.35)
+        # No leaf may cross the cell's edge, where it would end at a straight cut.
+        reach = 0.47 - length - inner - 0.24 * rng.random() ** 1.5
+        curve = rng.normal(0, 0.6)
+        front = 0.7 + 0.5 * place / max(sprigs - 1, 1)
+        spots = [foot]
+        for j in range(leaves):
+            step = heading + curve * j / leaves
+            spots.append(spots[-1] + np.array([math.cos(step), math.sin(step)]) * reach / leaves)
+        for p, q in zip(spots, spots[1:]):
+            paint_line(tile, tuple(p), tuple(q), 0.0035, twig)
+        for j, (p, q) in enumerate(zip(spots, spots[1:])):
+            along = math.atan2(*(q - p)[::-1])
+            side = 1 if j % 2 else -1
+            angle = along + side * (0.55 + 0.6 * rng.random())
+            long = length * (0.7 + 0.45 * rng.random())
+            lit = front * (0.55 + 0.75 * rng.random()) * (0.9 + 0.2 * math.sin(angle))
+            hue = np.array([1 + 0.25 * rng.random(), 1.0, 0.85 + 0.2 * rng.random()])
+            paint_leaf(tile, tuple(q), angle, long, width, tone * lit * hue, 0.0, mottle, 0.85, gloss * rng.random())
+
+
+def clump_atlas(size, rng, leaves, length, width, tones, twig, gloss, sprigs=0):
     """
     Four clumps of small leaves in a 2 x 2 atlas, as a dense evergreen's foliage looks from a few
     meters away: twigs that fan out from the middle of the bottom edge, and leaves set every way
     around them, thick in the middle and scattered toward a lobed edge, so a card reads as a loose
     tuft of leaves with sky between its outer ones, never as one round sheet.
+
+    With `sprigs`, the leaves stand apart along that many thin twigs, with sky between them. A card
+    then reads as many small leaves from near and as loose foliage from afar, never as one broad leaf.
     """
     cell, offsets = cells(size)
     out = np.zeros((size, size, 4), np.float32)
     mottle = fbm(size, size, 8, 8, rng, 4)
     for k, (oy, ox) in enumerate(offsets):
         tile = np.zeros((cell, cell, 4), np.float32)
-        for j in range(5):
+        for j in range(0 if sprigs else 5):
             a = math.pi / 2 + (j - 2) * 0.45 + rng.normal(0, 0.1)
             paint_line(tile, (0.5, 0.0), (0.5 + 0.35 * math.cos(a), 0.12 + 0.35 * math.sin(a)), 0.007, twig)
         lobes = rng.random(5) * 2 * math.pi
-        for j in range(leaves):
+        if sprigs:
+            paint_sprigs(tile, rng, sprigs, leaves // sprigs, length, width, np.array(tones[k % len(tones)]), twig,
+                         mottle[oy:oy + cell, ox:ox + cell], gloss)
+        for j in range(0 if sprigs else leaves):
             # A point in a lobed disc, its edge pulled in and out by a few waves.
             a = rng.random() * 2 * math.pi
             edge = 0.38 + 0.08 * math.cos(3 * a + lobes[0]) + 0.05 * math.cos(5 * a + lobes[1]) + 0.03 * math.cos(7 * a + lobes[2])
@@ -122,7 +161,7 @@ def oleander_atlas(size, rng):
     its flower heads: cymes of pink five-petalled flowers that face every way a little, among a few
     leaves, with a cluster of closed buds.
     """
-    out = sprig_atlas(size, rng, 22, 0.42, 0.12, ([0.16, 0.3, 0.11], [0.17, 0.32, 0.12]), 0.0, [0.28, 0.3, 0.18], 0.5, (0.25, 0.7), 0, 0.15)
+    out = sprig_atlas(size, rng, 26, 0.35, 0.13, ([0.16, 0.3, 0.11], [0.17, 0.32, 0.12]), 0.0, [0.28, 0.3, 0.18], 0.5, (0.25, 0.7), 0, 0.15)
     cell, offsets = cells(size)
     py, px = np.mgrid[0:cell, 0:cell].astype(np.float32) / cell
     for k, (oy, ox) in enumerate(offsets[2:]):
@@ -238,11 +277,11 @@ def outward(az, tilt):
     return Vector((math.sin(tilt) * math.cos(az), math.sin(tilt) * math.sin(az), math.cos(tilt)))
 
 
-def joined(plant, lower):
+def joined(plant, lower, close=0.3):
     """
     Grows each trunk's limbs out of it: a limb starts inside the trunk, `lower` meters under the fork,
-    and leaves along it, while the trunk narrows and closes to a point among its limbs. The trunk's
-    foot takes rings close together, so its roots curve into the ground.
+    and leaves along it, while the trunk narrows and closes to a point among its limbs, over `close`
+    meters: the longer, the less a shoulder shows under the fork. The trunk's foot takes rings close together, so its roots curve into the ground.
     """
     trunks = [k for k, branch in enumerate(plant.branches) if branch[2] == 0]
     for trunk, after in zip(trunks, [*trunks[1:], len(plant.branches)]):
@@ -262,7 +301,7 @@ def joined(plant, lower):
             thick[0:1] = [thick[0] * 0.8, thick[0] * 0.92, thick[0] * 0.86]
         # The trunk narrows from where its limbs part, under the bark that they share.
         radii[-1] *= 0.88
-        points.append(points[-1] + way * 0.3)
+        points.append(points[-1] + way * close)
         radii.append(radii[-1] * 0.3)
         for height in (0.65, 0.32, 0.08):
             k = next(k for k, p in enumerate(points) if p.z > height)
@@ -275,7 +314,8 @@ def joined(plant, lower):
 def stone_pine(rng):
     """
     A stone pine: a tall bare trunk with a slight lean, forking high into a few limbs that spread
-    out and up, and a flat, wide umbrella of needle pads at their ends. A few dead stubs stay on the
+    out and up, each to a tier of its own, and a wide umbrella of needle pads at their ends with sky
+    between the tiers. A few dead stubs stay on the
     trunk below the crown, as on a pine that shed its lower branches.
     """
     plant = Plant()
@@ -287,22 +327,26 @@ def stone_pine(rng):
         p, d = at(points, 0.35 + 0.35 * rng.random())
         stub = outward(rng.random() * 6.3, math.radians(70 + 15 * rng.random()))
         plant.branch(*path(p, stub, 0.5 + 0.4 * rng.random(), 0.05, 0.03, 2, rng, 0.05), 2)
-    limbs = 5
-    for k in range(limbs):
+    # How far each limb's tier stands over the crown's middle height, from the lowest at -1 to the
+    # highest at 1. Neighbors differ, so the outline breaks from every side.
+    tiers = (0.2, -1.0, 0.9, -0.4, 0.6)
+    limbs = len(tiers)
+    for k, tier in enumerate(tiers):
         az = k * 2 * math.pi / limbs + rng.random() * 0.7
-        start = fork + Vector((0, 0, -0.6 * rng.random()))
-        lp, lr = path(start, outward(az, math.radians(38 + 14 * rng.random())), 3.3 + 0.8 * rng.random(), 0.17, 0.08, 6, rng, 0.06,
+        # The limb leaves the leaning trunk's own middle, so no part of it stands out of the bark below.
+        start = at(points, 1 - (0.5 * rng.random() - 1.0 * min(tier, 0)) / 9.9)[0]
+        lp, lr = path(start, outward(az, math.radians(48 - 22 * tier + 8 * rng.random())), 3.5 + 0.7 * rng.random(), 0.17, 0.08, 6, rng, 0.06,
                       (math.cos(az) * 0.9, math.sin(az) * 0.9, -0.2))
         limb = plant.branch(lp, lr, 1)
-        plant.pad(lp[-1] + Vector((0, 0, 0.45)), (1.7, 1.7, 0.75), limb)
+        plant.pad(lp[-1] + Vector((0, 0, 0.45)), (1.5, 1.5, 0.8), limb)
         for j in range(3):
             p, d = at(lp, 0.55 + 0.4 * j / 3 + 0.1 * rng.random())
             a = az + (j - 1) * 0.9 + rng.normal(0, 0.25)
             sp, sr = path(p, outward(a, math.radians(70 + 12 * rng.random())), 1.2 + 0.8 * rng.random(), 0.06, 0.025, 3, rng, 0.08, (0, 0, 0.25))
             twig = plant.branch(sp, sr, 2)
-            plant.pad(sp[-1] + Vector((0, 0, 0.3)), (1.6 + 0.5 * rng.random(), 1.6 + 0.5 * rng.random(), 0.6 + 0.15 * rng.random()), twig)
+            plant.pad(sp[-1] + Vector((0, 0, 0.3)), (1.1 + 0.6 * rng.random(), 1.1 + 0.6 * rng.random(), 0.55 + 0.2 * rng.random()), twig)
     # The crown's middle fills too, over the fork, so the umbrella shows no hole from above.
-    plant.pad(fork + Vector((0, 0, 1.6)), (2.0, 2.0, 0.8), trunk)
+    plant.pad(fork + Vector((0, 0, 3.3)), (1.7, 1.7, 0.9), trunk)
     joined(plant, 0.5)
     return plant
 
@@ -349,13 +393,13 @@ def holm_oak(rng):
     """
     plant = Plant()
     lean = outward(rng.random() * 2 * math.pi, math.radians(4))
-    points, radii = path((0, 0, -0.3), lean, 2.3, 0.5, 0.36, 4, rng, 0.06)
+    points, radii = path((0, 0, -0.3), lean, 2.3, 0.5, 0.34, 4, rng, 0.06)
     trunk = plant.branch(points, radii, 0)
     top = points[-1]
     limbs = 5
     for k in range(limbs):
         az = k * 2 * math.pi / limbs + rng.random() * 0.6
-        lp, lr = path(top, outward(az, math.radians(34 + 14 * rng.random())), 3.9 + 0.8 * rng.random(), 0.24, 0.08, 6, rng, 0.12, (0, 0, 0.6))
+        lp, lr = path(top, outward(az, math.radians(34 + 14 * rng.random())), 3.9 + 0.8 * rng.random(), 0.27, 0.08, 6, rng, 0.12, (0, 0, 0.6))
         limb = plant.branch(lp, lr, 1)
         plant.pad(lp[-1] + Vector((0, 0, 0.5)), (2.2, 2.2, 1.9), limb)
         for j in range(2):
@@ -367,7 +411,7 @@ def holm_oak(rng):
             plant.pad(sp[-1] + Vector((0, 0, 0.2)), (size, size, size * 0.9), twig)
     plant.pad(top + Vector((0, 0, 5.8)), (2.6, 2.6, 2.2), trunk)
     plant.pad(top + Vector((0, 0, 3.9)), (3.0, 3.0, 1.9), trunk)
-    joined(plant, 0.6)
+    joined(plant, 0.6, 0.8)
     return plant
 
 
@@ -375,8 +419,8 @@ def cypress(rng):
     """
     A Mediterranean cypress: a short bare trunk that runs on hidden up the middle of a tall, narrow
     column of foliage. Whorls of short limbs at each height reach out to the column's outline, which
-    is widest across its lower third, closes toward the tip and swells and pinches a little from
-    whorl to whorl, and loose pads fill the middle, so the spire is dense from any side.
+    is widest across its lower third, narrows to a point over its last quarter and swells and pinches
+    a little from whorl to whorl, and loose pads fill the middle, so the spire is dense from any side.
     """
     plant = Plant()
     base, top = 0.4, 12.7
@@ -387,6 +431,10 @@ def cypress(rng):
     def spread(t):
         """The column's radius at a share `t` of the foliage's height, widest across its lower third."""
         return 1.45 * math.sin(min(1.0, t * 1.12 + 0.1) * math.pi) ** 0.62 * (1 - t * 0.35)
+
+    def point(t):
+        """What is left of a pad's size at a share `t` of the foliage's height, as the spire closes."""
+        return 1 - 0.72 * float(smoothstep(0.7, 1.0, t))
 
     def axle(z):
         """The trunk's point at a height `z`."""
@@ -403,7 +451,7 @@ def cypress(rng):
             az = j * 2 * math.pi / limbs + k * 2.39996 + rng.normal(0, 0.18)
             out = Vector((math.cos(az), math.sin(az), 0))
             foot = middle + out * 0.05
-            size = 0.66 + 0.2 * rng.random()
+            size = (0.66 + 0.2 * rng.random()) * point(t)
             # The pad's middle stands in from the outline by most of its own reach, so the cards on
             # its far side end at the column's surface and the spire keeps its measured width.
             reach = max(0.0, r - size * (0.55 + 0.15 * rng.random()))
@@ -417,25 +465,27 @@ def cypress(rng):
         for j in range(2):
             inner_az = k * 2.39996 + 0.9 + j * 2.6
             filler = middle + Vector((math.cos(inner_az), math.sin(inner_az), 0)) * r * (0.28 + 0.12 * j) + Vector((0, 0, 0.15))
-            plant.pad(filler, (0.5, 0.5, 0.75), trunk)
-    plant.pad(axle(top) + Vector((0, 0, 0.1)), (0.5, 0.5, 0.6), trunk)
+            plant.pad(filler, (0.5 * point(t), 0.5 * point(t), 0.75), trunk)
+    # A slim pad under a slimmer one closes the spire to its point.
+    plant.pad(axle(top - 0.65), (0.4, 0.4, 0.95), trunk)
+    plant.pad(axle(top - 0.05), (0.2, 0.2, 0.42), trunk)
     return plant
 
 def oleander(rng):
     """
     An oleander: many stems from one clump, from upright in the middle to nearly level at the rim,
-    where they arch up, each as long as reaches the shrub's rounded outline, about as wide as it is
-    high.
+    where they arch up, each as long as reaches the shrub's rounded outline, about as wide as it
+    is high.
     """
     plant = Plant()
-    stems = 16
+    stems = 26
     for k in range(stems):
         az = k * 2.39996 + rng.random() * 0.5
-        foot = Vector((math.cos(az), math.sin(az), 0)) * 0.18 * math.sqrt(rng.random()) + Vector((0, 0, -0.15))
+        foot = Vector((math.cos(az), math.sin(az), 0)) * 0.3 * math.sqrt(rng.random()) + Vector((0, 0, -0.15))
         tilt = math.radians(70 * (k + 0.5) / stems)
         d = outward(az, tilt)
-        # The stem ends on an upright half ellipsoid about two meters across and two meters high.
-        length = (0.92 + 0.12 * rng.random()) / math.sqrt((math.sin(tilt) / 1.1) ** 2 + (math.cos(tilt) / 2.25) ** 2)
+        # The stem ends on an upright half ellipsoid about as wide as it is high.
+        length = (0.92 + 0.12 * rng.random()) / math.sqrt((math.sin(tilt) / 1.12) ** 2 + (math.cos(tilt) / 2.45) ** 2)
         sp, sr = path(foot, d, length, 0.028, 0.01, 2, rng, 0.05, (0, 0, 0.35 * math.sin(tilt)))
         plant.branch(sp, sr, 1)
     return plant
@@ -502,15 +552,16 @@ def oleander_places(plant, rng):
     for index, (points, _, _) in enumerate(plant.branches):
         for k in range(11):
             p, d = at(points, 0.03 + 0.94 * k / 11)
-            n = Vector((p.x, p.y, 0)) + Vector(rng.normal(0, 0.6, 3))
+            n = Vector((p.x, p.y, 0)).normalized() + Vector(rng.normal(0, 0.3, 3))
             n = (n - d * n.dot(d))
             n = n.normalized() if n.length > 1e-3 else frame_of(d)[0]
             places.append((p, n, index, False))
-        for k in range(5):
-            p, d = at(points, 0.2 + 0.6 * rng.random())
+        for k in range(16):
+            p, d = at(points, 0.12 + 0.78 * rng.random())
             out = Vector((p.x, p.y, 0.3))
             out = out.normalized() if out.length > 1e-3 else Vector((0, 0, 1))
-            places.append((p + out * 0.15, (out + Vector(rng.normal(0, 0.3, 3))).normalized(), index, False))
+            aside = Vector((-out.y, out.x, 0)) * rng.normal(0, 0.24)
+            places.append((p + out * 0.12 + aside, (out + Vector(rng.normal(0, 0.28, 3))).normalized(), index, False))
         # A cyme at the tip, and on every other stem a second one on a side shoot below it.
         for t, heads in ((1.0, 3), (0.78, 2 if index % 2 else 0)):
             p, d = at(points, t)
@@ -543,17 +594,17 @@ def oleander_cards(spec, plant, places, rng):
             facing = n
             along = (d + Vector((0, 0, 0.3)) - facing * d.dot(facing))
             along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-            size = 0.42 + 0.12 * rng.random()
+            size = 0.38 + 0.14 * rng.random()
             cell = int(rng.random() * 2)
             base = p - along * size * 0.2
             # Darker deep in the clump and near the ground.
-            depth = min(1.0, Vector((p.x, p.y, 0)).length / 0.7)
+            depth = min(1.0, Vector((p.x, p.y, 0)).length / 0.9)
             ao = 0.45 + 0.55 * min(1.0, 0.5 * depth + 0.5 * float(smoothstep(0.0, 1.6, p.z)))
             color = (ao * 0.95, ao, ao * 0.9)
             rise = 0.18
         cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
         sway = (max(0.0, p.z) / top, branch_phase(branch))
-        tent(cards, base, along, facing, size, (cu, cv, cu + 0.5, cv + 0.5), color, center, sway, rise, 0.5)
+        tent(cards, base, along, facing, size, (cu, cv, cu + 0.5, cv + 0.5), color, center, sway, rise, 0.8)
     return cards
 
 
@@ -566,7 +617,7 @@ def oleander_cards(spec, plant, places, rng):
 #   flare    how far the trunk's foot spreads into roots; sides are each level's sides
 TREES = {
     'cypress': dict(
-        grow=cypress, bark='cypress', cards=2400, card=0.85, lift=0.1, scatter=0.35, centered=0.45,
+        grow=cypress, bark='cypress', cards=2400, card=0.85, tip=0.6, lift=0.1, scatter=0.35, centered=0.45,
         cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0), brightest=1.0,
         up=0.45, depth=0.55, tent=True, shade=0.55,
         levels=(
@@ -583,8 +634,8 @@ TREES = {
         cells=(0, 1, 2, 3), fold=0.12, bend=0.6, flare=0.5, sides=(10, 7, 4), tint=(1.0, 1.0, 1.0), brightest=1.0, up=0.5,
     ),
     'holm-oak': dict(
-        grow=holm_oak, bark='holm', cards=1800, card=1.0, lift=0.1, scatter=0.4, centered=0.5,
-        cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.75, sides=(15, 9, 4), tint=(1.0, 1.0, 1.0), brightest=1.0,
+        grow=holm_oak, bark='holm', cards=4400, card=0.78, vary=0.4, brim=0.35, lift=0.1, scatter=0.4, centered=0.5,
+        cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.85, flare=0.75, sides=(15, 9, 4), tint=(1.0, 1.0, 1.0), brightest=1.0,
         up=0.5, depth=0.6,
         levels=(
             dict(branches=1, sides=2, thin=2, error=0.03),
@@ -663,11 +714,11 @@ def main():
         'stone-pine': lambda rng: needle_atlas(1024, rng),
         'olive': lambda rng: sprig_atlas(1024, rng, 170, 0.13, 0.17, ([0.35, 0.41, 0.27], [0.3, 0.37, 0.23]), 0.3, [0.36, 0.33, 0.28], 0.6, (0.35, 0.9), 4),
         # Small oval leaves, 2 to 4 cm on a card, dark and waxy, many to a spray.
-        'holm-oak': lambda rng: clump_atlas(1024, rng, 620, 0.05, 0.55, ([0.19, 0.29, 0.14], [0.21, 0.31, 0.15], [0.17, 0.26, 0.12]), [0.22, 0.18, 0.14], 0.5),
+        'holm-oak': lambda rng: clump_atlas(1024, rng, 273, 0.062, 0.5, ([0.19, 0.29, 0.14], [0.21, 0.31, 0.15], [0.17, 0.26, 0.12]), [0.16, 0.13, 0.1], 0.2, 21),
         'oleander': lambda rng: oleander_atlas(1024, rng),
     }
     leaf_mats = {
-        name: material(f'{name}-leaves', image(f'{name}-leaves', paint(stream(name, 0))), cutout=True, roughness=0.62 if name == 'holm-oak' else 0.7)
+        name: material(f'{name}-leaves', image(f'{name}-leaves', paint(stream(name, 0))), cutout=True, roughness=0.8 if name == 'holm-oak' else 0.7)
         for name, paint in atlases.items()
     }
     barks = {
