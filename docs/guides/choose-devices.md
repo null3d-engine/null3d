@@ -15,7 +15,7 @@ Two things decide the answer:
 | The engine | The oldest browser, and the GPU path on each device | [Minimum browsers](../concepts/backends.md#minimum-browsers), [GPU tiers](../concepts/backends.md), [Tested devices](../concepts/tested-devices.md) |
 | Your game | How much memory it needs, and how fast it runs | Your own runs on real devices |
 
-null3D supports [devices first sold in the last five years](../concepts/backends.md#the-age-of-devices). That is the start of your list, and your own game can need more. A device in [Tested devices](../concepts/tested-devices.md) passes the engine's tests, which are small scenes. It says nothing about the memory or the speed of your game.
+null3D supports [devices first sold in the last five years](../concepts/backends.md#the-age-of-devices). That is the start of your list, and your own game can need more. A device in [Tested devices](../concepts/tested-devices.md) has passed the engine's tests on the paths shown, which are small scenes. It says nothing about the memory or the speed of your game.
 
 ## Pick a few devices to test
 

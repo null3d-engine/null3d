@@ -29,12 +29,19 @@ export const DEVICE_MODELS: Readonly<Record<string, DeviceModel>> = {
 		firstSold: '2021-09',
 		source: 'https://androidcentral.com/samsung-galaxy-m32-5g-launches-india-take-oneplus-nord-ce',
 	},
+	'Galaxy S20': model('phone', '2020-03', 'Samsung_Galaxy_S20'),
 	'Galaxy S23': model('phone', '2023-02', 'Samsung_Galaxy_S23'),
 	'Galaxy S24': model('phone', '2024-01', 'Samsung_Galaxy_S24'),
 	'Galaxy S24+': model('phone', '2024-01', 'Samsung_Galaxy_S24'),
+	'Galaxy S24 Ultra': model('phone', '2024-01', 'Samsung_Galaxy_S24'),
 	'Galaxy S25': model('phone', '2025-02', 'Samsung_Galaxy_S25'),
 	'Galaxy Tab A9+': model('tablet', '2023-10', 'Samsung_Galaxy_Tab_A9'),
 	'Galaxy Tab S8': model('tablet', '2022-02', 'Samsung_Galaxy_Tab_S8'),
+	'Galaxy Tab S10 Plus': {
+		kind: 'tablet',
+		firstSold: '2024-10',
+		source: 'https://news.samsung.com/global/galaxy-tab-s10-series',
+	},
 	'Galaxy Tab S11': model('tablet', '2025-09', 'Samsung_Galaxy_Tab_S11'),
 	'HONOR X9a 5G': {
 		kind: 'phone',
@@ -60,6 +67,11 @@ export const DEVICE_MODELS: Readonly<Record<string, DeviceModel>> = {
 	'iPhone 18 Pro': model('phone', '2026-09', 'IPhone_18_Pro'),
 	'MacBook Pro (M3 Max)': model('computer', '2023-11', 'MacBook_Pro_(Apple_silicon)'),
 	'MacBook Pro (M5 Max)': model('computer', '2026-03', 'MacBook_Pro_(Apple_silicon)'),
+	'Oppo Reno8': {
+		kind: 'phone',
+		firstSold: '2022-06',
+		source: 'https://www.techadvisor.com/news/mobile-phone/oppo-reno-8-3815010/',
+	},
 	'OnePlus Nord CE 3': {
 		kind: 'phone',
 		firstSold: '2023-08',

@@ -2185,9 +2185,10 @@ starts again after a loss.
 Strips keep each piece short, but 8 strips do not save a picture of 744 x 1123 on an Adreno 619.
 One strip holds most of the plants there. No size ran both ways with a different result.
 
-[Tested devices](../docs/concepts/tested-devices.md) lists the five phones that passed the app's
-small check, under the native app. Its app rows hold only that check of the engine. They do not say
-that a game such as Creek runs on those phones.
+[Tested devices](../docs/concepts/tested-devices.md) lists the phones and tablets that passed the
+app's small check, under the native app, including the wide-round runs and the Galaxy S20 run. Its app
+rows hold only that check of the engine. They do not say that a game such as Creek runs on those
+phones.
 
 ### What CI draws
 
