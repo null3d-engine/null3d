@@ -1064,6 +1064,7 @@ A feature that most pages do not use keeps its shader builds out of the start fi
 - Firefox settles WebGPU's `onSubmittedWorkDone` about a frame after the GPU finishes, so the limit holds back frames that are already done. That costs Firefox's WebGPU path frame rate when the GPU is busy. Its WebGL2 path loses none.
 - Without the limit, Chrome's slower frame callbacks also slow the refresh meter of the thread that draws. It reads 36 Hz on a 144 Hz display. With the limit, the callbacks keep the display's rate, and so does the meter.
 - Apple's GPUs work on two frames at once. A frame's GPU time from timestamps can then exceed the time between completed frames.
+- Frames whose fences the thread finds signaled at one check share the GPU's time since it took the oldest of them. Each frame's time is then its own. The whole span, counted as one frame's time, would hold the next frame for four times the batch's time.
 
 ## A hidden canvas and the display's rate
 
