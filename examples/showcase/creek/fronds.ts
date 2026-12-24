@@ -4,6 +4,7 @@
 // toward the light, and brown at the tips of the older leaves.
 import type { MeshArrays } from '@null3d/engine';
 import { random } from '../../lib/procedural';
+import { LEAF_FILL, type LeafCell, leafPlace } from './foliage';
 
 type Vec = readonly [number, number, number];
 
@@ -23,21 +24,26 @@ const LEAF = {
 	hosta: { deep: [0.017, 0.045, 0.014], fresh: [0.052, 0.112, 0.03], dry: [0.16, 0.1, 0.034] },
 } as const;
 
+/** The place in the leaves' picture that leaves a color as it is. */
+const PLAIN = leafPlace('plain', 0.5, 0);
+
 /** Points a plant's triangles are gathered in, with a normal and a color for each vertex. */
 class Leaves {
 	private readonly positions: number[] = [];
 	private readonly normals: number[] = [];
 	private readonly colors: number[] = [];
+	private readonly uvs: number[] = [];
 	private readonly indices: number[] = [];
 
-	/** Adds a vertex and gives its index. */
-	add(at: Vec, normal: Vec, color: Vec): number {
+	/** Adds a vertex and gives its index. `uv` is its place in the leaves' picture, plain if none is given. */
+	add(at: Vec, normal: Vec, color: Vec, uv: readonly [number, number] = PLAIN): number {
 		this.positions.push(...at);
 		// A leaf is lit from the sky it lies open to, so its normal leans up from its own face.
 		const [x, y, z] = [normal[0], normal[1] + 0.35, normal[2]];
 		const size = Math.hypot(x, y, z) || 1;
 		this.normals.push(x / size, y / size, z / size);
 		this.colors.push(...color);
+		this.uvs.push(...uv);
 		return this.positions.length / 3 - 1;
 	}
 
@@ -46,13 +52,13 @@ class Leaves {
 		this.indices.push(a, b, c);
 	}
 
-	/** The mesh, whose texture coordinates are all zero, since the vertices carry the colors. */
+	/** The mesh. The vertices carry the plant's colors, and the leaves' picture goes over them. */
 	arrays(): MeshArrays {
 		return {
 			positions: new Float32Array(this.positions),
 			normals: new Float32Array(this.normals),
 			colors: new Float32Array(this.colors),
-			uvs: new Float32Array((this.positions.length / 3) * 2),
+			uvs: new Float32Array(this.uvs),
 			indices: new Uint32Array(this.indices),
 		};
 	}
@@ -209,26 +215,25 @@ const SHRUB = [
 	{ leaves: 60, long: 0.43, wide: 0.5, sides: 3 },
 ] as const;
 /**
- * The errors of the low shrub's lower levels, in meters: the first draws each leaf as a diamond, and
+ * The errors of the low shrub's lower levels, in meters: the first draws each leaf as one flat piece, and
  * the others hold fewer leaves.
  */
 export const SHRUB_ERRORS = [0.005, ...LEAFY_ERRORS] as const;
 /** How far a shrub reaches at a size of one, and how high it stands, in meters. */
 const SHRUB_ROOM = { reach: 0.62, height: 0.56 } as const;
 /**
- * A shrub leaf's outline, seen close up, round from its root: how far along the leaf each point lies,
- * how far across it, as a share of its half width, and its share of the leaf's light.
+ * A shrub leaf's rows of points, seen close up: how far along the leaf each row lies and its share of
+ * the leaf's light. The leaves' picture cuts the leaf's own outline out of them.
  */
-const OUTLINE = [
-	[-0.05, 0, 0.4],
-	[0.12, -0.72, 0.8],
-	[0.42, -1, 1],
-	[0.76, -0.62, 1.1],
-	[1, 0, 1.2],
-	[0.72, 0.66, 0.95],
-	[0.38, 1, 0.85],
-	[0.1, 0.7, 0.7],
+const LEAF_ROWS = [
+	[0, 0.6],
+	[0.5, 1],
+	[1, 1.2],
 ] as const;
+/** How far a leaf's points stand past its outline, so the picture's cell lies wholly on them. */
+const PAST = 1 / LEAF_FILL;
+/** The share of the shrub's leaves that grow deep inside a clump, and the light that reaches them. */
+const INNER = { every: 5, depth: 0.74, light: 0.4 } as const;
 /** The clumps that a shrub's leaves gather in. */
 const CLUMPS = 6;
 
@@ -274,7 +279,9 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 			const flat = Math.sqrt(1 - up * up);
 			const out: Vec = [Math.cos(turn) * flat, up, Math.sin(turn) * flat];
 			// Longer leaves root further in, so each level keeps the clump's outline.
-			const radius = size * (0.98 + 0.2 * next()) - 0.45 * long * reach;
+			const inner = k % INNER.every === INNER.every - 1;
+			const radius =
+				(size * (0.98 + 0.2 * next()) - 0.45 * long * reach) * (inner ? INNER.depth : 1);
 			const root: Vec = [
 				at[0] + out[0] * radius,
 				Math.max(-0.03, at[1] + out[1] * radius),
@@ -294,7 +301,8 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 			) as unknown as Vec;
 			const length = long * reach * (0.75 + 0.45 * next());
 			const half = length * wide;
-			const light = (0.3 + 0.5 * Math.max(0, up)) * (0.65 + 0.7 * next());
+			const light =
+				(0.24 + 0.62 * Math.max(0, up)) * (0.65 + 0.7 * next()) * (inner ? INNER.light : 1);
 			const point = (t: number, w: number, lift: number): Vec => [
 				root[0] + along[0] * t * length + side[0] * w * half + out[0] * lift,
 				root[1] + along[1] * t * length + side[1] * w * half + out[1] * lift,
@@ -303,29 +311,41 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 			// Some leaves are yellower and some bluer than the rest.
 			const warm = 0.3 * (((k * 0.618034) % 1) - 0.5);
 			const shade = (value: number): Vec => [value * (1 + warm), value, value * (1 - warm)];
-			if (level > 0) {
+			if (level > 1) {
 				const tip = leaves.add(point(1, 0, 0), out, shade(light * 1.2));
 				const left = leaves.add(point(0.42, -1, 0.1 * half), out, shade(light));
 				const right = leaves.add(point(0.36, 1, 0.1 * half), out, shade(light * 0.8));
 				leaves.face(left, right, tip);
-				if (level === 1)
-					leaves.face(right, left, leaves.add(point(-0.15, 0, 0), out, shade(light * 0.4)));
 				continue;
 			}
-			// Close up, a leaf has a round outline that ends in a point, and its halves fold up from the
-			// midrib, so each half takes the light its own way.
-			const curl = (0.05 + 0.12 * Math.abs(swing)) * half;
-			const middle = leaves.add(point(0.45, 0, -0.16 * half), out, shade(light * 0.72));
-			const edge = OUTLINE.map(([t, w, tone]) => {
-				const open = [0, 1, 2].map(
-					(a) => (out[a] as number) - 0.45 * Math.sign(w) * (side[a] as number),
-				) as unknown as Vec;
-				const lift = 0.3 * half * Math.abs(w) - curl * t * t;
-				return leaves.add(point(t, w, lift), open, shade(light * tone));
-			});
-			edge.forEach((from, e) => {
-				leaves.face(middle, edge[(e + 1) % edge.length] as number, from);
-			});
+			// Close by, the leaf wears its picture. Its halves fold up from the midrib and its tip bows
+			// down, so each half takes the light its own way. Farther off one flat piece carries it.
+			const cell: LeafCell = k % 3 === 0 ? 'worn' : 'shrub';
+			const curl = (0.12 + 0.2 * Math.abs(swing)) * half;
+			const rows = level === 0 ? LEAF_ROWS : [LEAF_ROWS[0], LEAF_ROWS[2]];
+			const across = level === 0 ? [-1, 0, 1] : [-1, 1];
+			const grid = rows.map(([t, tone]) =>
+				across.map((w) => {
+					const open = [0, 1, 2].map(
+						(a) => (out[a] as number) - (level === 0 ? 0.45 : 0.2) * w * (side[a] as number),
+					) as unknown as Vec;
+					const along = 0.5 + (t - 0.5) * PAST;
+					const fold = level === 0 ? 0.32 * half * Math.abs(w) : 0.1 * half;
+					return leaves.add(
+						point(along, w * PAST, fold - curl * along * along),
+						open,
+						// The picture is a little darker than the leaf's own color.
+						shade(light * tone * 1.25),
+						leafPlace(cell, along, w * PAST),
+					);
+				}),
+			);
+			for (let row = 1; row < grid.length; row++)
+				for (let c = 1; c < across.length; c++) {
+					const [from, to] = [grid[row - 1] as number[], grid[row] as number[]];
+					leaves.face(from[c - 1] as number, from[c] as number, to[c - 1] as number);
+					leaves.face(from[c] as number, to[c] as number, to[c - 1] as number);
+				}
 		}
 	}
 	return leaves.arrays();
@@ -373,11 +393,7 @@ export function hosta(shape: number, level: LeafyLevel = 0): MeshArrays {
 				// The halves fold up from the midrib, and the edge waves.
 				const lift =
 					half * (0.42 * Math.abs(u) - 0.24 * u * u) + 0.006 * Math.sin(t * 14 + f) * u * u;
-				const tone = mix(
-					LEAF.hosta.deep,
-					LEAF.hosta.fresh,
-					lit * (0.35 + 0.65 * t) * (c % 2 === 0 ? 1 : 0.72),
-				);
+				const tone = mix(LEAF.hosta.deep, LEAF.hosta.fresh, lit * (0.35 + 0.65 * t));
 				const dried = Math.min(1, Math.max(0, wilt * (1.7 * t - 0.75 + 0.6 * Math.abs(u))));
 				row.push(
 					leaves.add(
@@ -387,7 +403,8 @@ export function hosta(shape: number, level: LeafyLevel = 0): MeshArrays {
 							at[2] + side[2] * half * u + up[2] * lift,
 						],
 						[up[0] - side[0] * u * 0.35, up[1], up[2] - side[2] * u * 0.35],
-						mix(tone, LEAF.hosta.dry, dried),
+						mix(tone, LEAF.hosta.dry, dried).map((part) => part * 1.25) as unknown as Vec,
+						leafPlace('hosta', t, u),
 					),
 				);
 			}
