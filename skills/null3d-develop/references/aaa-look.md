@@ -1,6 +1,8 @@
 # Techniques for the AAA look
 
-The full list of what the engine can draw, grouped, with when to use it and the setting. The engine docs page `guides/aaa-look` has the same list with links and a start sketch. Read this file before you build a new scene, and after a port.
+These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the device can run it. Only a quality preset or the engine's quality control turns one off, at runtime, when the measured frame rate requires it.
+
+Each table gives when to use a technique and its setting. The engine docs page `guides/aaa-look` has the same list with links and a start sketch. Read this file before you build a new scene, and after a port.
 
 ## Contents
 
@@ -19,7 +21,7 @@ The full list of what the engine can draw, grouped, with when to use it and the 
 1. Write down the scene's subjects: sky, sun, rooms, rock, plants, water, cloth, people, lamps, fast motion.
 2. Go through each table. Write one line for each technique: on, or "no subject".
 3. "No subject" is the only reason to leave a technique out. Cost and phones are not reasons.
-4. Turn on every technique of the list in the first version. Give the user the list with the result.
+4. Turn on every technique of the list in the first version. Give the user the list with the result. Some do the same job, so take one of each: one tone curve, the live sky or an HDRI, and MSAA or temporal anti-aliasing. Compare the last two on a moving picture.
 5. Leave turning off to the quality presets and the frame-budget governor. Do not write a lighter version for phones.
 6. When the frame rate is too low, first remove cost that nobody sees: triangles too small to notice, or too many lamps with shadows (`references/performance.md`).
 7. A product page or a scene with a drawn style still uses the list. Its art direction sets how strong each technique is.
@@ -62,7 +64,7 @@ The full list of what the engine can draw, grouped, with when to use it and the 
 
 | Technique | When to use it | Setting |
 | --- | --- | --- |
-| Full material maps | Every surface near the camera | `map`, `normalMap`, `roughnessMap` and `aoMap` (`api/materials#texture-maps`) |
+| Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` (`api/materials#texture-maps`) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` (`guides/assets-pipeline#the-roughness-bake`) |
@@ -98,7 +100,8 @@ The full list of what the engine can draw, grouped, with when to use it and the 
 
 | Technique | When to use it | Setting |
 | --- | --- | --- |
-| Rivers and lakes with foam, caustics and refraction | Still and running water | `createWater` (`api/water`) |
+| Rivers and lakes with foam and refraction | Still and running water | `createWater` (`api/water`) |
+| Caustics | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
 | Open sea | Coasts and ships | `createOcean` (`api/water#the-ocean`) |
 | Waterfalls | Cliffs and weirs | `createWaterfall` (`api/water#waterfalls`) |
 | The view from under the water | A camera that can dive | `createUnderwater` (`api/water#the-view-from-under-the-water`) |
@@ -106,6 +109,8 @@ The full list of what the engine can draw, grouped, with when to use it and the 
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` (`api/post#screen-space-reflections`) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
+| See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
+| Gaussian splats | Places and objects captured from photographs | `api/splats` |
 
 ## 7. Camera and finish
 
@@ -117,11 +122,12 @@ The full list of what the engine can draw, grouped, with when to use it and the 
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA (`concepts/quality-presets#anti-aliasing`) |
-| Temporal anti-aliasing | Leaves and highlights that shimmer. It softens the picture | `taa: true` (`api/post#temporal-anti-aliasing`) |
+| Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` (`api/post#temporal-anti-aliasing`) |
 | Sharpening | Every scene. Reduce it when outlines look bright | `sharpen` (`api/post#sharpening`) |
 | Vignette | Every scene, so weak that nobody sees it | `vignette` (`api/post#vignette`) |
 | Depth of field | Close shots. In a wide view, it makes the place look like a toy | `dof` (`api/post#depth-of-field`) |
 | Motion blur | Fast scenes, such as races, with a switch for the player | `motionBlur` (`api/post#motion-blur`) |
+| Outlines | An object that the player points at or picks | `outline` (`api/post#outlines`) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` (`api/cameras#focal-length`) |
 | Film grain and an anamorphic streak | Moody scenes | Copy `guides/lens-kit` |
 
@@ -147,7 +153,9 @@ These techniques are missing. Some have a substitute.
 | Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |
 | Lens flares | The streak of the lens kit |
 | Wide color and HDR output | Nothing. The canvas is 8-bit sRGB |
-| Ray tracing, mesh shaders and learned upscaling | Nothing. Browsers do not offer them to a page |
+| Hardware ray tracing | A live bounce, reflection probes, mirrors and screen-space reflections |
+| Mesh shaders | Cluster levels |
+| Learned upscaling | The spatial upscaler, which the presets run |
 
 ## 9. Check the result
 

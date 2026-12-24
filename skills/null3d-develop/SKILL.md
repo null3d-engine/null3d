@@ -91,11 +91,11 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 ### A new scene looks AAA by default
 
-The user does not have to ask for it.
+The user need not ask. These techniques are not optional.
 
 1. Before you build, list the techniques in `references/aaa-look.md` whose subject the scene contains.
 2. Turn all of them on in the first version. "No subject", such as rain in a dry scene, is the only reason to leave one out.
-3. Leave turning off to the quality presets. Never drop a technique for its cost, and never write a lighter look for phones.
+3. Only the presets and the governor turn one off, at runtime. Never drop one for cost or phones.
 4. Give the list in your summary.
 
 ### A first visit on a phone
@@ -146,7 +146,7 @@ A request may name an effect and no engine feature. Find how to build it before 
 - The cost it may take, in milliseconds per frame or lowest frame rate.
 
 1. Search first: the docs page (section 1), `references/api-quickref.md`, then the add-on table in section 6.
-2. Use only calls and options that the docs or type declarations show; never invent one. Tell the user about a limit that the request meets.
+2. Use only calls and options that the docs or type declarations show; never invent one. Tell the user about a limit that the request meets; use the page's workaround.
 3. If no page covers the need, build it above the public API: a custom material, vertex offset, post effect or render pass. Keep that code in the project; never imitate engine API, which breaks on the next update.
 4. Never write a second version of a feature in the add-on table. A hand-rolled copy gets no fixes.
 5. Say in your summary what the engine does not do, what you used instead, and which code lives in the project.
