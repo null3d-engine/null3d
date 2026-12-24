@@ -84,7 +84,7 @@ import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
-import { createStones, type Obstacle } from './stones';
+import { createStones, lipStones, type Obstacle } from './stones';
 import { loadScans } from './surfaces';
 import { placeValley } from './valley';
 
@@ -630,6 +630,9 @@ export default defineSketch(async (ctx) => {
 						// spray that climbs round its foot.
 						fadeBelow: CLOUD_TOP + FALL.melt,
 						fadeDepth: FALL.melt,
+						clearDepth: FALL.clear,
+						clearColor: FALL.color,
+						stones: lipStones(x).map(({ along, size }) => [along, size] as const),
 						// The cloud draws the bright mist at each fall's foot, so the fall makes none of its
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,

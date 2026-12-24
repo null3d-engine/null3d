@@ -34,7 +34,7 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 const mossyRockWgsl = /* wgsl */ `
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -88,13 +88,30 @@ fn surface(input: SurfaceInput) -> Surface {
         rockBump += vec3f(d.x * 2.0 - 1.0, d.y * 2.0 - 1.0, 0.0) * axes.z;
     }
 
+    if (material.worn > 0.0) {
+        // Water has worn the stone round and smooth. It keeps the scan's fine grain, a few broad
+        // flats and one or two long cracks.
+        let split = smoothstep(0.4, 0.6, value3(p * 1.1 + 9.0)) - 0.5;
+        rockBump = rockBump * 0.3 + split * vec3f(0.22, 0.12, -0.18) * material.worn;
+        let wander = p * 0.45 + 0.12 * (value3(p * 2.9 + 5.0) - 0.5);
+        let crack = 1.0 - smoothstep(0.002, 0.009, abs(value3(wander + 51.0) - 0.5));
+        // Its color drifts softly from cool to warm, and pale lichen grows in patches on the dry stone.
+        let drift = mix(vec3f(0.84, 0.88, 0.92), vec3f(1.16, 1.08, 0.94), smoothstep(0.3, 0.7, value3(p * 0.9 + 33.0)));
+        let spots = value3(p * 7.0 + 3.0) + 0.4 * value3(p * 19.0) - 0.2;
+        let lichen = smoothstep(0.56, 0.66, spots) * smoothstep(0.5, 0.68, value3(p * 1.3 + 71.0));
+        let grain = mix(vec3f(1.0), rock.rgb / ROCK_MEAN, 0.45);
+        let skin = mix(grain * drift, vec3f(2.0, 2.05, 1.75), 0.55 * lichen) * (1.0 - 0.6 * crack);
+        rock = vec4f(mix(rock.rgb, ROCK_MEAN * skin, material.worn), rock.a);
+    }
     let broad = value3(p * 0.6);
     let fine = value3(p * 3.1);
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
     let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * material.growth;
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
     let ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
-    var share = max(max(painted, ledge), material.moss) + 0.22 * fine;
+    // On a boulder it thins out over the proud places of the top.
+    let sheltered = mix(1.0, 1.1 - 0.35 * smoothstep(0.45, 0.9, rock.a), material.worn);
+    var share = max(max(painted, ledge * sheltered), material.moss) + 0.22 * fine;
     var color = tone * rock.rgb / ROCK_MEAN;
     var roughness = rockDetail.x;
     var occlusion = rockDetail.y;
@@ -131,10 +148,15 @@ fn surface(input: SurfaceInput) -> Surface {
         roughness = mix(roughness, 0.92, w);
         occlusion = mix(occlusion, 0.5 + 0.5 * d.w, w);
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
-        bump = mix(bump, along * 1.7, w);
+        bump = mix(bump, along * mix(1.7, 0.5, material.worn), w);
     }
     // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
     var wet = material.wet;
+    // A stone at the water is wet in a band over it, with an uneven edge, and dry above that.
+    if (material.splash > 0.0) {
+        let line = material.splash * (0.35 + 1.3 * value3(vec3f(p.x * 2.3, 0.0, p.z * 2.3) + 41.0));
+        wet *= 1.0 - smoothstep(0.55 * line, 1.15 * line, p.y - material.water);
+    }
     if (material.seeps > 0.0) {
         let run = value3(vec3f(p.x * 0.5, p.y * 0.035, p.z * 0.5) + 3.0);
         let ragged = value3(vec3f(p.x * 3.3, p.y * 0.14, p.z * 3.3));
@@ -155,8 +177,9 @@ fn surface(input: SurfaceInput) -> Surface {
         let soaked = material.damp * (1.0 - smoothstep(material.dampTo, material.dampFrom, height));
         s.baseColor *= mix(vec3f(1.0), vec3f(0.3, 0.34, 0.38), soaked);
     }
-    // Wet rock shines above the water alone.
-    s.roughness = mix(roughness, 0.3, wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    // Dry rock is rough. A boulder's wet band shines above the water alone, and a wall's damp
+    // streaks have only a dull sheen.
+    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.6, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
     s.occlusion = occlusion;
     return s;
 }
@@ -181,6 +204,10 @@ export interface MossyRock {
 	readonly weeps?: number;
 	/** How much moss grows in the cracks that run down the face, from 0 to 1. */
 	readonly crevices?: number;
+	/** How far the rock is a worn boulder, from 0 to 1: smooth, with few cracks, soft colors and lichen. */
+	readonly worn?: number;
+	/** How high over the water a wet rock's dark band reaches, in meters: 0 for a rock wet all over. */
+	readonly splash?: number;
 	/**
 	 * How dark the rock turns toward its damp foot, from 0, for none, to 1, and the heights at which
 	 * it starts to and is as dark as it gets.
@@ -211,6 +238,8 @@ export const mossyRock = (
 		seeps = 0,
 		weeps = 0,
 		crevices = 0,
+		worn = 0,
+		splash = 0,
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
 		ledges = 0,
@@ -237,6 +266,8 @@ export const mossyRock = (
 			dampTo: damp.to,
 			weeps,
 			crevices,
+			worn,
+			splash,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
@@ -248,14 +279,18 @@ export function whitened(arrays: MeshArrays): MeshArrays {
 }
 
 /**
- * The dark, weathered stone of the finished rock models, with moss on what faces up; `wet` as
- * `mossyRock` takes it.
+ * The dark, weathered stone of the finished rock models: worn round and smooth, moss on
+ * what faces up, and a dark wet band where one stands in the creek.
  */
-export const boulderRock = (
-	materials: SketchContext['materials'],
-	scans: Scans,
-	wet = 0,
-): Material => mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3, wet });
+export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
+	mossyRock(materials, scans, {
+		rockTile: 0.9,
+		tone: '#5d5a54',
+		ledges: 1.6,
+		worn: 1,
+		wet: 0.85,
+		splash: 0.2,
+	});
 
 /**
  * Stands one mesh of rock at the scene's origin. It draws as a batch of one copy, so it shares the GPU
