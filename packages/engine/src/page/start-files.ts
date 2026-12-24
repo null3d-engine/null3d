@@ -123,6 +123,34 @@ export function heldMaterialsFor(): string | undefined {
 	return url.href;
 }
 
+/** The addresses that a sketch's thread reads: its module's, the page's and its materials list's. */
+export interface SketchAddresses {
+	/** The sketch module's address, which a recording keeps and a replay compares. */
+	sketchUrl: string;
+	/** The page's address, which the sketch's relative asset addresses resolve against. */
+	pageUrl: string;
+	/**
+	 * The address of the file that lists the sketch's custom materials, which the sketch downloads
+	 * while marked work holds the first frame (`heldMaterialsFor`).
+	 */
+	heldMaterials?: string;
+}
+
+/**
+ * The addresses that the page hands the sketch at `sketchUrl`, on the page at `pageUrl` or, with
+ * none, at the sketch's own address.
+ */
+export function sketchAddresses(sketchUrl: string, pageUrl: string | undefined): SketchAddresses {
+	const heldMaterials = heldMaterialsFor();
+	return { sketchUrl, pageUrl: pageUrl ?? sketchUrl, ...(heldMaterials && { heldMaterials }) };
+}
+
+/** The addresses of a start message that the sketch's thread hands its runner. */
+export function addressesOf(message: SketchAddresses): SketchAddresses {
+	const { sketchUrl, pageUrl, heldMaterials } = message;
+	return { sketchUrl, pageUrl, ...(heldMaterials !== undefined && { heldMaterials }) };
+}
+
 /**
  * The files that `list`, the text of the file at `listUrl` that `heldMaterialsFor` names, lists
  * for the sketch at `sketchUrl` on the GPU path `path` with the device's shader `bits`, as absolute

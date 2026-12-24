@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
+	addressesOf,
 	heldMaterialFiles,
 	heldMaterialsFor,
 	materialFilesFor,
 	START_FILES_SLOT,
+	sketchAddresses,
 	sketchKey,
 	startFilesFor,
 } from './start-files';
@@ -153,5 +155,23 @@ describe('the held materials', () => {
 		expect(heldMaterialFiles({ webgpu: 3 }, list, 'webgpu', 0, sketch)).toEqual([]);
 		const damaged = { webgpu: { './sketch-a1.js': { '0': [7, './m.js'] } } };
 		expect(heldMaterialFiles(damaged, list, 'webgpu', 0, sketch)).toEqual([at('m.js')]);
+	});
+
+	it("go from the page's start message to the sketch's runner with the sketch's other addresses", () => {
+		const sketch = at('sketch-a1.js');
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js'), held: 1 };
+		const handed = sketchAddresses(sketch, undefined);
+		expect(handed).toEqual({
+			sketchUrl: sketch,
+			pageUrl: sketch,
+			heldMaterials: at('early-core-a1-materials.json'),
+		});
+		// The sketch's thread hands its runner the addresses of the start message, and nothing else.
+		expect(addressesOf({ ...handed, type: 'init', data: '{}' } as typeof handed)).toEqual(handed);
+		// A build that wrote no list hands none on.
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js') };
+		const plain = sketchAddresses(sketch, at('page.html'));
+		expect(plain).toEqual({ sketchUrl: sketch, pageUrl: at('page.html') });
+		expect(addressesOf(plain)).toEqual(plain);
 	});
 });

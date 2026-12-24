@@ -59,6 +59,7 @@ import {
 	materialTableWarning,
 	type SceneOutput,
 } from '../page/limits';
+import type { SketchAddresses } from '../page/start-files';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import {
 	CALIBRATION_LIMIT_MS,
@@ -253,7 +254,7 @@ interface PresetSwitch {
 /** The longest that frames draw nothing so the meter reads the display's rate, in ms. */
 const DISPLAY_READ_MS = 1200;
 
-export interface SketchCore {
+export interface SketchCore extends SketchAddresses {
 	glue: CoreGlue;
 	memory: WebAssembly.Memory;
 	/** The control block: the canvas size and input in, the published draw lists out. */
@@ -295,15 +296,6 @@ export interface SketchCore {
 	 * reads from the control block after each frame.
 	 */
 	twoStepProbe: boolean;
-	/** The page's address, which the sketch's relative asset addresses resolve against. */
-	pageUrl: string;
-	/** The sketch module's address, which a recording keeps and a replay compares. */
-	sketchUrl: string;
-	/**
-	 * The address of the file that lists the sketch's custom materials, which the runner downloads
-	 * while marked work holds the first sight (`heldMaterialsFor`).
-	 */
-	heldMaterials?: string;
 	/** The start data that the page passed, as JSON text, which the sketch reads as `ctx.data`. */
 	data?: string;
 	/**

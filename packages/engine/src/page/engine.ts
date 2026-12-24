@@ -186,10 +186,10 @@ import { watchPreferences } from './preferences';
 import { checkedPreset, readPresetChoice, savePresetChoice } from './preset-store';
 import { ReadinessMarks } from './readiness-marks';
 import {
-	heldMaterialsFor,
 	materialFilesFor,
 	prefetchStartFiles,
 	type StartFileRole,
+	sketchAddresses,
 	sketchKey,
 	startFilesFor,
 } from './start-files';
@@ -4219,7 +4219,7 @@ async function startEngine(
 		const materialFiles = materialFilesFor(tier, device.shaderBits, sketchUrl);
 		// A build without a list of its shaders names them in a file that the sketch reads only
 		// while marked work holds the first frame, so no page downloads them at its start.
-		const heldMaterials = heldMaterialsFor();
+		const addresses = sketchAddresses(sketchUrl, pageUrl);
 		if (sketchOnPage) prefetchStartFiles(materialFiles);
 		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
@@ -4501,9 +4501,7 @@ async function startEngine(
 					applyQuality: events.quality,
 					capabilities,
 					...senders,
-					pageUrl: pageUrl ?? sketchUrl,
-					sketchUrl,
-					heldMaterials,
+					...addresses,
 					data: modes.sketchData,
 					maxTargetFps: maxTarget,
 					threads: engineThreads,
@@ -4586,9 +4584,7 @@ async function startEngine(
 				taskPorts,
 				type: 'init',
 				...handoff,
-				sketchUrl,
-				heldMaterials,
-				pageUrl: pageUrl ?? sketchUrl,
+				...addresses,
 				data: modes.sketchData,
 				keyCodes: KEY_CODES,
 				jobWorkers,
