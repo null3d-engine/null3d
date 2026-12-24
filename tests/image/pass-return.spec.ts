@@ -1,0 +1,23 @@
+// A full-screen pass and a custom effect go and come back with the same shader, on each GPU path.
+// The engine frees the shader program of one that goes, so one that comes back needs a new program.
+// Each time that it shows, the picture must be the same as the first time.
+import { expect, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+interface ReturnResult {
+	error?: string;
+	seen: { with: number; without: number };
+	odd: number;
+	differs: boolean;
+}
+
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	for (const kind of ['pass', 'effect'] as const)
+		test(`the ${kind} that comes back draws as it did before, on ${gpu}`, async ({ page }) => {
+			await page.goto(`pass-return.html?gpu=${gpu}&kind=${kind}`);
+			const result = await pageResult<ReturnResult>(page, 60_000);
+			expect(result.error).toBeUndefined();
+			expect(result.seen).toEqual({ with: 3, without: 4 });
+			expect(result.differs).toBe(true);
+			expect(result.odd).toBe(0);
+		});

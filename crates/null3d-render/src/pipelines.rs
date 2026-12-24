@@ -549,6 +549,9 @@ pub struct PipelineCache {
     released: Vec<u32>,
 }
 
+/// A pipeline that its owner keeps, with the key that it asked for.
+pub(crate) type KeptPipeline = Option<(PipelineKey, u32)>;
+
 /// The template of a released key, which no pipeline has, so no key asks for it again.
 const RELEASED: u32 = u32::MAX;
 
@@ -564,6 +567,20 @@ impl PipelineCache {
             }
         };
         index as u32 + 1
+    }
+
+    /// The id of a key's pipeline, which `slot` keeps, so an owner that asks for the same key in
+    /// every frame compares no other key. A slot asks again when its key changed, or when
+    /// [`PipelineCache::release`] took its pipeline.
+    pub(crate) fn keep(&mut self, slot: &mut KeptPipeline, key: PipelineKey) -> u32 {
+        match *slot {
+            Some((asked, id)) if asked == key && self.keys[id as usize - 1] == key => id,
+            _ => {
+                let id = self.id(key);
+                *slot = Some((key, id));
+                id
+            }
+        }
     }
 
     /// Records the creation of every pipeline that the GPU does not have yet, in id order, in the
