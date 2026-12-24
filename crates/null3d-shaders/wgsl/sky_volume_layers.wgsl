@@ -124,6 +124,16 @@ const SURFACE_ALPHA: f32 = 0.97;
 const SOLID_LO: f32 = 0.35;
 const SOLID_HI: f32 = 0.70;
 
+/// The walk that places a tower's surface in fine detail, in kilometres: how far it looks to each
+/// side of the coarse entry, its step and the most steps, and how far from the coarse entry a
+/// crossing still counts.
+const ENTRY_WINDOW: f32 = 0.06;
+const ENTRY_STEP: f32 = 0.016;
+const ENTRY_STEPS: u32 = 8u;
+const ENTRY_TRUST: f32 = 0.045;
+/// How far into the layers' shell a tower still takes a surface, in kilometres.
+const SURFACE_REACH: f32 = 16.384;
+
 /// How far the coverage field slides along its vertical axis in one tower lifetime.
 const WEATHER_AGE: f32 = 8.0;
 
@@ -806,17 +816,18 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
             s0 = s1;
         }
     }
-    // The first body crossing, found by a fixed-step walk from the near end, so a coarse step
-    // cannot skip a narrow island lobe and take the surface on a grid-dependent band.
-    if (values.cloud_layers[0].shape.w > 0.0) {
-        let walk = 0.016;
-        var lo = near;
+    // The first body crossing in fine detail, found by a walk of short steps around the coarse
+    // entry. A crossing farther from that entry would jump from frame to frame, so it does not
+    // count. A ray with no coarse entry takes no surface, nor does one whose entry lies too far in.
+    if (coarse_hit >= 0.0 && coarse_hit <= near + SURFACE_REACH) {
+        let last = min(far, coarse_hit + ENTRY_WINDOW);
+        var lo = max(near, coarse_hit - ENTRY_WINDOW);
         var lo_sample = density_at((d * lo).xz, length(camera + d * lo) - bottom, pixel * lo, lo, true);
         var hi = lo;
         var found = false;
-        for (var w = 0u; w < 1024u; w++) {
-            hi = lo + walk;
-            if (hi >= far) {
+        for (var w = 0u; w < ENTRY_STEPS; w++) {
+            hi = lo + ENTRY_STEP;
+            if (hi >= last) {
                 break;
             }
             let at = density_at((d * hi).xz, length(camera + d * hi) - bottom, pixel * hi, hi, true);
@@ -827,6 +838,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
             lo = hi;
             lo_sample = at;
         }
+        var hit = coarse_hit;
         if (found) {
             for (var b = 0u; b < 8u && (hi - lo) > 0.006; b++) {
                 let mid = 0.5 * (lo + hi);
@@ -843,66 +855,66 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     lo = mid;
                 }
             }
-            var hit = 0.5 * (lo + hi);
-            if (coarse_hit >= 0.0 && abs(hit - coarse_hit) > 0.045) {
-                hit = coarse_hit;
+            let fine = 0.5 * (lo + hi);
+            if (abs(fine - coarse_hit) <= ENTRY_TRUST) {
+                hit = fine;
             }
-            let entry = density_at(
+        }
+        let entry = density_at(
+            (d * hit).xz,
+            length(camera + d * hit) - bottom,
+            pixel * hit,
+            hit,
+            true,
+        );
+        // Only a tower's body takes the surface; a deck crossing keeps the volumetric path.
+        if (entry.gate > 0.05
+            && length(camera + d * hit) - bottom > values.cloud_layers[0].heights.y + 0.30) {
+            let sh = surface_shade(
                 (d * hit).xz,
                 length(camera + d * hit) - bottom,
                 pixel * hit,
-                hit,
-                true,
+                d,
+                sun,
             );
-            // Only a tower's body takes the surface; a deck crossing keeps the volumetric path.
-            if (entry.gate > 0.05
-                && length(camera + d * hit) - bottom > values.cloud_layers[0].heights.y + 0.30) {
-                let sh = surface_shade(
-                    (d * hit).xz,
-                    length(camera + d * hit) - bottom,
-                    pixel * hit,
-                    d,
-                    sun,
-                );
-                shade_crest = sh.x;
-                shade_face = sh.y;
-                let pre_body = clamp(
-                    entry.density / max(values.cloud_layers[0].shape.x, 1e-4),
-                    0.0,
-                    1.0,
-                );
-                surface_solid = smoothstep(SOLID_LO, SOLID_HI, pre_body);
-                let smooth_hit = entry.light * (1.0 - handover_at(hit));
-                let surface_light = cloud_light(
-                    d,
-                    camera,
-                    hit,
-                    pixel * hit,
-                    smooth_hit,
-                    entry.up,
-                    shade_crest,
-                    shade_face,
-                    1.0,
-                    1.0,
-                    sun,
-                    moon,
-                    sun_phase,
-                    moon_phase,
-                    zenith,
-                    under,
-                );
-                if (surface_solid > 0.0) {
-                    let alpha = SURFACE_ALPHA * surface_solid;
-                    scattered += surface_light * alpha;
-                    weighted += hit * alpha;
-                    transmittance = 1.0 - alpha;
-                    entry_hit = hit;
-                    refined = true;
-                    t0 = hit;
-                    here = entry;
-                    sigma0 = entry.density * (1.0 - surface_solid) * (1.0 - handover_at(hit));
-                    smooth0 = smooth_hit;
-                }
+            shade_crest = sh.x;
+            shade_face = sh.y;
+            let pre_body = clamp(
+                entry.density / max(values.cloud_layers[0].shape.x, 1e-4),
+                0.0,
+                1.0,
+            );
+            surface_solid = smoothstep(SOLID_LO, SOLID_HI, pre_body);
+            let smooth_hit = entry.light * (1.0 - handover_at(hit));
+            let surface_light = cloud_light(
+                d,
+                camera,
+                hit,
+                pixel * hit,
+                smooth_hit,
+                entry.up,
+                shade_crest,
+                shade_face,
+                1.0,
+                1.0,
+                sun,
+                moon,
+                sun_phase,
+                moon_phase,
+                zenith,
+                under,
+            );
+            if (surface_solid > 0.0) {
+                let alpha = SURFACE_ALPHA * surface_solid;
+                scattered += surface_light * alpha;
+                weighted += hit * alpha;
+                transmittance = 1.0 - alpha;
+                entry_hit = hit;
+                refined = true;
+                t0 = hit;
+                here = entry;
+                sigma0 = entry.density * (1.0 - surface_solid) * (1.0 - handover_at(hit));
+                smooth0 = smooth_hit;
             }
         }
     }
