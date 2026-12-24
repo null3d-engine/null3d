@@ -185,7 +185,7 @@ export default defineSketch(({ scene, time }) => {
 
 A directional light gives the sun's own light. The light of the sky around it comes from an environment. [`assets.skyEnvironment()`](assets.md#environments) makes one of the sky that `scene.setBackground({ sky })` draws, and it follows the sky as the sun moves.
 
-[`timeOfDay`](environment.md#time-of-day) gives the sun's direction, color and intensity for an hour, and the sky that matches them. At night it gives the moon, and a navy sky lit from the moon's place.
+[`timeOfDay`](environment.md#time-of-day) gives the sun's direction, color and intensity for an hour, and the sky that matches them. At night it gives the moon, and a navy sky lit from the moon's place. Between sunset and the moon's light its intensity is 0.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';
