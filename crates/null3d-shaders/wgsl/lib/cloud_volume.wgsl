@@ -1,6 +1,6 @@
 #define_import_path null3d::cloud_volume
 #import null3d::noise
-#import null3d::atmosphere::{cloud_body}
+#import null3d::atmosphere::{cloud_body, cloud_horizon_fade}
 
 // The sky's volumetric cloud tier: a ray marched through a slab of cloud noise, lit by the sky's
 // own sun, moon and overhead light. The flat layer that the lighter tiers draw is a plane of the
@@ -44,14 +44,19 @@ const CLOUD_PATTERN_TEXELS: f32 = 14400.0;
 const CLOUD_DRIFT_TEXELS: f32 = 8000.0;
 
 /// The lights that shade the clouds: the sun's and the moon's directions and their light at the
-/// camera, and the light of the sky overhead.
+/// camera, the light of the sky overhead, and the share of the light behind the clouds below which
+/// the march stops.
 struct CloudLight {
     sun_direction: vec3f,
     sun_light: vec3f,
     moon_direction: vec3f,
     moon_light: vec3f,
     ambient: vec3f,
+    opaque: f32,
 }
+
+/// The share of the light behind a cloud below which the rest of the cloud hardly shows.
+const CLOUD_OPAQUE: f32 = 0.02;
 
 /// The cloud settings, in the flat layer's names: the pattern's scale, its drift, the share of the
 /// sky that clouds cover and their density, and the elevation and time.
@@ -196,7 +201,7 @@ fn cloud_march(
     // The field's texels under the pixel where a step stands: the footprint in the flat layer's
     // place, scaled from the plane to the step's own distance along the ray.
     let spread = footprint * texels / elevation;
-    let horizon = smoothstep(0.0, 0.03 + 0.06 * field.place.x, d.y);
+    let horizon = cloud_horizon_fade(d.y, field.place.x);
     let sun_cos = dot(d, light.sun_direction);
     let moon_cos = dot(d, light.moon_direction);
     let sun_phase = cloud_phase(sun_cos);
@@ -241,7 +246,7 @@ fn cloud_march(
                 scattered += transmittance * lit * (CLOUD_REFLECTANCE * (1.0 - absorbed));
                 transmittance *= absorbed;
                 depth += amount * step_length;
-                if transmittance < 0.02 {
+                if transmittance < light.opaque {
                     break;
                 }
             }

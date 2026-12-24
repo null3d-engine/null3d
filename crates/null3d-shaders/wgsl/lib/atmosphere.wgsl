@@ -110,6 +110,60 @@ fn hg_phase(cos_theta: f32, g: f32) -> f32 {
     return ONE_OVER_FOUR_PI * ((1.0 - g_squared) * inverse);
 }
 
+/// The glow's light at its middle in a thin cloud, as a share of the light behind the cloud: a few
+/// times what the lit cloud sends, so the light's disc still stands out in it.
+const CLOUD_GLOW_PEAK: f32 = 1.4;
+
+/// The glow's width in a thin cloud, in radians. It grows slowly with the cloud's depth.
+const CLOUD_GLOW_WIDTH: f32 = 0.03;
+
+/// The share of a cloud's optical depth that takes light out of the glow. Drops turn most of the
+/// light that they meet by a small angle alone, so the glow reaches deeper into a cloud than the
+/// sharp picture of the light's disc.
+const CLOUD_GLOW_LOSS: f32 = 0.22;
+
+/// The share of the light behind a cloud below which no glow shows, so a march toward a light may
+/// stop there, and the cosine of the angle from a light within which its glow shows.
+const CLOUD_GLOW_ENDS: f32 = 1e-6;
+const CLOUD_GLOW_NEAR: f32 = 0.985;
+
+/// The light that a cloud passes on around a light behind it, as a share of that light, at
+/// `cos_theta` from it. `opacity` is the cloud's: a thin cloud shows the light's disc in a small
+/// glow, a deeper one a weaker and wider glow, and a thick one none. `sent` is the share that the
+/// cloud's own shading already sends that way, which the glow gives way to. `slant` is the length
+/// of the light's own way through the cloud over the view's (see `cloud_slant`).
+fn cloud_glow(cos_theta: f32, opacity: f32, sent: f32, slant: f32) -> f32 {
+    if opacity <= 0.0 || cos_theta < CLOUD_GLOW_NEAR {
+        return 0.0;
+    }
+    let left = max(1.0 - opacity, CLOUD_GLOW_ENDS);
+    let depth = -log(left) * slant;
+    let wide = CLOUD_GLOW_WIDTH * CLOUD_GLOW_WIDTH * sqrt(1.0 + depth);
+    let narrow = wide / (wide + 2.0 * (1.0 - cos_theta));
+    // A cloud with almost no depth has nothing to glow.
+    let strength = CLOUD_GLOW_PEAK * (1.0 - exp(-6.0 * depth)) * exp(-CLOUD_GLOW_LOSS * depth);
+    // The glow ends evenly at its edge and in a cloud too thick for it.
+    let edge = smoothstep(CLOUD_GLOW_NEAR, 1.0, cos_theta);
+    let reach = smoothstep(CLOUD_GLOW_ENDS, 8.0 * CLOUD_GLOW_ENDS, left);
+    let glow = strength * narrow * sqrt(narrow) * edge * reach;
+    return glow * glow / max(glow + sent, 1e-6);
+}
+
+/// How long the way through an even cloud is toward a light at height `toward`, over the way at
+/// height `height`, both the heights of unit directions. The way grows toward the horizon, and the
+/// light that glows came by its own way, so this keeps the glow centered on the light.
+fn cloud_slant(height: f32, toward: f32) -> f32 {
+    return clamp(height / max(toward, 0.02), 0.25, 4.0);
+}
+
+/// The opacity that a flat cloud of `opacity` has for a light's disc at `cos_theta` from the view.
+/// Drops turn light away from the sharp picture of a disc and into the light around it, so the disc
+/// goes out in a thinner cloud than the sky does.
+fn cloud_disc_opacity(cos_theta: f32, opacity: f32) -> f32 {
+    let disc = smoothstep(0.99966, 0.99996, cos_theta);
+    return 1.0 - pow(max(1.0 - opacity, 0.0), 1.0 + 4.0 * disc);
+}
+
 /// The gradient at a lattice corner, from a hash without sines, so every GPU makes the same
 /// clouds.
 fn cloud_gradient(i: vec2f) -> vec2f {
@@ -194,6 +248,12 @@ struct CloudCover {
     mask: f32,
 }
 
+/// The share of the clouds that draws at the height `height` of a unit direction, for clouds of the
+/// elevation setting `elevation`: they fade out toward the horizon.
+fn cloud_horizon_fade(height: f32, elevation: f32) -> f32 {
+    return smoothstep(0.0, 0.03 + 0.06 * elevation, height);
+}
+
 /// The flat cloud layer in the unit direction `d` above the horizon, from the sky's cloud values
 /// `clouds` (scale, speed, coverage, density) and `place` (elevation, time). `pixel` is the width
 /// of a pixel in radians, which sets how much of the noise the pixel resolves.
@@ -222,7 +282,7 @@ fn cloud_cover(d: vec3f, clouds: vec4f, place: vec4f, pixel: f32) -> CloudCover 
 
     // Clouds where the density rises above the coverage's threshold, faded at the horizon.
     let threshold = 1.0 - coverage;
-    let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * cloud_elevation, d.y);
+    let horizon_fade = cloud_horizon_fade(d.y, cloud_elevation);
     let mask = cloud_body(density - threshold, lost) * horizon_fade;
     return CloudCover(density, threshold, horizon_fade, mask);
 }

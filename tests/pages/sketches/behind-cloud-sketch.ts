@@ -1,0 +1,46 @@
+// The sun or the moon at an hour of the day, at the middle of the view, behind one even cloud of the
+// physical sky. `?hour=` is the hour, and `?light=` picks `sun` or `moon`. `?cloud=` picks the kind
+// of cloud: `none`, `broad` for the cloud of the cloud settings, which the page's `?cloudSteps=`
+// switch draws flat or as a volume, or `layer` for a layered cloud. `?density=` is the cloud's
+// density. The picture takes the hour's own exposure times `?open=`, as a scene opens its lens in the
+// dark, and `?look=film` adds the tone curve and the bloom of a scene.
+// `?auto` lets the engine meter the picture.
+import { type AtmosphereOptions, defineSketch, timeOfDay } from '@null3d/engine';
+
+const params = new URL(import.meta.url).searchParams;
+const cloud = params.get('cloud') ?? 'none';
+const density = Number(params.get('density') ?? 0.4);
+const film = params.get('look') === 'film';
+
+const CLOUDS: Record<string, AtmosphereOptions> = {
+	none: { cloudCoverage: 0 },
+	broad: { cloudCoverage: 1, cloudDensity: density, cloudSpeed: 0 },
+	layer: {
+		clouds: {
+			layers: [{ kind: 'stratus', base: 1500, thickness: 500, coverage: 1, density }],
+			wind: 0,
+			boil: 0,
+			growth: 0,
+		},
+	},
+};
+
+export default defineSketch(({ scene, post, quality }) => {
+	quality.set({ physicalSky: true });
+	const day = timeOfDay(Number(params.get('hour') ?? 12), { model: 'physical' });
+	const { sunPosition, moonPosition } = day.atmosphere;
+	post.set({
+		exposure: day.exposure * Number(params.get('open') ?? 1),
+		toneMapping: film ? 'agx' : 'none',
+		...(params.has('auto') && { autoExposure: {} }),
+		...(film && { bloom: { intensity: 0.3 } }),
+	});
+	scene.setActiveCamera(
+		scene.createPerspectiveCamera({
+			fov: 40,
+			position: [0, 0, 0],
+			target: params.get('light') === 'moon' ? moonPosition : sunPosition,
+		}),
+	);
+	scene.setBackground({ atmosphere: { ...day.atmosphere, stars: 0, ...CLOUDS[cloud] } });
+});

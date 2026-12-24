@@ -19,7 +19,7 @@
 #import null3d::backdrop::{Backdrop, box_corner}
 #import null3d::atmosphere::{PI, SkySettings, SkyWhole, sky_whole}
 #import null3d::fullscreen::{triangle}
-#import null3d::cloud_volume::{CloudField, CloudLight, cloud_march, cloud_start}
+#import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
 #import null3d::cloud_volume::{cloud_ray, cloud_stored}
 
@@ -92,6 +92,7 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
         -whole.sun_direction,
         vec3f(0.0),
         clear * max(whole.sun.z, 0.03),
+        CLOUD_OPAQUE,
     );
     let field = CloudField(
         vec4f(backdrop.clouds.x, backdrop.clouds.y, backdrop.clouds.z, backdrop.clouds.w),
