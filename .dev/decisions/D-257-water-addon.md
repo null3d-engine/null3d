@@ -548,6 +548,18 @@ after the column, over its lower part, so the water dissolves into them. A scene
 draws the mist at the fall's foot, as the Creek's does, passes `mist: 0`: the fall's puffs take
 the scene's spray light, not the cloud's, and drew a gray patch over the cloud's brighter mist.
 
+**The threads under a stone.** A stone on the lip leaves a notch in the fall. The first build drew
+each notch as two smooth white bands that met in a point. From 10 m away the Creek's fall then
+showed a clean zigzag. Now the two finest layers of threads cut the bands, in their cover as well as
+in their shade, so dark gaps show. Each thread ends at its own depth, so the notch has a ragged foot.
+The same threads start at the lip, and stand out most over the first meter.
+
+A few drops fall through the notch, in loose groups that come off its edges. Each column of drops
+has its own start and speed, because drops on an even grid read as perforated paper. Their cells
+count seconds and not meters, so the drops draw apart and grow longer as they fall faster. Where a
+pixel covers most of a drop, the drops give way to a faint veil. On the apron before the lip, the
+water keeps its soft froth.
+
 **The spray.** The water add-on depends on `@null3d/particles` at the exact version. As
 [D-173](D-173-addon-hooks.md) allows, the grass add-on depends on the wind add-on the same way. A
 fall makes four systems. A froth stands over the brink, and small drops fly off the column. The mist
