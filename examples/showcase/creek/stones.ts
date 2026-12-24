@@ -92,6 +92,9 @@ const WAKE = {
  * stands over the ground, as a share of its size, in the stream and on the bank; the shares of them
  * that the largest and the middle boulder take; how far each tips, in radians at the most; and how
  * much deeper a copy of the largest boulder lies, in meters, as long as it stands `proud` of the water.
+ * Between the two x of `low.reach` only the stones that stand at least `low.clear` out of the water
+ * are there, since the camera comes down to the stream on that stretch and the lip's view looks over it:
+ * from low over the water a sunken boulder's shaded side reads as a hole in the stream.
  */
 const ROCKS = {
 	crown: { stream: [0.55, 0.78], bank: [0.4, 0.62] },
@@ -99,6 +102,7 @@ const ROCKS = {
 	tilt: 0.16,
 	deeper: 0.2,
 	proud: 0.25,
+	low: { reach: [8.5, 17.5], clear: 0.05 },
 } as const;
 
 const { smoothstep } = math;
@@ -552,26 +556,33 @@ export function createStones(
 			model: 0 | 1 | 2;
 			y: number;
 			tilt: number;
+			/** True for a stone that is left out; it still takes its turn, so the others keep theirs. */
+			sunken?: boolean;
 		}[],
 		material: Material,
 	): void => {
 		for (const model of [0, 1, 2] as const) {
 			const part = models[model];
-			const mine = stones.filter((stone) => stone.model === model);
+			const mine = stones
+				.filter((stone) => stone.model === model)
+				.map((stone) => ({
+					...stone,
+					turn: quat.fromEuler(
+						quat.create(),
+						(next() * 2 - 1) * stone.tilt,
+						next() * Math.PI * 2,
+						(next() * 2 - 1) * stone.tilt,
+						'YXZ',
+					),
+				}))
+				.filter((stone) => !stone.sunken);
 			if (mine.length === 0) continue;
 			const batch = scene.createInstances(part.mesh, mine.length, {
 				material,
 				castShadows: true,
 				receiveShadows: true,
 			});
-			mine.forEach(({ x, y, z, size, tilt }, row) => {
-				const turn = quat.fromEuler(
-					quat.create(),
-					(next() * 2 - 1) * tilt,
-					next() * Math.PI * 2,
-					(next() * 2 - 1) * tilt,
-					'YXZ',
-				);
+			mine.forEach(({ x, y, z, size, turn }, row) => {
 				const { position, rotation, scale } = placedTurned(
 					part,
 					[x, y, z],
@@ -607,7 +618,9 @@ export function createStones(
 			const over = ground + place.size * place.crown - WATER;
 			const deeper = model === 0 ? math.clamp(over - ROCKS.proud, 0, ROCKS.deeper) : 0;
 			const y = ground - deeper + place.size * (place.crown - (BANK.modelTop[model] as number));
-			return { ...place, model, y, tilt: ROCKS.tilt };
+			const [from, to] = ROCKS.low.reach;
+			const sunken = place.x > from && place.x < to && over < ROCKS.low.clear;
+			return { ...place, model, y, tilt: ROCKS.tilt, sunken };
 		});
 		standCopies(models, broken, stone);
 		const bank = places
