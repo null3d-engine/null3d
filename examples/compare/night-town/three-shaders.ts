@@ -369,7 +369,10 @@ function streetNodes(
 		exp,
 		pow,
 		length,
+		cameraPosition,
+		cameraProjectionMatrix,
 		cameraViewMatrix,
+		reflect,
 		vec4,
 		positionViewDirection,
 		normalView,
@@ -445,14 +448,17 @@ function streetNodes(
 	material.metalnessNode = float(0);
 	material.normalNode = normalize(cameraViewMatrix.mul(vec4(worldNormal, 0)).xyz);
 	if (reflection) {
-		// The reflector node samples where each pixel shows on the screen; a ripple's tilt moves the
-		// place. The reflection adds as light from the mirror direction, weighed by Schlick's Fresnel
+		// A ripple bounces the line of sight, and the pixel samples where the flat mirror shows the
+		// light from there, a meter out. The reflection adds as light from the mirror direction, weighed by Schlick's Fresnel
 		// term for water, where the puddles lie.
 		// The asphalt's grain moves each pixel's sample up or down the screen, between the puddles.
 		const node = reflection.node;
 		const wet = one.sub(puddle);
 		const smear = vec2(water.g.sub(0.5).mul(0.004), orm.g.sub(0.855).mul(0.6)).mul(wet);
-		node.uvNode = node.uvNode.add(tilt.mul(0.08)).add(smear);
+		const bounced = reflect(normalize(positionWorld.sub(cameraPosition)), waterNormal);
+		const seen = positionWorld.add(vec3(bounced.x, max(bounced.y, 0).negate(), bounced.z));
+		const clip = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(seen, 1)));
+		node.uvNode = clip.xy.div(clip.w).mul(-0.5).add(0.5).add(smear);
 		const facing = dot(normalView, positionViewDirection).clamp(0, 1);
 		const fresnel = pow(one.sub(facing), 5).mul(0.96).add(0.04);
 		material.emissiveNode = node.rgb.mul(fresnel).mul(puddle.add(wet.mul(settings.wetMirror)));

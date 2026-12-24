@@ -9,7 +9,7 @@ const SUN = [-0.7, 0.035, -0.7] as const;
 
 const slate = /* wgsl */ `
 #import null3d::noise::{fbm2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -29,16 +29,22 @@ fn surface(input: SurfaceInput) -> Surface {
     let ring = 0.025 * wet * cos(frame.time * 2.4 - r * 4.5) / (1.0 + 0.04 * r * r);
     let slope = ring * p / r;
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        2.0,
+    );
     // The dry stone draws the reflection out into short streaks down the screen.
-    let uv = reflection_uv(camera.viewProjection * vec4f(input.relativePosition, 1.0), slope * 0.5);
     let step = vec2f(0.0, 0.004 * (1.0 - wet));
-    var color = textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb;
+    var color = textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb;
     for (var k = 1; k <= 2; k++) {
         let o = step * f32(k);
-        color += textureSampleLevel(mirror, mirrorSampler, uv + o, 0.0).rgb;
-        color += textureSampleLevel(mirror, mirrorSampler, uv - o, 0.0).rgb;
+        color += textureSampleLevel(mirror, mirrorSampler, place.xy + o, 0.0).rgb;
+        color += textureSampleLevel(mirror, mirrorSampler, place.xy - o, 0.0).rgb;
     }
-    s.reflection = vec4f(color / 5.0, 1.0);
+    s.reflection = vec4f(color / 5.0, place.z);
     return s;
 }
 `;

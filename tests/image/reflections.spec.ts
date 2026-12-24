@@ -138,8 +138,7 @@ function selfPath(tier: string, panel: boolean): string {
 		'%2F',
 		'/',
 	);
-	// FXAA keeps compatibility mode on HDR color, which is where a reflection view draws into its
-	// own target. The default anti-aliasing there multisamples an 8-bit target and keeps the copy.
+	// On full-range color a reflection view draws into its texture directly, with no copy between.
 	return `/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&antialias=fxaa&size=320x180&sketch=${sketch}`;
 }
 
@@ -184,4 +183,63 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 		expect(panel, 'the panel drew in the sky').toBeGreaterThan(PANEL_PIXELS);
 		expect(feedback, 'the panel left a strong mark in the floor, so the mirror drew it').toBe(0);
 		expect(errors).toEqual([]);
+	});
+
+/** How far the ripple test tilts the floor's normal, or leans the mirror, along x and z. */
+const TILTS = ['0.08,0', '-0.08,0', '0,0.08', '0,-0.08'];
+/** The least move of the ball's reflection, in pixels, that a leaning mirror makes. */
+const LEAST_LEAN = 3;
+/** How far the rippled floor's move may stand from the leaning mirror's: a share of it, and pixels. */
+const RIPPLE_SHARE = 0.2;
+const RIPPLE_PIXELS = 1;
+
+/** The middle of the red ball's reflection, which stands under the ball in the picture. */
+function ballReflection(image: Image): { x: number; y: number } {
+	// The ball and its reflection stand apart, so the first empty rows under the ball part them.
+	const rows = Array.from({ length: image.height }, (_, row) =>
+		Boolean(centerOf(image, 'red', row, row + 1)),
+	);
+	const ballEnd = rows.indexOf(false, rows.indexOf(true));
+	const found = centerOf(image, 'red', ballEnd, image.height);
+	if (!found) throw new Error('no reflection of the ball');
+	return found;
+}
+
+// A mirror in 8-bit color keeps its rows the other way up from a full-range one. A sketch with a
+// reflection pass draws full-range color wherever it can, so the address turns that color off.
+for (const [tier, color, path] of [
+	['webgpu', 'full-range', 'aa=fxaa'],
+	['compat', 'full-range', 'aa=fxaa'],
+	['compat', '8-bit', 'aa=msaa&hdr=off'],
+	['webgl2', 'full-range', 'aa=fxaa'],
+] as const)
+	test(`${tier} in ${color} color: a ripple moves the reflection as a leaning mirror does, from any side`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		const reflection = async (query: string) => {
+			const sketch = encodeURIComponent(
+				`/tests/pages/sketches/reflection-ripple-sketch.ts?${query}`,
+			).replaceAll('%2F', '/');
+			return ballReflection(
+				await imageOf(
+					page,
+					`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&${path}&size=320x180&sketch=${sketch}`,
+				),
+			);
+		};
+		for (const camera of ['back', 'side', 'slant']) {
+			const still = await reflection(`camera=${camera}`);
+			for (const tilt of TILTS) {
+				const lean = await reflection(`camera=${camera}&lean=${tilt}`);
+				const ripple = await reflection(`camera=${camera}&tilt=${tilt}`);
+				const truth = [lean.x - still.x, lean.y - still.y] as const;
+				const move = [ripple.x - still.x, ripple.y - still.y] as const;
+				const size = Math.hypot(...truth);
+				const off = Math.hypot(move[0] - truth[0], move[1] - truth[1]);
+				const label = `${camera}, tilted ${tilt}: the mirror moves it ${truth.map((v) => v.toFixed(1))}, the ripple ${move.map((v) => v.toFixed(1))}`;
+				expect(size, label).toBeGreaterThan(LEAST_LEAN);
+				expect.soft(off, label).toBeLessThan(RIPPLE_SHARE * size + RIPPLE_PIXELS);
+			}
+		}
 	});
