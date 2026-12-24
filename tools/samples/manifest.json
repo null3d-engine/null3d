@@ -6402,7 +6402,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek_tripo.py",
 			"fetched": "2026-12-23",
-			"changes": "Finished in Blender 5.3 from the raw Tripo3D model showcase/creek-raw-boulder-1 by tools/samples/blender/creek_tripo.py in the engine repository: decimated to 1,500 triangles and laid out afresh, the raw color and relief baked onto it, the stone darkened, mottled and warmed, the white specks dimmed and the foot darkened. Two lower levels carry their measured errors. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek_tripo.ts, which runs Blender with four threads. A last step, tools/samples/blender/bare_rock.py, leaves the pictures out and gives each vertex a plain white color, since the scene draws the rock with its own scanned surface.",
+			"changes": "Finished in Blender 5.3 from the raw Tripo3D model showcase/creek-raw-boulder-1 by tools/samples/blender/creek_tripo.py in the engine repository: rebuilt as one closed skin with a round underside and a weathered relief, reduced to 12,000 triangles and laid out afresh, the raw color and relief baked onto it, the stone darkened, mottled and warmed, the white specks dimmed and the foot darkened. Three lower levels carry their measured errors. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek_tripo.ts, which runs Blender with four threads. A last step, tools/samples/blender/bare_rock.py, leaves the pictures out and keeps the marks that each vertex carries in its color (the raw stone's moss, its lichen and its hollows), since the scene draws the rock with its own scanned surface.",
 			"dir": "sources/showcase/creek-garden/boulder-1",
 			"origin": {
 				"kind": "blender",
@@ -6412,8 +6412,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden/boulder-1/boulder-1.glb",
-					"bytes": 61896,
-					"sha256": "50174a71646cc380db49003fe9f825f947df87512d1f1c130de8000231c55979"
+					"bytes": 267464,
+					"sha256": "ad9489b3cbdc751e1efcf6a21136e0b7c069532f5eba497dc7f71c0c6ce95679"
 				}
 			]
 		},
@@ -6431,7 +6431,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek_tripo.py",
 			"fetched": "2026-12-23",
-			"changes": "Finished in Blender 5.3 from the raw Tripo3D model showcase/creek-raw-boulder-2 by tools/samples/blender/creek_tripo.py in the engine repository: decimated to 1,500 triangles and laid out afresh, the raw color and relief baked onto it, the stone darkened, mottled and warmed, the moss darkened, the white specks dimmed and the foot darkened. Two lower levels carry their measured errors. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek_tripo.ts, which runs Blender with four threads. A last step, tools/samples/blender/bare_rock.py, leaves the pictures out and gives each vertex a plain white color, since the scene draws the rock with its own scanned surface.",
+			"changes": "Finished in Blender 5.3 from the raw Tripo3D model showcase/creek-raw-boulder-2 by tools/samples/blender/creek_tripo.py in the engine repository: rebuilt as one closed skin with a round underside and a weathered relief, reduced to 12,000 triangles and laid out afresh, the raw color and relief baked onto it, the stone darkened, mottled and warmed, the moss darkened, the white specks dimmed and the foot darkened. Three lower levels carry their measured errors. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek_tripo.ts, which runs Blender with four threads. A last step, tools/samples/blender/bare_rock.py, leaves the pictures out and keeps the marks that each vertex carries in its color (the raw stone's moss, its lichen and its hollows), since the scene draws the rock with its own scanned surface.",
 			"dir": "sources/showcase/creek-garden/boulder-2",
 			"origin": {
 				"kind": "blender",
@@ -6441,8 +6441,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden/boulder-2/boulder-2.glb",
-					"bytes": 60884,
-					"sha256": "6ef80bce5aabef0ba294d303b33e0835a1d5dd100528db029b12e01eb0171acc"
+					"bytes": 263516,
+					"sha256": "f176b69921f4e12fc5e33c16bc44b5600f134d34e78ebb307efc68ed72853ae9"
 				}
 			]
 		},
@@ -6460,7 +6460,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek_tripo.py",
 			"fetched": "2026-12-23",
-			"changes": "Finished in Blender 5.3 from the raw Tripo3D model showcase/creek-raw-boulder-3 by tools/samples/blender/creek_tripo.py in the engine repository: the moss that Tripo3D built as spikes smoothed and lowered to a thin cover, decimated to 1,500 triangles and laid out afresh, the raw color and relief baked onto it, the stone darkened, mottled and warmed, and the moss darkened. Two lower levels carry their measured errors. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek_tripo.ts, which runs Blender with four threads. A last step, tools/samples/blender/bare_rock.py, leaves the pictures out and gives each vertex a plain white color, since the scene draws the rock with its own scanned surface.",
+			"changes": "Finished in Blender 5.3 from the raw Tripo3D model showcase/creek-raw-boulder-3 by tools/samples/blender/creek_tripo.py in the engine repository: the moss that Tripo3D built as spikes smoothed and lowered to a thin cover, rebuilt as one closed skin with a round underside and a weathered relief, given a leaning top, broken faces and a crack, reduced to 8,000 triangles and laid out afresh, the raw color and relief baked onto it, the stone darkened, mottled and warmed, and the moss darkened. Three lower levels carry their measured errors. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek_tripo.ts, which runs Blender with four threads. A last step, tools/samples/blender/bare_rock.py, leaves the pictures out and keeps the marks that each vertex carries in its color (the raw stone's moss, its lichen and its hollows), since the scene draws the rock with its own scanned surface.",
 			"dir": "sources/showcase/creek-garden/boulder-3",
 			"origin": {
 				"kind": "blender",
@@ -6470,8 +6470,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden/boulder-3/boulder-3.glb",
-					"bytes": 47644,
-					"sha256": "3e81d8662ffbc41cb8976c5cec475fb8d4a690a3bffe3ecfafc6280d1fc4e5aa"
+					"bytes": 182952,
+					"sha256": "970a041dc54d05860aa82602f844f797ea87b7eb1b3b324de6c464a5037e4499"
 				}
 			]
 		},

@@ -28,7 +28,14 @@ import {
 	TERRACE,
 } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
-import { boulderRock, mossyRock, type Scans, standRock } from './surfaces';
+import {
+	boulderCaster,
+	boulderRock,
+	castInside,
+	mossyRock,
+	type Scans,
+	standRock,
+} from './surfaces';
 
 /** The models that the garden places. */
 export interface GardenModels {
@@ -731,25 +738,19 @@ export function createGarden(
 	});
 	standPart(ctx, models.lantern, places.lanterns, lantern);
 	const boulders = boulderRock(materials, scans);
-	for (const model of [0, 1] as const)
-		standPart(
-			ctx,
-			models.boulders[model],
-			[...places.rocks, ...places.ring].filter((rock) => rock.model === model),
-			boulders,
-		);
+	const caster = boulderCaster(materials, scans);
+	for (const model of [0, 1] as const) {
+		const part = models.boulders[model];
+		const mine = [...places.rocks, ...places.ring].filter((rock) => rock.model === model);
+		castInside(scene, part.mesh, standPart(ctx, part, mine, boulders), mine, caster);
+	}
 	// The terrace walls: broken grey stones with moss on their tops and in their seams, two shapes
 	// for variety, with the cliff rock's grain.
 	const stones = terraceStones();
 	for (const shape of [0, 1]) {
 		const mine = stones.filter((_, k) => k % 2 === shape);
 		const mesh = geometry.fromArrays(
-			mossy(
-				rock(91 + shape, Math.max(1, detail - 2), [1, 0.7, 0.85], 0.15),
-				93 + shape,
-				0.55,
-				TERRACE_TONES,
-			),
+			mossy(rock(91 + shape, detail, [1, 0.7, 0.85], 0.04), 93 + shape, 0.55, TERRACE_TONES),
 		);
 		const batch = scene.createInstances(mesh, mine.length, {
 			material: stoneMaterial,
