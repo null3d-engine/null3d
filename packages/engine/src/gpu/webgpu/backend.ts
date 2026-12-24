@@ -1266,8 +1266,9 @@ export class WebGPUBackend {
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
 		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
-		for (const waiting of this.swapsToBuild.splice(0))
-			if (!this.buildSwap(waiting)) this.swapsToBuild.push(waiting);
+		if (this.swapsToBuild.length > 0)
+			for (const waiting of this.swapsToBuild.splice(0))
+				if (!this.buildSwap(waiting)) this.swapsToBuild.push(waiting);
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
