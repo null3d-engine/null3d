@@ -415,6 +415,13 @@ dependencies = [
 [[package]]
 name = "null3d-water-wasm"
 version = "0.3.5"
+dependencies = [
+ "null3d-wave",
+]
+
+[[package]]
+name = "null3d-wave"
+version = "0.3.5"
 
 [[package]]
 name = "null3d-wind"

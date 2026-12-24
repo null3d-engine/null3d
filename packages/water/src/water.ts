@@ -230,6 +230,16 @@ export interface Water {
 	readonly level: number;
 	/** The height of the long waves and of the wind's lift, as a factor of their base height. */
 	readonly waveAmplitude: number;
+	/**
+	 * The height of the ripples, as a factor of their base height. It scales the long waves too, so
+	 * something that floats works out the surface from it, `waveAmplitude` and the current.
+	 */
+	readonly ripple: number;
+	/**
+	 * How far the wind lifts the surface, in meters for each meter a second of the air. It is 0 for
+	 * water that takes no wind.
+	 */
+	readonly windLift: number;
 	/** The bodies of water that the surface draws, in the order that the shapes give. */
 	readonly bodies: readonly WaterBody[];
 	/** The frames between two draws of the reflection now. */
@@ -779,6 +789,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	return {
 		level,
 		waveAmplitude,
+		ripple,
+		windLift: wind ? LIFT.height * waveAmplitude : 0,
 		bodies,
 		get reflectionEvery() {
 			return every;
