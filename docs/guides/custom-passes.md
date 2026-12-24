@@ -398,7 +398,7 @@ It needs the height of the bed under each point of the water. A terrain made in 
 ```ts
 const waterWgsl = /* wgsl */ `
 #import null3d::noise::{fbm2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -447,9 +447,14 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = mix(s.baseColor, material.foam, froth);
     s.roughness = mix(s.roughness, 0.9, froth);
     // The reflection, moved by the ripples' tilt, and hidden under the foam.
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0 - froth);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        2.0,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z * (1.0 - froth));
     return s;
 }
 `;

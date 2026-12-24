@@ -31,6 +31,21 @@ describe('failures of calls', () => {
 		]);
 	});
 
+	test('name the size that memory refused and the memory maximum', () => {
+		const messages = [
+			coreFailure(failedCore(1109, 1_835_008, 320), 'raycast'),
+			coreFailure(failedCore(1109, 8 << 20, 256), 'the frame'),
+			coreFailure(failedCore(1109, 0xffff_ffff, 4096), 'createInstances'),
+			coreFailure(failedCore(1109, 3 << 20), 'createMesh'),
+		].map(detail);
+		expect(messages).toEqual([
+			'E1109: raycast() failed: the engine could not get 2 MB more memory under its memory maximum of 320 MiB.',
+			'E1109: the frame failed: the engine could not get 8 MB more memory under its memory maximum of 256 MiB.',
+			'E1109: createInstances() failed: the engine could not get at least 4,096 MB more memory under its memory maximum of 4,096 MiB.',
+			'E1109: createMesh() failed: the engine could not get 3 MB more memory.',
+		]);
+	});
+
 	test('name the keys of a clip that passes the limit, against the limit', () => {
 		expect(
 			detail(coreFailure(failedCore(1218, 5, 32_640_032), 'assets.loadGltf', 'the clip "Wave"')),

@@ -103,6 +103,15 @@ export class ShaderPreloads {
 			this.softSun = 'held';
 			return;
 		}
+		this.needCloudShadows();
+	}
+
+	/**
+	 * Asks for the code that reads the shadows of the sky's clouds, once. It comes with the soft
+	 * edges, whichever edges the quality settings draw.
+	 */
+	needCloudShadows(): void {
+		if (this.softSun === 'asked') return;
 		this.softSun = 'asked';
 		this.send([SUN_JOIN_PRELOAD]);
 	}

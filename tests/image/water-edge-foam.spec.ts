@@ -2,7 +2,9 @@
 // wash it, so calm water must end without a white line, near the camera and far off. Water with waves
 // keeps its foam near the camera. Far off, where the band is thinner than a pixel, it must neither
 // draw bright dashes nor sparkle from one frame to the next. The page draws at two sizes, as a line of
-// one pixel can hide at one of them. On both GPU paths.
+// one pixel can hide at one of them. Under a bright sky, the water at the foot of the far bank must
+// mirror the bank and not the sky past it, with calm, rippled and rough water alike. On each GPU
+// path.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -25,7 +27,7 @@ const FAR = 0.55;
 const LINE = 12;
 /**
  * Waves leave some real foam on the far shore. As the band covers a part of a pixel there, it shows
- * as a dim trace, and a few crests may lift it to `DASH`. At full strength, a quarter of the columns
+ * as a dim trace, and a few crests may lift it to `DASH`. At full strength, a fifth of the columns
  * or more pass that brightness, and the line changes about twice as much from frame to frame as the
  * limit allows. The limits are the share of such columns and the mean change of a column.
  */
@@ -67,7 +69,7 @@ async function edges(
 
 const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
 
-for (const gpu of ['webgpu', 'webgl2'])
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`foam at the water's edge draws no bright line on calm or far water on ${gpu}`, async ({
 		page,
 	}) => {
@@ -80,6 +82,16 @@ for (const gpu of ['webgpu', 'webgl2'])
 			const columns = mean(washed.far.map((over) => Number(over > DASH)));
 			const sparkle = mean(washed.far.map((over, x) => Math.abs(over - (later.far[x] ?? 0))));
 			const seen = `${width} wide: calm ${line.toFixed(1)}, far columns ${columns.toFixed(4)}, far sparkle ${sparkle.toFixed(2)}, near foam ${Math.max(...washed.near).toFixed(0)}`;
+			for (const water of [
+				'',
+				'&ripple=0.4&amplitude=0',
+				'&ripple=1&amplitude=0',
+				'&roughness=0.2',
+			]) {
+				const sky = await edges(page, gpu, width, `?sky${water}`);
+				const what = `${width} wide: the far shore under a bright sky${water}`;
+				expect.soft(Math.max(...sky.far), what).toBeLessThan(LINE);
+			}
 			expect.soft(line, seen).toBeLessThan(LINE);
 			expect.soft(columns, seen).toBeLessThan(DASHES);
 			expect.soft(sparkle, seen).toBeLessThan(SPARKLE);

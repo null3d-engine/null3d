@@ -567,6 +567,12 @@ impl BoxQuery {
         }
         hit
     }
+
+    /// True when the box `b` touches the query box.
+    #[inline(always)]
+    pub(crate) fn touches(&self, b: &Aabb) -> bool {
+        (0..3).all(|k| b.min[k] <= self.max[k][0] && b.max[k] >= self.min[k][0])
+    }
 }
 
 /// A sphere in every lane, for the four-box overlap tests.
@@ -616,6 +622,15 @@ pub fn sphere_touches_box(center: [f32; 3], radius: f32, b: &Aabb) -> bool {
         d2 += d * d;
     }
     d2 <= radius * radius
+}
+
+/// True when a hit on item `id` at distance `t` comes before `best`: it is nearer, or as near
+/// with a lower id. Every closest-hit query of the scene's trees takes this order, so the hit that
+/// it reports never depends on the order in which a tree's shape makes it reach hits at the same
+/// distance.
+#[inline(always)]
+pub fn comes_first(id: u32, t: f32, best: Option<(u32, f32)>) -> bool {
+    best.is_none_or(|(best_id, best_t)| t < best_t || (t == best_t && id < best_id))
 }
 
 /// Sorts `v` by `less`, a strict order, in place, with no allocation. Heap sort keeps the code

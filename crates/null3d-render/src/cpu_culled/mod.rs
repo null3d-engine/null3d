@@ -98,8 +98,9 @@ mod transparent;
 
 use std::collections::TryReserveError;
 
+use null3d_core::alloc::keep_blocks;
 use null3d_core::cells::CELL_SHIFT;
-use null3d_core::culling::{BucketedCull, NO_BUCKET};
+use null3d_core::culling::{BucketedCull, CullSpace, NO_BUCKET};
 use null3d_core::handle::Handle;
 use null3d_core::instances::InstanceBatch;
 use null3d_core::snapshot::SCENE_TARGET;
@@ -117,6 +118,7 @@ use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
+use crate::cloud_shadow::{CloudShadowIds, CloudShadowPass};
 use crate::compute::ComputePassIds;
 use crate::debug_lines::LinesPass;
 use crate::dfg;
@@ -127,9 +129,9 @@ use crate::exposure::ExposureIds;
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage, MeshBuffers,
-    ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, bind_frame_group, drawn_rows,
-    joined_rows, settled, unbound_buffer_bytes, words_as_bytes,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
+    MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
+    bind_frame_group, drawn_rows, joined_rows, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -230,8 +232,10 @@ mod ids {
         pub SUBSURFACE = PROBE_LISTS + 1, 1;
         /// The uniform buffer of the physical sky's values.
         pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
+        /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
+        pub CLOUD_SHADOW = PHYSICAL_SKY + 1, 2;
         /// The uniform buffer of the full-screen passes' blocks.
-        pub FULLSCREEN = PHYSICAL_SKY + 1, 1;
+        pub FULLSCREEN = CLOUD_SHADOW + 2, 1;
         /// The uniform buffer of screen-space reflections' steps.
         pub SSR = FULLSCREEN + 1, 1;
         /// The uniform buffer of screen-space bounce light's steps.
@@ -367,9 +371,13 @@ mod ids {
         pub SKY_TABLES = MOMENT_SEARCH + 1, crate::physical_sky::TEXTURES;
         /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
         pub CLOUD_NOISE = SKY_TABLES + crate::physical_sky::TEXTURES, 1;
+        /// The view of the layer that holds the map of the clouds' shadows.
+        pub CLOUD_SHADOW_VIEW = CLOUD_NOISE + 1, 1;
+        /// The texels that the map binds in the place of the noise field and of the sky's tables.
+        pub CLOUD_SHADOW_FIELD = CLOUD_SHADOW_VIEW + 1, 2;
         /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
         /// texel.
-        pub EXPOSURE_CELLS = CLOUD_NOISE + 1, 1;
+        pub EXPOSURE_CELLS = CLOUD_SHADOW_FIELD + 2, 1;
         pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
         pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
         /// The targets of local exposure's steps.
@@ -464,8 +472,10 @@ mod ids {
         pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
         /// The linear sampler of motion blur's steps.
         pub MOTION_BLUR_SAMPLER = PARTICLE_WIND_SAMPLER + 1, 1;
+        /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
+        pub CLOUD_SHADOW_SAMPLER = MOTION_BLUR_SAMPLER + 1, 1;
         /// The samplers of materials' maps.
-        pub SAMPLERS = MOTION_BLUR_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
+        pub SAMPLERS = CLOUD_SHADOW_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
     }
 
     id_table! { COMPUTE_PIPELINE_IDS:
@@ -513,8 +523,10 @@ mod ids {
         pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
         /// The physical sky's bind groups, after the particles'.
         pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        /// The bind groups of the map of the clouds' shadows.
+        pub CLOUD_SHADOW_GROUP = SKY_GROUPS + crate::physical_sky::GROUPS, 3;
         /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-        pub FULLSCREEN_GROUPS = SKY_GROUPS + crate::physical_sky::GROUPS, MAX_VIEWS as u32;
+        pub FULLSCREEN_GROUPS = CLOUD_SHADOW_GROUP + 3, MAX_VIEWS as u32;
         /// The bind group of each step of screen-space reflections, after the full-screen passes'.
         pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
         /// The bind group of each step of screen-space bounce light, after screen-space
@@ -678,6 +690,27 @@ struct LayoutWanted {
     motion: bool,
 }
 
+/// The kinds of view, each with culling of its own.
+const VIEW_KINDS: usize = 6;
+
+/// The most words that some rows list in one view of the scene's layout, and in one view of any
+/// other layout.
+#[derive(Clone, Copy, Debug, Default)]
+struct ListWords {
+    scene: u32,
+    others: u32,
+}
+
+impl ListWords {
+    /// The words of both sets of rows.
+    fn and(&self, more: &ListWords) -> ListWords {
+        ListWords {
+            scene: self.scene.saturating_add(more.scene),
+            others: self.others.saturating_add(more.others),
+        }
+    }
+}
+
 /// Records one draw list per frame for the WebGL2 path.
 pub struct CpuCulledRenderer {
     config: CpuCulledConfig,
@@ -726,6 +759,11 @@ pub struct CpuCulledRenderer {
     patch_buffers: Vec<PatchBuffers>,
     /// Grid-cell culling: the still scene objects in cell order, and each cell's box.
     cells: CellCulling,
+    /// The working space that every view's culling uses in turn.
+    cull_space: CullSpace,
+    /// The words that the rows which joined since the layouts were built will list in a view, by
+    /// the batch that holds the rows.
+    words_ahead: Vec<(Handle, ListWords)>,
     culling: Culling,
     /// The camera's blockers for software occlusion culling.
     occluders: Occluders,
@@ -779,6 +817,7 @@ pub struct CpuCulledRenderer {
     particles: ParticlePass,
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
+    cloud_shadow: CloudShadowPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The vertex pages' vertex and index buffers.
@@ -1019,6 +1058,8 @@ impl CpuCulledRenderer {
             clusters: Clusters::default(),
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
+            cull_space: CullSpace::default(),
+            words_ahead: Vec::new(),
             culling: Culling::new(ViewId::CAMERA),
             occluders: Occluders::default(),
             opaque: Opaque::new(ViewId::CAMERA, config.multi_draw),
@@ -1079,6 +1120,16 @@ impl CpuCulledRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+            }),
+            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
+                buffers: ids::CLOUD_SHADOW,
+                view: ids::CLOUD_SHADOW_VIEW,
+                blanks: ids::CLOUD_SHADOW_FIELD,
+                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                groups: ids::CLOUD_SHADOW_GROUP,
+                settings: ids::SHADOWS,
+                offset: sizes::SHADOW_CLOUDS_OFFSET,
             }),
             cloud_noise_made: false,
             meshes: MeshBuffers::new(ids::PAGES),
@@ -1188,6 +1239,77 @@ impl CpuCulledRenderer {
         PassTargets {
             permutation: targets.permutation | draw_index,
             ..targets
+        }
+    }
+
+    /// The culling of each kind of view: the cameras', the cascades', the shadow tiles', the
+    /// outline's, the subsurface blur's and the tone mask's.
+    fn cullings(&self) -> [&Culling; VIEW_KINDS] {
+        [
+            &self.culling,
+            &self.cascade_culling,
+            &self.tile_culling,
+            &self.outline_culling,
+            &self.skin_culling,
+            &self.tone_culling,
+        ]
+    }
+
+    /// Gives every view that the frame culls its index list, before any of them culls. So memory
+    /// that cannot hold all the lists stops the frame before it does the work.
+    fn make_lists(&mut self, frame: u32) -> Result<(), RecordError> {
+        let settings = &self.settings;
+        let (shadow, tiles) = (self.shadow.as_ref(), &self.tiles);
+        let cascades = |view: ViewId| {
+            (view.cascade_index()).is_some_and(|k| shadow.is_some_and(|shadow| shadow.draws(k)))
+        };
+        let lamps = |view: ViewId| view.tile_index().is_some_and(|k| tiles.frame(k).is_some());
+        // The outline, the subsurface and the tone views draw while their layouts hold a bucket.
+        let holds = |layout: &Layout| {
+            let any = !layout.buckets.is_empty();
+            move |_| any
+        };
+        let out_of_memory = |layout: &Layout| RecordError::OutOfMemory {
+            bytes: layout.room.rows.saturating_mul(8),
+        };
+        let layout = &self.layout;
+        self.culling
+            .make_lists(layout, frame, |view| settings.view_draws(view))
+            .map_err(|_| out_of_memory(layout))?;
+        let layout = &self.casters;
+        self.cascade_culling
+            .make_lists(layout, frame, cascades)
+            .and_then(|()| self.tile_culling.make_lists(layout, frame, lamps))
+            .map_err(|_| out_of_memory(layout))?;
+        for (culling, layout) in [
+            (&mut self.outline_culling, &self.outlined),
+            (&mut self.skin_culling, &self.scattering),
+            (&mut self.tone_culling, &self.tone),
+        ] {
+            culling
+                .make_lists(layout, frame, holds(layout))
+                .map_err(|_| out_of_memory(layout))?;
+        }
+        Ok(())
+    }
+
+    /// The most words that rows about to join the scene list in a view, as a layout's rebuild
+    /// counts them. Rows that pick levels or thin their cards list two pairs of words, and a
+    /// camera's view may list a row again in each piece of its mesh.
+    fn words_of(&self, added: &AddedRows) -> ListWords {
+        let (picks, pieces) = if added.mesh == 0 {
+            (self.layout.scene_picks(), 0)
+        } else {
+            let levels = self.settings.levels();
+            let picks = levels.of(added.mesh).is_some() || levels.card(added.mesh).on();
+            (picks, self.settings.meshes().pieces(added.mesh - 1).len())
+        };
+        let (row, piece) = if picks { (4, 2) } else { (1, 1) };
+        let pieced = (2..=crate::pieces::MAX_PIECES).contains(&pieces);
+        let pieces = if pieced { pieces as u32 } else { 0 };
+        ListWords {
+            scene: added.rows.saturating_mul(row + piece * pieces),
+            others: added.rows.saturating_mul(row),
         }
     }
 
@@ -1423,6 +1545,7 @@ impl CpuCulledRenderer {
         }
         self.layouts_scattered = scatters;
         self.layouts_picked = picking;
+        self.words_ahead.clear();
         let room = self.layout.room;
         let out_of_memory = |_: TryReserveError| RecordError::OutOfMemory {
             bytes: room.rows.saturating_mul(8),
@@ -1548,7 +1671,10 @@ impl CpuCulledRenderer {
             .classify(input.scene, &culled)
             .map_err(out_of_memory)?;
         let views = self.settings.views().len();
-        self.culling.reserve(room, views).map_err(out_of_memory)?;
+        let space = &mut self.cull_space;
+        self.culling
+            .reserve(room, views, space)
+            .map_err(out_of_memory)?;
         self.culling
             .reserve_sorted(&self.sorted, &self.decal_layout, &self.redraw_layout)
             .map_err(out_of_memory)?;
@@ -1561,30 +1687,32 @@ impl CpuCulledRenderer {
         self.redraws
             .reserve(&self.redraw_layout, 1)
             .map_err(out_of_memory)?;
-        let cascades = self.cascades();
+        let (cascades, tiles) = (self.cascades(), self.tile_count());
+        let (outlines, skins) = (self.outline_views(), self.skin_views());
+        let tones = self.tone_views();
+        let space = &mut self.cull_space;
         self.cascade_culling
-            .reserve(self.casters.room, cascades)
+            .reserve(self.casters.room, cascades, space)
             .map_err(out_of_memory)?;
-        let tiles = self.tile_count();
         self.tile_culling
-            .reserve(self.casters.room, tiles)
+            .reserve(self.casters.room, tiles, space)
             .map_err(out_of_memory)?;
         self.outline_culling
-            .reserve(self.outlined.room, self.outline_views())
+            .reserve(self.outlined.room, outlines, space)
             .map_err(out_of_memory)?;
         self.skin_culling
-            .reserve(self.scattering.room, self.skin_views())
+            .reserve(self.scattering.room, skins, space)
             .map_err(out_of_memory)?;
         self.tone_culling
-            .reserve(self.tone.room, self.tone_views())
+            .reserve(self.tone.room, tones, space)
             .map_err(out_of_memory)?;
         self.layout.built = true;
         self.layout.built_in = input.frame;
         Ok(())
     }
 
-    /// Gives each view and each shadow cascade that has none yet its culling output, with room for
-    /// its layout. A view added after the frame culled draws nothing until the next frame culls it.
+    /// Gives each view and each shadow cascade that has none yet its culling output. A view added
+    /// after the frame culled draws nothing until the next frame culls it.
     fn add_culled_views(&mut self) -> Result<(), RecordError> {
         let views = self.settings.views().len();
         let new_views = self.culling.views() < views;
@@ -1593,22 +1721,18 @@ impl CpuCulledRenderer {
         let outlines = self.outline_views();
         let skins = self.skin_views();
         let tones = self.tone_views();
-        for (culling, layout, count) in [
-            (&mut self.culling, &self.layout, views),
-            (&mut self.cascade_culling, &self.casters, cascades),
-            (&mut self.tile_culling, &self.casters, tiles),
-            (&mut self.outline_culling, &self.outlined, outlines),
-            (&mut self.skin_culling, &self.scattering, skins),
-            (&mut self.tone_culling, &self.tone, tones),
+        let out_of_memory = |_| RecordError::OutOfMemory {
+            bytes: (views + cascades + tiles) as u32 * size_of::<cull::ViewCull>() as u32,
+        };
+        for (culling, count) in [
+            (&mut self.culling, views),
+            (&mut self.cascade_culling, cascades),
+            (&mut self.tile_culling, tiles),
+            (&mut self.outline_culling, outlines),
+            (&mut self.skin_culling, skins),
+            (&mut self.tone_culling, tones),
         ] {
-            if culling.views() < count {
-                let room = layout.room;
-                culling
-                    .add_views(room, count)
-                    .map_err(|_| RecordError::OutOfMemory {
-                        bytes: room.rows.saturating_mul(8),
-                    })?;
-            }
+            culling.add_views(count).map_err(out_of_memory)?;
         }
         // The camera views' transparent pass needs room for the sorted rows of the new views.
         if new_views {
@@ -1679,7 +1803,7 @@ impl CpuCulledRenderer {
         let tiles = (self.settings.tile_settings().tiles as usize).min(MAX_TILES);
         let cascades = (MAX_CASCADES + tiles) * per_view(&self.casters);
         let outline = per_view(&self.outlined) + per_view(&self.scattering) + per_view(&self.tone);
-        let shadows = (sizes::SHADOW_UNIFORM_BYTES + sizes::SHADOW_TILES_UNIFORM_BYTES) as usize;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
         meshes
             + patches
             + materials
@@ -2002,7 +2126,8 @@ impl CpuCulledRenderer {
         let requested = self.settings.picking();
         let picking = requested || self.pick.keep > 0;
         self.graph.set_picking(picking);
-        if self.culling.culled_frame() != input.frame {
+        // A frame whose cull failed for any view culls again, and so fails with its cause.
+        if (self.cullings().iter()).any(|culling| culling.culled_frame() != input.frame) {
             self.cull(input)?;
         }
         self.add_culled_views()?;
@@ -2115,6 +2240,8 @@ impl CpuCulledRenderer {
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+        self.cloud_shadow
+            .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         // A pick's resolve pass draws one triangle over the render size, after the id pass.
         if picking {
             let id = self
@@ -2344,6 +2471,10 @@ impl CpuCulledRenderer {
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.cloud_shadow
+            .record(list, arena, &self.settings, camera, |id| {
+                input.draws && self.pipelines.built(id, input.pipelines_built)
+            })?;
         self.graph.set_probe_filter(self.settings.probes().filter());
         // The frame's texture work made the passes' targets and uploads ready, so the textures
         // of the effects and the full-screen passes sample from this frame on.
@@ -3211,13 +3342,49 @@ impl FrameBuilder for CpuCulledRenderer {
         max_sources(self.config.max_texture_size)
     }
 
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError> {
-        self.culling.reserve_sources(sources)?;
-        self.cascade_culling.reserve_sources(sources)?;
-        self.tile_culling.reserve_sources(sources)?;
-        self.outline_culling.reserve_sources(sources)?;
-        self.skin_culling.reserve_sources(sources)?;
-        self.tone_culling.reserve_sources(sources)
+    fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError> {
+        let words = self
+            .words_ahead
+            .iter()
+            .fold(self.words_of(added), |sum, (_, words)| sum.and(words));
+        // Nothing holds what is checked here, so the lists and the rows that the caller makes count
+        // together: each view's lists grow only in the frame that culls into them.
+        let mut blocks = [(0, 0); VIEW_KINDS + 1];
+        // No array of the rows takes more than a quarter of them.
+        blocks[VIEW_KINDS] = (4, added.bytes.div_ceil(4) as usize);
+        let layouts = [
+            &self.layout,
+            &self.casters,
+            &self.casters,
+            &self.outlined,
+            &self.scattering,
+            &self.tone,
+        ];
+        let mut most = sources;
+        for (k, (culling, layout)) in self.cullings().into_iter().zip(layouts).enumerate() {
+            let (views, ahead) = if k == 0 {
+                (self.settings.views().len(), words.scene)
+            } else {
+                (0, words.others)
+            };
+            let needed = layout.room.rows.saturating_add(ahead).max(sources);
+            let short = culling.short_lists(needed, views);
+            if short > 0 {
+                most = most.max(needed);
+            }
+            blocks[k] = (short, needed as usize * size_of::<u32>());
+        }
+        self.cull_space.try_reserve(most, 0, 0, 0)?;
+        keep_blocks(&blocks)
+    }
+
+    fn note_added(&mut self, batch: Handle, added: &AddedRows) {
+        let words = self.words_of(added);
+        self.words_ahead.push((batch, words));
+    }
+
+    fn note_removed(&mut self, batch: Handle) {
+        self.words_ahead.retain(|&(id, _)| id != batch);
     }
 
     fn cull(&mut self, input: &FrameInput<'_>) -> Result<(), RecordError> {
@@ -3305,6 +3472,9 @@ impl FrameBuilder for CpuCulledRenderer {
             .settings
             .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
+        let clouds_switched = self
+            .settings
+            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3312,6 +3482,7 @@ impl FrameBuilder for CpuCulledRenderer {
             motion,
         };
         if particles_changed
+            || clouds_switched
             || input.structure_changed
             || !self.layout.built
             || area_switched
@@ -3346,6 +3517,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.redraw_layout
             .gather(input.scene, input.batches, input.parity())
             .map_err(|_| out_of_memory(&self.layout))?;
+        self.make_lists(input.frame)?;
         let (settings, cells, sorted) = (&self.settings, &self.cells, &self.sorted);
         let (decal_layout, redraw_layout) = (&self.decal_layout, &self.redraw_layout);
         self.culling
@@ -3369,6 +3541,7 @@ impl FrameBuilder for CpuCulledRenderer {
                     materials: settings.materials(),
                     override_material: settings.override_material(),
                 }),
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.layout))?;
         self.lights
@@ -3412,6 +3585,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 Some(settings.patches()),
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.casters))?;
         self.tile_culling
@@ -3425,6 +3599,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 Some(settings.patches()),
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.casters))?;
         // The outline view sees what the camera's view sees, while some object is outlined. It
@@ -3443,6 +3618,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.outlined))?;
         // The subsurface view sees what the camera's view sees, while some object's material has a
@@ -3459,6 +3635,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.scattering))?;
         // The tone view sees what the camera's view sees, while some object's material keeps its
@@ -3475,6 +3652,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 None,
                 None,
+                &mut self.cull_space,
             )
             .map_err(|_| out_of_memory(&self.tone))?;
         // The check of what pieces cull reads the camera's counts of this frame, and a change of a
@@ -3649,6 +3827,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.background.reset_gpu();
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
+        self.cloud_shadow.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();
@@ -3785,8 +3964,8 @@ fn patch_upload_bytes(
         .map(|(cluster, tree, slot)| {
             let vertices: usize = if cluster.own_vertices {
                 meshes
-                    .part_vertices(slot)
-                    .map(|bytes| bytes.len() + 4)
+                    .part_vertex_ranges(slot)
+                    .map(|(_, range)| range.len() + 4)
                     .sum()
             } else {
                 0
@@ -3838,17 +4017,19 @@ fn upload_patches(
                 Some(part) if !cluster.own_vertices => part.first_vertex,
                 _ => 0,
             };
-            let (at, length) = if first_vertex == 0 {
-                arena.push(words_as_bytes(tree.indices()))?
-            } else {
-                let shifted: Vec<u32> = tree
-                    .indices()
-                    .iter()
-                    .map(|&index| index + first_vertex)
-                    .collect();
-                arena.push(words_as_bytes(&shifted))?
-            };
-            list.push(Op::WriteBuffer, &[ids::patch_index(mesh), 0, at, length])?;
+            let indices = tree.indices();
+            arena.write_buffer_with(
+                list,
+                ids::patch_index(mesh),
+                0,
+                indices.len() * 4,
+                |at, piece| {
+                    let words = &indices[at / 4..][..piece.len() / 4];
+                    for (bytes, &index) in piece.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+                        bytes.copy_from_slice(&(index + first_vertex).to_le_bytes());
+                    }
+                },
+            )?;
         }
         if !cluster.own_vertices {
             continue;
@@ -3869,13 +4050,11 @@ fn upload_patches(
         if new_vertices || rebuilt || made.updates != slot.updates {
             made.updates = slot.updates;
             let mut offset = 0;
-            for part in meshes.part_vertices(slot) {
-                let (at, length) = arena.push(part)?;
-                list.push(
-                    Op::WriteBuffer,
-                    &[ids::patch_vertices(mesh), offset, at, length],
-                )?;
-                offset += part.len() as u32;
+            for (vertices, range) in meshes.part_vertex_ranges(slot) {
+                let len = range.len();
+                let runs = vertices.slices(range);
+                arena.write_buffer_runs(list, ids::patch_vertices(mesh), offset, len, runs)?;
+                offset += len as u32;
             }
         }
     }
@@ -4091,12 +4270,15 @@ mod patch_tests {
             .filter(|(op, o)| *op == Op::WriteBuffer && o[0] == ids::patch_vertices(mesh))
             .map(|(_, o)| o)
             .collect();
-        assert_eq!(
-            writes.len(),
-            meshes.parts(&slot, false).len(),
-            "a write per part"
-        );
-        assert_eq!(writes.iter().map(|o| o[3]).sum::<u32>(), copy);
+        // The writes cover the copy in order, each from one ordinary block of the arena.
+        let mut next = 0;
+        for o in &writes {
+            assert_eq!(o[1], next, "the writes leave no gap");
+            assert!(o[3] as usize <= crate::frame::UPLOAD_BLOCK);
+            next += o[3];
+        }
+        assert_eq!(next, copy);
+        assert!(writes.len() >= meshes.parts(&slot, false).len());
         // Each index names the copy's vertex that holds the mesh's own vertex.
         let copied: Vec<u8> = meshes.part_vertices(&slot).flatten().copied().collect();
         for k in 0..3 {

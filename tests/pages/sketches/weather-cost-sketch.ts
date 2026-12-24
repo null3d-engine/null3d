@@ -29,7 +29,7 @@ const SPRAY_LAYER = 1 << 1;
 /** The wet ground of the cost page: the block copied from the add-on, over a plain surface. */
 const wetGround = /* wgsl */ `
 #import null3d::noise::{value2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 struct Uniforms {
     wet0: vec4f,
@@ -90,18 +90,27 @@ fn wet_surface(
     // The planar mirror, where the scene gave one. The branch is on a uniform, so the sample is
     // uniform; the texture coordinates are not, which textureSampleLevel allows.
     var mirrored = vec3f(0.0);
+    var share = 0.0;
     if (wet1.y > 0.0) {
         // The asphalt's grain moves each pixel's sample across the mirror, so each reflected light
         // leaves a short broken streak on the wet road, while a puddle stays a clean mirror.
         let grain = vec2f(value2(p * wet2.z), value2(p * wet2.z + 29.0)) - 0.5;
         let smear = grain * vec2f(0.004, 0.3) * (1.0 - water);
-        let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
+        let rippled = normalize(vec3f(tilt.x, 1.0, tilt.y));
+        let place = rippled_reflection(
+            camera.viewProjection,
+            input.relativePosition,
+            rippled,
+            vec3f(0.0, 1.0, 0.0),
+            1.0,
+        );
         mirrored = textureSampleLevel(
             wetMirror,
             wetMirrorSampler,
-            reflection_uv(clip, tilt * 0.08 + smear),
+            place.xy + smear,
             0.0,
         ).rgb;
+        share = clamp(wet1.y, 0.0, 1.0) * place.z;
     }
 
     // Water darkens the surface and smooths it, and the rings bend its normal. Light from the
@@ -109,7 +118,7 @@ fn wet_surface(
     s.baseColor = s.baseColor * mix(1.0, wet1.x, water);
     s.roughness = mix(s.roughness, wet1.z, water);
     s.normal = normalize(mix(s.normal, vec3f(tilt.x, 1.0, tilt.y), water));
-    s.reflection = vec4f(mirrored, clamp(wet1.y, 0.0, 1.0) * (water + road));
+    s.reflection = vec4f(mirrored, share * (water + road));
     return s;
 }
 // </wet-surface>

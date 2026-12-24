@@ -35,3 +35,16 @@ export const sampleUrl = (path: string): string => {
 	const hash = hashes[path];
 	return hash === undefined ? `${base}${path}` : `${base}${path}?h=${hash}`;
 };
+
+/**
+ * The files of a list whose content differs from the build's, or that the build does not have. The
+ * list gives each file's content hash by its path. A build without the sample plugin has no hashes
+ * to compare, so it reports none.
+ */
+export function samplesUnlike(
+	list: Readonly<Record<string, string>>,
+	build: Readonly<Record<string, string>> = hashes,
+): string[] {
+	if (Object.keys(build).length === 0) return [];
+	return Object.keys(list).filter((path) => build[path] !== list[path]);
+}

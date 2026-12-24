@@ -210,6 +210,18 @@ function near(a: Vec3, b: Vec3): boolean {
 export interface StageOptions {
 	/** The turn of the sun's path about +Y, in radians, as `timeOfDay` takes it. */
 	heading: number;
+	/**
+	 * How far the sun's path turns further in some moods, in radians, for a scene whose hills hide the
+	 * low sun of one mood. The turn moves from mood to mood the short way round as the light changes,
+	 * and is 0 where none is given.
+	 */
+	turnAt?: Partial<Record<FixedMood, number>>;
+	/**
+	 * The hour whose sun stands in the sky in some moods, such as a midday whose sun is still low
+	 * enough for shadows with length. It moves from mood to mood with the light. A mood that it
+	 * leaves out has the sun of its own hour.
+	 */
+	sunHourAt?: Partial<Record<FixedMood, number>>;
 	/** The density of the outdoor fog. */
 	fogDensity: number;
 	/**
@@ -225,8 +237,16 @@ export interface StageOptions {
 	 * The default is none.
 	 */
 	clouds?: CloudLayers;
+	/**
+	 * A factor on each channel of the fog's color while the sun stands high, such as a cool tint that
+	 * keeps the haze blue on a clear day. It fades out as the sun sinks, so the low sun colors the
+	 * haze alone. The default is none.
+	 */
+	fogTint?: readonly [number, number, number];
 	/** The factor of the air's own haze on far objects. The default is 1, the real air. */
 	aerialPerspective?: number;
+	/** The factor of the air's ozone, which deepens the blue of the twilight sky. Left out, the sky's own. */
+	ozone?: number;
 	/**
 	 * A factor on the exposure in some moods, such as a brighter golden hour. It moves between moods
 	 * with the light, and multiplies `exposureScale`. A mood that it leaves out takes 1.
@@ -234,6 +254,11 @@ export interface StageOptions {
 	exposureAt?: Partial<Record<FixedMood, number>>;
 	/** A factor on the main light in some moods, over `sunScale`. A mood that it leaves out takes 1. */
 	sunAt?: Partial<Record<FixedMood, number>>;
+	/**
+	 * A factor on each part of the main light's linear color in some moods, such as a less blue moon. A
+	 * mood that it leaves out takes 1.
+	 */
+	sunTintAt?: Partial<Record<FixedMood, readonly [number, number, number]>>;
 	/**
 	 * A factor on the light that the sky gives the scene in some moods, over `environmentScale`. A mood
 	 * that it leaves out takes 1.
@@ -414,12 +439,16 @@ export function createMoods(
 	let roomArrives = madeOnUse(room) ? undefined : Promise.resolve(room);
 	const {
 		heading,
+		turnAt = {},
+		sunHourAt = {},
 		fogDensity,
 		cloudCoverage,
 		backdrop,
 		haze = {},
 		exposureAt = {},
+		fogTint = [1, 1, 1],
 		sunAt = {},
+		sunTintAt = {},
 		environmentAt = {},
 		backgroundFog = 0,
 		fogGrey = 0,
@@ -496,6 +525,7 @@ export function createMoods(
 				...(options.aerialPerspective !== undefined && {
 					aerialPerspective: options.aerialPerspective,
 				}),
+				...(options.ozone !== undefined && { ozone: options.ozone }),
 			},
 		},
 		backgroundOptions: { intensity: skyScale },
@@ -525,19 +555,31 @@ export function createMoods(
 
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
-		const day = timeOfDay(hours, { heading, model: 'physical' });
+		// The scene's own values for a mood follow the look of the hour, so they move with the light.
+		moodMix(hours, mix);
+		const factor = (of: Partial<Record<FixedMood, number>>) =>
+			blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
+		const turnFrom = turnAt[mix.from as FixedMood] ?? 0;
+		const apart = (turnAt[mix.to as FixedMood] ?? 0) - turnFrom;
+		const turn = turnFrom + Math.atan2(Math.sin(apart), Math.cos(apart)) * mix.share;
+		const lead = (at: FixedMood) => (sunHourAt[at] ?? HOURS[at]) - HOURS[at];
+		const sunHours =
+			hours + blend(lead(mix.from as FixedMood), lead(mix.to as FixedMood), mix.share);
+		const day = timeOfDay(sunHours, { heading: heading + turn, model: 'physical' });
 		// The target's own arrays are written, never replaced: Auto aims again every frame.
 		for (let k = 0; k < 3; k++) {
 			target.dir[k] = day.light.direction[k] as number;
-			target.color[k] = day.light.color[k] as number;
+			target.color[k] =
+				(day.light.color[k] as number) *
+				blend(
+					sunTintAt[mix.from as FixedMood]?.[k] ?? 1,
+					sunTintAt[mix.to as FixedMood]?.[k] ?? 1,
+					mix.share,
+				);
 			target.fog[k] = day.fog.color[k] as number;
 			target.sunPosition[k] = day.atmosphere.sunPosition[k] as number;
 			target.moonPosition[k] = day.atmosphere.moonPosition[k] as number;
 		}
-		// The moods' own factors follow the look of the hour, so they move between moods with the light.
-		moodMix(hours, mix);
-		const factor = (of: Partial<Record<FixedMood, number>>) =>
-			blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
 		target.intensity = day.light.intensity * weather.light * sunScale * factor(sunAt);
 		target.skyIntensity = day.skyIntensity * weather.light * factor(environmentAt);
 		target.density = fogDensity * factor(haze) * weather.fog;
@@ -550,6 +592,9 @@ export function createMoods(
 		const sunHeight = day.atmosphere.sunPosition[1] as number;
 		const lowSun = smoothstep(0.45, 0.08, sunHeight) * smoothstep(-0.08, 0.02, sunHeight);
 		const daylight = noonExposure * (1 + LOW_SUN_OPEN * lowSun);
+		const high = smoothstep(0.08, 0.45, sunHeight);
+		for (let k = 0; k < 3; k++)
+			target.fog[k] = (target.fog[k] as number) * blend(1, fogTint[k] as number, high);
 		target.lamps = lampShare(sunHeight);
 		target.exposure =
 			blend(daylight, day.exposure, smoothstep(-0.05, -0.35, sunHeight)) *

@@ -30,10 +30,20 @@
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_ray, cloud_stored}
 #import null3d::cloud_volume::{cloud_kept, cloud_marches}
+#ifdef SHADOW_MAP
+#import null3d::atmosphere::{cloud_cover}
+#import null3d::cloud_volume::{CloudField, cloud_depth_along}
+#import null3d::cloud_volume::{CLOUD_PATTERN_TEXELS, CLOUD_DRIFT_TEXELS}
+#endif
 #import null3d::sky_cloud_planes::{cloud_plane, WEATHER_SCALE}
 #import null3d::sky_cloud_planes::{GRAZE_NEAR, GRAZE_FAR, GRAZE_COVER}
 
+#ifdef SHADOW_MAP
+/// The values of the map of the clouds' shadows, which its own draw binds in the frame's place.
+@group(0) @binding(0) var<uniform> shadow_map: CloudShadowMap;
+#else
 @group(0) @binding(0) var<uniform> frame: Frame;
+#endif
 @group(1) @binding(0) var<uniform> values: SkyValues;
 @group(1) @binding(1) var transmittance_table: texture_2d<f32>;
 @group(1) @binding(2) var multiscatter_table: texture_2d<f32>;
@@ -139,6 +149,7 @@ const FORWARD_G: f32 = 0.8;
 const BACKWARD_G: f32 = -0.2;
 const FORWARD_WEIGHT: f32 = 0.75;
 
+#ifndef SHADOW_MAP
 struct CloudOut {
     @builtin(position) clip: vec4f,
     @location(0) direction: vec3f,
@@ -154,6 +165,7 @@ fn vs(@builtin(vertex_index) vertex: u32) -> CloudOut {
     out.steps = u32(values.view.w);
     return out;
 }
+#endif
 
 /// The air's transmittance from a point `r` kilometres from the planet's center toward a height
 /// of `mu`, the cosine of its angle from straight up there.
@@ -1297,6 +1309,7 @@ fn pixel_width(d: vec3f) -> f32 {
     return max(length(dpdx(d)), length(dpdy(d)));
 }
 
+#ifndef SHADOW_MAP
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
 /// `layered_clouds` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
@@ -1333,12 +1346,14 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let clouds = layered_clouds(direction, layered_steps(in.steps), pixel);
     return blended(clouds, direction, in.clip.xy);
 }
+#endif
 
 @vertex
 fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     return triangle(vertex);
 }
 
+#ifndef SHADOW_MAP
 /// The camera's cloud step: this frame's march at the pixel, blended into the history. The
 /// reference march reads the field's full detail.
 @fragment
@@ -1359,3 +1374,190 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
     return blended(cloud_stored(in.clip.xy), normalize(in.direction), in.clip.xy);
 }
+#else
+/// The values of the map of the clouds' shadows, as the renderer's `cloud_shadow` module writes them.
+struct CloudShadowMap {
+    /// Where the ray of the map's corner meets the scene's height 0, along x and z, from where the
+    /// middle ray does, or from the scene's origin for clouds that the sky draws without a height,
+    /// then the width of a texel, and that height above the ground, in kilometres.
+    corner: vec4f,
+    /// How far that place moves for each texel along the map's two sides.
+    steps: vec4f,
+    /// How far a sun ray runs along x and z for each unit it climbs, the length of its path, and the
+    /// height, in kilometres, of the clouds that the sky draws without one.
+    sun: vec4f,
+}
+
+/// The fewest steps through a layer's shadow, and the most, which the rays of a low sun take.
+const SHADOW_STEPS: f32 = 12.0;
+const MOST_SHADOW_STEPS: f32 = 32.0;
+/// The optical depth, at a density of 1, of a unit of the field that draws the clouds without a
+/// height, by which the sky hides what lies behind them.
+const PLAIN_DEPTH: f32 = 12.0;
+/// The share of the light that a droplet scatters does not keep its way: one less the mean cosine of
+/// the angle that a water cloud turns it by.
+const TURNED_BACK: f32 = 0.135;
+
+/// The optical depth straight up of the clouds that the sky draws without a height, along the ray
+/// that meets the map's plane at `ground`. Such clouds follow the camera, as a picture on the sky
+/// does. Their shadows stay with the scene in place of that: each lies as if the camera stood at the
+/// origin. The tier that marches these clouds casts the shadows of the marched slab, and the other
+/// tiers cast those of the flat layer.
+fn plain_shade(ground: vec2f) -> f32 {
+    if values.clouds.z <= 0.0 {
+        return 0.0;
+    }
+    let height = max(shadow_map.sun.w, 0.01);
+    if values.view.w > 0.0 {
+        let texel = shadow_map.corner.z;
+        let run = length(shadow_map.sun.xy) * height;
+        let steps = clamp(ceil(run / max(texel, 0.05)), SHADOW_STEPS, MOST_SHADOW_STEPS);
+        let foot = ground - shadow_map.sun.xy * shadow_map.corner.w;
+        let field = CloudField(values.clouds, values.cloud_place.xy);
+        return cloud_depth_along(foot / height, shadow_map.sun.xy, texel / height, field, steps);
+    }
+    let across = ground + shadow_map.sun.xy * (height - shadow_map.corner.w);
+    let toward = normalize(vec3f(across.x, height, across.y));
+    // The sky fades its clouds and their detail out toward the horizon, which no shadow has.
+    let detail = shadow_map.corner.z / height * toward.y * toward.y;
+    let cover = cloud_cover(toward, values.clouds, values.cloud_place, detail);
+    let mask = cover.mask / max(cover.horizon_fade, 1e-4);
+    return max(cover.density - cover.threshold, 0.0) * PLAIN_DEPTH * values.clouds.w * mask;
+}
+
+/// The optical depth of layer `i` straight up, taken along the ray that meets the map's
+/// plane at `ground`, a place across it relative to the camera, in kilometres. A body that the sky
+/// marches is marched here through the same field, with the detail that erodes its edge, so a shadow is
+/// no wider than its cloud. A sheet, and a body that the sky draws as a plane, takes the
+/// plane's own opacity where the ray crosses it.
+fn layer_shade(i: u32, ground: vec2f) -> f32 {
+    if values.layered.x <= 0.0 {
+        return select(0.0, plain_shade(ground), i == 0u);
+    }
+    let heights = values.cloud_layers[i].heights;
+    if heights.w <= 0.0 {
+        return 0.0;
+    }
+    let slope = shadow_map.sun.xy;
+    let texel = shadow_map.corner.z;
+    if values.view.w <= 0.0 || heights.y <= heights.x {
+        let middle = (heights.x + heights.y) * 0.5;
+        let across = ground + slope * (middle - shadow_map.corner.w);
+        var layer = values.cloud_layers[i];
+        let texels = layer.shape.y;
+        layer.place += vec4f(across * texels, 0.0, 0.0);
+        layer.weather += vec4f(across * (texels * WEATHER_SCALE), 0.0, 0.0);
+        let up = vec3f(0.0, 1.0, 0.0);
+        let seed = u32(values.layered.w) * 4u + i;
+        let opacity = cloud_plane(layer, 0.0, values.air.ground.w, up, texel / middle, seed).y;
+        return -log(max(1.0 - opacity, 1e-3));
+    }
+    let top = select(heights.y, heights.z, values.cloud_layers[i].shape.w > 0.0);
+    let run = length(slope) * (top - heights.x);
+    let steps = clamp(ceil(run / max(texel, 0.05)), SHADOW_STEPS, MOST_SHADOW_STEPS);
+    let climb = (top - heights.x) / steps;
+    let footprint = max(texel, length(slope) * climb * 0.5);
+    var depth = 0.0;
+    for (var k = 0.5; k < steps; k += 1.0) {
+        let h = heights.x + k * climb;
+        let across = ground + slope * (h - shadow_map.corner.w);
+        depth += layer_density(i, across, h, footprint, 0.0, true).density;
+    }
+    return depth * climb;
+}
+
+/// The light that a cloud of the optical depth `depth` straight up passes on to the ground, as a
+/// share of the sun's: the sun's own rays, and the light that the cloud scatters down. A water cloud
+/// scatters nearly all its light and most of it forward, so even a thick one passes a good part.
+/// This is the two-stream solution of Eddington for a cloud that takes no light. The narrow peak of
+/// the light scattered straight on counts as light that kept its way, so no cloud passes more than
+/// falls on it.
+fn cloud_passes(depth: f32) -> f32 {
+    let height = 1.0 / shadow_map.sun.z;
+    let beam = exp(-depth * TURNED_BACK * (2.0 - TURNED_BACK) * shadow_map.sun.z);
+    let passed = 2.0 / 3.0 + height + (2.0 / 3.0 - height) * beam;
+    return passed / (4.0 / 3.0 + TURNED_BACK * depth);
+}
+
+/// Texels along each side of the map, and of the block in its first corner that holds the clouds'
+/// mean light. No receiver within the shadows' reach reads that corner.
+const MAP_TEXELS: f32 = 256.0;
+const MEAN_TEXELS: f32 = 4.0;
+/// The rays along each side of the square that the mean spans, and half of them, over which a ray's
+/// weight falls to 0.
+const MEAN_RAYS: f32 = 16.0;
+const MEAN_REACH: f32 = 8.0;
+/// The clouds' own texels between two rays of the mean: for the layers, a share of the period that
+/// their pattern repeats over, so the rays keep their clouds as a layer's place wraps. The rays
+/// stand at another place in each cell of the pattern. The clouds without a height
+/// vary over wider banks for the size of a cloud, so their rays stand twice as far apart.
+const MEAN_SPACING: f32 = 64.0 / 7.0;
+/// Where the rays stand between the pattern's own cell borders.
+const MEAN_PHASE: f32 = 0.37;
+
+/// The place of layer `i`'s pattern: in `xy` its texels at the map's origin, in `z` its texels in each
+/// kilometre, 0 for a layer without clouds, and in `w` the texels between two rays of the mean.
+fn mean_pattern(i: u32) -> vec4f {
+    if values.layered.x > 0.0 {
+        let layer = values.cloud_layers[i];
+        let texels = select(0.0, layer.shape.y, layer.heights.w > 0.0);
+        return vec4f(layer.place.xy, texels, MEAN_SPACING);
+    }
+    if i > 0u || values.clouds.z <= 0.0 {
+        return vec4f(0.0);
+    }
+    let elevation = mix(1.0, 0.1, values.cloud_place.x);
+    let texels = values.clouds.x * CLOUD_PATTERN_TEXELS / (elevation * max(shadow_map.sun.w, 0.01));
+    let speed = select(CLOUD_PATTERN_TEXELS, CLOUD_DRIFT_TEXELS, values.view.w > 0.0);
+    let drift = values.cloud_place.y * values.clouds.y * speed;
+    return vec4f(drift, drift, texels, MEAN_SPACING * 2.0);
+}
+
+/// The light that layer `i` lets through at the map's pixel `position`. In the map's first corner,
+/// each texel holds a share of the layer's mean light, and the block's mean is that of all its
+/// rays. They span many clouds round the camera and go through the same clouds as the map's own, so land
+/// past the map is as dark as the land in it under any kind of cloud. Each ray keeps its place in
+/// the clouds as they drift and as the camera moves, and its weight falls to 0 before it leaves, so the
+/// mean changes slowly and without a step.
+fn layer_light(i: u32, position: vec2f) -> f32 {
+    let place = shadow_map.corner.xy
+        + shadow_map.steps.xy * position.x
+        + shadow_map.steps.zw * position.y;
+    let mean = all(position < vec2f(MEAN_TEXELS));
+    let pattern = mean_pattern(i);
+    if mean && pattern.z <= 0.0 {
+        return 1.0;
+    }
+    let middle = shadow_map.corner.xy
+        + (shadow_map.steps.xy + shadow_map.steps.zw) * (MAP_TEXELS * 0.5);
+    let start = (middle * pattern.z + pattern.xy) / max(pattern.w, 1.0) - MEAN_PHASE;
+    let first = ceil(start) - MEAN_REACH + floor(position);
+    let across = select(1.0, MEAN_RAYS / MEAN_TEXELS, mean);
+    var light = 0.0;
+    // One ray for a texel of the map, and an even share of the square's rays for a texel of the mean.
+    for (var ray = 0.0; ray < across * across; ray += 1.0) {
+        let row = floor(ray / across);
+        let at = first + vec2f(ray - row * across, row) * MEAN_TEXELS;
+        let near = 0.5 + 0.5 * cos((at - start) * (PI / MEAN_REACH));
+        let spread = ((at + MEAN_PHASE) * pattern.w - pattern.xy) / max(pattern.z, 1e-6);
+        let ground = select(place, spread, mean);
+        // Along each side, the weights of a texel's rays add up to half their count.
+        let weight = select(1.0, near.x * near.y * 4.0 / (across * across), mean);
+        light += weight * cloud_passes(layer_shade(i, ground) * values.discs.x);
+    }
+    return light;
+}
+
+/// The map of the clouds' shadows: the light that each layer lets through, in a channel of its own.
+/// The sky draws its clouds thinner than real ones, so the map's own copy of the sky's values holds
+/// a factor of their depth in the place of the first of the discs' values.
+@fragment
+fn fs_shadow(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return vec4f(
+        layer_light(0u, position.xy),
+        layer_light(1u, position.xy),
+        layer_light(2u, position.xy),
+        layer_light(3u, position.xy),
+    );
+}
+#endif

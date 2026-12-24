@@ -16,6 +16,7 @@ import {
 	DrawingSteps,
 	FrameRecorder,
 	GPU_TIMED_PASSES,
+	headerTimes,
 	MetricsReader,
 	Phase,
 	type RingRecords,
@@ -253,7 +254,7 @@ describe('frame records', () => {
 		steps.mark('request');
 		steps.mark('device');
 		expect(DRAWING_STEPS.map((step) => reader.drawingStep(step))).toEqual([0, 0, 0, 0, 0, 0]);
-		steps.publish(buffer);
+		steps.publish(headerTimes(buffer));
 		const request = reader.drawingStep('request');
 		expect(request).toBeGreaterThan(0);
 		expect(reader.drawingStep('device')).toBeGreaterThanOrEqual(request);
