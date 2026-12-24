@@ -786,35 +786,50 @@ export const GLOW_END = 0.087;
 /** How high the sun stands when its glow starts to show, as the sine of its height. */
 const GLOW_START = 0.07;
 
+/** The low sun's glow: how strong it is, from 0 to 1, and how far the sun has sunk toward its end. */
+export interface SunGlow {
+	share: number;
+	sunk: number;
+}
+
 /**
- * The rose and gold of the low sun's sky at a height of the sun, as the sine of its elevation:
- * how strong it is, from 0 to 1, and how far the sun has sunk toward the glow's end. It is whole as
- * the sun's disc crosses the horizon and only fades from there, so nothing brightens after sunset.
- * It falls fastest at first, faster than a lens opens for the dusk. Dawn runs the same way back.
+ * The rose and gold of the low sun's sky at a height of the sun, as the sine of its elevation,
+ * written into `out`. It is whole as the sun's disc crosses the horizon and only fades from there,
+ * so nothing brightens after sunset. It falls fastest at first, faster than a lens opens for the
+ * dusk. Dawn runs the same way back.
  */
-export function sunGlow(height: number): { share: number; sunk: number } {
-	const sunk = Math.min(1, Math.max(0, -height / GLOW_END));
-	return { share: (1 - smooth(height, 0, GLOW_START)) * (1 - sunk) ** 2, sunk };
+export function sunGlow(height: number, out: SunGlow): SunGlow {
+	out.sunk = Math.min(1, Math.max(0, -height / GLOW_END));
+	out.share = (1 - smooth(height, 0, GLOW_START)) * (1 - out.sunk) ** 2;
+	return out;
 }
 
 /** The sun's depth, as a sine, at which the twilight starts to give way to the night and is gone. */
 const TWILIGHT_END = [0.15, 0.3] as const;
 
+/** The light of the twilight sky. */
+export interface Twilight {
+	/** How much of its violet the sky and the sea take, whole from sunset until the sky darkens. */
+	share: number;
+	/** How bright its layer over the sky is. */
+	dim: number;
+	/** How many times the horizon's air lights the sea of cloud. */
+	sea: number;
+}
+
 /**
- * The twilight at a height of the sun, as the sine of its elevation: `share` is how much of its
- * violet the sky and the sea take, whole from sunset until the sky darkens; `dim` is how bright its
- * layer over the sky is; and `sea` is how many times the horizon's air lights the sea of cloud. With
- * the sun down the whole sky lights the sea, until the moon does. The lens opens as the sun sinks,
- * and each fades so that nothing brightens from sunset until the moon stands high.
+ * The twilight at a height of the sun, as the sine of its elevation, written into `out`. With the
+ * sun down the whole sky lights the sea, until the moon does. The lens opens as the sun sinks, and
+ * each value fades so that nothing brightens from sunset until the twilight ends. From there the
+ * climbing moon lights the sea a little more each hour.
  */
-export function twilight(height: number): { share: number; dim: number; sea: number } {
+export function twilight(height: number, out: Twilight): Twilight {
 	const depth = Math.max(0, -height);
-	const lasts = 1 - smooth(depth, ...TWILIGHT_END);
-	return {
-		share: (1 - smooth(height, 0, GLOW_START)) * lasts,
-		dim: Math.exp(-depth / 0.13),
-		sea: 1 + 3.4 * (1 - smooth(height, -0.015, 0.05)) * (1 - smooth(depth, -0.12, 0.31)) ** 1.5,
-	};
+	const lasts = 1 - smooth(depth, TWILIGHT_END[0], TWILIGHT_END[1]);
+	out.share = (1 - smooth(height, 0, GLOW_START)) * lasts;
+	out.dim = Math.exp(-depth / 0.13);
+	out.sea = 1 + 3.4 * (1 - smooth(height, -0.015, 0.05)) * (1 - smooth(depth, -0.12, 0.31)) ** 1.5;
+	return out;
 }
 
 /**
@@ -823,7 +838,7 @@ export function twilight(height: number): { share: number; dim: number; sea: num
  */
 export function seaAir(
 	air: readonly [number, number, number],
-	dusk: ReturnType<typeof twilight>,
+	dusk: Readonly<Twilight>,
 	outdoors: number,
 	out: [number, number, number],
 ): void {
@@ -1079,6 +1094,9 @@ export async function createClouds(
 	const sun: [number, number, number] = [0, 0, 0];
 	const tint: [number, number, number] = [...TINT];
 	const sunward: [number, number] = [0, 1];
+	// The sky's evening values, kept and written in place, so a frame allocates nothing.
+	const dusk: Twilight = { share: 0, dim: 1, sea: 1 };
+	const glow: SunGlow = { share: 0, sunk: 0 };
 	// The billow map follows the preset: its texels at each size are built once and kept, so a
 	// preset that changes back and forth builds nothing again.
 	const built = new Map<number, Uint8Array<ArrayBuffer>>();
@@ -1196,7 +1214,8 @@ export async function createClouds(
 	};
 	return {
 		update(nextAir, light, sunToward) {
-			const dusk = twilight(sunToward[1]);
+			twilight(sunToward[1], dusk);
+			sunGlow(sunToward[1], glow);
 			seaAir(nextAir, dusk, outdoors, air);
 			for (let c = 0; c < 3; c++) {
 				toward[c] = light.toward[c] as number;
@@ -1213,10 +1232,9 @@ export async function createClouds(
 			const flat = Math.hypot(sunToward[0], sunToward[2]) || 1;
 			sunward[0] = sunToward[0] / flat;
 			sunward[1] = sunToward[2] / flat;
-			const { share: glow, sunk } = sunGlow(sunToward[1]);
 			dome.setUniform('sunward', sunward);
-			dome.setUniform('glow', glow * outdoors);
-			dome.setUniform('sunk', sunk);
+			dome.setUniform('glow', glow.share * outdoors);
+			dome.setUniform('sunk', glow.sunk);
 			dome.setUniform('twilight', dusk.share * outdoors);
 			dome.setUniform('dim', dusk.dim);
 		},
