@@ -320,7 +320,7 @@ After 1.0 come OpenPBR, once glTF and MaterialX carry it, and distance-field sha
 
 Two need a base first: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. Both need a temporal resolve, which the engine does not ship ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
 
-Watch list, with no work planned for browsers. The native port can take up those that need ray queries or tensor hardware ([what a native build could add later](aaa-rendering.md#what-a-native-build-could-add-later)):
+Watch list, with no work planned. [What a native build can add](aaa-rendering.md#what-a-native-build-can-add) says which of them have hardware on phones, and which have a form in shaders:
 
 - 3D radiance cascades and surfel lighting: the papers give no phone figures.
 - Stochastic light sampling per pixel (ReSTIR, Unreal's MegaLights) and Bevy's Solari: they need ray queries.

@@ -1,6 +1,8 @@
 # AAA rendering
 
-This guide lists the rendering techniques behind the look of the best current games, and gives the state of each one in null3D. It is the maintainers' reference for engine work on visuals and for the showcase demos. [Hard rule 47](../AGENTS.md#hard-rules) holds the demos to that look.
+This guide lists the rendering techniques behind the look of the best current games, and gives the state of each one in null3D. [Hard rule 47](../AGENTS.md#hard-rules) holds the showcase demos to that look.
+
+These techniques are not optional. Apply every one whose subject the scene contains, wherever the engine and the platform can run it. Only a preset or the quality control switches one off, at runtime, when the measured frame rate requires it.
 
 Four guides hold the detail. For every technique, each one says what it does for the eye, who ships it and what a browser allows. It also gives the cost and the state in null3D.
 
@@ -23,30 +25,23 @@ A single effect does not do it. These five habits come first:
 
 ## Use every technique that has a subject
 
-A scene uses every technique whose subject it contains. The author never leaves one out for its cost or by taste.
-
-- **At runtime:** only the engine's quality control or a preset turns a technique off, when the measured frame rate requires it.
+- **At runtime:** the quality presets and the quality control lower or turn off a technique. The author does not leave one out for its cost or by taste.
 - **No subject:** rain in a dry scene has nothing to draw. That is the only reason to leave a technique out.
+- **One of each:** some techniques do the same job, so a scene takes one of them at a time. Pick one tone curve. Take the live sky or an HDRI, not both. Judge temporal anti-aliasing against MSAA on a moving picture, because it calms leaves and softens the rest.
 - **Art:** art sets how strong a technique is. Two lens effects are part of the art itself, lens dirt and chromatic aberration. The scene's art decides whether they belong.
 
 ## The state of each technique
 
-Each row in the five guides ends with one of these states:
+Each row in the five guides ends with one of these states. A state says what is true of the engine:
 
 | State | Meaning |
 | --- | --- |
 | Built | The engine, a package or an example that you copy has it. The row names the setting that turns it on, or says that it needs none |
-| Being built | Code exists on a pushed branch, and has not reached this one |
-| Planned (Creek and Island) | It comes with the Creek and Island work, and no code exists yet |
-| Planned (Skyway) | It comes with the work on the Skyway demo: lit particles, rain, large cities and the lens |
-| Planned (small demos) | It comes after Skyway, each with a small demo of its own |
-| Planned (characters) | It comes with a demo that shows a character close up |
-| Planned (engine gaps) | It belongs to [the ranked gaps](#the-most-valuable-engine-gaps) or to a guide's own list. No step has taken it yet |
-| Native only | A browser cannot run it. [The native table](#what-a-native-build-could-add-later) says what blocks it |
+| Partly | A part of it is there. The row says which part, and what is missing |
+| Not in the engine | The row names the nearest thing that works, where one exists |
+| Native only | A browser cannot run that form. [The native table](#what-a-native-build-can-add) says what blocks it. Where shaders can do the job in a browser, the row gives the state of that form too |
 | Replaced by | A better technique does the same job. The row names it |
 | Practice | People do it in each scene, and the engine has nothing to build |
-
-A plan is not a promise, and the order can change.
 
 ## The core techniques
 
@@ -60,86 +55,86 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Reflection probes | Streets, rooms and polished objects | [Probes](aaa-light.md#environment-light-and-probes) | Built: `scene.createReflectionProbe` |
 | Reflections that dim in the shade | Wet stone, glass and metal in streets and under trees | [Probes](aaa-light.md#environment-light-and-probes) | Built: it comes with `liveBounce` |
 | Cascaded sun shadows | Every sunlit scene | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: `castShadows` and `shadow: { cascades }` |
-| Shadow edges that soften with distance | Tall objects in sun | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built for the sun: `shadow: { angularSize }` |
+| Shadow edges that soften with distance | Tall objects in sun | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Partly: `shadow: { angularSize }` softens the sun. Spot and point lights keep a fixed blur |
 | Contact shadows | Small objects on the ground | [Shadows](aaa-light.md#sun-and-lamp-shadows) | Built: `shadow: { contactDistance }` |
 | Ambient occlusion | Every scene | [Occlusion](aaa-light.md#ambient-occlusion) | Built: `ao` |
 | Haze and height fog | Every outdoor scene, for distance and scale | [Fog](aaa-light.md#fog-and-haze) | Built: `scene.setFog` |
 | Volumetric light and sun shafts | Trees, windows, lamps and mist | [Volumetric lighting](aaa-light.md#volumetric-lighting) | Built: `volumetric` in the fog |
 | Marched clouds | Scenes with open sky | [Sky](aaa-light.md#sky-night-and-weather) | Built: `clouds` in the atmosphere |
-| Cloud shadows on land, water and fog | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Being built |
-| Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass |
+| Cloud shadows on land, water and fog | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) | Not in the engine |
+| Screen-space and planar reflections | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) | Built: `ssr`, and a reflection pass. The water makes its own |
 | Full material maps | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: the maps of `materials.standard` |
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |
 | Anisotropic filtering | Ground, walls and roofs seen at an angle | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `anisotropy` on each load |
-| Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built for terrain: `farTile`, `hideRepeat` and `variation`. Planned (engine gaps) for other materials |
-| Relief in stone, bark and paving | Surfaces close to the camera | [Relief](aaa-surfaces.md#relief-and-geometry) | Built: `displacementMap` with `parallax: true`. Planned (Creek and Island): shadows inside it |
-| Decals for stains, cracks and signs | Walls, streets and floors | [Decals](aaa-surfaces.md#decals) | Built: `materials.decal`. Planned (engine gaps): decals that change one property |
-| Wet surfaces and puddles | Water edges and rain | [Weather](aaa-surfaces.md#water-weather-and-wear) | Built for terrain: `wetness`. Planned (engine gaps) for other materials |
-| Moss, dirt and worn edges | Old stone, wood and plaster | [Weather](aaa-surfaces.md#water-weather-and-wear) | Planned (engine gaps): shared masks |
+| Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Partly: `farTile`, `hideRepeat` and `variation` on terrain. Other materials need a surface function |
+| Relief in stone, bark and paving | Surfaces close to the camera | [Relief](aaa-surfaces.md#relief-and-geometry) | Built: `displacementMap` with `parallax: true`. It has no shadows inside it |
+| Decals for stains, cracks and signs | Walls, streets and floors | [Decals](aaa-surfaces.md#decals) | Built: `materials.decal`. A decal cannot change one property alone |
+| Wet surfaces and puddles | Water edges and rain | [Weather](aaa-surfaces.md#water-weather-and-wear) | Partly: `wetness` on terrain. Other materials copy the weather add-on |
+| Moss, dirt and worn edges | Old stone, wood and plaster | [Weather](aaa-surfaces.md#water-weather-and-wear) | Not in the engine: a surface function can blend by slope and noise |
 | Light through leaves, wax and skin | Plants, cloth and people | [Light through things](aaa-surfaces.md#light-through-things) | Built: `diffuseTransmission` and `subsurfaceRadius` |
 | Clear coat, sheen, glass and brushed metal | Cars, velvet, windows and machines | [Shading models](aaa-surfaces.md#shading-models) | Built: `clearcoat`, `sheenColor`, `transmission` and `anisotropy` |
 | Dense ground cover | Every natural ground | [Plants](aaa-worlds.md#plants) | Built: `createGrass` |
 | Wind in plants | Every plant | [Plants](aaa-worlds.md#plants) | Built: `createWind` |
 | Levels of detail and impostors | Every large scene | [Geometry](aaa-worlds.md#geometry-and-detail) | Built: `mesh.setLevels` and `createImpostors` |
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
-| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. A color for the deep ocean is being built. Planned (engine gaps): shore waves and wakes |
-| Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Planned (Skyway): light and shadow on them |
+| Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. Shore waves and wakes are not in the engine |
+| Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
 | Tone curve, white balance and grading | Every scene | [Color](aaa-image.md#tone-exposure-and-color) | Built: `toneMapping`, `grading` and `lut` |
 | Automatic exposure in narrow limits | Routes between sun and shade | [Color](aaa-image.md#tone-exposure-and-color) | Built: `autoExposure` |
 | Local exposure | Bright sky over a shaded street | [Color](aaa-image.md#tone-exposure-and-color) | Built: `localExposure` |
 | Bloom | Sun glints, lamps and fire, never white walls | [Lens](aaa-image.md#lens-and-film-effects) | Built: `bloom` |
-| Smooth edges, then sharpening | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) | Built: MSAA from the preset, and `sharpen` |
+| Smooth edges, then sharpening | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) | Built: MSAA from Medium up and FXAA on Low, both from the preset, and `sharpen` |
 | Vignette | Every scene, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Built: `vignette` |
-| Film grain | Moody scenes, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Planned (Skyway) in the engine. Until then, copy the lens kit |
+| Film grain | Moody scenes, so weak that a viewer does not see it | [Lens](aaa-image.md#lens-and-film-effects) | Built: copy the [lens kit](../docs/guides/lens-kit.md) |
 | Depth of field | Close shots only. It makes a wide view look like a toy | [Lens](aaa-image.md#lens-and-film-effects) | Built: `dof` |
 | Motion blur | Fast scenes only, with a switch for the player | [Lens](aaa-image.md#lens-and-film-effects) | Built: `motionBlur` |
 
 ## The most valuable engine gaps
 
-This order joins the four guides' own lists. It weighs what a viewer sees in the Creek and Island demos against the work, and it is a judgment. It promises nothing.
+This list joins the four guides' own lists. The order weighs what a viewer sees in an outdoor scene against the size of the work. It is a judgment.
 
-| Rank | Gap | What a viewer sees without it | State |
-| --- | --- | --- | --- |
-| 1 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land in one even light | Being built |
-| 2 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Clean surfaces with no age | Planned (engine gaps) |
-| 3 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks that catch the sun, and gray corners on pale walls | Planned (engine gaps) |
-| 4 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist as bright in shade as in sun | Planned (Skyway) |
-| 5 | [Decals that change one property](aaa-surfaces.md#decals) | Stains that cover the surface like stickers | Planned (engine gaps) |
-| 6 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees that thin out | Planned (engine gaps) |
-| 7 | [Shore waves and wakes](aaa-worlds.md#water) | Water that ignores the things in it | Planned (engine gaps). Planned (Creek and Island): floating boats |
-| 8 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | A hard line where the sea meets the sky | Planned (engine gaps) |
-| 9 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Flat far hills, and valleys that stay lit at sunset | Planned (engine gaps) |
+| Rank | What the engine lacks | What it would gain |
+| --- | --- | --- |
+| 1 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land shows its size in moving sun and shade |
+| 2 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
+| 3 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks go dark in the sun, and corners of pale walls stay warm |
+| 4 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
+| 5 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
+| 6 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |
+| 7 | [Shore waves and wakes](aaa-worlds.md#water) | Water answers to the shore and to the things in it |
+| 8 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | The hard line where the sea meets the sky goes away |
+| 9 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Far hills get shape, and valleys go dark at sunset |
 
-## What a native build could add later
+## What a native build can add
 
-A browser cannot run the techniques in this table. The [native port](native-port.md) ships its own copy of Dawn, so that limit can move there. Another session takes this work up, once the port draws the full engine.
+A browser blocks some techniques, or the hardware form of them. The [native port](native-port.md) ships its own copy of Dawn, so that limit can move there. Many of them also have a form in shaders that a browser can run, which is slower or lower in quality. The table keeps the two apart.
 
 Dawn follows the WebGPU standard. [Dawn's feature list](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/dawn/dawn.json) has no ray tracing, mesh shaders, tessellation, shading rate, sparse textures or second queue. Each such row needs an extension to Dawn, or a second path beside it in Metal and Vulkan. Dawn can share a texture with the system (`IOSurface` on iOS, `AHardwareBuffer` on Android). A step that works on a finished picture, such as upscaling, can use that.
 
 "Order" weighs the visible gain against the work and the heat. It is a judgment.
 
-| Order | Technique | What blocks it in a browser | Metal, on iPhones | Vulkan, on Android phones | First look |
-| --- | --- | --- | --- | --- | --- |
-| 1 | HDR and wide color on every screen | Support differs between browsers. The web form is planned (Skyway) | The app sets the format and color space of its own layer | `VK_EXT_swapchain_colorspace`, in the [Android 2025 profile](https://developer.android.com/ndk/guides/graphics/android-vulkan-profile) | A visible gain, and probably a low cost |
-| 2 | Even frame pacing from the display's clock | A page cannot plan when a frame shows | The display link gives each frame its time | `VK_GOOGLE_display_timing`: 98% of reports | Every scene gains |
-| 3 | Learned upscaling | A page cannot load the libraries | MetalFX temporal upscaling from A14 | [Adreno Neural Fusion](https://www.qualcomm.com/developer/blog/2026/09/introducing-adreno-neural-fusion-sdk-for-snapdragon-mobile-platforms) from Snapdragon 8 Elite Gen 6. [Arm's neural upscaler](https://developer.arm.com/mobile-graphics-and-gaming/neural-graphics) needs a new Arm GPU | It can pay for the other rows. It needs motion vectors and a jittered camera |
-| 4 | Variable-rate shading | WebGPU has no such feature | Rasterization rate maps from A13 | `VK_KHR_fragment_shading_rate`: 44% of reports | It saves time and adds no detail. Leaf edges show faults |
-| 5 | Async compute | WebGPU has one queue | Several command queues | [Adreno 740 and later](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md) have a compute queue of low priority | It saves time on frames with much compute |
-| 6 | Neural texture compression | No tensor hardware in the standard | Tensors in shaders from A14, with Metal 4. [Apple gives half the size of block-compressed textures](https://developer.apple.com/videos/play/wwdc2025/262/) | `VK_KHR_cooperative_matrix`: 11% of reports | Smaller downloads and less memory. Dawn has an experimental matrix feature |
-| 7 | Sparse virtual textures and virtual shadow maps | WebGPU has no sparse textures | Sparse textures from A13, and placement heaps from A15 | `sparseResidencyImage2D`: 35% of reports. [Adreno turns its bandwidth compression off](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md) for them | Only for worlds with very large unique textures |
-| 8 | Ray queries for shadows, reflections and bounce light per pixel | No browser ships ray tracing | Ray tracing in compute and render pipelines from A13, with on-chip storage for hits from A17 Pro | `VK_KHR_ray_query`: 26% of reports | Heat and battery are the risk. Start with one ray for soft sun shadows |
-| 9 | Surface caches for live bounce light (Lumen, surfels) | They need the row above | As the row above | As the row above | Only after ray queries hold their rate on a phone |
-| 10 | Mesh shaders and micro-meshes | WebGPU has none | Mesh shaders from A14. No micro-mesh feature found | `VK_EXT_mesh_shader`: 6% of reports | Only for very dense scenes. Cluster levels do most of it |
-| 11 | Hardware tessellation | WebGPU has no tessellation stage | From A9, in the older Metal 3 model only | `tessellationShader`: 94% of reports, but [Qualcomm lists it among the features to avoid](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md) | Baked displacement is the better first choice |
-| 12 | Frame generation | A page does not control the display's frames | [MetalFX frame interpolation](https://developer.apple.com/documentation/metalfx/interpolating-frames-with-metalfx) from A12, with iOS 26 | Adreno Neural Fusion, on the same chips as row 3 | It adds delay to touch input. [One developer reports 11 to 18 ms a frame](https://developer.apple.com/forums/thread/853871) on an iPhone |
-| 13 | Path-traced light inside skin | It needs ray tracing | As row 8 | As row 8 | No phone source was found. It waits for close-up characters and row 8 |
+| Order | Technique | What a browser blocks | Can shaders do it in a browser? | Metal, on iPhones | Vulkan, on Android phones | First look |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | HDR and wide color on every screen | Support differs between browsers | Yes, where the browser has it. Not in the engine: the canvas is 8-bit sRGB | The app sets the format and color space of its own layer | `VK_EXT_swapchain_colorspace`, in the [Android 2025 profile](https://developer.android.com/ndk/guides/graphics/android-vulkan-profile) | A visible gain, and probably a low cost |
+| 2 | Even frame pacing from the display's clock | A page cannot plan when a frame shows | No. A blend between fixed steps helps, and the engine has none | The display link gives each frame its time | `VK_GOOGLE_display_timing`: 98% of reports | Every scene gains |
+| 3 | Learned upscaling | A page cannot load the vendor libraries | Yes: small networks in WebGPU compute ([WebSR](https://github.com/sb2702/websr)). Not in the engine. The spatial upscaler does the job | MetalFX temporal upscaling from A14 | [Adreno Neural Fusion](https://www.qualcomm.com/developer/blog/2026/09/introducing-adreno-neural-fusion-sdk-for-snapdragon-mobile-platforms) from Snapdragon 8 Elite Gen 6. [Arm's neural upscaler](https://developer.arm.com/mobile-graphics-and-gaming/neural-graphics) needs a new Arm GPU | It can pay for the other rows. It needs motion vectors and a jittered camera |
+| 4 | Variable-rate shading | WebGPU has no such feature | No. Effects at half size are a different technique, and the engine has them | Rasterization rate maps from A13 | `VK_KHR_fragment_shading_rate`: 44% of reports | It saves time and adds no detail. Leaf edges show faults |
+| 5 | Async compute | WebGPU has one queue | No | Several command queues | [Adreno 740 and later](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md) have a compute queue of low priority | It saves time on frames with much compute |
+| 6 | Neural texture compression | No tensor hardware in the standard | A small network in a plain shader, slowly (judgment). Not in the engine. KTX2 textures do the job | Tensors in shaders from A14, with Metal 4. [Apple gives half the size of block-compressed textures](https://developer.apple.com/videos/play/wwdc2025/262/) | `VK_KHR_cooperative_matrix`: 11% of reports | Smaller downloads and less memory. Dawn has an experimental matrix feature |
+| 7 | Sparse virtual textures and virtual shadow maps | WebGPU has no sparse textures | Yes: a page table and a pool of pages in shaders ([a three.js form for shadows](https://github.com/bhouston/three.js/pull/375)). Replaced by the texture budget and by cascades | Sparse textures from A13, and placement heaps from A15 | `sparseResidencyImage2D`: 35% of reports. [Adreno turns its bandwidth compression off](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md) for them | Only for worlds with very large unique textures |
+| 8 | Ray queries for shadows, reflections and bounce light per pixel | No browser ships ray hardware | Yes: a ray tree in a shader ([three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer)), too slowly for each pixel of each frame (judgment). Replaced by the live probe grid, mirrors and screen-space reflections | Ray tracing in compute and render pipelines from A13, with on-chip storage for hits from A17 Pro | `VK_KHR_ray_query`: 26% of reports | Heat and battery are the risk. Start with one ray for soft sun shadows |
+| 9 | Surface caches for live bounce light (Lumen, surfels) | The fast form needs row 8 | Yes in principle: distance fields, or rays in compute. Replaced by the live probe grid | As the row above | As the row above | It rests on row 8, and on its frame rate on a phone |
+| 10 | Mesh shaders and micro-meshes | WebGPU has no mesh shader stage | Fine clusters run in compute ([nanite-webgpu](https://github.com/Scthe/nanite-webgpu)). Partly in the engine: cluster levels and mesh pieces | Mesh shaders from A14. No micro-mesh feature found | `VK_EXT_mesh_shader`: 6% of reports | Only for very dense scenes. Cluster levels do most of it |
+| 11 | Hardware tessellation | WebGPU has no tessellation stage | Yes: triangles split in compute. Not in the engine. `displacementMap` moves the vertices that the mesh has | From A9, in the older Metal 3 model only | `tessellationShader`: 94% of reports, but [Qualcomm lists it among the features to avoid](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md) | Baked displacement is the better first choice |
+| 12 | Frame generation | A page does not control the display's frames | A shader can draw an in-between picture, but the page cannot pace it (judgment). Not in the engine | [MetalFX frame interpolation](https://developer.apple.com/documentation/metalfx/interpolating-frames-with-metalfx) from A12, with iOS 26 | Adreno Neural Fusion, on the same chips as row 3 | It adds delay to touch input. [One developer reports 11 to 18 ms a frame](https://developer.apple.com/forums/thread/853871) on an iPhone |
+| 13 | Path-traced light inside skin | The fast form needs row 8 | Yes: rays in compute, slowly. Replaced by `subsurfaceRadius` | As row 8 | As row 8 | No phone source was found. It matters for people close to the camera |
 
 The chip names come from [Apple's Metal feature tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf). The Android shares come from a public database of device reports, for [extensions](https://vulkan.gpuinfo.org/listextensions.php?platform=android) and [core features](https://vulkan.gpuinfo.org/listfeaturescore10.php?platform=android). They count reports, not phones in use.
 
 Nobody has tested any row on a phone with null3D.
 
-A scene must look right without a native-only technique, because the web build and older phones draw the same scene. The native build turns such a technique on by default where the device has it. The presets turn it off when the frame rate requires it.
+A scene must look right without a native-only technique, because the web build and older phones draw the same scene. Where a device has one, it is not optional either: it belongs on by default, and only the presets or the quality control turn it off.
 
 ## How to use these guides on a scene
 
@@ -160,5 +155,5 @@ A technique stays on at High where a demo misses 60 frames a second. That rate i
 - The research read public talks, papers, engine manuals and this repository. It built and ran nothing, so no gain is proven until a picture from before and after shows it.
 - Costs from consoles and desktop cards show relative size only. They do not predict browser costs.
 - "No" and "None found" rest on text searches of the code and the docs.
-- The states describe this branch. "Being built" rests on code found on the pushed branches of the Creek and Island work.
+- A state describes the code beside this guide.
 - GDC Vault's talks did not open, so no claim rests on them.

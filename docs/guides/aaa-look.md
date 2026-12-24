@@ -1,12 +1,16 @@
 ---
 id: guides/aaa-look
 title: The AAA look
-summary: "Every rendering technique that the engine has, grouped, with when to use it and the setting that turns it on, and what the engine does not have."
+summary: "The rendering techniques of the AAA look, grouped, with when to use it and the setting that turns it on, and what the engine does not have."
 ---
 
 # The AAA look
 
-Read this guide when you start a scene that must look like the best current games. It lists every technique that the engine has, when a scene needs it, and the setting that turns it on. Many of them are off until you ask, because the engine does not know what your scene contains.
+Read this guide when you start a scene that must look like the best current games. It lists the engine's techniques, when a scene needs each one, and the setting that turns it on.
+
+These techniques are not optional. Apply every one whose subject your scene contains, wherever the engine and the device can run it. Only a quality preset or the engine's quality control turns one off, while the scene runs, when the measured frame rate requires it.
+
+Many of them are off until you ask, because the engine does not know what your scene contains.
 
 ## How to use the list
 
@@ -17,6 +21,12 @@ Read this guide when you start a scene that must look like the best current game
 5. Let the [quality presets](../concepts/quality-presets.md) do the rest. On a slower device, the engine picks a lower preset, which draws the costly techniques in a cheaper form or turns them off.
 
 A technique with no subject has nothing to draw. Rain in a dry scene is an example. That is the only reason to leave one out.
+
+Some techniques do the same job, so a scene takes one of them at a time:
+
+- One tone curve.
+- The live sky or an HDRI as the scene's light.
+- MSAA, which the preset picks, or temporal anti-aliasing. Compare the two on a moving picture: the temporal one calms leaves and softens everything else.
 
 A phone needs no list of its own. The same scene, with the same light and colors, runs there at a lower preset.
 
@@ -119,7 +129,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 
 | Technique | When to use it | Setting |
 | --- | --- | --- |
-| Full material maps | Every surface near the camera | `map`, `normalMap`, `roughnessMap` and `aoMap` ([Texture maps](../api/materials.md#texture-maps)) |
+| Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` ([Texture maps](../api/materials.md#texture-maps)) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
@@ -155,7 +165,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 
 | Technique | When to use it | Setting |
 | --- | --- | --- |
-| Rivers and lakes with foam, caustics and refraction | Still and running water | `createWater` ([Water](../api/water.md)) |
+| Rivers and lakes with foam and refraction | Still and running water | `createWater` ([Water](../api/water.md)) |
+| Caustics | Clear water over a bed that the sun reaches | `water.setCaustics([0.6, 0.55, 0.4])`. They start at 0, which draws none |
 | Open sea | Coasts and ships | `createOcean` ([The ocean](../api/water.md#the-ocean)) |
 | Waterfalls | Cliffs and weirs | `createWaterfall` ([Waterfalls](../api/water.md#waterfalls)) |
 | The view from under the water | A camera that can dive | `createUnderwater` ([The view from under the water](../api/water.md#the-view-from-under-the-water)) |
@@ -163,6 +174,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
+| See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
+| Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 
 ## Camera and finish
 
@@ -174,11 +187,12 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
-| Temporal anti-aliasing | Leaves and highlights that shimmer. It softens the picture | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
+| Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
 | Sharpening | Every scene. Reduce it when outlines look bright | `sharpen` ([Sharpening](../api/post.md#sharpening)) |
 | Vignette | Every scene, so weak that nobody sees it | `vignette` ([Vignette](../api/post.md#vignette)) |
 | Depth of field | Close shots. In a wide view, it makes the place look like a toy | `dof` ([Depth of field](../api/post.md#depth-of-field)) |
 | Motion blur | Fast scenes, such as races, with a switch for the player | `motionBlur` ([Motion blur](../api/post.md#motion-blur)) |
+| Outlines | An object that the player points at or picks | `outline` ([Outlines](../api/post.md#outlines)) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` ([Focal length](../api/cameras.md#focal-length)) |
 | Film grain and an anamorphic streak | Moody scenes | Copy the [lens kit](lens-kit.md) |
 
@@ -190,9 +204,9 @@ Some people get sick from motion on the screen. Turn camera shake and motion blu
 
 You do not write a lighter version of the scene. The presets do this work:
 
-- **Low** turns off ambient occlusion, contact shadows, volumetric light, screen-space reflections, depth of field and relief.
-- **Medium** draws them all but ambient occlusion and, on WebGPU, contact shadows.
-- **High and Ultra** draw them all. Only these two march the clouds and blur the light under skin.
+- **Low** turns off ambient occlusion, contact shadows, volumetric light and screen-space reflections. It also turns off screen-space bounce light, depth of field, relief, soft particles and the soft edges of sun shadows.
+- **Medium** draws them all but ambient occlusion. On WebGPU, it also leaves contact shadows and screen-space bounce light off.
+- **High and Ultra** draw them all. Only these two march the clouds, blur the light under skin and draw the shadows of point lights.
 
 [Quality preset tables](../concepts/quality-preset-tables.md) lists each setting.
 
@@ -216,7 +230,9 @@ These techniques are missing. Some have a substitute.
 | Hair, eyes and skin detail | Cut-out cards with `anisotropy`, and `subsurfaceRadius` |
 | Lens flares | The streak of the lens kit |
 | Wide color and HDR output | Nothing. The canvas is 8-bit sRGB |
-| Ray tracing, mesh shaders and learned upscaling | Nothing. Browsers do not offer them to a page |
+| Hardware ray tracing | A live bounce, reflection probes, mirrors and screen-space reflections. Browsers do not give a page the ray hardware |
+| Mesh shaders | Cluster levels. Browsers do not give a page this GPU stage |
+| Learned upscaling | The spatial upscaler, which the presets run |
 
 ## Judge the picture
 

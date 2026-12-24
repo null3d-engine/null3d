@@ -111,7 +111,7 @@ Write `PORTING-REPORT.md` with the template in `references/verification.md`. It 
 
 ### Phase 8: Offer the AAA look
 
-A port keeps the original's look, so do this only after the parity report. Offer the user the techniques that the original could not draw or did not use.
+A port keeps the original's look, so do this only after the parity report. Offer the user the techniques that the original could not draw or did not use. For a new look they are not optional: apply all that have a subject.
 
 1. Read `guides/aaa-look` in the engine docs. The null3d-develop skill has the same list.
 2. List every technique whose subject the scene contains, and say which ones the port has already.

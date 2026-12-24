@@ -139,6 +139,17 @@ export function misspelledEngineName(text: string): string | undefined {
 	return text.match(ENGINE_NAME)?.find((name) => name !== 'null3D');
 }
 
+/**
+ * A status that tracks a task: `Planned (...)`, or a table cell that starts with "Being built".
+ * A page states what the engine does and lacks, and tasks belong in pull requests and issues
+ * (AGENTS.md, hard rule 48).
+ */
+const TASK_STATUS = /\bPlanned \(|\|\s*Being built\b/;
+
+export function tracksTask(text: string): boolean {
+	return TASK_STATUS.test(text);
+}
+
 /** A bare milestone name such as M1. Apple's chips share the form, so this only warns. */
 const MILESTONE_NAME = /(?<!Apple )\bM\d\b(?!-)/;
 
@@ -507,6 +518,15 @@ export function checkDocsStyle(md: string, audience: DocsAudience = 'users'): St
 				block.line,
 				raw,
 				'Public docs never point at the maintainer guides in .dev/, which are for contributors.',
+			);
+		}
+		if (tracksTask(text)) {
+			add(
+				'task_status',
+				'error',
+				block.line,
+				text,
+				'State what the engine does or lacks as a present fact. Tasks belong in pull requests and issues (AGENTS.md, hard rule 48).',
 			);
 		}
 		if (audience === 'users') {

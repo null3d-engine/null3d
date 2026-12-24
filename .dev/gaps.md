@@ -1,6 +1,6 @@
 # Gaps
 
-This guide tracks what null3D lacks: features that are not built and limits of built features. The user docs and the skills state each limit as a present fact, with its workaround, and promise nothing ([D-395](decisions/D-395-limits-without-promises.md)). This guide is where the maintainers plan the work. A branch that finds a gap adds it here, and a branch that closes one removes its line.
+This guide lists what null3D lacks: missing features, and limits of the features that it has. The user docs and the skills state each limit as a present fact, with its workaround, and promise nothing ([D-395](decisions/D-395-limits-without-promises.md)). Each line is a present fact with no owner and no date, because tasks belong in pull requests and issues ([hard rule 48](../AGENTS.md#hard-rules)). A change that finds a gap adds it here, and a change that closes one removes its line.
 
 Each line gives the feature, the pages that cover it, and the workaround, where one exists.
 
@@ -84,7 +84,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 
 ## Decided limits
 
-The owner ruled that null3D does not build these. The docs state each one as a limit, with its workaround, and they are not work to do.
+The owner ruled that null3D does not build these. The docs state each one as a limit, with its workaround.
 
 - WebXR. The `xr` mapping entry and the unsupported features page. Keep an XR app in three.js.
 - Stereo cameras (`ArrayCamera`, `StereoCamera`). The `stereo-camera` mapping entry. Split screens use a view per camera.
