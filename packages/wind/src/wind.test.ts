@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Camera, SketchContext } from '@null3d/engine';
 import ts from 'typescript';
+import { roundToHalf } from './half';
 import { createWind, holdsField, LIVE_FRAME_SECONDS, liveCycles, MAX_AIR_SECONDS } from './wind';
 
 /** Medium's cycle: its 16 pressure steps, the advection and the projection. */
@@ -108,7 +109,7 @@ describe('the field that a reader samples', () => {
 		// texture the device takes: four bytes per texel for the default format.
 		expect(textures[0]).toMatchObject({ width: 1, height: 1, depth: 1 });
 		expect((textures[0] as { data: unknown }).data).toBeInstanceOf(Uint8Array);
-		expect(wind.field.air.base).toEqual([4, 0, 0.65, 0]);
+		expect(wind.field.air.base).toEqual([4, 0, roundToHalf(0.65), 0]);
 		wind.destroy();
 	});
 
@@ -348,6 +349,61 @@ describe('the field that a reader samples', () => {
 		expect(wind.field.air.surge[1]).toBe(Math.f16round(12.7));
 		wind.setSurges({ strength: Number.NaN });
 		expect(wind.field.air.surge[0]).toBe(0);
+		wind.destroy();
+	});
+});
+
+describe('the steady air that a page asks for', () => {
+	test('starts from the settings that the readers’ half-float texture holds', () => {
+		const wind = createWind(context(), {
+			camera,
+			grid: 8,
+			air: { speed: 9.1, heading: 2.3, swirlDrift: 0.37 },
+		});
+		const { air } = wind.field;
+		const held = () => [...air.base, ...air.gust, ...air.swirl, ...air.surge];
+		expect(held()).toEqual(held().map(roundToHalf));
+		wind.setBase(4.3, 0.7);
+		wind.gust([10.123, -7.77], 6.1);
+		expect(held()).toEqual(held().map(roundToHalf));
+		expect(air.sent.slice(0, 3)).toEqual([10.123, -7.77, 6.1].map(roundToHalf));
+		wind.destroy();
+	});
+
+	test('starts a sent gust in the frame that sends it, at a time that two half floats hold', () => {
+		const ctx = context();
+		const wind = createWind(ctx, { camera, grid: 8 });
+		const { sent } = wind.field.air;
+		for (const now of [0.007, 15.999, 47.9999, 3601.37, 14399.991]) {
+			(ctx.time as { now: number }).now = now;
+			wind.gust([1, -2], 6);
+			expect(sent[3]).toBeLessThanOrEqual(now);
+			expect(sent[3]).toBeGreaterThan(now - 0.02);
+			const whole = Math.round(sent[3] / 32) * 32;
+			expect(roundToHalf(whole) + roundToHalf(sent[3] - whole)).toBe(sent[3]);
+		}
+		wind.destroy();
+	});
+
+	test('carries the gust that the page sent, for as long as the gust lives', () => {
+		const ctx = context();
+		const wind = createWind(ctx, { camera, grid: 8 });
+		const now = ctx.time.now;
+		const air = (time: number): number[] => {
+			const out = [0, 0];
+			wind.field.steadyAt([3, -4, time], out);
+			return out;
+		};
+		const before = air(now + 0.5);
+		const late = air(now + 60);
+		wind.gust([1, -2], 6);
+		const after = air(now + 0.5);
+		const moved = Math.hypot(
+			(after[0] as number) - (before[0] as number),
+			(after[1] as number) - (before[1] as number),
+		);
+		expect(moved).toBeGreaterThan(0.1);
+		expect(air(now + 60)).toEqual(late);
 		wind.destroy();
 	});
 });
