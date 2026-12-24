@@ -12,6 +12,7 @@ import {
 	sameCanvasProblems,
 	THREADED_MODES,
 } from '../lib/engine-checks.ts';
+import { failMaterialBuilds } from '../lib/material-builds.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 // Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
@@ -131,8 +132,7 @@ for (const mode of ENGINE_MODES) {
 	test(`a custom material whose builds do not download reaches onFailure as E1424, ${mode.name}`, async ({
 		page,
 	}) => {
-		// A set's module on the dev server and its file in a build both carry the set's name.
-		await page.context().route(/\/material-(wgsl|glsl)-\d+-[0-9a-f]+/, (route) => route.abort());
+		await failMaterialBuilds(page);
 		const notes = secondImports(page);
 		await page.goto(`failures.html?case=material-fault&${mode.query}`);
 		const result = await pageResult<FailureResult>(page, 30_000);
@@ -140,6 +140,8 @@ for (const mode of ENGINE_MODES) {
 		expect(result.codes[0]).toBe('E1424');
 		expect(result.messages[0]).toContain('the builds of a custom shader did not load: ');
 		expect(result.ticks).toBeGreaterThan(0);
+		// E1424 ends the frames, so the stop handler heard it before the page destroyed the engine.
+		expect(result.stops).toBe(1);
 		// The engine imported the set once more before it reported the failure.
 		expect(notes.join('\n')).toContain('the builds of a custom shader did not load (');
 	});
@@ -162,6 +164,18 @@ for (const mode of ENGINE_MODES) {
 		expect(notes.join('\n')).toContain("the device's shaders did not load (");
 	});
 }
+
+test('a custom material whose builds the server fails to give reaches onFailure as E1424', async ({
+	page,
+}) => {
+	await failMaterialBuilds(page, (route) => route.fulfill({ status: 500 }));
+	await page.goto('failures.html?case=material-fault');
+	const result = await pageResult<FailureResult>(page, 30_000);
+	expect(result.error).toBeUndefined();
+	expect(result.codes[0]).toBe('E1424');
+	expect(result.messages[0]).toContain('the builds of a custom shader did not load: ');
+	expect(result.stops).toBe(1);
+});
 
 for (const mode of THREADED_MODES) {
 	test(`a job worker that fails reaches onFailure, and the page never hangs, ${mode.name}`, async ({

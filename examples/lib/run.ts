@@ -22,8 +22,11 @@ import {
 	LoadMeter,
 	type LoadPhase,
 	LoadPhases,
+	OPENED_MESSAGE,
 	percentOf,
 	StartMeter,
+	settleFailure,
+	warnUnsettled,
 } from './progress';
 import { addSoundButton } from './sound-button';
 import { createToast, toastReader } from './toast';
@@ -131,38 +134,6 @@ export interface StartOptions {
 /** The most of the sketch's early messages that the page keeps, as the engine keeps its own. */
 const MAX_EARLY_MESSAGES = 256;
 /**
- * How long the overlay waits after the first frame for the scene to settle, in milliseconds. Past
- * it, the overlay leaves the drawn scene as it is and warns, so a scene that never settles cannot
- * keep the visitor out. A first run that calibrates has no limit: the calibration runs once the
- * scene has settled, and the overlay covers it.
- */
-const SETTLE_LIMIT = 30_000;
-/**
- * The codes that `engine.settled` rejects with while the engine draws on: a texture stall, and work
- * that the sketch named and that failed.
- */
-const DRAWS_ON_CODES: readonly (string | undefined)[] = ['E1109', 'E1448'];
-/** The code that `engine.settled` rejects with for a stop that no failure caused. */
-const STOP_CODE = 'E1420';
-
-/**
- * What the loading overlay does when `engine.settled` rejects with the error code `code`, given
- * whether the first frame has drawn. A texture that stalls for engine memory, or named work that
- * fails, leaves the engine drawing though the scene misses a part, so the overlay shows the scene
- * once it has a first frame. A stop that no failure caused is the page's own, and a failure before
- * the first frame shows through the first frame's own handler, so the overlay ignores both. A
- * failure after the first frame stops a drawn scene, so the overlay comes back to say why.
- */
-export function settleFailure(
-	code: string | undefined,
-	firstFrame: boolean,
-): 'show' | 'ignore' | 'fail' {
-	if (DRAWS_ON_CODES.includes(code)) return 'show';
-	if (code === STOP_CODE || !firstFrame) return 'ignore';
-	return 'fail';
-}
-
-/**
  * A demo's page part, `examples/<name>/page.ts`, which `startDemo` loads and starts for a demo with
  * `pagePart`. The bundler ships every such module as a chunk of its own, which only that demo loads.
  */
@@ -201,6 +172,8 @@ export async function startDemo({
 	onRefused,
 }: StartOptions): Promise<Engine> {
 	const started = startingPicks(demo, picks);
+	/** True for a page that draws one held frame. */
+	const held = new URLSearchParams(location.search).has('hold');
 	const stageElement = canvas.parentElement;
 	if (!ui && stageElement) {
 		stageElement.dataset.ui = 'off';
@@ -208,14 +181,17 @@ export async function startDemo({
 	}
 	// The demos zoom with the wheel and a trackpad pinch, which would otherwise scroll or zoom the page.
 	canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false, signal });
-	// The loading overlay covers the canvas from before the engine starts until the first frame draws.
+	// The loading overlay covers the canvas from before the engine starts until the scene has settled.
 	const loader = createLoader(canvas);
+	/** Ends the wait for the console warning about a scene that does not settle. */
+	let endWarning = (): void => {};
 	/**
 	 * Shows a start's failure, offering low quality when the GPU ran out of memory, and takes the
 	 * controls away, which would act on a scene that is not there. A demo that the page stopped shows
 	 * nothing, since the page may show another in its place.
 	 */
 	const showFailure = (error: unknown): void => {
+		endWarning();
 		if (signal?.aborted) return;
 		if (hud) hud.hidden = true;
 		const failure = friendlyFailure(error);
@@ -346,7 +322,8 @@ export async function startDemo({
 			...settings,
 			// Collapsed, the overlay stays small until clicked.
 			stats: stats && { collapsed: true },
-			sketchData: started,
+			// A held frame draws one moment of the scene, so its route never waits for the overlay.
+			sketchData: held ? started : { ...started, covered: true },
 			onProgress: (stage: StartupStage, progress?: StartupProgress) => {
 				if (stage === 'first-frame') {
 					reachedFirstFrame();
@@ -402,14 +379,16 @@ export async function startDemo({
 	});
 	// The overlay leaves once the scene has settled, and the stage takes `data-scene-ready` for the
 	// tools that wait for a finished scene.
+	const running = engine;
 	let shown = false;
 	const showScene = (ready: boolean): void => {
 		if (shown || signal?.aborted || failedStart) return;
 		shown = true;
+		endWarning();
 		loader.hide();
+		if (!held) running.postToSketch(OPENED_MESSAGE, null);
 		if (ready && stageElement) stageElement.dataset.sceneReady = '';
 	};
-	const running = engine;
 	void engine.settled.then(
 		() => showScene(true),
 		(error: unknown) => {
@@ -429,15 +408,9 @@ export async function startDemo({
 	);
 	void engine.firstFrame.then(
 		() => {
-			if (running.mode.calibrates) return;
-			const limit = setTimeout(() => {
-				if (shown) return;
-				console.warn(
-					`The scene did not settle within ${SETTLE_LIMIT / 1000} s of its first frame, so the loading overlay shows it as it is. A load, an upload, a pipeline build or work named with ctx.engine.settleAfter still runs.`,
-				);
-				showScene(false);
-			}, SETTLE_LIMIT);
-			signal?.addEventListener('abort', () => clearTimeout(limit));
+			if (shown || failedStart || running.mode.calibrates) return;
+			endWarning = warnUnsettled();
+			signal?.addEventListener('abort', endWarning);
 		},
 		() => {},
 	);
@@ -451,7 +424,7 @@ export async function startDemo({
 		canvas.addEventListener('click', () => engine.requestPointerLock().catch(() => {}), { signal });
 	// A demo whose page takes the input starts its page part on a live page. A held frame draws the
 	// sketch alone, and the engine reads `?hold` from the page's address.
-	if (demo.pagePart && !new URLSearchParams(location.search).has('hold')) {
+	if (demo.pagePart && !held) {
 		const stop = stopWithDemo(engine, signal);
 		try {
 			const part = (await import(`../${demo.name}/page.ts`)) as DemoPage;
@@ -464,6 +437,7 @@ export async function startDemo({
 			// demo may show another in those places, so the page is left as it is then.
 			const text = `The demo's page part did not start: ${error instanceof Error ? error.message : String(error)}`;
 			failedStart = true;
+			endWarning();
 			stop.abort();
 			if (!signal?.aborted) {
 				loader.fail(text);
@@ -566,15 +540,16 @@ interface PhaseRow {
 }
 
 /**
- * Makes the loading overlay over the canvas: a glass card whose main bar shows the overall progress
- * of the start under the words "Starting the sketch". Below it, one temporary bar names each piece
- * of work as it happens — the engine's download, the engine and its workers starting, the scene's
- * files and its build. Each phase appears in its lane when its work begins and gives way when the
- * next phase of that lane begins, so a finished phase never keeps a bar. A phase whose work is
- * counted shows its percentage, and one without a total leaves its bar moving. After the first
- * frame the overlay stays, and counts the work that follows it: the later textures and the scene's
- * own growth, or a moving bar while the scene finishes work that it does not count. It fades out
- * once the scene has settled, and shows the error instead when the start fails.
+ * Makes the loading overlay over the canvas: solid ground that hides the scene, with a card whose
+ * main bar shows the overall progress of the start under the words "Starting the sketch". Below it,
+ * one temporary bar names each piece of work as it happens: the engine's download, the engine and
+ * its workers starting, the scene's files and its build. Each phase appears in its lane when its
+ * work begins and gives way when the next phase of that lane begins, so a finished phase never
+ * keeps a bar. A phase whose work is counted shows its percentage, and one without a total leaves
+ * its bar moving. After the first frame the overlay stays, and counts the work that follows it: the
+ * later textures and the scene's own growth, or a moving bar while the scene finishes work that it
+ * does not count. It fades out once the scene has settled, and shows the error instead when the
+ * start fails.
  */
 export function createLoader(canvas: HTMLCanvasElement): Loader {
 	const host = canvas.parentElement ?? document.body;

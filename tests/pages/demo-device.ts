@@ -21,6 +21,8 @@ const SECONDS = Number(params.get('seconds') ?? 5);
  * into its play: a route's full circuit takes about that long.
  */
 const SETTLE = Number(params.get('settle') ?? 0);
+/** How long the page waits for the scene to finish loading before it measures anyway. */
+const SETTLED_WAIT_MS = 30_000;
 /** The windows of `SECONDS` that the page measures, one after another. The default is 1. */
 const WINDOWS = Math.max(1, Math.floor(Number(params.get('windows') ?? 1)));
 /**
@@ -245,6 +247,15 @@ run('demo-device', async () => {
 		);
 	const bytesBeforeFirstFrame = downloadedBytes();
 	note('the first frame drew');
+	// The loading overlay covers the scene, and a showcase's route stands still, until the scene has
+	// settled. Wait for that, so the measure covers the scene that a viewer sees.
+	const sceneSettled = await Promise.race([
+		engine.settled.then(
+			() => true,
+			() => false,
+		),
+		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLED_WAIT_MS)),
+	]);
 	// A bisect turns shared switches off before the measure, so a pass that hangs is absent from the
 	// frames that follow.
 	for (const id of OFF) {
@@ -376,6 +387,8 @@ run('demo-device', async () => {
 		demo: demo.name,
 		heading,
 		measured: metrics !== undefined,
+		// False when the measure began before the scene had loaded, so the route may have stood still.
+		sceneSettled,
 		overlay: OVERLAY,
 		keepCopies: KEEP_COPIES,
 		pageFrames: pageFrames.count,

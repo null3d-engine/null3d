@@ -9,7 +9,7 @@ metadata:
 
 # Building with null3D
 
-null3D is a high-performance browser 3D engine with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. It renders with WebGPU where the browser has it and with WebGL2 elsewhere, from the same sketch code. Most mistakes come from writing null3D as if it were three.js.
+null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same sketch code renders with WebGPU where the browser has it and with WebGL2 elsewhere. Most mistakes come from writing null3D as if it were three.js.
 
 ## 1. Find the docs that match the installed engine
 
@@ -95,11 +95,11 @@ For each scene that phones open. Computers hide these faults.
 
 1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
 2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
-3. Create the first view's materials, with a mesh and placeholder maps, before textures, terrain and placement. (`guides/loading-screens#pipelines-and-warm-up`)
+3. Make first-view materials, with a mesh and placeholder maps, and start `scene.warmUp()` before painting textures. Android gains. (`guides/loading-screens#what-a-warm-up-does-for-a-first-visit`)
 4. Keep custom materials few, and heed the console's build warnings. Name unused lighting in `leaveOut`. (`guides/custom-shaders`, `guides/start-time#leave-out-lighting-that-the-scene-never-uses`)
 5. Keep a loading stage after the setup for the wait on pipelines, moved by `onProgress`. Hide the loader at `engine.firstFrame`. (`guides/loading-screens`)
-6. After deploying, check the core's compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
-7. Time first and repeat visits on a real iPhone and Android phone, or say you did not. (`guides/start-time#pipelines-on-phones`)
+6. After deploying, check compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
+7. Time first and repeat visits on real iPhones and Android phones, or say you did not. (`guides/start-time#pipelines-on-phones`)
 
 To optimize or review a scene, follow `references/performance.md` section 13: load, frames and content.
 
@@ -119,7 +119,7 @@ Each rule gives its reason, which covers cases the rule does not name.
    Plan the first view at the mock-up stage: 20 s, 20 MiB, 80 MiB textures and 24 pipelines on a phone (`references/performance.md` §2). List the first view's files in `downloads` and start the rest after the first frame. Build only the first view in the setup, stage the rest hidden with `scene.warmUp()` and `engine.resident(group)`, then show them. Create every shader variant before play (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time#budget-a-start`).
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
-9. Respect the quality preset: leave it to the first-run calibration on every device (highly recommended); fixing one is your choice. The governor lowers the quality on slow phones and tablets; desktops need `quality.set({ governor: true })`.
+9. Respect the quality preset: leave it to the first-run calibration on every device (recommended); fixing one is your choice. The governor lowers the quality on slow phones and tablets; desktops need `quality.set({ governor: true })`.
 
    Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`) Give each game a menu with the level, and then pass no `preset` option. (`cookbook/index`)
 10. Ship optimized assets: GPU-compressed KTX2 textures and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `.glb?optimized` import through the Vite plugin. It compresses with meshopt, stores raycast trees, bakes normal detail into roughness mips and pads UV islands (`assets pad` pads alone, keeping geometry). Then `assets audit` checks images against a budget file. It records each model's shader features, so the engine builds only those pipelines. Decoders load themselves: set no path or worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)

@@ -20,6 +20,7 @@ import {
 	type ShaderVariant,
 	type ShaderVariants,
 } from '../generated/shaders';
+import { ShaderLoadError } from './shader-load-error';
 import { variantFor } from './variants';
 
 /**
@@ -52,17 +53,6 @@ export type DeviceModuleLoader = (
 	bits: number,
 	file: string | undefined,
 ) => Promise<FirstUseShaders>;
-
-/** The error for a shader file that did not load, which a pipeline needs. Its cause is the load's. */
-export class ShaderLoadError extends Error {
-	constructor(
-		readonly reason: unknown,
-		message: string,
-	) {
-		super(message, { cause: reason });
-		this.name = 'ShaderLoadError';
-	}
-}
 
 /** The error for `what`, a file of shaders or of the code that joins them, whose load failed. */
 export function loadError(what: string, reason: unknown): ShaderLoadError {

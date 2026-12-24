@@ -21,6 +21,8 @@ const SECONDS = Number(params.get('seconds') ?? 5);
  * setting that holds the rate.
  */
 const SETTLE = Number(params.get('settle') ?? 0);
+/** How long the page waits for the scene to finish loading before it measures anyway. */
+const SETTLED_WAIT_MS = 30_000;
 /** How long the page waits for the calibration to end before it measures anyway. */
 const CHECK_WAIT_MS = 30_000;
 /**
@@ -139,6 +141,15 @@ run('demo-frames', async () => {
 		engine.presetChecked,
 		new Promise((resolve) => setTimeout(resolve, CHECK_WAIT_MS)),
 	]);
+	// The loading overlay covers the scene, and a showcase's route stands still, until the scene has
+	// settled. Wait for that, so the measure covers the scene that a viewer sees.
+	const sceneSettled = await Promise.race([
+		engine.settled.then(
+			() => true,
+			() => false,
+		),
+		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLED_WAIT_MS)),
+	]);
 	// The scene draws live for a while before the measure, so the quality governor's steps can
 	// reach the setting that holds the rate and the window covers steady play.
 	if (SETTLE > 0) {
@@ -174,6 +185,8 @@ run('demo-frames', async () => {
 		mode,
 		directDraws,
 		demo: demo.name,
+		// False when the measure began before the scene had loaded, so the route may have stood still.
+		sceneSettled,
 		seconds: metrics.seconds,
 		frames: metrics.frames,
 		presentedFps: metrics.presentedFps,

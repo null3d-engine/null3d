@@ -6,6 +6,7 @@
 mod common;
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{Rng, Workers, sphere, terrain};
 use null3d_core::bvh::format::HEADER_BYTES;
@@ -14,13 +15,13 @@ use null3d_core::bvh::query::{
     QueryHit, QueryMeshes, QueryScene, SceneQueries, box_touches_triangle, sphere_touches_triangle,
     triangle_in_cell,
 };
-use null3d_core::bvh::scene::Source;
+use null3d_core::bvh::scene::{SAH_ON_FRAME_ITEMS, Source};
 use null3d_core::bvh::top::{WorldRay, in_cell};
 use null3d_core::bvh::{Aabb, NODE_BYTES, Ray};
 use null3d_core::cells::{CELL_SIZE, CellCoords};
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
-use null3d_core::jobs::JobSystem;
+use null3d_core::jobs::{BackgroundTask, JobSystem, WorkerId};
 use null3d_core::math::Affine;
 use null3d_core::scene::{Command, SceneStorage, flags};
 
@@ -166,6 +167,38 @@ fn brute_closest(items: &[BruteItem], meshes: &Meshes, ray: &WorldRay) -> Option
         }
     }
     best
+}
+
+/// The nearest hit by brute force, as its item's source and its distance's bits. Of items hit
+/// at the same distance the first counts: `brute_items` lists items in the order of the trees'
+/// ids, and the queries take the lowest id. Also returns whether another item ties with it.
+fn brute_nearest(
+    items: &[BruteItem],
+    meshes: &Meshes,
+    ray: &WorldRay,
+) -> (Option<(String, u32)>, bool) {
+    let mut best: Option<(String, f32)> = None;
+    let mut tied = false;
+    for item in items {
+        let Some(local) = ray.in_cell(item.coords).to_local(&item.matrix) else {
+            continue;
+        };
+        let mesh = meshes.mesh(item.mesh).unwrap();
+        let nearest = (0..mesh.count())
+            .filter_map(|tri| ray_triangle(&local, &mesh.triangle(tri), item.side))
+            .map(|(t, ..)| t)
+            .reduce(f32::min);
+        let Some(t) = nearest else { continue };
+        match &best {
+            Some((_, b)) if t > *b => {}
+            Some((_, b)) if t == *b => tied = true,
+            _ => {
+                best = Some((format!("{:?}", item.source), t));
+                tied = false;
+            }
+        }
+    }
+    (best.map(|(source, t)| (source, t.to_bits())), tied)
 }
 
 /// The items with a triangle that `touches` passes, in their cells' frames.
@@ -414,6 +447,660 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
     }
     // The checks found enough hits to mean something.
     assert!(checked.iter().all(|&n| n > 200), "{checked:?}");
+}
+
+/// A query after a late transform update in the same frame sees the late moves of static
+/// objects, and a query in the next frame's update sees the batches' update.
+#[test]
+fn static_changes_refit_the_static_tree_without_listing_it() {
+    // Objects that go, a static object that changes cell and a static batch whose active rows
+    // fall and rise again keep the static tree's listing: every hit stays that of brute force,
+    // and no source is found twice when a new object takes the slot of one that went.
+    let workers = Workers::start(2);
+    let jobs = workers.jobs();
+    let mut rng = Rng::new(53);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(256);
+    let mut batches = BatchTable::with_capacity(2);
+    let lamps = batches.create(120, false, false, 3, 1, 1.0).unwrap();
+    let batch = batches.get_mut(lamps).unwrap();
+    for r in 0..120 {
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-100.0, 100.0));
+        batch.positions_mut()[r * 3..r * 3 + 3].copy_from_slice(&p);
+    }
+    let mut live = Vec::new();
+    let mut commands = Vec::new();
+    for _ in 0..80 {
+        let h = scene.reserve().unwrap();
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-100.0, 100.0));
+        scene.set_position(h, p).unwrap();
+        scene.set_scale(h, [3.0; 3]).unwrap();
+        commands.push(Command::create(
+            h,
+            Handle::NONE,
+            1 + rng.below(3),
+            flags::VISIBLE,
+        ));
+        live.push(h);
+    }
+    scene.apply_commands(&commands, 1).unwrap();
+    let mut queries = SceneQueries::new();
+    let mut listed = 0;
+    for frame in 1..=8u32 {
+        if frame > 1 {
+            scene.begin_frame(frame);
+            let mut commands = Vec::new();
+            match frame {
+                2 | 5 => {
+                    for _ in 0..3 {
+                        let k = rng.below(live.len() as u32) as usize;
+                        commands.push(Command::destroy(live.swap_remove(k)));
+                    }
+                }
+                3 | 6 => {
+                    // New objects, which take the slots that the ones that went left.
+                    for _ in 0..3 {
+                        let h = scene.reserve().unwrap();
+                        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-100.0, 100.0));
+                        scene.set_position(h, p).unwrap();
+                        scene.set_scale(h, [3.0; 3]).unwrap();
+                        commands.push(Command::create(h, Handle::NONE, 3, flags::VISIBLE));
+                        live.push(h);
+                    }
+                }
+                4 => {
+                    // A static object moves a few cells away.
+                    let h = live[0];
+                    scene.set_position(h, [3.5 * CELL_SIZE, 0.0, 0.0]).unwrap();
+                }
+                _ => {}
+            }
+            scene.apply_commands(&commands, frame).unwrap();
+            let active = [120, 120, 30, 120, 0, 90, 120, 60][frame as usize - 1];
+            batches
+                .get_mut(lamps)
+                .unwrap()
+                .set_active_count(active)
+                .unwrap();
+        }
+        scene.update_transforms(jobs);
+        batches.update(jobs, frame, scene.cell_table_mut());
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        let held = queries.scene_bvh().statics().len();
+        if frame == 1 {
+            listed = held;
+        }
+        assert_eq!(held, listed, "frame {frame} keeps the listing");
+        let items = brute_items(&scene, &batches, &meshes, u32::MAX);
+        for r in 0..30 {
+            let target = &items[rng.below(items.len() as u32) as usize];
+            let goal = world_point(target.coords, &target.matrix);
+            let origin: [f64; 3] =
+                std::array::from_fn(|k| goal[k] + f64::from(rng.range(-60.0, 60.0)));
+            let direction: [f32; 3] = std::array::from_fn(|k| (goal[k] - origin[k]) as f32);
+            let len = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let ray = WorldRay::new(origin, direction.map(|v| v / len));
+            let all: Vec<(u32, String, u32)> = queries
+                .ask(&view, jobs, |q| {
+                    q.raycast_all(&view, &ray, u32::MAX).to_vec()
+                })
+                .unwrap()
+                .iter()
+                .map(|h| (h.distance.to_bits(), format!("{:?}", h.source), h.triangle))
+                .collect();
+            let mut all = all;
+            all.sort();
+            assert_eq!(
+                all,
+                brute_hits(&items, &meshes, &ray),
+                "frame {frame}, ray {r}"
+            );
+        }
+    }
+}
+
+/// A job worker held by a background task until the test opens it, so a static tree's job waits
+/// behind it for as long as the test needs. The gate is leaked, so it outlives the task.
+struct Gate(&'static AtomicBool);
+
+impl Gate {
+    /// Holds the only job worker of `jobs` until [`Gate::open`].
+    fn hold(jobs: &JobSystem) -> Self {
+        fn wait(arg: u64, _: WorkerId) {
+            // SAFETY: the address of a leaked flag, which lives for good.
+            let open = unsafe { &*(arg as usize as *const AtomicBool) };
+            while !open.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+        }
+        let open: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+        let task = BackgroundTask {
+            run: wait,
+            arg: open as *const AtomicBool as usize as u64,
+        };
+        jobs.spawn_background(task).unwrap();
+        Gate(open)
+    }
+
+    fn open(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// A large static batch of cubes, more rows than a sync builds a SAH tree over in the frame.
+fn large_static_batch(batches: &mut BatchTable, rng: &mut Rng) -> Handle {
+    let rows = SAH_ON_FRAME_ITEMS + 2_000;
+    let id = batches.create(rows, false, false, 3, 1, 1.0).unwrap();
+    let batch = batches.get_mut(id).unwrap();
+    for r in 0..rows as usize {
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-400.0, 400.0));
+        batch.positions_mut()[r * 3..r * 3 + 3].copy_from_slice(&p);
+    }
+    id
+}
+
+/// A scene of one sphere 10 m from the origin, its frame's transforms updated, for the look-ahead
+/// tests.
+fn one_sphere(jobs: &JobSystem) -> SceneStorage {
+    let mut scene = SceneStorage::with_capacity(4);
+    let sphere = scene.reserve().unwrap();
+    scene.set_position(sphere, [10.0, 0.0, 0.0]).unwrap();
+    scene
+        .apply_commands(
+            &[Command::create(sphere, Handle::NONE, 1, flags::VISIBLE)],
+            1,
+        )
+        .unwrap();
+    scene.update_transforms(jobs);
+    scene
+}
+
+/// Syncs until the sync takes the trees that a look ahead started.
+#[allow(clippy::disallowed_methods)]
+fn settle_ahead(queries: &mut SceneQueries, view: &QueryScene<'_, Meshes>, jobs: &JobSystem) {
+    let start = std::time::Instant::now();
+    while queries.looking_ahead() {
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "the job worker's trees never came"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        queries.sync(view, jobs, u32::MAX).unwrap();
+    }
+}
+
+/// A ray looks ahead: a job worker builds the tree of a mesh past the ray's end, the tree that a
+/// query would build, and the next ray that meets the mesh builds no tree in its frame. A ray away
+/// from the mesh starts nothing.
+#[test]
+fn a_ray_looks_ahead_so_the_next_ray_near_a_mesh_builds_no_tree() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    let scene = one_sphere(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let mut queries = SceneQueries::new();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    // A ray that stops short of the sphere, whose look ahead reaches it.
+    let short = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
+    let missed = queries
+        .ask(&view, jobs, |q| q.raycast(&view, &short, u32::MAX))
+        .unwrap();
+    assert!(missed.is_none());
+    assert!(queries.mesh_bvh(1).is_none(), "no ray met the sphere");
+    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(3.0);
+    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    assert!(!queries.looking_ahead());
+    queries.look_ahead(&view, jobs, &short, u32::MAX);
+    assert!(queries.looking_ahead());
+    settle_ahead(&mut queries, &view, jobs);
+    let want = MeshBvh::build(&meshes.mesh(1).unwrap()).unwrap();
+    assert_eq!(queries.mesh_bvh(1).unwrap().to_bytes(), want.to_bytes());
+    let toward = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]);
+    let mut runs = 0;
+    let hit = queries
+        .ask(&view, jobs, |q| {
+            runs += 1;
+            q.raycast(&view, &toward, u32::MAX)
+        })
+        .unwrap();
+    assert!(hit.is_some());
+    assert_eq!(runs, 1, "the ray found the tree built");
+}
+
+/// A mesh whose triangles change before each ray never starts a look ahead, so a frame never
+/// copies and builds a tree that the next change would drop.
+#[test]
+fn a_mesh_that_changes_each_frame_starts_no_look_ahead() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    let scene = one_sphere(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let mut queries = SceneQueries::new();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    let short = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
+    for frame in 0..6 {
+        queries.mesh_changed(1);
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        queries.look_ahead(&view, jobs, &short, u32::MAX);
+        assert!(!queries.looking_ahead(), "frame {frame}");
+    }
+    // Once it holds still, the next look ahead builds it.
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    queries.look_ahead(&view, jobs, &short, u32::MAX);
+    assert!(queries.looking_ahead());
+}
+
+/// The look ahead's copies share their lists, so after looks at two meshes of different sizes
+/// they hold the room of the larger one alone, not of both.
+#[test]
+fn look_ahead_copies_keep_the_room_of_the_largest_look_alone() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    // The cube mesh to the east and the sphere mesh to the west.
+    let mut scene = SceneStorage::with_capacity(4);
+    for (mesh, x) in [(3, 10.0), (1, -10.0)] {
+        let object = scene.reserve().unwrap();
+        scene.set_position(object, [x, 0.0, 0.0]).unwrap();
+        let create = Command::create(object, Handle::NONE, mesh, flags::VISIBLE);
+        scene.apply_commands(&[create], 1).unwrap();
+    }
+    scene.update_transforms(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let east = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
+    let west = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(3.0);
+    let room_after = |rays: &[&WorldRay]| {
+        let mut queries = SceneQueries::new();
+        for ray in rays {
+            queries.sync(&view, jobs, u32::MAX).unwrap();
+            queries.look_ahead(&view, jobs, ray, u32::MAX);
+            assert!(queries.looking_ahead());
+            settle_ahead(&mut queries, &view, jobs);
+        }
+        queries.look_ahead_room()
+    };
+    let (alone_east, alone_west) = (room_after(&[&east]), room_after(&[&west]));
+    assert_ne!(alone_east, alone_west, "the two meshes differ in size");
+    assert_eq!(room_after(&[&east, &west]), alone_east.max(alone_west));
+    assert_eq!(room_after(&[&west, &east]), alone_east.max(alone_west));
+}
+
+/// A mesh that loses its tree while a look ahead builds it does not get the tree of the old
+/// triangles: the next query that meets it builds one from the new triangles.
+#[test]
+fn a_look_ahead_tree_of_a_mesh_that_changed_is_not_taken() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    let scene = one_sphere(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let mut queries = SceneQueries::new();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    let gate = Gate::hold(jobs);
+    let short = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
+    queries.look_ahead(&view, jobs, &short, u32::MAX);
+    assert!(queries.looking_ahead());
+    queries.mesh_changed(1);
+    gate.open();
+    settle_ahead(&mut queries, &view, jobs);
+    assert!(queries.mesh_bvh(1).is_none());
+}
+
+/// Syncs until the sync takes the job worker's tree.
+#[allow(clippy::disallowed_methods)]
+fn settle(queries: &mut SceneQueries, view: &QueryScene<'_, Meshes>, jobs: &JobSystem) {
+    let start = std::time::Instant::now();
+    while queries.scene_bvh().refining() {
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "the job worker's build never came"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        queries.sync(view, jobs, u32::MAX).unwrap();
+    }
+}
+
+#[test]
+fn a_static_object_that_moves_while_the_job_runs_is_found_where_it_went() {
+    // The job builds from a copy of the boxes, so a static object that moves within its cell
+    // after the copy must move in the tree that the sync takes too.
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let mut rng = Rng::new(71);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(64);
+    let mut batches = BatchTable::with_capacity(2);
+    large_static_batch(&mut batches, &mut rng);
+    let mover = scene.reserve().unwrap();
+    scene.set_position(mover, [450.0, 0.0, 0.0]).unwrap();
+    scene.set_scale(mover, [4.0; 3]).unwrap();
+    scene
+        .apply_commands(
+            &[Command::create(mover, Handle::NONE, 3, flags::VISIBLE)],
+            1,
+        )
+        .unwrap();
+    let gate = Gate::hold(jobs);
+    let mut queries = SceneQueries::new();
+    for frame in 1..=2u32 {
+        if frame == 2 {
+            // Far past its old box, in the same cell.
+            scene.begin_frame(frame);
+            scene.apply_commands(&[], frame).unwrap();
+            scene.set_position(mover, [-450.0, 0.0, 0.0]).unwrap();
+        }
+        scene.update_transforms(jobs);
+        batches.update(jobs, frame, scene.cell_table_mut());
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        assert!(
+            queries.scene_bvh().refining(),
+            "frame {frame} walks the Morton tree"
+        );
+    }
+    gate.open();
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    settle(&mut queries, &view, jobs);
+    let items = brute_items(&scene, &batches, &meshes, u32::MAX);
+    let moved = format!("{:?}", Source::Object(scene.resolve(mover).unwrap()));
+    for r in 0..20 {
+        // Down onto the object's new place, from above every row.
+        let x = -450.0 + f64::from(rng.range(-3.0, 3.0));
+        let z = f64::from(rng.range(-3.0, 3.0));
+        let ray = WorldRay::new([x, 500.0, z], [0.0, -1.0, 0.0]);
+        let (want, _) = brute_nearest(&items, &meshes, &ray);
+        assert_eq!(want.as_ref().map(|w| &w.0), Some(&moved), "ray {r}");
+        let got = queries
+            .ask(&view, jobs, |q| q.raycast(&view, &ray, u32::MAX))
+            .unwrap();
+        assert_eq!(
+            got.map(|h| (format!("{:?}", h.source), h.distance.to_bits())),
+            want,
+            "ray {r}"
+        );
+    }
+}
+
+#[test]
+fn a_job_for_an_older_listing_of_the_same_size_is_not_taken() {
+    // A listing that changes while the job runs, with the same number of static items, makes the
+    // job's tree unused: the sync takes the tree of a job for the new listing.
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let serial = JobSystem::new(0);
+    let mut rng = Rng::new(73);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(8);
+    let mut batches = BatchTable::with_capacity(4);
+    large_static_batch(&mut batches, &mut rng);
+    let one_row = |batches: &mut BatchTable, at: [f32; 3]| {
+        let id = batches.create(1, false, false, 3, 1, 1.0).unwrap();
+        batches
+            .get_mut(id)
+            .unwrap()
+            .positions_mut()
+            .copy_from_slice(&at);
+        id
+    };
+    let old = one_row(&mut batches, [300.0, 0.0, 0.0]);
+    let gate = Gate::hold(jobs);
+    let mut queries = SceneQueries::new();
+    for frame in 1..=2u32 {
+        scene.apply_commands(&[], frame).unwrap();
+        if frame == 2 {
+            // One static row goes and another comes elsewhere: a new listing of the same size.
+            batches.destroy(old, frame, scene.cell_table_mut()).unwrap();
+            one_row(&mut batches, [-300.0, 0.0, 0.0]);
+        }
+        scene.update_transforms(jobs);
+        batches.update(jobs, frame, scene.cell_table_mut());
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        assert!(
+            queries.scene_bvh().refining(),
+            "frame {frame} walks the Morton tree"
+        );
+    }
+    let listed = queries.scene_bvh().statics().len();
+    gate.open();
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    settle(&mut queries, &view, jobs);
+    let mut in_frame = SceneQueries::new();
+    in_frame.sync(&view, &serial, u32::MAX).unwrap();
+    let (taken, built) = (
+        queries.scene_bvh().statics(),
+        in_frame.scene_bvh().statics(),
+    );
+    assert_eq!(taken.len(), listed);
+    assert_eq!(taken.nodes(), built.nodes());
+    assert_eq!(taken.roots(), built.roots());
+    let items = brute_items(&scene, &batches, &meshes, u32::MAX);
+    for r in 0..20 {
+        let x = -300.0 + f64::from(rng.range(-0.5, 0.5));
+        let z = f64::from(rng.range(-0.5, 0.5));
+        let ray = WorldRay::new([x, 500.0, z], [0.0, -1.0, 0.0]);
+        let (want, _) = brute_nearest(&items, &meshes, &ray);
+        let got = queries
+            .ask(&view, jobs, |q| q.raycast(&view, &ray, u32::MAX))
+            .unwrap();
+        assert_eq!(
+            got.map(|h| (format!("{:?}", h.source), h.distance.to_bits())),
+            want,
+            "ray {r}"
+        );
+    }
+}
+
+#[test]
+fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
+    // A rebuild of a large static tree walks a Morton tree until a job worker's SAH build is
+    // taken. Rays find the same nearest hits as brute force all the while, a rebuild that comes
+    // while a build runs makes that build's tree unused, and the tree that a sync takes is the
+    // one that a SAH build in the frame makes.
+    let workers = Workers::start(2);
+    let jobs = workers.jobs();
+    let serial = null3d_core::jobs::JobSystem::new(0);
+    let mut rng = Rng::new(47);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(512);
+    let mut batches = BatchTable::with_capacity(4);
+    let rows = SAH_ON_FRAME_ITEMS + 4_000;
+    // Cubes, whose few triangles keep the brute-force answers quick. Each odd row stands where
+    // the row before it stands, so a ray that hits one hits both at the same distance, and the
+    // hit that a query reports must not depend on which tree it walks.
+    let static_rows = batches.create(rows, false, false, 3, 1, 1.0).unwrap();
+    let batch = batches.get_mut(static_rows).unwrap();
+    let mut p = [0.0f32; 3];
+    for r in 0..rows as usize {
+        if r % 2 == 0 {
+            p = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+        }
+        batch.positions_mut()[r * 3..r * 3 + 3].copy_from_slice(&p);
+    }
+    let mut ties = 0;
+    let mut live = Vec::new();
+    let mut commands = Vec::new();
+    for _ in 0..200 {
+        let h = scene.reserve().unwrap();
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+        scene.set_position(h, p).unwrap();
+        scene.set_scale(h, [4.0; 3]).unwrap();
+        commands.push(Command::create(
+            h,
+            Handle::NONE,
+            1 + rng.below(3),
+            flags::VISIBLE,
+        ));
+        live.push(h);
+    }
+    scene.apply_commands(&commands, 1).unwrap();
+    let mut queries = SceneQueries::new();
+    let mut in_frame = SceneQueries::new();
+    let check = |queries: &mut SceneQueries,
+                 scene: &SceneStorage,
+                 batches: &BatchTable,
+                 rng: &mut Rng,
+                 ties: &mut u32,
+                 what: &str| {
+        let view = QueryScene {
+            scene,
+            batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        let items = brute_items(scene, batches, &meshes, u32::MAX);
+        for r in 0..12 {
+            let target = &items[rng.below(items.len() as u32) as usize];
+            let goal = world_point(target.coords, &target.matrix);
+            let origin: [f64; 3] =
+                std::array::from_fn(|k| goal[k] + f64::from(rng.range(-300.0, 300.0)));
+            let direction: [f32; 3] = std::array::from_fn(|k| (goal[k] - origin[k]) as f32);
+            let len = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let ray = WorldRay::new(origin, direction.map(|v| v / len));
+            let (want, tied) = brute_nearest(&items, &meshes, &ray);
+            let got = queries
+                .ask(&view, jobs, |q| q.raycast(&view, &ray, u32::MAX))
+                .unwrap();
+            assert_eq!(
+                got.map(|h| (format!("{:?}", h.source), h.distance.to_bits())),
+                want,
+                "{what}, ray {r}"
+            );
+            *ties += u32::from(tied);
+        }
+    };
+    // Syncs until the job worker's tree is taken, waiting on the native thread between syncs.
+    #[allow(clippy::disallowed_methods)]
+    let settle = |queries: &mut SceneQueries, scene: &SceneStorage, batches: &BatchTable| {
+        let view = QueryScene {
+            scene,
+            batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        let start = std::time::Instant::now();
+        while queries.scene_bvh().refining() {
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "the job worker's build never came"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            queries.sync(&view, jobs, u32::MAX).unwrap();
+        }
+    };
+    for frame in 1..=3u32 {
+        if frame > 1 {
+            // An object goes, and a new batch comes, so the next sync lists the scene and
+            // rebuilds the static tree.
+            scene.begin_frame(frame);
+            let k = rng.below(live.len() as u32) as usize;
+            scene
+                .apply_commands(&[Command::destroy(live.swap_remove(k))], frame)
+                .unwrap();
+            let added = batches.create(1, false, false, 2, 1, 1.0).unwrap();
+            let p: [f32; 3] = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+            batches
+                .get_mut(added)
+                .unwrap()
+                .positions_mut()
+                .copy_from_slice(&p);
+        }
+        scene.update_transforms(jobs);
+        batches.update(jobs, frame, scene.cell_table_mut());
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        assert!(
+            queries.scene_bvh().refining(),
+            "frame {frame} builds a Morton tree first"
+        );
+        check(
+            &mut queries,
+            &scene,
+            &batches,
+            &mut rng,
+            &mut ties,
+            &format!("frame {frame}, Morton tree"),
+        );
+        // The second frame rebuilds again before its job's tree is taken.
+        if frame == 2 {
+            continue;
+        }
+        settle(&mut queries, &scene, &batches);
+        check(
+            &mut queries,
+            &scene,
+            &batches,
+            &mut rng,
+            &mut ties,
+            &format!("frame {frame}, SAH tree"),
+        );
+        in_frame.sync(&view, &serial, u32::MAX).unwrap();
+        assert!(!in_frame.scene_bvh().refining());
+        let (taken, built) = (
+            queries.scene_bvh().statics(),
+            in_frame.scene_bvh().statics(),
+        );
+        assert_eq!(taken.nodes(), built.nodes(), "frame {frame}");
+        assert_eq!(taken.roots(), built.roots(), "frame {frame}");
+    }
+    assert!(ties > 10, "{ties} rays hit two rows at the same distance");
 }
 
 /// A query after a late transform update in the same frame sees the late moves of static
