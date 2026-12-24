@@ -1132,18 +1132,17 @@ export class WebGL2Backend {
 	 * of them. One step before each frame lets the frames draw on between the compiles. While the
 	 * frames are held, as during a warm-up or a held frame, a step compiles for longer, so the
 	 * compiles run back to back. Until a frame has drawn, a step compiles only the programs that a
-	 * prepared frame draws with, so the first frame waits for no other. While the frames are held
-	 * and wait for builds, those start together, once every shader file that the frame waits for
-	 * has arrived. In play the frames wait for none: a resting view
-	 * or a capture's wait holds them, and the input that ends it waits for one compile at most.
+	 * prepared frame draws with, so the first frame waits for no other. While the frames wait for
+	 * builds, those start together in one step, whether a frame or a load-only replay came before
+	 * it: the ones whose shader files are here while the rest download, and those that arrive later
+	 * together in a later step. In play the frames wait
+	 * for none: a resting view or a capture's wait holds them, and the input that ends it waits for
+	 * one compile at most.
 	 */
 	private compileQueued(held: boolean): void {
 		if (this.waitForPrograms && this.queue.wantedCount > 0) {
-			if (this.awaitsFiles()) return;
-			if (held) {
-				this.compileWanted();
-				return;
-			}
+			this.compileWanted();
+			return;
 		}
 		const start = performance.now();
 		const budget = held ? HELD_COMPILE_BUDGET_MS : QUEUED_COMPILE_BUDGET_MS;
@@ -1176,15 +1175,6 @@ export class WebGL2Backend {
 		const linked = performance.now();
 		this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
 		this.programTimes?.started(program, linked - linking, performance.now() - linked);
-	}
-
-	/**
-	 * True while a shader file that a waiting frame needs has not arrived: its program would
-	 * otherwise compile alone after the others, and the frame waits for it either way. Pipelines
-	 * held back while the builds are held (`holdBuilds`) wait by choice, not for a file.
-	 */
-	private awaitsFiles(): boolean {
-		return this.awaited.size > 0 || (this.parked.size > 0 && !this.holdBuilds);
 	}
 
 	/**

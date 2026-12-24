@@ -16,7 +16,7 @@ import { FrameReplay, recordCounts } from '../../render/scene-renderer';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable } from '../../shared/images';
 import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
-import type { DeviceShaderSet } from '../device-shaders';
+import { type DeviceShaderSet, loadError } from '../device-shaders';
 import { WebGL2Backend } from './backend';
 
 /** A WebGL2 context without extensions that lists its calls; every program links. */
@@ -491,7 +491,7 @@ describe('the WebGL2 compile queue', () => {
 		}
 	});
 
-	it("starts every program that the first frame draws in one step, once the frame's shader files have arrived, and particles with a map need none", async () => {
+	it("starts the first frame's programs together while its late shader files download, the late ones together once they arrive, and particles with a map need none", async () => {
 		let now = 1000;
 		const { gl, calls } = fakeContext((name) => {
 			if (name === 'getProgramParameter') now += 400;
@@ -535,21 +535,24 @@ describe('the WebGL2 compile queue', () => {
 		try {
 			const early = links();
 			const from = backend.prepare(list, 0, list.length);
-			// While a file that the frame needs is still to come, the frame waits, and no program
-			// compiles alone ahead of it.
+			// While two files that the frame needs download, one step starts the two programs whose
+			// shaders are here before it waits for either, and the frame goes on waiting.
+			const startsTogether = (count: number, step: () => void) => {
+				const start = calls.length;
+				step();
+				const made = calls.slice(start);
+				expect(made.filter((name) => name === 'linkProgram').length).toBe(count);
+				expect(made.lastIndexOf('linkProgram')).toBeLessThan(made.indexOf('getProgramParameter'));
+			};
 			now += 400;
-			backend.compileStep();
+			startsTogether(2, () => backend.compileStep());
 			expect(backend.building).toBe(true);
-			expect(links()).toBe(early);
+			expect(backend.holding).toBe(true);
 			images.setShader(lateFront, custom);
 			images.setShader(lateAmong, custom);
-			// Once they arrive, one step starts the frame's four programs before it waits for any.
+			// Once the files arrive, the next step starts both late programs, again before it waits.
 			now += 400;
-			const start = calls.length;
-			expect(backend.building).toBe(false);
-			const step = calls.slice(start);
-			expect(step.filter((name) => name === 'linkProgram').length).toBe(4);
-			expect(step.lastIndexOf('linkProgram')).toBeLessThan(step.indexOf('getProgramParameter'));
+			startsTogether(2, () => expect(backend.building).toBe(false));
 			// The frame draws every pipeline with no compile of its own.
 			backend.resetCounts();
 			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
@@ -569,6 +572,176 @@ describe('the WebGL2 compile queue', () => {
 			expect(backend.building).toBe(false);
 			backend.replay(next, new Float32Array(next.buffer), at, next.length, new ArrayBuffer(64));
 			expect(links()).toBe(early + 4);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	for (const where of ['front', 'among'] as const)
+		it(`starts the first frame's other programs in one step once a file that it waits for fails to load (${where})`, async () => {
+			let now = 1000;
+			const { gl, calls } = fakeContext((name) => {
+				if (name === 'getProgramParameter') now += 400;
+				return undefined;
+			});
+			const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+			const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+			const failing: ShaderVariants = {
+				table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+			};
+			let failed = false;
+			backend.moreShaders = {
+				ready: (variants: ShaderVariants) => {
+					if (variants !== failing) return true;
+					if (failed) throw loadError('the shaders that a pipeline needs', new Error('404'));
+					return false;
+				},
+			} as unknown as DeviceShaderSet;
+			const a = G.TEMPLATE_CUSTOM_FIRST;
+			const b = a + 1;
+			const bad = a + 2;
+			backend.defineTemplate(a, { shader, pipeline: 'main', objects: true });
+			backend.defineTemplate(b, { shader, pipeline: 'main', objects: true });
+			backend.defineTemplate(bad, { shader: failing, pipeline: 'main', objects: true });
+			const words: number[] = [];
+			const push = (op: number, operands: number[]) =>
+				words.push(op | ((operands.length + 1) << 8), ...operands);
+			push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(4, a));
+			if (where === 'front') push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(6, bad));
+			const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+			push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+			push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(5, b));
+			if (where === 'among') push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(6, bad));
+			push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+			for (const id of [4, 5, 6]) {
+				push(G.OP_SET_PIPELINE, [id]);
+				push(G.OP_DRAW, [3, 1, 0, 0]);
+			}
+			push(G.OP_END_RENDER_PASS, []);
+			const list = new Uint32Array(words);
+			const links = () => calls.filter((name) => name === 'linkProgram').length;
+			const clock = spyOn(performance, 'now').mockImplementation(() => now);
+			const warn = spyOn(console, 'warn').mockImplementation(() => {});
+			const error = spyOn(console, 'error').mockImplementation(() => {});
+			try {
+				const early = links();
+				const from = backend.prepare(list, 0, list.length);
+				// While the file is due, one step starts the two programs whose shaders are here.
+				now += 400;
+				const start = calls.length;
+				backend.compileStep();
+				const step = calls.slice(start);
+				const waitingBefore = backend.building;
+				failed = true;
+				now += 400;
+				let building = backend.building;
+				for (let k = 0; k < 8 && building; k++) {
+					now += 400;
+					backend.compileStep();
+					building = backend.building;
+				}
+				backend.resetCounts();
+				backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+				// Once the file fails, the frame stops waiting, and only the failed pipeline's draw skips.
+				expect({
+					waitingBefore,
+					stepLinks: step.filter((name) => name === 'linkProgram').length,
+					linksBeforeWait: step.lastIndexOf('linkProgram') < step.indexOf('getProgramParameter'),
+					building,
+					links: links() - early,
+					skipped: backend.counts.skippedDraws,
+				}).toEqual({
+					waitingBefore: true,
+					stepLinks: 2,
+					linksBeforeWait: true,
+					building: false,
+					links: 2,
+					skipped: 1,
+				});
+			} finally {
+				clock.mockRestore();
+				warn.mockRestore();
+				error.mockRestore();
+			}
+		});
+
+	it("starts the waiting frame's programs while builds are held, so the hold, which waits for a frame, ends", async () => {
+		let now = 1000;
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 400;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const [a, b] = [G.TEMPLATE_CUSTOM_FIRST, G.TEMPLATE_CUSTOM_FIRST + 1];
+		backend.defineTemplate(a, { shader, pipeline: 'main', objects: true });
+		backend.defineTemplate(b, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			// A hold waits for a frame on screen to finish: a pipeline that a list asks for then waits
+			// parked, by choice and not for a file, while the frame's own program waits in the queue.
+			const first = new Uint32Array(frameList([[4, a]], [4]));
+			backend.prepare(first, 0, first.length);
+			backend.holdBuilds = true;
+			const held = new Uint32Array(frameList([[5, b]], [4]));
+			backend.prepare(held, 0, held.length);
+			const before = links();
+			now += 400;
+			backend.compileStep();
+			// The waiting frame's program compiles, so the frame comes and the hold can end.
+			expect(links()).toBe(before + 1);
+			expect(backend.holding).toBe(true);
+			backend.holdBuilds = false;
+			expect(backend.building).toBe(true);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("starts a waiting frame's programs together after a load-only frame too", async () => {
+		let now = 1000;
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 400;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const [a, b, c] = [0, 1, 2].map((k) => G.TEMPLATE_CUSTOM_FIRST + k) as [number, number, number];
+		for (const template of [a, b, c])
+			backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			// A load-only frame of the start replays once its program has compiled.
+			const loads = new Uint32Array(frameList([[4, a]], [4]));
+			const from = backend.prepare(loads, 0, loads.length);
+			backend.compileStep();
+			backend.replay(
+				loads,
+				new Float32Array(loads.buffer),
+				from,
+				loads.length,
+				new ArrayBuffer(64),
+				false,
+			);
+			// The next frame, which the frames still wait for, brings two programs: the step before
+			// it starts both before it waits for either.
+			const next = new Uint32Array(
+				frameList(
+					[
+						[5, b],
+						[6, c],
+					],
+					[4, 5, 6],
+				),
+			);
+			backend.prepare(next, 0, next.length);
+			now += 16;
+			const start = calls.length;
+			backend.compileStep();
+			const step = calls.slice(start);
+			expect(step.filter((name) => name === 'linkProgram').length).toBe(2);
+			expect(step.lastIndexOf('linkProgram')).toBeLessThan(step.indexOf('getProgramParameter'));
 		} finally {
 			clock.mockRestore();
 		}
