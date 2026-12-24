@@ -850,6 +850,9 @@ export function createIslandWind(ctx: SketchContext, camera: Camera): Wind {
 	return createWind(ctx, { camera, box: WIND_BOX, grid: WIND_GRID });
 }
 
+/** How much slimmer across one side the slimmest cypress is than the model, as a share. */
+const SPIRE_SLIMMER = 0.24;
+
 /**
  * The far cards of one plant: the engine's impostor batch, one card for each stand, at the plant's
  * card size. The cards stand on their feet, turned and scaled as their stands say, and need no
@@ -879,7 +882,8 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
 		receiveShadows: true,
 	});
 	stands.forEach((stand, row) => {
-		cards.batch.scales[row * 3] = card.size[0] * stand.size;
+		// A card faces the eye, so it takes the middle of its tree's narrow side and its full one.
+		cards.batch.scales[row * 3] = card.size[0] * stand.size * (0.5 + 0.5 * (stand.width ?? 1));
 		cards.batch.scales[row * 3 + 1] = card.size[1] * stand.size;
 		cards.batch.scales[row * 3 + 2] = 1;
 	});
@@ -1009,7 +1013,15 @@ export async function createTrees(
 	// model is missing.
 	if (cypressModel) {
 		clearFallbackSpires();
-		plant('cypress', cypressModel, standsOf(CYPRESS));
+		plant(
+			'cypress',
+			cypressModel,
+			// Some spires grow slimmer than others.
+			standsOf(CYPRESS).map((stand) => ({
+				...stand,
+				width: 1 - SPIRE_SLIMMER * placeShare(stand.x, stand.z, 31),
+			})),
+		);
 	} else if (spires) {
 		fallbackSpires = placeCypresses(ctx, kept, fills);
 	}
