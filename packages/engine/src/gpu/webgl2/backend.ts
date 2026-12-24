@@ -20,6 +20,7 @@
 // Draw lists give depth as WebGPU's reversed depth. The backend draws it in its depth mode, and
 // turns clear values and viewport depth ranges around for standard depth.
 
+import { messageOf } from '../../errors/message';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import type { DepthMode } from '../../page/switches';
@@ -27,7 +28,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, NEW_WGSL_REFUSED, ShaderLoadError } from '../device-shaders';
+import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, listsSoftSun, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
@@ -40,6 +41,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import { readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
 	MissingVariantError,
@@ -604,6 +606,11 @@ export class WebGL2Backend implements ViewHolder {
 		{ program: Program; relinked: boolean; refusal: string }
 	>();
 	/**
+	 * The programs that a new one replaces whose compile has not started, each with what the console
+	 * says when its new one fails.
+	 */
+	private readonly swapsToBuild = new Map<string, string>();
+	/**
 	 * The device shaders that load another module when a pipeline needs builds with other fixed
 	 * bits. Without it, every pipeline's build must be in the shaders that the backend got.
 	 */
@@ -887,8 +894,9 @@ export class WebGL2Backend implements ViewHolder {
 				const template = words[i + 2] as number;
 				const permutation = words[i + 3] as number;
 				try {
-					if (!this.joins.joined(template) && this.templateReady(template, permutation))
-						this.programOf(template, permutation, true, programRole(words, i + 1));
+					const role = programRole(words, i + 1);
+					if (!this.joins.joined(template) && this.templateReady(template, permutation, role))
+						this.programOf(template, permutation, true, role);
 				} catch {
 					// The pipeline's own command meets the error.
 				}
@@ -925,7 +933,7 @@ export class WebGL2Backend implements ViewHolder {
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
 		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
-		if (this.swapping.size > 0) this.finishSwaps();
+		if (this.swapsPending > 0) this.finishSwaps();
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
 		this.queue?.look();
 		const compiling = this.compiling;
@@ -937,7 +945,7 @@ export class WebGL2Backend implements ViewHolder {
 				compiling.pop();
 			}
 		}
-		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
+		return compiling.length > 0 || this.parked.size > 0 || this.swapsPending > 0;
 	}
 
 	/** In development builds, the shaders whose programs took longest, with their times. */
@@ -956,15 +964,46 @@ export class WebGL2Backend implements ViewHolder {
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
-		return this.compiling.length + this.parked.size + this.swapping.size;
+		return this.compiling.length + this.parked.size + this.swapsPending;
+	}
+
+	/** The programs that a new one replaces, which waits for its build, compiles or links. */
+	private get swapsPending(): number {
+		return this.swapsToBuild.size + this.swapping.size;
 	}
 
 	/**
-	 * Compiles each program of a custom material whose shader a hot update replaced again, in the
-	 * background where the context can, and swaps each in once it has linked. The old program
-	 * draws until then, so no frame loses the material's objects. A link that fails with Safari's
-	 * random Metal fault is done once more, also in the background. A program that fails to link
-	 * otherwise keeps the old one and logs why.
+	 * Starts to compile the program that takes the place of the one at `key`, and returns false while
+	 * its build of the shader loads. `refusal` is what the console says when that fails.
+	 */
+	private buildSwap(key: string, refusal: string): boolean {
+		// A program that its last pipeline let go meanwhile stays gone.
+		if (!this.programs.has(key)) return true;
+		const [owner, word, made] = key.split(' ');
+		const role = made as ProgramRole;
+		const template = Number(owner);
+		const permutation = Number(word);
+		const defined = this.templates[template] as GlslTemplate;
+		try {
+			if (!this.buildsReady(template, permutation, role)) return false;
+		} catch (error) {
+			console.error(`${refusal}: ${messageOf(error)}`);
+			return true;
+		}
+		const waits = this.queue !== undefined;
+		const program = createProgram(this.gl, defined, permutation, role, waits, this.sunJoin);
+		program.background = true;
+		this.queue?.add(program);
+		this.swapping.set(key, { program, relinked: false, refusal });
+		return true;
+	}
+
+	/**
+	 * Compiles each program of a custom material whose shader a hot update replaced again, each once
+	 * its build of the new shader has loaded, in the background where the context can, and swaps
+	 * each in once it has linked. The old program draws until then, so no frame loses the material's
+	 * objects. A link that fails with Safari's random Metal fault is done once more, also in the
+	 * background. A program that fails to link otherwise keeps the old one and logs why.
 	 */
 	private swapReplaced(): void {
 		if (!DEV) return;
@@ -972,12 +1011,10 @@ export class WebGL2Backend implements ViewHolder {
 			const shader = this.images.shaders.get(template);
 			// A template that no pipeline has used takes the new shader at its first use.
 			if (!shader || !this.templates[template]) continue;
-			const defined = customTemplate(shader);
-			this.templates[template] = defined;
+			this.templates[template] = customTemplate(shader);
 			for (const key of this.programs.keys()) {
-				const [owner, permutation, role] = key.split(' ');
-				if (Number(owner) !== template) continue;
-				this.linkBehind(key, defined, Number(permutation), role as ProgramRole, NEW_WGSL_REFUSED);
+				const [owner] = key.split(' ');
+				if (Number(owner) === template) this.swap(key, NEW_WGSL_REFUSED);
 			}
 		}
 	}
@@ -991,39 +1028,36 @@ export class WebGL2Backend implements ViewHolder {
 	private swapHardEdged(): void {
 		for (const [key, held] of this.programs) {
 			const [owner, permutation, role] = key.split(' ');
-			const template = this.templates[Number(owner)];
-			if (!template || !readsSun(Number(permutation)) || !held.source) continue;
+			if (!this.templates[Number(owner)] || !readsSun(Number(permutation)) || !held.source)
+				continue;
 			// The program of a surface that takes the clouds' shadows alone read none until now, so
 			// it needs another build.
 			const clouds = role === 'clouds';
 			const soft = clouds ? undefined : this.sunJoin.glsl(held.source);
 			if (soft === held.source) continue;
-			if (soft && held.waiting && !this.swapping.has(key)) held.source = soft;
-			else this.linkBehind(key, template, Number(permutation), role as ProgramRole, SOFT_REFUSED);
+			const edited = this.swapping.has(key) || this.swapsToBuild.has(key);
+			if (soft && held.waiting && !edited) held.source = soft;
+			else this.swap(key, SOFT_REFUSED);
 		}
 	}
 
-	/** Starts to compile the program that takes the place of the one at `key` once it has linked. */
-	private linkBehind(
-		key: string,
-		template: GlslTemplate,
-		permutation: number,
-		role: ProgramRole,
-		refusal: string,
-	): void {
+	/** Asks for a program that takes the place of the one at `key`, and drops an earlier one. */
+	private swap(key: string, refusal: string): void {
 		const earlier = this.swapping.get(key);
 		if (earlier) this.deleteProgram(earlier.program);
-		const waits = this.queue !== undefined;
-		const program = createProgram(this.gl, template, permutation, role, waits, this.sunJoin);
-		program.background = true;
-		this.queue?.add(program);
-		this.swapping.set(key, { program, relinked: false, refusal });
+		this.swapping.delete(key);
+		this.swapsToBuild.set(key, refusal);
 		this.counts.pipelines++;
 	}
 
-	/** Swaps in each program of `linkBehind` that has linked. */
+	/**
+	 * Starts to compile each program of `swap` whose build of its shader has loaded, and swaps in
+	 * each that has linked.
+	 */
 	private finishSwaps(): void {
 		const gl = this.gl;
+		for (const [key, refusal] of this.swapsToBuild)
+			if (this.buildSwap(key, refusal)) this.swapsToBuild.delete(key);
 		for (const [key, swap] of this.swapping) {
 			const program = swap.program;
 			if (!this.compiled(program)) continue;
@@ -1056,7 +1090,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
 	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges.
 	 */
-	private templateReady(template: number, permutation: number): boolean {
+	private templateReady(template: number, permutation: number, role: ProgramRole): boolean {
 		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) return false;
 		let defined = this.templates[template];
 		if (!defined) {
@@ -1065,9 +1099,21 @@ export class WebGL2Backend implements ViewHolder {
 			defined = customTemplate(shader);
 			this.templates[template] = defined;
 		}
+		if (!this.buildsReady(template, permutation, role)) return false;
 		const build = buildPermutation(defined, permutation);
-		if (!this.images.buildsReady(template, build, 'glsl')) return false;
 		return this.moreShaders?.ready(defined.shader, build, 'glsl') ?? true;
+	}
+
+	/**
+	 * True when the builds that a program takes from a custom material's shader have loaded: its own,
+	 * and the one that it draws with until the code of the clouds' shadows arrives.
+	 */
+	private buildsReady(template: number, permutation: number, role: ProgramRole): boolean {
+		const defined = this.templates[template] as GlslTemplate;
+		const first = this.sunJoin.buildOf(permutation, role === 'clouds');
+		const ready = (word: number) =>
+			this.images.buildsReady(template, buildPermutation(defined, word), 'glsl');
+		return ready(permutation) && (first === permutation || ready(first));
 	}
 
 	/**
@@ -1111,8 +1157,9 @@ export class WebGL2Backend implements ViewHolder {
 			const template = operands[1] as number;
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
-			if (!this.templateReady(template, permutation)) return undefined;
-			this.compileEarly(template, permutation, true, programRole(operands, 0));
+			const role = programRole(operands, 0);
+			if (!this.templateReady(template, permutation, role)) return undefined;
+			this.compileEarly(template, permutation, true, role);
 			return null;
 		});
 	}
@@ -1163,7 +1210,7 @@ export class WebGL2Backend implements ViewHolder {
 			const permutation = operands[2] as number;
 			let ready: boolean;
 			try {
-				ready = this.templateReady(template, permutation);
+				ready = this.templateReady(template, permutation, programRole(operands, 0));
 			} catch (error) {
 				if (!(error instanceof ShaderLoadError)) throw error;
 				this.parked.delete(id);
@@ -1197,7 +1244,7 @@ export class WebGL2Backend implements ViewHolder {
 		const role = programRole(words, a);
 		if (DEV) this.buildVersions?.note(words, a);
 		try {
-			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
+			if ((background && this.holdBuilds) || !this.templateReady(template, permutation, role)) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,

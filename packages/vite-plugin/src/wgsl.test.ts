@@ -4,13 +4,18 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
-import { build, createServer, type Rollup } from 'vite';
+import { build, createServer, type Rollup, type ViteDevServer } from 'vite';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { fixture } from '../../../tools/lib/fixture';
+import { PERMUTATION_RECEIVE_SHADOWS } from '../../engine/src/generated/gpu';
 import { WGSL_UPDATE_EVENT } from './hot';
 import null3d, { FILES_LIST, type Null3dPluginOptions } from './index';
 import { SKIN } from './material-builds';
@@ -36,6 +41,7 @@ import {
 	type WgslCompile,
 	wgslError,
 } from './wgsl';
+import type { WordAsk } from './word-builds';
 
 // A custom surface function builds into every variant of the standard material, which takes seconds
 // on a CI runner of four cores. The mask's builds in an instance batch grew the manifest by five
@@ -513,8 +519,12 @@ fn fs(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
 		expect(Object.keys(built.variants).sort()).toEqual([
 			'webgl2',
 			'webgl2_draw_index',
+			'webgl2_draw_index_receive_shadows',
 			'webgl2_draw_index_tone_map',
+			'webgl2_draw_index_tone_map_receive_shadows',
+			'webgl2_receive_shadows',
 			'webgl2_tone_map',
+			'webgl2_tone_map_receive_shadows',
 			'webgpu',
 			'webgpu_receive_shadows',
 			'webgpu_tone_map',
@@ -745,6 +755,24 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 		expect(error.message).toContain(`src/sketch.ts:${at}: a template literal`);
 	});
 
+	/** The answers of a dev server to a page that asks for the builds `asks`, each as text. */
+	async function askWords(server: ViteDevServer, asks: readonly WordAsk[]): Promise<string[]> {
+		const http = createHttpServer(server.middlewares).listen(0);
+		try {
+			const { port } = http.address() as AddressInfo;
+			const answer = await fetch(`http://localhost:${port}/@null3d/words`, {
+				method: 'POST',
+				body: JSON.stringify(asks),
+			});
+			return ((await answer.json()) as unknown[]).map((build) => JSON.stringify(build));
+		} finally {
+			http.close();
+		}
+	}
+
+	/** The id in `code` by which a page asks the dev server for a shader's builds. */
+	const wordsId = (code: string) => code.match(/\bwords\W+([\w-]{22})/)?.[1];
+
 	/** What the dev server sends the pages. */
 	type HotPayload = { type: string; event?: string; data?: unknown; err?: { message: string } };
 
@@ -756,13 +784,19 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 
 	/**
 	 * A dev server of a project with `files`, and `change`, which changes a file and returns what the
-	 * dev server sent the pages about it. The project lists the shared modules of `modules`.
+	 * dev server sent the pages about it. `sent` holds the last of it. The project lists the shared
+	 * modules of `modules`, and the server runs in Vite's mode `mode`.
 	 */
-	async function hotServer(files: Record<string, string>, modules: readonly string[] = []) {
+	async function hotServer(
+		files: Record<string, string>,
+		modules: readonly string[] = [],
+		mode = 'development',
+	) {
 		const root = project(files);
 		symlinkSync(hotCache, join(root, 'node_modules/.cache'));
 		const server = await createServer({
 			root,
+			mode,
 			configFile: false,
 			logLevel: 'silent',
 			plugins: [null3d({ wgslDeclarations: false, shaders: { modules } })],
@@ -777,7 +811,7 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			for (let k = 0; k < 800 && sent.length === 0; k++) await Bun.sleep(25);
 			return sent.slice();
 		};
-		return { server, change };
+		return { root, server, change, sent };
 	}
 
 	/** A custom material's surface function. */
@@ -805,18 +839,16 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			});
 			try {
 				const file = await server.transformRequest('/src/tint.wgsl');
-				// The key of the hot updates follows the shader's packed records, and then the function
-				// that imports the material's builds, with the material's place in the module.
-				expect(file?.code).toMatch(/, ?"src\/tint\.wgsl", ?__null3dBuilds, ?0, ?"material"\)/);
+				// The key of the hot updates follows the shader's packed records, which hold no build. The
+				// page asks the server for each one that it draws with.
+				expect(file?.code).toMatch(/, ?"src\/tint\.wgsl"\)/);
 				const literal = await server.transformRequest('/src/tint.ts');
-				expect(literal?.code).toMatch(/, ?"src\/tint\.ts#0", ?__null3dBuilds, ?0, ?"material"\)/);
-				// The dev server serves each set of the builds from memory.
-				const sets = [
-					...(literal?.code ?? '').matchAll(/virtual:null3d\/builds\/(material-[\w-]+)/g),
-				];
-				expect(sets).toHaveLength(12);
-				const set = await server.transformRequest(`virtual:null3d/builds/${sets[0]?.[1]}`);
-				expect(set?.code).toStartWith(`export default ${UNPACK}(`);
+				expect(literal?.code).toMatch(/, ?"src\/tint\.ts#0"\)/);
+				for (const code of [file?.code, literal?.code]) {
+					expect(code).toContain('/@null3d/words#');
+					expect(code).not.toContain('virtual:null3d/builds/material');
+					expect(code).not.toContain('@fragment');
+				}
 
 				const [update] = await change('src/tint.wgsl', brighter(surface));
 				expect(update?.type).toBe('custom');
@@ -960,12 +992,15 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 				server.watcher.on('change', () => changes++);
 				/**
 				 * The green value of the WGSL that the pages run: the last that the dev server sent, or
-				 * the one that they loaded.
+				 * the one that they loaded. A page gets the text of a build when it asks for it.
 				 */
-				const shown = () =>
-					sent
-						.findLast((payload) => payload.includes(WGSL_UPDATE_EVENT))
-						?.match(/vec3f?\(1\.0f?, (0\.\d{6})/)?.[1] ?? '0.100001';
+				const shown = async () => {
+					const update = sent.findLast((payload) => payload.includes(WGSL_UPDATE_EVENT));
+					const id = wordsId(update ?? '');
+					if (id === undefined) return '0.100001';
+					const [answer] = await askWords(server, [{ id, target: 'wgsl', word: 0 }]);
+					return answer?.match(/vec3<f32>\(1f, (0\.\d{6})f/)?.[1];
+				};
 				/** Saves the file, and reports the save as the watcher does. */
 				const save = (green: string) => {
 					writeFileSync(file, surface(green));
@@ -1249,6 +1284,12 @@ export { text };
 					const texts = [code];
 					for (const [address] of sets)
 						texts.push((await server.transformRequest(address))?.code ?? '');
+					// A material's builds come when a page asks for them.
+					const id = wordsId(code);
+					if (id !== undefined) {
+						const asks = (['wgsl', 'glsl'] as const).map((target) => ({ id, target, word: 0 }));
+						texts.push(...(await askWords(server, asks)));
+					}
 					const all = texts.join('\n');
 					// The WGSL writes the number with its type, and the GLSL without one.
 					expect([name, /91\.375f/.test(all)]).toEqual([name, true]);
@@ -1357,11 +1398,21 @@ export { text };
 			};
 			const { server, change } = await hotServer(files, MODULES);
 			const noise = (scale: string) => SHARED['shaders/noise.wgsl'].replace('91.375', scale);
+			/** True when the build without features of the text `id` holds `text`. */
+			const holds = async (id: string | undefined, text: string) => {
+				const [build] = await askWords(server, [{ id: id ?? '', target: 'wgsl', word: 0 }]);
+				return build?.includes(text);
+			};
 			/** The keys of a hot update, and whether each shader holds `text`. */
-			const updates = (sent: readonly HotPayload[], text: string) => {
+			const updates = async (sent: readonly HotPayload[], text: string) => {
 				expect(sent.map(({ type, event }) => event ?? type)).toEqual([WGSL_UPDATE_EVENT]);
-				const data = sent[0]?.data as { updates: { key: string; shader: unknown }[] } | undefined;
-				return data?.updates.map(({ key, shader }) => [key, JSON.stringify(shader).includes(text)]);
+				const data = sent[0]?.data as
+					| { updates: { key: string; shader: { words?: string } }[] }
+					| undefined;
+				return Promise.all(
+					data?.updates.map(async ({ key, shader }) => [key, await holds(shader.words, text)]) ??
+						[],
+				);
 			};
 			const both = [
 				['src/wall.wgsl', true],
@@ -1371,26 +1422,27 @@ export { text };
 				for (const name of ['wall.wgsl', 'roof.ts', 'plain.wgsl'])
 					await server.transformRequest(`/src/${name}`);
 				// Both materials reach this module through the other one.
-				expect(updates(await change('shaders/noise.wgsl', noise('37.125')), '37.125')).toEqual(
-					both,
-				);
+				expect(
+					await updates(await change('shaders/noise.wgsl', noise('37.125')), '37.125'),
+				).toEqual(both);
 				// A page that loads after the edit gets the new shader too.
 				const wall = await server.transformRequest('/src/wall.wgsl');
-				const [set] = /virtual:null3d\/builds\/material-wgsl-[\w-]+/.exec(wall?.code ?? '') ?? [];
-				expect((await server.transformRequest(set ?? ''))?.code).toContain('37.125');
+				expect(await holds(wordsId(wall?.code ?? ''), '37.125')).toBe(true);
 
 				const [error] = await change('shaders/noise.wgsl', noise('lost'));
 				expect(error?.type).toBe('error');
 				expect(error?.err?.message).toContain('\nshaders/noise.wgsl:3:24: ');
 				// The pages still run the last shader that compiled, so its return only clears the error.
-				expect(updates(await change('shaders/noise.wgsl', noise('37.125')), '')).toEqual([]);
+				expect(await updates(await change('shaders/noise.wgsl', noise('37.125')), '')).toEqual([]);
 				// A cycle leaves no module usable, and the next good edit brings them back.
 				const [cycle] = await change(
 					'shaders/noise.wgsl',
 					noise('bump::height(p)').replace('\n', '\n#import site::bump\n'),
 				);
 				expect(cycle?.err?.message).toContain('\nshaders/bump.wgsl:3:15: ');
-				expect(updates(await change('shaders/noise.wgsl', noise('53.5')), '53.5')).toEqual(both);
+				expect(await updates(await change('shaders/noise.wgsl', noise('53.5')), '53.5')).toEqual(
+					both,
+				);
 
 				// A script that calls a function before the module has it waits for the module's edit.
 				const early = files['src/roof.ts']
@@ -1399,7 +1451,10 @@ export { text };
 				const [waits] = await change('src/roof.ts', early);
 				expect(waits?.type).toBe('error');
 				const lifted = `${SHARED['shaders/bump.wgsl']}fn lift() -> f32 {\n    return 0.15625;\n}\n`;
-				expect(updates(await change('shaders/bump.wgsl', lifted), '0.15625')).toEqual([
+				// The server does not know whether another build of the first material calls the new
+				// function, so that material asks for its builds again too.
+				expect(await updates(await change('shaders/bump.wgsl', lifted), '0.15625')).toEqual([
+					['src/wall.wgsl', false],
 					['src/roof.ts#0', true],
 				]);
 				// The page runs that code now, so an edit of the script that keeps it sends nothing.
@@ -1491,6 +1546,62 @@ export { text };
 	);
 
 	it(
+		'names every file that holds the WGSL of a build that failed, and no file that is gone',
+		async () => {
+			// The error lies in a branch that only a surface under shadows compiles, so the load finds
+			// nothing. The two files hold the same text, and so share one id.
+			const broken = surface.replace(
+				'return',
+				'#ifdef RECEIVE_SHADOWS\n    let bad = 1.0 2.0;\n#endif\n    return',
+			);
+			const { root, server, sent } = await hotServer({
+				'src/a.wgsl': broken,
+				'src/b.wgsl': broken,
+			});
+			try {
+				const ids = await Promise.all(
+					['a', 'b'].map(async (name) => {
+						const { code = '' } = (await server.transformRequest(`/src/${name}.wgsl`)) ?? {};
+						return wordsId(code);
+					}),
+				);
+				expect(ids[0]).toBeDefined();
+				expect(ids[1]).toBe(ids[0]);
+				const ask = async () => {
+					sent.length = 0;
+					await askWords(server, [
+						{ id: ids[0] ?? '', target: 'wgsl', word: PERMUTATION_RECEIVE_SHADOWS },
+					]);
+					return sent.map(({ err }) => err?.message?.match(/src\/\w+\.wgsl:\d+/)?.[0]).sort();
+				};
+				expect(await ask()).toEqual(['src/a.wgsl:3', 'src/b.wgsl:3']);
+				renameSync(join(root, 'src/a.wgsl'), join(root, 'src/c.wgsl'));
+				rmSync(join(root, 'src/b.wgsl'));
+				await server.transformRequest('/src/c.wgsl');
+				expect(await ask()).toEqual(['src/c.wgsl:3']);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
+		'compiles every build at the load on a server in production mode, whose engine asks for none',
+		async () => {
+			const { server } = await hotServer({ 'src/tint.wgsl': surface }, [], 'production');
+			try {
+				const { code = '' } = (await server.transformRequest('/src/tint.wgsl')) ?? {};
+				expect(wordsId(code)).toBeUndefined();
+				expect(code).toContain('virtual:null3d/builds/material');
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
 		'reloads the page once an edit mends a WGSL file or a shared module that broke as it loaded',
 		async () => {
 			const broken = SHARED['shaders/noise.wgsl'].replace('fract', 'lost');
@@ -1511,7 +1622,7 @@ export { text };
 				const sent = await change('shaders/noise.wgsl', SHARED['shaders/noise.wgsl']);
 				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
 				const wall = await server.transformRequest('/src/wall.wgsl');
-				expect(wall?.code).toContain('virtual:null3d/builds/material-wgsl');
+				expect(wall?.code).toContain('/@null3d/words#');
 				// Vite updates no module whose first load failed, so the plugin reloads the page itself.
 				// Vite knows the file from the script that imports it, as the page loads that first.
 				await server.transformRequest('/src/page.ts');
@@ -1553,8 +1664,12 @@ export { text };
 					await server.transformRequest('/src/page.ts');
 					if (loadedBefore) {
 						await server.transformRequest('/src/lazy.wgsl');
-						const [error] = await change('shaders/noise.wgsl', noise);
-						expect([loadedBefore, error?.type]).toEqual([loadedBefore, 'error']);
+						// The other material's text changed with the module, so its update comes with the error.
+						const broke = await change('shaders/noise.wgsl', noise);
+						expect(broke.map(({ type, event }) => event ?? type)).toEqual([
+							WGSL_UPDATE_EVENT,
+							'error',
+						]);
 					}
 					// A second page loads the file, the load fails, and the page closes.
 					await expect(server.transformRequest('/src/lazy.wgsl')).rejects.toThrow('src/lazy.wgsl');
