@@ -9,8 +9,11 @@ use common::World;
 use null3d_gpu::drawlist::Op;
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::frame::FrameBuilder;
+use null3d_render::frame::{CanvasOutput, FrameBuilder};
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
+use null3d_render::output::{Antialias, OutputUniform, SceneColor};
 use null3d_render::probes::ProbeSettings;
+use null3d_render::view::{ViewFrame, ViewId};
 
 /// The filter commands that a frame records, with the place of each among the frame's commands.
 fn filters(commands: &[(Op, Vec<u32>)]) -> Vec<(usize, Vec<u32>)> {
@@ -302,4 +305,105 @@ fn an_always_probe_filter_is_the_only_writer_of_its_map_on_both_paths() {
             ..CpuCulledConfig::default()
         })),
     );
+}
+
+/// Each builder's values for a view in the frame that recorded last.
+trait Views {
+    fn frame_of(&self, view: ViewId) -> ViewFrame;
+}
+
+impl Views for GpuDrivenRenderer {
+    fn frame_of(&self, view: ViewId) -> ViewFrame {
+        *self.view_frame(view).expect("the view has a camera")
+    }
+}
+
+impl Views for CpuCulledRenderer {
+    fn frame_of(&self, view: ViewId) -> ViewFrame {
+        *self.view_frame(view).expect("the view has a camera")
+    }
+}
+
+/// On the 8-bit path the capture views share the camera's pipelines, which tone map, so their
+/// shaders store the light encoded and the filter's last word tells the backend to decode it:
+/// without both, a surface that reflects the probe takes the tone curve twice. WebGPU's copy fills
+/// sRGB targets, which its sampler decodes (word 1), and WebGL2's views draw the sRGB code into
+/// their targets (word 2). On HDR color the views hold the light itself (word 0). The mock backend
+/// checks the word against the faces' format too.
+fn check_capture_encoding<B: FrameBuilder + Views>(name: &str, mut world: World<B>, word: u32) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let views = world.renderer.settings().views().len();
+    let settings = world.renderer.settings_mut();
+    settings.set_probe(0, probe_at(0.0)).unwrap();
+    let generator = settings.textures_mut().take_image_id();
+    settings.probes_mut().set_generator(generator);
+    world.step(&mut mock, true);
+    mock.provide_generator(generator);
+    let taken = world.frame - 1;
+    world
+        .renderer
+        .settings_mut()
+        .textures_mut()
+        .sync(generator, taken);
+    let mut found = Vec::new();
+    for _ in 0..6 {
+        found = filters(&world.step(&mut mock, false));
+        if !found.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(found.len(), 1, "{name}: the probe captures");
+    let encoded = word != 0;
+    assert_eq!(
+        found[0].1[10], word,
+        "{name}: the filter reads the faces as their targets hold light"
+    );
+    let flagged = |view: ViewId| {
+        world.renderer.frame_of(view).uniform.output.flags & OutputUniform::CAPTURE_RADIANCE != 0
+    };
+    for index in views..views + 6 {
+        assert_eq!(
+            flagged(ViewId::from_place(index)),
+            encoded,
+            "{name}: capture view {index} stores light encoded only on the 8-bit path"
+        );
+    }
+    assert!(
+        !flagged(ViewId::CAMERA),
+        "{name}: the camera's view draws the display's color"
+    );
+}
+
+#[test]
+fn capture_views_store_light_that_the_filter_decodes_on_the_8_bit_path_alone() {
+    let hdr = CanvasOutput {
+        scene_color: SceneColor::from_format(null3d_gpu::drawlist::format::RGBA16_FLOAT),
+        antialias: Antialias::Fxaa,
+        transparent: false,
+    };
+    let eight_bit = CanvasOutput {
+        scene_color: SceneColor::EIGHT_BIT,
+        antialias: Antialias::Msaa,
+        transparent: false,
+    };
+    for (canvas, webgpu, webgl2) in [(eight_bit, 1, 2), (hdr, 0, 0)] {
+        check_capture_encoding(
+            "gpu-driven",
+            World::build(GpuDrivenRenderer::new(RendererConfig {
+                canvas,
+                ..RendererConfig::default()
+            })),
+            webgpu,
+        );
+        check_capture_encoding(
+            "cpu-culled",
+            World::build(CpuCulledRenderer::new(CpuCulledConfig {
+                canvas,
+                multi_draw: true,
+                ..CpuCulledConfig::default()
+            })),
+            webgl2,
+        );
+    }
 }

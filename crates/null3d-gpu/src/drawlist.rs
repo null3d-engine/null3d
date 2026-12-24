@@ -220,7 +220,7 @@ pub enum Op {
     /// the map's light capture lands in, and a `ReadBuffer` after it brings the nine coefficients of
     /// the map's diffuse light into engine memory.
     SkyMapStep = 55,
-    /// [probes texture id, chain texture id, layer, image id, then the six faces' texture ids]:
+    /// [probes texture id, chain texture id, layer, image id, the six faces' texture ids, encoded]:
     /// makes one reflection probe's map from what its six capture views drew (decision record
     /// D-149), in the frame's commands, ahead of its passes, with the code of the generator that
     /// the backend holds under the image id. The probes texture is a 2D array of `RGBA16_FLOAT`
@@ -231,7 +231,10 @@ pub enum Op {
     /// cube map table that every GPU path shares, makes the chain's levels, then fills each level
     /// of the probe's layer with the chain's light filtered for the level's roughness, as an
     /// octahedral map. Level `i` of `n` holds perceptual roughness `1 - sqrt(1 - i / (n - 1))`,
-    /// as an environment map's levels do.
+    /// as an environment map's levels do. Encoded says how the faces hold the light: 0 as it is;
+    /// 1 as `e = c / (1 + c)` in `RGBA8_UNORM_SRGB` textures, as capture views on the 8-bit path
+    /// store it, so the copy into the chain gives back `c = e / (1 - e)`; 2 the same, in 8-bit
+    /// textures that hold the sRGB code, which the copy decodes first.
     ProbeFilter = 56,
     /// [view id, texture id, base layer, layer count]: a view of a range of one texture's array
     /// layers, for bind groups to name in place of the whole texture. A draw that writes one range

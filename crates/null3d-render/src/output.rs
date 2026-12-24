@@ -203,6 +203,11 @@ impl OutputUniform {
     /// The flag that tells the scene shaders that the device writes the packed small float format
     /// by rounding toward zero. The dither then adds the half step that the conversion takes away.
     pub const SCENE_COLOR_TRUNCATES: u32 = 1 << 11;
+    /// The flag that tells the scene shaders of a reflection probe's capture view on the 8-bit
+    /// path to write the exposed light itself, encoded by [`encode_radiance`], in place of the
+    /// display's color. The probe's filter decodes it back into light, so a surface that reflects
+    /// the probe takes the tone curve once.
+    pub const CAPTURE_RADIANCE: u32 = 1 << 12;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.
@@ -309,6 +314,13 @@ impl SceneColor {
         self.truncates && self.format == format::RG11B10_UFLOAT
     }
 
+    /// True when a reflection probe's capture views store their light encoded by
+    /// [`encode_radiance`] in an 8-bit target: on the 8-bit path, whose pipelines every view
+    /// shares. The probe's filter decodes it.
+    pub const fn encodes_captures(self) -> bool {
+        !self.is_hdr()
+    }
+
     /// The permutation bits of the scene pipelines: the 8-bit path's shaders tone map themselves.
     pub const fn permutation(self) -> u32 {
         if self.is_hdr() {
@@ -329,17 +341,55 @@ impl SceneColor {
         transparent: bool,
         output: Output,
     ) -> [f32; 4] {
-        let Some(background) = background else {
-            return [0.0, 0.0, 0.0, if transparent { 0.0 } else { 1.0 }];
-        };
-        let exposed = output.expose(background);
-        let [r, g, b] = if self.is_hdr() {
-            exposed
-        } else {
-            output.tone_mapping.apply(exposed).map(linear_to_srgb)
-        };
-        [r, g, b, 1.0]
+        clear_with(background, transparent, output, |exposed| {
+            if self.is_hdr() {
+                exposed
+            } else {
+                output.tone_mapping.apply(exposed).map(linear_to_srgb)
+            }
+        })
     }
+
+    /// The color that clears a reflection probe's capture view: `clear_color`, apart from the
+    /// 8-bit path, where the view stores the exposed background encoded by [`encode_radiance`]
+    /// as sRGB, as its scene shaders store their light.
+    pub fn capture_clear_color(
+        self,
+        background: Option<[f32; 3]>,
+        transparent: bool,
+        output: Output,
+    ) -> [f32; 4] {
+        if !self.encodes_captures() {
+            return self.clear_color(background, transparent, output);
+        }
+        clear_with(background, transparent, output, |exposed| {
+            exposed.map(|v| linear_to_srgb(encode_radiance(v)))
+        })
+    }
+}
+
+/// The clear color of `background` after exposure and `encode`, or black without one: transparent
+/// on a transparent canvas, opaque elsewhere.
+fn clear_with(
+    background: Option<[f32; 3]>,
+    transparent: bool,
+    output: Output,
+    encode: impl FnOnce([f32; 3]) -> [f32; 3],
+) -> [f32; 4] {
+    let Some(background) = background else {
+        return [0.0, 0.0, 0.0, if transparent { 0.0 } else { 1.0 }];
+    };
+    let [r, g, b] = encode(output.expose(background));
+    [r, g, b, 1.0]
+}
+
+/// Exposed linear light `v`, from 0 up, as a value from 0 to 1 that an 8-bit target holds and
+/// that `v = e / (1 - e)` gives back: how a probe's capture view on the 8-bit path stores light,
+/// as `null3d::tonemap` encodes it. Dark light keeps its value, so the sRGB code on top keeps the
+/// precision that the display's own dark tones have.
+pub fn encode_radiance(v: f32) -> f32 {
+    let v = v.max(0.0);
+    v / (1.0 + v)
 }
 
 impl Default for SceneColor {
@@ -645,5 +695,33 @@ mod tests {
         for mode in ToneMapping::ALL {
             assert_eq!(mode.apply([0.0; 3]), [0.0; 3], "{mode:?}");
         }
+    }
+
+    #[test]
+    fn a_capture_view_on_the_8_bit_path_clears_to_the_background_light_encoded() {
+        let hdr = SceneColor::from_format(format::RGBA16_FLOAT);
+        let eight_bit = SceneColor::EIGHT_BIT;
+        assert!(eight_bit.encodes_captures() && !hdr.encodes_captures());
+        let output = Output {
+            exposure: 2.0,
+            ..Output::default()
+        };
+        let background = Some([0.5, 0.2, 3.0]);
+        assert_eq!(
+            hdr.capture_clear_color(background, false, output),
+            hdr.clear_color(background, false, output)
+        );
+        let [r, g, b, a] = eight_bit.capture_clear_color(background, false, output);
+        let expected = [1.0f32, 0.4, 6.0].map(|v| linear_to_srgb(v / (1.0 + v)));
+        assert_eq!([r, g, b], expected);
+        assert_eq!(a, 1.0);
+        assert_eq!(eight_bit.capture_clear_color(None, true, output), [0.0; 4]);
+        // The encoding keeps dark light as it is and gives back any light through its inverse.
+        for v in [0.0f32, 0.001, 0.5, 1.0, 16.0, 100.0] {
+            let e = encode_radiance(v);
+            assert!((0.0..1.0).contains(&e), "{v}");
+            assert!((e / (1.0 - e) - v).abs() <= v * 1e-5, "{v}");
+        }
+        assert!((encode_radiance(0.001) - 0.001).abs() < 1e-5);
     }
 }

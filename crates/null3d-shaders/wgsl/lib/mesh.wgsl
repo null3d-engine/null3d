@@ -960,10 +960,11 @@ fn finish_material(m: Material, c: vec3f, pixel: vec2f) -> vec4f {
 
 /// The color a fragment of material `m` writes for exposed linear color `c` at framebuffer
 /// position `pixel`: `finish_exposed`, apart from the tone curve for a material whose color is the
-/// display's already, which the vignette still darkens.
+/// display's already, which the vignette still darkens. A probe's capture view stores the light of
+/// every material alike, as the HDR path's capture does.
 fn finish_exposed_material(m: Material, c: vec3f, pixel: vec2f) -> vec4f {
 #ifdef TONE_MAP
-    if (keeps_display_color(m)) {
+    if (keeps_display_color(m) && !null3d::tonemap::captures_radiance(frame.output)) {
         return null3d::tonemap::finish_unmapped(
             c,
             pixel,

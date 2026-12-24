@@ -47,7 +47,7 @@ A probe's six capture views are views of the scene, as scene passes and reflecti
 
 One probe captures per frame: first the probes that wait for a capture, then in turns the probes that refresh always. The camera's passes read the capture views' targets, so the render graph orders every capture pass before them. Between the two, the draw list's `ProbeFilter` command makes the probe's map, and the probe lights surfaces in the frame that captured it:
 
-1. `gather` copies each view's image into its layer of the chain, a six-layer half-float array.
+1. `gather` copies each view's image into its layer of the chain, a six-layer half-float array. On the 8-bit path it decodes the light that the views stored (see below).
 2. The chain gets its smaller levels: `half` draws on WebGPU, `generateMipmap` on WebGL2.
 3. `prefilter` fills each level of the probe's layer: GGX importance sampling with a level of the chain per sample, as the environment's filter does, from 128 directions at level 1 up to 1,024. The probe's layer is its slot plus the light tables' three layers, which the shared array holds first.
 
@@ -73,7 +73,7 @@ Rejected: moving the sampling into the light probe grid's first-use templates (`
 
 ### The 8-bit path
 
-On the 8-bit path, views draw display color ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). That is compatibility mode with MSAA. There the probes hold display color, and their reflections look grayer, as reflection passes do. WebGL2 devices that draw into no half-float targets have no probes: the scene keeps the environment's light, and development builds warn once.
+On the 8-bit path, views draw display color ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). That is compatibility mode with MSAA. A probe's capture views share the camera's pipelines there, so they store their exposed light as x / (1 + x) under the sRGB code in place of display color, and `gather` decodes it. A surface that reflects the probe then takes the tone curve once, as on HDR color ([D-499](D-499-every-preset-on-every-path.md#reflection-probes-on-the-8-bit-path)). WebGL2 devices that draw into no half-float targets have no probes: the scene keeps the environment's light, and development builds warn once.
 
 ## Data
 

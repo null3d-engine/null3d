@@ -4617,10 +4617,19 @@ impl SceneSettings {
         self.lighting.fog = fog;
     }
 
-    /// The color that a view's target clears to: its own color for a view other than the
-    /// camera's that has one, else the camera's.
+    /// The color that a view's target clears to: for a probe's capture view, the background as
+    /// the view stores it; for any other view but the camera's, its own color where it has one;
+    /// else the camera's.
     pub(crate) fn clear_color_of(&self, view: ViewId) -> [f32; 4] {
-        match self.views.get(view.index()).and_then(|v| v.target().clear) {
+        let drawn = self.views.get(view.index());
+        if drawn.is_some_and(|v| v.captured_face().is_some()) {
+            return self.canvas.scene_color.capture_clear_color(
+                self.drawn_background(),
+                self.canvas.transparent,
+                self.drawn_output(),
+            );
+        }
+        match drawn.and_then(|v| v.target().clear) {
             Some([r, g, b, a]) if view != ViewId::CAMERA => {
                 let [r, g, b, _] = self.canvas.scene_color.clear_color(
                     Some([r, g, b]),
@@ -4636,16 +4645,21 @@ impl SceneSettings {
     /// The color that clears the color targets, as the scene's render passes hold it: black in a
     /// debug view.
     pub(crate) fn clear_color(&self) -> [f32; 4] {
-        let background = if self.debug_view.is_debug() {
-            Some([0.0; 3])
-        } else {
-            self.lighting.background
-        };
         self.canvas.scene_color.clear_color(
-            background,
+            self.drawn_background(),
             self.canvas.transparent,
             self.drawn_output(),
         )
+    }
+
+    /// The linear background color that the scene's render passes clear to: black in a debug
+    /// view, and none without a background color.
+    fn drawn_background(&self) -> Option<[f32; 3]> {
+        if self.debug_view.is_debug() {
+            Some([0.0; 3])
+        } else {
+            self.lighting.background
+        }
     }
 
     /// What a mesh and material pair, by engine ids, asks of the pipeline that draws it, or `None`
@@ -4931,6 +4945,11 @@ impl SceneSettings {
             if self.canvas.scene_color.rounds_toward_zero() {
                 output_uniform.flags |= OutputUniform::SCENE_COLOR_TRUNCATES;
             }
+        }
+        // A probe's capture view on the 8-bit path stores light, which the probe's filter decodes,
+        // so the surfaces that reflect the probe take the tone curve once.
+        if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
+            output_uniform.flags |= OutputUniform::CAPTURE_RADIANCE;
         }
         let uniform = FrameUniform {
             view_proj,

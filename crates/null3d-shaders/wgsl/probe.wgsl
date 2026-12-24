@@ -16,6 +16,7 @@
 
 #import null3d::cubemap::{face_point, frame_bitangent, frame_tangent}
 #import null3d::cubemap::{octahedral_direction, octahedral_texel_point, radical_inverse}
+#import null3d::color::{srgb_to_linear}
 
 struct Step {
     /// The chain's layer that `half` reads.
@@ -28,7 +29,10 @@ struct Step {
     size: u32,
     /// The prefilter's perceptual roughness, 0 for level 0, which holds the light unfiltered.
     roughness: f32,
-    spare_a: f32,
+    /// How `gather` reads the light of a capture view's image: 0 as it is, 1 as light that a capture
+    /// view on the 8-bit path stored encoded, which it decodes, and 2 the same through the sRGB
+    /// code too, where the image is not an sRGB texture that the sampler decodes.
+    encoded: u32,
     spare_b: f32,
     spare_c: f32,
 }
@@ -69,7 +73,24 @@ fn fs_gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let texel = floor(position.xy);
     let at = (texel + 0.5) / f32(params.chain_size);
     let uv = 1.0 - at;
-    return vec4f(textureSampleLevel(source, source_sampler, uv, 0, 0.0).rgb, 1.0);
+    let sampled = textureSampleLevel(source, source_sampler, uv, 0, 0.0).rgb;
+    if params.encoded == 0u {
+        return vec4f(sampled, 1.0);
+    }
+    let stored = select(sampled, srgb_to_linear(sampled), params.encoded == 2u);
+    return vec4f(decoded_radiance(stored), 1.0);
+}
+
+/// The most that an encoded value counts as: the light that it gives back stays finite where an
+/// 8-bit target holds its top code.
+const MOST_ENCODED: f32 = 0.999;
+
+/// The light that a capture view on the 8-bit path stored as `e = c / (1 + c)`, as
+/// null3d::tonemap encodes it: `c = e / (1 - e)`. The sampler reads the texel at its center, so the
+/// decode sees each stored value alone, before any filter mixes them.
+fn decoded_radiance(e: vec3f) -> vec3f {
+    let stored = clamp(e, vec3f(0.0), vec3f(MOST_ENCODED));
+    return stored / (1.0 - stored);
 }
 
 /// The average of the four texels of the level before that this texel covers: a linear filter

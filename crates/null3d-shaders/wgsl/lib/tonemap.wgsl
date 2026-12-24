@@ -50,10 +50,31 @@ const SMALL_SCENE_COLOR: u32 = 1024u;
 /// The flag that tells the scene shaders that the device writes the packed small float format by
 /// rounding toward zero, so the dither adds the half step that the conversion takes away.
 const SCENE_COLOR_TRUNCATES: u32 = 2048u;
+/// The flag that tells the scene shaders of a reflection probe's capture view on the 8-bit path to
+/// store the exposed light itself, as `encode_radiance` gives it, in place of the display's color.
+/// The probe's filter decodes it, so a surface that reflects the probe takes the tone curve once.
+const CAPTURE_RADIANCE: u32 = 4096u;
+
+/// True when the scene shaders store light for a reflection probe's filter on the 8-bit path.
+fn captures_radiance(settings: Output) -> bool {
+    return (settings.flags & CAPTURE_RADIANCE) != 0u;
+}
+
+/// Exposed linear light `c`, from 0 up, as values from 0 to 1 that an 8-bit target holds and that
+/// `c = e / (1 - e)` gives back. Dark light keeps its value, so the sRGB code on top keeps the
+/// precision of the display's own dark tones.
+fn encode_radiance(c: vec3f) -> vec3f {
+    let light = max(c, vec3f(0.0));
+    return light / (1.0 + light);
+}
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone
-/// mapping, the exposed color is clipped at 1.
+/// mapping, the exposed color is clipped at 1. A probe's capture view on the 8-bit path stores the
+/// light encoded instead.
 fn tone_map(exposed: vec3f, settings: Output) -> vec3f {
+    if captures_radiance(settings) {
+        return encode_radiance(exposed);
+    }
     if settings.tone_mapping == AGX {
         return tone_map_agx(exposed);
     }

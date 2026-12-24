@@ -1341,7 +1341,7 @@ pub(crate) struct FrameGraph {
     /// The words of the frame's reflection probe filter, which runs after the capture views'
     /// passes and before the camera's first render pass, or `None` in a frame that captures no
     /// probe (see [`crate::probes`]).
-    probe_filter: Option<[u32; 10]>,
+    probe_filter: Option<[u32; 11]>,
     /// The id of the texture in the draw lists' first slot. The other slots follow it.
     first_texture: u32,
     /// The texture that the draw lists made in each slot, with the size it was made at and, for a
@@ -6854,9 +6854,25 @@ impl FrameGraph {
         self.first_texture + LAYER_VIEWS + first_view + layer
     }
 
-    /// Sets the frame's reflection probe filter, which [`Self::record`] records.
+    /// Sets the frame's reflection probe filter, which [`Self::record`] records, from the words
+    /// that name its textures. The last word says how the capture views' targets hold their
+    /// light: as it is on HDR color, and on the 8-bit path encoded, in sRGB textures where a copy
+    /// fills each target, and as the sRGB code where a view draws into its target directly.
     pub(crate) fn set_probe_filter(&mut self, filter: Option<[u32; 10]>) {
-        self.probe_filter = filter;
+        let encoded = match (
+            self.scene_color.encodes_captures(),
+            self.view_copies.is_some(),
+        ) {
+            (false, _) => 0,
+            (true, true) => 1,
+            (true, false) => 2,
+        };
+        self.probe_filter = filter.map(|named| {
+            let mut words = [0; 11];
+            words[..10].copy_from_slice(&named);
+            words[10] = encoded;
+            words
+        });
     }
 
     /// Records the plan's render and compute passes, then `finish`'s commands after them, such as
