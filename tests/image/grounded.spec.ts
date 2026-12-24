@@ -71,6 +71,31 @@ function lit(
 	return count / ((x1 - x0) * (y1 - y0));
 }
 
+/**
+ * The share of a box's rows with a hard edge between light and shade: a step within two pixels that
+ * covers half of the range of the box.
+ */
+function hard(data: Uint8Array, [x0, y0, x1, y1]: readonly [number, number, number, number]) {
+	const at = (x: number, y: number) => data[(y * WIDTH + x) * 4 + 1] as number;
+	let least = 255;
+	let most = 0;
+	for (let y = y0; y < y1; y++)
+		for (let x = x0; x < x1; x++) {
+			least = Math.min(least, at(x, y));
+			most = Math.max(most, at(x, y));
+		}
+	let count = 0;
+	for (let y = y0; y < y1; y++) {
+		let step = 0;
+		for (let x = x0 + 2; x < x1; x++) step = Math.max(step, Math.abs(at(x, y) - at(x - 2, y)));
+		if (step > (most - least) / 2) count++;
+	}
+	return count / (y1 - y0);
+}
+
+/** The box inside the ball, above its foot, where the light ends. */
+const BALL = [130, 80, 210, 128] as const;
+
 /** The box over the shaded foot of the middle stone, seen from behind. */
 const SHADED = [125, 122, 175, 142] as const;
 
@@ -111,6 +136,21 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 		);
 		expect(line).toBeLessThan(2.5);
 	});
+
+	// The normal map lights triangles that face away from the light, and those cast shadows on
+	// themselves, so their outlines would make a jagged edge.
+	for (const sun of ['low', 'lamp'])
+		test(`the light ends softly on a ball with a normal map under the light ${sun} on ${tier}`, async ({
+			page,
+		}) => {
+			test.setTimeout(240_000);
+			const round = await draw(page, tier, `ball-${sun}`, `view=ball&sun=${sun}`);
+			const edge = hard(round, BALL);
+			console.log(
+				`grounded on ${tier}: ${percent(edge)} of the ball's rows have a hard edge under the light ${sun}`,
+			);
+			expect(edge).toBeLessThan(0.05);
+		});
 
 	// A wide ground stretches the sun's shadow maps, so one texel covers a large part of the foot.
 	// The shadow's edge is soft there and lights the ground box in part, so the foot may be darker.
