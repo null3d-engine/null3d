@@ -15,17 +15,52 @@ import type {
 	HostAbortControllerLike,
 	HostAbortSignalLike,
 	HostNetwork,
+	HostRequestBody,
 	HostRequestInit,
 	HostResponseBody,
 	HostResponseInit,
 	HostResponseLike,
 	NativeHostHooks,
+	NativeNetworkRequest,
 	NativeNetworkResponse,
 } from '../types.ts';
-import { HostURL } from '../url.ts';
+import { HostURL, HostURLSearchParams } from '../url.ts';
 
 /** The largest buffered response body; larger responses fail and use ranged GETs instead. */
 export const MAX_NETWORK_BODY_BYTES = 64 * 1024 * 1024;
+
+/** The largest request body the native fetch accepts, the same family as the response limit. */
+export const MAX_NETWORK_REQUEST_BODY_BYTES = 64 * 1024 * 1024;
+
+/** The largest body a keepalive request may carry, matching the browser's keepalive cap. */
+export const MAX_KEEPALIVE_BODY_BYTES = 64 * 1024;
+
+const STANDARD_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS']);
+const FORBIDDEN_METHODS = new Set(['TRACE', 'CONNECT', 'TRACK']);
+const METHOD_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const FORBIDDEN_HEADERS = new Set([
+	'accept-charset',
+	'access-control-request-headers',
+	'access-control-request-method',
+	'connection',
+	'content-length',
+	'cookie',
+	'cookie2',
+	'date',
+	'dnt',
+	'expect',
+	'host',
+	'keep-alive',
+	'referer',
+	'te',
+	'trailer',
+	'transfer-encoding',
+	'upgrade',
+	'via',
+]);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const DEFAULT_TEXT_TYPE = 'text/plain;charset=UTF-8';
+const DEFAULT_FORM_TYPE = 'application/x-www-form-urlencoded;charset=UTF-8';
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
 	avif: 'image/avif',
@@ -76,11 +111,183 @@ function abortFor(signal: HostAbortSignalLike | undefined): Promise<never> {
 	return Promise.reject(defaultAbortError(signal.reason));
 }
 
-function normalizeHeaders(
-	headers: HostRequestInit['headers'],
+function normalizeRequestMethod(value: unknown): string {
+	if (value === undefined) return 'GET';
+	if (typeof value !== 'string') throw new TypeError('null3D: fetch method must be a string.');
+	if (!METHOD_TOKEN.test(value))
+		throw new TypeError(
+			`null3D: fetch method ${JSON.stringify(value)} is not a valid HTTP method.`,
+		);
+	const upper = value.toUpperCase();
+	if (FORBIDDEN_METHODS.has(upper))
+		throw new TypeError(`null3D: fetch method ${value} is forbidden.`);
+	return STANDARD_METHODS.has(upper) ? upper : value;
+}
+
+interface RequestOptions {
+	readonly redirect: 'follow' | 'error';
+	readonly keepalive: boolean;
+}
+
+function validateRequestOptions(init: HostRequestInit | undefined): RequestOptions {
+	const redirect = init?.redirect;
+	if (redirect !== undefined && redirect !== 'follow' && redirect !== 'error')
+		throw new TypeError(
+			`null3D: fetch option redirect=${JSON.stringify(redirect)} is not supported; use follow or error.`,
+		);
+	const credentials = init?.credentials;
+	if (credentials !== undefined && credentials !== 'omit' && credentials !== 'same-origin')
+		throw new TypeError(
+			`null3D: fetch option credentials=${JSON.stringify(credentials)} is not supported; use omit or same-origin.`,
+		);
+	const mode = init?.mode;
+	if (mode !== undefined && mode !== 'cors')
+		throw new TypeError(
+			`null3D: fetch option mode=${JSON.stringify(mode)} is not supported; use cors.`,
+		);
+	const cache = init?.cache;
+	if (cache !== undefined && cache !== 'default' && cache !== 'no-store')
+		throw new TypeError(
+			`null3D: fetch option cache=${JSON.stringify(cache)} is not supported; use default or no-store.`,
+		);
+	const priority = init?.priority;
+	if (priority !== undefined && priority !== 'auto')
+		throw new TypeError(
+			`null3D: fetch option priority=${JSON.stringify(priority)} is not supported; use auto.`,
+		);
+	const integrity = init?.integrity;
+	if (integrity !== undefined && integrity !== '')
+		throw new TypeError('null3D: fetch option integrity is not supported by the native host.');
+	const keepalive = init?.keepalive;
+	if (keepalive !== undefined && typeof keepalive !== 'boolean')
+		throw new TypeError('null3D: fetch option keepalive must be a boolean.');
+	return { redirect: redirect === 'error' ? 'error' : 'follow', keepalive: keepalive === true };
+}
+
+function isForbiddenHeader(name: string): boolean {
+	const lower = name.toLowerCase();
+	return FORBIDDEN_HEADERS.has(lower) || lower.startsWith('proxy-') || lower.startsWith('sec-');
+}
+
+function prepareHeaders(
+	initial: HostRequestInit['headers'],
+	defaultContentType: string | undefined,
 ): readonly (readonly [string, string])[] {
-	if (headers === undefined) return [];
-	return [...new HostHeaders(headers).entries()];
+	if (initial === undefined)
+		return defaultContentType === undefined ? [] : [['content-type', defaultContentType]];
+	const headers = new HostHeaders(initial);
+	for (const [name, value] of headers.entries()) {
+		if (isForbiddenHeader(name)) headers.delete(name);
+		else if (/[\r\n\0]/.test(name) || /[\r\n\0]/.test(value))
+			throw new TypeError('null3D: fetch request headers cannot contain control characters.');
+	}
+	if (defaultContentType !== undefined && !headers.has('content-type'))
+		headers.set('content-type', defaultContentType);
+	return [...headers.entries()];
+}
+
+function copyViewBytes(bytes: ArrayBufferView): ArrayBuffer {
+	const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const copy = new Uint8Array(view.byteLength);
+	copy.set(view);
+	return copy.buffer;
+}
+
+interface EncodedBody {
+	readonly present: boolean;
+	readonly body?: ArrayBuffer;
+	readonly contentType?: string;
+}
+
+function checkBodySize(size: number, keepalive: boolean, label: string): void {
+	if (size > MAX_NETWORK_REQUEST_BODY_BYTES)
+		throw new TypeError(
+			`null3D: request body ${label} exceeds the ${MAX_NETWORK_REQUEST_BODY_BYTES}-byte limit.`,
+		);
+	if (keepalive && size > MAX_KEEPALIVE_BODY_BYTES)
+		throw new TypeError(
+			`null3D: keepalive request body ${label} exceeds the ${MAX_KEEPALIVE_BODY_BYTES}-byte limit.`,
+		);
+}
+
+function unsupportedBody(value: unknown): TypeError {
+	const kind = (value as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+	const label = typeof kind === 'string' && kind.length > 0 ? kind : 'unsupported';
+	return new TypeError(
+		`null3D: fetch request body type ${label} is not supported by the native host.`,
+	);
+}
+
+function isBlobLike(value: unknown): value is {
+	readonly size: number;
+	readonly type?: unknown;
+	readonly bytesNow?: unknown;
+} {
+	if (value === null || typeof value !== 'object') return false;
+	const blob = value as { size?: unknown; arrayBuffer?: unknown; slice?: unknown };
+	return (
+		typeof blob.size === 'number' &&
+		typeof blob.arrayBuffer === 'function' &&
+		typeof blob.slice === 'function'
+	);
+}
+
+function isURLSearchParamsLike(value: unknown): boolean {
+	if (value === null || typeof value !== 'object') return false;
+	const kind = (value as { constructor?: { name?: unknown } }).constructor?.name;
+	return kind === 'URLSearchParams';
+}
+
+function encodeRequestBody(value: HostRequestBody | undefined, keepalive: boolean): EncodedBody {
+	if (value === undefined || value === null) return { present: false };
+	if (typeof value === 'string') {
+		const bytes = utf8Codec.encode(value);
+		checkBodySize(bytes.byteLength, keepalive, 'string');
+		const copy = new Uint8Array(bytes.byteLength);
+		copy.set(bytes);
+		return { present: true, body: copy.buffer, contentType: DEFAULT_TEXT_TYPE };
+	}
+	if (value instanceof ArrayBuffer) {
+		checkBodySize(value.byteLength, keepalive, 'bytes');
+		return { present: true, body: value.slice(0) };
+	}
+	if (ArrayBuffer.isView(value)) {
+		checkBodySize(value.byteLength, keepalive, 'view');
+		return { present: true, body: copyViewBytes(value) };
+	}
+	if (value instanceof HostURLSearchParams || isURLSearchParamsLike(value)) {
+		const params = value as { toString(): string };
+		const bytes = utf8Codec.encode(params.toString());
+		checkBodySize(bytes.byteLength, keepalive, 'URLSearchParams');
+		const copy = new Uint8Array(bytes.byteLength);
+		copy.set(bytes);
+		return { present: true, body: copy.buffer, contentType: DEFAULT_FORM_TYPE };
+	}
+	if (value instanceof HostBlob || isBlobLike(value)) {
+		const blob = value as { size: number; type?: unknown; bytesNow?: unknown };
+		if (!Number.isFinite(blob.size) || blob.size < 0) throw unsupportedBody(value);
+		checkBodySize(blob.size, keepalive, 'blob');
+		const bytesNow = blob.bytesNow;
+		if (typeof bytesNow !== 'function') throw unsupportedBody(value);
+		const bytes = (bytesNow as () => unknown).call(blob);
+		if (bytes === undefined || bytes === null)
+			throw new TypeError('null3D: fetch request body blob has chunks that are not synchronous.');
+		if (!(bytes instanceof Uint8Array) && !ArrayBuffer.isView(bytes))
+			throw new TypeError('null3D: fetch request body blob returned invalid bytes.');
+		const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		if (view.byteLength !== blob.size)
+			throw new TypeError('null3D: fetch request body blob size changed while copying.');
+		const copy = new Uint8Array(view.byteLength);
+		copy.set(view);
+		const type = typeof blob.type === 'string' && blob.type !== '' ? blob.type : undefined;
+		return { present: true, body: copy.buffer, contentType: type };
+	}
+	throw unsupportedBody(value);
+}
+
+function assertNoBody(init: HostRequestInit | undefined, method: string, href: string): void {
+	if (init?.body !== undefined && init.body !== null)
+		throw new TypeError(`null3D: fetch ${method} ${href} with a request body is not supported.`);
 }
 
 /** The address that relative addresses resolve against on the native host. */
@@ -137,6 +344,7 @@ function fetchAsset(
 	const method = (init?.method ?? 'GET').toUpperCase();
 	if (method !== 'GET' && method !== 'HEAD')
 		throw new Error(`null3D: fetch ${method} ${href} is not supported by the native host yet.`);
+	assertNoBody(init, method, href);
 	const asset = hooks.readAsset(path);
 	if (signal?.aborted) throw signal.reason;
 	const responseHeaders = new HostHeaders();
@@ -161,6 +369,7 @@ function fetchBlob(
 	if (signal?.aborted) throw signal.reason;
 	const method = (init?.method ?? 'GET').toUpperCase();
 	if (method !== 'GET') throw new TypeError(`null3D: fetch ${method} ${href} is not supported.`);
+	assertNoBody(init, method, href);
 	const entry = hooks?.blobUrlRead?.(href);
 	if (!entry) throw new TypeError(`null3D: ${href} names no blob, or it was revoked.`);
 	const headers = new HostHeaders();
@@ -186,6 +395,7 @@ export function createNativeNetworkService(): HostNetwork {
 		},
 		async fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike> {
 			const hooks = nativeHostHooks();
+			const options = validateRequestOptions(init);
 			if (String(input).startsWith('blob:')) return fetchBlob(hooks, String(input), init);
 			const resolved = resolveUrlAddress(hooks, input);
 			if (resolved.asset) {
@@ -195,11 +405,11 @@ export function createNativeNetworkService(): HostNetwork {
 			}
 			const network = hooks?.network;
 			const href = resolved.href;
-			const method = (init?.method ?? 'GET').toUpperCase();
-			if (method !== 'GET' && method !== 'HEAD')
-				throw new Error(`null3D: fetch ${method} ${href} is not supported by the native host yet.`);
-			if (init?.body !== undefined && init.body !== null)
-				throw new Error(`null3D: fetch ${method} ${href} with a request body is not supported.`);
+			const method = normalizeRequestMethod(init?.method);
+			if ((method === 'GET' || method === 'HEAD') && init?.body !== undefined && init.body !== null)
+				throw new TypeError(`null3D: fetch ${method} ${href} cannot have a request body.`);
+			const encoded = encodeRequestBody(init?.body, options.keepalive);
+			const headers = prepareHeaders(init?.headers, encoded.contentType);
 			if (typeof network?.networkFetch !== 'function')
 				throw new Error(`null3D: the network URL ${href} is not supported by the native host yet.`);
 			const signal = init?.signal;
@@ -223,14 +433,18 @@ export function createNativeNetworkService(): HostNetwork {
 					finish(() => reject(defaultAbortError(signal?.reason)));
 				};
 				signal?.addEventListener('abort', onAbort, { once: true });
+				const request: NativeNetworkRequest = {
+					id,
+					method,
+					url: href,
+					headers,
+					...(encoded.present ? { body: encoded.body } : {}),
+					...(options.keepalive ? { keepalive: true } : {}),
+					...(options.redirect === 'error' ? { redirect: 'error' } : {}),
+				};
 				let pending: Promise<NativeNetworkResponse>;
 				try {
-					pending = network.networkFetch({
-						id,
-						method,
-						url: href,
-						headers: normalizeHeaders(init?.headers),
-					});
+					pending = network.networkFetch(request);
 				} catch (error) {
 					finish(() => reject(error instanceof Error ? error : new Error(String(error))));
 					return;
@@ -240,6 +454,20 @@ export function createNativeNetworkService(): HostNetwork {
 						if (settled) return;
 						if (response.cancelled === true) {
 							finish(() => reject(defaultAbortError(undefined)));
+							return;
+						}
+						if (
+							options.redirect === 'error' &&
+							REDIRECT_STATUSES.has(response.status) &&
+							response.headers.some(([name]) => name.toLowerCase() === 'location')
+						) {
+							finish(() =>
+								reject(
+									new TypeError(
+										`null3D: fetch ${href} received a redirect response with redirect: 'error'.`,
+									),
+								),
+							);
 							return;
 						}
 						try {

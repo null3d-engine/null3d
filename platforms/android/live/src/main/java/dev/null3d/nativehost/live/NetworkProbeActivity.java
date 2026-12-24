@@ -34,28 +34,56 @@ public final class NetworkProbeActivity extends Activity {
         final int primaryPort = getIntent().getIntExtra("primary_port", 0);
         final int secondaryPort = getIntent().getIntExtra("secondary_port", 0);
         final int tlsPort = getIntent().getIntExtra("tls_port", 0);
-        if (primaryPort <= 0 || secondaryPort <= 0 || tlsPort <= 0) {
-            fail("the probe needs primary_port, secondary_port and tls_port");
+        final int keepalivePort = getIntent().getIntExtra("keepalive_port", 0);
+        final String probeHost = getIntent().getStringExtra("probe_host");
+        final String probeHostName = probeHost == null || probeHost.isEmpty() ? "127.0.0.1" : probeHost;
+        final boolean skipHostRedirect = getIntent().getBooleanExtra("skip_host_redirect", false);
+        if (primaryPort <= 0 || secondaryPort <= 0 || tlsPort <= 0 || keepalivePort <= 0) {
+            fail("the probe needs primary_port, secondary_port, tls_port and keepalive_port");
             return;
         }
         new Thread(
-                        () -> runProbe(primaryPort, secondaryPort, tlsPort),
+                        () -> runProbe(
+                                primaryPort,
+                                secondaryPort,
+                                tlsPort,
+                                keepalivePort,
+                                probeHostName,
+                                skipHostRedirect),
                         "network-probe")
                 .start();
     }
 
-    private void runProbe(int primaryPort, int secondaryPort, int tlsPort) {
+    private void runProbe(
+            int primaryPort,
+            int secondaryPort,
+            int tlsPort,
+            int keepalivePort,
+            String probeHostName,
+            boolean skipHostRedirect) {
         try {
             final NativeHost created = new NativeHost(NetworkProbeActivity.this);
             host = created;
             final String setup =
-                    "globalThis.__networkProbeConfig = { primary: 'http://127.0.0.1:"
+                    "globalThis.__networkProbeConfig = { primary: 'http://"
+                            + probeHostName
+                            + ":"
                             + primaryPort
-                            + "', secondary: 'http://127.0.0.1:"
+                            + "', secondary: 'http://"
+                            + probeHostName
+                            + ":"
                             + secondaryPort
-                            + "', tls: 'https://127.0.0.1:"
+                            + "', tls: 'https://"
+                            + probeHostName
+                            + ":"
                             + tlsPort
-                            + "' };";
+                            + "', keepalive: 'http://"
+                            + probeHostName
+                            + ":"
+                            + keepalivePort
+                            + "', skipHostRedirect: "
+                            + Boolean.toString(skipHostRedirect)
+                            + " };";
             String error = created.runScript(setup, "network-probe-config.js");
             check(error == null, "config script failed: " + error);
             error = created.runAssetScript("sketch.js");

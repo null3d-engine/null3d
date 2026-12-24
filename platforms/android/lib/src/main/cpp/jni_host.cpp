@@ -115,6 +115,7 @@ struct NetworkBridge {
 	JavaVM* vm = nullptr;
 	jobject object = nullptr;
 	jmethodID fetch = nullptr;
+	jmethodID set_follow_redirects = nullptr;
 	jmethodID cancel = nullptr;
 
 	~NetworkBridge() {
@@ -156,67 +157,83 @@ bool WithNetworkEnv(
 
 bool FetchNetworkOnJava(
 	const std::shared_ptr<NetworkBridge>& bridge, const null3d::host::NetworkRequest& request) {
-	if (!bridge || bridge->fetch == nullptr) return false;
+	if (!bridge || bridge->fetch == nullptr || bridge->set_follow_redirects == nullptr) return false;
 	return WithNetworkEnv(bridge, [&](JNIEnv* env) {
-		jstring method = ToJava(env, request.method);
-		jstring url = ToJava(env, request.url);
-		if (method == nullptr || url == nullptr) {
-			if (method != nullptr) env->DeleteLocalRef(method);
-			if (url != nullptr) env->DeleteLocalRef(url);
-			return false;
-		}
-		jclass string_class = env->FindClass("java/lang/String");
-		if (string_class == nullptr) {
-			env->DeleteLocalRef(method);
-			env->DeleteLocalRef(url);
-			return false;
-		}
-		const size_t count = request.headers.size() * 2;
-		if (count > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+		jstring method = nullptr;
+		jstring url = nullptr;
+		jobjectArray headers = nullptr;
+		jbyteArray body = nullptr;
+		bool ok = false;
+		do {
+			method = ToJava(env, request.method);
+			url = ToJava(env, request.url);
+			if (method == nullptr || url == nullptr) break;
+			jclass string_class = env->FindClass("java/lang/String");
+			if (string_class == nullptr) break;
+			const size_t count = request.headers.size() * 2;
+			if (count > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+				env->DeleteLocalRef(string_class);
+				break;
+			}
+			headers = env->NewObjectArray(static_cast<jsize>(count), string_class, nullptr);
 			env->DeleteLocalRef(string_class);
-			env->DeleteLocalRef(method);
-			env->DeleteLocalRef(url);
-			return false;
-		}
-		jobjectArray headers = env->NewObjectArray(static_cast<jsize>(count), string_class, nullptr);
-		env->DeleteLocalRef(string_class);
-		if (headers == nullptr) {
-			env->DeleteLocalRef(method);
-			env->DeleteLocalRef(url);
-			return false;
-		}
-		bool ok = true;
-		for (size_t index = 0; index < request.headers.size() && ok; index++) {
-			jstring name = ToJava(env, request.headers[index].first);
-			jstring value = ToJava(env, request.headers[index].second);
-			if (name == nullptr || value == nullptr) {
-				ok = false;
-			} else {
-				env->SetObjectArrayElement(
-					headers, static_cast<jsize>(index * 2), name);
-				if (!env->ExceptionCheck()) {
-					env->SetObjectArrayElement(
-						headers, static_cast<jsize>(index * 2 + 1), value);
+			if (headers == nullptr) break;
+			bool headers_ok = true;
+			for (size_t index = 0; index < request.headers.size() && headers_ok; index++) {
+				jstring name = ToJava(env, request.headers[index].first);
+				jstring value = ToJava(env, request.headers[index].second);
+				if (name == nullptr || value == nullptr) {
+					headers_ok = false;
+				} else {
+					env->SetObjectArrayElement(headers, static_cast<jsize>(index * 2), name);
+					if (!env->ExceptionCheck()) {
+						env->SetObjectArrayElement(
+							headers, static_cast<jsize>(index * 2 + 1), value);
+					}
+					if (env->ExceptionCheck()) {
+						env->ExceptionClear();
+						headers_ok = false;
+					}
 				}
-				if (env->ExceptionCheck()) {
-					env->ExceptionClear();
-					ok = false;
+				if (name != nullptr) env->DeleteLocalRef(name);
+				if (value != nullptr) env->DeleteLocalRef(value);
+			}
+			if (!headers_ok) break;
+			if (request.has_body) {
+				if (request.body.size() > static_cast<size_t>(std::numeric_limits<jsize>::max()))
+					break;
+				body = env->NewByteArray(static_cast<jsize>(request.body.size()));
+				if (body == nullptr) break;
+				if (!request.body.empty()) {
+					env->SetByteArrayRegion(
+						body, 0, static_cast<jsize>(request.body.size()),
+						reinterpret_cast<const jbyte*>(request.body.data()));
+					if (env->ExceptionCheck()) {
+						env->ExceptionClear();
+						break;
+					}
 				}
 			}
-			if (name != nullptr) env->DeleteLocalRef(name);
-			if (value != nullptr) env->DeleteLocalRef(value);
-		}
-		if (ok) {
 			env->CallVoidMethod(
-				bridge->object, bridge->fetch, static_cast<jlong>(request.id), method, url, headers);
+				bridge->object, bridge->set_follow_redirects, static_cast<jlong>(request.id),
+				request.follow_redirects ? JNI_TRUE : JNI_FALSE);
 			if (env->ExceptionCheck()) {
 				env->ExceptionClear();
-				ok = false;
+				break;
 			}
-		}
-		env->DeleteLocalRef(headers);
-		env->DeleteLocalRef(method);
-		env->DeleteLocalRef(url);
+			env->CallVoidMethod(
+				bridge->object, bridge->fetch, static_cast<jlong>(request.id), method, url, headers,
+				body);
+			if (env->ExceptionCheck()) {
+				env->ExceptionClear();
+				break;
+			}
+			ok = true;
+		} while (false);
+		if (body != nullptr) env->DeleteLocalRef(body);
+		if (headers != nullptr) env->DeleteLocalRef(headers);
+		if (method != nullptr) env->DeleteLocalRef(method);
+		if (url != nullptr) env->DeleteLocalRef(url);
 		return ok;
 	});
 }
@@ -1223,12 +1240,16 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetNetworkBridge(
 	bridge->fetch = type == nullptr
 		? nullptr
 		: env->GetMethodID(
-			type, "fetch", "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V");
+			type, "fetch", "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[B)V");
+	bridge->set_follow_redirects = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "setFollowRedirects", "(JZ)V");
 	bridge->cancel = type == nullptr
 		? nullptr
 		: env->GetMethodID(type, "cancel", "(J)V");
 	if (type != nullptr) env->DeleteLocalRef(type);
-	if (bridge->object == nullptr || bridge->fetch == nullptr || bridge->cancel == nullptr) {
+	if (bridge->object == nullptr || bridge->fetch == nullptr ||
+		bridge->set_follow_redirects == nullptr || bridge->cancel == nullptr) {
 		if (env->ExceptionCheck()) env->ExceptionClear();
 		bridge.reset();
 		host->platform.SetNetworkBridge({}, {});

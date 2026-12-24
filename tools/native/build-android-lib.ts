@@ -28,6 +28,7 @@ import {
 	writeDawnNotices,
 } from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
+import { OKHTTP_NOTICES } from '../lib/native-okhttp';
 import { buildNativeReplay } from '../lib/native-replay';
 import { refreshScene, SCENE_RECORD, STAGED_SCENE, sceneFiles } from '../lib/native-scene';
 import { SOUND_NOTICES } from '../lib/native-sound';
@@ -128,6 +129,7 @@ for (const setting of [
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
 const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
 copyFileSync(SOUND_NOTICES, join(dawnNoticesDir, basename(SOUND_NOTICES)));
+copyFileSync(OKHTTP_NOTICES, join(dawnNoticesDir, basename(OKHTTP_NOTICES)));
 const cxxShared = androidCxxShared(ABI);
 if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 	throw new Error(
@@ -222,6 +224,7 @@ const noticeChecks: [string, string][] = [
 	['assets/DAWN-NOTICES.txt', dawnNotices.notice],
 	['assets/dawn-build-manifest.json', dawnNotices.manifest],
 	[`assets/${basename(SOUND_NOTICES)}`, SOUND_NOTICES],
+	[`assets/${basename(OKHTTP_NOTICES)}`, OKHTTP_NOTICES],
 ];
 function checkZipEntry(
 	label: string,

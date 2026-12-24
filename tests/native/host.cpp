@@ -1571,6 +1571,384 @@ bool RunLiveHost(const std::string& asset_dir) {
 
 } // namespace
 
+// Request bodies and keepalive take the close hold; a following save stays inside that chain and
+// a bodyless request without keepalive takes no hold. Close-cut releases the hold without settling
+// a dead promise. Covered for the main script and a worker.
+bool NetworkHoldTests(const null3d::host::HeadlessPlatformOptions& base_options) {
+	using namespace null3d::host;
+	struct HoldCall {
+		NetworkRequest request;
+		NetworkCallback done;
+	};
+	auto fail = [](const char* message) {
+		std::fprintf(stderr, "network hold test failed: %s\n", message);
+		return false;
+	};
+
+	{
+		HeadlessPlatform platform(base_options);
+		Host host(platform);
+		std::string error;
+		if (!host.Initialize(&error)) return fail(error.c_str());
+		std::mutex mutex;
+		std::vector<HoldCall> calls;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		if (!host.RunScript(
+				R"JS(__null3dHost.lifecycle.observe((event) => {
+  if (event === 'closing') globalThis.__closing = true;
+});
+globalThis.__netSaved = false;
+globalThis.__netError = null;
+__null3dHost.network.networkFetch({
+  id: 801, method: 'POST', url: 'https://example.test/hold', headers: [],
+  body: new Uint8Array([3, 4, 5]).buffer
+}).then(async (response) => {
+  await __null3dHost.saves.set('net-hold', 'answer', 'stored-' + response.status);
+  globalThis.__netSaved = true;
+}, (caught) => { globalThis.__netError = String(caught && caught.message || caught); });
+)JS",
+				"network-hold-main.js", &error)) {
+			return fail(error.c_str());
+		}
+		if (!WaitUntil(
+				[&] {
+					std::lock_guard<std::mutex> lock(mutex);
+					return calls.size() == 1;
+				},
+				3000))
+			return fail("main body request did not reach the platform");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (!calls[0].request.has_body ||
+				calls[0].request.body != std::vector<uint8_t>({3, 4, 5}))
+				return fail("main body request bytes differ");
+		}
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (!globalThis.__closing) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.close_heard(); }, 3000))
+			return fail("main close was not heard");
+		if (host.saves_ended()) return fail("main body request did not hold the close");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			NetworkCallback done = calls[0].done;
+			NetworkResult result;
+			result.ok = true;
+			result.status = 201;
+			result.status_text = "Created";
+			result.final_url = "https://example.test/hold";
+			result.body = {1};
+			std::thread([done = std::move(done), result]() mutable { done(result); }).join();
+		}
+		if (!WaitForScript(
+				host, "if (!globalThis.__netSaved) throw new Error('pending');", 5000, &error))
+			return fail(error.c_str());
+		if (!WaitUntil([&] { return host.saves_ended(); }, 5000))
+			return fail("main body request held the close after its save ended");
+		auto saved = std::make_shared<std::promise<SaveAnswer>>();
+		auto saved_future = saved->get_future();
+		SaveFiles::App().Get(
+			"net-hold", "answer",
+			[saved](SaveAnswer answer) { saved->set_value(std::move(answer)); });
+		if (saved_future.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+			return fail("main save did not finish");
+		const SaveAnswer answer = saved_future.get();
+		if (answer.fault != SaveFault::kNone || !answer.value || !answer.value->text ||
+			std::string(answer.value->bytes.begin(), answer.value->bytes.end()) != "stored-201")
+			return fail("main saved answer differs");
+		host.EndScripts();
+	}
+
+	{
+		HeadlessPlatform platform(base_options);
+		Host host(platform);
+		std::string error;
+		if (!host.Initialize(&error)) return fail(error.c_str());
+		std::mutex mutex;
+		std::vector<HoldCall> calls;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		if (!host.RunScript(
+				R"JS(__null3dHost.lifecycle.observe((event) => {
+  if (event === 'closing') globalThis.__closing = true;
+});
+globalThis.__netDone = false;
+__null3dHost.network.networkFetch({
+  id: 802, method: 'GET', url: 'https://example.test/bodyless', headers: []
+}).then((response) => { globalThis.__netDone = true; }, () => { globalThis.__netDone = true; });
+)JS",
+				"network-hold-bodyless.js", &error)) {
+			return fail(error.c_str());
+		}
+		if (!WaitUntil(
+				[&] {
+					std::lock_guard<std::mutex> lock(mutex);
+					return calls.size() == 1;
+				},
+				3000))
+			return fail("bodyless request did not reach the platform");
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (!globalThis.__closing) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.close_heard(); }, 3000))
+			return fail("bodyless close was not heard");
+		if (!host.saves_ended()) return fail("bodyless request took a close hold");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			NetworkCallback done = calls[0].done;
+			NetworkResult result;
+			result.ok = true;
+			result.status = 200;
+			result.final_url = "https://example.test/bodyless";
+			std::thread([done = std::move(done), result]() mutable { done(result); }).join();
+		}
+		if (!WaitForScript(
+				host, "if (!globalThis.__netDone) throw new Error('pending');", 3000, &error))
+			return fail(error.c_str());
+		host.EndScripts();
+	}
+
+	{
+		HeadlessPlatform platform(base_options);
+		Host host(platform);
+		std::string error;
+		if (!host.Initialize(&error)) return fail(error.c_str());
+		std::mutex mutex;
+		std::vector<HoldCall> calls;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		if (!host.RunScript(
+				R"JS(__null3dHost.lifecycle.observe((event) => {
+  if (event === 'closing') globalThis.__closing = true;
+});
+globalThis.__netDone = false;
+__null3dHost.network.networkFetch({
+  id: 803, method: 'GET', url: 'https://example.test/keepalive', headers: [], keepalive: true
+}).then(() => { globalThis.__netDone = true; }, () => { globalThis.__netDone = true; });
+)JS",
+				"network-hold-keepalive.js", &error)) {
+			return fail(error.c_str());
+		}
+		if (!WaitUntil(
+				[&] {
+					std::lock_guard<std::mutex> lock(mutex);
+					return calls.size() == 1;
+				},
+				3000))
+			return fail("keepalive request did not reach the platform");
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (!globalThis.__closing) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.close_heard(); }, 3000))
+			return fail("keepalive close was not heard");
+		if (host.saves_ended()) return fail("keepalive request did not take a close hold");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			NetworkCallback done = calls[0].done;
+			NetworkResult result;
+			result.ok = true;
+			result.status = 200;
+			result.final_url = "https://example.test/keepalive";
+			std::thread([done = std::move(done), result]() mutable { done(result); }).join();
+		}
+		if (!WaitForScript(
+				host, "if (!globalThis.__netDone) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.saves_ended(); }, 3000))
+			return fail("keepalive request did not release its hold");
+		host.EndScripts();
+	}
+
+	{
+		HeadlessPlatform platform(base_options);
+		Host host(platform);
+		std::string error;
+		if (!host.Initialize(&error)) return fail(error.c_str());
+		std::mutex mutex;
+		std::vector<HoldCall> calls;
+		std::vector<uint64_t> cancelled;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		platform.SetNetworkCancelHandler([&](uint64_t id) {
+			std::lock_guard<std::mutex> lock(mutex);
+			cancelled.push_back(id);
+		});
+		if (!host.RunScript(
+				R"JS(__null3dHost.lifecycle.observe((event) => {
+  if (event === 'closing') globalThis.__closing = true;
+});
+__null3dHost.network.networkFetch({
+  id: 804, method: 'POST', url: 'https://example.test/cut', headers: [],
+  body: new Uint8Array([1]).buffer
+}).then(() => { globalThis.__netDone = true; }, () => { globalThis.__netDone = true; });
+)JS",
+				"network-hold-cut.js", &error)) {
+			return fail(error.c_str());
+		}
+		if (!WaitUntil(
+				[&] {
+					std::lock_guard<std::mutex> lock(mutex);
+					return calls.size() == 1;
+				},
+				3000))
+			return fail("cut request did not reach the platform");
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (!globalThis.__closing) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.close_heard(); }, 3000))
+			return fail("cut close was not heard");
+		if (host.saves_ended()) return fail("cut body request did not hold the close");
+		host.EndScripts();
+		if (!WaitUntil([&] { return host.saves_ended(); }, 3000))
+			return fail("close cut did not release the network hold");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (cancelled.size() != 1) return fail("close cut did not cancel the request");
+		}
+	}
+
+	{
+		HeadlessPlatform platform(base_options);
+		Host host(platform);
+		std::string error;
+		if (!host.Initialize(&error)) return fail(error.c_str());
+		std::mutex mutex;
+		std::vector<HoldCall> calls;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		if (!host.RunScript(
+				R"JS(__null3dHost.lifecycle.observe((event) => {
+  if (event === 'closing') globalThis.__closing = true;
+});
+globalThis.__workerNetDone = false;
+globalThis.__workerNetError = null;
+const workerId = __null3dHost.startWorker('network-hold', (data) => {
+  if (data.kind === 'ready') {
+    __null3dHost.postToWorker(workerId, {
+      kind: 'network-hold', id: 901, body: [8, 9], save: true
+    });
+  } else if (data.kind === 'network-done') {
+    globalThis.__workerNetDone = true;
+  } else if (data.kind === 'network-error') {
+    globalThis.__workerNetError = data.message;
+  }
+}, (caught) => { globalThis.__workerNetError = String(caught); });
+)JS",
+				"network-hold-worker.js", &error)) {
+			return fail(error.c_str());
+		}
+		if (!WaitUntil(
+				[&] {
+					std::lock_guard<std::mutex> lock(mutex);
+					return calls.size() == 1;
+				},
+				5000))
+			return fail("worker body request did not reach the platform");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (!calls[0].request.has_body ||
+				calls[0].request.body != std::vector<uint8_t>({8, 9}))
+				return fail("worker body request bytes differ");
+		}
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (!globalThis.__closing) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.close_heard(); }, 3000))
+			return fail("worker close was not heard");
+		if (host.saves_ended()) return fail("worker body request did not hold the close");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			NetworkCallback done = calls[0].done;
+			NetworkResult result;
+			result.ok = true;
+			result.status = 202;
+			result.final_url = "https://example.test/worker-hold";
+			std::thread([done = std::move(done), result]() mutable { done(result); }).join();
+		}
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__workerNetDone) throw new Error('pending');\n"
+				"if (globalThis.__workerNetError) throw new Error(globalThis.__workerNetError);",
+				5000, &error) ||
+			!WaitUntil([&] { return host.saves_ended(); }, 5000))
+			return fail("worker body request or following save did not end the hold");
+		host.EndScripts();
+	}
+
+	auto worker_hold_case = [&](const char* label, bool keepalive, bool expect_hold, int request_id) {
+		HeadlessPlatform platform(base_options);
+		Host host(platform);
+		std::string error;
+		if (!host.Initialize(&error)) return fail(error.c_str());
+		std::mutex mutex;
+		std::vector<HoldCall> calls;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		const std::string script =
+			"__null3dHost.lifecycle.observe((event) => { if (event === 'closing') "
+			"globalThis.__closing = true; });\n"
+			"globalThis.__workerNetDone = false;\n"
+			"globalThis.__workerNetError = null;\n"
+			"const workerId = __null3dHost.startWorker('network-hold', (data) => {\n"
+			"  if (data.kind === 'ready') __null3dHost.postToWorker(workerId, { kind: "
+			"'network-hold', id: " +
+			std::to_string(request_id) + ", keepalive: " + (keepalive ? "true" : "false") +
+			" });\n"
+			"  else if (data.kind === 'network-done') globalThis.__workerNetDone = true;\n"
+			"  else if (data.kind === 'network-error') globalThis.__workerNetError = data.message;\n"
+			"}, (caught) => { globalThis.__workerNetError = String(caught); });\n";
+		if (!host.RunScript(script, "network-hold-worker-case.js", &error))
+			return fail(error.c_str());
+		if (!WaitUntil(
+				[&] {
+					std::lock_guard<std::mutex> lock(mutex);
+					return calls.size() == 1;
+				},
+				5000))
+			return fail((std::string(label) + " worker request did not reach the platform").c_str());
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (!globalThis.__closing) throw new Error('pending');", 3000, &error) ||
+			!WaitUntil([&] { return host.close_heard(); }, 3000))
+			return fail((std::string(label) + " worker close was not heard").c_str());
+		if (host.saves_ended() == expect_hold)
+			return fail((std::string(label) + " worker hold state differs").c_str());
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			NetworkCallback done = calls[0].done;
+			NetworkResult result;
+			result.ok = true;
+			result.status = 200;
+			result.final_url = "https://example.test/worker-hold";
+			std::thread([done = std::move(done), result]() mutable { done(result); }).join();
+		}
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__workerNetDone) throw new Error('pending');\n"
+				"if (globalThis.__workerNetError) throw new Error(globalThis.__workerNetError);",
+				5000, &error) ||
+			!WaitUntil([&] { return host.saves_ended(); }, 5000))
+			return fail((std::string(label) + " worker request did not finish").c_str());
+		host.EndScripts();
+		return true;
+	};
+	if (!worker_hold_case("bodyless", false, false, 902)) return false;
+	if (!worker_hold_case("keepalive", true, true, 903)) return false;
+	return true;
+}
+
 int main(int argc, char** argv) {
 	if (argc == 3 && std::string(argv[1]) == "--live") {
 		return RunLiveHost(argv[2]) ? 0 : 1;
@@ -3423,7 +3801,8 @@ globalThis.__networkPromise.then((response) => {
 			};
 			if (request.id == 0 || request.method != "GET" ||
 				request.url != "https://example.test/data.bin" ||
-				request.headers != expected_headers) {
+				request.headers != expected_headers || request.has_body || !request.body.empty() ||
+				!request.follow_redirects) {
 				std::fprintf(stderr, "network request fields differ\n");
 				return 1;
 			}
@@ -3668,11 +4047,36 @@ if (r.ok || !String(r.error).includes('exceeds') || !String(r.error).includes('l
 };
 checkNetworkThrow(() => __null3dHost.network.networkFetch(3), 'request object');
 checkNetworkThrow(() => __null3dHost.network.networkFetch({
-  id: 601, method: 'POST', url: 'https://example.test/', headers: []
-}), 'GET and HEAD');
+  id: 601, method: 'TRACE', url: 'https://example.test/', headers: []
+}), 'supported HTTP method');
 checkNetworkThrow(() => __null3dHost.network.networkFetch({
-  id: 602, method: 'GET', url: 'https://example.test/', headers: [], body: 'x'
-}), 'request body');
+  id: 601, method: 'connect', url: 'https://example.test/', headers: []
+}), 'supported HTTP method');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 601, method: 'Track', url: 'https://example.test/', headers: []
+}), 'supported HTTP method');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 601, method: 'bad method', url: 'https://example.test/', headers: []
+}), 'supported HTTP method');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'GET', url: 'https://example.test/', headers: [], body: new ArrayBuffer(1)
+}), 'cannot have a body');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'HEAD', url: 'https://example.test/', headers: [], body: new ArrayBuffer(0)
+}), 'cannot have a body');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'POST', url: 'https://example.test/', headers: [], body: 'x'
+}), 'ArrayBuffer');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'POST', url: 'https://example.test/', headers: [],
+  body: new ArrayBuffer(64 * 1024 * 1024 + 1)
+}), 'exceeds');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'POST', url: 'https://example.test/', headers: [], keepalive: 'yes'
+}), 'boolean');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'POST', url: 'https://example.test/', headers: [], redirect: 'manual'
+}), 'follow or error');
 checkNetworkThrow(() => __null3dHost.network.networkFetch({
   id: 603, method: 'GET', url: 'ftp://example.test/', headers: []
 }), 'http and https');
@@ -3697,6 +4101,142 @@ checkNetworkThrow(() => __null3dHost.network.networkCancel(-2), 'non-negative');
 		}
 		platform.SetNetworkFetchHandler({});
 		platform.SetNetworkCancelHandler({});
+	}
+
+	{
+		using namespace null3d::host;
+		// Direct platform forwarding carries body presence, bytes and redirect mode.
+		{
+			std::mutex mutex;
+			bool called = false;
+			NetworkRequest seen;
+			platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+				{
+					std::lock_guard<std::mutex> lock(mutex);
+					called = true;
+					seen = std::move(request);
+				}
+				if (done) {
+					NetworkResult result;
+					result.ok = true;
+					result.status = 204;
+					done(std::move(result));
+				}
+			});
+			NetworkRequest direct;
+			direct.id = 9001;
+			direct.method = "POST";
+			direct.url = "https://example.test/direct";
+			direct.has_body = true;
+			direct.body = {4, 5, 6};
+			direct.follow_redirects = false;
+			bool completed = false;
+			platform.Fetch(direct, [&](NetworkResult) { completed = true; });
+			if (!called || !completed || !seen.has_body || seen.body != std::vector<uint8_t>({4, 5, 6}) ||
+				seen.follow_redirects) {
+				std::fprintf(stderr, "direct platform fetch did not carry body and redirect mode\n");
+				return 1;
+			}
+			direct.has_body = true;
+			direct.body.clear();
+			direct.follow_redirects = true;
+			called = false;
+			platform.Fetch(direct, [&](NetworkResult) { completed = true; });
+			if (!called || !seen.has_body || !seen.body.empty() || !seen.follow_redirects) {
+				std::fprintf(stderr, "direct platform empty body was not kept distinct\n");
+				return 1;
+			}
+			direct.has_body = false;
+			direct.body.clear();
+			called = false;
+			platform.Fetch(direct, [&](NetworkResult) { completed = true; });
+			if (!called || seen.has_body || !seen.body.empty()) {
+				std::fprintf(stderr, "direct platform absent body carried bytes\n");
+				return 1;
+			}
+			platform.SetNetworkFetchHandler({});
+		}
+		struct HoldCall {
+			NetworkRequest request;
+			NetworkCallback done;
+		};
+		std::mutex fake_mutex;
+		std::vector<HoldCall> calls;
+		platform.SetNetworkFetchHandler([&](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(fake_mutex);
+			calls.push_back(HoldCall{std::move(request), std::move(done)});
+		});
+		std::string error;
+		if (!host.RunScript(
+				R"JS(globalThis.__netCases = {};
+const start = (id, extra) => {
+  __null3dHost.network.networkFetch(Object.assign({
+    id, method: 'POST', url: 'https://example.test/' + id, headers: []
+  }, extra || {})).then(
+    (response) => { __netCases[id] = { ok: true, status: response.status }; },
+    (error) => { __netCases[id] = { ok: false, error: String(error && error.message || error) }; });
+};
+const buffer = new Uint8Array([1, 2, 3]).buffer;
+start(701, { body: buffer });
+buffer[0] = 9;
+start(702, { body: new ArrayBuffer(0) });
+start(703, {});
+start(704, { redirect: 'error' });
+)JS",
+				"network-hook-body-setup.js", &error)) {
+			std::fprintf(stderr, "network hook body setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		{
+			std::lock_guard<std::mutex> lock(fake_mutex);
+			if (calls.size() != 4) {
+				std::fprintf(stderr, "network hook body requests differ: %zu\n", calls.size());
+				return 1;
+			}
+			if (!calls[0].request.has_body ||
+				calls[0].request.body != std::vector<uint8_t>({1, 2, 3}) ||
+				!calls[0].request.follow_redirects) {
+				std::fprintf(stderr, "network hook copied body bytes differ\n");
+				return 1;
+			}
+			if (!calls[1].request.has_body || !calls[1].request.body.empty()) {
+				std::fprintf(stderr, "network hook empty body presence differs\n");
+				return 1;
+			}
+			if (calls[2].request.has_body || !calls[2].request.body.empty()) {
+				std::fprintf(stderr, "network hook absent body carried a body\n");
+				return 1;
+			}
+			if (calls[3].request.has_body || calls[3].request.follow_redirects) {
+				std::fprintf(stderr, "network hook redirect error mode did not reach platform\n");
+				return 1;
+			}
+		}
+		for (size_t index = 0; index < 4; index++) {
+			NetworkResult result;
+			result.ok = true;
+			result.status = 200;
+			result.status_text = "OK";
+			result.final_url = calls[index].request.url;
+			result.body = {1};
+			NetworkCallback done = calls[index].done;
+			std::thread([done = std::move(done), result]() mutable { done(result); }).join();
+		}
+		if (!WaitForScript(
+				host,
+				R"JS((() => {
+if (Object.keys(globalThis.__netCases || {}).length !== 4) throw new Error('pending');
+for (const id of ['701', '702', '703', '704']) {
+  const r = globalThis.__netCases[id];
+  if (!r || !r.ok || r.status !== 200) throw new Error('network body result differs: ' + JSON.stringify(r));
+}
+})();
+)JS",
+				5000, &error)) {
+			std::fprintf(stderr, "network hook body completion failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.SetNetworkFetchHandler({});
 	}
 
 	{
@@ -4644,6 +5184,7 @@ if (!hooks.audio.stats().running) throw new Error('the new context cannot open i
 			return 1;
 		}
 	}
+	if (!NetworkHoldTests(options)) return 1;
 	if (!ACloseEndsBesideTheNext() || !CloseNamesItsSteps(platform) ||
 		!AListenerCanSaveWhileItRuns(platform) || !TheCloseOvertakesWhatWaits(platform) ||
 		!ABrokenScriptHearsNothing(platform)) {

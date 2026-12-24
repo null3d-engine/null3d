@@ -185,9 +185,13 @@ struct NetworkRequest {
 	std::string method;
 	std::string url;
 	std::vector<std::pair<std::string, std::string>> headers;
+	bool has_body = false;
+	std::vector<uint8_t> body;
+	bool follow_redirects = true;
 };
 
 inline constexpr uint64_t kMaxNetworkBodyBytes = 64ull * 1024ull * 1024ull;
+inline constexpr uint64_t kMaxNetworkRequestBodyBytes = kMaxNetworkBodyBytes;
 
 struct NetworkResult {
 	bool ok = false;

@@ -362,7 +362,10 @@ supporting frameworks; the Android host links the shared `libwebgpu_dawn.so`. Th
 build writes `DAWN-NOTICES.txt` and `dawn-build-manifest.json` from that provenance and packages
 both as app assets beside the library. `SOUND-NOTICES.txt` goes with them. It holds the licences
 of the Chromium code that the sound mixer follows and of the ear measurements in it
-(`native/third_party/chromium-audio`).
+(`native/third_party/chromium-audio`). `OKHTTP-NOTICES.txt` also goes with them. It holds the
+Apache License 2.0 notices of OkHttp 4.12.0, Okio 3.6.0, the Kotlin standard library 1.9.10 and
+JetBrains annotations 13.0, and the notice and Mozilla Public License 2.0 text for the Public
+Suffix List data inside OkHttp (`native/third_party/okhttp`).
 
 ```sh
 rustup target add aarch64-linux-android
@@ -643,15 +646,36 @@ API 36 run checked the same paths on the 16 KB emulator. BrowserStack App Automa
 exhausted, so no physical Android 10 phone run was made.
 
 `bun tools/native/network-probe-android.ts --serial <device>` starts local HTTP and HTTPS probe
-servers, forwards their ports with `adb reverse`, and starts `NetworkProbeActivity` in the live app.
-The activity loads the built sketch bundle so its calls run through the native page fetch path,
-then checks GET, HEAD, range reads with 206 and 416 replies, same-origin and cross-origin redirects
-with the five-hop limit, header stripping, loop detection, cancellation before and during headers
-and body, declared and streamed 64 MiB limits, TLS failure, cleartext refusal, request validation
-and concurrent requests. It waits for `NULL3D_NETWORK_PROBE_OK` in logcat tag `null3d`;
-`--evidence <path>` writes the commit, APK, device and logcat record. The API 36 and API 29 runs
-are `bench/native-h2/android/results/native-host-network-probe.json` and
-`bench/native-h2/android/results/native-host-network-probe-api29.json`.
+servers and a raw keep-alive server, forwards their ports with `adb reverse`, and starts
+`NetworkProbeActivity` in the live app. The activity loads the built sketch bundle so its calls run
+through the native page fetch path, then checks GET, HEAD and range reads with 206 and 416 replies;
+bodies for POST, PUT, PATCH, DELETE, OPTIONS and custom methods with exact bytes, default and
+script content types, forbidden-header dropping, Origin and Accept-Encoding forwarding, and the
+64 MiB request and 64 KiB keepalive caps; the redirect matrix (301 and 302 POST to GET with body
+headers dropped, 303 non-GET/HEAD to GET, HEAD and GET kept, 307 and 308 kept, a self 303, 20 hops
+passing, the 21st failing, no loop check, a missing Location as an ordinary response,
+Authorization stripped on a port or host change, a bad scheme failing, and `redirect: 'error'`
+making one request); one request for 408, 503 with `Retry-After: 0` (header hidden) and a broken
+kept connection with a body; cancellation before and during headers, body, a redirect hop and an
+upload; declared and streamed 64 MiB response limits; TLS failure, cleartext refusal, DNS failure,
+OkHttp defaults and transparent gzip; a delayed body upload; and concurrent requests. It waits for
+`NULL3D_NETWORK_PROBE_OK` in logcat tag `null3d`; `--evidence <path>` writes the commit, APK,
+device and logcat record, and the runner logs the server request counters. Close hold and
+close-cut behaviour for a body or keepalive request is exercised by the native host tests.
+
+On the honest live APK at `78cf37ad8` (SHA-256
+`2f2c0eefe305492c73c141098a31f3f40e00dad70ed5ececd5767ee486b4b9fc`), the API 36 16 KB emulator passed
+all 16 checks. The phone probes ran through cloud tunnels from the same APK. BrowserStack Pixel 9
+Android 17 passed 15 of 16; only `dns` failed because the tunnel intercepted the `.invalid` name
+and closed the TLS connection (`SSLHandshakeException`). TestMu Pixel 9 Android 15 passed 13 of
+16; the tunnel removed the empty DELETE Content-Length, terminated the kept keep-alive connection
+so the broken-connection case did not reject, and answered the DNS check with a proxy CONNECT
+502. Those three are tunnel or proxy behavior; the emulator proof and the host, Java and TypeScript
+tests cover them. The BrowserStack counters were chain 42, loop 21, redirectError 1, status408 1,
+status503 1, slowHeaders 2/2 against the emulator's 3/3, slowBody 2/2, slowUpload 1, HEAD 303
+HEAD and keepalive 2 connections / 4 requests / brokenBefore 1 / brokenAfter 1. All cancellation
+checks passed; the third slow-header request was likely the 120 ms hook-cancel request arriving
+after the cancel through the tunnel. No further phone session ran.
 
 `bun tools/native/label-bench-android.ts --serial <device> --evidence <path>` starts
 `LabelBenchmarkActivity` in the probe-seam live APK and writes
@@ -820,16 +844,24 @@ The Android platform provides:
   app marks its scripts `noCompress`.
 - an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
   surface, stops frame callbacks and discards a posted frame callback while the core memory stays.
-- network GET and HEAD through Android's `HttpURLConnection` on worker threads: up to five HTTP or
-  HTTPS redirects, Authorization and Cookie stripped on cross-origin hops, redirect loop detection,
-  the Range header sent as given and 206 or 416 replies returned as sent, cancellation, TLS through
-  the platform trust store, and a 64 MiB buffered body limit checked against both the declared
-  length and received bytes. Large bodies spill to a cache temporary file while they are buffered.
-  Cancellation posts its teardown to a background worker, and completion callbacks run outside the
-  request lock. Closing the host waits for the network workers, so callers close it off the UI
-  thread. The library manifest declares `android.permission.INTERNET`. Cleartext stays disabled by
-  default; the debug live build's network security config allows it only to the loopback probe
-  hosts.
+- network through OkHttp 4.12.0 on four worker threads: GET, HEAD, POST, PUT, PATCH, DELETE,
+  OPTIONS and other valid token methods with bodies up to 64 MiB; a custom redirect loop of up to
+  20 hops following Chrome's method and body-header rules, with no visited-URL check, Authorization
+  stripped when scheme, host or port changes, an ordinary response when Location is missing,
+  HTTP/HTTPS checked each hop and `redirect: 'error'` returning the first redirect response;
+  forbidden script headers dropped, script Origin and Accept-Encoding forwarded; 30 s connect,
+  60 s read and 60 s write timeouts; `retryOnConnectionFailure(false)` and a network interceptor
+  that removes `Retry-After: 0` on a 503 so no request repeats; OkHttp defaults `Host`,
+  `Connection: Keep-Alive`, `Accept-Encoding: gzip` and `User-Agent: okhttp/4.12.0` (script values
+  win), transparent gzip decode unless the script names Accept-Encoding, and no default
+  Content-Type; TLS through the platform trust store and Android's cleartext policy through
+  OkHttp's Android platform; a 64 MiB buffered response limit checked against declared length and
+  received bytes, with large bodies spilling to a cache temporary file. `Call.cancel()` stops a
+  request; completion callbacks run outside the request lock; the host's close hold covers a body
+  or keepalive request and closing cancels active calls without waiting for a worker thread. The
+  library manifest declares `android.permission.INTERNET`. Cleartext stays disabled by default; the
+  debug live build's network security config allows it only to loopback hosts and the local
+  probe tunnel hostnames used by cloud device runs.
 - device facts from the app's display size, density, core count and Android version.
 
 These parts are stubs or open in this slice:
@@ -1479,15 +1511,20 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   `https:`, `data:`, `file:` or `javascript:`, throws an `Error` that names the URL before the
   platform is asked. A path with parent segments is rejected by the platform. Range reads need
   assets stored uncompressed.
-- Network: `network.networkFetch(request)` returns a Promise for a response with `status`,
-  `statusText`, `finalUrl`, `redirected`, `headers` and an `ArrayBuffer` `body`, or a cancelled
-  result with `cancelled: true`. A request has a per-context id, method GET or HEAD without a
-  body, an HTTP or HTTPS URL and an array of name and value header pairs. `network.networkCancel(id)`
-  cancels an active request. The host maps each context's id to one platform id so the main and
-  worker contexts can use the same ids. Other methods, bodies, schemes and malformed headers throw
-  before the platform is asked; a failed platform request rejects with its error, and a response
-  body over 64 MiB is rejected before it crosses JNI. Pending requests are cancelled when their
-  context stops.
+- Network: `fetch` supports GET, HEAD, POST, PUT, DELETE, OPTIONS and other valid HTTP token
+  methods (TRACE, CONNECT and TRACK refused); bodies may be text, bytes/view exact bytes, HostBlob
+  synchronous bytes, URLSearchParams, or absent, capped at 64 MiB (64 KiB encoded bytes for
+  keepalive), copied at the call. Default content types match the browser; a script Content-Type
+  wins. Forbidden script headers are dropped and control characters rejected. `redirect`
+  follow/error, `credentials` omit/same-origin, `mode` cors, `cache` default/no-store, `priority`
+  auto and boolean `keepalive` are obeyed; unsupported option values throw TypeError. A request
+  with a body or keepalive holds the close like a save and is cut at the end of the save window
+  without waiting for a thread. Asset and blob URLs keep their GET/HEAD (blob GET) rules and refuse
+  bodies. `network.networkFetch(request)` returns the buffered response (`status`, `statusText`,
+  `finalUrl`, `redirected`, `headers`, `ArrayBuffer` `body` or cancelled); `network.networkCancel`
+  cancels a request; the host maps context ids to platform ids. A response over 64 MiB is rejected
+  before crossing JNI. See [D-487](decisions/D-487-fetch-request-bodies.md) and the allowed
+  differences from Chrome listed there.
 - Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
   `TypeError`. `utf8Decode` strips one leading UTF-8 BOM, as `TextDecoder` does by default.
 - Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio, screen
@@ -2550,4 +2587,4 @@ A desktop host adds a window, a mouse and a keyboard.
   their workarounds until a device run shows that one is not needed.
 - **App size.** Dawn is about 16 MB and JavaScriptCore 10 or 20 MB by its build, for each
   processor type and before compression. A0 records the size of the app.
-- **Licences.** Dawn, JavaScriptCore, the sound mixer and the bundled shaders need their notices in every app.
+- **Licences.** Dawn, JavaScriptCore, the sound mixer, the bundled shaders and the HTTP client libraries (OkHttp, Okio, the Kotlin standard library and annotations) need their notices in every app.

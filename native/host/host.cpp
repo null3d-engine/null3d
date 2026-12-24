@@ -1127,6 +1127,32 @@ std::string UpperAscii(std::string text) {
 	return text;
 }
 
+bool IsHttpToken(const std::string& text) {
+	if (text.empty()) return false;
+	for (const unsigned char c : text) {
+		const bool digit = c >= '0' && c <= '9';
+		const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+		const bool special = c == '!' || c == '#' || c == '$' || c == '%' || c == '&' ||
+			c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^' || c == '_' ||
+			c == '`' || c == '|' || c == '~';
+		if (!digit && !alpha && !special) return false;
+	}
+	return true;
+}
+
+bool NormalizeNetworkMethod(const std::string& method, std::string* out) {
+	if (!IsHttpToken(method)) return false;
+	const std::string upper = UpperAscii(method);
+	if (upper == "TRACE" || upper == "CONNECT" || upper == "TRACK") return false;
+	if (upper == "GET" || upper == "HEAD" || upper == "POST" || upper == "PUT" ||
+		upper == "DELETE" || upper == "OPTIONS") {
+		*out = upper;
+	} else {
+		*out = method;
+	}
+	return true;
+}
+
 } // namespace
 
 JSValueRef Host::NetworkFetchHook(
@@ -1157,11 +1183,12 @@ JSValueRef Host::NetworkFetchHook(
 	if (value == nullptr || !JSValueIsString(context, value)) {
 		return ThrowTypeError(context, exception, "network request method must be a string");
 	}
+	std::string method_input;
+	if (!JsValueToUtf8(context, value, method_input, exception)) return JSValueMakeUndefined(context);
 	std::string method;
-	if (!JsValueToUtf8(context, value, method, exception)) return JSValueMakeUndefined(context);
-	method = UpperAscii(std::move(method));
-	if (method != "GET" && method != "HEAD") {
-		return ThrowError(context, exception, "network fetch supports only GET and HEAD");
+	if (!NormalizeNetworkMethod(method_input, &method)) {
+		return ThrowTypeError(
+			context, exception, "network request method is not a supported HTTP method");
 	}
 	if (!ReadNetworkProperty(context, request, "url", &value, exception)) {
 		return JSValueMakeUndefined(context);
@@ -1177,8 +1204,72 @@ JSValueRef Host::NetworkFetchHook(
 	if (!ReadNetworkProperty(context, request, "body", &value, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	bool has_body = false;
+	std::vector<uint8_t> request_body;
 	if (value != nullptr && !JSValueIsUndefined(context, value) && !JSValueIsNull(context, value)) {
-		return ThrowError(context, exception, "network fetch does not support a request body");
+		if (!JSValueIsObject(context, value)) {
+			return ThrowTypeError(context, exception, "network request body must be an ArrayBuffer");
+		}
+		JSValueRef type_failure = nullptr;
+		const JSTypedArrayType type = JSValueGetTypedArrayType(context, value, &type_failure);
+		if (type_failure != nullptr) {
+			if (exception != nullptr && *exception == nullptr) *exception = type_failure;
+			return JSValueMakeUndefined(context);
+		}
+		if (type != kJSTypedArrayTypeArrayBuffer) {
+			return ThrowTypeError(context, exception, "network request body must be an ArrayBuffer");
+		}
+		JSObjectRef buffer = JSValueToObject(context, value, exception);
+		if (buffer == nullptr || (exception != nullptr && *exception != nullptr)) {
+			return JSValueMakeUndefined(context);
+		}
+		JSValueRef length_failure = nullptr;
+		const size_t byte_length = JSObjectGetArrayBufferByteLength(context, buffer, &length_failure);
+		if (length_failure != nullptr) {
+			if (exception != nullptr && *exception == nullptr) *exception = length_failure;
+			return JSValueMakeUndefined(context);
+		}
+		if (static_cast<uint64_t>(byte_length) > kMaxNetworkRequestBodyBytes) {
+			return ThrowError(
+				context, exception,
+				"request body exceeds the " +
+					std::to_string(kMaxNetworkRequestBodyBytes) + "-byte limit");
+		}
+		if (!CopyArrayBufferBytes(loop, value, &request_body, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		has_body = true;
+	}
+	if ((method == "GET" || method == "HEAD") && has_body) {
+		return ThrowTypeError(
+			context, exception, "GET and HEAD network requests cannot have a body");
+	}
+	bool keepalive = false;
+	if (!ReadNetworkProperty(context, request, "keepalive", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (value != nullptr && !JSValueIsUndefined(context, value) && !JSValueIsNull(context, value)) {
+		if (!JSValueIsBoolean(context, value)) {
+			return ThrowTypeError(context, exception, "network request keepalive must be a boolean");
+		}
+		keepalive = JSValueToBoolean(context, value);
+	}
+	bool follow_redirects = true;
+	if (!ReadNetworkProperty(context, request, "redirect", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (value != nullptr && !JSValueIsUndefined(context, value) && !JSValueIsNull(context, value)) {
+		if (!JSValueIsString(context, value)) {
+			return ThrowTypeError(context, exception, "network request redirect must be a string");
+		}
+		std::string redirect;
+		if (!JsValueToUtf8(context, value, redirect, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (redirect == "error") follow_redirects = false;
+		else if (redirect != "follow") {
+			return ThrowError(context, exception, "network request redirect must be follow or error");
+		}
 	}
 	if (!ReadNetworkProperty(context, request, "headers", &value, exception)) {
 		return JSValueMakeUndefined(context);
@@ -1282,12 +1373,16 @@ JSValueRef Host::NetworkFetchHook(
 	}
 	loop.ProtectTracked(resolve);
 	loop.ProtectTracked(reject);
+	if (has_body || keepalive) waiter->hold = HoldForSave();
 
 	NetworkRequest request_details;
 	request_details.id = waiter->platform_id;
 	request_details.method = method;
 	request_details.url = url;
 	request_details.headers = std::move(headers);
+	request_details.has_body = has_body;
+	request_details.body = std::move(request_body);
+	request_details.follow_redirects = follow_redirects;
 	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
 	try {
 		platform_.Fetch(std::move(request_details), [weak_loop, waiter](NetworkResult result) {
@@ -1363,8 +1458,13 @@ void Host::CompleteNetworkRequest(
 		if (resolve != nullptr) loop.UnprotectTracked(resolve);
 		if (reject != nullptr) loop.UnprotectTracked(reject);
 	};
+	auto release_hold = [&]() {
+		if (waiter->hold == nullptr) return;
+		loop.Post([held = std::move(waiter->hold)]() mutable {});
+	};
 	JSContextRef context = loop.context();
 	if (context == nullptr) {
+		waiter->hold.reset();
 		release_callbacks();
 		return;
 	}
@@ -1381,6 +1481,7 @@ void Host::CompleteNetworkRequest(
 	if (!result.cancelled && !result.ok) {
 		reject_with(result.error.empty() ? "network request failed" : result.error);
 		release_callbacks();
+		release_hold();
 		return;
 	}
 	if (!result.cancelled && result.body.size() > kMaxNetworkBodyBytes) {
@@ -1389,6 +1490,7 @@ void Host::CompleteNetworkRequest(
 			"response body from " + target + " exceeds the " +
 			std::to_string(kMaxNetworkBodyBytes) + "-byte limit");
 		release_callbacks();
+		release_hold();
 		return;
 	}
 	JSValueRef failure = nullptr;
@@ -1396,6 +1498,7 @@ void Host::CompleteNetworkRequest(
 	if (response == nullptr) {
 		reject_with("cannot make the network response");
 		release_callbacks();
+		release_hold();
 		return;
 	}
 	loop.ProtectTracked(response);
@@ -1448,6 +1551,7 @@ void Host::CompleteNetworkRequest(
 		loop.UnprotectTracked(response);
 		reject_with("cannot make the network response");
 		release_callbacks();
+		release_hold();
 		return;
 	}
 	if (resolve != nullptr) {
@@ -1457,6 +1561,7 @@ void Host::CompleteNetworkRequest(
 	}
 	loop.UnprotectTracked(response);
 	release_callbacks();
+	release_hold();
 }
 
 void Host::ClearNetworkRequestsForLoop(EventLoop& loop) {
@@ -1473,7 +1578,9 @@ void Host::ClearNetworkRequestsForLoop(EventLoop& loop) {
 		}
 	}
 	for (const auto& waiter : waiters) {
-		if (waiter == nullptr || waiter->settled.exchange(true, std::memory_order_acq_rel)) continue;
+		if (waiter == nullptr) continue;
+		waiter->hold.reset();
+		if (waiter->settled.exchange(true, std::memory_order_acq_rel)) continue;
 		if (waiter->resolve != nullptr) loop.UnprotectTracked(waiter->resolve);
 		if (waiter->reject != nullptr) loop.UnprotectTracked(waiter->reject);
 		waiter->resolve = nullptr;

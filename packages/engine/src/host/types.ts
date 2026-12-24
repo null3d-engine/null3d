@@ -1,4 +1,6 @@
 /// <reference types="@webgpu/types" />
+import type { HostURLSearchParams } from './url.ts';
+
 // The host interface: what the engine's TypeScript asks of the platform it runs on. The web side
 // delegates to the browser's own calls; the native side uses the JavaScriptCore host hooks and the
 // helpers in this folder. Engine and add-on code imports this folder instead of browser globals.
@@ -536,6 +538,9 @@ export interface NativeNetworkRequest {
 	readonly method: string;
 	readonly url: string;
 	readonly headers: readonly (readonly [string, string])[];
+	readonly body?: ArrayBuffer;
+	readonly keepalive?: boolean;
+	readonly redirect?: 'follow' | 'error';
 }
 
 export interface NativeNetworkResponse {
@@ -680,14 +685,22 @@ export interface HostResponseLike {
 
 export type HostResponseBody = string | ArrayBuffer | ArrayBufferView | HostBlobLike | null;
 
+/** A request body the host fetch accepts, including the native URLSearchParams type. */
+export type HostRequestBody = HostResponseBody | HostURLSearchParams;
+
 /** The options of the host's fetch. */
 export interface HostRequestInit {
 	method?: string;
 	headers?: HostHeadersInit;
-	body?: HostResponseBody;
+	body?: HostRequestBody;
 	signal?: HostAbortSignalLike;
+	redirect?: string;
+	credentials?: string;
+	mode?: string;
 	cache?: string;
 	priority?: string;
+	integrity?: string;
+	keepalive?: boolean;
 	[key: string]: unknown;
 }
 

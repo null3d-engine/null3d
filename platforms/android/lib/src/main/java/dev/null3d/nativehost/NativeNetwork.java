@@ -7,40 +7,58 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import okhttp3.Call;
+import okhttp3.CookieJar;
+import okhttp3.Headers;
+import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okio.BufferedSink;
 
 /**
- * Runs buffered HTTP and HTTPS GET and HEAD requests on worker threads, away from the UI and
- * JavaScript threads. Redirects, cancellation and the body limit are handled here; completions are
- * called once per request with the response fields and bytes.
+ * Runs buffered HTTP and HTTPS requests on worker threads, away from the UI and JavaScript
+ * threads. Methods, bodies, headers, redirects, cancellation and the body limits are handled here;
+ * completions are called once per request with the response fields and bytes.
  */
 public final class NativeNetwork {
     /** The largest buffered response body; larger responses fail instead of truncating. */
     public static final long MAX_BODY_BYTES = 64L * 1024L * 1024L;
 
-    static final int MAX_REDIRECTS = 5;
+    /** The largest request body accepted from the native host; larger bodies fail at the call. */
+    public static final long MAX_REQUEST_BODY_BYTES = 64L * 1024L * 1024L;
+
+    static final int MAX_REDIRECTS = 20;
     static final int WORKER_COUNT = 4;
     private static final int CONNECT_TIMEOUT_MS = 30_000;
     private static final int READ_TIMEOUT_MS = 60_000;
+    private static final int WRITE_TIMEOUT_MS = 60_000;
     private static final int READ_BUFFER_BYTES = 16 * 1024;
     private static final String[] NO_HEADERS = new String[0];
     private static final byte[] NO_BODY = new byte[0];
+
+    private static final String[] BODY_HEADER_NAMES = {
+        "content-type",
+        "content-language",
+        "content-encoding",
+        "content-location",
+        "content-length",
+    };
 
     /** Receives one completion for each request. */
     interface OutcomeSink {
@@ -220,28 +238,86 @@ public final class NativeNetwork {
         final String method;
         final String url;
         final String[] headers;
+        final byte[] body;
+        final boolean hasBody;
+        final boolean bodyTooLarge;
+        final boolean followRedirects;
         boolean started;
         boolean finished;
         boolean cancelled;
-        HttpURLConnection connection;
-        InputStream stream;
+        Call call;
         Future<?> future;
         Thread worker;
 
-        RequestState(long id, String method, String url, String[] headers) {
+        RequestState(
+                long id,
+                String method,
+                String url,
+                String[] headers,
+                byte[] body,
+                boolean hasBody,
+                boolean bodyTooLarge,
+                boolean followRedirects) {
             this.id = id;
             this.method = method;
             this.url = url;
             this.headers = headers;
+            this.body = body;
+            this.hasBody = hasBody;
+            this.bodyTooLarge = bodyTooLarge;
+            this.followRedirects = followRedirects;
+        }
+    }
+
+    /** The method, URL, headers and body of one redirect hop. */
+    private static final class Hop {
+        HttpUrl url;
+        String method;
+        boolean hasBody;
+        byte[] body;
+        List<Header> headers;
+
+        Hop(HttpUrl url, String method, boolean hasBody, byte[] body, List<Header> headers) {
+            this.url = url;
+            this.method = method;
+            this.hasBody = hasBody;
+            this.body = body;
+            this.headers = headers;
+        }
+    }
+
+    /** Sends raw request bytes with no content type so OkHttp never invents one. */
+    private static final class ByteBody extends RequestBody {
+        private final byte[] bytes;
+
+        ByteBody(byte[] bytes) {
+            this.bytes = bytes;
+        }
+
+        @Override
+        public MediaType contentType() {
+            return null;
+        }
+
+        @Override
+        public long contentLength() {
+            return bytes.length;
+        }
+
+        @Override
+        public void writeTo(BufferedSink sink) throws IOException {
+            sink.write(bytes);
         }
     }
 
     private final OutcomeSink sink;
     private final long maxBodyBytes;
     private final int maxRedirects;
+    private final OkHttpClient client;
     private final Object lock = new Object();
     private final Object sinkGuard = new Object();
     private final Map<Long, RequestState> active = new HashMap<>();
+    private final Map<Long, Boolean> pendingFollowRedirects = new HashMap<>();
     private final ExecutorService workers;
     private final ExecutorService cancellations;
     private boolean closed;
@@ -265,22 +341,77 @@ public final class NativeNetwork {
                                 outcome.body,
                                 outcome.error),
                 MAX_BODY_BYTES,
-                MAX_REDIRECTS);
+                MAX_REDIRECTS,
+                CONNECT_TIMEOUT_MS,
+                READ_TIMEOUT_MS,
+                WRITE_TIMEOUT_MS);
     }
 
     NativeNetwork(OutcomeSink sink) {
-        this(sink, MAX_BODY_BYTES, MAX_REDIRECTS);
+        this(
+                sink,
+                MAX_BODY_BYTES,
+                MAX_REDIRECTS,
+                CONNECT_TIMEOUT_MS,
+                READ_TIMEOUT_MS,
+                WRITE_TIMEOUT_MS);
     }
 
     NativeNetwork(OutcomeSink sink, long maxBodyBytes, int maxRedirects) {
+        this(
+                sink,
+                maxBodyBytes,
+                maxRedirects,
+                CONNECT_TIMEOUT_MS,
+                READ_TIMEOUT_MS,
+                WRITE_TIMEOUT_MS);
+    }
+
+    NativeNetwork(
+            OutcomeSink sink,
+            long maxBodyBytes,
+            int maxRedirects,
+            int connectTimeoutMs,
+            int readTimeoutMs,
+            int writeTimeoutMs) {
         if (sink == null) throw new IllegalArgumentException("the outcome sink is null");
         if (maxBodyBytes <= 0) throw new IllegalArgumentException("the body limit must be positive");
         if (maxRedirects < 0) throw new IllegalArgumentException("the redirect limit must not be negative");
+        if (connectTimeoutMs <= 0 || readTimeoutMs <= 0 || writeTimeoutMs <= 0) {
+            throw new IllegalArgumentException("the timeouts must be positive");
+        }
         this.sink = sink;
         this.maxBodyBytes = maxBodyBytes;
         this.maxRedirects = maxRedirects;
+        this.client = buildClient(connectTimeoutMs, readTimeoutMs, writeTimeoutMs);
         this.workers = Executors.newFixedThreadPool(WORKER_COUNT, daemonFactory("null3d-network-"));
         this.cancellations = Executors.newCachedThreadPool(daemonFactory("null3d-network-cancel-"));
+    }
+
+    private static OkHttpClient buildClient(
+            int connectTimeoutMs, int readTimeoutMs, int writeTimeoutMs) {
+        return new OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .cookieJar(CookieJar.NO_COOKIES)
+                .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(writeTimeoutMs, TimeUnit.MILLISECONDS)
+                .addNetworkInterceptor(
+                        chain -> {
+                            final Response response = chain.proceed(chain.request());
+                            if (response.code() == 503
+                                    && "0".equals(trimmed(response.header("Retry-After")))) {
+                                return response.newBuilder().removeHeader("Retry-After").build();
+                            }
+                            return response;
+                        })
+                .build();
+    }
+
+    private static String trimmed(String value) {
+        return value == null ? null : value.trim();
     }
 
     private static ThreadFactory daemonFactory(String prefix) {
@@ -293,20 +424,45 @@ public final class NativeNetwork {
     }
 
     /**
-     * Starts one request. The method, URL and headers come from the native host; headers hold
+     * Sets whether the request with this id follows redirects. The mode is consumed by the next
+     * fetch for the same id; a request without a stored mode follows redirects.
+     */
+    public void setFollowRedirects(long id, boolean follow) {
+        synchronized (lock) {
+            if (closed) return;
+            pendingFollowRedirects.put(id, follow);
+        }
+    }
+
+    /**
+     * Starts one request. A null body means no body; a non-null body, including an empty array, is
+     * sent as the request body. The method, URL and headers come from the native host; headers hold
      * alternating names and values.
      */
-    public void fetch(long id, String method, String url, String[] headers) {
+    public void fetch(long id, String method, String url, String[] headers, byte[] body) {
         final String[] copiedHeaders = headers == null ? NO_HEADERS : headers.clone();
+        final boolean hasBody = body != null;
+        final boolean bodyTooLarge = hasBody && body.length > MAX_REQUEST_BODY_BYTES;
+        final byte[] copiedBody = hasBody && !bodyTooLarge ? body.clone() : null;
         final RequestState state;
         final boolean duplicate;
         synchronized (lock) {
+            final Boolean pending = pendingFollowRedirects.remove(id);
             if (closed) return;
             if (active.containsKey(id)) {
                 state = null;
                 duplicate = true;
             } else {
-                state = new RequestState(id, method, url, copiedHeaders);
+                state =
+                        new RequestState(
+                                id,
+                                method,
+                                url,
+                                copiedHeaders,
+                                copiedBody,
+                                hasBody,
+                                bodyTooLarge,
+                                pending == null || pending);
                 active.put(id, state);
                 duplicate = false;
             }
@@ -322,6 +478,10 @@ public final class NativeNetwork {
                 if (state.finished) future.cancel(false);
             }
         } catch (RejectedExecutionException failure) {
+            synchronized (lock) {
+                state.finished = true;
+                if (active.get(id) == state) active.remove(id);
+            }
             completeTransient(Outcome.error(id, "the network worker is not available"));
         }
     }
@@ -336,7 +496,7 @@ public final class NativeNetwork {
 
     private void cancelRequest(long id) {
         final RequestState state;
-        final HttpURLConnection connection;
+        final Call call;
         final Future<?> future;
         final Thread worker;
         final boolean deliver;
@@ -346,16 +506,16 @@ public final class NativeNetwork {
             state.cancelled = true;
             state.finished = true;
             active.remove(id);
-            connection = state.connection;
+            call = state.call;
             future = state.future;
             worker = state.worker;
-            state.connection = null;
+            state.call = null;
             state.future = null;
             state.worker = null;
             deliver = !closed;
         }
         if (deliver) callSink(Outcome.cancelled(state.id));
-        if (connection != null) connection.disconnect();
+        if (call != null) call.cancel();
         if (future != null) future.cancel(true);
         if (worker != null && worker != Thread.currentThread()) worker.interrupt();
     }
@@ -365,7 +525,7 @@ public final class NativeNetwork {
      * for its server cannot be woken. It ends by itself, and the close of the game does not wait for it.
      */
     public void close() {
-        final List<HttpURLConnection> connections = new ArrayList<>();
+        final List<Call> calls = new ArrayList<>();
         final List<Future<?>> futures = new ArrayList<>();
         final List<Thread> threads = new ArrayList<>();
         synchronized (lock) {
@@ -374,18 +534,18 @@ public final class NativeNetwork {
             for (RequestState state : active.values()) {
                 state.cancelled = true;
                 state.finished = true;
-                if (state.connection != null) connections.add(state.connection);
+                if (state.call != null) calls.add(state.call);
                 if (state.future != null) futures.add(state.future);
                 if (state.worker != null) threads.add(state.worker);
-                state.connection = null;
-                state.stream = null;
+                state.call = null;
                 state.future = null;
                 state.worker = null;
             }
             active.clear();
+            pendingFollowRedirects.clear();
         }
         closeSink();
-        for (HttpURLConnection connection : connections) connection.disconnect();
+        for (Call call : calls) call.cancel();
         for (Future<?> future : futures) future.cancel(true);
         for (Thread thread : threads) {
             if (thread != Thread.currentThread()) thread.interrupt();
@@ -467,48 +627,60 @@ public final class NativeNetwork {
     }
 
     private Outcome perform(RequestState state) throws Exception {
-        final String method =
-                state.method == null ? "" : state.method.trim().toUpperCase(Locale.ROOT);
-        if (!"GET".equals(method) && !"HEAD".equals(method)) {
-            throw new NetworkFailure("network fetch supports only GET and HEAD");
+        final String method = normalizeMethod(state.method);
+        if (("GET".equals(method) || "HEAD".equals(method)) && state.hasBody) {
+            throw new NetworkFailure("network fetch cannot send a request body with GET or HEAD");
         }
-        URI current = parseInitialUri(state.url);
-        List<Header> headers = parseHeaders(state.headers);
-        final Set<String> visited = new HashSet<>();
-        visited.add(normalizeKey(current));
+        if (state.bodyTooLarge) {
+            throw new NetworkFailure(
+                    "request body exceeds the " + MAX_REQUEST_BODY_BYTES + "-byte limit");
+        }
+        final HttpUrl initial = parseInitialUrl(state.url);
+        final List<Header> headers = parseHeaders(state.headers);
+        final Hop hop =
+                new Hop(
+                        initial,
+                        method,
+                        state.hasBody,
+                        state.hasBody ? state.body : null,
+                        headers);
         int redirects = 0;
         boolean redirected = false;
         for (;;) {
             if (isFinished(state)) return null;
-            final URI uri = current;
-            HttpURLConnection connection = null;
-            InputStream stream = null;
+            final Request request;
+            try {
+                request = buildRequest(hop);
+            } catch (IllegalArgumentException failure) {
+                throw new NetworkFailure(
+                        failure.getMessage() == null
+                                ? "invalid network request"
+                                : failure.getMessage());
+            }
+            final Call call = client.newCall(request);
+            synchronized (lock) {
+                if (closed || state.finished || state.cancelled) return null;
+                state.call = call;
+            }
+            Response response = null;
             try {
                 try {
-                    final URL url = uri.toURL();
-                    connection = (HttpURLConnection) url.openConnection();
-                } catch (IllegalArgumentException failure) {
-                    throw new NetworkFailure("invalid network URL: " + state.url);
-                } catch (ClassCastException failure) {
-                    throw new NetworkFailure("invalid network URL: " + state.url);
+                    response = call.execute();
+                } catch (IOException failure) {
+                    if (isFinished(state)) return null;
+                    throw failure;
+                } catch (RuntimeException failure) {
+                    if (isFinished(state)) return null;
+                    throw failure;
                 }
-                connection.setInstanceFollowRedirects(false);
-                connection.setUseCaches(false);
-                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                connection.setReadTimeout(READ_TIMEOUT_MS);
-                connection.setDoInput(true);
-                connection.setDoOutput(false);
-                connection.setRequestMethod(method);
-                for (Header header : headers) {
-                    connection.addRequestProperty(header.name, header.value);
-                }
-                synchronized (lock) {
-                    if (state.finished || state.cancelled) return null;
-                    state.connection = connection;
-                }
-                final int status = connection.getResponseCode();
                 if (isFinished(state)) return null;
-                if (isRedirectStatus(status)) {
+                final int status = response.code();
+                final String statusText = response.message() == null ? "" : response.message();
+                final String location =
+                        isRedirectStatus(status) ? response.header("Location") : null;
+                if (state.followRedirects
+                        && isRedirectStatus(status)
+                        && location != null) {
                     if (redirects >= maxRedirects) {
                         throw new NetworkFailure(
                                 "too many redirects from "
@@ -517,121 +689,177 @@ public final class NativeNetwork {
                                         + maxRedirects
                                         + ")");
                     }
-                    final String location = connection.getHeaderField("Location");
-                    if (location == null || location.isEmpty()) {
-                        throw new NetworkFailure(
-                                "redirect response from " + uri + " has no location header");
-                    }
-                    final URI next = resolveRedirect(uri, location);
-                    final String nextKey = normalizeKey(next);
-                    if (!visited.add(nextKey)) {
-                        throw new NetworkFailure("redirect loop at " + next);
-                    }
-                    if (!sameOrigin(uri, next)) headers = stripSensitiveHeaders(headers);
+                    final HttpUrl next = resolveRedirect(hop.url, location);
+                    applyRedirect(hop, status, next);
                     redirects++;
                     redirected = true;
-                    current = next;
                     continue;
                 }
-                final String responseMessage = connection.getResponseMessage();
-                final String statusText = responseMessage == null ? "" : responseMessage;
-                final List<Header> responseHeaders = readResponseHeaders(connection);
-                final long declaredLength = connection.getContentLengthLong();
-                if ("GET".equals(method) && declaredLength > maxBodyBytes) {
-                    throw new NetworkFailure(oversizeMessage(uri));
-                }
-                byte[] body = NO_BODY;
-                if ("GET".equals(method)) {
-                    final InputStream input =
-                            status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-                    if (input != null) {
-                        stream = input;
-                        synchronized (lock) {
-                            if (state.finished || state.cancelled) return null;
-                            state.stream = stream;
-                        }
-                        final BodyStore output = new BodyStore();
-                        final byte[] buffer = new byte[READ_BUFFER_BYTES];
-                        long total = 0;
-                        try {
-                            for (;;) {
-                                if (isFinished(state)) return null;
-                                final int read = stream.read(buffer);
-                                if (read < 0) break;
-                                if (read == 0) continue;
-                                total += read;
-                                if (total > maxBodyBytes) {
-                                    throw new NetworkFailure(oversizeMessage(uri));
-                                }
-                                output.write(buffer, 0, read);
-                            }
-                            try {
-                                body = output.toByteArray();
-                            } catch (OutOfMemoryError failure) {
-                                throw new NetworkFailure(
-                                        "response body from " + uri + " does not fit in the Java heap");
-                            }
-                        } finally {
-                            output.close();
-                        }
-                    }
-                }
+                final List<Header> responseHeaders = readResponseHeaders(response.headers());
+                final byte[] body = readResponseBody(state, response, hop);
                 if (isFinished(state)) return null;
                 return Outcome.success(
                         state.id,
                         status,
                         statusText,
-                        uri.toString(),
+                        hop.url.toString(),
                         redirected,
                         encodeHeaders(responseHeaders),
                         body);
             } finally {
-                closeQuietly(stream);
-                if (connection != null) connection.disconnect();
+                if (response != null) response.close();
                 synchronized (lock) {
-                    if (state.connection == connection) state.connection = null;
-                    if (state.stream == stream) state.stream = null;
+                    if (state.call == call) state.call = null;
                 }
             }
         }
     }
 
-    private static URI parseInitialUri(String url) throws NetworkFailure {
-        if (url == null || url.isEmpty()) throw new NetworkFailure("network URL is empty");
-        final URI uri;
-        try {
-            uri = new URI(url);
-        } catch (URISyntaxException failure) {
-            throw new NetworkFailure("invalid network URL: " + url);
+    private Request buildRequest(Hop hop) {
+        final Request.Builder builder = new Request.Builder().url(hop.url);
+        for (Header header : hop.headers) builder.addHeader(header.name, header.value);
+        RequestBody body = null;
+        if (hop.hasBody) {
+            body = new ByteBody(hop.body == null ? NO_BODY : hop.body);
+        } else if (requiresRequestBody(hop.method)) {
+            body = new ByteBody(NO_BODY);
         }
-        if (uri.getScheme() == null || uri.getHost() == null || uri.getHost().isEmpty()) {
-            throw new NetworkFailure("invalid network URL: " + url);
-        }
-        final String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!"http".equals(scheme) && !"https".equals(scheme)) {
-            throw new NetworkFailure(
-                    "network fetch supports only http and https URLs, not " + uri.getScheme());
-        }
-        return uri.normalize();
+        builder.method(hop.method, body);
+        return builder.build();
     }
 
-    private static URI resolveRedirect(URI base, String location) throws NetworkFailure {
-        final URI resolved;
+    private static boolean requiresRequestBody(String method) {
+        return "POST".equals(method)
+                || "PUT".equals(method)
+                || "PATCH".equals(method)
+                || "PROPPATCH".equals(method)
+                || "REPORT".equals(method);
+    }
+
+    private byte[] readResponseBody(RequestState state, Response response, Hop hop)
+            throws Exception {
+        if ("HEAD".equals(hop.method)) return NO_BODY;
+        final int status = response.code();
+        if (status == 204 || status == 304) return NO_BODY;
+        final ResponseBody responseBody = response.body();
+        if (responseBody == null) return NO_BODY;
+        final long declaredLength = responseBody.contentLength();
+        if (declaredLength > maxBodyBytes) {
+            throw new NetworkFailure(oversizeMessage(hop.url));
+        }
+        final BodyStore output = new BodyStore();
+        try (InputStream input = responseBody.byteStream()) {
+            final byte[] buffer = new byte[READ_BUFFER_BYTES];
+            long total = 0;
+            for (;;) {
+                if (isFinished(state)) return null;
+                final int read = input.read(buffer);
+                if (read < 0) break;
+                if (read == 0) continue;
+                total += read;
+                if (total > maxBodyBytes) {
+                    throw new NetworkFailure(oversizeMessage(hop.url));
+                }
+                output.write(buffer, 0, read);
+            }
+            try {
+                return output.toByteArray();
+            } catch (OutOfMemoryError failure) {
+                throw new NetworkFailure(
+                        "response body from " + hop.url + " does not fit in the Java heap");
+            }
+        } finally {
+            output.close();
+        }
+    }
+
+    private static void applyRedirect(Hop hop, int status, HttpUrl next) {
+        boolean dropBody = false;
+        if (status == 301 || status == 302) {
+            if ("POST".equals(hop.method)) {
+                hop.method = "GET";
+                dropBody = true;
+            }
+        } else if (status == 303) {
+            if (!"GET".equals(hop.method) && !"HEAD".equals(hop.method)) {
+                hop.method = "GET";
+                dropBody = true;
+            }
+        }
+        if (!sameOrigin(hop.url, next)) hop.headers = stripSensitiveHeaders(hop.headers);
+        if (dropBody) {
+            hop.hasBody = false;
+            hop.body = null;
+            hop.headers = dropBodyHeaders(hop.headers);
+        }
+        hop.url = next;
+    }
+
+    private static HttpUrl parseInitialUrl(String url) throws NetworkFailure {
+        if (url == null || url.isEmpty()) throw new NetworkFailure("network URL is empty");
+        final String scheme = absoluteScheme(url);
+        if (scheme == null) throw new NetworkFailure("invalid network URL: " + url);
+        if (!isHttpScheme(scheme)) {
+            throw new NetworkFailure(
+                    "network fetch supports only http and https URLs, not " + scheme);
+        }
+        final HttpUrl parsed;
         try {
-            resolved = base.resolve(location).normalize();
+            parsed = HttpUrl.parse(url);
+        } catch (IllegalArgumentException failure) {
+            throw new NetworkFailure("invalid network URL: " + url);
+        }
+        if (parsed == null || parsed.host().isEmpty()) {
+            throw new NetworkFailure("invalid network URL: " + url);
+        }
+        return stripFragment(parsed);
+    }
+
+    private static HttpUrl resolveRedirect(HttpUrl base, String location) throws NetworkFailure {
+        final HttpUrl resolved;
+        try {
+            resolved = base.resolve(location);
         } catch (IllegalArgumentException failure) {
             throw new NetworkFailure("invalid redirect URL from " + base + ": " + location);
         }
-        if (resolved.getScheme() == null
-                || resolved.getHost() == null
-                || resolved.getHost().isEmpty()) {
+        if (resolved == null || resolved.host().isEmpty()) {
+            final String scheme = absoluteScheme(location);
+            if (scheme != null && !isHttpScheme(scheme)) {
+                throw new NetworkFailure("redirect to unsupported URL scheme: " + scheme);
+            }
             throw new NetworkFailure("invalid redirect URL from " + base + ": " + location);
         }
-        final String scheme = resolved.getScheme().toLowerCase(Locale.ROOT);
-        if (!"http".equals(scheme) && !"https".equals(scheme)) {
-            throw new NetworkFailure("redirect to unsupported URL scheme: " + resolved.getScheme());
+        if (!isHttpScheme(resolved.scheme())) {
+            throw new NetworkFailure("redirect to unsupported URL scheme: " + resolved.scheme());
         }
-        return resolved;
+        return stripFragment(resolved);
+    }
+
+    private static HttpUrl stripFragment(HttpUrl url) {
+        return url.fragment() == null ? url : url.newBuilder().fragment(null).build();
+    }
+
+    private static String absoluteScheme(String url) {
+        if (url == null || url.isEmpty()) return null;
+        final char first = url.charAt(0);
+        if (!((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))) return null;
+        for (int index = 1; index < url.length(); index++) {
+            final char c = url.charAt(index);
+            if (c == ':') return url.substring(0, index).toLowerCase(Locale.ROOT);
+            if (!((c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '+'
+                    || c == '-'
+                    || c == '.')) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isHttpScheme(String scheme) {
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
     }
 
     private static boolean isRedirectStatus(int status) {
@@ -642,38 +870,65 @@ public final class NativeNetwork {
                 || status == 308;
     }
 
-    private static boolean sameOrigin(URI first, URI second) {
-        return first.getScheme() != null
-                && second.getScheme() != null
-                && first.getScheme().equalsIgnoreCase(second.getScheme())
-                && first.getHost() != null
-                && second.getHost() != null
-                && first.getHost().equalsIgnoreCase(second.getHost())
-                && effectivePort(first) == effectivePort(second);
+    static boolean sameOrigin(HttpUrl first, HttpUrl second) {
+        return first.scheme().equalsIgnoreCase(second.scheme())
+                && first.host().equalsIgnoreCase(second.host())
+                && first.port() == second.port();
     }
 
-    private static int effectivePort(URI uri) {
-        if (uri.getPort() != -1) return uri.getPort();
-        final String scheme = uri.getScheme();
-        if ("https".equalsIgnoreCase(scheme)) return 443;
-        if ("http".equalsIgnoreCase(scheme)) return 80;
-        return -1;
+    private static String normalizeMethod(String method) throws NetworkFailure {
+        if (method == null || method.isEmpty()) {
+            throw new NetworkFailure("network fetch method is empty");
+        }
+        if (!isToken(method)) {
+            throw new NetworkFailure("invalid network fetch method: " + method);
+        }
+        final String upper = method.toUpperCase(Locale.ROOT);
+        if ("TRACE".equals(upper) || "CONNECT".equals(upper) || "TRACK".equals(upper)) {
+            throw new NetworkFailure("network fetch method " + method + " is forbidden");
+        }
+        if ("GET".equals(upper)
+                || "HEAD".equals(upper)
+                || "POST".equals(upper)
+                || "PUT".equals(upper)
+                || "DELETE".equals(upper)
+                || "OPTIONS".equals(upper)) {
+            return upper;
+        }
+        return method;
     }
 
-    private static String normalizeKey(URI uri) {
-        final String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        final String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-        final String path = uri.getRawPath() == null || uri.getRawPath().isEmpty()
-                ? "/"
-                : uri.getRawPath();
-        final String query = uri.getRawQuery();
-        return scheme
-                + "://"
-                + host
-                + ":"
-                + effectivePort(uri)
-                + path
-                + (query == null ? "" : "?" + query);
+    private static boolean isToken(String text) {
+        if (text.isEmpty()) return false;
+        for (int index = 0; index < text.length(); index++) {
+            final char c = text.charAt(index);
+            if ((c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')) {
+                continue;
+            }
+            switch (c) {
+                case '!':
+                case '#':
+                case '$':
+                case '%':
+                case '&':
+                case '\'':
+                case '*':
+                case '+':
+                case '-':
+                case '.':
+                case '^':
+                case '_':
+                case '`':
+                case '|':
+                case '~':
+                    continue;
+                default:
+                    return false;
+            }
+        }
+        return true;
     }
 
     private static List<Header> parseHeaders(String[] flat) throws NetworkFailure {
@@ -691,9 +946,41 @@ public final class NativeNetwork {
             if (hasHeaderBreak(name) || hasHeaderBreak(value)) {
                 throw new NetworkFailure("network request headers cannot contain control characters");
             }
+            if (isForbiddenHeader(name)) continue;
+            if (!isToken(name)) {
+                throw new NetworkFailure("invalid network request header name: " + name);
+            }
             headers.add(new Header(name, value));
         }
         return headers;
+    }
+
+    private static boolean isForbiddenHeader(String name) {
+        final String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("proxy-") || lower.startsWith("sec-")) return true;
+        switch (lower) {
+            case "accept-charset":
+            case "access-control-request-headers":
+            case "access-control-request-method":
+            case "connection":
+            case "content-length":
+            case "cookie":
+            case "cookie2":
+            case "date":
+            case "dnt":
+            case "expect":
+            case "host":
+            case "keep-alive":
+            case "referer":
+            case "te":
+            case "trailer":
+            case "transfer-encoding":
+            case "upgrade":
+            case "via":
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static boolean hasHeaderBreak(String text) {
@@ -714,21 +1001,28 @@ public final class NativeNetwork {
         return kept;
     }
 
-    private static List<Header> readResponseHeaders(HttpURLConnection connection) {
-        final List<Header> headers = new ArrayList<>();
-        final Map<String, List<String>> fields = connection.getHeaderFields();
-        if (fields == null) return headers;
-        for (Map.Entry<String, List<String>> entry : fields.entrySet()) {
-            final String name = entry.getKey();
-            if (name == null) continue;
-            final List<String> values = entry.getValue();
-            if (values == null) continue;
-            for (String value : values) {
-                if (value == null) continue;
-                headers.add(new Header(name, value));
+    private static List<Header> dropBodyHeaders(List<Header> headers) {
+        final List<Header> kept = new ArrayList<>(headers.size());
+        for (Header header : headers) {
+            final String lower = header.name.toLowerCase(Locale.ROOT);
+            boolean drop = false;
+            for (String name : BODY_HEADER_NAMES) {
+                if (name.equals(lower)) {
+                    drop = true;
+                    break;
+                }
             }
+            if (!drop) kept.add(header);
         }
-        return headers;
+        return kept;
+    }
+
+    private static List<Header> readResponseHeaders(Headers headers) {
+        final List<Header> result = new ArrayList<>(headers.size());
+        for (int index = 0; index < headers.size(); index++) {
+            result.add(new Header(headers.name(index), headers.value(index)));
+        }
+        return result;
     }
 
     private static String[] encodeHeaders(List<Header> headers) {
@@ -740,7 +1034,7 @@ public final class NativeNetwork {
         return flat;
     }
 
-    private String oversizeMessage(URI uri) {
+    private String oversizeMessage(HttpUrl uri) {
         return "response body from "
                 + uri
                 + " exceeds the "
@@ -756,14 +1050,6 @@ public final class NativeNetwork {
             return type.isEmpty() ? "network request failed" : type;
         }
         return type.isEmpty() ? message : type + ": " + message;
-    }
-
-    private static void closeQuietly(InputStream stream) {
-        if (stream == null) return;
-        try {
-            stream.close();
-        } catch (IOException ignored) {
-        }
     }
 
     private static native void nativeComplete(

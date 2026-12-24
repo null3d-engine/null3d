@@ -211,6 +211,42 @@ function handle(message) {
 			host.postToMain({ kind: 'saved' });
 			break;
 		}
+		case 'network-hold': {
+			const request = {
+				id: message.id,
+				method: 'POST',
+				url: 'https://example.test/worker-hold',
+				headers: [],
+			};
+			if (message.body !== null && message.body !== undefined) {
+				request.body = new Uint8Array(message.body).buffer;
+			}
+			if (message.keepalive === true) request.keepalive = true;
+			host.network.networkFetch(request).then(
+				async (response) => {
+					if (message.save === true) {
+						await host.saves.set(
+							'net-worker-hold',
+							'answer-' + message.id,
+							'worker-' + response.status,
+						);
+					}
+					host.postToMain({
+						kind: 'network-done',
+						id: message.id,
+						status: response.status,
+					});
+				},
+				(error) => {
+					host.postToMain({
+						kind: 'network-error',
+						id: message.id,
+						message: String((error && error.message) || error),
+					});
+				},
+			);
+			break;
+		}
 		case 'endless': {
 			let count = 0;
 			host.setInterval(() => {

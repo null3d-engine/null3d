@@ -348,6 +348,7 @@ private:
 		uint64_t id = 0;
 		uint64_t platform_id = 0;
 		std::string url;
+		std::shared_ptr<void> hold;
 	};
 	JSValueRef MakeViewInfoValue(
 		JSContextRef context, const ViewInfo& info, JSValueRef* exception);

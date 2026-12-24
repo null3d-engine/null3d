@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug test builds allow cleartext only to the loopback test server; other cleartext stays disabled. -->
+<!-- Debug test builds allow cleartext only to the loopback and cloud probe tunnel hosts; other cleartext stays disabled. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
@@ -9,5 +9,8 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">localhost</domain>
         <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">bs-local.com</domain>
+        <domain includeSubdomains="false">localhost.browserstack.com</domain>
+        <domain includeSubdomains="false">localhost.lambdatest.com</domain>
     </domain-config>
 </network-security-config>
