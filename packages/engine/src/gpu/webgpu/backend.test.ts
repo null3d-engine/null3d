@@ -395,6 +395,60 @@ describe('WebGPUBackend', () => {
 		expect(backend.counts.dispatches).toBe(1);
 	});
 
+	it('keeps a list waiting only for the pipelines that it dispatches or draws with, its bundles’ too', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		// The preset that runs has built its compute pipeline.
+		const running = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(running, 0, running.length);
+		await settle();
+		// A frame of another preset starts its pipelines ahead, a compute pipeline and the render
+		// pipeline of a bundle, which build until the test ends them.
+		const ends: (() => void)[] = [];
+		const later = () =>
+			new Promise((resolve) => ends.push(() => resolve({ getBindGroupLayout: () => ({}) })));
+		device.createComputePipelineAsync = later as unknown as GPUDevice['createComputePipelineAsync'];
+		device.createRenderPipelineAsync = later as unknown as GPUDevice['createRenderPipelineAsync'];
+		const ahead = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[3, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		replayFrom(backend, ahead, backend.prepare(ahead, 0, ahead.length), false);
+		expect(backend.building).toBe(true);
+		const dispatches = (id: number) =>
+			drawList(
+				[G.OP_BEGIN_COMPUTE_PASS],
+				[G.OP_SET_COMPUTE_PIPELINE, id],
+				[G.OP_DISPATCH, 1, 1, 1],
+				[G.OP_END_COMPUTE_PASS],
+			);
+		const bundle = drawList(
+			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+			[G.OP_EXECUTE_BUNDLES, 1, 5],
+			[G.OP_END_RENDER_PASS],
+		);
+		const waits = (words: Uint32Array) => backend.waitsFor(words, 0, words.length);
+		expect([waits(dispatches(1)), waits(dispatches(2)), waits(bundle)]).toEqual([
+			false,
+			true,
+			true,
+		]);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.building).toBe(false);
+		expect([waits(dispatches(2)), waits(bundle)]).toEqual([false, false]);
+	});
+
 	it('lists the pipelines that the lists before the first frame create, once', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);

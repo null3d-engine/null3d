@@ -14,7 +14,8 @@ import {
 import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
 
 /**
- * A backend whose pipelines build while `building` is true. Each list it prepares is seen with one
+ * A backend whose pipelines build while `building` is true, and whose lists draw with a pipeline
+ * that still builds while `drawsWithBuilding` is true as well. Each list it prepares is seen with one
  * pipeline op at its front, and each list it scans holds three, so a list that the sketch records
  * again after a prepare moves its draw section. It lists where each list it prepared starts, and
  * where each replay started.
@@ -22,6 +23,7 @@ import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from
 function fakeBackend() {
 	return {
 		building: false,
+		drawsWithBuilding: true,
 		pendingBuilds: 0,
 		holdBuilds: false,
 		replayed: 0,
@@ -43,6 +45,9 @@ function fakeBackend() {
 		},
 		restStart(_words: Uint32Array, start: number) {
 			return start + 3;
+		},
+		waitsFor() {
+			return this.building && this.drawsWithBuilding;
 		},
 		replay(
 			_words: Uint32Array,
@@ -254,6 +259,46 @@ describe('FrameReplay', () => {
 		// The hold ends once a frame has drawn with every pipeline built.
 		backend.building = true;
 		expect(replay.prepare(5)).toBe(true);
+	});
+
+	it('holds a frame only for the pipelines that it draws with, not for builds ahead for another preset', () => {
+		const { slots, backend, replay } = setup();
+		replay.replay(1);
+		// Another preset's pipelines build ahead, and a step of the governor holds frame 2, which
+		// draws with none of them.
+		backend.building = true;
+		backend.drawsWithBuilding = false;
+		Atomics.store(slots, Slot.PipelineHold, 2);
+		expect(replay.prepare(2)).toBe(true);
+		replay.replay(2);
+		expect(replay.prepare(3)).toBe(true);
+		// A frame that draws with a pipeline that still builds waits for it, though it built ahead.
+		Atomics.store(slots, Slot.PipelineHold, 4);
+		backend.drawsWithBuilding = true;
+		expect(replay.prepare(4)).toBe(false);
+		backend.drawsWithBuilding = false;
+		expect(replay.prepare(4)).toBe(true);
+	});
+
+	it('carries the hold of a load-only frame to the next frame that draws', () => {
+		const { slots, backend, replay } = setup();
+		replay.replay(1);
+		// A frame that builds ahead draws nothing, though an effect turned on in it.
+		backend.building = true;
+		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.PipelineHold, 2);
+		expect(replay.prepare(2)).toBe(true);
+		replay.replay(2, false);
+		expect(replay.prepare(3)).toBe(false);
+		backend.drawsWithBuilding = false;
+		expect(replay.prepare(3)).toBe(true);
+	});
+
+	it('holds the first frame for every build, also those that it draws with none of', () => {
+		const { backend, replay } = setup();
+		backend.building = true;
+		backend.drawsWithBuilding = false;
+		expect(replay.prepare(1)).toBe(false);
 	});
 
 	it('holds again for each new change, and never for the same one twice', () => {

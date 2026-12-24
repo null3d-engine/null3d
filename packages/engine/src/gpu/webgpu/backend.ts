@@ -1207,6 +1207,35 @@ export class WebGPUBackend {
 		return this.builds > 0;
 	}
 
+	/**
+	 * True while a pipeline that the list in `words[start, end)` draws or dispatches with is still
+	 * building, the pipelines of the bundles that it runs included. A pipeline that the list never
+	 * sets, such as one that a frame of another preset built ahead, keeps no frame waiting. Read it
+	 * after `building`. A pipeline that failed draws nothing, as one that builds does, so a list that
+	 * sets one waits until no build is left.
+	 */
+	waitsFor(words: Uint32Array, start: number, end: number): boolean {
+		if (this.builds === 0) return false;
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return false;
+			const op = header & 0xff;
+			if (op === G.OP_SET_PIPELINE) {
+				if (this.renderPipelines[words[i + 1] as number] === null) return true;
+			} else if (op === G.OP_SET_COMPUTE_PIPELINE) {
+				if (this.computePipelines[words[i + 1] as number] === null) return true;
+			} else if (op === G.OP_EXECUTE_BUNDLES) {
+				for (let k = 0; k < (words[i + 1] as number); k++) {
+					const bundle = this.bundles[words[i + 2 + k] as number];
+					if (bundle && this.waitsFor(bundle, 0, bundle.length)) return true;
+				}
+			}
+			i += length;
+		}
+		return false;
+	}
+
 	/** In development builds, the shaders whose pipelines took longest, with their times. */
 	slowestBuilds(): string[] | undefined {
 		return this.buildTimes?.slowest(

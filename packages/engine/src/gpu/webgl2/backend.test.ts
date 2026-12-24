@@ -682,6 +682,51 @@ describe('WebGL2Backend', () => {
 		expect(compiled('pass')).toBe(6);
 	});
 
+	it('keeps a list waiting only for the programs of the pipelines that it draws with', async () => {
+		const programs: object[] = [];
+		const linked = new Set<unknown>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0]);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + 1, { shader, pipeline: 'main' });
+		const create = (id: number, template: number) =>
+			Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
+			);
+		const waits = (id: number) =>
+			backend.waitsFor(Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), id), 0, 2);
+		// The preset that runs has linked the program of its pipeline.
+		const running = create(4, G.TEMPLATE_CUSTOM_FIRST);
+		backend.prepare(running, 0, running.length);
+		for (const program of programs) linked.add(program);
+		expect(backend.building).toBe(false);
+		// A frame of another preset starts its pipeline's program ahead.
+		const ahead = create(5, G.TEMPLATE_CUSTOM_FIRST + 1);
+		backend.prepare(ahead, 0, ahead.length);
+		expect(backend.building).toBe(true);
+		expect([waits(4), waits(5)]).toEqual([false, true]);
+		for (const program of programs) linked.add(program);
+		expect(backend.building).toBe(false);
+		expect(waits(5)).toBe(false);
+	});
+
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
 		let linked = false;
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };

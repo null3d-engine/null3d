@@ -5080,9 +5080,11 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(30_000),
 	);
 
-	it('holds no frame that builds ahead for the passes that another preset makes', async () => {
+	it('holds each frame whose passes change, a frame that builds ahead too, so the next drawn frame waits', async () => {
 		// Every frame finds new passes, as the frames that give add-on features another preset's
-		// settings do: their features make that preset's passes.
+		// settings do, and as a frame does where the sketch turns an effect on or off. The thread
+		// that draws carries the hold of a frame that builds ahead, which draws nothing, to the next
+		// frame that draws, and waits there only for the pipelines that frame draws with.
 		const passes = spyOn(Render.prototype, 'takeNewPipelines').mockReturnValue(true);
 		try {
 			const control = controlViews(createControlBuffer(false));
@@ -5111,9 +5113,9 @@ describe('SketchRunner and quality presets', () => {
 			stopDrawing();
 			held.add(Atomics.load(control.slots, Slot.PipelineHold));
 			expect(ahead.length).toBeGreaterThan(0);
-			expect(ahead.filter((frame) => held.has(frame))).toEqual([]);
-			// The frames that draw the running preset still hold for the passes that they found.
-			expect(held.size).toBeGreaterThan(2);
+			expect(ahead.filter((frame) => !held.has(frame))).toEqual([]);
+			// The frames that draw the running preset hold for the passes that they found as well.
+			expect(held.size).toBeGreaterThan(ahead.length + 2);
 		} finally {
 			passes.mockRestore();
 		}

@@ -926,6 +926,27 @@ export class WebGL2Backend {
 		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
 	}
 
+	/**
+	 * True while a pipeline that the list in `words[start, end)` draws with waits for its shader or
+	 * for its program's compile in the background. A pipeline that the list never sets, such as one
+	 * that a frame of another preset built ahead, keeps no frame waiting. Read it after `building`.
+	 */
+	waitsFor(words: Uint32Array, start: number, end: number): boolean {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return false;
+			if ((header & 0xff) === G.OP_SET_PIPELINE) {
+				const id = words[i + 1] as number;
+				if (this.parked.has(id)) return true;
+				const program = this.pipelines[id]?.program;
+				if (program && !this.compiled(program)) return true;
+			}
+			i += length;
+		}
+		return false;
+	}
+
 	/** In development builds, the shaders whose programs took longest, with their times. */
 	slowestBuilds(): string[] | undefined {
 		return this.buildTimes?.slowest((template) =>
