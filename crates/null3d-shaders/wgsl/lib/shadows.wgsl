@@ -845,7 +845,14 @@ fn sun_soft_clouds(relative: vec3f) -> f32 {
     if past < 1.0 {
         through = mix(sun_soft_cloud_layers(relative), through, past);
     }
-    // A point inside a layer takes the shadow of the part of the layer above it.
+    return sun_soft_cloud_open(through, relative);
+}
+
+/// The share of the sun's light left at the point at `relative` where each layer of clouds lets
+/// `through` pass along a whole ray. A point inside a layer takes the shadow of the part of the
+/// layer above it.
+fn sun_soft_cloud_open(through: vec4f, relative: vec3f) -> f32 {
+    let clouds = shadows.clouds;
     let above = clamp(clouds.above - clouds.climb * relative.y, vec4f(0.0), vec4f(1.0));
     let open = mix(vec4f(1.0), through, above);
     return 1.0 - clouds.along.w * (1.0 - open.x * open.y * open.z * open.w);

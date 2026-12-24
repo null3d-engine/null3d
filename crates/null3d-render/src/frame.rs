@@ -401,9 +401,16 @@ pub trait FrameBuilder {
     /// this device.
     fn max_sources(&self) -> u32;
     /// Makes room for a layout of `sources` sources in the tables and upload space that grow with
-    /// the scene, or fails when memory cannot grow for them. Called before the scene grows, so a
-    /// later frame never runs out of memory while it records.
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError>;
+    /// the scene, or fails when memory cannot grow for them. Called before the scene grows by the
+    /// rows `added`, whose arrays the caller then makes. A builder whose views cull on the CPU
+    /// checks here that memory also has room for the views' lists.
+    fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError>;
+    /// Notes that rows joined the scene after [`FrameBuilder::reserve_sources`] made room for them,
+    /// so a later call before the next frame counts them too. They are the rows of `batch`, or new
+    /// scene slots where it is [`Handle::NONE`].
+    fn note_added(&mut self, _batch: Handle, _added: &AddedRows) {}
+    /// Notes that `batch` left the scene, so its rows count no more.
+    fn note_removed(&mut self, _batch: Handle) {}
     /// Finds the frame's visible objects, where the builder does that on the CPU. The frame's
     /// `record` then draws them, and culls itself if this did not run for the frame.
     fn cull(&mut self, _input: &FrameInput<'_>) -> Result<(), RecordError> {
@@ -764,6 +771,17 @@ pub(crate) fn clamp_sampler(
             1,
         ],
     )?)
+}
+
+/// Rows that are about to join the scene.
+#[derive(Clone, Copy, Debug)]
+pub struct AddedRows {
+    pub rows: u32,
+    /// The engine id of the mesh that every row draws, or 0 for scene slots, whose objects come
+    /// later.
+    pub mesh: u32,
+    /// The bytes that the rows' own arrays take, which the caller asks for next.
+    pub bytes: u64,
 }
 
 /// The most bytes that a layout's rebuild asks for with plain pushes, for each source: its rows in
@@ -2594,12 +2612,6 @@ impl SceneSettings {
         let drawn = (self.fog_slices >> self.fog_halvings.min(31)).max(fog_volume::SLICES_PER_ROW);
         let [x, y, z, _] = self.lighting.sun_direction;
         let [r, g, b, _] = self.lighting.sun_color;
-        // One value for the whole view, so the fog's shaders read nothing more.
-        let through = if self.cloud_shading {
-            crate::cloud_shadow::light_through(self, at.map(|value| value as f32))
-        } else {
-            1.0
-        };
         Some(FogVolumeFrame {
             volumetric,
             slices: self.fog_slices,
@@ -2612,7 +2624,8 @@ impl SceneSettings {
             perspective: matches!(lens, Lens::Perspective(_)),
             camera: at,
             sun_direction: [x, y, z],
-            sun_color: [r * through, g * through, b * through],
+            sun_color: [r, g, b],
+            clouds: self.cloud_shadows.is_some(),
         })
     }
 
