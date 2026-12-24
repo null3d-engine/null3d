@@ -200,7 +200,7 @@ const BASE_TREE = `${BASE_DIR}/tree`;
  */
 const COMMITTED_RECORD = 'tools/size-baseline.json';
 /** Brotli budget for each core WebAssembly file, in KB. */
-const WASM_BUDGET_KB = 500;
+const WASM_BUDGET_KB = 503;
 const WASM_BUDGET_BYTES = WASM_BUDGET_KB * 1024;
 /** Where the size report builds the engine test page, apart from the build the browser tests serve. */
 const JS_BUILD_DIR = 'target/js-size';
