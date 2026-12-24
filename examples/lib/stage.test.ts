@@ -435,6 +435,24 @@ test("a scene's weather thickens the fog and dims the light, and clears again", 
 	expect(last.sunIntensity as number).toBeCloseTo(clearSun, 4);
 });
 
+test('the stage gives the direction toward the sun, above the horizon and under it', () => {
+	const { stage, frames } = staged();
+	for (const [mood, low, high] of [
+		['Midday', 0.8, 0.9],
+		['Golden', 0.05, 0.15],
+		['Dusk', -0.15, -0.05],
+		['Night', -1, -0.7],
+	] as const) {
+		stage.set(mood);
+		frames(240);
+		expect(Math.hypot(...stage.sunToward)).toBeCloseTo(1, 9);
+		expect(stage.sunToward[1]).toBeGreaterThan(low);
+		expect(stage.sunToward[1]).toBeLessThan(high);
+	}
+	// A frame reads one array, written in place.
+	expect(stage.sunToward).toBe(stage.sunToward);
+});
+
 test('open ground darkens from its day colour to a cool night colour as the lamps come on', () => {
 	// The day's own colour, untouched.
 	expect(nightAlbedo(0)).toEqual([1, 1, 1]);
