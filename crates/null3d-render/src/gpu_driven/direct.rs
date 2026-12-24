@@ -19,8 +19,9 @@ use std::collections::TryReserveError;
 
 use null3d_core::cells::{CELL_SHIFT, ORIGIN_CELL};
 use null3d_core::culling::{
-    BY_ROW, BucketedCull, CullRun, CullSet, CullView, Frustum, LevelChoice, LevelRows, NO_BUCKET,
-    RowBiases, RowCells, RowRadii, RowRanges, SetLayers, SetOrder, batch_ranges, cull_into_buckets,
+    BY_ROW, BucketedCull, CullRun, CullSet, CullSpace, CullView, Frustum, LevelChoice, LevelRows,
+    NO_BUCKET, RowBiases, RowCells, RowRadii, RowRanges, SetLayers, SetOrder, batch_ranges,
+    cull_into_buckets,
 };
 use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
@@ -66,6 +67,8 @@ struct ViewCull {
 #[derive(Default)]
 pub(super) struct Direct {
     views: Vec<ViewCull>,
+    /// The working space of the view being culled.
+    space: CullSpace,
     /// The runs of the view being culled.
     runs: Vec<CullRun>,
     /// The offsets from the frame's view to each cell in use.
@@ -212,9 +215,10 @@ impl Direct {
             .filter(|run| choice.run_looks_up(run.bucket, run.set))
             .count();
         let entry = &mut self.views[view.index()];
-        entry
-            .cull
-            .try_reserve(drawn.cull_rows(), runs.len() as u32, by_row as u32, buckets)
+        let rows = drawn.cull_rows();
+        self.space
+            .try_reserve(rows, runs.len() as u32, by_row as u32, buckets)
+            .and_then(|()| entry.cull.try_reserve(rows, buckets))
             .map_err(out_of_memory)?;
         let cull_view = CullView {
             frustum: &frame.frustum,
@@ -232,6 +236,7 @@ impl Direct {
             drawn.cull_buckets(),
             buckets,
             rows_look_up.then_some(&choice),
+            &mut self.space,
             cull,
         );
         let source_rows = SourceRows {

@@ -1015,6 +1015,12 @@ A feature that most pages do not use keeps its shader builds out of the start fi
 - Above 2 GiB, a view made at a signed offset fails with "Start offset -2147422160 is outside the bounds of the buffer". The scene then stops. Neon Harbour's 3D scene reaches such an address after about 10 minutes. Without the conversion, its page then keeps presenting frames with a frozen image ([D-172](decisions/D-172-neon-harbour-follow-ups.md)).
 - So convert every address read from a signed array with `>>> 0` (hard rule 31), and prefer unsigned arrays (`Uint32Array`) for new address slots. `Atomics` works on both.
 
+## Culling memory on the CPU path
+
+- The WebGL2 builder and the direct-draw path cull one view after another. Each cull uses every job worker, and it ends before the next one starts. All the views of a builder share one working space (`CullSpace`): each run's visible rows, its counts, and one count per bucket for each run that looks up its rows' buckets. Those counts take the runs times the buckets, so in a scene of many meshes they are far larger than the lists. A view keeps its lists alone (`BucketedCull`), one for each frame parity. The frame's upload commands point into them, and the draws, the picks and the panel's counts read them. `crates/null3d-render/tests/cpu_culled_memory.rs` checks that a view more adds its lists and no working space.
+- A view's lists grow only as that view culls, and only for the frame parity that it fills. A shadow tile or a cascade that never draws takes no list. The lists of the frame before stay where they are, because that frame may still upload from them.
+- A list too short frees its memory before it asks for more (`renew_room`), so an old list and its larger one never take memory together. This matters because a WebAssembly memory never gives a page back. A scene that loads in ten groups once grew every list ten times and kept the old ones, and its peak passed the maximum of 1,024 MiB. A list that grows takes an eighth more than it needs, so a size that creeps up seldom moves it.
+
 ## Measuring the page's memory
 
 - Chrome's `performance.measureUserAgentSpecificMemory` answers only once every worker of the page has run the measurement as a task, or after about a minute. An idle job worker blocks in the job loop (`memory.atomic.wait32`), so it never runs the task.
