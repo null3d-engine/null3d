@@ -440,7 +440,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let across = vec2f(at.x, at.z) + wind_surge_spring(reading, GRASS_SPRING, GRASS_DAMPING);
         let speed = length(across);
         // The air's direction in the tuft's own space, so a turned tuft bends downwind.
-        let local = object.normalMatrix * vec3f(across.x, 0.0, across.y);
+        let local = vec3f(across.x, 0.0, across.y) * object.normalMatrix;
         let reach = length(local);
         if (speed > 0.0 && reach > 0.00001) {
             let downwind = local / reach;
