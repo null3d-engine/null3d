@@ -5731,7 +5731,9 @@ describe('SketchRunner and quality presets', () => {
 			});
 			stopDrawing();
 			expect(updates.at(-1)?.checked).toBe(true);
-			expect(updates.at(-1)?.check).toMatchObject({ targetFps: 30, rounds: [], endedAt: 'low' });
+			const check = updates.at(-1)?.check;
+			expect(check?.targetFps).toBe(30);
+			expect(check?.rounds.length).toBeGreaterThan(0);
 		},
 		scaledBudget(10_000),
 	);

@@ -64,6 +64,11 @@ export interface CheckHost {
 	uploading(): boolean;
 	/** The highest target that the page's `targetFps` setting and the ?fps= switch allow. */
 	maxTargetFps: number;
+	/**
+	 * The display's rate in hertz that the page measured from its own frame callbacks, which the
+	 * GPU does not hold back, or 0 where the page measures none, as where the page's thread draws.
+	 */
+	displayHz?(): number;
 	/** How many times the page showed again after it was hidden, or resumed after a pause. */
 	resumes(): number;
 	/** How many times the browser took the GPU away, after which every pipeline builds again. */

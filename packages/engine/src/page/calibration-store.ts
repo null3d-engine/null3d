@@ -23,7 +23,6 @@ import {
 	RECALIBRATE_BACK_OFFS,
 	RECALIBRATE_ROOM_MS,
 	RECALIBRATE_STARTS,
-	slowDisplay,
 } from '../quality/check';
 import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
 import { isCheck } from './preset-store';
@@ -430,16 +429,14 @@ export class CalibrationStore {
 	/**
 	 * Keeps the calibration's rounds so far with the preset to run, and its result once it `ended`.
 	 * A calibration without a measurement gives no result, and the next start calibrates again: the
-	 * store then counts a scene that never settled, and counts nothing for a display too slow for the
-	 * target `maxTargetFps`. It also calibrates once more after the first one that ran out of time,
+	 * store then counts a scene that never settled. It also calibrates once more after the first one that ran out of time,
 	 * whose preset the store keeps until then. A calibration again keeps the preset that held when
 	 * it gives no result, and a run of it that ran out of time ends there.
 	 */
-	save(check: PresetCheck, ended: boolean, maxTargetFps: number): void {
+	save(check: PresetCheck, ended: boolean): void {
 		const stored = this.stored();
 		const { endedAt, rounds } = check;
-		if (slowDisplay(check.targetFps, maxTargetFps)) this.drop();
-		else if (rounds.length === 0) {
+		if (rounds.length === 0) {
 			if (!ended) return;
 			if (stored.again) this.drop();
 			else this.write({ ...this.blank(), loads: stored.loads + 1 });

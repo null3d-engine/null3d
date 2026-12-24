@@ -26,7 +26,6 @@ import {
 	type PresetCheckRound,
 	raiseTarget,
 	settleIntervalMs,
-	slowDisplay,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
 import {
@@ -96,6 +95,13 @@ function above(preset: QualityPreset, highest: QualityPreset): QualityPreset | u
 /** What a trial found. `untested` had no time left, `lost` lost the GPU, and `stopped` the engine. */
 type Trial = 'holds' | 'misses' | 'untested' | 'lost' | 'stopped';
 
+/**
+ * The share of the full rate, in percent, at or below which a rate that the meter read while the
+ * GPU had room counts as a slower display's, though the rate read before was faster: a display
+ * that began to save power, as at 30 Hz.
+ */
+const SLOW_DISPLAY_PERCENT = 50;
+
 /** The most times that a trial measures a preset which misses. */
 const TRIES = 2;
 
@@ -110,7 +116,7 @@ async function lightFor(host: CheckHost, ms: number, fps: number): Promise<boole
 	if (!(await drawFor(host, ms))) return undefined;
 	completed.add();
 	const frames = completed.sums[SUM_RECORDS] as number;
-	const delayMs = gpuDelaySumMs(completed.sums, new RefreshRate(host.metrics).reportMs);
+	const delayMs = gpuDelaySumMs(completed.sums, new RefreshRate(host.metrics).reportMs, 1000 / fps);
 	return frames > 0 && delayMs * fps <= frames * 1000;
 }
 
@@ -132,8 +138,7 @@ export interface CalibrationPlan {
  * rounds so far, with the preset to keep should the next one end the tab. Resolves with the rounds
  * and the preset that the engine runs, or undefined when the engine stopped, or when the scene's
  * settling failed while the calibration waited for it. It gives no rounds, and
- * reports nothing, for a scene that never settles. It gives none either on a display too slow to
- * tell the presets apart, whose rate is then the target.
+ * reports nothing, for a scene that never settles.
  */
 export async function calibratePreset(
 	host: CheckHost,
@@ -231,13 +236,23 @@ export async function calibratePreset(
 	if (light === undefined) return undefined;
 	const readingMs = Math.round(spentMs);
 	times = { readingMs, warmUpMs: since() - readingMs };
-	// A GPU that falls behind slows the refresh rate's reading, so a low one counts only where the
-	// GPU had room, or where the meter read it before the calibration's frames.
-	const refreshHz = refreshRate(host.metrics);
-	if (light && slowDisplay(refreshHz, host.maxTargetFps)) targetFps = refreshHz;
-	else if (light || refreshHz >= fullFps) targetFps = Math.max(targetFps, refreshHz);
+	// The target follows the display's rate as the warm-up's frames, which draw the scene, find it.
+	// The page's own frame callbacks measure the display where another thread draws, and the GPU
+	// does not hold them back. Elsewhere the meter's callbacks count, which a GPU that falls behind
+	// slows. A still loading screen lets a phone slow its display, so a slower rate read before the
+	// calibration counts only where it held through the warm-up. A rate that the meter reads then
+	// raises the target where the GPU had room, and sets a slower display's rate. A slow display's
+	// own rate is the target, and the presets are measured against it.
+	const meterHz = refreshRate(host.metrics);
+	const pageHz = host.displayHz?.() ?? 0;
+	if (pageHz > 0) targetFps = pageHz;
+	else {
+		if (targetFps < fullFps && !(meterHz > 0 && meterHz <= targetFps)) targetFps = 0;
+		if (light && meterHz > 0 && meterHz * 100 <= fullFps * SLOW_DISPLAY_PERCENT)
+			targetFps = meterHz;
+		else if (light || meterHz >= fullFps) targetFps = Math.max(targetFps, meterHz);
+	}
 	targetFps = checkTargetFps(targetFps, host.maxTargetFps);
-	if (slowDisplay(targetFps, host.maxTargetFps)) return at(host.preset);
 
 	const first = host.preset;
 	const found = await trial(TRIES);

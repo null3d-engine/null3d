@@ -209,6 +209,8 @@ const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
 const PLAN_PROGRESS_MS = 10_000;
 const COMMAND_CAPACITY = 1 << 16;
+/** Microseconds in a second, to turn the display's period into its rate. */
+const MICROSECONDS_PER_SECOND = 1_000_000;
 /** A wait for a residency group, from `ctx.engine.resident`. */
 interface ResidentWait {
 	promise: Promise<void>;
@@ -2103,6 +2105,10 @@ export class SketchRunner {
 			drawFrame,
 			uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
 			maxTargetFps,
+			displayHz: () => {
+				const us = Atomics.load(this.sketch.control.slots, Slot.DisplayInterval);
+				return us > 0 ? Math.round(MICROSECONDS_PER_SECOND / us) : 0;
+			},
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),

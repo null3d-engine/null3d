@@ -3366,7 +3366,7 @@ async function startEngine(
 			}
 			if (update.check) {
 				if (update.checked) mode.presetCheck = update.check;
-				calibrationStore?.save(update.check, update.checked === true, maxTarget);
+				calibrationStore?.save(update.check, update.checked === true);
 				runsCalibrated = calibrationStore?.settled === true;
 				if (update.checked) notePlay();
 			}

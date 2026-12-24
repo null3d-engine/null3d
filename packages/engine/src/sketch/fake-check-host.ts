@@ -42,6 +42,13 @@ export interface HostOptions {
 	stopsAfterRestore?: QualityPreset;
 	/** The display's refresh rate, 60 without it. */
 	refreshHz?: number;
+	/**
+	 * The refresh rate that the meter reads until the scene settles, as a phone's display slows
+	 * while a still loading screen shows; `refreshHz` without it.
+	 */
+	loadRefreshHz?: number;
+	/** The display's rate that the page measured from its own frame callbacks, 0 without it. */
+	displayHz?: number;
 	/** How long the GPU takes over each frame, in ms. */
 	busyMs?: number;
 	/** The report delay that the thread that draws measured, in ms, 0 without it. */
@@ -71,7 +78,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const metrics = createMetricsBuffer(false, 0);
 	const presented = new FrameRecorder(metrics, Role.Render);
 	const completed = new FrameRecorder(metrics, Role.Completion);
-	presented.setRefreshHz(options.refreshHz ?? 60);
+	presented.setRefreshHz(options.loadRefreshHz ?? options.refreshHz ?? 60);
 	completed.setReportMs(options.reportMs ?? 0);
 	let clock = 0;
 	let frame = 0;
@@ -154,6 +161,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			if (stopsAfterRestore && restoreCalls.at(-1) === stopsAfterRestore) return false;
 			draws++;
 			frame++;
+			if (clock >= settledAt) presented.setRefreshHz(options.refreshHz ?? 60);
 			if (!resumed && clock >= resumeAt && resumeMs !== undefined) {
 				resumed = true;
 				resumes++;
@@ -184,6 +192,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		},
 		uploading: () => false,
 		maxTargetFps: options.maxTargetFps ?? 60,
+		displayHz: () => options.displayHz ?? 0,
 		resumes: () => resumes,
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,

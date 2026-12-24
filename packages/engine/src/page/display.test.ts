@@ -114,6 +114,26 @@ describe('watchDisplay', () => {
 		stopLater();
 	});
 
+	it('leaves the report delay, within its share of the period, out of the GPU test', () => {
+		// At 30 Hz the GPU may take half of the period, 16.7 ms; each frame reads 20 ms, of which the
+		// news of the finish takes the report delay.
+		const follows = (reportMs: number, delayMs = 20) => {
+			const { slots, metrics, gpu, interval } = page();
+			gpu.setReportMs(reportMs);
+			const stop = watchDisplay(slots, metrics);
+			refresh(60, 64, 0, { recorder: gpu, delayMs: 4 });
+			refresh(30, 64, 10_000, { recorder: gpu, delayMs });
+			stop();
+			return interval();
+		};
+		expect(follows(5)).toBe(33_333);
+		expect(follows(0)).toBe(16_667);
+		expect(follows(2)).toBe(16_667);
+		// A report delay past a quarter of the period takes that quarter only.
+		expect(follows(10, 26)).toBe(16_667);
+		expect(follows(10, 24)).toBe(33_333);
+	});
+
 	it('goes back to 60 Hz when the GPU holds the callbacks at a slow rate that came in without it', () => {
 		const { slots, metrics, gpu, interval } = page();
 		const stop = watchDisplay(slots, metrics);

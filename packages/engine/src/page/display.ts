@@ -92,7 +92,7 @@ export function watchDisplay(slots: Int32Array, metrics: ArrayBufferLike): () =>
 				heldHz,
 				fastHz,
 				sums[SUM_RECORDS] as number,
-				gpuDelaySumMs(sums, report.reportMs),
+				gpuDelaySumMs(sums, report.reportMs, MS_PER_SECOND / hz),
 			);
 			if (next > 0) {
 				heldHz = next;

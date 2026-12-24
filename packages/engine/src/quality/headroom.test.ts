@@ -281,6 +281,10 @@ describe('HeadroomWatch', () => {
 			expect(headroom.lateMs(BUDGET_US, report) - headroom.lateMs(BUDGET_US, 0)).toBeCloseTo(
 				report,
 			);
+			// A report delay past a quarter of the budget counts that quarter only.
+			expect(headroom.lateMs(BUDGET_US, BUDGET_US) - headroom.lateMs(BUDGET_US, 0)).toBeCloseTo(
+				BUDGET_US / 4000,
+			);
 		}
 	});
 });

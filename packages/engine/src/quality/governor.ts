@@ -1311,7 +1311,8 @@ export interface GovernorScene {
 /**
  * The governor in the frame loop: it sums the presented and completed frames that the metrics
  * rings receive, and hands each window's figures to the governor. Its target follows the display's
- * refresh rate, from the rate that the thread that draws measured before the engine's own load.
+ * refresh rate, from the rate that the thread that draws measured before the engine's own load and
+ * the full rate at least.
  * A GPU that falls behind slows the frame callbacks, which then read as a slower display, so the
  * target falls to a slower reading only when the GPU finished each frame within the target's own
  * period: the GPU had room for the target, so the display or the browser set the slower rate, as a
@@ -1385,11 +1386,13 @@ export class GovernorLoop {
 
 	/**
 	 * Starts the target at `hz`, the refresh rate that the thread that draws measured before the
-	 * engine's own load, such as at the end of the sketch's setup. A rate of 0, not measured yet,
-	 * leaves the target to the first reading.
+	 * engine's own load, such as at the end of the sketch's setup, and at the full rate at least. A
+	 * phone slows its display under a still loading screen, so a slower rate read then says nothing
+	 * of play; the target falls to a slower display's rate in play, while the GPU keeps up.
 	 */
 	startTarget(hz: number): void {
-		if (hz > 0) this.targetHz[0] = Math.max(this.targetHz[0] as number, hz);
+		const full = checkTargetFps(0, this.maxTargetHz);
+		this.targetHz[0] = Math.max(this.targetHz[0] as number, hz, full);
 	}
 
 	/**
@@ -1492,7 +1495,9 @@ export class GovernorLoop {
 				// The delay leaves out the time that the news of each finish takes, which is no wait for
 				// the GPU.
 				const delayMs =
-					doneFrames > 0 ? gpuDelaySumMs(done, this.refresh.reportMs) / doneFrames : 0;
+					doneFrames > 0
+						? gpuDelaySumMs(done, this.refresh.reportMs, this.budgetUs() / 1000) / doneFrames
+						: 0;
 				// A window in which the GPU finished no frame says nothing of its delay.
 				this.followRefresh(doneFrames > 0 ? delayMs : Number.POSITIVE_INFINITY);
 				window[WINDOW_END] = this.clock(now);

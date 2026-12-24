@@ -299,11 +299,26 @@ export function sampleGpuTimes(buffer: ArrayBufferLike, on: boolean): void {
 }
 
 /**
- * The GPU delay of a window's sums, in ms in all: their busy time less the report delay of each
- * frame, at least 0. That leaves the time the frames waited for the GPU.
+ * The most of a frame budget, in percent, that the report delay may take from each frame's delay. A
+ * measure that a busy thread lengthened would show the GPU room that it lacks; this bounds the
+ * error.
  */
-export function gpuDelaySumMs(sums: Float64Array, reportMs: number): number {
-	const delay = (sums[SUM_BUSY_MS] as number) - (sums[SUM_RECORDS] as number) * reportMs;
+export const REPORT_BUDGET_PERCENT = 25;
+
+/** The report delay that readers take from each frame's delay, for a frame budget of `budgetMs`. */
+export function reportWithin(reportMs: number, budgetMs: number): number {
+	const most = (budgetMs * REPORT_BUDGET_PERCENT) / 100;
+	return reportMs < most ? reportMs : most;
+}
+
+/**
+ * The GPU delay of a window's sums, in ms in all: their busy time less the report delay of each
+ * frame, within its share of the frame budget of `budgetMs`, at least 0. That leaves the time the
+ * frames waited for the GPU.
+ */
+export function gpuDelaySumMs(sums: Float64Array, reportMs: number, budgetMs: number): number {
+	const report = reportWithin(reportMs, budgetMs);
+	const delay = (sums[SUM_BUSY_MS] as number) - (sums[SUM_RECORDS] as number) * report;
 	return delay > 0 ? delay : 0;
 }
 

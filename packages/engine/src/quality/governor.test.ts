@@ -1011,6 +1011,22 @@ describe('the governor in the frame loop', () => {
 		expect(run(2 * BUDGET, gpuMs, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
 	});
 
+	it('starts at the full rate after a slow reading under a still loading screen', () => {
+		// The phone's display ran at 24 hertz under the loading screen. In play it runs at 60, and
+		// the GPU holds the callbacks to 30.
+		const held = loop();
+		held.resolution.startTarget(24);
+		held.setRefresh(30);
+		const gpuMs = 1.2 * BUDGET;
+		expect(held.run(2 * BUDGET, gpuMs, GRACE_MS)).toBe(FULL_SCALE);
+		expect(held.run(2 * BUDGET, gpuMs, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+		// A display that stays at 30 hertz in play, where the GPU keeps up, is followed.
+		const slow = loop();
+		slow.resolution.startTarget(30);
+		slow.setRefresh(30);
+		expect(slow.run(2 * BUDGET, BUDGET / 2, 4000)).toBe(FULL_SCALE);
+	});
+
 	it('follows a display that slows down to save power, where the GPU keeps up', () => {
 		const { run, resolution, setRefresh } = loop();
 		resolution.startTarget(60);
@@ -1066,7 +1082,7 @@ describe('the governor in the frame loop', () => {
 			run(2 * BUDGET, 1.2 * BUDGET, 4000);
 			return resolution.governor.full;
 		};
-		expect(followed(0.5 * BUDGET)).toBe(true);
+		expect(followed(BUDGET / 4)).toBe(true);
 		expect(followed(0)).toBe(false);
 	});
 

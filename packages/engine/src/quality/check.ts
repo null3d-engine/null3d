@@ -129,17 +129,6 @@ export const RECALIBRATE_STARTS = 5;
  */
 export const RECALIBRATE_BACK_OFFS = 4;
 
-/**
- * The share of the wanted rate at or below which a display is too slow to calibrate on, as one that
- * saves power at 30 Hz is: every preset holds that rate, so a result from it would say nothing.
- */
-const CALIBRATION_SLOW_DISPLAY = 0.5;
-
-/** True when `targetFps` comes from a display too slow to calibrate on. */
-export function slowDisplay(targetFps: number, maxTargetFps: number): boolean {
-	return targetFps > 0 && targetFps <= checkTargetFps(0, maxTargetFps) * CALIBRATION_SLOW_DISPLAY;
-}
-
 /** The calibration's times: each step's, and the limit on the whole run after the load. */
 export interface CalibrationTiming extends CheckTiming {
 	limitMs: number;

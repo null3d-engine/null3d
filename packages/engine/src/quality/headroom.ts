@@ -22,6 +22,7 @@
 // headroom there too. A frame that finishes after them reads at the next submit, so a mean of the
 // readings is false, and the watch counts the frames within the line instead.
 
+import { reportWithin } from '../shared/metrics';
 import { ROOM_PERCENT, WINDOW_MS } from './governor';
 
 /**
@@ -119,12 +120,12 @@ export class HeadroomWatch {
 
 	/**
 	 * The GPU delay reading in ms past which a frame counts as finished past the line, for a frame
-	 * budget of `budgetUs` and a report delay of `reportMs`: the line after the report delay, and a
-	 * check's step past it where the readings are capped.
+	 * budget of `budgetUs` and a report delay of `reportMs`: the line after the report delay, within
+	 * its share of the budget, and a check's step past it where the readings are capped.
 	 */
 	lateMs(budgetUs: number, reportMs: number): number {
 		const percent = HEADROOM_DELAY_PERCENT + (this.capped ? HEADROOM_CHECK_STEP_PERCENT : 0);
-		return reportMs + (budgetUs * percent) / 100_000;
+		return reportWithin(reportMs, budgetUs / 1000) + (budgetUs * percent) / 100_000;
 	}
 
 	/**
