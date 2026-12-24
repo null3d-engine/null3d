@@ -747,6 +747,80 @@ describe('the WebGL2 compile queue', () => {
 		}
 	});
 
+	it('on a normal network, compiles the late first-frame programs together in the next step and none at its draw', async () => {
+		let now = 1000;
+		let arrived = false;
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') {
+				now += 400;
+				// The late files arrive while the step waits for the first compiles.
+				arrived = true;
+			}
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const late: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const late2: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.moreShaders = {
+			ready: (variants: ShaderVariants) =>
+				variants === late || variants === late2 ? arrived : true,
+		} as unknown as DeviceShaderSet;
+		const a = G.TEMPLATE_CUSTOM_FIRST;
+		const [b, lateFront, lateAmong] = [a + 1, a + 2, a + 3];
+		backend.defineTemplate(a, { shader, pipeline: 'main', objects: true });
+		backend.defineTemplate(b, { shader, pipeline: 'main', objects: true });
+		backend.defineTemplate(lateFront, { shader: late, pipeline: 'main', objects: true });
+		backend.defineTemplate(lateAmong, { shader: late2, pipeline: 'main', objects: true });
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(4, a));
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(5, lateFront));
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(6, b));
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(7, lateAmong));
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		for (const id of [4, 5, 6, 7]) {
+			push(G.OP_SET_PIPELINE, [id]);
+			push(G.OP_DRAW, [3, 1, 0, 0]);
+		}
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const linksIn = (from: number) =>
+			calls.slice(from).filter((name) => name === 'linkProgram').length;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const from = backend.prepare(list, 0, list.length);
+			// The loop asks before each frame: a step, then whether the frame may draw.
+			const steps: number[] = [];
+			let asks = 0;
+			for (; asks < 10; asks++) {
+				now += 16;
+				const at = calls.length;
+				backend.compileStep();
+				const waiting = backend.building && backend.holding;
+				steps.push(linksIn(at));
+				if (!waiting) break;
+			}
+			const beforeDraw = calls.length;
+			backend.resetCounts();
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			expect({
+				steps: steps.filter((n) => n > 0),
+				atDraw: linksIn(beforeDraw),
+				skipped: backend.counts.skippedDraws,
+			}).toEqual({ steps: [2, 2], atDraw: 0, skipped: 0 });
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it('names a frame before any frame may skip a draw', () => {
 		const control = createControlBuffer(false);
 		const { slots } = controlViews(control);
