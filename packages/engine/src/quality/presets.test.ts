@@ -791,6 +791,7 @@ describe('drawsHdrLight', () => {
 		preset,
 		chose: () => false,
 		probeGrid: false,
+		screenLight: true,
 		scatters: true,
 		...more,
 	});
@@ -808,11 +809,14 @@ describe('drawsHdrLight', () => {
 		expect(presetSettings('medium', {}, 'webgl2').bounceRays).toBeGreaterThan(0);
 	});
 
-	it('is false where the light would draw nothing: a light probe grid replaces the bounce light, and no material scatters', () => {
+	it("is false where the light would draw nothing: a light probe grid replaces the bounce light, or the page left out the screen's light, and no material scatters", () => {
 		expect(drawsHdrLight(facts('high', 'webgpu-compat', { probeGrid: true }))).toBe(true);
 		expect(drawsHdrLight(facts('high', 'webgpu-compat', { scatters: false }))).toBe(true);
 		expect(
 			drawsHdrLight(facts('high', 'webgpu-compat', { probeGrid: true, scatters: false })),
+		).toBe(false);
+		expect(
+			drawsHdrLight(facts('high', 'webgpu-compat', { screenLight: false, scatters: false })),
 		).toBe(false);
 	});
 

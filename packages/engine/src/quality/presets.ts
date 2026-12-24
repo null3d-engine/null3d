@@ -916,13 +916,16 @@ export interface HdrLightFacts {
 	chose: (name: HdrLightSetting) => boolean;
 	/** True while the scene sets a light probe grid, which replaces the bounce light. */
 	probeGrid: boolean;
+	/** False when the page left out the screen's light, so the bounce light never draws. */
+	screenLight: boolean;
 	/** True while a live material has a scatter radius, which the subsurface blur spreads. */
 	scatters: boolean;
 }
 
 /**
  * True when the frame draws light that only HDR color holds: the screen-space bounce light while
- * no light probe grid replaces it, and the subsurface blur while a material scatters. A preset
+ * the page keeps the screen's light and no light probe grid replaces it, and the subsurface blur
+ * while a material scatters. A preset
  * gives that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce
  * light draws only where the device's color is HDR already. A page or a sketch that gives the
  * setting itself asks for it at any preset. On a device that keeps to the 8-bit path for MSAA
@@ -931,7 +934,7 @@ export interface HdrLightFacts {
  */
 export function drawsHdrLight(facts: HdrLightFacts): boolean {
 	return (
-		(asksHdrLight(facts, 'bounceRays') && !facts.probeGrid) ||
+		(asksHdrLight(facts, 'bounceRays') && facts.screenLight && !facts.probeGrid) ||
 		(asksHdrLight(facts, 'subsurfaceSamples') && facts.scatters)
 	);
 }

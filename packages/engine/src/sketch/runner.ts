@@ -1031,6 +1031,9 @@ export class SketchRunner {
 			get probeGrid() {
 				return runner.context.scene.probeGridOn;
 			},
+			get screenLight() {
+				return !runner.core.leftOut.includes('screen_light');
+			},
 			get scatters() {
 				return runner.context.materials.scatters;
 			},

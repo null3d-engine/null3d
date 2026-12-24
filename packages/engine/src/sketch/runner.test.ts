@@ -2428,6 +2428,12 @@ describe('SketchRunner', () => {
 			grid.runner.step(1000 / 60);
 			grid.runner.step(2000 / 60);
 			expect([tier, moves(grid.calls).length]).toEqual([tier, 1]);
+			// A page that leaves out the screen's light draws no bounce light either.
+			const leftOut = { ...eightBit, leaveOut: ['screen_light'] as const };
+			const plain = await start(() => ({}), undefined, { quality: high, device: leftOut });
+			plain.runner.step(0);
+			plain.runner.step(1000 / 60);
+			expect([tier, moves(plain.calls).length]).toEqual([tier, 0]);
 		}
 	});
 
