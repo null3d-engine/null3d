@@ -1157,6 +1157,7 @@ export async function createClouds(
 		alphaMode: 'blend',
 		depthWrite: false,
 		doubleSided: true,
+		forceSinglePass: true,
 		uniforms: {
 			air,
 			toward,
