@@ -11,12 +11,13 @@ import { mossyRock, type Scans, standRock } from './surfaces';
 const { lerp, smoothstep } = math;
 
 /**
- * The lip's rock, in meters: how far up the creek it starts; how far
- * into its sides it sinks away, in half widths; how deep its back and its sides lie in the ground;
- * how far under the water its highest stone lies; the height of one step and how far the steps swing
- * from the bed; the deepest notch in its edge; the least and the most that the face drops to the step
- * under a notch; how far that step stands out past the edge's line; and how far down its foot lies, and
- * how far back.
+ * The lip's rock, in meters: how far up the creek it starts; how far into its sides it sinks away, in
+ * half widths; how deep its back and its sides lie in the ground; how far under the water its highest
+ * stone lies; the height of one step and how far the steps swing from the bed; how far back from the
+ * edge the rock begins to rise to a sill and where it reaches it, how far under the water the sill
+ * lies and how much of that is uneven; the deepest notch in its edge; the least and the most that the
+ * face drops to the step under a notch; how far that step stands out past the edge's line; and how
+ * far down its foot lies, and how far back.
  */
 const LEDGE = {
 	from: 1.25,
@@ -25,8 +26,9 @@ const LEDGE = {
 	under: 0.07,
 	step: 0.07,
 	swing: 0.38,
-	notch: 0.3,
-	riser: [0.05, 0.28],
+	sill: { from: 0.75, to: 0.25, under: 0.065, uneven: 0.02 },
+	notch: 0.16,
+	riser: [0.04, 0.2],
 	tread: 0.05,
 	foot: 1.7,
 	back: 1.1,
@@ -73,7 +75,12 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 			0.35 * noise.value2(along * 5.3 + 3, out * 4.1 + lip);
 		const broken =
 			stepped(LEDGE.swing * rough, LEDGE.step) + 0.02 * noise.value2(along * 11, out * 11);
-		const wet = Math.min(ground + broken, WATER - LEDGE.under);
+		const bed = Math.min(ground + broken, WATER - LEDGE.under);
+		// The edge rises close under the water. A low view through the last of the creek then meets rock
+		// and not the open air past the cliff.
+		const sill =
+			WATER - LEDGE.sill.under + LEDGE.sill.uneven * noise.value2(along * 6.1 + 13, out * 5.3);
+		const wet = lerp(bed, sill, smoothstep(out, -LEDGE.sill.from, -LEDGE.sill.to));
 		// On the banks the rock follows the ground up out of the water.
 		return lerp(wet, ground + broken * 0.6, smoothstep(ground, WATER - 0.1, WATER + 0.08));
 	};
@@ -85,7 +92,13 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 			0,
 			noise.value2(place * 1.9 + lip, 11) + 0.6 * noise.value2(place * 5.7, 23),
 		);
-		const edge = -LEDGE.notch * Math.min(1, stepped(1.9 * cut, 0.34)) * side;
+		// The water has cut the notches, so the banks above it have none, and their outline stays round.
+		const dry = smoothstep(
+			groundHeight(lip - oz * place, middle + ox * place),
+			WATER - 0.1,
+			WATER + 0.08,
+		);
+		const edge = -LEDGE.notch * Math.min(1, stepped(1.9 * cut, 0.34)) * side * (1 - dry);
 		const riser = lerp(
 			LEDGE.riser[0],
 			LEDGE.riser[1],
