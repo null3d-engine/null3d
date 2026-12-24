@@ -196,6 +196,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Outlines | An object that the player points at or picks | `outline` ([Outlines](../api/post.md#outlines)) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` ([Focal length](../api/cameras.md#focal-length)) |
 | Film grain and an anamorphic streak | Moody scenes | Copy the [lens kit](lens-kit.md) |
+| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow waves, under a quarter of a degree in all. Copy [handheld.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/handheld.ts) |
 
 The art of the scene decides two more effects of the lens. Color fringes at the edges suit damage and speed, and the [lens kit](lens-kit.md) draws them. Dirt on the lens suits a camera that is part of the story, and it needs a [custom effect](../api/post.md#custom-effects).
 

@@ -32,6 +32,7 @@ import {
 } from '@null3d/engine';
 import { CAMERA_KEYS } from './cinematic-keys';
 import { CAMERA_OPTIONS, type HudGroup, radioGroup } from './controls';
+import { sway } from './handheld';
 import { type CoveredData, OPENED_MESSAGE } from './progress';
 
 /** One shot of a route: where the camera stands, what it looks at, and how long the shot lasts. */
@@ -342,6 +343,11 @@ export interface CinematicOptions {
 	 * drives may leave it off, since the camera belongs to the vehicle. The default is on.
 	 */
 	focus?: boolean;
+	/**
+	 * Sways the view of Auto by a fraction of a degree, as if a person held the camera. A visitor who
+	 * asks for less motion sees no sway, and neither does a held frame or a replay. The default is off.
+	 */
+	handheld?: boolean;
 }
 
 /** What a scene that the user drives gives the cinematic camera. */
@@ -761,7 +767,7 @@ export function createCinematic(
 	const seek = (seconds: number): void => {
 		phaseShift = Math.min(Math.max(seconds, 0), total) - clock();
 		glide = 1;
-		routePose(clock() + phaseShift, pose);
+		shownPose(clock() + phaseShift, pose);
 		apply(pose);
 	};
 
@@ -802,6 +808,12 @@ export function createCinematic(
 
 	/** Writes the route's pose at a phase into `out`. */
 	const routePose = (phase: number, out: Float32Array): void => routePosition(route, phase, out);
+
+	/** Writes the pose that Auto shows now into `out`: the route's at a phase, and the sway over it. */
+	const shownPose = (phase: number, out: Float32Array): void => {
+		routePose(phase, out);
+		if (options.handheld && !ctx.engine.held && !ctx.preferences.reducedMotion) sway(out, clock());
+	};
 
 	// The controls orbit the route's opening look-at until a takeover gives them their own target,
 	// so their first update never turns the camera around the origin. The camera also takes the
@@ -988,7 +1000,7 @@ export function createCinematic(
 				pose[4] = options.target[1];
 				pose[5] = options.target[2];
 			} else {
-				routePose(clock() + phaseShift, pose);
+				shownPose(clock() + phaseShift, pose);
 				apply(pose);
 			}
 			// A fling that damping still carries is dropped, so the camera is still from the first
@@ -1219,12 +1231,12 @@ export function createCinematic(
 				// blend reaches the route's own pose at the route's own speed.
 				glide = Math.min(1, glide + dt / glideSeconds);
 				const b = smooth(glide);
-				routePose(glideFrom + (clock() - glideStart), sample);
+				shownPose(glideFrom + (clock() - glideStart), sample);
 				for (let c = 0; c < 6; c++)
 					pose[c] = (from[c] as number) + ((sample[c] as number) - (from[c] as number)) * b;
 				if (glide >= 1) phaseShift = glideFrom - glideStart;
 			} else {
-				routePose(clock() + phaseShift, pose);
+				shownPose(clock() + phaseShift, pose);
 			}
 			apply(pose);
 		},
