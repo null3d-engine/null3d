@@ -107,10 +107,10 @@ const STILL = 0.5;
 const FRAMES = 4;
 /**
  * How long the engine's first frame may take to arrive. A page shows its controls while its sketch
- * finishes building the scene, which is before that frame. On a software GPU the shader builds before it take about 30 seconds on a quiet
- * machine and minutes on a busy one. A picture read before the frame is an empty canvas, so this
- * wait is what keeps the checks below measuring the scene. A page that never draws fails here, which
- * names the page's start rather than a picture.
+ * finishes building the scene, which is before that frame. On a software GPU the shader builds
+ * before it take about 30 seconds on a quiet machine and minutes on a busy one. A picture read
+ * before the frame is an empty canvas, so this wait is what keeps the checks below measuring the
+ * scene. A page that never draws fails here, which names the page's start rather than a picture.
  */
 const FIRST_FRAME_MS = 300_000;
 /** How long the whole scene may take to load after the first frame, on a software GPU. */
