@@ -16,10 +16,12 @@
 // `createCinematic`, which refuses a key that is already taken, so one key never does two things.
 // The owner keeps the shortcuts basic: only the camera and the controls have one (D-171).
 //
-// The route is a function of the sketch time, so a held frame (the image tests' `?hold`) lands on a
-// fixed pose and never drifts. A scene whose held frame must not change puts the pose of that frame
-// in the route's first shot and holds it still. Consecutive shots must differ: two shots at the same
-// pose would stand the camera still for both, which reads as a stall.
+// The route is a function of the sketch time alone: the camera takes the route's own pose in every
+// frame, and nothing in the scene moves it off or stops it. So a held frame (the image tests'
+// `?hold`) lands on a fixed pose, and every run shows the same film. A scene's route test proves that
+// the route keeps clear of the scene's solid objects. A scene whose held frame must not change puts
+// the pose of that frame in the route's first shot and holds it still. Consecutive shots must differ:
+// two shots at the same pose would stand the camera still for both, which reads as a stall.
 import { createOrbitControls } from '@null3d/controls';
 import {
 	type PerspectiveCamera,
@@ -29,7 +31,6 @@ import {
 	vec3,
 } from '@null3d/engine';
 import { CAMERA_KEYS } from './cinematic-keys';
-import { createClearance } from './clearance';
 import { CAMERA_OPTIONS, type HudGroup, radioGroup } from './controls';
 import { type CoveredData, OPENED_MESSAGE } from './progress';
 
@@ -47,8 +48,8 @@ export interface Shot {
 	 */
 	move?: 'hold' | 'ease';
 	/**
-	 * True lets the shot pass through an object on purpose, to reveal what is inside it. The
-	 * clearance guard holds every other shot out of the scene's geometry. The default is false.
+	 * True marks a shot that passes through a surface on purpose, such as a dive into water, so a
+	 * route's test leaves it out of the shots that must keep clear. The default is false.
 	 */
 	through?: boolean;
 }
@@ -629,14 +630,6 @@ function parameterAt(table: Float32Array, traveled: number): number {
 
 /** Seconds to glide from the user's camera onto the route, after a switch back to Auto. */
 const GLIDE = 1.5;
-/**
- * How many frames of the route one clearance query judges, and how many of them are given up, so
- * the stretch that a later frame travels always lies inside the stretch that was judged. A scene's
- * query costs far more than the step it guards, and a query over the next frames costs the same as
- * one over the next step, so the guard runs on about one frame in this many.
- */
-const GUARD_FRAMES = 16;
-const GUARD_SLACK = 2;
 /** How long a double-click's focus takes to ease the camera there, in seconds. */
 const FOCUS_SECONDS = 0.7;
 /** How often, in seconds, the page's route slider follows the camera along the route in Auto. */
@@ -716,7 +709,7 @@ export function createCinematic(
 	/** Whether one of the driver's keys is down. Any other key reads as up. */
 	const driverKey = (code: string): boolean => driving.has(code) && input.isDown(code);
 	const route = routeTimeline(shots);
-	const { starts, total } = route;
+	const { total } = route;
 	// The pose of the route at a phase: camera position, then the point it looks at.
 	const sample = new Float32Array(6);
 	const pose = new Float32Array(6);
@@ -763,14 +756,11 @@ export function createCinematic(
 	};
 	/**
 	 * Moves the camera to `seconds` into the route at once, and the route plays on from there. A
-	 * glide back onto the route ends, and the guard against passing through objects starts afresh
-	 * from the new place.
+	 * glide back onto the route ends.
 	 */
 	const seek = (seconds: number): void => {
 		phaseShift = Math.min(Math.max(seconds, 0), total) - clock();
 		glide = 1;
-		primed = false;
-		certifiedUntil = Number.NEGATIVE_INFINITY;
 		routePose(clock() + phaseShift, pose);
 		apply(pose);
 	};
@@ -810,77 +800,8 @@ export function createCinematic(
 		heldRotation[3] as number,
 	);
 
-	// The clearance guard of the Auto route: the camera never passes through the scene's solid
-	// geometry there. The Manual camera is free and may pass through anything, so this runs only for
-	// the route. A scene marks what fills the air with `markEffect`, so a snowflake is not a wall,
-	// and an object whose inside shows with `markInterior`.
-	const clearance = createClearance(ctx);
-	const previousCamera = vec3.create();
-	const allowed = vec3.create();
-	let primed = false;
-
-	/** Stops the Auto camera short of a surface, so it slides along it instead of passing through. */
-	const guardRoute = (): void => {
-		camera.getPosition(allowed);
-		if (!primed) {
-			vec3.set(previousCamera, allowed[0] as number, allowed[1] as number, allowed[2] as number);
-			primed = true;
-		}
-		if (clearance.move(previousCamera, allowed, allowed))
-			camera.setPosition(allowed[0] as number, allowed[1] as number, allowed[2] as number);
-		camera.getPosition(previousCamera);
-	};
-
 	/** Writes the route's pose at a phase into `out`. */
 	const routePose = (phase: number, out: Float32Array): void => routePosition(route, phase, out);
-
-	/** The shot that a phase falls in. */
-	const shotAt = (phase: number): Shot => {
-		const a = ((phase % total) + total) % total || 0;
-		let index = 0;
-		for (let k = 0; k < shots.length; k++) if (a >= (starts[k] as number)) index = k;
-		return shots[index] as Shot;
-	};
-
-	/**
-	 * The route time up to which the path ahead is known to keep clear of every surface, so the
-	 * frames before it need no cast of their own. A scene's query of its geometry costs far more
-	 * than the step it guards, and one query can judge a whole stretch of the route: the camera
-	 * follows the route between the two poses that the stretch was judged over.
-	 */
-	let certifiedUntil = Number.NEGATIVE_INFINITY;
-	const fanPose = new Float32Array(6);
-	const fanFrom = vec3.create();
-	const fanTo = vec3.create();
-	/** Judges the stretch of the route ahead, and answers whether it keeps clear. */
-	const certifyAhead = (phase: number, dt: number): boolean => {
-		for (let k = 1; k <= GUARD_FRAMES; k++)
-			// A shot that reveals an inside is never guarded, so no stretch may cross one.
-			if (shotAt(phase + k * dt).through) return false;
-		// The stretch starts where the camera stood after the last frame, which is the step that
-		// the guard tests: a pose already clamped may lie past a surface that this frame crossed.
-		if (!primed) {
-			camera.getPosition(previousCamera);
-			primed = true;
-		}
-		vec3.set(
-			fanFrom,
-			previousCamera[0] as number,
-			previousCamera[1] as number,
-			previousCamera[2] as number,
-		);
-		for (let k = 1; k <= GUARD_FRAMES; k++) {
-			routePose(phase + k * dt, fanPose);
-			fanTo[0] = fanPose[0] as number;
-			fanTo[1] = fanPose[1] as number;
-			fanTo[2] = fanPose[2] as number;
-			if (!clearance.clear(fanFrom, fanTo)) return false;
-			fanFrom[0] = fanTo[0] as number;
-			fanFrom[1] = fanTo[1] as number;
-			fanFrom[2] = fanTo[2] as number;
-		}
-		return true;
-	};
 
 	// The controls orbit the route's opening look-at until a takeover gives them their own target,
 	// so their first update never turns the camera around the origin. The camera also takes the
@@ -1078,7 +999,6 @@ export function createCinematic(
 			controls.target[2] = pose[5] as number;
 			mode = 'manual';
 			glide = 1;
-			certifiedUntil = Number.NEGATIVE_INFINITY;
 			// A scene that the user drives moves the camera itself, so the orbit controls stay off.
 			if (driver) driver.take();
 			else controls.enabled = true;
@@ -1095,7 +1015,6 @@ export function createCinematic(
 		mode = 'auto';
 		controls.stop();
 		controls.enabled = false;
-		primed = false;
 		camera.getPosition(from);
 		from[3] = options.target[0];
 		from[4] = options.target[1];
@@ -1113,7 +1032,6 @@ export function createCinematic(
 		// and takes its speed, rather than setting off from a standstill.
 		glideStart = clock();
 		glide = 0;
-		certifiedUntil = Number.NEGATIVE_INFINITY;
 		postControls();
 	};
 
@@ -1309,27 +1227,6 @@ export function createCinematic(
 				routePose(clock() + phaseShift, pose);
 			}
 			apply(pose);
-			// The route never passes through an object, unless its shot asks to reveal an inside.
-			// A stretch that one query judged clear needs no cast of its own: the camera holds the
-			// route's pose, which the stretch was judged over, until the certificate runs out.
-			const at = glide < 1 ? glideFrom : clock() + phaseShift;
-			if (shotAt(at).through) return;
-			if (glide >= 1) {
-				if (at >= certifiedUntil) {
-					const clearAhead = certifyAhead(at, dt);
-					certifiedUntil = clearAhead
-						? at + (GUARD_FRAMES - GUARD_SLACK) * dt
-						: Number.NEGATIVE_INFINITY;
-					if (!clearAhead) {
-						guardRoute();
-						return;
-					}
-				}
-				camera.getPosition(previousCamera);
-				return;
-			}
-			// A blended glide pose is not the route's own, so it is guarded as it moves.
-			guardRoute();
 		},
 	};
 }
