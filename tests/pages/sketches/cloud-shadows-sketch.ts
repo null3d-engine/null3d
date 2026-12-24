@@ -6,14 +6,24 @@
 //
 // ?mode=layers casts the shadows of a layer that the sky draws, ?mode=flat those of the five flat
 // keys' clouds, and ?mode=own those of layers that the scene names, under a background of one color.
-// ?shade=off draws the same scene without them. ?x= moves the camera.
+// ?shade=off draws the same scene without them. ?x= moves the camera. ?distance= sets how far the
+// shadows reach, ?soft gives the sun a width, so its own shadows get soft edges, and ?sun= sets the
+// sun's height in degrees.
 import { type AtmosphereOptions, type CloudLayers, defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const MODE = params.get('mode') ?? 'layers';
 const X = Number(params.get('x') ?? 0);
 /** The sun stands where the light comes from, so each shadow falls along the rays the sky shows. */
-const SUN: [number, number, number] = [0.45, 0.8, -0.35];
+const SUN: [number, number, number] = params.has('sun')
+	? sunAt((Number(params.get('sun')) * Math.PI) / 180)
+	: [0.45, 0.8, -0.35];
+const DISTANCE = Number(params.get('distance') ?? 150);
+
+/** The way to a sun of the height `up`, in radians. */
+function sunAt(up: number): [number, number, number] {
+	return [Math.cos(up) * 0.8, Math.sin(up), Math.cos(up) * -0.6];
+}
 
 const CLOUDS: CloudLayers = {
 	wind: 0,
@@ -59,7 +69,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		direction: [-SUN[0], -SUN[1], -SUN[2]],
 		intensity: 3,
 		castShadows: MODE !== 'own',
-		shadow: { distance: 120, cascades: 1 },
+		shadow: { distance: 120, cascades: 1, ...(params.has('soft') && { angularSize: 0.05 }) },
 	});
 	scene.createAmbientLight({ intensity: 0.5 });
 	if (MODE === 'own') scene.setBackground('#8fa9c4');
@@ -80,8 +90,8 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		scene.setCloudShadows(
 			MODE === 'own'
 				? // This background has no scale of its own, so the layers take a unit for a meter.
-					{ distance: 150, clouds: { ...CLOUDS, layers: SMALL } }
-				: { distance: 150, height: 600 },
+					{ distance: DISTANCE, clouds: { ...CLOUDS, layers: SMALL } }
+				: { distance: DISTANCE, height: 600 },
 		);
 
 	const color = '#b9b4aa';

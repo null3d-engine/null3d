@@ -3484,6 +3484,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [640, 360],
 	},
+	// The terrain demo's valley under deep cumulus clouds, for the docs. A correct picture shows the
+	// green slope in the middle in a cloud's shade and the shore in the sun.
+	{
+		name: 'cloud-shadows-valley',
+		sketch: 'tests/pages/sketches/cloud-shadows-valley-sketch.ts',
+		hold: 1,
+		tiers: ['webgpu'],
+	},
 	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
 	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows
 	// lit relief on the ground, rock without streaks on the cliff, patches of other tints on the

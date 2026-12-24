@@ -787,8 +787,9 @@ export interface CloudShadowOptions {
 	intensity?: number;
 	/**
 	 * How far from the main camera the shadows reach, in the scene's units, from 1 to 1,000,000. It
-	 * counts in every direction, so a camera that flies high needs a longer one. The shadows fade out
-	 * before it. The default is 4,000. A shorter distance gives the shadows finer edges.
+	 * counts in every direction, so a camera that flies high needs a longer one. Past it, the land takes
+	 * the mean shade of the clouds. The default is 4,000. A shorter distance gives the shadows finer
+	 * edges.
 	 */
 	distance?: number;
 	/**

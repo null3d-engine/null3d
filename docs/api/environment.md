@@ -281,6 +281,10 @@ The layered clouds' shaders, `'cloud_layers'`, load the first time a sky sets `c
 
 `scene.setCloudShadows(options)` lets the sky's clouds shade the scene. Each patch of shade has the shape of its cloud, lies along the sun's rays from it and drifts with it. `null` turns the shadows off, and they are off by default.
 
+![A mountain valley under white cumulus clouds. A cloud's shade darkens the green slope, and the stony shore in front lies in the sun.](../images/api/scene/cloud-shadows.webp)
+
+The shade of one big cloud on a slope.
+
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';
 
@@ -301,7 +305,7 @@ export default defineSketch(({ scene, time }) => {
 | Option | Range | Default | What it sets |
 | --- | --- | --- | --- |
 | `intensity` | 0 to 2 | 1 | How much of the clouds' shade the scene draws. 1 matches how opaque each cloud looks. Above 1, the shade counts the clouds as so many times deeper |
-| `distance` | 1 to 1,000,000 units | 4,000 | How far from the camera the shadows reach, in every direction, up and down too. They fade out over the last quarter |
+| `distance` | 1 to 1,000,000 units | 4,000 | How far from the camera the shadows reach, in every direction, up and down too. Over the last quarter they fade into one even shade |
 | `height` | 1 to 50,000 m | 1,500 | The height of clouds that come from `cloudCoverage`, which has no height of its own |
 | `clouds` | [Layered clouds](#layered-clouds) | none | Layers that cast the shadows in place of the sky's |
 | `time` | any number of seconds | 0 | The time that moves the layers of `clouds` |
@@ -353,9 +357,9 @@ export default defineSketch(({ scene, time }) => {
 
 If a sketch already dims its sun by hand when clouds pass, stop that, or set a lower `intensity`. Otherwise the ground darkens twice.
 
-The shadows come from a map of 256 x 256 texels round the main camera, so a shorter `distance` gives finer edges. At the default, a texel covers 31 m, and an edge blurs over about two of them. Give a camera that flies high a longer `distance`, because the ground under it counts too. Reflections and other views read the same map, so in them the shadows also end at that distance from the main camera. The map draws again only when the clouds, the sun or the texel under the camera change. A still sky draws it once. Where `cloudSteps` is above 0, the map marches the layers. Elsewhere it takes each layer as a flat sheet, which costs less.
+The shadows come from a map of 256 x 256 texels round the main camera, so a shorter `distance` gives finer edges. At the default, a texel covers 31 m, and an edge blurs over about two of them. Give a camera that flies high a longer `distance`, because the ground under it counts too. Past the distance, the land takes the mean shade of the clouds, so under a cloudy sky far hills are as dark as near ones on average. Reflections and other views read the same map, so in them the patches also end at that distance from the main camera. The map draws again only when the clouds, the sun or the texel under the camera change. A still sky draws it once. Where `cloudSteps` is above 0, the map marches the layers. Elsewhere it takes each layer as a flat sheet, which costs less.
 
-The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call downloads nothing more, and draws as it does without the feature. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
+The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call draws as it does without the feature. Its shader files are about 10 bytes larger, and those of a scene with soft shadow edges about 600. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
 
 The [volumetric fog](#fog) takes one value of shade for the whole view. The engine works it out in each frame from the cover and depth of the clouds between the camera and the sun. Haze dims as a bank of cloud passes, and shows no shafts between the clouds. The light that bounces off the ground does not follow the clouds.
 

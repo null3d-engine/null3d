@@ -249,6 +249,15 @@ impl CloudLayers {
 }
 
 impl CloudLayer {
+    /// The layer's optical depth straight up at full density: a sheet's from its opacity.
+    pub(crate) fn depth(&self) -> f32 {
+        if self.thickness > 0.0 {
+            self.density * EXTINCTION_PER_DENSITY * self.thickness * 1e-3
+        } else {
+            -(1.0 - self.opacity).max(1e-3).ln()
+        }
+    }
+
     /// The layer's numbers, in the order of the page's options.
     fn numbers(&self) -> [f32; 9] {
         [
@@ -309,19 +318,10 @@ fn wrap(value: f64) -> f32 {
 
 impl LayersUniform {
     /// Each drawn layer's coverage along a ray from under the camera, by
-    /// [`LayerUniform::cover_along`], and its optical depth straight up at full density: a sheet's from
-    /// its opacity.
-    pub(crate) fn covers(&self, slope: [f32; 2]) -> impl Iterator<Item = (f32, f32)> + '_ {
+    /// [`LayerUniform::cover_along`].
+    pub(crate) fn covers(&self, slope: [f32; 2]) -> impl Iterator<Item = f32> + '_ {
         let drawn = &self.layers[..self.layered[1] as usize];
-        drawn.iter().map(move |layer| {
-            let body = layer.heights[1] - layer.heights[0];
-            let depth = if body > 0.0 {
-                layer.shape[0] * body
-            } else {
-                -(1.0 - layer.place[3]).max(1e-3).ln()
-            };
-            (layer.cover_along(slope), depth)
-        })
+        drawn.iter().map(move |layer| layer.cover_along(slope))
     }
 
     /// The values of `layers` at the sky's `time`, hazed by the air at the factor `haze`, for a

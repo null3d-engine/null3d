@@ -46,11 +46,14 @@ const FADE_TO: f32 = 0.208;
 /// height that the shadows give them: the slab that `null3d::cloud_volume` marches.
 const SLAB: [f32; 2] = [0.55, 1.45];
 /// The coverages at which a layer starts to hide the sun and hides it everywhere: its noise seldom
-/// leaves the middle of its range.
-const COVERS_FROM: f32 = 0.2;
-const COVERS_TO: f32 = 0.8;
+/// leaves the middle of its range. With the mean depth below, they give the mean light of the drawn
+/// map.
+const LAYER_COVERS: [f32; 2] = [0.24, 0.92];
+/// The same for the clouds that the sky draws without a height, whose noise keeps closer to its
+/// middle.
+const PLAIN_COVERS: [f32; 2] = [0.4, 0.76];
 /// The mean depth of a cloud as a share of its layer's full depth.
-const MEAN_FILL: f32 = 0.4;
+const MEAN_FILL: f32 = 0.6;
 /// The optical depth, at a density of 1, of a full unit of the clouds that the sky draws without a
 /// height, as the map's shader has it.
 const PLAIN_DEPTH: f32 = 12.0;
@@ -92,10 +95,13 @@ struct ReceiverUniform {
     above: [f32; 4],
     /// How much of that share a receiver loses for each unit it climbs.
     climb: [f32; 4],
+    /// The mean light that each layer lets through, for receivers past the shadows' reach.
+    mean: [f32; 4],
 }
 
 /// Bytes of the receivers' values at the end of the frame's shadow settings.
 pub(crate) const RECEIVER_BYTES: u32 = std::mem::size_of::<ReceiverUniform>() as u32;
+const _: () = assert!(RECEIVER_BYTES == null3d_gpu::drawlist::sizes::SHADOW_CLOUDS_BYTES);
 
 /// The values of the map's own draw, laid out as the shaders' `CloudShadowMap`.
 #[repr(C)]
@@ -215,6 +221,18 @@ fn cloud_passes(depth: f32, up: f32) -> f32 {
     passed / (2.0 * third + TURNED_BACK * depth)
 }
 
+/// The share of the sky that clouds of the coverage `cover` hide, which grows over `covers`.
+fn covered([from, to]: [f32; 2], cover: f32) -> f32 {
+    smoothstep(from, to, cover)
+}
+
+/// The mean light, under a sun whose height has the sine `up`, that a layer passes on to the ground.
+/// The layer hides the share `covered` of the sky, with clouds of the optical depth `depth` straight
+/// up at full density.
+fn layer_passes(shadows: &CloudShadows, covered: f32, depth: f32, up: f32) -> f32 {
+    1.0 - covered * (1.0 - cloud_passes(depth * MEAN_FILL * depth_factor(shadows), up))
+}
+
 /// The share of the sun's light that the clouds of `settings` leave to the air round `camera`: 1
 /// without cloud shadows.
 pub(crate) fn light_through(settings: &SceneSettings, camera: [f32; 3]) -> f32 {
@@ -222,6 +240,11 @@ pub(crate) fn light_through(settings: &SceneSettings, camera: [f32; 3]) -> f32 {
     casting(settings).map_or(1.0, |(shadows, sky, steps)| {
         mean_light(shadows, &sky, steps, [-x, -y, -z], camera)
     })
+}
+
+/// The optical depth straight up of a full cloud among those that `sky` draws without a height.
+fn plain_depth(sky: &Atmosphere) -> f32 {
+    PLAIN_DEPTH * sky.cloud_density
 }
 
 /// The share of the light from `sun` that the clouds of `sky` leave to the air round `camera`. The
@@ -243,26 +266,26 @@ fn mean_light(
     }
     let at = sky.place_of(camera);
     let height = at[1] as f32;
-    let open = |cover: f32, depth: f32, base: f32, top: f32| {
+    let open = |covered: f32, depth: f32, base: f32, top: f32| {
         let top = top.max(base + LEAST_DEPTH);
         let above = ((top - height) / (top - base)).clamp(0.0, 1.0);
-        let covered = smoothstep(COVERS_FROM, COVERS_TO, cover) * above;
-        1.0 - covered * (1.0 - cloud_passes(depth * MEAN_FILL * depth_factor(shadows), sy))
+        1.0 - above * (1.0 - layer_passes(shadows, covered, depth, sy))
     };
     let mut through = 1.0;
     if sky.clouds.on {
         let values = LayersUniform::of(&sky.clouds, sky.time, 1.0, at);
         let covers = values.covers([sx / sy, sz / sy]);
-        for (layer, (cover, depth)) in sky.clouds.drawn().iter().zip(covers) {
+        for (layer, cover) in sky.clouds.drawn().iter().zip(covers) {
             let base = layer.base * 1e-3;
             let top = base + layer.thickness * 1e-3;
-            through *= open(cover, depth, base, top);
+            through *= open(covered(LAYER_COVERS, cover), layer.depth(), base, top);
         }
     } else {
         let [base, top] = if steps > 0 { SLAB } else { [1.0; 2] };
         let middle = shadows.height * 1e-3;
-        let depth = PLAIN_DEPTH * sky.cloud_density;
-        through = open(sky.cloud_coverage, depth, middle * base, middle * top);
+        let depth = plain_depth(sky);
+        let covered = covered(PLAIN_COVERS, sky.cloud_coverage);
+        through = open(covered, depth, middle * base, middle * top);
     }
     1.0 - strength * (1.0 - through)
 }
@@ -282,13 +305,23 @@ fn values_of(
     let strength = strength_of(shadows, sy);
     // Where each layer starts and ends, in kilometres above the ground.
     let mut spans = [None; MOST_LAYERS];
+    let mut mean = [1.0; MOST_LAYERS];
     let layered = atmosphere.clouds.on;
     for (k, layer) in atmosphere.clouds.drawn().iter().enumerate() {
         let base = layer.base * 1e-3;
         spans[k] = Some((base, base + layer.thickness * 1e-3));
+        mean[k] = layer_passes(
+            shadows,
+            covered(LAYER_COVERS, layer.coverage),
+            layer.depth(),
+            sy,
+        );
     }
     if !layered && atmosphere.cloud_coverage > 0.0 {
         let height = shadows.height * 1e-3;
+        let depth = plain_depth(atmosphere);
+        let covered = covered(PLAIN_COVERS, atmosphere.cloud_coverage);
+        mean[0] = layer_passes(shadows, covered, depth, sy);
         spans[0] = Some(if steps > 0 {
             (height * SLAB[0], height * SLAB[1])
         } else {
@@ -356,6 +389,7 @@ fn values_of(
             place,
             above,
             climb,
+            mean,
         },
     ))
 }
@@ -719,6 +753,37 @@ mod tests {
     }
 
     #[test]
+    fn land_past_the_shadows_reach_takes_each_layers_mean_light() {
+        let mut sky = sky(0.0);
+        sky.clouds.count = 2;
+        sky.clouds.layers[0].coverage = 0.6;
+        let sheet = CloudLayer {
+            base: 6000.0,
+            thickness: 0.0,
+            coverage: 0.0,
+            ..CloudLayer::default()
+        };
+        sky.clouds.layers[1] = sheet;
+        let mean = |sky: &Atmosphere| {
+            let (_, r) = values_of(&shadows(1000.0), sky, SUN, [0.0; 3], 1.0, 0).unwrap();
+            r.mean
+        };
+        let some = mean(&sky);
+        assert!(some[0] < 0.9 && some[0] > 0.2, "{some:?}");
+        // A layer without clouds, and the channels that no layer takes, pass every ray.
+        assert_eq!(some[1..], [1.0; 3]);
+        sky.clouds.layers[0].coverage = 1.0;
+        assert!(mean(&sky)[0] < some[0]);
+        // The clouds of the flat keys have a mean too.
+        let flat = Atmosphere {
+            cloud_coverage: 0.7,
+            ..Atmosphere::default()
+        };
+        assert!(mean(&flat)[0] < 1.0);
+        assert_eq!(mean(&flat)[1..], [1.0; 3]);
+    }
+
+    #[test]
     fn a_low_sun_and_an_empty_sky_cast_no_shadows() {
         let made = |sun: [f32; 3], sky: &Atmosphere| {
             values_of(&shadows(1000.0), sky, sun, [0.0; 3], 1.0, 0).map(|(_, r)| r.along[3])
@@ -777,6 +842,83 @@ mod tests {
             ..shadows(1000.0)
         };
         assert!((0.03..whole).contains(&through(1.0, 0.0, deep)));
+    }
+
+    #[test]
+    fn the_fogs_shade_has_no_step_as_the_camera_climbs_or_the_sun_turns() {
+        let mut sky = sky(0.0);
+        sky.clouds.layers[0].coverage = 0.8;
+        let mut last = [None; 2];
+        let mut step = |k: usize, now: f32, what: f32| {
+            let before: f32 = last[k].replace(now).unwrap_or(now);
+            assert!((now - before).abs() < 0.03, "{before} to {now} at {what}");
+        };
+        for meters in (0..2000).step_by(10) {
+            let camera = [0.0, meters as f32, 0.0];
+            let light = mean_light(&shadows(1000.0), &sky, 0, SUN, camera);
+            step(0, light, meters as f32);
+        }
+        for tenths in 0..900 {
+            let up = (tenths as f32 * 0.1).to_radians();
+            let sun = [up.cos(), up.sin(), 0.0];
+            step(
+                1,
+                mean_light(&shadows(1000.0), &sky, 0, sun, [0.0; 3]),
+                tenths as f32,
+            );
+        }
+        assert_eq!(last[0], Some(1.0), "over the clouds the air is lit whole");
+    }
+
+    #[test]
+    fn the_fog_takes_the_shade_of_every_layer_over_it() {
+        let mut one = sky(0.0);
+        one.clouds.layers[0].coverage = 1.0;
+        let mut two = one;
+        two.clouds.count = 2;
+        two.clouds.layers[1] = CloudLayer {
+            base: 3000.0,
+            ..one.clouds.layers[0]
+        };
+        let light = |sky: &Atmosphere, height: f32| {
+            mean_light(&shadows(1000.0), sky, 0, SUN, [0.0, height, 0.0])
+        };
+        assert!(light(&two, 0.0) < light(&one, 0.0));
+        // Between the two layers only the upper one shades the air.
+        assert!(light(&two, 2000.0) > light(&two, 0.0));
+        assert!(light(&two, 2000.0) < 1.0);
+    }
+
+    #[test]
+    fn a_camera_far_from_the_origin_reads_the_same_rays() {
+        let p = [120.0, 60.0, -340.0];
+        for far in [0.0, 100_000.0] {
+            let camera = [far + 10.0, 2.0, far - 20.0];
+            let there = [far + p[0], p[1], far + p[2]];
+            let (_, plane) = seen(camera, SUN, there);
+            let [sx, sy, sz] = unit(SUN);
+            let ray = [there[0] - p[1] * sx / sy, there[2] - p[1] * sz / sy];
+            // A texel of the map is about 8 units wide.
+            for (got, want) in plane.iter().zip(ray) {
+                assert!((got - want).abs() < 0.4, "{plane:?} against {ray:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_layer_shades_a_receiver_by_its_own_height() {
+        let mut sky = sky(0.0);
+        sky.clouds.count = 2;
+        sky.clouds.layers[1] = CloudLayer {
+            base: 3000.0,
+            thickness: 1000.0,
+            ..sky.clouds.layers[0]
+        };
+        let (_, r) = values_of(&shadows(1000.0), &sky, SUN, [0.0; 3], 1.0, 0).unwrap();
+        let above = |y: f32| [0, 1].map(|k| (r.above[k] - r.climb[k] * y).clamp(0.0, 1.0));
+        assert_eq!(above(0.0), [1.0, 1.0]);
+        assert_eq!(above(2000.0), [0.0, 1.0]);
+        assert_eq!(above(4500.0), [0.0, 0.0]);
     }
 
     #[test]
