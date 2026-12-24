@@ -958,7 +958,7 @@ function rakeMap(textures: SketchContext['textures']) {
 const groundWgsl = /* wgsl */ `
 #import null3d::noise::{fbm3, value2, value3}
 
-struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32, ripples: f32, bedLight: f32 }
+struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32, ripples: f32, bedLight: f32, relief: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -1033,6 +1033,38 @@ fn cushions(p: vec3f) -> vec3f {
     return vec3f((along - here) * (0.17 / reach), 1.0 - smoothstep(0.1, 0.5, here));
 }
 
+/// How deep each scan's relief is, in meters: the moss, the litter, the rock and the gravel.
+const DEPTHS: vec4f = vec4f(0.007, 0.01, 0.03, 0.02);
+/// The meters from the eye over which the relief flattens out.
+const RELIEF_FAR: vec2f = vec2f(4.0, 9.0);
+
+/// How far a scan's surface lies under its highest point, from 0 to 1, at a place on the ground.
+fn sunken(at: vec2f, layer: i32, lod: f32) -> f32 {
+    let k = 1.0 / vec4f(MOSS_TILE, SOIL_TILE, ROCK_TILE, GRAVEL_TILE)[layer];
+    return 1.0 - textureSampleLevel(scanColor, scanColorSampler, select(at, at.yx, layer == SOIL) * k, layer, lod).a;
+}
+
+/// How far across the ground the view ray runs on before it meets the scan's own relief, for the way
+/// it moves across the ground as it sinks through the whole depth.
+fn relief_shift(at: vec2f, across: vec2f, layer: i32, lod: f32, steps: i32) -> vec2f {
+    let step = 1.0 / f32(steps);
+    var ray = 0.0;
+    var deep = sunken(at, layer, lod);
+    var before = deep;
+    for (var i = 0; i < steps; i++) {
+        if (ray >= deep) {
+            break;
+        }
+        before = deep - ray;
+        ray += step;
+        deep = sunken(at + across * ray, layer, lod);
+    }
+    // The ray met the relief between its last two steps, where the two lines cross.
+    let past = max(ray - deep, 0.0);
+    let share = past / max(past + max(before, 0.0), 1e-4);
+    return across * max(ray - share * step, 0.0);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition;
@@ -1089,9 +1121,34 @@ fn surface(input: SurfaceInput) -> Surface {
     let face = abs(facing) / max(length(facing), 1e-12);
     let steep = min(n.y, face.y) + 0.25 * fine < 0.62;
     let sideways = face.x > face.z;
-    let laidOn = select(p.xz, select(p.xy, p.zy, sideways), steep);
+    var laidOn = select(p.xz, select(p.xy, p.zy, sideways), steep);
     let alongX = select(dx, select(bankX.xy, bankX.zy, sideways), steep);
     let alongY = select(dy, select(bankY.xy, bankY.zy, sideways), steep);
+
+    // Close to the eye the scans have depth: the stones of the bed and the litter hide what lies behind
+    // them. The cover that rules the point gives the relief, which flattens where two covers share it.
+    let near = material.relief * (1.0 - smoothstep(RELIEF_FAR.x, RELIEF_FAR.y, length(input.relativePosition)));
+    if (near > 0.0) {
+        let shares = vec4f(grown, bare, stony, bed);
+        let most = max(max(shares.x, shares.y), max(shares.z, shares.w));
+        let layer = select(select(select(GRAVEL, ROCK, shares.z == most), SOIL, shares.y == most), MOSS, shares.x == most);
+        let second = max(
+            max(select(shares.x, 0.0, layer == MOSS), select(shares.y, 0.0, layer == SOIL)),
+            max(select(shares.z, 0.0, layer == ROCK), select(shares.w, 0.0, layer == GRAVEL)),
+        );
+        let depth = near * DEPTHS[layer] * smoothstep(0.0, 0.9, most - second);
+        let texels = f32(textureDimensions(scanColor).x) / vec4f(MOSS_TILE, SOIL_TILE, ROCK_TILE, GRAVEL_TILE)[layer];
+        let footprint = min(max(length(alongX), 1e-6), max(length(alongY), 1e-6));
+        // Relief finer than a pixel moves nothing.
+        if (depth > footprint) {
+            let view = input.viewDirection;
+            let way = select(view.xz, select(view.xy, view.zy, sideways), steep);
+            // The way across stays short in a view along the ground, where it would comb the borders.
+            let sinks = max(dot(view, n), 0.35);
+            let steps = i32(mix(18.0, 7.0, sinks));
+            laidOn += relief_shift(laidOn, -way * depth / sinks, layer, max(log2(footprint * texels), 0.0), steps);
+        }
+    }
 
     var weights = vec4f(0.0);
     var moss = vec4f(0.0);
@@ -1200,6 +1257,8 @@ export interface Land {
 	 * draws its moving net there, from 0, and how much of the scene's light the bed takes, as a factor.
 	 */
 	setBed(ripples: number, light: number): void;
+	/** Turns the depth that the ground's scans have close to the eye on or off. */
+	setRelief(on: boolean): void;
 }
 
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
@@ -1240,6 +1299,7 @@ export function createLand(
 			water: WATER,
 			ripples: 0,
 			bedLight: 1,
+			relief: 0,
 		},
 		textures: {
 			scanColor: scans.color,
@@ -1262,6 +1322,9 @@ export function createLand(
 			bed.ripples = ripples;
 			bed.bedLight = light;
 			material.set(bed);
+		},
+		setRelief(on) {
+			material.set({ relief: on ? 1 : 0 });
 		},
 	};
 }
