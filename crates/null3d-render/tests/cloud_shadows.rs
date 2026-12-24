@@ -134,6 +134,38 @@ fn the_map_draws_only_when_it_changes<B: FrameBuilder>(world: World<B>, steps: u
     assert_eq!(maps.drawn(false), 0);
 }
 
+/// Turns the shadows on and off many times, which makes nothing on the GPU,
+/// then loses the GPU, whose mock refuses an object that the new one does not hold.
+fn the_map_outlives_many_switches_and_a_lost_gpu<B: FrameBuilder>(world: World<B>) {
+    let mut maps = Maps::new(world);
+    maps.sky(BackgroundSource::Atmosphere(Atmosphere {
+        clouds: layers(0.0),
+        ..Atmosphere::default()
+    }));
+    maps.drawn(true);
+    maps.shadows(Some(SHADOWS));
+    for _ in 0..4 {
+        maps.drawn(false);
+    }
+    for _ in 0..50 {
+        for shadows in [None, Some(SHADOWS)] {
+            maps.shadows(shadows);
+            let commands = maps.world.step(&mut maps.mock, false);
+            assert!(!commands.iter().any(|(op, _)| matches!(
+                op,
+                Op::CreateBuffer | Op::CreateTexture | Op::CreateTextureView | Op::CreateBindGroup
+            )));
+        }
+    }
+    assert_eq!(maps.drawn(false), 0, "the GPU still holds the map");
+
+    maps.world.renderer.reset_gpu();
+    maps.mock = MockBackend::default();
+    maps.pipeline = None;
+    let drawn = (0..4).map(|_| maps.drawn(false)).sum::<usize>();
+    assert!(drawn >= 1, "the new GPU draws the map");
+}
+
 fn every_kind_of_cloud_draws_a_map<B: FrameBuilder>(world: impl Fn() -> World<B>) {
     let flat = Atmosphere {
         cloud_coverage: 0.4,
@@ -176,6 +208,16 @@ fn the_map_draws_only_when_it_changes_on_webgpu() {
 fn the_map_draws_only_when_it_changes_on_webgl2() {
     the_map_draws_only_when_it_changes(webgl2(), 32);
     the_map_draws_only_when_it_changes(webgl2(), 0);
+}
+
+#[test]
+fn the_map_outlives_many_switches_and_a_lost_gpu_on_webgpu() {
+    the_map_outlives_many_switches_and_a_lost_gpu(World::new());
+}
+
+#[test]
+fn the_map_outlives_many_switches_and_a_lost_gpu_on_webgl2() {
+    the_map_outlives_many_switches_and_a_lost_gpu(webgl2());
 }
 
 #[test]
