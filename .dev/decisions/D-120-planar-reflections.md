@@ -57,9 +57,13 @@ The view draws nothing when the camera stands on the plane or below it, or when 
 | B: a standard material option that samples the texture | Rejected for 0.2, as option B of the declaration |
 | C: the color in the surface's `emissive`, with `envIntensity: 0` | Rejected. The sketch would have to apply the Fresnel term itself, and the environment's diffuse light would go too |
 
+A rippled surface reads the texture with `rippled_reflection(view_projection, position, normal, plane, reach)`. It takes the surface's normal and the plane's in the world, bounces the line of sight off the ripple, and finds where the flat mirror shows that light. So the reflection moves as far as a mirror that truly leans would move it, for any camera and any plane. `reach` is about how far the mirrored things stand from the surface, since a ripple moves a far thing further than a near one. A ripple may look past the mirror's picture, or down into the plane. A lookup a little past the border folds back into the picture, and the function also returns a share that falls to 0 further out. The environment's light fills the rest, so no border texel smears. A plain shift by the normal's tilt was rejected: it is right for one direction of the camera only. `reflection_uv` keeps an offset, to the right and down the screen, which every GPU path turns the same way.
+
+`tests/image/reflections.spec.ts` compares a tilted normal with a mirror that leans, from three sides, on WebGPU, in compatibility mode with full-range and with 8-bit color, and on WebGL2.
+
 The surface's `reflection` holds the light from the mirror direction in `rgb`, and in `a` its share of the environment's reflection. The engine's lighting mixes it into the radiance of the environment's specular term, before the split-sum terms weigh it. So the material's Fresnel, metalness and specular values apply, with or without an environment. Water at a normal angle reflects about 2% of the light, and at a low angle nearly all of it. The field exists only in custom materials' builds, so the shaders of other materials compute what they computed before. Roughness does not blur the reflection: the texture has one level. A blurred reflection would need a mip chain or a blur pass, as drei's `MeshReflectorMaterial` draws, and that can come later.
 
-`reflection_uv` takes the point's clip position, from `camera.viewProjection` that custom materials read, and an offset in texture coordinates. A tilted normal times a small factor makes the offset, as three.js's `Water` adds `distortionScale` times its normal map's tilt.
+`reflection_uv` takes the point's clip position, from the `camera.viewProjection` that custom materials read.
 
 ### What the reflection draws
 
