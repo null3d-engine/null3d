@@ -1,7 +1,13 @@
 // The sea-of-cloud demo's scene: two cloud layers at their real heights above the ground, the sun's
 // path, the camera's place and look, and the steps and budget that each preset takes. The sketch
 // builds the sky and runs the clock on them (./sketch.ts).
-import type { CloudLayer, GradingSettings, Quality, TimeOfDayOptions } from '@null3d/engine';
+import {
+	type CloudLayer,
+	type GradingSettings,
+	math,
+	type Quality,
+	type TimeOfDayOptions,
+} from '@null3d/engine';
 
 /**
  * The sun's path turned about +Y, so that it sets about thirty degrees right of the view's middle
@@ -86,7 +92,7 @@ export const towers = {
 export const LAYERS = [sea, towers];
 
 /** The day's grade: the reference's soft, low-saturation pastels, with a warm high side. */
-export const DAY_GRADE: GradingSettings = {
+const DAY_GRADE = {
 	lift: [0.33, 0.33, 0.36],
 	gamma: [1.24, 1.24, 1.23],
 	gain: [1, 1, 1],
@@ -97,13 +103,44 @@ export const DAY_GRADE: GradingSettings = {
  * The night's grade: a low floor and a cooler split tone keep the sky dark and the moonlight cool,
  * and the gain lifts the moonlit tops clear of it.
  */
-export const NIGHT_GRADE: GradingSettings = {
+const NIGHT_GRADE = {
 	lift: [0.02, 0.02, 0.035],
 	gamma: [1.06, 1.06, 1.06],
 	gain: [1.1, 1.1, 1.14],
 	saturation: 0.6,
 	splitToning: { shadows: '#6a7488', highlights: '#c8d8ff', balance: 0.1, strength: 0.3 },
 };
+/** How many steps the grade takes from day to night: each is too small to see. */
+export const GRADE_STEPS = 64;
+
+/** A hex tint's channels from 0 to 1, as the display holds them, which is how a grade takes a tint. */
+const displayTint = (hex: string): number[] =>
+	[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+
+/** The grade a share of the way from the day's to the night's, so nightfall fades with no jump. */
+export function gradeAt(share: number): GradingSettings {
+	const [day, night] = [DAY_GRADE, NIGHT_GRADE];
+	const three = (a: readonly number[], b: readonly number[]) =>
+		[0, 1, 2].map((k) => math.lerp(a[k] as number, b[k] as number, share)) as [
+			number,
+			number,
+			number,
+		];
+	const tone = (a: string, b: string) => three(displayTint(a), displayTint(b));
+	const [low, high] = [day.splitToning, night.splitToning];
+	return {
+		lift: three(day.lift, night.lift),
+		gamma: three(day.gamma, night.gamma),
+		gain: three(day.gain, night.gain),
+		saturation: math.lerp(day.saturation, night.saturation, share),
+		splitToning: {
+			shadows: tone(low.shadows, high.shadows),
+			highlights: tone(low.highlights, high.highlights),
+			balance: math.lerp(low.balance, high.balance, share),
+			strength: math.lerp(low.strength, high.strength, share),
+		},
+	};
+}
 
 /**
  * Sets the cloud steps that each preset draws, draws the whole canvas, and keeps both in step with

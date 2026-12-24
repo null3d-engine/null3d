@@ -438,6 +438,22 @@ impl AirModel {
         )
     }
 
+    /// The light of `atmosphere`'s sky toward a few directions above the horizon, summed, seen from
+    /// `r` from the center. Two readings tell how the sky's light changed between two times, at a
+    /// small part of the cost of [`Self::sh`].
+    pub fn reading(&self, atmosphere: &Atmosphere, r: f32) -> Vec3 {
+        const DIRECTIONS: [Vec3; 5] = [
+            [0.0, 1.0, 0.0],
+            [0.64, 0.424, 0.64],
+            [-0.64, 0.424, 0.64],
+            [0.64, 0.424, -0.64],
+            [-0.64, 0.424, -0.64],
+        ];
+        DIRECTIONS
+            .iter()
+            .fold([0.0; 3], |sum, d| add(sum, self.sky(atmosphere, r, *d)))
+    }
+
     /// The mean luminance of the sky's light from the sun of `atmosphere` alone and from its moon
     /// alone, over a coarse grid of directions, without clouds.
     pub fn mean_luminance(&self, atmosphere: &Atmosphere, r: f32) -> (f32, f32) {

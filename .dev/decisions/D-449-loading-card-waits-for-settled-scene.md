@@ -15,7 +15,9 @@ The demos' card closed at the first frame, and the scene filled in behind it: ma
 - It does not wait for a model's levels that load as the camera comes close, or for a still camera's frames to blend. Those may never end.
 - A sketch names its own work after the first frame: Island's and Creek's growth and later loads, the splats' streaming, the terrain's first ground (`terrain.ready`).
 - The card's bar gives the start seven tenths and the work after the first frame the rest. It stays below 100% until the close. The stage takes `data-scene-ready` as the card closes, for tools that record a demo.
-- The card stops waiting 30 s after the first frame. It shows the scene as it is then and logs a warning, so a scene that never settles cannot keep the visitor out, and the stage does not take `data-scene-ready`. A texture that stalls for engine memory, or named work that fails, shows the drawn scene at once. A failure after the first frame brings the card back with its error.
+- The card stands on solid ground that hides the canvas. No demo shows any part of its scene before the scene has fully loaded. The owner set this rule.
+- A showcase's camera tour stands at its first view under the card and starts as the card opens: the page sends the sketch one message then. The scene's own time runs under the card.
+- The card has no time limit. A scene that has not settled 30 s after its first frame stays covered, and the page logs a warning that names what can still run. A texture that stalls for engine memory, or named work that fails, shows the drawn scene at once. A failure after the first frame brings the card back with its error.
 - The render core takes a `draws` flag with each frame. A frame builder that records work once and marks it done keeps it pending on a frame that does not draw ([D-425](D-425-software-upload-frames.md)).
 
 ## Data
@@ -43,6 +45,8 @@ A card that closes at the first frame leaves Island on WebGL2 filling in until 4
 
 Rejected:
 
+- A see-through card over the canvas. The half-built scene shows behind it.
+- A time limit that opens the card. A slow device then shows a scene that still fills in.
 - Closing the card at `engine.texturesResident`. It misses the sketch's own work, the pipelines that build after the first frame and the add-ons' streaming.
 - A fixed delay after the first frame. It is too short on a phone and too long on a computer.
 - Turning off load-only frames for scenes with a physical sky. It hides the fault for one pass and leaves the others.
