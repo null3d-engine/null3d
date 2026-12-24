@@ -173,6 +173,8 @@ export interface Ocean {
 
 /** The default meters of depth over which the water's own color takes over from the bed. */
 const BODY_DISTANCE = 12;
+/** The shortest distance over which the water may take its tint, in meters. */
+const SHORTEST_ATTENUATION = 1e-6;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */
 let reflections = 0;
 
@@ -236,8 +238,15 @@ function bodyValues(body: OceanBody | undefined): readonly [number, number, numb
 	return [color[0], color[1], color[2], distance];
 }
 
-/** The rate for each meter at which water that keeps `tint` after `distance` meters takes a color out. */
+/**
+ * The rate for each meter at which water that keeps `tint` after `distance` meters takes a color out,
+ * refused when the distance is too short for the shader to hold the rate.
+ */
 function absorption(tint: ColorInput, distance: number): [number, number, number] {
+	if (distance > 0 && distance < SHORTEST_ATTENUATION)
+		throw new Error(
+			`@null3d/water: an ocean's attenuationDistance needs ${SHORTEST_ATTENUATION} meters or more`,
+		);
 	const kept: [number, number, number] =
 		typeof tint === 'object' ? [tint[0], tint[1], tint[2]] : color.fromHex([0, 0, 0], tint);
 	// Water with no distance absorbs nothing, as in the engine's own volume.
@@ -258,6 +267,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	const camera = options.camera;
 	const level = options.level ?? 0;
 	const bands = bandList(options.bands);
+	const body = bodyValues(options.body);
+	const { attenuationColor = '#2e6f68', attenuationDistance = 1.5 } = options.material ?? {};
+	const absorbs = absorption(attenuationColor, attenuationDistance);
 	const tiles = bands.map((band) => band.tile);
 	while (tiles.length < 3) tiles.push(1);
 	const layerCount = bands.length;
@@ -352,7 +364,6 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	reflections++;
 	const mirror = textures.fromPass(reflection);
 
-	const { attenuationColor = '#2e6f68', attenuationDistance = 1.5 } = options.material ?? {};
 	const material = materials.shader({
 		color: '#0b3444',
 		roughness: 0.04,
@@ -373,8 +384,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			foam,
 			count: layerCount,
 			softness,
-			body: bodyValues(options.body),
-			absorption: absorption(attenuationColor, attenuationDistance),
+			body,
+			absorption: absorbs,
 		},
 	});
 	const mesh = scene.createMesh({

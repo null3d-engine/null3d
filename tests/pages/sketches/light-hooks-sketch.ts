@@ -1,7 +1,7 @@
 // The surface's light hooks: a normal for the sky's light alone (`s.ambientNormal`), the switch that
 // joins the surface's occlusion with screen-space occlusion by the smaller of the two
-// (`s.occlusionByMinimum`), and the color of the light that passes through (`s.transmissionColor`). `tests/image/light-hooks.spec.ts` draws each case and compares the
-// pictures pixel by pixel.
+// (`s.occlusionByMinimum`), and the color of the light that passes through (`s.transmissionColor`).
+// `tests/image/light-hooks.spec.ts` draws each case and compares the pictures pixel by pixel.
 //
 // ?hook=sky draws one sphere under a sun, with ?sky=sun (no other light), ?sky=hemisphere (a blue
 // sky over a brown ground) or ?sky=environment (the built-in room). ?normal= picks the sphere's
