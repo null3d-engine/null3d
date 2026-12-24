@@ -82,6 +82,7 @@ import {
 } from './lights';
 import { createCreekStage, STAGE } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
+import { createRainbow } from './rainbow';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
@@ -647,6 +648,7 @@ export default defineSketch(async (ctx) => {
 				}),
 			)
 		: [];
+	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;
 	const flora = await createFlora(ctx);
 	// The bare garden has no crowns yet, so no leaves fall; the mist still drifts.
 	const air = await createAir(ctx, [], wind.field);
@@ -654,6 +656,7 @@ export default defineSketch(async (ctx) => {
 	const sound = createCreekSound(ctx, camera, wind);
 	const fit = () => {
 		stones.fit(quality.preset);
+		land.setRelief(quality.settings.parallax && !WITHOUT.has('relief'));
 		clouds.fit(quality.preset);
 		sedge?.fit();
 	};
@@ -829,6 +832,9 @@ export default defineSketch(async (ctx) => {
 		falls[1]?.setLight(eastLight);
 	};
 	// The clouds and the falls take the air's color now too, since a held frame runs no update.
+	/** The bow follows the eye and the sun. The moon and the afterglow draw none. */
+	const bendLight = () =>
+		rainbow?.update(stage.light, 1 - moodShare(look, 'Night') - moodShare(look, 'Dusk'));
 	clouds.update(stage.airColor, stage.light);
 	lightFalls();
 
@@ -842,6 +848,7 @@ export default defineSketch(async (ctx) => {
 	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
 	controls.fitShadows();
 	post.set({ sharpen: SHARPEN });
+	bendLight();
 	const closeLens = createCloseLens(ctx, target, WATER);
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
@@ -906,6 +913,7 @@ export default defineSketch(async (ctx) => {
 				camera.setPosition(px, py, pz);
 				camera.lookAt(tx, ty, tz);
 			}
+			bendLight();
 			// After the camera moves, so the view under the water turns the frame the camera dips.
 			for (let c = 0; c < 3; c++)
 				underAir[c] = (stage.airColor[c] as number) + (deepLight[c] as number);
