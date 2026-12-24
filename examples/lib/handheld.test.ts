@@ -8,6 +8,8 @@ const DEGREE = Math.PI / 180;
 /** The seconds of a tour that the tests walk, and the frames a second. */
 const TOUR = 300;
 const RATE = 60;
+/** The vertical field of view of a wide lens, in degrees. */
+const FOV = 50;
 
 /** A pose that looks along `direction` from a place off the origin, at a distance. */
 const looking = (direction: readonly [number, number, number], distance: number) => {
@@ -34,7 +36,7 @@ test('the sway turns the view by a fraction of a degree and never quickly', () =
 	let fastest = 0;
 	for (let k = 0; k <= TOUR * RATE; k++) {
 		const pose = looking([1, -0.3, -2], 40);
-		sway(pose, k / RATE);
+		sway(pose, k / RATE, FOV);
 		const now = view(pose);
 		most = Math.max(most, apart(now, still));
 		fastest = Math.max(fastest, apart(now, last) * RATE);
@@ -45,12 +47,32 @@ test('the sway turns the view by a fraction of a degree and never quickly', () =
 	expect(fastest).toBeLessThan(0.4);
 });
 
+test('a long lens moves the picture no further than a normal one, and no share means no sway', () => {
+	/** The furthest that the middle of the picture moves, in picture heights, through a lens. */
+	const furthest = (millimeters: number, amount?: number) => {
+		const half = 12 / millimeters;
+		const still = view(looking([1, -0.3, -2], 40));
+		let most = 0;
+		for (let seconds = 0; seconds < TOUR; seconds += 0.1) {
+			const pose = looking([1, -0.3, -2], 40);
+			sway(pose, seconds, (2 * Math.atan(half)) / DEGREE, amount);
+			most = Math.max(most, Math.tan(apart(view(pose), still) * DEGREE) / (2 * half));
+		}
+		return most;
+	};
+	const normal = furthest(50);
+	expect(furthest(24)).toBeLessThan(normal);
+	for (const long of [85, 135]) expect(furthest(long)).toBeCloseTo(normal, 5);
+	expect(furthest(50, 0.5)).toBeCloseTo(normal / 2, 5);
+	expect(furthest(50, 0)).toBe(0);
+});
+
 test('the sway keeps the camera in place and what it looks at in focus', () => {
 	for (const distance of [0.4, 40, 900])
 		for (let seconds = 0; seconds < 60; seconds += 0.7) {
 			const pose = looking([-1, 0.8, 0.4], distance);
 			const place = pose.slice(0, 3);
-			sway(pose, seconds);
+			sway(pose, seconds, FOV);
 			expect(pose.slice(0, 3)).toEqual(place);
 			const away = Math.hypot(
 				...[0, 1, 2].map((c) => (pose[3 + c] as number) - (pose[c] as number)),
@@ -62,10 +84,10 @@ test('the sway keeps the camera in place and what it looks at in focus', () => {
 test('the sway starts from the pose itself, and a view straight down stays whole', () => {
 	const pose = looking([1, 0, 0], 10);
 	const before = pose.slice();
-	sway(pose, 0);
+	sway(pose, 0, FOV);
 	expect(pose).toEqual(before);
 	const down = looking([0, -1, 0], 10);
-	sway(down, 20);
+	sway(down, 20, FOV);
 	expect(down.every(Number.isFinite)).toBe(true);
 });
 
@@ -109,7 +131,6 @@ function tour(settings: {
 				viewport: { width: 640, height: 360, pixelRatio: 1 },
 			},
 			preferences,
-			scene: { raycast: () => false },
 		} as never,
 		camera as never,
 		{ shots: SHOTS, target, handheld: settings.handheld ?? true },
@@ -149,6 +170,27 @@ test('Auto sways only where a scene asks, on a live page, for a visitor who take
 	changed.preferences.reducedMotion = true;
 	changed.frames(300);
 	expect(apart(changed.turn(), still.turn())).toBeLessThan(1e-6);
+});
+
+test('a visitor who asks for less motion during the tour sees the sway fade, not a jump', () => {
+	for (const seconds of [6, 9.4, 14]) {
+		const film = tour({});
+		const still = tour({ handheld: false });
+		film.frames(seconds * RATE);
+		still.frames(seconds * RATE);
+		const away = () => apart(film.turn(), still.turn());
+		for (const reducedMotion of [true, false]) {
+			film.preferences.reducedMotion = reducedMotion;
+			let last = away();
+			for (let k = 0; k < 2 * RATE; k++) {
+				film.frames(1);
+				still.frames(1);
+				expect(Math.abs(away() - last)).toBeLessThan(0.02);
+				last = away();
+			}
+			expect(last < 1e-6).toBe(reducedMotion);
+		}
+	}
 });
 
 test('taking the camera from a swaying tour does not turn it, and the sway stops', () => {

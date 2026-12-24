@@ -636,6 +636,8 @@ function parameterAt(table: Float32Array, traveled: number): number {
 
 /** Seconds to glide from the user's camera onto the route, after a switch back to Auto. */
 const GLIDE = 1.5;
+/** The seconds over which the sway fades when the visitor changes the wish for less motion. */
+const SWAY_FADE_SECONDS = 1;
 /** How long a double-click's focus takes to ease the camera there, in seconds. */
 const FOCUS_SECONDS = 0.7;
 /** How often, in seconds, the page's route slider follows the camera along the route in Auto. */
@@ -809,10 +811,15 @@ export function createCinematic(
 	/** Writes the route's pose at a phase into `out`. */
 	const routePose = (phase: number, out: Float32Array): void => routePosition(route, phase, out);
 
+	/** True while Auto sways: the scene asks for it and the visitor takes motion. */
+	const sways = (): boolean => options.handheld === true && !ctx.preferences.reducedMotion;
+	/** The share of the sway in the view, which fades when the visitor changes the wish for motion. */
+	let swayShare = sways() ? 1 : 0;
+
 	/** Writes the pose that Auto shows now into `out`: the route's at a phase, and the sway over it. */
 	const shownPose = (phase: number, out: Float32Array): void => {
 		routePose(phase, out);
-		if (options.handheld && !ctx.engine.held && !ctx.preferences.reducedMotion) sway(out, clock());
+		if (swayShare > 0 && !ctx.engine.held) sway(out, clock(), camera.fov, smooth(swayShare));
 	};
 
 	// The controls orbit the route's opening look-at until a takeover gives them their own target,
@@ -1090,6 +1097,8 @@ export function createCinematic(
 				announced = true;
 				postControls();
 			} else if (mode === 'auto' && time.now - postedAt >= ROUTE_SLIDER_EVERY) postControls();
+			const fade = dt / SWAY_FADE_SECONDS;
+			swayShare = Math.min(1, Math.max(0, swayShare + (sways() ? fade : -fade)));
 			if (input.wasPressed(KEY.mode)) toggleMode();
 			for (const key of keys) if (input.wasPressed(key.code)) key.press();
 			// A double press on the canvas focuses the camera on what it hit.
