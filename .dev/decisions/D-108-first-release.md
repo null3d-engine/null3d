@@ -69,6 +69,6 @@ So the release notes list every commit that is not a merge, whichever branch bro
 
 ## Consequences
 
-- [Releases](../releases.md): making a release, the versions and the first version of a new package point at 0.1.0.
+- [Releases](../releases.md) covers making a release, the versions and the first version of a new package.
 - 0.1.0 is the first public release. So the README carries no roadmap, and its "For AI agents" section installs the agent skills. The release script refuses a README with the roadmap from 0.1.0 on (`tools/lib/release.ts`).
 - [D-54](D-54-addon-modules.md) names `@null3d/particles` among the add-ons.
