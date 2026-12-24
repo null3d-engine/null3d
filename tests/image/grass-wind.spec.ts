@@ -20,16 +20,19 @@ const LEANS = 0.02;
 const STILL = 0.01;
 
 /** The least share of the whole patch's cover that the thinned patch keeps. */
-const COVER = 0.42;
+const COVER = 0.71;
+/** The picture's size for the cover: a far blade is several pixels wide, so its area counts. */
+const FINE = [1280, 720] as const;
 
 /** The count, the middle and the width of the drawn blades across the picture, in pixels. */
-async function blades(page: Page, tier: Tier, query: string) {
+async function blades(page: Page, tier: Tier, query: string, size?: readonly [number, number]) {
 	const [run] = imageRuns([
 		{
 			name: `grass-wind-${query.replaceAll(/[=&]/g, '-')}`,
 			sketch: `tests/pages/sketches/grass-wind-sketch.ts?${query}`,
 			hold: 0,
 			tiers: [tier],
+			...(size ? { size } : {}),
 		},
 	]);
 	if (!run) throw new Error('a sketch test has a run on its tier');
@@ -65,9 +68,9 @@ for (const tier of TIERS)
 for (const tier of TIERS)
 	test(`far grass covers its ground after it thins on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
-		const whole = await blades(page, tier, 'wind=off&far=whole');
-		const thinned = await blades(page, tier, 'wind=off&far=thinned');
-		// The wide blades of one tuft hide each other, so the cover falls short of the whole patch's.
+		const whole = await blades(page, tier, 'wind=off&far=whole', FINE);
+		const thinned = await blades(page, tier, 'wind=off&far=thinned', FINE);
+		// A pixel counts when a blade touches it, which favors the narrow blades of the whole patch.
 		const cover = thinned.count / whole.count;
 		expect(cover, `the thinned patch keeps ${cover.toFixed(2)} of the cover`).toBeGreaterThan(
 			COVER,
