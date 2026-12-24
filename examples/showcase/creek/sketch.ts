@@ -286,7 +286,6 @@ const CLOUD_OPTIONS = {
 	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
 	reference: params.has('cloud-reference'),
 	hidden: WITHOUT.has('clouds'),
-	probe: Number(params.get('cloud-probe') ?? 0),
 };
 
 /** The six numbers of a `view` address, or undefined, with a warning, when it is not six numbers. */
