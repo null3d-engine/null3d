@@ -416,6 +416,10 @@ the noise's exact slope, since the difference between two pixels drew bands. The
 texture. It runs behind the `solid` switch and the distance, so gray foam maps and far water do none
 of its work.
 
+The near foam's edges come from thresholds on fine patterns. A pattern can cross its whole threshold
+within one pixel, which draws the edge as square steps. So each threshold is at least as wide as the
+pattern's change over one pixel, round the same middle. The amount of foam then stays the same.
+
 ## Rain on the surface
 
 A storm rains on the water, so the surface takes a `rain` amount from 0 to 1, and `setRain` changes

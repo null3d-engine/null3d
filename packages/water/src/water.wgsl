@@ -488,6 +488,9 @@ const FOAM_MILK: vec3f = vec3f(0.24, 0.5, 0.41);
 /// How much clear water lies between the patches of foam close to the camera: the map's value at which
 /// about half of the water is foam.
 const FOAM_CLEAR: f32 = 0.92;
+/// How much the near foam changes over a meter at its steep places: its lace, how thick it lies, and
+/// the froth that tears it. Each edge of the foam is at least as wide as that change over one pixel.
+const FOAM_STEEP: vec3f = vec3f(110.0, 20.0, 40.0);
 /// How many patches of foam lie side by side in a meter, and how long the current draws each.
 const PATCHES: f32 = 1.5;
 const PATCH_LENGTH: f32 = 2.2;
@@ -639,6 +642,13 @@ fn foam_holes(q: vec2f, along: vec2f, drawn: f32, salt: i32) -> vec3f {
     return vec3f(min(far, 1.0), select(vec2f(0.0), away / max(far, 1e-3), far < 1.0));
 }
 
+/// An edge from `low` to `high` that is never narrower than `least`, widened evenly round its middle.
+fn wide_edge(low: f32, high: f32, least: f32, x: f32) -> f32 {
+    let middle = 0.5 * (low + high);
+    let half = 0.5 * max(high - low, least);
+    return smoothstep(middle - half, middle + half, x);
+}
+
 /// White water's foam close to the camera.
 struct NearFoam {
     /// The lace, from 0 in its holes to 1 on its strands.
@@ -664,7 +674,7 @@ fn foam_copy(q: vec2f, along: vec2f, drawn: f32, footprint: f32) -> NearFoam {
     let lump = noise_slope(q * 13.0 + vec2f(1.9, 8.3));
     let bend = vec2f(lump.x, broad.x);
     let wide = 1.0 - smoothstep(0.3, 0.9, footprint * HOLES.x * 2.0);
-    let small = 1.0 - smoothstep(0.3, 0.9, footprint * HOLES.y * 1.5);
+    let small = 1.0 - smoothstep(0.3, 0.9, footprint * HOLES.y * 3.0);
     let a = foam_holes((q + bend * 0.12) * HOLES.x, along, drawn, 7);
     var foam: NearFoam;
     foam.lump = broad.x + 0.4 * lump.x;
@@ -1271,6 +1281,7 @@ fn surface(input: SurfaceInput) -> Surface {
             laid += foam_eddy(p, frame.time) * (close * mix(0.02, 0.075, marks.r));
         }
         let strands = white_froth(laid, flow, frame.time, footprint);
+        let steep = FOAM_STEEP * footprint;
         let froth = strands.x;
         // Solid foam takes over from the plain foam beside it as its mark grows, so no edge shows
         // where the two meet.
@@ -1296,13 +1307,13 @@ fn surface(input: SurfaceInput) -> Surface {
                     - textureSampleLevel(foamMap, foamMapSampler, foamUv - vec2f(0.0, span.y), 0.0).r,
             );
             // Where the map is level it names no side, and the foam there stays as it lies.
-            let steep = length(toward);
-            let facing = dot(toward, flow) / max(steep * length(flow), 1e-5);
-            let beside = smoothstep(0.45, 0.9, marks.r) * smoothstep(0.03, 0.15, steep);
+            let rate = length(toward);
+            let facing = dot(toward, flow) / max(rate * length(flow), 1e-5);
+            let beside = smoothstep(0.45, 0.9, marks.r) * smoothstep(0.03, 0.15, rate);
             let ahead = smoothstep(0.35, 0.9, facing);
             let shoulder = smoothstep(-0.2, -0.45, facing) * smoothstep(-0.95, -0.7, facing);
             let kept = mix(1.0, saturate(ahead + 0.6 * shoulder), beside);
-            foam = max(min(edgeFoam * material.foamOpacity, 1.0), foam * mix(1.0, kept * smoothstep(0.3, 0.6, froth), solid));
+            foam = max(min(edgeFoam * material.foamOpacity, 1.0), foam * mix(1.0, kept * wide_edge(0.3, 0.6, steep.z, froth), solid));
             // Wide patches along the current say where foam lies, the strands tear their edges, and the
             // water beside and downstream of each patch stays milky.
             let patches = foam_patches(laid, flow, frame.time);
@@ -1317,10 +1328,10 @@ fn surface(input: SurfaceInput) -> Surface {
             // How thick the foam lies: closed and smooth past the middle, and open lace under it.
             let dense = smoothstep(-0.47, 0.47, laying + 0.3 * near.lump + 0.35 * near.streak) * contact;
             // The crests end crisply, and the thin foam between them fades.
-            let soft = mix(0.5, 0.3, smoothstep(0.35, 0.7, froth)) + 5.0 * footprint;
+            let soft = mix(0.5, 0.3, smoothstep(0.35, 0.7, froth));
             // Thick foam closes over its holes, the small ones first.
             let lace = mix(near.lace, 1.0, smoothstep(0.42, 0.75, dense)) - 0.55 * near.specks * (1.0 - smoothstep(0.3, 0.6, dense));
-            let film = smoothstep(0.0, soft, 1.25 * dense + lace - 0.95) * smoothstep(0.0, 0.15, dense);
+            let film = wide_edge(0.0, soft, steep.x, 1.25 * dense + lace - 0.95) * smoothstep(0.0, 0.15 + steep.y, dense);
             let deep = smoothstep(0.0, 1.15, 0.7 * dense + 1.2 * (froth - 0.5) + 0.8 * near.lump + 0.8 * near.streak);
             white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep) * (1.0 - 0.12 * near.pits), solid);
             thick = mix(thick, film * mix(0.7, 1.0, deep), close);
