@@ -47,6 +47,10 @@ export const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
 		'import-free early core script: starts the core download before host services load, with literal WebAssembly URLs, browser isolation and search-switch reads',
 	],
 	[
+		'packages/engine/src/scene/word-builds.ts',
+		'development-only shader build loader: asks the page dev server for the builds a frame draws, and a native build holds its builds as files',
+	],
+	[
 		'packages/cli/templates/empty/src/failure.ts',
 		'template web page module: shows the failure text in place of the page canvas',
 	],
