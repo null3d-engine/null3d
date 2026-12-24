@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'bun:test';
+import { EARLY_CHECK_STEP_SHARE, EARLY_CHECKS } from '../gpu/completion';
 import { ROOM_PERCENT, WINDOW_MS } from './governor';
-import { HEADROOM_DELAY_PERCENT, HEADROOM_FRAMES_PERCENT, HeadroomWatch } from './headroom';
+import {
+	HEADROOM_CHECK_STEP_PERCENT,
+	HEADROOM_DELAY_PERCENT,
+	HEADROOM_FRAMES_PERCENT,
+	HEADROOM_OVER_WINDOWS,
+	HeadroomWatch,
+} from './headroom';
 
 const BUDGET_US = 16_667;
 const NEED_MS = 2000;
@@ -17,7 +24,7 @@ function watch(capped = false) {
 	let told = 0;
 	let now = 0;
 	const headroom = new HeadroomWatch(NEED_MS, capped, () => told++);
-	const line = headroom.lineMs(BUDGET_US) * 1000;
+	const line = headroom.lateMs(BUDGET_US) * 1000;
 	const feed = (
 		ms: number,
 		frameUs = BUDGET_US,
@@ -60,12 +67,13 @@ describe('HeadroomWatch', () => {
 		}
 	});
 
-	it('starts again at a window whose GPU needs more of the budget, or with a step taken', () => {
-		const busy = Math.ceil((BUDGET_US * HEADROOM_DELAY_PERCENT) / 100) + 1;
+	it('starts again at windows in a row whose GPU needs more of the budget, or with a step taken', () => {
 		for (const capped of PATHS) {
+			// Where the readings are capped, a frame past the line reads at the next submit.
+			const busy = capped ? BUDGET_US : Math.ceil((BUDGET_US * HEADROOM_DELAY_PERCENT) / 100) + 1;
 			const { feed } = watch(capped);
-			feed(NEED_MS - WINDOW_MS);
-			expect(feed(WINDOW_MS, BUDGET_US, busy)).toBe(0);
+			feed(NEED_MS - HEADROOM_OVER_WINDOWS * WINDOW_MS);
+			expect(feed(HEADROOM_OVER_WINDOWS * WINDOW_MS, BUDGET_US, busy)).toBe(0);
 			feed(NEED_MS - WINDOW_MS);
 			expect(feed(WINDOW_MS, BUDGET_US, BUDGET_US / 2, false)).toBe(0);
 			expect(feed(NEED_MS)).toBe(1);
@@ -78,6 +86,57 @@ describe('HeadroomWatch', () => {
 		headroom.restart();
 		expect(feed(NEED_MS - WINDOW_MS)).toBe(0);
 		expect(feed(WINDOW_MS)).toBe(1);
+	});
+
+	it('lets one window over the line pass, as a hitch does', () => {
+		// On a Pixel 9 one window in about 150 went over the line while the rest sat well inside it.
+		for (const capped of PATHS) {
+			const hitch = capped ? split(FRAMES, Math.ceil(FRAMES / 2)) : [BUDGET_US * 0.65];
+			const { feed } = watch(capped);
+			feed(NEED_MS / 2);
+			feed(WINDOW_MS, BUDGET_US, hitch);
+			expect(feed(NEED_MS / 2 - 2 * WINDOW_MS)).toBe(0);
+			expect(feed(WINDOW_MS)).toBe(1);
+		}
+	});
+
+	it('starts again at a lasting rise at the end of the stretch, which the average would hide', () => {
+		// Light windows, then heavy ones: the stretch's average stays inside the line.
+		for (const capped of PATHS) {
+			const heavy = capped ? split(FRAMES, Math.ceil(FRAMES * 0.7)) : [BUDGET_US * 0.72];
+			const { feed } = watch(capped);
+			feed(NEED_MS - 3 * WINDOW_MS, BUDGET_US, Math.round(BUDGET_US * 0.42));
+			expect(feed(3 * WINDOW_MS, BUDGET_US, heavy)).toBe(0);
+			expect(feed(NEED_MS - WINDOW_MS)).toBe(0);
+			expect(feed(WINDOW_MS)).toBe(1);
+		}
+	});
+
+	it('starts again at one window in which the GPU needed the whole budget', () => {
+		for (const capped of PATHS) {
+			const whole = capped ? split(FRAMES, FRAMES) : [BUDGET_US + 1];
+			const { feed } = watch(capped);
+			feed(NEED_MS - WINDOW_MS);
+			feed(WINDOW_MS, BUDGET_US, whole);
+			expect(feed(NEED_MS - WINDOW_MS)).toBe(0);
+			expect(feed(WINDOW_MS)).toBe(1);
+		}
+	});
+
+	it('judges the GPU delay over the whole stretch, where single windows over the line come often', () => {
+		// Windows over and inside the line in turn: none follows another over it, and the stretch's
+		// mean, or its share of late frames, is past the line.
+		for (const capped of PATHS) {
+			const overs = capped ? split(FRAMES, FRAMES - 1) : [Math.round(BUDGET_US * 0.84)];
+			const insides = capped ? split(FRAMES, 2) : [Math.round(BUDGET_US * 0.4)];
+			const { feed } = watch(capped);
+			let told = 0;
+			for (let k = 0; k < (4 * NEED_MS) / (2 * WINDOW_MS); k++) {
+				feed(WINDOW_MS, BUDGET_US, overs);
+				told = feed(WINDOW_MS, BUDGET_US, insides);
+			}
+			expect([capped, told]).toEqual([capped, 0]);
+		}
 	});
 
 	it('judges the frame time on average, as a step up of the governor does', () => {
@@ -120,6 +179,17 @@ describe('HeadroomWatch', () => {
 		expect(watch(true).feed(NEED_MS, BUDGET_US, someLate)).toBe(1);
 		// A frame more past the line, and the window's median delay is past it too.
 		expect(watch(true).feed(4 * NEED_MS, BUDGET_US, split(FRAMES, lateCount + 1))).toBe(0);
+	});
+
+	it('counts a frame that the last check of its fence found a little late as within the line', () => {
+		// The last early check sits at the line, and its timer can run late. A frame that no check
+		// found reads at the next submit, a whole frame after the one before.
+		expect(EARLY_CHECK_STEP_SHARE * 100).toBeCloseTo(HEADROOM_CHECK_STEP_PERCENT);
+		expect(EARLY_CHECKS * EARLY_CHECK_STEP_SHARE * 100).toBeCloseTo(HEADROOM_DELAY_PERCENT);
+		const lateCheck = Math.round((BUDGET_US * (HEADROOM_DELAY_PERCENT + 2)) / 100);
+		expect(watch(true).feed(NEED_MS, BUDGET_US, lateCheck)).toBe(1);
+		// Exact delays that long are past the line.
+		expect(watch().feed(4 * NEED_MS, BUDGET_US, lateCheck)).toBe(0);
 	});
 
 	it('holds headroom in a window with exactly half its frames past the line', () => {

@@ -15,16 +15,21 @@ import { FenceCompletion, QueueCompletion } from './completion';
 let now = 0;
 
 /** The timers that the code under test set, with when each is due, which the tests run. */
-let timers: { run: () => void; at: number }[] = [];
+let timers: { run: () => void; at: number; id: number }[] = [];
+let timerIds = 0;
 
 beforeEach(() => {
 	now = 0;
 	timers = [];
 	spyOn(performance, 'now').mockImplementation(() => now);
 	spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms: number) => {
-		timers.push({ run, at: now + ms });
-		return 0;
+		timers.push({ run, at: now + ms, id: ++timerIds });
+		return timerIds;
 	}) as unknown as typeof setTimeout);
+	spyOn(globalThis, 'clearTimeout').mockImplementation(((id: number) => {
+		const index = timers.findIndex((timer) => timer.id === id);
+		if (index >= 0) timers.splice(index, 1);
+	}) as unknown as typeof clearTimeout);
 });
 
 afterEach(() => mock.restore());
@@ -119,16 +124,16 @@ describe('the WebGL2 completion tracker', () => {
 		now = 20;
 		expect(completions.unfinished()).toBe(0);
 		completions.afterSubmit(2);
-		// The checks step by a tenth of the 20 ms since the previous submit.
+		// The checks step by a tenth of the 20 ms since the previous submit, all set by the submit.
 		const run = () => {
 			const timer = timers.shift() as { run: () => void; at: number };
 			now = timer.at;
 			timer.run();
 		};
-		expect(timers.map((timer) => timer.at)).toEqual([22]);
+		expect(timers.map((timer) => timer.at)).toEqual([22, 24, 26, 28, 30, 32]);
 		run();
 		expect(records.step()).toBe(false);
-		expect(timers.map((timer) => timer.at)).toEqual([24]);
+		expect(timers.map((timer) => timer.at)).toEqual([24, 26, 28, 30, 32]);
 		run();
 		expect(records.step()).toBe(false);
 		now = 25;
@@ -137,7 +142,7 @@ describe('the WebGL2 completion tracker', () => {
 		expect(records.step()).toBe(true);
 		// The frame finished 5 ms after its submit. The third check found it 6 ms after, under the
 		// 60 per cent of the frame at which play shows headroom, where the next callback would have
-		// found it a whole frame after. With every fence signaled, the checks stop.
+		// found it a whole frame after. With every fence signaled, the checks that still wait end.
 		expect([records.frame, records.busyUs]).toEqual([2, 6000]);
 		expect(timers).toHaveLength(0);
 	});
@@ -160,11 +165,69 @@ describe('the WebGL2 completion tracker', () => {
 		}
 		expect(ran).toEqual([11, 12, 13, 14, 15, 16]);
 		expect(records.step()).toBe(false);
-		// A submit while a check waits keeps that check, and the steps go on from it.
+		// Each submit sets its own checks, and those of the submit before it that still wait end.
+		const due = () => timers.map((timer) => Math.round(timer.at * 10) / 10);
+		now = 20;
 		completions.afterSubmit(3);
-		expect(timers).toHaveLength(1);
+		expect(due()).toEqual([21, 22, 23, 24, 25, 26]);
+		now = 21;
 		completions.afterSubmit(4);
-		expect(timers).toHaveLength(1);
+		expect(due()).toEqual([21.1, 21.2, 21.3, 21.4, 21.5, 21.6]);
+	});
+
+	it('finds a frame that finishes just inside the line, though timers run late and chains wait longer', () => {
+		// As in a browser, each timer runs a little late, and a timer that a chain of more than five
+		// timers set waits 4 ms at least. Checks that each set the next would add the delays up and
+		// reach the sixth step at the chain's wait, well past the line.
+		const lateMs = 0.2;
+		let level = 0;
+		spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms: number) => {
+			const nested = level + 1;
+			const wait = nested > 5 && ms < 4 ? 4 : ms;
+			const at = now + wait + lateMs;
+			const id = ++timerIds;
+			timers.push({
+				run: () => {
+					level = nested;
+					run();
+					level = 0;
+				},
+				at,
+				id,
+			});
+			return id;
+		}) as unknown as typeof setTimeout);
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		const gap = 1000 / 60;
+		completions.afterSubmit(1);
+		now = 1;
+		finish(1);
+		now = gap;
+		expect(completions.unfinished()).toBe(0);
+		completions.afterSubmit(2);
+		// The GPU finishes the frame at 96 per cent of the line, six tenths of the gap.
+		const finishedAt = now + 0.96 * 0.6 * gap;
+		let signaled = false;
+		let found = false;
+		for (let k = 0; k < 20 && timers.length > 0 && !found; k++) {
+			timers.sort((a, b) => a.at - b.at);
+			const timer = timers.shift() as { run: () => void; at: number };
+			now = timer.at;
+			if (!signaled && now >= finishedAt) {
+				finish(1);
+				signaled = true;
+			}
+			timer.run();
+			found = records.step();
+		}
+		expect([found, records.frame]).toEqual([true, 2]);
+		// Found by the last check, a timer's delay after the line, and inside the next step.
+		const readMs = records.busyUs / 1000;
+		expect(readMs).toBeGreaterThanOrEqual(finishedAt - gap);
+		expect(readMs).toBeLessThan(0.7 * gap);
 	});
 
 	it('never records a finish before the real one, whatever the GPU takes and the timers wait', () => {

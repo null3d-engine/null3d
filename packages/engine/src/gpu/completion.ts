@@ -2,11 +2,11 @@
 // built on frame callbacks keeps counting at the display rate while the GPU falls behind, so the
 // engine also counts completions. WebGPU reports them through the queue. WebGL2 reports them
 // through a fence, which the thread that draws never waits on. It checks the fences at the start of
-// each frame callback, and after each submit on a short timer, in steps of a tenth of the time since
-// the previous submit, until the fences signal or the steps reach the share of the frame at which
-// play shows headroom. So a frame that the GPU finishes early shows it. A fence's time is that of the
-// first check that found it signaled: never before the frame's real finish, and after it by no more
-// than the wait for that check. Tracking runs on every frame, all the time: the thread that draws
+// each frame callback, and on timers that each submit sets, at steps of a tenth of the time since the
+// previous submit, up to the share of the frame at which play shows headroom. So a frame that the GPU
+// finishes early shows it. A fence's time is that of the first check that found it signaled: never
+// before the frame's real finish, and after it by no more than the wait for that check. Tracking
+// runs on every frame, all the time: the thread that draws
 // holds back new frames while too many are unfinished, and the quality governor and the warm-up
 // benchmark read the records during play. Each frame costs one browser
 // object: the queue's promise on WebGPU, or the fence on WebGL2.
@@ -62,14 +62,16 @@ const GIVEN_UP = 2;
  * frame records the time of the first check that finds it finished, so it reads late by at most this
  * share of a frame, and by a timer's own delay. A timer that runs late only makes the time longer.
  */
-const EARLY_CHECK_STEP_SHARE = 0.1;
+export const EARLY_CHECK_STEP_SHARE = 0.1;
 /**
- * The early checks after a submit, at most: they reach six tenths of the time since the previous
- * submit, the share of the frame budget at which play shows headroom. A frame that the GPU finishes
- * later reads at the next frame callback, over that share either way. The checks stop sooner once
- * every fence signaled, so a frame costs a few timers.
+ * The early checks after a submit: they reach six tenths of the time since the previous submit, the
+ * share of the frame budget at which play shows headroom. A frame that the GPU finishes later reads
+ * at the next frame callback, over that share either way. The submit sets each check at its own time
+ * from the submit: a check that set the next would add each timer's delay to the next, and browsers
+ * hold a timer that a chain of timers set for 4 ms at least. The checks that still wait are cleared
+ * once every fence signaled.
  */
-const EARLY_CHECKS = 6;
+export const EARLY_CHECKS = 6;
 /** The longest time between two submits, in ms, after which a submit still sets early checks. */
 const EARLY_CHECK_GAP_MS = 250;
 
@@ -78,12 +80,6 @@ const EARLY_CHECK_GAP_MS = 250;
 const CHECKED = 0;
 /** When the thread last submitted a frame, or -1 before the first. */
 const SUBMITTED = 1;
-/** 1 while an early check waits, else 0. */
-const CHECK_WAITS = 2;
-/** The time between two early checks, in ms. */
-const CHECK_STEP = 3;
-/** The early checks still due after the latest submit. */
-const CHECKS_LEFT = 4;
 
 /** Submit times and frame numbers of the tracked frames in flight, in submit order, and their records. */
 class InFlight {
@@ -287,23 +283,21 @@ export class FenceCompletion {
 	private readonly fences: (WebGLSync | null)[] = new Array(SLOTS).fill(null);
 	/**
 	 * The times that the tracker keeps, by index, in a typed array, as a property would allocate:
-	 * when the thread last checked the fences, when it last submitted a frame, whether an early check
-	 * waits, the time between early checks, and how many are still due.
+	 * when the thread last checked the fences, and when it last submitted a frame.
 	 */
-	private readonly seen = new Float64Array([0, -1, 0, 0, 0]);
+	private readonly seen = new Float64Array([0, -1]);
 	private head = 0;
 	private tail = 0;
+	/** The timers of the latest submit's early checks, which `checksSet` counts. */
+	private readonly checks: ReturnType<typeof setTimeout>[] = [];
+	private checksSet = 0;
 	/**
-	 * The early check of the fences, made once so that setting it allocates nothing. It sets the next
-	 * one while a fence waits and checks are still due.
+	 * The early check of the fences, made once so that setting it allocates nothing. Once every fence
+	 * signaled, it clears the checks that still wait.
 	 */
 	private readonly earlyCheck = () => {
-		const { seen } = this;
-		seen[CHECK_WAITS] = 0;
 		this.collect();
-		const left = (seen[CHECKS_LEFT] as number) - 1;
-		seen[CHECKS_LEFT] = left;
-		if (left > 0 && this.tail < this.head) this.setEarlyCheck();
+		if (this.tail === this.head) this.clearChecks();
 	};
 
 	constructor(
@@ -314,9 +308,9 @@ export class FenceCompletion {
 	}
 
 	/**
-	 * Places a fence after the frame just submitted, and starts the early checks again, in steps of a
-	 * share of the time since the previous submit. An early check that already waits stays, and the
-	 * next steps follow it.
+	 * Places a fence after the frame just submitted, and sets the early checks, each at its own step
+	 * of a share of the time since the previous submit. The checks of the submit before that still
+	 * wait end: these check its fence too.
 	 */
 	afterSubmit(frame: number): void {
 		const { seen } = this;
@@ -328,15 +322,17 @@ export class FenceCompletion {
 		this.gl.flush();
 		const gap = at - before;
 		if (before < 0 || gap <= 0 || gap > EARLY_CHECK_GAP_MS) return;
-		seen[CHECK_STEP] = gap * EARLY_CHECK_STEP_SHARE;
-		seen[CHECKS_LEFT] = EARLY_CHECKS;
-		if (seen[CHECK_WAITS] === 0) this.setEarlyCheck();
+		this.clearChecks();
+		const step = gap * EARLY_CHECK_STEP_SHARE;
+		for (let k = 0; k < EARLY_CHECKS; k++)
+			this.checks[k] = setTimeout(this.earlyCheck, step * (k + 1));
+		this.checksSet = EARLY_CHECKS;
 	}
 
-	/** Sets the next early check, one step from now. */
-	private setEarlyCheck(): void {
-		this.seen[CHECK_WAITS] = 1;
-		setTimeout(this.earlyCheck, this.seen[CHECK_STEP]);
+	/** Clears the early checks that the latest submit set. */
+	private clearChecks(): void {
+		for (let k = 0; k < this.checksSet; k++) clearTimeout(this.checks[k]);
+		this.checksSet = 0;
 	}
 
 	/**
