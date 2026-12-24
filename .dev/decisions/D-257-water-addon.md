@@ -404,6 +404,18 @@ foam lies in streaks behind what breaks the water. Clear water is the rule: foam
 stone close by and a strong fleck. From the Creek's opening camera, 24% of the west arm's water
 reads pale, as the concept's does.
 
+**White water from close by.** Solid foam drawn from its far pattern alone reads as smooth paint a
+few meters from the camera. So a near layer fades in where a pixel covers less than about 5 cm of
+water. It holds four things: wide patches that ride with the current, lace and crumbs that eat their
+edges, a milky green tint of fine bubbles, and a matte relief. The tint also reads as deep water, so
+no stone on the bed draws its outline through it.
+
+Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
+each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
+the noise's exact slope, since the difference between two pixels drew bands. The layer adds no
+texture. It runs behind the `solid` switch and the distance, so gray foam maps and far water do none
+of its work.
+
 ## Rain on the surface
 
 A storm rains on the water, so the surface takes a `rain` amount from 0 to 1, and `setRain` changes
@@ -477,6 +489,13 @@ cloud drew a long column where the concept shows only mist. The mesh's texture c
 each point's place across the lip and
 the time since its water crossed it. The material's noise reads those two. So every streak rides
 down at the water's own speed, and stretches as the water speeds up, from the sketch time alone.
+
+**The pattern's fade.** Each layer of streaks gives way to its mean where a pixel covers more than
+one of its cells. The size of a pixel on the fall comes from the camera, the distance and the
+surface's normal. The first build took it from `fwidth`. On WebGL2 that value jumped along each
+triangle edge, so each edge drew the pattern's mean and the mesh showed as a grid of light lines.
+WebGPU never showed it. The worked-out size is smooth over the sheet and the same on every path.
+`water-paths.spec.ts` compares the fall on WebGL2 with compatibility mode.
 
 **The look.** The concept's falls set it. A smooth glassy tongue rolls over the lip. Then a solid
 white column of rough ropes falls. The ropes have bright cores, gray shade between them, and torn,

@@ -55,13 +55,45 @@ const CLUMP_LENGTH: f32 = 0.9;
 const FALL_SPEED: f32 = 15.0;
 const DRAG_TIME: f32 = 1.5290520;
 
+/// How fast the water falls after `t` seconds, near enough for the length of a pattern on it.
+fn fall_speed(t: f32) -> f32 {
+    return max(1.2, FALL_SPEED * tanh(t / DRAG_TIME));
+}
+
+/// How far the fall's pattern moves from one pixel to the next: in x the meters across the lip, and
+/// in y the seconds since the water crossed it. It comes from the camera, the distance and the
+/// surface's normal, which are smooth over the whole sheet. The GPU's own difference between two
+/// pixels jumps at each edge of a triangle in WebGL2, which would draw the mesh's grid on the water.
+fn pattern_pixel(relative: vec3f, normal: vec3f, view: vec3f, t: f32) -> vec2f {
+    // The surface's two directions: round the column, and down it.
+    let level = cross(vec3f(0.0, 1.0, 0.0), normal);
+    let along = select(-material.across, material.across, dot(level, material.across) >= 0.0);
+    let ring = normalize(mix(along, level, smoothstep(0.1, 0.4, length(level))));
+    let down = normalize(cross(normal, ring));
+    // The meters that a pixel covers at the point, to the picture's right and up it.
+    let across = vec3f(camera.viewProjection[0].x, camera.viewProjection[1].x, camera.viewProjection[2].x);
+    let upward = vec3f(camera.viewProjection[0].y, camera.viewProjection[1].y, camera.viewProjection[2].y);
+    let away = (camera.viewProjection * vec4f(relative, 1.0)).w * 2.0;
+    let right = across * (away / (dot(across, across) * frame.resolution.x));
+    let up = upward * (away / (dot(upward, upward) * frame.resolution.y));
+    // Each pixel's step slides along the view until it lies on the surface.
+    let facing = dot(view, normal);
+    let slide = 1.0 / select(min(facing, -0.05), max(facing, 0.05), facing >= 0.0);
+    let on_right = right - view * (dot(right, normal) * slide);
+    let on_up = up - view * (dot(up, normal) * slide);
+    return vec2f(
+        abs(dot(on_right, ring)) + abs(dot(on_up, ring)),
+        (abs(dot(on_right, down)) + abs(dot(on_up, down))) / fall_speed(t),
+    );
+}
+
 /// One layer of streaks, from 0 to 1: value noise across the lip and along the time that the water
 /// crossed it, so a streak rides with the water. `cells` gives the cells per meter across and per
-/// second along. Where one pixel covers more than a cell, the layer gives way to its mean, so a far
-/// fall does not shimmer.
-fn streak_layer(lip: f32, crossed: f32, cells: vec2f, seed: f32) -> f32 {
+/// second along, and `pixel` how far `lip` and `crossed` move from one pixel to the next. Where one
+/// pixel covers more than a cell, the layer gives way to its mean, so a far fall does not shimmer.
+fn streak_layer(lip: f32, crossed: f32, pixel: vec2f, cells: vec2f, seed: f32) -> f32 {
     let p = vec2f(lip * cells.x + seed * 17.0, crossed * cells.y + seed * 5.3);
-    let footprint = max(fwidth(p.x), fwidth(p.y));
+    let footprint = max(pixel.x * cells.x, pixel.y * cells.y);
     let resolved = 1.0 - smoothstep(0.6, 1.6, footprint);
     return mix(0.5, value2(p), resolved);
 }
@@ -93,16 +125,14 @@ fn distance_of(depth: f32) -> f32 {
 /// are on the fall.
 /// Each layer rides with the water, so its clumps stretch as the water speeds up; the clumps fade
 /// from a layer whose cells grow too long into one with more cells for each second.
-fn clumps(lip: f32, crossed: f32, t: f32, seed: f32) -> f32 {
-    // How fast the water falls after `t` seconds, near enough for the clumps' length.
-    let speed = max(1.2, FALL_SPEED * tanh(t / DRAG_TIME));
-    let k = clamp(log(speed / (CLUMP_LENGTH * 3.0)) / log(3.0), 0.0, 2.0);
+fn clumps(lip: f32, crossed: f32, pixel: vec2f, t: f32, seed: f32) -> f32 {
+    let k = clamp(log(fall_speed(t) / (CLUMP_LENGTH * 3.0)) / log(3.0), 0.0, 2.0);
     let wa = clamp(1.0 - k, 0.0, 1.0);
     let wc = clamp(k - 1.0, 0.0, 1.0);
     let wb = 1.0 - wa - wc;
-    let a = streak_layer(lip, crossed, vec2f(1.0 / CLUMP, 3.0), seed);
-    let b = streak_layer(lip, crossed, vec2f(1.0 / CLUMP, 9.0), seed + 0.37);
-    let c = streak_layer(lip, crossed, vec2f(1.0 / CLUMP, 27.0), seed + 0.71);
+    let a = streak_layer(lip, crossed, pixel, vec2f(1.0 / CLUMP, 3.0), seed);
+    let b = streak_layer(lip, crossed, pixel, vec2f(1.0 / CLUMP, 9.0), seed + 0.37);
+    let c = streak_layer(lip, crossed, pixel, vec2f(1.0 / CLUMP, 27.0), seed + 0.71);
     // Two noises blended halve the spread; this gives it back.
     let mixed = a * wa + b * wb + c * wc - 0.5;
     return clamp(0.5 + mixed / sqrt(wa * wa + wb * wb + wc * wc), 0.0, 1.0);
@@ -139,34 +169,36 @@ fn surface(input: SurfaceInput) -> Surface {
     // lip's half width.
     let lip = around * 5.7 * material.halfWidth;
 
+    let pixel = pattern_pixel(input.relativePosition, input.normal, input.viewDirection, t);
+
     // Froth: clumps a third of a meter across that ride down with the water, and a finer grain.
     // They break the ropes' outlines and give the white water its rough, broken look. A grain finer
     // still roughens the froth and the outline seen close up, and gives way to its mean further off.
-    let tuft = clumps(lip, crossed, t, 1.71);
-    let grain = clumps(lip * 2.3, crossed * 2.3, t, 1.83);
+    let tuft = clumps(lip, crossed, pixel, t, 1.71);
+    let grain = clumps(lip * 2.3, crossed * 2.3, pixel * 2.3, t, 1.83);
     let froth = smoothstep(0.15, 0.85, 0.65 * tuft + 0.35 * grain);
-    let fine = clumps(lip * 6.0, crossed * 6.0, t, 2.41);
+    let fine = clumps(lip * 6.0, crossed * 6.0, pixel * 6.0, t, 2.41);
 
     // Ropes: two sets of round bundles at different spacings, bent and widened by slow noise, so
     // they wander as the water falls and no two gaps are alike. Each rope is bright at its core
     // with soft shade at its sides, and the froth's clumps break the shade's outline. Where a
     // pixel covers more than half a rope, the ropes give way to their mean.
-    let ropes = streak_layer(lip, crossed, vec2f(0.9, 0.2), 1.0);
-    let warp = streak_layer(lip, crossed, vec2f(0.3, 0.1), 1.2);
+    let ropes = streak_layer(lip, crossed, pixel, vec2f(0.9, 0.2), 1.0);
+    let warp = streak_layer(lip, crossed, pixel, vec2f(0.3, 0.1), 1.2);
     let bands = lip * ROPES_PER_METER + warp * 1.8;
     let inside = (2.0 * (fract(bands) - 0.5)) / mix(0.45, 0.9, ropes);
     let more = lip * ROPES_PER_METER * 1.7 + warp * 2.6 + 0.31;
     let beside = (2.0 * (fract(more) - 0.5)) / mix(0.4, 0.8, 1.0 - ropes);
     let core = max(clamp(1.0 - inside * inside, 0.0, 1.0), 0.5 * clamp(1.0 - beside * beside, 0.0, 1.0));
     let lumpy = smoothstep(0.05, 0.75, core + (froth - 0.5) * 0.4);
-    let banded = 1.0 - smoothstep(0.3, 0.6, fwidth(more));
+    let banded = 1.0 - smoothstep(0.3, 0.6, pixel.x * ROPES_PER_METER * 1.7);
     // The glassy tongue over the lip is one smooth body; the ropes part out of it as it turns white,
     // some sooner than others, so no line crosses the fall where it turns.
-    let soon = streak_layer(lip, crossed, vec2f(1.6, 0.8), 2.9);
+    let soon = streak_layer(lip, crossed, pixel, vec2f(1.6, 0.8), 2.9);
     let stream = smoothstep(0.1, 0.1 + material.clear, fallen * mix(0.4, 1.8, soon));
     // A sheet parts into many strands, and each turns white at a height of its own, from just under
     // the edge to well down the drop, and whitens on as it falls.
-    let strand_place = 0.55 * soon + 0.45 * streak_layer(lip, crossed, vec2f(5.0, 0.6), 8.3);
+    let strand_place = 0.55 * soon + 0.45 * streak_layer(lip, crossed, pixel, vec2f(5.0, 0.6), 8.3);
     let turns_at = material.clear * mix(0.08, 1.15, smoothstep(0.22, 0.78, strand_place));
     let sheet = smoothstep(turns_at, turns_at + 0.9 * material.clear, fallen);
     let white = mix(sheet, stream, material.gather);
@@ -176,12 +208,12 @@ fn surface(input: SurfaceInput) -> Surface {
     let rope = mix(0.65, mix(0.8, mix(0.9, mix(0.72, 1.0, lumpy), frontal), white), banded);
 
     // Uneven white streak lines ride over the brink into the glassy tongue.
-    let streaks = streak_layer(lip + warp * 2.0, crossed, vec2f(3.7, 0.6), 1.9);
-    let patches = streak_layer(lip, crossed, vec2f(1.1, 0.3), 2.3);
+    let streaks = streak_layer(lip + warp * 2.0, crossed, pixel, vec2f(3.7, 0.6), 1.9);
+    let patches = streak_layer(lip, crossed, pixel, vec2f(1.1, 0.3), 2.3);
     let lines = smoothstep(0.5, 0.8, streaks) * smoothstep(0.15, 0.6, patches);
     // On the apron the water breaks into froth before the brink, as white water piles up before an
     // edge. The froth there is small and loose, so the glassy water shows through it.
-    let loose = smoothstep(0.3, 0.75, 0.55 * fine + 0.45 * streak_layer(lip, crossed, vec2f(14.0, 5.0), 7.9));
+    let loose = smoothstep(0.3, 0.75, 0.55 * fine + 0.45 * streak_layer(lip, crossed, pixel, vec2f(14.0, 5.0), 7.9));
     let piled = smoothstep(-0.8 * material.apron, -0.5 * material.apron, t) * smoothstep(0.3, 0.7, froth) * loose;
     // The froth sinks as the water draws thin and fast over the brink, so the turn itself is clear.
     let turned = smoothstep(-0.45 * material.apron, -0.05 * material.apron, t);
@@ -194,14 +226,14 @@ fn surface(input: SurfaceInput) -> Surface {
     foam = max(foam, 0.85 * parted.y);
     // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
     // white reads as streaked rather than mottled.
-    let streaked = streak_layer(lip * 1.6, crossed, vec2f(5.0, 1.4), 3.3);
+    let streaked = streak_layer(lip * 1.6, crossed, pixel * vec2f(1.6, 1.0), vec2f(5.0, 1.4), 3.3);
     // Broken sheets of water run down the fall, a hand or two wide and a meter or more long, with a
     // few finer strands between them. The clumps of froth tear them and wander across them, so they
     // read as falling water rather than as combed threads.
     let drift = (tuft - 0.5) * 0.16 + (grain - 0.5) * 0.08;
-    let thick = streak_layer(lip + drift, crossed, vec2f(7.0, 1.8), 4.1);
-    let thin = streak_layer(lip + drift, crossed, vec2f(17.0, 3.6), 5.3);
-    let hair = streak_layer(lip + drift, crossed, vec2f(43.0, 7.0), 6.7);
+    let thick = streak_layer(lip + drift, crossed, pixel, vec2f(7.0, 1.8), 4.1);
+    let thin = streak_layer(lip + drift, crossed, pixel, vec2f(17.0, 3.6), 5.3);
+    let hair = streak_layer(lip + drift, crossed, pixel, vec2f(43.0, 7.0), 6.7);
     let strands = clamp(0.5 + 1.4 * (0.42 * thick + 0.34 * thin + 0.24 * hair - 0.5) + 0.5 * (froth - 0.5) + 0.3 * (fine - 0.5), 0.0, 1.0);
     let body = clamp(rope * mix(0.7, 1.16, froth) * mix(0.92, 1.08, streaked) * mix(0.76, 1.14, strands), 0.0, 1.0);
     s.baseColor = mix(material.glass, white_color * mix(0.25, 1.15, body), foam);
@@ -232,7 +264,7 @@ fn surface(input: SurfaceInput) -> Surface {
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
     // A sheet holds together for longer than a stream.
     let breakup = smoothstep(mix(0.75, 0.55, material.gather), 1.0, share);
-    let long = streak_layer(lip, crossed, vec2f(2.5, 1.2), 3.7);
+    let long = streak_layer(lip, crossed, pixel, vec2f(2.5, 1.2), 3.7);
     let solid = core + (long - 0.5) * 0.5 + (froth - 0.5) * 0.25;
     let threshold = mix(-0.6, 0.8, breakup);
     alpha *= smoothstep(threshold - 0.15, threshold + 0.15, solid);

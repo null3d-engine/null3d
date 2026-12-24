@@ -176,9 +176,13 @@ between them. Give the marks of a wake less strength the further they lie from t
 
 A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
 water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
-blue troughs and torn edges, and clear water between them. Within a few meters of the camera, small
-round bubbles show at the torn edges, and the thick middle stays a soft white. Give the marks where the water breaks a
+blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
 high value and the marks downstream of them less, so the white water thins into flecks.
+
+Within a few meters of the camera, solid foam shows its parts. Thick white patches ride with the
+current and break into lace and crumbs at their edges. Water full of fine bubbles turns milky green
+beside and behind them. Foam piles up on the side of a stone that meets the current. The extra work
+runs only where solid foam lies close to the camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your
 texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
@@ -411,7 +415,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
 | `fadeDepth` | A number above 0, in meters | 2.5 | How far below `fadeBelow` the last of the water vanishes. At 2.5 the fall ends in a short, torn hem at the cloud's top. At 6 a tall fall melts slowly into the mist that climbs round its foot; set `fadeBelow` higher then, so the water is gone where the cloud starts |
 | `clearColor` | Linear red, green and blue | `[0.05, 0.075, 0.068]` | The color of the clear water that bends over the edge, before it turns white. The default is a dark gray green. Give it the color of the river above, and the river runs over the edge with no line between the two |
-| `clearDepth` | A number above 0, in meters | 0.7 | How far down the water stays clear. At 0.7 it turns white soon after the edge. At 1.5 clear water runs well down the drop first. A fall with a low `narrow` parts into strands that turn white at heights of their own, from just under the edge to about twice this depth |
+| `clearDepth` | A number above 0, in meters | 0.7 | How far down the water stays clear. At 0.7 it turns white soon after the edge. At 1.5 clear water runs well down the drop first. A fall with a low `narrow` parts into strands that turn white at heights of their own, from just under the edge to about twice this depth. A small value, such as 0.1, brings white water up to the edge |
 | `stones` | Up to 4 pairs of a place and a half width, in meters | none | The stones that stand on the edge and part the water. The place counts from the lip's middle to the water's right. Below each stone the fall has a notch with white water down both sides, and each notch closes at a depth of its own, from a little over half a stone width to one and a half stone widths down. The option draws no stone: place your own at the same spots, sunk in the bed |
 | `spray` | A number from 0 to 3 | 1 | The spray and the mist, as a factor of the fall's own. At 0 the fall makes no particles, and neither `@null3d/particles` nor the engine's particle code loads |
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |

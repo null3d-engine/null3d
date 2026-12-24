@@ -4,6 +4,7 @@
 //
 // - `lace` looks down at thin foam round one ball, and `thin` sees the same foam from further off.
 // - `strength` gives three balls foam of three strengths.
+// - `white` looks at the white water round one ball from close by.
 // - `mirror` looks along the underside of the surface, which mirrors the bed and the balls.
 // - `clear` does so in very clear water through a wide lens.
 // - `waterline` holds the camera half in the water, and `crest` just above the still level under a wave.
@@ -39,6 +40,8 @@ interface View {
 	readonly foam?: readonly [number, number, number];
 	readonly under?: UnderwaterOptions;
 	readonly sea?: boolean;
+	/** The share of white water in that foam, from 0 to 1. */
+	readonly solid?: number;
 	/** Whether a row of balls and thin posts stands in the water, in place of the usual things. */
 	readonly row?: boolean;
 	/** The height in meters of a bank that runs across the view, close to the camera. */
@@ -73,6 +76,7 @@ const VIEWS: Record<string, View> = {
 	},
 	thin: { eye: [0, 2.2, 15], target: [0, 0, 0], foam: [1, 1, 1], water: { foamOpacity: 0.4 } },
 	strength: { eye: [1.5, 3.4, 11], target: [1.2, 0, 0], foam: [0.25, 0.6, 1] },
+	white: { eye: [-3.4, 1.5, 3.4], target: [-3.6, 0, 1.2], foam: [1, 1, 1], solid: 0.9 },
 	mirror: { eye: [0, -1, 14], target: [0, -0.6, 0], under: { mirror: 1 } },
 	clear: {
 		eye: [0, -1, 14],
@@ -214,7 +218,7 @@ export default defineSketch(async (ctx) => {
 				ctx,
 				foam.map((strength, k) => {
 					const [x, z, r] = BALLS[k] as Ball;
-					return { x, z, r, strength };
+					return { x, z, r, strength, solid: view.solid ?? 0 };
 				}),
 				{ origin: [-20, -20], size: [40, 40], width: 512, height: 512, reach: 1.2 },
 			),
