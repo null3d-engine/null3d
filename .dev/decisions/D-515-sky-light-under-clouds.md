@@ -1,0 +1,57 @@
+# D-515: The sky's light under clouds that cast shadows
+
+Status: decided and built. Task: AAA technique 20.
+
+Summary: While the clouds cast shadows ([D-513](D-513-cloud-shadows.md)), the engine lowers the sky's diffuse light and the sun's part of the live bounce to what clouds of that cover and depth let through. It is one value for the whole view, worked out on the processor in each frame. The clouds' shadows then hold the sun's straight beam alone. The lit shaders do not change.
+
+## Question
+
+The sky draws a cloud from below as bright as a thin cloud is, whatever its depth and the sun's height. `assets.skyEnvironment()` takes that brightness as light, so a closed layer gives the ground up to seven times the diffuse light of a clear sky. With the cloud shadows on, the direct sun falls to a fifth, and the scene still looks like open shade on a bright day. How does the light of the ground follow the clouds?
+
+## Rule
+
+- Thin or few clouds change almost nothing.
+- A full, thick cover leaves the light of an overcast day: 0.3 to 1.2 on level ground with the sun 50 degrees high, and about 0.1 to 0.35 at 15 degrees, in the units of a light's intensity.
+- The light moves smoothly with the cover, the depth and the sun's height. It has no step where the shadows end, and stays as it was at night.
+- The clouds never dim the sky's light twice, and `intensity` scales this shade together with the shadows.
+- With the cloud shadows off, every picture and every shader keeps its bytes.
+
+## Data
+
+The sky's diffuse light on level ground, from the harmonics of the sky's own map. "Drawn" is the light that the drawn sky holds. "Left" is that light times the share. "Bounce" is the share of the sun that the live bounce keeps, in a scene that takes its environment from this sky. No layer here has towers.
+
+| Cumulus, `density` 0.4 | 50°: drawn | left | bounce | 15°: drawn | left | bounce |
+| --- | --- | --- | --- | --- | --- | --- |
+| none | 0.28 | 0.28 | 100% | 0.18 | 0.18 | 100% |
+| a quarter, 700 m deep | 0.63 | 0.62 | 88% | 0.39 | 0.38 | 85% |
+| half, 700 m deep | 0.98 | 0.86 | 72% | 0.60 | 0.48 | 68% |
+| three quarters, 700 m deep | 1.33 | 0.93 | 51% | 0.81 | 0.39 | 48% |
+| whole, 100 m deep | 0.68 | 0.67 | 87% | 0.42 | 0.40 | 83% |
+| whole, 700 m deep | 1.68 | 0.90 | 26% | 1.03 | 0.21 | 25% |
+| whole, 2,500 m deep | 1.86 | 0.71 | 8% | 1.13 | 0.10 | 8% |
+
+The model follows the two-stream solution that the cloud shadows use, so the shade and the diffuse light come from one model of a cloud.
+
+## Decision
+
+1. **The clouds count as one sheet.** The layers above the camera give one cover and one mean depth. The depth takes the factor of the cloud shadows, so a cloud that shades the ground more also dims the sky more.
+2. **The share is a ratio of two lights.** One is the light that comes down through the sheet: the direct sun and the clear sky's light, each by the two-stream solution, with what the ground sends back up and the clouds return. The other is the light that the drawn sky already holds, from its cover and the brightness that the engine draws clouds with. So clouds that the sky's map already holds count once. Clouds that a scene names for the shadows alone, over a clear sky, seldom dim its light: a thick cloud under a high sun passes about as much as a blue sky gives.
+3. **It never brightens.** Where the clouds would pass more light than the sky holds, the light stays.
+4. **It starts as the clouds close.** Separate small clouds stand in the sun, and their sides light the ground as they are drawn. The share takes effect smoothly from a tenth of the sky under cloud to nine tenths.
+5. **It fades with the shadows, once the sun is below the horizon.** From a sun 20 degrees high to one 10 degrees below the horizon, the light on level ground under a closed sky falls at each step. The sky's share uses the sun of the sky, so a moon that casts the light changes nothing. The bounce uses the light that casts the shadows.
+6. **The shadows leave the scattered light out.** The sky's light holds what the clouds scatter down, so the shadow map must not give it a second time from the sun's direction. Before this, a tree under a cover of 95% cast a sharp shadow: in Island's square at Midday, sunlit paving was 1.8 times as bright as shaded paving. The map mixes from the whole light under a cloud to the straight beam alone, by how far the drawn sky's own clouds close. It takes no part in a scene whose environment is not the sky's, or whose sky is clear. The gaps keep the full sun. Fog and far land read the same map.
+7. **The bounce takes two factors.** Its sky part follows the harmonics, which the share has already scaled. Its sun part takes the mean of the sun under the sheet, without the scattered light that the sky's part holds, as the shadow map does. No part takes both. Without the sky's light, a closed layer 700 m deep leaves the bounce about half the sun.
+8. **The share belongs to the light on screen.** The sky's map fills over many frames and then eases to its new light, so the light lags behind the clouds. The cover and the depth of the clouds are those of the sky that gave the light, and through an ease the old and the new share mix by the light that each sky adds. A sky that closes or clears at once then moves the ground's light in step with the map. The sun is the one of the present frame.
+9. **The environment's `intensity` counts.** The shadows leave out only as much scattered light as the environment gives back: a third of it at an `intensity` of 0.33, and none at 0.
+10. **Towers shade the sun's part of the bounce.** A tower stands high over its layer, so its shadow grows long under a low sun. The share counts the shadows of a layer's towers by their mean width, height and life. They leave the sky's share alone. A layer with towers in every cell, 2,500 m wide clouds and a `density` of 0.4 was drawn once with towers and once without. The towers took 5% of the sun at 20 degrees, 3.5% at 50 and 4% at 80, and the share takes 6%, 4% and 3%.
+
+Rejected:
+
+- **Lower the brightness of the drawn clouds.** It changes the picture of every scene with clouds, also without the shadows.
+- **A share for each place, from the shadow map.** The diffuse light under a cloud comes from the whole sky, so a hard patch in it would be wrong. A blurred one needs another read in every lit pixel.
+- **Dim reflections as well.** They would no longer match the sky that the eye sees beside them.
+
+## Consequences
+
+- Lights that a scene sets by hand stay as they are: an ambient light, a hemisphere light, an HDRI. The docs say so.
+- The gap between two clouds dims as much as the ground under them.

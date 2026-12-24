@@ -400,6 +400,8 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 	/** A stop is final: an engine that starts after it is destroyed at once. */
 	let stopping = false;
 	let destroyed = false;
+	/** Ends a start whose scene still loads. */
+	const startAbort = new AbortController();
 	let startError: string | null = null;
 	let rampAbort: AbortController | null = null;
 	/** The walkthrough's live status line and progress bar, while a ramp runs. */
@@ -436,6 +438,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 				// The card shows the null3D engine's own start and the scene's files as they arrive.
 				onProgress: (stage, progress) => loader?.stage(stage, progress),
 				onLoading: (data) => loader?.note(data),
+				signal: startAbort.signal,
 			});
 			loader.hide();
 			// A stop while the engine started leaves nothing running.
@@ -450,6 +453,10 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 			slider.disabled = !manualMode;
 			return next;
 		} catch (error) {
+			if (stopping || destroyed) {
+				loader?.hide();
+				return null;
+			}
 			startError = error instanceof Error ? error.message : String(error);
 			loader?.fail(startError);
 			const message = element('p', startError);
@@ -464,6 +471,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 	const destroyRun = async (): Promise<void> => {
 		if (destroyed) return;
 		destroyed = true;
+		startAbort.abort();
 		const current = run;
 		run = null;
 		if (current) await current.destroy().catch(() => {});

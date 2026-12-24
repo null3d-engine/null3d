@@ -6,7 +6,7 @@ summary: "What null3D is and how the docs are organized."
 
 # null3D
 
-null3D is a high-performance 3D engine for AAA-quality graphics in the browser. Its tests have run on Macs and on more than 20 models of phone and tablet. They cover six browsers: Chrome, Safari, Firefox, Edge, Brave and Samsung Internet. null3D aims at four things: AAA-quality graphics, wide device compatibility, speed and coding with agents.
+null3D is a high-performance 3D engine for AAA-quality graphics in the browser. It is built for maximum compatibility across devices and browsers, powered by Rust and made for coding agents. null3D aims at four things: AAA-quality graphics, wide device compatibility, speed and coding with agents.
 
 ![A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.](images/index/showcase-island.webp)
 

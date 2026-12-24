@@ -780,9 +780,11 @@ export interface CloudShadowOptions {
 	/**
 	 * How much of the clouds' shade the scene draws, from 0 for none to 2. At 1, the default, a cloud
 	 * that hides the blue behind it leaves the ground about a quarter of the sun's light, and a veil
-	 * takes a small part. Above 1, the shade counts the clouds as so many times deeper, for patches
-	 * that stand out more. The light of the sky and of other lights stays. At 0 the shaders stay
-	 * ready, so a scene that fades the shadows uses this and not `null`.
+	 * takes a small part. Under a closed sky whose light the scene takes, a cloud leaves less, since
+	 * the sky's light holds the rest. Above 1, the shade counts the clouds as so many times deeper, for patches
+	 * that stand out more. The light of `assets.skyEnvironment()` and of a live bounce dims with it
+	 * under a closed sky; the other lights stay. At 0 the shaders stay ready, so a scene that fades
+	 * the shadows uses this and not `null`.
 	 */
 	intensity?: number;
 	/**
