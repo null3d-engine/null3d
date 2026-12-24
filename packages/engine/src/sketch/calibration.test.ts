@@ -8,6 +8,7 @@ import {
 	CHECK_HOLD_SHARE,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
+import { FrameRecorder, Role } from '../shared/metrics';
 import { type CalibrationPlan, calibratePreset } from './calibration';
 import { fakeCheckHost, type HostOptions } from './fake-check-host';
 import { checkStart } from './preset-check';
@@ -554,6 +555,24 @@ test('behind the loading screen, a display held slow through the warm-up is no t
 		start: checkStart('low', 0, Number.POSITIVE_INFINITY),
 	});
 	expect(result).toMatchObject({ targetFps: 120, endedAt: 'medium' });
+	// The drawing thread's own reading counts there: a 120 Hz display that it read in the warm-up
+	// stays the target where the GPU's 10 ms frames, too long for 120, later slow its callbacks to
+	// 90.
+	const { quietMs, warmUpMs } = CALIBRATION_TIMING;
+	const slowed = fakeCheckHost({
+		start: 'low',
+		refreshHz: 120,
+		busyMs: 10,
+		meterFrom: { at: quietMs + warmUpMs + 500, hz: 90 },
+		rates: { low: 90, medium: 90 },
+	});
+	slowed.maxTargetFps = Number.POSITIVE_INFINITY;
+	expect(
+		await calibratePreset(slowed, {
+			highest: 'medium',
+			start: checkStart('low', 0, Number.POSITIVE_INFINITY),
+		}),
+	).toMatchObject({ targetFps: 120, endedAt: 'low' });
 });
 
 test('a preset that a slow display holds passes where its GPU work fits the full rate', async () => {
@@ -592,6 +611,48 @@ test('a preset that a slow display holds passes where its GPU work fits the full
 	expect(
 		await calibratePreset(held, { highest: 'high', start: checkStart('low', 30, 60) }),
 	).toMatchObject({ targetFps: 60, endedAt: 'low' });
+	// A phone's delay counts waits besides the GPU's work: where the GPU timer gives a time that
+	// fits, that time decides, and the delay alone would stop short.
+	const timed = async (gpuMs?: number) => {
+		const host = fakeCheckHost({
+			start: 'low',
+			refreshHz: 30,
+			busyMs: 17,
+			...(gpuMs !== undefined && { gpuMs }),
+			rates: { low: 30, medium: 30, high: 30 },
+		});
+		const result = await calibratePreset(host, {
+			highest: 'high',
+			start: checkStart('low', 30, 60),
+		});
+		// The timer runs only while a round measures.
+		expect(new FrameRecorder(host.metrics, Role.Gpu).timesGpu).toBe(false);
+		return result;
+	};
+	const fromTimer = await timed(9);
+	expect(fromTimer).toMatchObject({ endedAt: 'high' });
+	expect(fromTimer?.rounds[0]).toMatchObject({ gpuMs: 9, gpuDelayMs: 17 });
+	expect(await timed()).toMatchObject({ endedAt: 'low' });
+	// A loop that its own CPU work holds to 30 a second reads as a 30 Hz display where it draws on
+	// the thread whose callbacks the meter reads, so its CPU work must fit 60's frame time too: the
+	// draw alone, or the draw with the sketch's step on the same frame.
+	const busy = (drawMs: number, stepMs?: number) =>
+		calibratePreset(
+			fakeCheckHost({
+				start: 'low',
+				refreshHz: 30,
+				busyMs: 5,
+				drawMs,
+				...(stepMs !== undefined && { stepMs }),
+				rates: { low: 30, medium: 30, high: 30 },
+			}),
+			{ highest: 'high', start: checkStart('low', 30, 60) },
+		);
+	const cpuHeld = await busy(30);
+	expect(cpuHeld).toMatchObject({ endedAt: 'low' });
+	expect(cpuHeld?.rounds[0]?.cpuMs).toBeCloseTo(30, 0);
+	expect(await busy(8, 8)).toMatchObject({ endedAt: 'low' });
+	expect(await busy(4, 6)).toMatchObject({ endedAt: 'high' });
 	// A GPU that holds a phone's frames to 30 a second still steps down to Low.
 	const phone = fakeCheckHost({
 		start: 'medium',

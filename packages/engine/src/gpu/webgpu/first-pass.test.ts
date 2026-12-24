@@ -101,13 +101,6 @@ describe('the first pass on a device', () => {
 		}
 	});
 
-	it('tells the thread that runs the sketch whether its pipeline builds hold the frames back', () => {
-		const stalls = (buildsStall: boolean) =>
-			controlViews(sceneRenderer(buildsStall).control).slots[Slot.WebgpuBuildsStall];
-		expect(stalls(true)).toBe(1);
-		expect(stalls(false)).toBe(0);
-	});
-
 	it("is drawn by the scene renderer before the device's first capture", async () => {
 		const scene = sceneRenderer();
 		Atomics.store(controlViews(scene.control).slots, Slot.FramesTaken, FRAME);
@@ -125,9 +118,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 /**
  * A WebGPU scene renderer on a fake device whose first pass builds when `build` is called. Frame
  * 2's list clears a buffer, and the log names each submit, the first pass's draw and the frame's
- * clear, in order. `buildsStall` says that the device's pipeline builds hold the frames back.
+ * clear, in order.
  */
-function sceneRenderer(buildsStall = false) {
+function sceneRenderer() {
 	const log: string[] = [];
 	let build: () => void = () => {};
 	const firstPipeline = {};
@@ -216,7 +209,7 @@ function sceneRenderer(buildsStall = false) {
 		onPreloaded() {},
 	} as unknown as DeviceShaderSet;
 	const renderer = webgpuRenderer(
-		{ tier: 'webgpu', device: device as unknown as GPUDevice, buildsStall },
+		{ tier: 'webgpu', device: device as unknown as GPUDevice },
 		canvas as never,
 		{
 			tier: 'webgpu',

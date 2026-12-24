@@ -2180,8 +2180,8 @@ export class SketchRunner {
 
 	/**
 	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
-	 * and its pipelines build in the background, without holding the frames back. WebKit's builds
-	 * on an Apple GPU hold them back, so there each preset builds at its switch.
+	 * and its pipelines build in the background. The queue of builds also stops once a frame stalls
+	 * while they build (`queueProbes`).
 	 */
 	private buildsAhead(): boolean {
 		if (
@@ -2192,18 +2192,25 @@ export class SketchRunner {
 		)
 			return false;
 		const { slots } = this.sketch.control;
-		return this.sketch.capabilities.tier === 'webgl2'
-			? Atomics.load(slots, Slot.WebglParallel) !== 0
-			: Atomics.load(slots, Slot.WebgpuBuildsStall) === 0;
+		return (
+			this.sketch.capabilities.tier !== 'webgl2' || Atomics.load(slots, Slot.WebglParallel) !== 0
+		);
+	}
+
+	/** True once a frame stalled while pipelines built ahead, as the thread that draws measures. */
+	private aheadStalled(): boolean {
+		return Atomics.load(this.sketch.control.slots, Slot.BuildsAheadStall) !== 0;
 	}
 
 	/**
 	 * Queues one frame for each other preset that the calibration can try: the lighter ones that a
 	 * step down tries, nearest first, then the heavier ones up to `calibrateTo`. The core keeps the
-	 * sky tiers that those presets draw until the calibration ends.
+	 * sky tiers that those presets draw until the calibration ends. Nothing queues once a frame
+	 * stalled while pipelines built ahead, in this start or, as the page stored it, an earlier one:
+	 * where builds stall, as WebKit's do, each preset builds at its switch.
 	 */
 	private queueProbes(calibrateTo: QualityPreset | undefined): void {
-		if (calibrateTo === undefined) return;
+		if (calibrateTo === undefined || this.aheadStalled()) return;
 		const from = presetIndex(this.quality.preset);
 		const order: number[] = [];
 		for (let k = from - 1; k >= 0; k--) order.push(k);
@@ -2215,7 +2222,10 @@ export class SketchRunner {
 			if (this.quality[BUILD_AHEAD].hosts.size > 0) this.probes.push(probe);
 		}
 		this.prebuilding = this.probes.length > 0;
-		if (this.prebuilding) this.keepSkyTiers(true);
+		if (this.prebuilding) {
+			this.keepSkyTiers(true);
+			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 1);
+		}
 	}
 
 	/** Tells the core whether to keep the GPU objects of the sky tiers in frames that skip them. */
@@ -2281,8 +2291,15 @@ export class SketchRunner {
 			(this.calibratesSettled || this.calibratesOnCall)
 		)
 			this.prebuildPresets();
+		// A stall drops the builds still queued: the pipelines of the presets left build at their
+		// switches.
+		if (this.probes.length > 0 && this.aheadStalled()) {
+			this.probes.length = 0;
+			this.quality.buildAhead(undefined);
+		}
 		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame)) {
 			this.prebuilding = false;
+			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 0);
 			this.builtAhead = Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted);
 		}
 		// A preset that the player or the sketch picks leaves no calibration to switch.

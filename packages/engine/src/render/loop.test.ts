@@ -5,6 +5,7 @@ import { setWakeByMessage } from '../shared/wake';
 import type { SketchRunner } from '../sketch/runner';
 import { runDirectLoop } from './direct-loop';
 import {
+	BuildStallWatch,
 	CAPTURE_WAIT_CALLBACKS,
 	type FramePacing,
 	HoldLoop,
@@ -102,6 +103,34 @@ const UNCAPPED_CALLBACK_HZ = 5000;
 describe('the render loop', () => {
 	let loop: RenderLoop | undefined;
 	afterEach(() => loop?.stop());
+
+	it('marks a stall of the builds ahead where the frames that it takes stop for long', () => {
+		const { control, metrics, slots, renderer } = setup();
+		let waits = false;
+		const prepare = renderer.prepare.bind(renderer);
+		renderer.prepare = (frame) => !waits && prepare(frame);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		let at = 0;
+		/** Publishes a frame and calls the loop `ms` after the last call. */
+		const call = (ms: number) => {
+			at += ms;
+			Atomics.add(slots, Slot.FramesPublished, 1);
+			const callbacks = pending;
+			pending = [];
+			for (const callback of callbacks) callback(at);
+		};
+		for (let k = 0; k < 20; k++) call(1000 / DISPLAY_HZ);
+		// A frame that waits for its own pipelines is no stall of the builds ahead.
+		waits = true;
+		call(1000 / DISPLAY_HZ);
+		waits = false;
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+		call(1000 / DISPLAY_HZ);
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+	});
 
 	it('draws nothing at a callback that finds no new frame', () => {
 		const { control, metrics, slots, drawn, renderer } = setup();
@@ -855,5 +884,46 @@ describe("the display's rate on the page's thread", () => {
 		const before = drawn.length;
 		run(CALLS, 1000 / 30, true);
 		expect(drawn.length - before).toBe(CALLS);
+	});
+});
+
+describe('BuildStallWatch', () => {
+	/** Whether the watch marks a stall for a gap of `gapMs` after a run of 60 Hz frames. */
+	const stalls = (gapMs: number, setup: (slots: Int32Array) => void = () => {}, held = false) => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		const watch = new BuildStallWatch(slots);
+		let at = 0;
+		for (let k = 0; k < 20; k++) {
+			at += 1000 / 60;
+			watch.taken(at, false);
+		}
+		setup(slots);
+		watch.taken(at + gapMs, held);
+		return Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
+	};
+
+	it("marks a stall of the builds ahead at a long gap, and not at Chrome's dropped frames", () => {
+		expect(stalls(40)).toBe(false);
+		expect(stalls(140)).toBe(false);
+		expect(stalls(600)).toBe(true);
+	});
+
+	it('judges a gap against the recent median as well as the floor', () => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		const watch = new BuildStallWatch(slots);
+		// A slow device's frames come 200 ms apart, so a 250 ms gap is no stall and a 400 ms one is.
+		for (let k = 1; k <= 20; k++) watch.taken(k * 200, false);
+		watch.taken(20 * 200 + 250, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+		watch.taken(20 * 200 + 250 + 400, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+	});
+
+	it('marks nothing outside the builds ahead, across a hidden page, or for a frame that waited for its pipelines', () => {
+		expect(stalls(600, (slots) => Atomics.store(slots, Slot.BuildingAhead, 0))).toBe(false);
+		expect(stalls(600, (slots) => Atomics.add(slots, Slot.Resumes, 1))).toBe(false);
+		expect(stalls(600, undefined, true)).toBe(false);
 	});
 });

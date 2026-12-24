@@ -164,6 +164,13 @@ export interface PresetCheckRound {
 	 */
 	gpuDelayMs?: number;
 	/**
+	 * The ms that the GPU took for each frame on average, from the GPU path's timer queries, where
+	 * the GPU path has them. It leaves out the waits that the delay counts.
+	 */
+	gpuMs?: number;
+	/** The ms of CPU work for each frame on average: the sketch's step and the frame's draw. */
+	cpuMs?: number;
+	/**
 	 * For a round of a first run's calibration that follows a switch to its preset: the ms from the
 	 * switch until the preset drew at play's rate, before the round's own grace and window.
 	 */
@@ -293,19 +300,24 @@ export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean
 
 /**
  * True when `round` holds the display's rate, `displayHz`, which is slower than the target
- * `targetFps`, and the GPU's work for each frame fits in the target's frame time by the same share
- * as a rate that holds. Such a display holds the frames, not the preset's cost.
+ * `targetFps`, and both the GPU's work and the CPU's work for each frame fit in the target's frame
+ * time by the same share as a rate that holds. Such a display holds the frames, not the preset's
+ * cost. The GPU's work is the timer's figure where the GPU path has one, else the delay. The CPU's
+ * work matters where the engine draws on the thread whose frame callbacks read the display: a loop
+ * that its own work holds to a slow rate reads as a slow display there.
  */
 export function holdsDisplay(
 	round: PresetCheckRound,
 	displayHz: number,
 	targetFps: number,
 ): boolean {
+	const fits = (ms: number | undefined) =>
+		ms !== undefined && ms * targetFps <= 1000 * CHECK_HOLD_SHARE;
 	return (
 		displayHz > 0 &&
 		holdsTarget(round, displayHz) &&
-		round.gpuDelayMs !== undefined &&
-		round.gpuDelayMs * targetFps <= 1000 * CHECK_HOLD_SHARE
+		fits(round.gpuMs ?? round.gpuDelayMs) &&
+		fits(round.cpuMs)
 	);
 }
 

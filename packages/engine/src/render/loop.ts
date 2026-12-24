@@ -46,6 +46,71 @@ export interface FramePacing {
 	displayChecks?: boolean;
 }
 
+/** The gaps between frames that the watch of the builds ahead keeps, for their median. */
+const STALL_GAPS = 15;
+/**
+ * How far a gap between frames must pass the recent gaps' median, in percent, to count as a stall
+ * of the builds ahead. A dropped frame or two passes it at a high rate, so a stall must also pass
+ * `STALL_FLOOR_MS`.
+ */
+export const STALL_PERCENT = 150;
+/**
+ * The shortest gap between frames, in ms, that counts as a stall of the builds ahead. Chrome builds
+ * in the background on other threads, and a build there costs a dropped frame at most. WebKit's
+ * builds hold the frames back for seconds. A stall that garbage collection or the page's load gives
+ * during a build also stops the builds ahead, which costs only waits at the calibration's switches.
+ */
+export const STALL_FLOOR_MS = 150;
+
+/**
+ * Watches the gaps between the frames that the thread that draws takes while the calibration
+ * builds the other presets' pipelines ahead, and marks the control slot of a stall at the first
+ * gap that passes both the recent median by `STALL_PERCENT` and `STALL_FLOOR_MS`. A gap across a
+ * hidden page, or one in which a frame waited for its own pipelines, is no stall of the builds
+ * ahead.
+ */
+export class BuildStallWatch {
+	private readonly gaps = new Float64Array(STALL_GAPS);
+	private readonly sorted = new Float64Array(STALL_GAPS);
+	private count = 0;
+	/** The last frame's timestamp, or -1 before the first, in a typed array as the presenter's. */
+	private readonly last = Float64Array.of(-1);
+	private resumes = 0;
+
+	constructor(private readonly slots: Int32Array) {
+		this.resumes = Atomics.load(slots, Slot.Resumes);
+	}
+
+	/** Counts a frame taken at `timestamp`. `held` says that it waited for its own pipelines. */
+	taken(timestamp: number, held: boolean): void {
+		const last = this.last[0] as number;
+		this.last[0] = timestamp;
+		const resumes = Atomics.load(this.slots, Slot.Resumes);
+		const resumed = resumes !== this.resumes;
+		this.resumes = resumes;
+		if (last < 0 || resumed || held) return;
+		const gap = timestamp - last;
+		if (
+			gap > STALL_FLOOR_MS &&
+			this.count > 0 &&
+			Atomics.load(this.slots, Slot.BuildingAhead) !== 0 &&
+			gap * 100 > this.median() * STALL_PERCENT
+		)
+			Atomics.store(this.slots, Slot.BuildsAheadStall, 1);
+		this.gaps[this.count % STALL_GAPS] = gap;
+		this.count++;
+	}
+
+	/** The median of the gaps kept, which sorts them only when a gap passes the floor. */
+	private median(): number {
+		const n = Math.min(this.count, STALL_GAPS);
+		const sorted = this.sorted.subarray(0, n);
+		sorted.set(this.gaps.subarray(0, n));
+		sorted.sort();
+		return sorted[n >> 1] as number;
+	}
+}
+
 /**
  * An animation frame callback that runs `step`, which asks for the next callback itself. When
  * `step` throws, the loop ends, and `fault` hears the error. Without `fault` the error goes on to
@@ -287,6 +352,10 @@ export class Presenter {
 	private readonly lastCallback = Float64Array.of(-1);
 	/** The label tables, whose presented table follows each frame this thread presents. */
 	private readonly labels: LabelRegion | undefined;
+	/** The watch of the frames' gaps while the calibration builds pipelines ahead. */
+	private readonly stalls: BuildStallWatch;
+	/** True when a frame waited for its pipelines since the last frame was taken. */
+	private held = false;
 	readonly record: FrameRecorder;
 
 	/**
@@ -307,6 +376,7 @@ export class Presenter {
 		this.queue = pacing.queue ?? MAX_FRAMES_IN_FLIGHT;
 		this.displayChecks = !this.inWorker && pacing.displayChecks !== false;
 		this.labels = controlLabels(slots.buffer);
+		this.stalls = new BuildStallWatch(slots);
 	}
 
 	/** The loss that explains a failed draw, or undefined when the GPU is still there. */
@@ -463,6 +533,7 @@ export class Presenter {
 	ready(frame: number, stale = this.deviceStale(frame)): boolean {
 		if (stale) return true;
 		const ready = this.renderer.prepare(frame);
+		if (!ready) this.held = true;
 		if ((this.lastPresented[0] as number) < 0) this.record.markWarmUp(this.renderer.building);
 		if (!this.renderer.building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
@@ -484,6 +555,8 @@ export class Presenter {
 			Atomics.add(this.slots, Slot.FramesSkipped, 1);
 			return;
 		}
+		this.stalls.taken(timestamp, this.held);
+		this.held = false;
 		// A still view that has accumulated enough frames submits no draw work: the callers take the
 		// frame anyway, so the sketch keeps stepping and can see the change that ends the rest, and
 		// the canvas keeps the converged image.

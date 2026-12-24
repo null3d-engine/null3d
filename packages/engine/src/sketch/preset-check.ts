@@ -27,8 +27,10 @@ import {
 	RefreshRate,
 	RingSums,
 	Role,
+	SUM_BUSY_MS,
 	SUM_INTERVAL_MS,
 	SUM_RECORDS,
+	sampleGpuTimes,
 } from '../shared/metrics';
 
 /** The page's latest reading of the display, as `CheckHost.pageDisplay` gives it. */
@@ -158,12 +160,12 @@ export async function settle(
 	return true;
 }
 
-/** A frame rate to one decimal place. */
-const rounded = (fps: number) => Math.round(fps * 10) / 10;
+/** A value to one decimal place. */
+const tenths = (value: number) => Math.round(value * 10) / 10;
 
 /** The rate of the records that `sums` took in. */
 const rateOf = (sums: RingSums) =>
-	rounded(frameRate(sums.sums[SUM_RECORDS] as number, sums.sums[SUM_INTERVAL_MS] as number));
+	tenths(frameRate(sums.sums[SUM_RECORDS] as number, sums.sums[SUM_INTERVAL_MS] as number));
 
 /**
  * The ms that the GPU took for each frame that `completed` took in, on average, less the time that
@@ -174,6 +176,12 @@ export function gpuDelayMs(host: CheckHost, completed: RingSums, fps: number): n
 	if (!(frames > 0)) return undefined;
 	const reportMs = new RefreshRate(host.metrics).reportMs;
 	return gpuDelaySumMs(completed.sums, reportMs, 1000 / fps) / frames;
+}
+
+/** The mean busy time of the records that `sums` took in, in ms; undefined without records. */
+function meanBusyMs(sums: RingSums): number | undefined {
+	const records = sums.sums[SUM_RECORDS] as number;
+	return records > 0 ? (sums.sums[SUM_BUSY_MS] as number) / records : undefined;
 }
 
 /** Where a calibration starts: its first preset, its target so far and its rounds so far. */
@@ -198,8 +206,10 @@ export function checkStart(
 
 /**
  * Measures one sustained window of the preset that runs, after a short grace and while textures
- * upload, with the GPU's delay for each frame. A round during which the page was hidden measures again while `repeats` allows it, and
- * gives null otherwise. Undefined when the engine stopped.
+ * upload, with the GPU's delay and the CPU's work for each frame, and the GPU's time from the
+ * timer queries where the GPU path has them. The timer runs from the grace until the window ends.
+ * A round during which the page was hidden measures again while `repeats` allows it, and gives null
+ * otherwise. Undefined when the engine stopped.
  */
 export async function measure(
 	host: CheckHost,
@@ -215,6 +225,20 @@ export async function measure(
 	timing: CheckTiming,
 	repeats = () => true,
 ): Promise<PresetCheckRound | null | undefined> {
+	sampleGpuTimes(host.metrics, true);
+	try {
+		return await measureWindow(host, timing, repeats);
+	} finally {
+		sampleGpuTimes(host.metrics, false);
+	}
+}
+
+/** The rounds of `measure`, while the GPU timer runs. */
+async function measureWindow(
+	host: CheckHost,
+	timing: CheckTiming,
+	repeats: () => boolean,
+): Promise<PresetCheckRound | null | undefined> {
 	for (;;) {
 		const resumes = host.resumes();
 		const graceEnd = host.now() + timing.graceMs;
@@ -223,20 +247,26 @@ export async function measure(
 		if (!(await drawWhile(host, grace))) return undefined;
 		const presented = new RingSums(host.metrics, Role.Render);
 		const completed = new RingSums(host.metrics, Role.Completion);
+		const gpu = new RingSums(host.metrics, Role.Gpu);
+		const sketch = new RingSums(host.metrics, Role.Sketch);
 		const windowEnd = host.now() + timing.windowMs;
 		if (!(await drawWhile(host, () => host.now() < windowEnd))) return undefined;
-		presented.add();
-		completed.add();
+		for (const sums of [presented, completed, gpu, sketch]) sums.add();
 		if (host.resumes() !== resumes) {
 			if (repeats()) continue;
 			return null;
 		}
 		const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
+		const gpuMs = meanBusyMs(gpu);
+		const drawMs = meanBusyMs(presented);
+		const cpuMs = drawMs === undefined ? undefined : drawMs + (meanBusyMs(sketch) ?? 0);
 		return {
 			preset: host.preset,
 			presentedFps: rateOf(presented),
 			completedFps: rateOf(completed),
-			...(delayMs !== undefined && { gpuDelayMs: Math.round(delayMs * 10) / 10 }),
+			...(delayMs !== undefined && { gpuDelayMs: tenths(delayMs) }),
+			...(gpuMs !== undefined && { gpuMs: tenths(gpuMs) }),
+			...(cpuMs !== undefined && { cpuMs: tenths(cpuMs) }),
 		};
 	}
 }

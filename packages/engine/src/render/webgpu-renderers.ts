@@ -12,7 +12,7 @@ import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
-import { frameLoadsOnly, Slot } from '../shared/control';
+import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { Counter, type FrameRecorder, Phase } from '../shared/metrics';
@@ -39,7 +39,7 @@ import { FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
  * `shaders`, else one that clears to each frame's background.
  */
 export function webgpuRenderer(
-	gpu: { tier: Tier; device: GPUDevice; buildsStall: boolean },
+	gpu: { tier: Tier; device: GPUDevice },
 	canvas: RenderCanvas,
 	options: RendererOptions,
 	shaders: DeviceShaderSet | undefined,
@@ -48,9 +48,6 @@ export function webgpuRenderer(
 	if (options.gpuSamples === 'every') setSampleEvery(1);
 	if (!scene || !shaders)
 		return new WebGPURenderer(gpu.tier, gpu.device, canvas, metrics, options.gpuError);
-	// The calibration builds the other presets' pipelines ahead only where builds leave the frames
-	// alone.
-	Atomics.store(new Int32Array(scene.control), Slot.WebgpuBuildsStall, gpu.buildsStall ? 1 : 0);
 	return new WebGPUSceneRenderer(
 		gpu.tier,
 		gpu.device,

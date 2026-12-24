@@ -302,8 +302,11 @@ export const LowestTier = 84;
  */
 export const DisplayReadings = 85;
 /**
- * Nonzero when the WebGPU device builds its pipelines in a way that holds the frames back, as an
- * Apple GPU in WebKit does. The calibration of a first run then builds no preset ahead, and each
- * preset's pipelines build at its switch, behind the frame that stays on the screen.
+ * Nonzero once a frame stalled while the presets' pipelines built ahead, as WebKit's builds hold
+ * the frames back: the thread that draws measures it, and the page sets it at the start where it
+ * stored the stall for this sketch. The calibration then builds no preset ahead, and each preset's
+ * pipelines build at its switch, behind the frame that stays on the screen.
  */
-export const WebgpuBuildsStall = 86;
+export const BuildsAheadStall = 86;
+/** Nonzero while the calibration builds the other presets' pipelines ahead. */
+export const BuildingAhead = 87;

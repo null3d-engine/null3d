@@ -47,6 +47,8 @@ export interface HostOptions {
 	 * while a still loading screen shows; `refreshHz` without it.
 	 */
 	loadRefreshHz?: number;
+	/** A rate that the meter reads from a time on the host's clock, as a GPU that falls behind gives. */
+	meterFrom?: { at: number; hz: number };
 	/**
 	 * The page's readings of the display from its own frame callbacks, one at the end of each block
 	 * of `blockMs`: `hz`, or `slowHz` for a block that began before `slowUntil`, as under a still
@@ -55,6 +57,15 @@ export interface HostOptions {
 	page?: { hz: number; blockMs: number; slowHz?: number; slowUntil?: number };
 	/** How long the GPU takes over each frame, in ms. */
 	busyMs?: number;
+	/**
+	 * The GPU time that the timer queries give for each frame while a reader samples them, in ms;
+	 * without it, no timer.
+	 */
+	gpuMs?: number;
+	/** The CPU time of each frame's draw, in ms, 1 without it. */
+	drawMs?: number;
+	/** The CPU time of the sketch's step for each frame, in ms; without it, no records. */
+	stepMs?: number;
 	/** The report delay that the thread that draws measured, in ms, 0 without it. */
 	reportMs?: number;
 	/** The rate that a preset draws at in its first window only, as a hitch gives. */
@@ -82,6 +93,8 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const metrics = createMetricsBuffer(false, 0);
 	const presented = new FrameRecorder(metrics, Role.Render);
 	const completed = new FrameRecorder(metrics, Role.Completion);
+	const gpu = new FrameRecorder(metrics, Role.Gpu);
+	const sketch = new FrameRecorder(metrics, Role.Sketch);
 	presented.setRefreshHz(options.loadRefreshHz ?? options.refreshHz ?? 60);
 	completed.setReportMs(options.reportMs ?? 0);
 	let clock = 0;
@@ -165,7 +178,9 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			if (stopsAfterRestore && restoreCalls.at(-1) === stopsAfterRestore) return false;
 			draws++;
 			frame++;
-			if (clock >= settledAt) presented.setRefreshHz(options.refreshHz ?? 60);
+			const { meterFrom } = options;
+			if (meterFrom && clock >= meterFrom.at) presented.setRefreshHz(meterFrom.hz);
+			else if (clock >= settledAt) presented.setRefreshHz(options.refreshHz ?? 60);
 			if (!resumed && clock >= resumeAt && resumeMs !== undefined) {
 				resumed = true;
 				resumes++;
@@ -188,10 +203,18 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			const completedInterval = draws <= slowFrames ? 1000 : interval;
 			presented.begin(frame);
 			presented.interval(interval);
-			presented.commit(1);
+			presented.commit(options.drawMs ?? 1);
 			completed.begin(frame);
 			completed.interval(completedInterval);
 			completed.commit(options.busyMs ?? 1);
+			if (options.gpuMs !== undefined && gpu.timesGpu) {
+				gpu.begin(frame);
+				gpu.commit(options.gpuMs);
+			}
+			if (options.stepMs !== undefined) {
+				sketch.begin(frame);
+				sketch.commit(options.stepMs);
+			}
 			return true;
 		},
 		uploading: () => false,

@@ -13,7 +13,9 @@
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
 import { operandsAfterId, PIPELINE_LIST_LIMIT } from '../gpu/early-builds';
 import type { QualityPreset } from '../quality/presets';
+import { Slot } from '../shared/control';
 import type { Tier } from '../shared/tier';
+import { VERSION } from '../shared/version';
 import { pageStorage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.pipelines:';
@@ -94,6 +96,68 @@ export class PipelineStore {
 			this.storage?.setItem(this.key, JSON.stringify(stored));
 		} catch {
 			// The next start builds each pipeline when its first frame asks for it.
+		}
+	}
+}
+
+const STALL_PREFIX = 'null3d.builds-ahead-stall:';
+
+/**
+ * The note that builds ahead stalled the frames of a sketch's start, kept in the page's
+ * localStorage, so a later start of it skips them at once. The note holds the engine's version and
+ * the browser's user agent: a start with others forgets it, as a new engine or browser may build in
+ * the background without a stall.
+ */
+export class BuildStallNote {
+	private readonly key: string;
+	/** True once the note stands for this start: read at its start, or stored after its stall. */
+	private noted = false;
+
+	/**
+	 * `sketch` names the sketch, as `sketchKey` gives it. `facts` stand in for the engine's version
+	 * and the user agent in tests, as `storage` does for the page's localStorage.
+	 */
+	constructor(
+		sketch: string,
+		private readonly facts = JSON.stringify([VERSION, navigator.userAgent]),
+		private readonly storage: Storage | undefined = pageStorage(),
+	) {
+		this.key = STALL_PREFIX + sketch;
+	}
+
+	/** True when an earlier start with the same facts stored a stall. Other facts clear the note. */
+	read(): boolean {
+		try {
+			const text = this.storage?.getItem(this.key);
+			if (text === null || text === undefined) return false;
+			if (text === this.facts) return true;
+			this.storage?.removeItem(this.key);
+		} catch {
+			// Storage that cannot be read holds no note.
+		}
+		return false;
+	}
+
+	/** Marks the stall in the control `slots` where an earlier start stored one. */
+	start(slots: Int32Array): void {
+		if (!this.read()) return;
+		this.noted = true;
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+	}
+
+	/** Stores the note once the control `slots` show a stall that this start measured. */
+	follow(slots: Int32Array): void {
+		if (this.noted || Atomics.load(slots, Slot.BuildsAheadStall) === 0) return;
+		this.noted = true;
+		this.save();
+	}
+
+	/** Stores that this start's builds ahead stalled its frames. */
+	save(): void {
+		try {
+			this.storage?.setItem(this.key, this.facts);
+		} catch {
+			// The next start measures the builds ahead again.
 		}
 	}
 }

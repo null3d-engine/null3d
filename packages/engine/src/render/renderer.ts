@@ -24,7 +24,6 @@ import type { GlTimingMode } from '../page/switches';
 import type { ImageTable } from '../shared/images';
 import { DrawingSteps, type FrameRecorder } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
-import { appleGpuInWebKit } from '../shared/webkit';
 import { contextLoss, contextRestored, type GpuErrorReport } from './loss';
 import { freshSalt, saltShaders } from './shader-salt';
 
@@ -409,8 +408,6 @@ interface DeviceRequest
 interface GpuDevice {
 	tier: Tier;
 	device: GPUDevice;
-	/** True on an Apple GPU in WebKit, whose pipeline builds hold the frames back. */
-	buildsStall: boolean;
 }
 
 /**
@@ -529,9 +526,5 @@ async function requestDevice(request: DeviceRequest, steps?: DrawingSteps): Prom
 		},
 	});
 	steps?.mark('device');
-	return {
-		tier: core ? 'webgpu' : 'webgpu-compat',
-		device,
-		buildsStall: appleGpuInWebKit(adapter.info, navigator.userAgent),
-	};
+	return { tier: core ? 'webgpu' : 'webgpu-compat', device };
 }

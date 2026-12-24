@@ -287,11 +287,8 @@ describe('the early WebGPU device', () => {
 		lose(): void;
 	}
 
-	/**
-	 * Gives the thread a WebGPU adapter that makes fake devices, and counts the adapters asked for.
-	 * The adapter reports the GPU vendor `vendor`.
-	 */
-	function fakeDevices(vendor = 'qualcomm') {
+	/** Gives the thread a WebGPU adapter that makes fake devices, and counts the adapters asked for. */
+	function fakeDevices() {
 		const made: FakeDevice[] = [];
 		const asked = { adapters: 0 };
 		const makeDevice = (): FakeDevice => {
@@ -318,7 +315,6 @@ describe('the early WebGPU device', () => {
 					asked.adapters++;
 					return {
 						features: new Set(['core-features-and-limits', 'timestamp-query']),
-						info: { vendor, architecture: vendor, description: '' },
 						requestDevice: async () => makeDevice(),
 					};
 				},
@@ -347,34 +343,6 @@ describe('the early WebGPU device', () => {
 			expect(asked.adapters).toBe(1);
 		} finally {
 			restore();
-		}
-	});
-
-	it('marks the builds of an Apple GPU in WebKit as ones that hold the frames back', async () => {
-		const safari =
-			'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1';
-		const chrome =
-			'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
-		const agent = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
-		const stalls = async (vendor: string, userAgent: string) => {
-			const { restore } = fakeDevices(vendor);
-			Object.defineProperty(navigator, 'userAgent', { configurable: true, value: userAgent });
-			try {
-				const early = new EarlyStart();
-				early.requestDevice(request);
-				return (await early.takeDevice(request))?.buildsStall;
-			} finally {
-				restore();
-			}
-		};
-		try {
-			expect(await stalls('apple', safari)).toBe(true);
-			// Chrome on the same Mac reports the same GPU, and builds in the background.
-			expect(await stalls('apple', chrome)).toBe(false);
-			expect(await stalls('qualcomm', chrome)).toBe(false);
-		} finally {
-			if (agent) Object.defineProperty(navigator, 'userAgent', agent);
-			else delete (navigator as { userAgent?: string }).userAgent;
 		}
 	});
 

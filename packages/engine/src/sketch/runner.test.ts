@@ -51,6 +51,7 @@ import {
 	taskTakers,
 } from '../shared/task-host';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
+import type { Tier } from '../shared/tier';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import {
 	defineSketch,
@@ -5007,32 +5008,69 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(10_000),
 	);
 
-	it('builds nothing ahead on WebGPU where builds hold the frames back, as on an Apple GPU in WebKit', async () => {
-		/** The presets in the order that their settings came, for a WebGPU start. */
-		const presets = async (stalls: boolean) => {
-			const control = controlViews(createControlBuffer(false));
-			if (stalls) Atomics.store(control.slots, Slot.WebgpuBuildsStall, 1);
-			const { calls, stopDrawing } = await start(() => ({}), undefined, {
-				quality: FIRST_RUN,
-				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
-				drawing: { presentedMs: 16, completedMs: 16 },
-				control,
-			});
-			stopDrawing();
-			return calls
-				.filter((call) => call[0] === 'setMorphTargets')
-				.map((call) => call[1])
-				.filter((size, at, all) => size !== all[at - 1]);
-		};
-		const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
-			list.map((preset) => presetSettings(preset).morphTargets);
-		// Each preset builds at the calibration's switch to it.
-		expect(await presets(true)).toEqual(morphs(['low', 'medium', 'high']));
-		// Elsewhere the start builds Medium and High ahead first.
-		expect(await presets(false)).toEqual(
-			morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
-		);
-	});
+	it(
+		'builds nothing ahead once a frame stalled while pipelines built ahead, on either path',
+		async () => {
+			/**
+			 * The presets in the order that their settings came. `stalled` marks the stall from the start,
+			 * as the page's stored note does; `stallAt` marks it when the start first applies that preset's
+			 * settings, as the thread that draws does while that preset builds ahead.
+			 */
+			const presets = async (tier: Tier, stalled: boolean, stallAt?: 'medium') => {
+				const control = controlViews(createControlBuffer(false));
+				if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				const sizes: number[] = [];
+				let marked = false;
+				let keptSky = false;
+				const stallSize = stallAt && presetSettings(stallAt).morphTargets;
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							if (size === stallSize) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+							if (size !== sizes.at(-1)) sizes.push(size);
+							return 0;
+						},
+						recordFrame: () => {
+							marked ||= Atomics.load(control.slots, Slot.BuildingAhead) !== 0;
+							return 0;
+						},
+						setKeepSkyTiers: (keep: number) => {
+							keptSky ||= keep !== 0;
+							return 0;
+						},
+					},
+				});
+				stopDrawing();
+				// The draw thread's watch sees no builds ahead once the start ends them.
+				expect(Atomics.load(control.slots, Slot.BuildingAhead)).toBe(0);
+				// It marks the builds ahead for that watch while they run, and only then.
+				expect(marked).toBe(!stalled);
+				// A start that builds nothing ahead keeps no sky tier for builds.
+				expect(keptSky).toBe(!stalled);
+				return sizes;
+			};
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			for (const tier of ['webgpu', 'webgl2'] as const) {
+				// Without a stall the start builds Medium and High ahead first.
+				expect(await presets(tier, false)).toEqual(
+					morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+				);
+				// A stored stall builds each preset at the calibration's switch to it.
+				expect(await presets(tier, true)).toEqual(morphs(['low', 'medium', 'high']));
+				// A stall while Medium builds ahead drops High's build ahead.
+				expect(await presets(tier, false, 'medium')).toEqual(
+					morphs(['low', 'medium', 'low', 'medium', 'high']),
+				);
+			}
+		},
+		scaledBudget(30_000),
+	);
 
 	it('builds nothing ahead on WebGL2 without background compiles', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
@@ -5806,6 +5844,39 @@ describe('SketchRunner and quality presets', () => {
 			expect(await called({ presentedMs: 33, completedMs: 20, refreshHz: 30, pageHz: 30 })).toEqual(
 				[30, 30],
 			);
+		},
+		scaledBudget(20_000),
+	);
+
+	it(
+		'measures against the full rate in a calibration that starts once named work ends, as behind a loading screen',
+		async () => {
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			// The display runs at 30 Hz, as the page reads it, and the GPU keeps up with 30 but not 60.
+			const { runner, control, updates, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 33, completedMs: 20, refreshHz: 30, pageHz: 30 },
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 10);
+				grown();
+				await play(runner, control, () => updates.some((update) => update.checked));
+				expect(updates.find((update) => update.checked)?.check?.targetFps).toBe(60);
+			} finally {
+				stopDrawing();
+			}
 		},
 		scaledBudget(20_000),
 	);

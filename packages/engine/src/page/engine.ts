@@ -178,7 +178,7 @@ import {
 import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
-import { PipelineStore, pipelineConditions } from './pipeline-store';
+import { BuildStallNote, PipelineStore, pipelineConditions } from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
@@ -3140,6 +3140,12 @@ async function startEngine(
 	/** The stored list of the first frame's pipelines, on a start that keeps one. */
 	let pipelineStore: PipelineStore | undefined;
 	/**
+	 * The stored note of builds ahead that stalled the frames, on a start that keeps the list. The
+	 * calibration's reports and the settled signal store it once the thread that draws measured a
+	 * stall.
+	 */
+	let stallNote: BuildStallNote | undefined;
+	/**
 	 * Ends the start when the caller cancels it, or when a thread fails before the engine has
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
 	 * frames that never come, and the page could never stop the engine that it never got.
@@ -3305,9 +3311,11 @@ async function startEngine(
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
+			stallNote?.follow(slots);
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
+			stallNote?.follow(slots);
 			if (workFailed) return;
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
@@ -4174,6 +4182,9 @@ async function startEngine(
 			);
 			rendererSetup.keepBuilds = true;
 			if (!switches.freshBuilds) rendererSetup.earlyBuilds = pipelineStore.read();
+			// A start whose builds ahead stalled an earlier start's frames builds none.
+			stallNote = new BuildStallNote(sketchKey(sketchUrl));
+			stallNote.start(slots);
 		}
 		// The GPU path and the device choose the renderers and the shader files that the thread that
 		// draws loads first, and the GPU device that it asks for, so it starts them now, while the core
