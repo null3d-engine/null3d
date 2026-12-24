@@ -27,7 +27,7 @@ export const SERVER_LOG_EVENT =
 
 /** The build that produced the served pages, and whether the tree has uncommitted changes. */
 export function sourceBuild({ serveDir, commitOption, coreOption }) {
-	const servedWasm = resolve(serveDir, 'packages/engine/dist/wasm/single/null3d_bg.wasm');
+	const servedWasm = resolve(serveDir, 'packages/engine/dist/wasm/single/null3d_bg-webgpu.wasm');
 	if (!existsSync(servedWasm))
 		throw new Error(`the served folder has no engine core at ${servedWasm}`);
 	const servedCore = createHash('sha256').update(readFileSync(servedWasm)).digest('hex');

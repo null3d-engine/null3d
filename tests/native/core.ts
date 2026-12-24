@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { CoreGlue, LoadedGlue } from '../../packages/engine/src/shared/core';
+import type { GpuPath } from '../../packages/engine/src/shared/tier';
 import { memoryImportLimits } from '../../packages/engine/src/shared/wasm-limits';
 import { acceptedSourcesStamps } from '../../tools/lib/core-sources';
 
@@ -39,14 +40,14 @@ export interface WebCore {
 }
 
 /**
- * Starts a core, a new one for each `copy`, since one module holds one core. It is the
+ * Starts a `path` core, a new one for each `copy`, since one module holds one core. It is the
  * single-threaded build, or with `maximumMiB` the threaded one, whose memory has that maximum.
  */
-export async function webCore(copy: string, maximumMiB = 0): Promise<WebCore> {
+export async function webCore(copy: string, path: GpuPath, maximumMiB = 0): Promise<WebCore> {
 	const kind = maximumMiB > 0 ? 'threaded' : 'single';
 	const build = join(BUILDS, kind);
 	const glue = (await import(`${join(build, 'null3d.js')}?${copy}`)) as CoreGlue;
-	const wasm = join(build, 'null3d_bg.wasm');
+	const wasm = join(build, `null3d_bg-${path}.wasm`);
 	const bytes = readFileSync(wasm);
 	const sha256 = createHash('sha256').update(bytes).digest('hex');
 	const stamp = (glue as LoadedGlue).coreSources ?? '';

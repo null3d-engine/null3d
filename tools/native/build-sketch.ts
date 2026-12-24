@@ -31,8 +31,10 @@ const DEFAULT_OUT = join(ROOT, 'target/native/creek');
 const DEFAULT_LIBRARY = join(ROOT, 'target/aarch64-linux-android/release/libnull3d_native.so');
 const SHADER_LIST = 'shader-permutations.txt';
 const ENGINE_WASM = [
-	'@null3d/engine/dist/wasm/single/null3d_bg.wasm',
-	'@null3d/engine/dist/wasm/threaded/null3d_bg.wasm',
+	'@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm',
+	'@null3d/engine/dist/wasm/single/null3d_bg-webgl2.wasm',
+	'@null3d/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm',
+	'@null3d/engine/dist/wasm/threaded/null3d_bg-webgl2.wasm',
 ];
 
 /** The option values that the command line gives, by option name. */

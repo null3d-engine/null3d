@@ -40,7 +40,7 @@ export async function narrowAdapter(page) {
 
 /** The commit of the checkout and the hash of the engine core that its pages load. */
 export function engineBuild() {
-	const core = resolve(repo, 'packages/engine/dist/wasm/single/null3d_bg.wasm');
+	const core = resolve(repo, 'packages/engine/dist/wasm/single/null3d_bg-webgpu.wasm');
 	const git = ['rev-parse', 'HEAD'];
 	return {
 		commit: execFileSync('git', git, { cwd: repo, encoding: 'utf8' }).trim(),

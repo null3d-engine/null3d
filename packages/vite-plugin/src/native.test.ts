@@ -114,13 +114,13 @@ describe('the native target', () => {
 				type: 'module',
 				exports: { './core': './core.js' },
 			}),
-			'node_modules/@null3d/engine/core.js': `export const wasmUrl = new URL('./dist/wasm/single/null3d_bg.wasm', import.meta.url);
+			'node_modules/@null3d/engine/core.js': `export const wasmUrl = new URL('./dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url);
 export const glueUrl = new URL('./dist/wasm/single/null3d.js', import.meta.url);
 `,
-			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': `export const coreUrl = new URL('./null3d_bg.wasm', import.meta.url);
+			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': `export const coreUrl = new URL('./null3d_bg-webgpu.wasm', import.meta.url);
 export const answer = 42;
 `,
-			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-core',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm': 'wasm-core',
 			'src/sketch.ts': `import { wasmUrl, glueUrl } from '@null3d/engine/core';
 import { fromB, back } from './cycle-b';
 export const options = new URL(import.meta.url).searchParams;
@@ -158,7 +158,7 @@ self.onmessage = () => fromB();
 				sketch: 'src/sketch.ts',
 				assetBase: 'https://appassets.androidplatform.net/',
 				modules: {
-					'@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'native/libcore.so',
+					'@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm': 'native/libcore.so',
 				},
 			},
 		});
@@ -183,7 +183,7 @@ self.onmessage = () => fromB();
 		const glueText = readFileSync(join(out, 'assets', glue as string), 'utf8');
 		expect(glueText).toContain('globalThis.__null3dRegister(');
 		expect(glueText).toContain('new URL("native/libcore.so", __null3dBaseUrl)');
-		expect(glueText).not.toContain('null3d_bg.wasm');
+		expect(glueText).not.toContain('null3d_bg-webgpu.wasm');
 		const localWasm = filesIn(join(out, 'assets')).find((name) => name.startsWith('core-'));
 		expect(localWasm).toBeDefined();
 		expect(sketch).toContain(`new URL(${JSON.stringify(`assets/${localWasm}`)}, __null3dBaseUrl)`);
@@ -221,7 +221,7 @@ self.onmessage = () => fromB();
 		expect(manifest.nativeModules).toEqual([
 			{
 				package: '@null3d/engine',
-				wasm: 'dist/wasm/single/null3d_bg.wasm',
+				wasm: 'dist/wasm/single/null3d_bg-webgpu.wasm',
 				native: 'native/libcore.so',
 				source: 'native/libcore.so',
 			},
@@ -570,9 +570,9 @@ export { runTask } from './shared/run-task';
 			),
 			'node_modules/@null3d/engine/src/host/task-watch.ts': engineText('src/host/task-watch.ts'),
 			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': 'export const core = 1;\n',
-			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm': 'wasm-threaded',
 			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': 'export const core = 1;\n',
-			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm': 'wasm-single',
 			'src/sketch.ts': "import { runTask } from '@null3d/engine';\nexport default { runTask };\n",
 		});
 		const { sketch } = await buildNative(root);
@@ -710,19 +710,19 @@ export function startRenderWorker() { return new Worker(new URL('../workers/rend
 export function createEngine() { return [loadGlue, loadModel, loadPanorama, startSketchWorker, startRenderWorker]; }
 `,
 			'node_modules/@null3d/engine/shared/core.js': `export const builds = {
-  threaded: { glue: new URL('../dist/wasm/threaded/null3d.js', import.meta.url), wasm: new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url) },
-  single: { glue: new URL('../dist/wasm/single/null3d.js', import.meta.url), wasm: new URL('../dist/wasm/single/null3d_bg.wasm', import.meta.url) },
+  threaded: { glue: new URL('../dist/wasm/threaded/null3d.js', import.meta.url), wasm: new URL('../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url) },
+  single: { glue: new URL('../dist/wasm/single/null3d.js', import.meta.url), wasm: new URL('../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url) },
 };
 export function loadGlue(kind) { return builds[kind]; }
 `,
-			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': `export const coreUrl = new URL('./null3d_bg.wasm', import.meta.url);
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': `export const coreUrl = new URL('./null3d_bg-webgpu.wasm', import.meta.url);
 export const build = 'threaded';
 `,
-			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
-			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': `export const coreUrl = new URL('./null3d_bg.wasm', import.meta.url);
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm': 'wasm-threaded',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': `export const coreUrl = new URL('./null3d_bg-webgpu.wasm', import.meta.url);
 export const build = 'single';
 `,
-			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm': 'wasm-single',
 			'node_modules/@null3d/engine/scene/assets.js': `export async function loadModel() {
   const { startGltfWorker } = await import('./gltf.js');
   return startGltfWorker();
@@ -761,8 +761,8 @@ export default defineSketch(() => ({}));
 				sketch: 'src/sketch.ts',
 				assetBase: 'https://appassets.androidplatform.net/',
 				modules: {
-					'@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'native/libcore.so',
-					'@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'native/libcore.so',
+					'@null3d/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm': 'native/libcore.so',
+					'@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm': 'native/libcore.so',
 				},
 			},
 		});
@@ -805,20 +805,20 @@ export default defineSketch(() => ({}));
 			expect(sketch).toContain(`assets/${glue}`);
 			const glueText = readFileSync(join(out, 'assets', glue), 'utf8');
 			expect(glueText).toContain('new URL("native/libcore.so", __null3dBaseUrl)');
-			expect(glueText).not.toContain('null3d_bg.wasm');
+			expect(glueText).not.toContain('null3d_bg-webgpu.wasm');
 		}
 		expect(manifest.nativeModules).toHaveLength(2);
 		expect(manifest.nativeModules).toEqual(
 			expect.arrayContaining([
 				{
 					package: '@null3d/engine',
-					wasm: 'dist/wasm/single/null3d_bg.wasm',
+					wasm: 'dist/wasm/single/null3d_bg-webgpu.wasm',
 					native: 'native/libcore.so',
 					source: 'native/libcore.so',
 				},
 				{
 					package: '@null3d/engine',
-					wasm: 'dist/wasm/threaded/null3d_bg.wasm',
+					wasm: 'dist/wasm/threaded/null3d_bg-webgpu.wasm',
 					native: 'native/libcore.so',
 					source: 'native/libcore.so',
 				},

@@ -19,6 +19,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import type { GpuPath } from '../../packages/engine/src/shared/tier';
 import { buildNative, type NativeLibrary, run } from '../../tools/build-native';
 import { webCore } from './core';
 import { Recorder } from './recorder';
@@ -57,10 +58,10 @@ async function record(): Promise<string[]> {
 	let names: string[] = [];
 	const files: string[] = [];
 	const printed = new Set<string>();
-	const make = async (name: string, act: Record, maximumMiB = 0) => {
-		const core = await webCore(name, maximumMiB);
-		if (!printed.has(core.build)) {
-			printed.add(core.build);
+	const make = async (name: string, gpuPath: GpuPath, act: Record, maximumMiB = 0) => {
+		const core = await webCore(name, gpuPath, maximumMiB);
+		if (!printed.has(core.wasmPath)) {
+			printed.add(core.wasmPath);
 			console.log(
 				`web core ${core.build}: ${core.wasmPath} sha256 ${core.sha256} stamp ${core.stamp} isThreadedBuild ${core.threaded}`,
 			);
@@ -73,13 +74,16 @@ async function record(): Promise<string[]> {
 		files.push(path);
 		for (const call of recorder.succeeded) worked.add(call);
 	};
-	await make('tour', tour);
-	await make('workers', workerTour, LIMIT_MIB);
-	for (const [example, device] of EXAMPLES)
-		await make(`${example}-${device.replaceAll(' ', '-')}`, (recorder, memory) =>
+	await make('tour-webgl2', 'webgl2', (recorder) => tour(recorder, 'webgl2'));
+	await make('tour-webgpu', 'webgpu', (recorder) => tour(recorder, 'webgpu'));
+	await make('workers', 'webgl2', workerTour, LIMIT_MIB);
+	for (const [example, device] of EXAMPLES) {
+		const gpuPath: GpuPath = device === 'webgl2' ? 'webgl2' : 'webgpu';
+		await make(`${example}-${device.replaceAll(' ', '-')}`, gpuPath, (recorder, memory) =>
 			runExample(recorder, memory, example, DEVICES[device] as (typeof DEVICES)[string], FRAMES),
 		);
-	await make('limit', limitTour, LIMIT_MIB);
+	}
+	await make('limit', 'webgl2', limitTour, LIMIT_MIB);
 	const idle = names.filter((name) => !worked.has(name));
 	if (idle.length > 0)
 		throw new Error(`no recording has these functions work, so nothing compares them: ${idle}`);

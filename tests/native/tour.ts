@@ -9,6 +9,7 @@ import {
 } from '../../packages/engine/src/generated/gpu';
 import { lightImageHalves } from '../../packages/engine/src/scene/light-images';
 import type { CoreGlue } from '../../packages/engine/src/shared/core';
+import type { GpuPath } from '../../packages/engine/src/shared/tier';
 import type { Recorder } from './recorder';
 
 type Numbers = readonly number[];
@@ -1098,8 +1099,8 @@ export function limitTour(recorder: Recorder): void {
 	stage.end();
 }
 
-/** Every part of the tour, on each way to draw, in one recording. */
-export function tour(recorder: Recorder): void {
+/** Every part of the tour that runs on one GPU path, in one recording. */
+export function tour(recorder: Recorder, path: GpuPath): void {
 	const parts = {
 		basics,
 		meshes,
@@ -1111,11 +1112,13 @@ export function tour(recorder: Recorder): void {
 		animations,
 		queries,
 	};
-	const starts: Record<string, Start> = {
-		webgl2: { webgl2: true },
-		webgpu: { webgl2: false, antialias: 2 },
-		'webgpu direct': { webgl2: false, directDraws: true, largeWorld: true, objects: 2000 },
-	};
+	const starts: Record<string, Start> =
+		path === 'webgl2'
+			? { webgl2: { webgl2: true } }
+			: {
+					webgpu: { webgl2: false, antialias: 2 },
+					'webgpu direct': { webgl2: false, directDraws: true, largeWorld: true, objects: 2000 },
+				};
 	recorder.strict = true;
 	const run = (name: string, start: Start, part: (stage: Stage) => void) => {
 		recorder.part(name);
@@ -1125,8 +1128,8 @@ export function tour(recorder: Recorder): void {
 	};
 	for (const [device, start] of Object.entries(starts))
 		for (const [name, part] of Object.entries(parts)) run(`${name} on ${device}`, start, part);
-	run('growth', { webgl2: true }, growth);
-	run('crowd', { webgl2: false }, crowd);
+	if (path === 'webgl2') run('growth', { webgl2: true }, growth);
+	else run('crowd', { webgl2: false }, crowd);
 	recorder.strict = false;
-	refusals(recorder);
+	if (path === 'webgl2') refusals(recorder);
 }

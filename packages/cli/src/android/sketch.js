@@ -8,8 +8,10 @@ import { sketchPath } from './project.js';
 
 /** The WebAssembly files of the engine that its native library replaces. */
 const ENGINE_WASM = [
-	'@null3d/engine/dist/wasm/single/null3d_bg.wasm',
-	'@null3d/engine/dist/wasm/threaded/null3d_bg.wasm',
+	'@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm',
+	'@null3d/engine/dist/wasm/single/null3d_bg-webgl2.wasm',
+	'@null3d/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm',
+	'@null3d/engine/dist/wasm/threaded/null3d_bg-webgl2.wasm',
 ];
 
 /**
