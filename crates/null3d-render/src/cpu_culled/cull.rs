@@ -414,7 +414,7 @@ impl Culling {
         self.views.len()
     }
 
-    /// The frame that culled last, or 0 for none.
+    /// The frame that culled last, or 0 when none did or the last one could not cull every view.
     pub(super) fn culled_frame(&self) -> u32 {
         self.culled
     }
@@ -588,14 +588,34 @@ impl Culling {
         Ok(())
     }
 
-    /// The index lists of all the views, of both frame parities, that have less room than for
-    /// `sources` visible sources.
-    pub(super) fn short_lists(&self, sources: u32) -> usize {
-        self.views
+    /// The index lists of `views` views, or of all that have output where those are more, of both
+    /// frame parities, that have less room than for `words` words.
+    pub(super) fn short_lists(&self, words: u32, views: usize) -> usize {
+        let short = self
+            .views
             .iter()
             .flat_map(|view| &view.culls)
-            .filter(|cull| cull.room() < sources as usize)
-            .count()
+            .filter(|cull| cull.room() < words as usize)
+            .count();
+        short + 2 * views.saturating_sub(self.views.len())
+    }
+
+    /// Gives the index list of the frame's parity room for `layout`, in each view that `draws` names.
+    /// [`Culling::cull`] fills these lists, so every view that it culls must have one.
+    pub(super) fn make_lists(
+        &mut self,
+        layout: &Layout,
+        frame: u32,
+        draws: impl Fn(ViewId) -> bool,
+    ) -> Result<(), TryReserveError> {
+        let first = self.first.index();
+        for (k, view) in self.views.iter_mut().enumerate() {
+            if draws(ViewId::from_index(first + k)) {
+                let room = &layout.room;
+                view.culls[(frame & 1) as usize].try_reserve(room.rows, room.buckets)?;
+            }
+        }
+        Ok(())
     }
 
     /// Finds each view's visible sources of `layout` for the frame, on the calling thread and the
@@ -605,7 +625,8 @@ impl Culling {
     /// `occlusion`, the first view draws the scene's blockers and hides what lies behind them.
     /// The clusters that come to rest are the same for every view, so they are built once; each
     /// view then culls runs of its own, which skip the cells it cannot see. The views cull one after
-    /// another, all in `space`, each on all the workers. Fails only when memory
+    /// another, all in `space`, each on all the workers, into the lists that
+    /// [`Culling::make_lists`] made. Fails only when memory
     /// cannot grow for a view that sees more cells than any view did before, or for more blockers
     /// than any frame drew before.
     #[allow(clippy::too_many_arguments)]
@@ -623,7 +644,9 @@ impl Culling {
         space: &mut CullSpace,
     ) -> Result<(), TryReserveError> {
         let (parity, scene, batches) = (input.parity(), input.scene, input.batches);
-        self.culled = input.frame;
+        // The frame counts as culled once every view has its list, so a view whose list memory
+        // refuses leaves no frame that looks whole.
+        self.culled = 0;
         let mut any = false;
         let first = self.first.index();
         for (k, view) in self.views.iter_mut().enumerate() {
@@ -700,6 +723,7 @@ impl Culling {
             }
         }
         if !any {
+            self.culled = input.frame;
             return Ok(());
         }
         self.refresh_clusters(input, layout, clusters, cells.active());
@@ -845,7 +869,6 @@ impl Culling {
                 by_row as u32,
                 room.buckets,
             )?;
-            view.culls[parity].try_reserve(room.rows, room.buckets)?;
             let cull_view = CullView {
                 frustum: &frame.frustum,
                 offsets: view.offsets.as_slice(),
@@ -899,6 +922,7 @@ impl Culling {
                 }
             }
         }
+        self.culled = input.frame;
         Ok(())
     }
 

@@ -1153,6 +1153,11 @@ fn picks_any(scene_buckets: &[u32], links: &[LevelLink]) -> bool {
 }
 
 impl Layout {
+    /// True when some scene slot picks its level or thins its cards.
+    pub(super) fn scene_picks(&self) -> bool {
+        picks_any(&self.scene_buckets, &self.level_links)
+    }
+
     /// Makes room in each ring slot of draw records for `bytes` bytes of the transparent and decal
     /// passes' records, after the opaque draws' records, and marks the scene slots in `sorted` and
     /// `decals` as rows that draw.

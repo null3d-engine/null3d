@@ -75,23 +75,22 @@ fn memory_size() -> u64 {
 /// this first with their sum, so they fit. A memory with that many pages left to grow into needs no
 /// request. Only a scene near its limit asks the heap for the bytes and gives them back.
 pub fn keep_room(bytes: usize) -> Result<(), TryReserveError> {
-    keep_blocks(1, bytes)
+    keep_blocks(&[(1, bytes)])
 }
 
-/// Checks that the heap can give `count` blocks of `bytes` each, as [`keep_room`] checks one. The
-/// blocks may lie apart, so the check passes in a memory that has room for each, but none for all
-/// in one piece.
-pub fn keep_blocks(count: usize, bytes: usize) -> Result<(), TryReserveError> {
-    if pages_left_hold(
-        MEMORY_MAXIMUM.load(Ordering::Relaxed),
-        memory_size(),
-        (count as u64).saturating_mul(bytes as u64),
-    ) {
+/// Checks that the heap can give all of `blocks` together, each a count of blocks and the bytes of
+/// one, as [`keep_room`] checks a single block. The blocks may lie apart, so the check passes in a
+/// memory that has room for each, but none for all in one piece.
+pub fn keep_blocks(blocks: &[(usize, usize)]) -> Result<(), TryReserveError> {
+    let all = blocks.iter().fold(0u64, |sum, &(count, bytes)| {
+        sum.saturating_add((count as u64).saturating_mul(bytes as u64))
+    });
+    if pages_left_hold(MEMORY_MAXIMUM.load(Ordering::Relaxed), memory_size(), all) {
         return Ok(());
     }
     let mut probes: Vec<Vec<u8>> = Vec::new();
-    probes.try_reserve_exact(count)?;
-    for _ in 0..count {
+    probes.try_reserve_exact(blocks.iter().map(|&(count, _)| count).sum())?;
+    for bytes in (blocks.iter()).flat_map(|&(count, bytes)| std::iter::repeat_n(bytes, count)) {
         let mut probe = Vec::new();
         probe.try_reserve_exact(bytes)?;
         probes.push(probe);
@@ -131,9 +130,9 @@ mod tests {
 
     #[test]
     fn keeping_blocks_reports_a_block_the_heap_cannot_give() {
-        assert!(keep_blocks(2, usize::MAX / 2).is_err());
-        assert!(keep_blocks(3, 1024).is_ok());
-        assert!(keep_blocks(0, usize::MAX).is_ok());
+        assert!(keep_blocks(&[(1, 1024), (2, usize::MAX / 2)]).is_err());
+        assert!(keep_blocks(&[(3, 1024), (1, 64)]).is_ok());
+        assert!(keep_blocks(&[(0, usize::MAX)]).is_ok());
     }
 
     #[test]

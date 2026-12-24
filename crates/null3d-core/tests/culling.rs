@@ -10,6 +10,7 @@ use null3d_core::culling::{
     NO_BUCKET, ROW_CELLS, RowRanges, SetLayers, SetOrder, cull_into_buckets, cull_parallel,
     cull_spheres, cull_spheres_in_cells, cull_spheres_reference,
 };
+use null3d_core::jobs::JobSystem;
 use null3d_core::layers::{ALL_LAYERS, DEFAULT_LAYERS};
 use null3d_core::levels::DrawRange;
 use null3d_core::world::SphereArrays;
@@ -505,6 +506,48 @@ fn a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work() {
     // The copy of the visible rows is too short to hand out, so the cull's rows are all the work.
     cull_into_buckets(jobs, view, &set, &runs, &[], 1, None, &mut space, &mut out);
     assert_eq!(jobs.take_handed_work(), rows);
+}
+
+/// Every row is in view, so the lists hold as many words as the caller counted, with none to spare.
+#[test]
+fn a_cull_of_rows_that_are_all_in_view_fills_room_made_for_exactly_them() {
+    let rows = CULL_CHUNK + 1;
+    let at = vec![0.0; rows as usize];
+    let depths = vec![-10.0; rows as usize];
+    let radii = vec![1.0; rows as usize];
+    let spheres = SphereArrays::new(&at, &at, &depths, &radii);
+    let mut runs = Vec::new();
+    runs_of(0, rows, 0, 0, 0, &mut runs);
+    let sets = |_| CullSet {
+        spheres,
+        cells: &[],
+        order: SetOrder::Rows,
+        layers: SetLayers::All(ALL_LAYERS),
+    };
+    let view = CullView {
+        frustum: &Frustum::from_view_projection(&orthographic(-8.0, 8.0, -4.0, 4.0, 1.0, 33.0)),
+        offsets: &[[0.0; 4]],
+        layers: ALL_LAYERS,
+        occlusion: None,
+    };
+    let (mut space, mut out) = (CullSpace::default(), BucketedCull::default());
+    space.try_reserve(rows, runs.len() as u32, 0, 1).unwrap();
+    out.try_reserve(rows, 1).unwrap();
+    // A first room takes nothing to spare.
+    assert_eq!(out.room(), rows as usize);
+    let jobs = JobSystem::new(0);
+    cull_into_buckets(
+        &jobs,
+        view,
+        &sets,
+        &runs,
+        &[],
+        1,
+        None,
+        &mut space,
+        &mut out,
+    );
+    assert!(out.indices().iter().copied().eq(0..rows));
 }
 
 #[test]

@@ -6,12 +6,16 @@
 mod common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use common::World;
+use common::{World, base_sphere};
 use null3d_core::handle::Handle;
+use null3d_core::instances::InstanceBatch;
+use null3d_core::levels::Switch;
+use null3d_core::scene::flags;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
+use null3d_render::frame::{AddedRows, FrameBuilder, RecordError};
 
 /// The bytes that live on the heap.
 static LIVE: AtomicUsize = AtomicUsize::new(0);
@@ -19,18 +23,58 @@ static LIVE: AtomicUsize = AtomicUsize::new(0);
 /// The most bytes that lived at once since a test last lowered it.
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
+/// The least bytes of an index list that the allocator refuses, or 0 to refuse none.
+static REFUSED_LIST: AtomicUsize = AtomicUsize::new(0);
+
+/// The lists of that size that the allocator still gives before it refuses the rest.
+static LISTS_LEFT: AtomicUsize = AtomicUsize::new(0);
+
+/// True once the allocator refused a list.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// The bytes that may live at once before the allocator refuses more. Requests smaller than
+/// [`SMALL`] still pass, as the engine's heap keeps room for them.
+static MOST: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// The bytes under which a request always passes.
+const SMALL: usize = 100_000;
+
+/// Whether the allocator refuses a request of `size` bytes.
+fn refuses(size: usize) -> bool {
+    if size >= SMALL
+        && LIVE.load(Ordering::Relaxed).saturating_add(size) > MOST.load(Ordering::Relaxed)
+    {
+        return true;
+    }
+    let list = REFUSED_LIST.load(Ordering::Relaxed);
+    // The lists of one scene are nearly the same size, and one that grows asks for an eighth more.
+    if list == 0 || !(list..list * 5 / 4).contains(&size) {
+        return false;
+    }
+    let left = LISTS_LEFT.load(Ordering::Relaxed);
+    if left > 0 {
+        LISTS_LEFT.store(left - 1, Ordering::Relaxed);
+        return false;
+    }
+    REFUSED.store(true, Ordering::Relaxed);
+    true
+}
+
 /// Counts `size` bytes more.
 fn add(size: usize) {
     let live = LIVE.fetch_add(size, Ordering::Relaxed) + size;
     PEAK.fetch_max(live, Ordering::Relaxed);
 }
 
-/// The system allocator, counting the bytes that live.
+/// The system allocator, counting the bytes that live, and refusing what a test asks it to.
 struct Live;
 
 // SAFETY: every call passes its arguments on to the system allocator unchanged.
 unsafe impl GlobalAlloc for Live {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if refuses(layout.size()) {
+            return std::ptr::null_mut();
+        }
         add(layout.size());
         unsafe { System.alloc(layout) }
     }
@@ -41,6 +85,9 @@ unsafe impl GlobalAlloc for Live {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if size > layout.size() && refuses(size) {
+            return std::ptr::null_mut();
+        }
         add(size);
         LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
         unsafe { System.realloc(ptr, layout, size) }
@@ -166,5 +213,153 @@ fn a_scene_that_grows_in_steps_never_holds_old_and_new_lists_together() {
     assert!(
         peak < lists * 2,
         "the last step took {peak} bytes at its most, and the views' lists hold {lists}"
+    );
+}
+
+/// Every view culls into a list of its own, so memory can refuse the list of any of them.
+#[test]
+fn a_frame_without_memory_for_one_views_list_fails_and_the_next_draws_whole() {
+    let _alone = alone();
+    let build = || {
+        let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+        world.add_view([100.0, 0.0, 20.0]);
+        world.cast_sun_shadows(2);
+        let batch = add_rows(&mut world);
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.set_shadows(flags::CAST_SHADOWS);
+        world
+    };
+    let mut whole = build();
+    frames(&mut whole, 4);
+    // Every list has room for the batch's rows and the scene's slots.
+    let list = (ROWS + 1) as usize * 4;
+    let mut refusals = 0;
+    for given in 0.. {
+        let mut world = build();
+        LISTS_LEFT.store(given, Ordering::Relaxed);
+        REFUSED.store(false, Ordering::Relaxed);
+        REFUSED_LIST.store(list, Ordering::Relaxed);
+        for _ in 0..2 {
+            world.frame += 1;
+            let recorded = world.try_record(true);
+            let refused = REFUSED.load(Ordering::Relaxed);
+            assert_eq!(
+                refused,
+                matches!(recorded, Err(RecordError::OutOfMemory { .. })),
+                "{given} lists given: {recorded:?}"
+            );
+            assert_eq!(refused, world.renderer.list(world.frame).is_empty());
+        }
+        REFUSED_LIST.store(0, Ordering::Relaxed);
+        frames(&mut world, 2);
+        assert_eq!(
+            world.renderer.visible_entries(world.frame),
+            whole.renderer.visible_entries(whole.frame),
+            "{given} lists given"
+        );
+        if !REFUSED.load(Ordering::Relaxed) {
+            break;
+        }
+        refusals += 1;
+    }
+    // Two cameras' views and two cascades keep a list for each parity, and share the working space.
+    assert_eq!(refusals, 4 * 2 + 1);
+}
+
+/// Rows that pick levels list up to four words each in every view, and their own arrays come from
+/// the same memory.
+#[test]
+fn room_for_a_batch_counts_every_word_of_its_rows_and_their_arrays() {
+    let _alone = alone();
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    world.add_view([100.0, 0.0, 20.0]);
+    let settings = world.renderer.settings_mut();
+    let level = settings
+        .meshes_mut()
+        .add(&base_sphere(0.5, [6, 4]))
+        .unwrap()
+        + 1;
+    settings
+        .set_mesh_levels(2, &[level], &[0.1], &[Switch::Error], &[0], 0b10)
+        .unwrap();
+    frames(&mut world, 4);
+    let sources = world.scene.capacity() + 1 + ROWS;
+    let mut fits = |mesh: u32, bytes: usize, room: usize| {
+        MOST.store(LIVE.load(Ordering::Relaxed) + room, Ordering::Relaxed);
+        let added = AddedRows {
+            rows: ROWS,
+            mesh,
+            bytes: bytes as u64,
+        };
+        let given = world.renderer.reserve_sources(sources, &added);
+        MOST.store(usize::MAX, Ordering::Relaxed);
+        given.is_ok()
+    };
+    // The lists of two views for two parities, and the working space of them all.
+    let words = 5 * ROWS as usize * 4;
+    let rows = ROWS as usize * 200;
+    assert!(!fits(2, 0, 4 * words * 9 / 10));
+    assert!(!fits(2, rows, 4 * words + rows / 2));
+    assert!(fits(2, rows, 4 * words + rows + words / 2));
+    // Rows of a mesh without levels list one word each.
+    assert!(fits(1, rows, words + rows + words / 2));
+}
+
+/// A batch joins a scene of many views while memory has less and less room for it. Either the call
+/// that makes the batch refuses it, or a frame reports the full memory, or every frame draws. A frame
+/// that failed draws once memory is free again.
+#[test]
+fn a_batch_that_memory_cannot_hold_stops_frames_with_an_error_at_every_size_of_memory() {
+    let _alone = alone();
+    let rows = 2 * ROWS;
+    let mut seen = [0; 3];
+    for step in 0..120 {
+        let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 64);
+        for k in 0..12 {
+            world.add_view([k as f32 * 100.0, 0.0, 20.0]);
+        }
+        frames(&mut world, 4);
+        MOST.store(
+            LIVE.load(Ordering::Relaxed) + step * 400_000,
+            Ordering::Relaxed,
+        );
+        let added = AddedRows {
+            rows,
+            mesh: 1,
+            bytes: u64::from(rows) * InstanceBatch::row_bytes(false),
+        };
+        let sources = world.scene.capacity() + 1 + rows;
+        let batch = match world.renderer.reserve_sources(sources, &added) {
+            Ok(()) => world.batches.create(rows, false, false, 1, 1, 0.9).ok(),
+            Err(_) => None,
+        };
+        let Some(batch) = batch else {
+            MOST.store(usize::MAX, Ordering::Relaxed);
+            seen[0] += 1;
+            continue;
+        };
+        let instances = world.batches.get_mut(batch).unwrap();
+        instances.set_active_count(rows).unwrap();
+        let mut failed = false;
+        for k in 0..4 {
+            world.frame += 1;
+            if let Err(error) = world.try_record(k == 0 || failed) {
+                assert!(
+                    matches!(error, RecordError::OutOfMemory { .. }),
+                    "{error:?}"
+                );
+                assert!(world.renderer.list(world.frame).is_empty());
+                failed = true;
+            }
+        }
+        MOST.store(usize::MAX, Ordering::Relaxed);
+        seen[if failed { 1 } else { 2 }] += 1;
+        frames(&mut world, 2);
+        assert!(world.renderer.visible_entries(world.frame).unwrap() > 0);
+    }
+    // The steps start below the room that the batch needs, and end above it.
+    assert!(
+        seen[0] > 0 && seen[2] > 0,
+        "refused, failed, drawn: {seen:?}"
     );
 }
