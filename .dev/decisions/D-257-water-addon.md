@@ -379,6 +379,7 @@ One surface color cannot do this. The engine tints the light that passes through
 - The bed shows through the material's `color`, whose default is dark. A sea with a body wants a white one.
 - From below, what lies behind the surface is air, so the water's color stays out, the surface has no thickness, and its normal faces the eye. The thickness gives the material its attenuation, which would otherwise take away the light of the far sky.
 - Foam mixes with the light that the water scatters, and the base color takes that sum divided once by the share that does not pass. A division before the mix leaves a bright blue or pink rim where thin foam lies over shallow water.
+- A level view gains no depth, so a wave as high as the eye turned clear in a pale line two pixels high. The view keeps a least fall of a tenth for a surface less than a quarter of a meter under the eye, or above it. The limit fades out by three quarters of a meter, so a shore seen from a person's height keeps its exact depth.
 - The color and the distance hold for the life of the sea. No setter changes them.
 - The water takes its depth from the ray's fall, which is exact in the middle of the view and a little short toward the edges.
 - `tests/image/ocean-body.spec.ts` checks every depth from 1 to 40 m over an even slope, on the three GPU paths. It also limits how hard each color bends on the screen from sand to deep blue. Over 0.2 and 0.5 m of water, it holds every pixel of a foaming sea between the clear water and thick foam.

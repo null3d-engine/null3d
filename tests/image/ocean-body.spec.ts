@@ -3,8 +3,8 @@
 // depth between, the water must show the bed's light and its own in the shares that its distance sets,
 // each color on its own, so no gray band stands between the shallows and the deep. On the way from sand
 // to deep blue, no color may stop with an edge on the screen.
-// Foam must cover the shallows without a rim of another color. From below, the water must not hide
-// the sky. The spec needs no reference picture.
+// Foam must cover the shallows without a rim of another color, and a wave that stands as high as the
+// eye must show no line. From below, the water must not hide the sky. The spec needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -21,16 +21,23 @@ const PAGE_MS = 180_000;
 const EYE = 60;
 const BED = 20.5;
 const FALL = 39 / 80;
+/** The most that a row across a wave may stand out from the rows beside it, in linear light. */
+const MOST_BEND = 0.03;
 /** The meters of water that hide about two thirds of the bed. */
 const DISTANCE = 8;
 
 type Color = [number, number, number];
 
 /** The linear color of each pixel of the page with these switches, by rows. */
-async function colors(page: Page, gpu: string, switches: string): Promise<Color[]> {
+async function colors(
+	page: Page,
+	gpu: string,
+	switches: string,
+	[width, height, hold]: readonly [number, number, number] = [WIDTH, HEIGHT, 0],
+): Promise<Color[]> {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/ocean-body-sketch.ts?${switches}`);
 	await page.goto(
-		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${gpu}&hold=${hold}&preset=high&size=${width}x${height}&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
@@ -211,6 +218,34 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			expect(thin).toBeGreaterThan(500);
 			expect(Math.max(...over)).toBeLessThan(0.02);
 			expect(Math.max(...under)).toBeLessThan(0.02);
+		}
+	});
+
+	test(`ocean-body: a wave as high as the eye shows no line on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 2);
+		const [width, height] = [640, 360];
+		for (const body of ['', '&body=off']) {
+			const all = await colors(page, gpu, `view=swim${body}`, [width, height, 2]);
+			// The wave fills the left quarter of the page from above the level view to far under it.
+			const row = (y: number) =>
+				[0, 1, 2].map((c) => {
+					let sum = 0;
+					for (let x = 0; x < width / 4; x++) sum += (all[y * width + x] as Color)[c] as number;
+					return sum / (width / 4);
+				}) as Color;
+			// How far a row lies from the mean of the rows a little above and below it. The level view
+			// crosses the page's middle, so a line stands there.
+			let bend = 0;
+			for (let y = height / 2 - 6; y < height / 2 + 6; y++) {
+				const [above, here, under] = [row(y - 10), row(y), row(y + 10)];
+				for (let c = 0; c < 3; c++)
+					bend = Math.max(
+						bend,
+						Math.abs((here[c] as number) - ((above[c] as number) + (under[c] as number)) / 2),
+					);
+			}
+			console.log(`OCEANBODY ${gpu}: swim${body}, the level row bends ${bend.toFixed(4)}`);
+			expect(bend).toBeLessThan(MOST_BEND);
 		}
 	});
 

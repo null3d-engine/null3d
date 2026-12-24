@@ -53,7 +53,7 @@ library items the block uses:
 
 ```wgsl
 #import null3d::noise::{value2}
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 struct Uniforms {
     // The scene's own values, then the add-on's three vectors.
