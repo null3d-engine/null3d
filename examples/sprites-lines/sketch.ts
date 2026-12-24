@@ -23,7 +23,7 @@ const POOL = 3.2;
 // The pool's water: rings that spread from the middle and a slow swell tilt its normal, and the
 // tilt bends the reflection that the water reads.
 const ripples = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -34,9 +34,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let swell = vec2f(cos(p.x * 2.3 + frame.time), cos(p.y * 3.1 - frame.time * 1.3)) * 0.03;
     let slope = swell + p / r * cos(r * 7.0 - frame.time * 3.0) * 0.04;
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.03);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        1.5,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;
