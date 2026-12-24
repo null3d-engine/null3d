@@ -14,6 +14,7 @@ import {
 	islandDistance,
 	LANDING,
 	rimRadius,
+	rimRound,
 	STAIRS,
 	streamHalf,
 	streamZ,
@@ -24,6 +25,7 @@ import { onSteps } from './steps';
 import { ROCK_REACH, rockPlaces } from './stones';
 import {
 	crownOf,
+	footOf,
 	GROUND_BUDGET,
 	groundTriangles,
 	LEVEL_RULER,
@@ -189,6 +191,31 @@ test('every maple stands near its mapped place, at about its mapped width, seate
 			).toBeGreaterThan(model.reach + TRUNK * maple.size);
 		expect(onSteps(maple.x, maple.z), `${at}: its trunk on the steps`).toBe(false);
 	});
+});
+
+test('no tree or plant hangs over the rim where the ground rounds down', () => {
+	/** The most air under the edge of a foot, in meters, over ground of the given height. */
+	const air = ({ x, y, z }: Spot, reach: number, height: (x: number, z: number) => number) => {
+		let most = Number.NEGATIVE_INFINITY;
+		for (let k = 0; k < 36; k++) {
+			const angle = ((k + 0.5) / 36) * Math.PI * 2;
+			most = Math.max(most, y - height(x + Math.cos(angle) * reach, z + Math.sin(angle) * reach));
+		}
+		return most;
+	};
+	for (const spot of all) {
+		const { kind, x, z, size } = spot;
+		const tree = !PLANT_KINDS.includes(kind as PlantKind);
+		const reach = tree ? TRUNK * size : footOf(spot as Spot<PlantKind>);
+		// The land without its rounded edge, with the foot as deep in it as in level ground: a plant on
+		// a hillside may stand over its slope as it does there, and the rounding adds no air of its own.
+		const whole = (px: number, pz: number) => groundHeight(px, pz) + rimRound(px, pz);
+		const before = air({ ...spot, y: whole(x, z) - (tree ? 0.1 : 0) }, reach, whole);
+		expect(
+			air(spot, reach, groundHeight),
+			`the ${kind} at ${x.toFixed(2)}, ${z.toFixed(2)}: the air under its edge, in meters`,
+		).toBeLessThan(Math.max(0, before) + 0.03);
+	}
 });
 
 test("the ground cover holds the planting map's kinds within its triangle budget", () => {

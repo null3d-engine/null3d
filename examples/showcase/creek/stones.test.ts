@@ -1,6 +1,7 @@
 // Every stone of the creek stands wholly on the cliff's top: no rock and no pebble may hang past the
 // rim, where it would float in the air beside the walls.
 import { expect, test } from 'bun:test';
+import { random } from '../../lib/procedural';
 import {
 	bearingOf,
 	groundHeight,
@@ -12,7 +13,16 @@ import {
 	streamZ,
 	WATER,
 } from './land';
-import { FOAM_ARM, foamArmFactor, lipStones, pebblePlaces, ROCK_REACH, rockPlaces } from './stones';
+import {
+	FOAM_ARM,
+	foamArmFactor,
+	lipStones,
+	pebblePlaces,
+	ROCK_REACH,
+	rockPlaces,
+	rocksInCurrent,
+	wakes,
+} from './stones';
 
 /** How far inside the rim a stone's edge keeps, at the least, in meters. */
 const MARGIN = 0.05;
@@ -66,5 +76,22 @@ test('a few stones of different height sit in the bed of each lip and part the w
 		}
 		const covered = stones.reduce((sum, { size }) => sum + 2 * size, 0);
 		expect(covered).toBeLessThan(1.2 * streamHalf(lip));
+	}
+});
+
+test('where the tour looks along the water from low down, no rock and no foam of one lies under it', () => {
+	const rocks = rocksInCurrent(rockPlaces(), random(43));
+	for (const [from, to] of [
+		[-13, -1],
+		[8.5, 17.5],
+	] as const) {
+		const here = rocks.filter(({ x }) => x > from && x < to);
+		const standing = here.filter(({ sunken }) => !sunken);
+		expect(standing.length).toBeGreaterThan(3);
+		for (const { over } of standing) expect(over).toBeGreaterThan(0.04);
+		const left = here.filter(({ sunken }) => sunken);
+		expect(left.length).toBeGreaterThan(3);
+		expect(wakes(left, random(43))).toHaveLength(0);
+		expect(wakes(standing, random(43)).length).toBeGreaterThan(0);
 	}
 });

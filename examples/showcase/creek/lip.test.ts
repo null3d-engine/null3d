@@ -1,26 +1,38 @@
 // The rock at each lip carries the creek over the cliff's edge. It must lie under the water all across
 // the fall, stand behind the falling sheet at every depth, and break the edge into steps and notches
-// that a viewer can see. The ground's coarse mesh must lie hidden under it.
+// that a viewer can see. The water's own sheet must pass close over it and end inside both banks. The
+// ground's coarse mesh must lie hidden under it.
 import { expect, test } from 'bun:test';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
+import { bodyMesh } from '../../../packages/water/src/mesh';
 import {
+	bearingOf,
 	FALL,
 	groundHeight,
 	LIPS,
 	landArrays,
+	rimRadius,
 	streamHalf,
 	streamSlope,
 	streamZ,
 	WATER,
 } from './land';
 import { lipLedge } from './lip';
+import { creekSheet } from './river';
 
-/** A mesh's vertices about a lip: how far out from its edge, how far along it, and how high. */
-function aboutLip(lip: number, positions: Float32Array) {
+/** A place about a lip: how far out from its edge, how far along it, and how high, in meters. */
+interface Place {
+	out: number;
+	along: number;
+	y: number;
+}
+
+/** A mesh's vertices about a lip. */
+function aboutLip(lip: number, positions: Float32Array): Place[] {
 	const slope = streamSlope(lip);
 	const away = Math.sign(lip) / Math.hypot(1, slope);
 	const [ox, oz] = [away, away * slope];
-	const points: { out: number; along: number; y: number }[] = [];
+	const points: Place[] = [];
 	for (let v = 0; v < positions.length; v += 3) {
 		const [dx, dz] = [(positions[v] as number) - lip, (positions[v + 2] as number) - streamZ(lip)];
 		points.push({
@@ -32,7 +44,35 @@ function aboutLip(lip: number, positions: Float32Array) {
 	return points;
 }
 
+/** The height of a mesh's highest surface over a place about a lip. */
+function heightOver(points: Place[], indices: Uint32Array) {
+	return (out: number, along: number): number => {
+		let highest = Number.NEGATIVE_INFINITY;
+		for (let t = 0; t < indices.length; t += 3) {
+			const [a, b, c] = [0, 1, 2].map((k) => points[indices[t + k] as number]) as [
+				Place,
+				Place,
+				Place,
+			];
+			const area = (b.along - c.along) * (a.out - c.out) + (c.out - b.out) * (a.along - c.along);
+			if (Math.abs(area) < 1e-12) continue;
+			const u = ((b.along - c.along) * (out - c.out) + (c.out - b.out) * (along - c.along)) / area;
+			const v = ((c.along - a.along) * (out - c.out) + (a.out - c.out) * (along - c.along)) / area;
+			if (Math.min(u, v, 1 - u - v) < -1e-6) continue;
+			highest = Math.max(highest, u * a.y + v * b.y + (1 - u - v) * c.y);
+		}
+		return highest;
+	};
+}
+
+/** The water's sheet as the add-on builds it, and the places in one of its rows across the creek. */
+const sheet = creekSheet(300);
+const water = bodyMesh(sheet, { waves: [] } as never, WATER, sheet.mesh ?? {})
+	.positions as Float32Array;
+const across = ((sheet.mesh?.across ?? 0) + 1) * 3;
+
 for (const lip of [LIPS.west, LIPS.east]) {
+	const row = aboutLip(lip, lip < 0 ? water.slice(0, across) : water.slice(-across));
 	const name = lip < 0 ? 'west' : 'east';
 	const half = streamHalf(lip) * FALL.width;
 	const rock = aboutLip(lip, lipLedge(lip).positions as Float32Array);
@@ -104,20 +144,58 @@ for (const lip of [LIPS.west, LIPS.east]) {
 	});
 
 	test(`the ${name} lip's banks run to the edge whole, with no notch against the sky`, () => {
-		const strips = new Map<number, number>();
-		for (const { out, along, y } of rock) {
-			const ground = groundHeight(
+		// A column of the mesh runs out over the rock's top and then turns down its face. The top ends
+		// where the next point lies hardly further out.
+		const columns = rock.findIndex(
+			({ along }, k) => k > 0 && along < (rock[0] as Place).along + 1e-3,
+		);
+		expect(columns).toBeGreaterThan(20);
+		let banks = 0;
+		for (let column = 0; column < columns; column++) {
+			let k = column;
+			while ((rock[k + columns] as Place).out - (rock[k] as Place).out > 0.02) k += columns;
+			const { out, along } = rock[k] as Place;
+			if (Math.abs(along) > streamHalf(lip) * 1.1) continue;
+			const ground = groundHeight(lip - away * slope * along, streamZ(lip) + away * along);
+			if (ground < WATER + 0.1) continue;
+			banks++;
+			expect(out, `the edge ${along.toFixed(2)} m along`).toBeGreaterThan(-0.01);
+		}
+		expect(banks).toBeGreaterThan(3);
+	});
+
+	test(`the ${name} lip's rock lies close under the water's own last row`, () => {
+		for (const level of [0, 1] as const) {
+			const { positions, indices } = lipLedge(lip, level);
+			const top = heightOver(aboutLip(lip, positions as Float32Array), indices as Uint32Array);
+			for (const back of [0.1, 0.25]) {
+				const depths = row
+					.filter(({ along }) => Math.abs(along) < half * 0.8 && inBed(along))
+					.map(({ out, along, y }) => y - top(out - back, along))
+					.sort((a, b) => a - b);
+				expect(depths.length).toBeGreaterThan(20);
+				const about = `level ${level}, ${back} m behind the row`;
+				expect(depths[0] as number, about).toBeGreaterThan(0.02);
+				expect(depths[depths.length >> 1] as number, about).toBeLessThan(0.12);
+			}
+		}
+	});
+
+	test(`the ${name} end of the water runs into both banks, and not on past them`, () => {
+		for (const corner of [row[0], row[row.length - 1]] as Place[]) {
+			const { out, along } = corner;
+			const [x, z] = [
 				lip - away * slope * along + away * out,
 				streamZ(lip) + away * along + away * slope * out,
-			);
-			// The rock's top on the bank, clear of the sides where it sinks into the ground.
-			if (ground < WATER + 0.1 || y < ground - 0.3 || Math.abs(along) > streamHalf(lip) * 1.1)
-				continue;
-			const strip = Math.round(along / 0.16);
-			strips.set(strip, Math.max(strips.get(strip) ?? Number.NEGATIVE_INFINITY, out));
+			];
+			// The bank covers the sheet's corner, so no wedge of air opens beside the water.
+			const cover = groundHeight(x, z) - WATER;
+			expect(cover, `the bank over the corner at ${x.toFixed(1)}`).toBeGreaterThan(0.05);
+			// At the east lip the tour looks along the cliff's face, so a corner that lies outside the
+			// rim must end where the bank begins to rise, or its flat end shows.
+			const outside = Math.hypot(x, z) - rimRadius(bearingOf(x, z));
+			if (lip > 0 && outside > 0.02) expect(cover).toBeLessThan(0.3);
 		}
-		expect(strips.size).toBeGreaterThan(3);
-		for (const reach of strips.values()) expect(reach).toBeGreaterThan(-0.03);
 	});
 
 	test(`the ground's coarse edge lies hidden under the ${name} lip's rock`, () => {

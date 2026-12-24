@@ -3,13 +3,16 @@
 // through the cliff at the seam, and the noise that shapes the rock must wrap round the ring, or the
 // rock would step where the ring joins. Where the camera may stand past the rim, the rock must stay
 // within the reach that the camera's floor keeps clear of. Under each lip the rock must follow the
-// falling water down close behind it, by the water add-on's own path for the fall.
+// falling water down close behind it, by the water add-on's own path for the fall. Away from the lips
+// the ground must round down into the rock, or the rim cuts a straight edge against the sky.
 import { expect, test } from 'bun:test';
 import { brinkAt, drawnHalf, fallPlace, fallTime } from '../../../packages/water/src/fall';
 import { aroundNoise, pillars, relief, rimFringePlaces, STREAM_KEEP, wallArrays } from './cliff';
 import {
 	bearingOf,
 	FALL,
+	fromStream,
+	groundHeight,
 	LIPS,
 	landArrays,
 	OVER_WATER,
@@ -196,4 +199,20 @@ test('under each lip the rock follows the falling water down, close behind its b
 			expect(gaps[gaps.length >> 1], `${at}: the rock's middle`).toBeLessThan(0.8);
 		}
 	}
+});
+
+test('the ground rounds down into the rock along the rim, clear of the lips', () => {
+	const falls: number[] = [];
+	for (let k = 0; k < 720; k++) {
+		const bearing = (k / 720) * 2 * Math.PI - Math.PI;
+		const rim = rimRadius(bearing);
+		const [dx, dz] = [Math.cos(bearing), Math.sin(bearing)];
+		if (fromStream(dx * rim, dz * rim) < 2.5) continue;
+		const height = (inside: number) => groundHeight(dx * (rim - inside), dz * (rim - inside));
+		falls.push(height(0.7) - height(0.02));
+	}
+	falls.sort((a, b) => a - b);
+	expect(falls.length).toBeGreaterThan(400);
+	expect(falls[Math.floor(falls.length * 0.1)] as number, 'nearly everywhere').toBeGreaterThan(0.1);
+	expect(falls[falls.length >> 1] as number, "the rim's middle").toBeGreaterThan(0.18);
 });

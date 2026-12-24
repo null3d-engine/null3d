@@ -7,8 +7,13 @@ const UNDER_WATER: f32 = 0.68;
 
 /// How many of the light net's cells cross a meter of the bed.
 const NET_CELLS: f32 = 5.0;
-/// The net's mean, which a bed too far off to show the lines keeps.
-const NET_MEAN: f32 = 0.3;
+/// The net's mean in shallow water and in deep, which a bed too far off to show the lines keeps.
+const NET_MEAN: vec2f = vec2f(0.044, 0.105);
+
+/// How far the ripples have gathered the light at a depth, from 0 in shallow water to 1.
+fn gathered(sunk: f32) -> f32 {
+    return smoothstep(0.1, 0.5, sunk);
+}
 
 /// The light that the water's ripples focus on the bed, from 0 to 1: thin lines between cells whose
 /// middles wander, bent by a slow noise, and broken where a second noise lets them fade.
@@ -35,7 +40,7 @@ fn light_net(at: vec2f, sunk: f32, t: f32) -> f32 {
     }
     // The lines swell and thin along their length, so none closes round a whole cell. In shallow water
     // the ripples have little room to gather the light, so the lines stay thin.
-    let width = (0.06 + 0.34 * value2(at * 3.7 + vec2f(9.0, t * 0.22))) * mix(0.4, 1.0, smoothstep(0.1, 0.5, sunk));
+    let width = (0.06 + 0.34 * value2(at * 3.7 + vec2f(9.0, t * 0.22))) * mix(0.4, 1.0, gathered(sunk));
     let line = 1.0 - smoothstep(0.0, width, second - nearest);
     return line * line * smoothstep(0.25, 0.7, value2(at * 1.7 + vec2f(t * 0.12, 3.0 - t * 0.09)));
 }
@@ -44,7 +49,8 @@ fn light_net(at: vec2f, sunk: f32, t: f32) -> f32 {
 /// the net in its full lines close by, and in its mean where `width`, the meters that a pixel spans,
 /// is too wide to show them. The net gathers over the first half meter and sinks away with the depth.
 fn ripple_light(at: vec2f, sunk: f32, width: f32, strength: f32, t: f32) -> f32 {
-    let net = mix(light_net(at, sunk, t), NET_MEAN * 0.5, smoothstep(0.12, 0.45, width * NET_CELLS));
+    let mean = mix(NET_MEAN.x, NET_MEAN.y, gathered(sunk));
+    let net = mix(light_net(at, sunk, t), mean, smoothstep(0.12, 0.45, width * NET_CELLS));
     let reach = smoothstep(0.02, 0.5, sunk) * exp(-1.7 * sunk);
     return 1.0 + strength * reach * (2.6 * net - 0.35);
 }

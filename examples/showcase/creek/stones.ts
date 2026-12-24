@@ -45,7 +45,7 @@ export interface Obstacle {
 	strength: number;
 	/** How far its flecks close into solid white water, from 0 to 1. */
 	solid: number;
-	/** How far its foam reaches past its edge, in meters, in place of its arm's reach. */
+	/** How far its foam reaches past its edge, in meters, in place of the foam map's own. */
 	reach?: number;
 }
 
@@ -462,57 +462,39 @@ export function rapids(): Obstacle[] {
 	return marks;
 }
 
-/**
- * A test of whether a stone covers a point of the ground, where nothing grows.
- *
- * @param places The rocks' places, which `rockPlaces` gives.
- */
-export function stoneFootprints(places = rockPlaces()): (x: number, z: number) => boolean {
-	return within(places.map(({ x, z, size }) => ({ x, z, r: size * 1.1 })));
+/** A rock in the current or at a lip, as it stands. */
+export interface CurrentRock extends StonePlace {
+	/** How far its top stands over the ground, as a share of its size. */
+	readonly crown: number;
+	/** How far its top stands over the water, in meters, below zero for one that lies under it. */
+	readonly over: number;
+	/** True for a stone that is left out; it still takes its turn, so the others keep theirs. */
+	readonly sunken: boolean;
 }
 
-/** The three boulder models that the bank row copies, largest first; the third is the bank stone. */
-export type BankModels = readonly [Part, Part, Part];
-
-/**
- * The stones and the pebbles, and a test of whether anything may stand at a point. The pebbles are
- * made in code; the rocks and the bank row copy the finished boulder models. A live page may hand the
- * models over still loading: the stones then stand once they land, in the same places, and the foam
- * that they leave is complete at once.
- */
-export function createStones(
-	ctx: SketchContext,
-	scans: Scans,
-	bankModels: BankModels | Promise<BankModels>,
-): {
-	clear(x: number, z: number): boolean;
-	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
-	setRipples(ripples: number): void;
-	fit(preset: QualityPreset): void;
-	obstacles: Obstacle[];
-} {
-	const { scene, geometry, materials } = ctx;
-	const next = random(43);
-	const places = rockPlaces();
-	const obstacles: Obstacle[] = rapids();
-	const rocks = places
+/** The rocks in the current and at the lips, with their heights, among all the stones' places. */
+export function rocksInCurrent(places: readonly StonePlace[], next: () => number): CurrentRock[] {
+	return places
 		.filter((place) => place.kind === 'broken')
 		.map((place) => {
 			const crown = ROCKS.crown[fromStream(place.x, place.z) < IN_STREAM ? 'stream' : 'bank'];
 			const share = math.lerp(crown[0], crown[1], next());
 			const ground = groundHeight(place.x, place.z);
 			const rise = place.top === undefined ? place.size * share : WATER + place.top - ground;
-			// How far the stone's top stands over the water, below zero for one that lies under it.
 			const over = ground + rise - WATER;
 			const low = ROCKS.low.reaches.some(([from, to]) => place.x > from && place.x < to);
 			return {
 				...place,
 				crown: rise / place.size,
 				over,
-				/** True for a stone that is left out; it still takes its turn, so the others keep theirs. */
 				sunken: low && over < ROCKS.low.clear,
 			};
 		});
+}
+
+/** The foam that breaks round the rocks in the current and trails behind them. */
+export function wakes(rocks: readonly CurrentRock[], next: () => number): Obstacle[] {
+	const marks: Obstacle[] = [];
 	for (const { x, z, size, wake, crown, sunken } of rocks) {
 		// Where a stone in the stream meets the water's plane, or lies just under it, the water
 		// breaks white around it and in a trail behind it. The stones that line the banks leave the
@@ -549,7 +531,7 @@ export function createStones(
 					angle += bend;
 					if (sunken) continue;
 					const spread = Math.min(1, 0.4 + 0.15 * k) * (1 - k / (links + 1));
-					obstacles.push({
+					marks.push({
 						x: px,
 						z: pz,
 						r: r * TRAIL.width * wake * spread * foamArmFactor(x),
@@ -560,6 +542,43 @@ export function createStones(
 			}
 		}
 	}
+	return marks;
+}
+
+/**
+ * A test of whether a stone covers a point of the ground, where nothing grows.
+ *
+ * @param places The rocks' places, which `rockPlaces` gives.
+ */
+export function stoneFootprints(places = rockPlaces()): (x: number, z: number) => boolean {
+	return within(places.map(({ x, z, size }) => ({ x, z, r: size * 1.1 })));
+}
+
+/** The three boulder models that the bank row copies, largest first; the third is the bank stone. */
+export type BankModels = readonly [Part, Part, Part];
+
+/**
+ * The stones and the pebbles, and a test of whether anything may stand at a point. The pebbles are
+ * made in code; the rocks and the bank row copy the finished boulder models. A live page may hand the
+ * models over still loading: the stones then stand once they land, in the same places, and the foam
+ * that they leave is complete at once.
+ */
+export function createStones(
+	ctx: SketchContext,
+	scans: Scans,
+	bankModels: BankModels | Promise<BankModels>,
+): {
+	clear(x: number, z: number): boolean;
+	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
+	setRipples(ripples: number): void;
+	fit(preset: QualityPreset): void;
+	obstacles: Obstacle[];
+} {
+	const { scene, geometry, materials } = ctx;
+	const next = random(43);
+	const places = rockPlaces();
+	const rocks = rocksInCurrent(places, next);
+	const obstacles = [...rapids(), ...wakes(rocks, next)];
 
 	/** Stands stones as copies of the three models, each as wide as its place says. */
 	const caster = boulderCaster(materials, scans);
