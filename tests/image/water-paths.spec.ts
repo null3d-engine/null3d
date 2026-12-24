@@ -1,0 +1,52 @@
+// The water add-on's patterns on WebGL2, against WebGPU's compatibility mode. Both draw the same shader
+// at the same quality. WebGL2 finds the difference between two pixels in another way at the edge of
+// a triangle. A pattern that reads it there draws the mesh's edges on the water as a grid of thin lines.
+import { expect, type Page, test } from '@playwright/test';
+import type { Tier } from '../../bench/lib/parity.ts';
+import { loadResult } from '../lib/page-result.ts';
+import { failureText } from '../lib/runs.ts';
+import { manifestRun } from './manifest.ts';
+
+const WIDTH = 960;
+const HEIGHT = 540;
+
+/** The pixels of a sketch's held frame, WIDTH by HEIGHT. */
+async function draw(page: Page, tier: Tier, sketch: string): Promise<Uint8Array> {
+	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
+	url.searchParams.set('size', `${WIDTH}x${HEIGHT}`);
+	url.searchParams.set('sketch', `/tests/pages/sketches/${sketch}`);
+	const result = await loadResult(page, `${url.pathname}${url.search}`, 90_000);
+	expect(result.ok ? [] : [failureText(result)]).toEqual([]);
+	const data = new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
+	expect(data.length).toBe(WIDTH * HEIGHT * 4);
+	return data;
+}
+
+/** The share of the pixels inside a part of the picture whose color differs by more than `steps`. */
+function apart(a: Uint8Array, b: Uint8Array, part: Part, steps: number): number {
+	const [left, top, right, bottom] = part;
+	let count = 0;
+	for (let y = top; y < bottom; y++)
+		for (let x = left; x < right; x++) {
+			const i = (y * WIDTH + x) * 4;
+			const by = (k: number) => Math.abs((a[i + k] as number) - (b[i + k] as number));
+			if (Math.max(by(0), by(1), by(2)) > steps) count++;
+		}
+	return count / ((right - left) * (bottom - top));
+}
+
+/** A part of the picture, in pixels: left, top, right and bottom. */
+type Part = readonly [left: number, top: number, right: number, bottom: number];
+
+for (const [name, sketch, part, most] of [
+	['a waterfall', 'waterfall-sketch.ts?view=near&spray=0', [380, 120, 580, 420], 0.07],
+	['near white water', 'water-options-sketch.ts?view=white', [0, 200, 960, 540], 0.05],
+] as const)
+	test(`${name} looks the same on WebGL2 as in compatibility mode`, async ({ page }) => {
+		test.setTimeout(240_000);
+		const webgl2 = await draw(page, 'webgl2', sketch);
+		const compat = await draw(page, 'compat', sketch);
+		const share = apart(webgl2, compat, part, 8);
+		console.log(`${name}: ${(share * 100).toFixed(2)}% of its pixels differ on WebGL2`);
+		expect(share).toBeLessThan(most);
+	});
