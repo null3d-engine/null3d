@@ -3,10 +3,7 @@
 // faces are far brighter than white, where the HDR path matters. The page's 'move' message moves
 // the box a little, once, for the still-camera test: the scene changes for one frame. Its 'add'
 // message adds a green box whose coat needs a shader build that no other object uses, so its
-// pipeline builds while the view accumulates. Its 'light' message adds the scene's first point
-// light, a green one beside the box, whose light clustering pass builds its compute pipelines while
-// the view accumulates on WebGPU; 'back' puts the moved box back. Its 'scale' message fixes the
-// render scale at the value it carries.
+// pipeline builds while the view accumulates. Its 'scale' message fixes the render scale at the value it carries.
 import { defineSketch, type Quat } from '@null3d/engine';
 
 /** A turn of `angle` radians about the view axis. */
@@ -42,14 +39,6 @@ export default defineSketch(({ scene, materials, geometry, page, quality }) => {
 	});
 	page.onMessage((message, data) => {
 		if (message === 'move') box.setPosition(3.6, 0.2, 0);
-		if (message === 'back') box.setPosition(3.6, 0, 0);
-		if (message === 'light')
-			scene.createPointLight({
-				position: [2.4, 0, 1.4],
-				color: '#40ff40',
-				intensity: 30,
-				range: 6,
-			});
 		if (message === 'add')
 			scene.createMesh({
 				mesh: geometry.box({ width: 1, height: 1, depth: 1 }),

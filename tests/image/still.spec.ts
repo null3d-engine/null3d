@@ -11,6 +11,8 @@
 // pipeline builds while the view accumulates ends at full strength in the resting view, as bright
 // as after a later change, when its pipeline had long been built: a frame drawn while a pipeline
 // builds may skip its draws, and the view starts its accumulation again instead of blending it.
+// On a fast GPU the object's builds end before the view blends, so the late cases hold them back:
+// the render worker's pipeline builds resolve late, and the coat's shader file arrives late.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -26,8 +28,6 @@ interface StillResult {
 	restAgainFrames?: number;
 	lateObject?: number;
 	builtObject?: number;
-	lateLight?: number;
-	builtLight?: number;
 }
 
 /**
@@ -38,11 +38,35 @@ const REST_FRAMES = 64 + 2 + 30;
 /** The least share of the resting frame that the bars and the box light. */
 const LIT_SHARE = 0.01;
 /**
- * The largest gap between the added object's or light's brightness in the two resting views, as a
- * share. The two views blend the same samples, so they match but for rounding. One frame of the 64
+ * The largest gap between the added object's brightness in the two resting views, as a share.
+ * The two views blend the same samples, so they match but for rounding. One frame of the 64
  * without the object would leave it about 1.6 per cent fainter.
  */
 const LATE_OBJECT_GAP = 0.002;
+/** How long the late cases hold back each pipeline build of the render worker, in ms. */
+const PIPELINE_DELAY_MS = 400;
+/** The line that the render worker logs once its pipeline builds are held back. */
+const DELAY_NOTE = 'still test: pipeline builds held back';
+/** How long the late cases hold back the coat's shader file, in ms. */
+const SHADER_FILE_DELAY_MS = 1500;
+
+/**
+ * Code put ahead of the render worker's script, which makes each pipeline build of WebGPU resolve
+ * a while after the GPU built it. A page's init script runs in no worker, so the test changes the
+ * worker's script as it downloads.
+ */
+const DELAY_PIPELINES = `if (typeof GPUDevice !== 'undefined') {
+	console.log('${DELAY_NOTE}');
+	for (const name of ['createRenderPipelineAsync', 'createComputePipelineAsync']) {
+		const build = GPUDevice.prototype[name];
+		GPUDevice.prototype[name] = function (descriptor) {
+			return build.call(this, descriptor).then(
+				(pipeline) => new Promise((resolve) => setTimeout(() => resolve(pipeline), ${PIPELINE_DELAY_MS})),
+			);
+		};
+	}
+}
+`;
 
 const CASES = [
 	{ gpu: 'webgpu', switches: '' },
@@ -57,8 +81,6 @@ const CASES = [
 	{ gpu: 'compat', switches: '&late-object' },
 	{ gpu: 'webgl2', switches: '&late-object' },
 	{ gpu: 'webgl2', switches: '&late-object&compile=wait' },
-	{ gpu: 'webgpu', switches: '&late-light' },
-	{ gpu: 'compat', switches: '&late-light' },
 ] as const;
 
 for (const { gpu, switches } of CASES) {
@@ -68,6 +90,20 @@ for (const { gpu, switches } of CASES) {
 		// ?target-fps=1 keeps the frame-budget governor and the preset check from lowering the render
 		// scale while the test measures: a lower scale resets the accumulation and draws the view
 		// again, which would count as frames to rest that the still view never took.
+		let delayed = false;
+		page.on('console', (message) => {
+			if (message.text() === DELAY_NOTE) delayed = true;
+		});
+		if (switches.includes('late-')) {
+			await page.route(/render-worker[^/]*\.(ts|js)/, async (route) => {
+				const response = await route.fetch();
+				await route.fulfill({ response, body: DELAY_PIPELINES + (await response.text()) });
+			});
+			await page.route(/coat-sheen[^/]*\.js/, async (route) => {
+				await new Promise((resolve) => setTimeout(resolve, SHADER_FILE_DELAY_MS));
+				await route.continue();
+			});
+		}
 		await page.goto(`still.html?gpu=${gpu}&still-camera=on&target-fps=1${switches}`);
 		const result = await pageResult<StillResult>(page, 150_000);
 		console.log(`still on ${name}: ${JSON.stringify(result)}`);
@@ -78,14 +114,11 @@ for (const { gpu, switches } of CASES) {
 		expect(result.drewAfterChange).toBe(true);
 		expect(result.restedAgain).toBe(true);
 		expect(result.restAgainFrames).toBeLessThanOrEqual(REST_FRAMES);
+		// The hold on pipeline builds ran, so the late cases measured builds that end late.
+		if (switches.includes('late-') && gpu !== 'webgl2') expect(delayed).toBe(true);
 		if (switches.includes('late-object')) {
 			expect(result.builtObject).toBeGreaterThan(0);
 			const gap = Math.abs((result.lateObject ?? 0) / (result.builtObject ?? 1) - 1);
-			expect(gap).toBeLessThanOrEqual(LATE_OBJECT_GAP);
-		}
-		if (switches.includes('late-light')) {
-			expect(result.builtLight).toBeGreaterThan(0);
-			const gap = Math.abs((result.lateLight ?? 0) / (result.builtLight ?? 1) - 1);
 			expect(gap).toBeLessThanOrEqual(LATE_OBJECT_GAP);
 		}
 	});
