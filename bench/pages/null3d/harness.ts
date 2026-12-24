@@ -242,6 +242,7 @@ export function runNull3dPage(
 			// One forwarding path for every quality setting that a switch names, so no page loses
 			// one by listing them by hand. A setting no switch names keeps the page's own.
 			...engineOptionsOf(options),
+			...(options.leaveOut !== null && { leaveOut: options.leaveOut as EngineOptions['leaveOut'] }),
 			...(params.has('tileShadows') && { pointLightShadows: true, shadowTiles: 24 }),
 			hold: options.hold ?? undefined,
 		});

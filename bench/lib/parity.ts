@@ -34,8 +34,8 @@ export const SHADOW_MAX_DIFFERENT_PERCENT = 0.5;
  * The shadow-catcher scene's limit in compatibility mode alone, in percent of the pixels. The
  * material draws nothing where the light reaches it, so the sun's shadow fills the frame and its
  * softness sets the material's alpha. Core WebGPU and WebGL2 match three.js closely, under three.js's
- * own rule. Compatibility mode runs at its Medium ceiling, whose FXAA smooths the shadow's edge; the
- * smoothing then shows across the whole penumbra, where an opaque surface would show only a
+ * own rule. Compatibility mode's 8-bit path averages the shadow edge's samples after it encodes
+ * them, and that shows across the whole penumbra, where an opaque surface would show only a
  * brightness change. The `shadows` scene's limit of 0.5% therefore does not hold there. With the
  * 3 x 3 filter, on a Mac's GPU, 0.019% of the pixels differ on core WebGPU and 0.017% on WebGL2,
  * and 2.382% in compatibility mode. `.dev/image-tests.md` records the figures.
@@ -137,10 +137,11 @@ export const SPECULAR_AA_LIMITS = {
 } as const;
 
 /**
- * The compatibility tier's share for the environment scenes whose 8-bit path smooths edges with
- * FXAA and averages its samples after encoding them, so they differ from three.js there alone.
- * Measured on a Mac and under SwiftShader: the room 0.51% and 0.50%, and the room with a
- * hemisphere light 0.53% and 0.51%, against 0.20% on the other tiers.
+ * The compatibility tier's share for the environment scenes whose 8-bit path averages its edge
+ * samples after encoding them, so they differ from three.js there alone. Measured on a Mac and under
+ * SwiftShader: the room 0.51% and 0.50%, and the room with a hemisphere light 0.53% and 0.51%,
+ * against 0.20% on the other tiers. At High, with the screen's light left out, a Mac gives 0.485%
+ * and 0.493%.
  */
 const ENVIRONMENT_COMPAT_LIMITS: Partial<Record<string, number>> = {
 	room: 0.7,
@@ -440,8 +441,7 @@ export interface FeatureScene {
 	limit?: number;
 	/**
 	 * The percentage in compatibility mode, where it differs from `limit`: its 8-bit path averages
-	 * edge samples after it encodes them, and its Medium ceiling smooths edges with FXAA, so some
-	 * scenes differ from three.js there alone.
+	 * edge samples after it encodes them, so some scenes differ from three.js there alone.
 	 */
 	compatLimit?: number;
 }
@@ -704,8 +704,8 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	// shadow in the material's color and nothing where the light reaches the plane. The shadow edges
 	// differ as the other shadow scenes' do, so core WebGPU and WebGL2 take that limit. Compatibility
 	// mode has one of its own, because the surface shows nothing where the light reaches it: the
-	// edges its Medium ceiling smooths with FXAA change the material's alpha over the whole penumbra,
-	// where the `shadows` scene changes only the brightness of an opaque surface.
+	// edge samples that its 8-bit path averages after encoding them change the material's alpha over
+	// the whole penumbra, where the `shadows` scene changes only the brightness of an opaque surface.
 	{
 		test: 'shadow-catcher',
 		twin: `${TWINS}/shadow-catcher.html`,
@@ -807,6 +807,23 @@ export function featurePair({ webglOnly }: FeatureScene, tier: Tier): PagePair {
 	return webglOnly ? { ...pair, reference: 'threejs-webgl' } : pair;
 }
 
+/**
+ * The page switch that leaves the screen's light out of compatibility mode's frames, on the image
+ * page of a feature scene and on the hold page of a benchmark scene that the checks compare.
+ * three.js draws neither contact shadows nor bounce light, and in that mode High's bounce light
+ * would move an 8-bit device from MSAA to HDR color with FXAA, where three.js keeps MSAA. Without
+ * the screen's light the frame keeps the 8-bit path and its MSAA, as three.js's does. A scene that
+ * draws without anti-aliasing has no MSAA to keep, and its ambient occlusion needs the screen's
+ * light, so it keeps that light.
+ */
+const COMPAT_SWITCH = 'leaveOut=screen_light';
+/** The image page's switch of a scene that draws without anti-aliasing. */
+const NO_ANTIALIAS = 'antialias=none';
+
+/** True when a feature scene's compatibility frame leaves out the screen's light to keep MSAA. */
+const keepsMsaa = (scene: FeatureScene): boolean =>
+	!(scene.switches ?? '').split('&').includes(NO_ANTIALIAS);
+
 /** The tier that each null3D page kind of the tiers' comparisons draws a feature scene on. */
 const FEATURE_TIERS: Partial<Record<PageKind, Tier>> = {
 	'null3d-webgpu': 'webgpu',
@@ -830,7 +847,9 @@ export function featurePagePath(
 	if (kind === 'threejs-webgpu') return twinPath(scene, 'webgpu');
 	const tier = FEATURE_TIERS[kind];
 	if (tier === undefined) return null;
-	return [imagePath(tier), scene.switches].filter(Boolean).join('&');
+	return [imagePath(tier), tier === 'compat' && keepsMsaa(scene) && COMPAT_SWITCH, scene.switches]
+		.filter(Boolean)
+		.join('&');
 }
 
 /**
@@ -890,10 +909,12 @@ const SCENE_HOLD_SWITCHES: Partial<Record<BenchScene, string>> = { s5: HOLD_EVER
 export function holdPagePath(scene: BenchScene, kind: PageKind, switches = ''): string {
 	// Only the null3D page takes the scene's own switches; the twin ignores them.
 	const sceneSwitch = isNull3dPage(kind) ? SCENE_HOLD_SWITCHES[scene] : undefined;
+	// A scene left out of the checks may draw ambient occlusion, which needs the screen's light.
+	const compat = kind === 'null3d-compat' && PARITY_SCENES.includes(scene) && COMPAT_SWITCH;
 	return pagePath(
 		scene,
 		kind,
-		[sceneSwitch, 'hold', REFERENCE_PRESET_SWITCH, switches].filter(Boolean).join('&'),
+		[sceneSwitch, 'hold', REFERENCE_PRESET_SWITCH, compat, switches].filter(Boolean).join('&'),
 	);
 }
 
