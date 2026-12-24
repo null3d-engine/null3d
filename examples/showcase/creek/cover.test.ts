@@ -11,6 +11,7 @@ import {
 	sedgeGrows,
 	strayGravel,
 } from './cover';
+import { gardenPlaces } from './garden';
 import { gravelPlace, islandDistance, onTop, streamHalf, streamZ } from './land';
 import { bare, placeValley } from './valley';
 
@@ -89,10 +90,14 @@ test('every pine lies in its own dry needles, and small stones lie where plants 
 	for (const { x, z } of stones) expect(bare(x, z)).toBe(false);
 });
 
-test('the stray gravel lies close outside the raked garden', () => {
+test('the stray gravel lies close outside the raked garden, or against its boulders', () => {
+	const { rocks, ring } = gardenPlaces();
+	const against = (x: number, z: number) =>
+		[...rocks, ...ring].some((r) => Math.hypot(x - r.x, z - r.z) < 1.2 * r.reach);
 	const stones = strayGravel();
 	expect(stones.length).toBeGreaterThan(1700);
 	for (const { x, z } of stones) {
+		if (against(x, z)) continue;
 		const out = Math.max(gravelPlace(x, z).edge, -islandDistance(x, z));
 		expect(out).toBeGreaterThan(-0.03);
 		expect(out).toBeLessThan(1.5);

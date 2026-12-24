@@ -180,7 +180,9 @@ fn surface(input: SurfaceInput) -> Surface {
     var color = tone * min(rock.rgb / ROCK_MEAN, vec3f(1.7));
     var roughness = rockDetail.x;
     var occlusion = rockDetail.y;
-    var bump = rockBump * material.relief;
+    // Silt fills the fine relief of a stone under the water.
+    let sunk = select(0.0, smoothstep(0.02, 0.35, material.water - p.y), material.splash > 0.0);
+    var bump = rockBump * material.relief * (1.0 - 0.7 * sunk);
     // Thin shaded cracks run down the face, and break its broad planes.
     let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
     color *= 1.0 - material.cracks * seam;
@@ -220,6 +222,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // The ground climbs the rock's foot: its own moss, litter or gravel, in the ground's tone there,
     // fills the hollows first, so no line shows where the two meet.
     var lit = n;
+    // The sun fades out by the stone's own shape before the edge of its lit side. Past that edge the
+    // scan's veins would each catch the light and fray it into fringes.
+    s.faceShade = 1.0;
     if (material.foot > 0.0) {
         let at = p.xz * material.groundArea.zw + material.groundArea.xy;
         let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
@@ -246,15 +251,18 @@ fn surface(input: SurfaceInput) -> Surface {
                     laidDetail += weight * textureSampleGrad(scanDetail, scanDetailSampler, uv / about.w, layer, ux / about.w, uy / about.w);
                 }
             }
-            // Nothing lies on a side that leans out over the ground.
-            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.35, 0.1, n.y);
+            // Nothing lies on a side that leans out over the ground, and raked gravel climbs no stone.
+            let loose = smoothstep(0.05, 0.4, cover.w) * smoothstep(0.15, 0.35, p.y - material.water);
+            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.15, 0.25, n.y) * (1.0 - loose);
             let t = laidDetail.xy * 2.0 - 1.0;
             let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
             color = mix(color, tint * laid.rgb, climbs);
             roughness = mix(roughness, max(laidDetail.z, 0.72), climbs);
             occlusion = mix(occlusion, laidDetail.w, climbs);
             bump = mix(bump, along, climbs);
-            lit = normalize(mix(n, slope, climbs * ground_turn(n, away, reach)));
+            let turn = climbs * ground_turn(n, away, reach);
+            lit = normalize(mix(n, slope, turn));
+            s.faceShade = 1.0 - turn;
         }
     }
     // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
@@ -283,10 +291,7 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet);
     // Pale silt and algae lie on a stone under the water, so its shaded side still shows there.
-    if (material.splash > 0.0) {
-        let sunk = smoothstep(0.02, 0.35, material.water - p.y);
-        s.baseColor = mix(s.baseColor, vec3f(0.17, 0.18, 0.115) * (0.7 + 0.6 * fine), 0.6 * sunk);
-    }
+    s.baseColor = mix(s.baseColor, vec3f(0.17, 0.18, 0.115) * (0.7 + 0.6 * fine), 0.6 * sunk);
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
     // damp up, so it turns dark and cool and gains no shine.
     if (material.damp > 0.0) {
@@ -401,10 +406,18 @@ export const mossyRock = (
 		textures: { scanColor: scans.color, scanDetail: scans.detail, ...scans.ground.textures },
 	});
 
+/**
+ * A mesh with its colors and no texture coordinates. The rock and the ground take their scans from
+ * the place in the world, so all their meshes share one layout and one set of shader builds.
+ */
+export function withColors({ uvs: _, ...arrays }: MeshArrays, colors = arrays.colors): MeshArrays {
+	return { ...arrays, colors };
+}
+
 /** A mesh of rock with plain white colors, for a material that gives it one tone. */
 export function whitened(arrays: MeshArrays): MeshArrays {
 	const { length } = arrays.positions as ArrayLike<number>;
-	return { ...arrays, colors: new Float32Array(length).fill(1) };
+	return withColors(arrays, new Float32Array(length).fill(1));
 }
 
 /**
