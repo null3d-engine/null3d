@@ -180,7 +180,7 @@ interface RockPlace {
  * the terrace and on the banks' far side.
  */
 const BOULDERS: readonly RockPlace[] = [
-	{ model: 0, x: -9.3, z: 3.6, yaw: 0.6, size: 0.6, sink: 0.06 },
+	{ model: 0, x: -9.3, z: 3.6, yaw: 0.6, size: 0.6, sink: 0.3 },
 	{ model: 1, x: -17.6, z: 9.4, yaw: 2.1, size: 0.5, sink: 0.06 },
 	{ model: 1, x: 17.4, z: 6.2, yaw: 4.4, size: 0.5, sink: 0.06 },
 	{ model: 1, x: 4.2, z: -11.5, yaw: 1.2, size: 0.55, sink: 0.06 },
