@@ -5279,6 +5279,9 @@ describe('SketchRunner and quality presets', () => {
 			const high = presetSettings('high').morphTargets;
 			let mediumAt = 0;
 			let highHeld: boolean | undefined;
+			let highAt = 0;
+			let hostBeforeDraw = false;
+			let beforeDraw: number | undefined;
 			const original = calibrationModule.calibratePreset;
 			let host: CheckHost | undefined;
 			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
@@ -5298,12 +5301,25 @@ describe('SketchRunner and quality presets', () => {
 							// High's frame, under the hold, asks for the pipelines of its switch.
 							if (size === high && highHeld === undefined) {
 								highHeld = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
-								if (highHeld) Atomics.store(slots, Slot.PipelinesHeldAhead, 12);
+								// The slot still holds the count of an earlier frame until High's frame
+								// draws, so a count asked for now must wait for that frame.
+								if (highHeld) {
+									Atomics.store(slots, Slot.PipelinesHeldAhead, 5);
+									// The calibration asks once the frame's step ends, before the frame draws.
+									queueMicrotask(() => {
+										hostBeforeDraw = host !== undefined;
+										beforeDraw = host?.switchPipelines?.('high');
+									});
+									highAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+								}
 							}
 							if (size !== sizes.at(-1)) sizes.push(size);
 							return 0;
 						},
 						recordFrame: () => {
+							// High's frame draws, and the thread that draws publishes its count.
+							if (highAt !== 0 && frameReached(Atomics.load(slots, Slot.FramesTaken), highAt))
+								Atomics.store(slots, Slot.PipelinesHeldAhead, 12);
 							// The thread that draws counts the stall as it takes the frame after the one
 							// that built Medium ahead, as WebKit's builds hold that frame back.
 							if (
@@ -5325,6 +5341,7 @@ describe('SketchRunner and quality presets', () => {
 			// High's frame waits for the frame after Medium's, which shows the stall, so the thread
 			// holds what it asks for, and the calibration hears how many pipelines its switch builds.
 			expect(highHeld).toBe(true);
+			expect([hostBeforeDraw, beforeDraw]).toEqual([true, undefined]);
 			expect(host?.switchPipelines?.('high')).toBe(12);
 			// Medium built ahead before the stall, so no frame counted its switch.
 			expect(host?.switchPipelines?.('medium')).toBeUndefined();

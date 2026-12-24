@@ -568,12 +568,21 @@ describe('WebGPUBackend', () => {
 			G.OP_BEGIN_RENDER_PASS,
 			...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
 		];
+		// The scene's own frame built a pipeline before the stall, which no switch builds again.
+		backend.holdAhead = false;
+		const own = drawList(pipeline(2));
+		backend.prepare(own, 0, own.length);
+		await settle();
+		expect(backend.building).toBe(false);
+		backend.holdAhead = true;
 		// A start at Medium builds Low ahead first. Low's frame creates a pipeline that High draws
-		// with too.
+		// with too, and draws with the built one.
 		const low = drawList(
 			pipeline(3),
 			pass,
 			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_SET_PIPELINE, 2],
 			[G.OP_DRAW, 3, 1, 0, 0],
 			[G.OP_END_RENDER_PASS],
 		);
@@ -592,6 +601,19 @@ describe('WebGPUBackend', () => {
 		);
 		backend.prepare(high, 0, high.length, true);
 		expect(backend.aheadUnbuilt).toBe(2);
+		// A frame that draws with a pipeline only through a bundle that an earlier frame recorded
+		// counts it too.
+		const recorded = drawList(
+			pipeline(6),
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 6],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		replayFrom(backend, recorded, backend.prepare(recorded, 0, recorded.length, true), false);
+		const bundled = drawList(pass, [G.OP_EXECUTE_BUNDLES, 1, 5], [G.OP_END_RENDER_PASS]);
+		backend.prepare(bundled, 0, bundled.length, true);
+		expect(backend.aheadUnbuilt).toBe(1);
 	});
 
 	it('keeps a held list waiting for every pipeline of its scene, and for no failed one', async () => {
