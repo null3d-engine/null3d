@@ -11,7 +11,8 @@
 // none does, the kept preset comes back. A lost GPU counts as a miss. A fixed time limits the
 // whole run: shader builds and switches count, and time in the background does not. A heavier
 // preset starts only while its shortest trial still fits. Where each preset builds its pipelines
-// at the switch, its build must fit too, which the longest switch of the run so far estimates: a
+// at the switch, its build must fit too: the pipelines that the start counted for that preset, at
+// the slowest time for each pipeline of the run's switches so far, or else the longest switch. A
 // build that leaves no time to measure the preset would freeze the frames for nothing. A run that ends with a preset still to
 // measure says that it is unfinished. A preset that holds climbs on only while its frame cost
 // leaves room for the next preset up, by the least cost ratio of that step that phones measured. The next start goes on from a preset that such a run held:
@@ -200,6 +201,17 @@ export async function calibratePreset(
 	let losses = host.losses();
 	/** The longest switch of this run, in ms. */
 	let longestSwitchMs = 0;
+	/** The longest time of a switch of this run for each pipeline that it built, in ms. */
+	let pipelineMs = 0;
+	/**
+	 * The time that the switch to `to` would take to build, in ms: the pipelines that the start
+	 * counted for it, at the slowest time for each pipeline of this run's switches, or else the
+	 * longest switch of this run.
+	 */
+	const switchBuildMs = (to: QualityPreset): number => {
+		const count = host.switchPipelines?.(to);
+		return count !== undefined && pipelineMs > 0 ? count * pipelineMs : longestSwitchMs;
+	};
 	/** True when the GPU was lost since the last call. */
 	const lost = () => {
 		const before = losses;
@@ -269,6 +281,7 @@ export async function calibratePreset(
 		const switchMs = Math.round(clock.now() - from);
 		longestSwitchMs = Math.max(longestSwitchMs, switchMs);
 		const pipelines = (host.pipelinesStarted?.() ?? 0) - builds;
+		if (pipelines > 0) pipelineMs = Math.max(pipelineMs, switchMs / pipelines);
 		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
 	};
 	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */
@@ -364,7 +377,7 @@ export async function calibratePreset(
 		if (round && !roomAbove(round, targetFps)) return at(held);
 		// Where the preset builds at its switch, the build must fit beside the trial, or the frames
 		// would freeze for a preset that no round measures.
-		const buildMs = host.buildsAtSwitch?.() ? longestSwitchMs : 0;
+		const buildMs = host.buildsAtSwitch?.() ? switchBuildMs(next) : 0;
 		if (left() < trialMs + buildMs) return at(held, true);
 		const tried = await change(next, at(held), TRIES);
 		if (tried === 'stopped') return undefined;

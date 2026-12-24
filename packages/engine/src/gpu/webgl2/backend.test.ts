@@ -782,6 +782,7 @@ describe('WebGL2Backend', () => {
 		backend.holdAhead = true;
 		const ahead = create(5);
 		backend.prepare(ahead, 0, ahead.length, true);
+		expect(backend.aheadHeld).toBe(1);
 		// The held program counts as no build, and stays held for a list that never draws with it.
 		expect(backend.building).toBe(false);
 		expect(backend.pendingBuilds).toBe(0);

@@ -329,6 +329,11 @@ export class WebGPUBackend {
 	 * otherwise stall a frame for each pipeline that the builds ahead handed it already.
 	 */
 	holdAhead = false;
+	/**
+	 * The pipelines that lists building ahead asked for while `holdAhead` held them, counting up
+	 * since the backend was made.
+	 */
+	aheadHeld = 0;
 	/** True while the list that the last `prepare` found builds another preset ahead. */
 	private listAhead = false;
 	/** In development builds, how long each shader's render pipelines took to build. */
@@ -1589,7 +1594,9 @@ export class WebGPUBackend {
 		const device = this.device;
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
-		const held = (background && this.holdBuilds) || (this.creatingAhead && this.holdAhead);
+		const heldAhead = this.creatingAhead && this.holdAhead;
+		if (heldAhead) this.aheadHeld++;
+		const held = (background && this.holdBuilds) || heldAhead;
 		if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 			let descriptor: GPUComputePipelineDescriptor;
 			try {

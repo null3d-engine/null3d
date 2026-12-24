@@ -305,8 +305,9 @@ export const DisplayReadings = 85;
  * The frames that stalled while the presets' pipelines built ahead, as WebKit's builds hold the
  * frames back, and the stall that the probe before the first frame found (`StallProbe`): the thread
  * that draws counts them, and the page sets 1 at the start where its note counted enough stalls for
- * this sketch. While nonzero, the calibration builds no preset ahead, and
- * each preset's pipelines build at its switch, behind the frame that stays on the screen.
+ * this sketch. While nonzero, the frames of the other presets build nothing ahead and only count the
+ * pipelines that each would build (`PipelinesHeldAhead`), and each preset's pipelines build at its
+ * switch, behind the frame that stays on the screen.
  */
 export const BuildsAheadStall = 86;
 /** 1 while the calibration builds the other presets' pipelines ahead, 2 once a pass of them ended. */
@@ -331,3 +332,9 @@ export const StallProbeMs = 89;
  */
 export const BuildAheadFrame0 = 90;
 export const BuildAheadFrame1 = 91;
+/**
+ * The pipelines that frames building other presets ahead asked for while a stall held those builds
+ * (`BuildsAheadStall`), counting up since the engine started. Each waits to build until a list that
+ * does not build ahead sets it, so the count after one preset's frame is what its switch builds.
+ */
+export const PipelinesHeldAhead = 92;

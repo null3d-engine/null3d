@@ -63,7 +63,7 @@ import {
 	type SketchOptions,
 } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
-import { PlayReading } from './preset-check';
+import { type CheckHost, PlayReading } from './preset-check';
 import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
 	FRAMES_TO_RECOVER,
@@ -5233,58 +5233,83 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		'builds one preset ahead at a time, so a stall that shows after a frame built ahead drops the next',
+		'builds one preset ahead at a time, so from a stall on the next only counts its switch',
 		async () => {
 			const control = controlViews(createControlBuffer(false));
 			const { slots } = control;
 			Atomics.store(slots, Slot.WebglParallel, 1);
 			const sizes: number[] = [];
 			const medium = presetSettings('medium').morphTargets;
+			const high = presetSettings('high').morphTargets;
 			let mediumAt = 0;
-			const { stopDrawing } = await start(() => ({}), undefined, {
-				quality: FIRST_RUN,
-				drawing: { presentedMs: 16, completedMs: 16 },
-				control,
-				answers: {
-					setMorphTargets: (size: number) => {
-						// The frame that builds Medium ahead is the one that the start records now.
-						if (size === medium && mediumAt === 0)
-							mediumAt = Atomics.load(slots, Slot.FramesPublished) + 1;
-						if (size !== sizes.at(-1)) sizes.push(size);
-						return 0;
-					},
-					recordFrame: () => {
-						// The thread that draws counts the stall as it takes the frame after the one
-						// that built Medium ahead, as WebKit's builds hold that frame back.
-						if (mediumAt !== 0 && frameReached(Atomics.load(slots, Slot.FramesTaken), mediumAt + 1))
-							Atomics.store(slots, Slot.BuildsAheadStall, 1);
-						return 0;
-					},
-				},
+			let highHeld: boolean | undefined;
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
 			});
-			stopDrawing();
+			try {
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							// The frame that builds Medium ahead is the one that the start records now.
+							if (size === medium && mediumAt === 0)
+								mediumAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+							// High's frame, under the hold, asks for the pipelines of its switch.
+							if (size === high && highHeld === undefined) {
+								highHeld = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
+								if (highHeld) Atomics.add(slots, Slot.PipelinesHeldAhead, 12);
+							}
+							if (size !== sizes.at(-1)) sizes.push(size);
+							return 0;
+						},
+						recordFrame: () => {
+							// The thread that draws counts the stall as it takes the frame after the one
+							// that built Medium ahead, as WebKit's builds hold that frame back.
+							if (
+								mediumAt !== 0 &&
+								frameReached(Atomics.load(slots, Slot.FramesTaken), mediumAt + 1)
+							)
+								Atomics.store(slots, Slot.BuildsAheadStall, 1);
+							return 0;
+						},
+					},
+				});
+				stopDrawing();
+			} finally {
+				spy.mockRestore();
+			}
 			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
 				list.map((preset) => presetSettings(preset).morphTargets);
-			// High never builds ahead: its frame waits for the frame after Medium's, which shows the
-			// stall, and the calibration builds High at its switch.
-			expect(sizes).toEqual(morphs(['low', 'medium', 'low', 'medium', 'high']));
+			expect(sizes).toEqual(morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']));
+			// High's frame waits for the frame after Medium's, which shows the stall, so the thread
+			// holds what it asks for, and the calibration hears how many pipelines its switch builds.
+			expect(highHeld).toBe(true);
+			expect(host?.switchPipelines?.('high')).toBe(12);
+			// Medium built ahead before the stall, so no frame counted its switch.
+			expect(host?.switchPipelines?.('medium')).toBeUndefined();
 		},
 		scaledBudget(30_000),
 	);
-
 	it(
-		'builds nothing ahead once a frame stalled while pipelines built ahead, on either path',
+		'holds what the frames of the other presets ask for once a frame stalled, on either path',
 		async () => {
 			/**
-			 * The presets in the order that their settings came. `stalled` marks the stall from the start,
-			 * as the page's stored note does; `stallAt` marks it when the start first applies that preset's
-			 * settings, as the thread that draws does while that preset builds ahead.
+			 * The presets in the order that their settings came, each with whether a stall was marked
+			 * as its frame came, which makes the thread that draws hold what the frame asks for.
+			 * `stalled` marks the stall from the start, as the page's stored note does; `stallAt` marks
+			 * it when the start first applies that preset's settings, as the thread that draws does
+			 * while that preset builds ahead.
 			 */
 			const presets = async (tier: Tier, stalled: boolean, stallAt?: 'medium') => {
 				const control = controlViews(createControlBuffer(false));
 				if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
 				Atomics.store(control.slots, Slot.WebglParallel, 1);
-				const sizes: number[] = [];
+				const sizes: string[] = [];
 				let marked = false;
 				let keptSky = false;
 				const stallSize = stallAt && presetSettings(stallAt).morphTargets;
@@ -5295,8 +5320,10 @@ describe('SketchRunner and quality presets', () => {
 					control,
 					answers: {
 						setMorphTargets: (size: number) => {
+							const held = Atomics.load(control.slots, Slot.BuildsAheadStall) !== 0;
 							if (size === stallSize) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
-							if (size !== sizes.at(-1)) sizes.push(size);
+							const entry = `${size}${held ? ' held' : ''}`;
+							if (entry !== sizes.at(-1)) sizes.push(entry);
 							return 0;
 						},
 						recordFrame: () => {
@@ -5310,27 +5337,32 @@ describe('SketchRunner and quality presets', () => {
 					},
 				});
 				stopDrawing();
-				// The draw thread's watch sees no builds ahead once the start ends them, and the page
-				// sees that a pass ended.
-				expect(Atomics.load(control.slots, Slot.BuildingAhead)).toBe(stalled ? 0 : 2);
-				// It marks the builds ahead for that watch while they run, and only then.
-				expect(marked).toBe(!stalled);
-				// A start that builds nothing ahead keeps no sky tier for builds.
-				expect(keptSky).toBe(!stalled);
+				// The page sees that a pass ended, and the draw thread's watch sees it marked while it
+				// ran.
+				expect(Atomics.load(control.slots, Slot.BuildingAhead)).toBe(2);
+				expect(marked).toBe(true);
+				expect(keptSky).toBe(true);
 				return sizes;
 			};
-			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
-				list.map((preset) => presetSettings(preset).morphTargets);
+			/** The morph size of each entry of `list`: a preset, held where it ends in `!`. */
+			const morphs = (list: readonly string[]) =>
+				list.map((entry) => {
+					const preset = entry.replace('!', '') as 'low' | 'medium' | 'high';
+					return `${presetSettings(preset).morphTargets}${entry.endsWith('!') ? ' held' : ''}`;
+				});
 			for (const tier of ['webgpu', 'webgl2'] as const) {
 				// Without a stall the start builds Medium and High ahead first.
 				expect(await presets(tier, false)).toEqual(
 					morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
 				);
-				// A stored stall builds each preset at the calibration's switch to it.
-				expect(await presets(tier, true)).toEqual(morphs(['low', 'medium', 'high']));
-				// A stall while Medium builds ahead drops High's build ahead.
+				// With a stored stall, every frame of the other presets is held, and so is every switch's
+				// frame, which builds what its frame held.
+				expect(await presets(tier, true)).toEqual(
+					morphs(['low!', 'medium!', 'low!', 'high!', 'low!', 'medium!', 'high!']),
+				);
+				// A stall while Medium builds ahead holds what High's frame asks for.
 				expect(await presets(tier, false, 'medium')).toEqual(
-					morphs(['low', 'medium', 'low', 'medium', 'high']),
+					morphs(['low', 'medium', 'low!', 'high!', 'low!', 'medium!', 'high!']),
 				);
 			}
 		},
@@ -5338,7 +5370,7 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		'asks for the stall probe before the first frame, and builds nothing ahead once it found a stall',
+		'asks for the stall probe before the first frame, and only counts the builds ahead once it found a stall',
 		async () => {
 			/**
 			 * The presets in the order that their settings came, and the probe's slot as the first
@@ -5392,18 +5424,18 @@ describe('SketchRunner and quality presets', () => {
 				asked: 1,
 				readsRoom: true,
 			});
-			// A probe that stalled builds each preset at the calibration's switch to it, and reads no
-			// room for builds that never come.
+			// After a probe that stalled, the frames of the other presets still come, and the thread
+			// that draws holds what they ask for, so they only count each preset's switch.
 			expect(await presets(true)).toEqual({
-				sizes: morphs(['low', 'medium', 'high']),
+				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
 				asked: 1,
-				readsRoom: false,
+				readsRoom: true,
 			});
 			// A stall that the page's note stored asks for no probe.
 			expect(await presets(false, true)).toEqual({
-				sizes: morphs(['low', 'medium', 'high']),
+				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
 				asked: 0,
-				readsRoom: false,
+				readsRoom: true,
 			});
 			// WebGL2 asks too, since only the thread that draws knows whether its programs compile in
 			// the background, and there it times nothing without that. Without parallel compiles,

@@ -1174,6 +1174,16 @@ export class SketchRunner {
 	/** The last frame that built another preset's pipelines ahead. */
 	private probeFrame = 0;
 	/**
+	 * The pipelines that each preset's switch builds, as the frames of that preset counted them
+	 * while a stall held the builds ahead, for the presets whose frame ran under that hold.
+	 */
+	private readonly heldPipelines = new Map<QualityPreset, number>();
+	/**
+	 * The preset of the last frame that a stall held, and the count of held pipelines before it, until
+	 * that frame has drawn and its count is taken.
+	 */
+	private heldFrame: { preset: QualityPreset; from: number } | undefined;
+	/**
 	 * Whether the preset that runs leaves room for the next one up, as the frames of the load read
 	 * before the first builds ahead: `reading` until they are read, then `room` or `none`. A start
 	 * without that room builds nothing ahead.
@@ -2155,6 +2165,7 @@ export class SketchRunner {
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 			roomReading: () => this.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
+			switchPipelines: (preset) => this.switchPipelines(preset),
 		};
 		return calibration.calibratePreset(host, {
 			highest: calibrateTo ?? quality.highest,
@@ -2243,10 +2254,10 @@ export class SketchRunner {
 
 	/**
 	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
-	 * its pipelines build in the background, no build ahead stalled a frame, and the preset that
-	 * runs left room for the next one up once read (`readRoom`). A start whose builds stalled, as
-	 * the probe before the first frame or the page's note found, reads no room for builds that never
-	 * come. The queue of builds also stops once a frame stalls while they build (`queueProbes`).
+	 * its pipelines build in the background, and the preset that runs left room for the next one up
+	 * once read (`readRoom`). Once a build ahead stalled a frame, in this start or, as the page's
+	 * note says, an earlier one, the frames of the other presets build nothing and only count what
+	 * each preset's switch will build.
 	 */
 	private buildsAhead(): boolean {
 		if (
@@ -2258,7 +2269,7 @@ export class SketchRunner {
 			this.lacksPart()
 		)
 			return false;
-		return this.buildsBehindFrames();
+		return this.buildsInBackground();
 	}
 
 	/**
@@ -2307,12 +2318,13 @@ export class SketchRunner {
 	/**
 	 * Queues one frame for each other preset that the calibration can try: the lighter ones that a
 	 * step down tries, nearest first, then the heavier ones up to `calibrateTo`. The core keeps the
-	 * sky tiers that those presets draw until the calibration ends. Nothing queues once a frame
-	 * stalled while pipelines built ahead, in this start or, as the page stored it, an earlier one:
-	 * where builds stall, as WebKit's do, each preset builds at its switch.
+	 * sky tiers that those presets draw until the calibration ends. Once a frame stalled while
+	 * pipelines built ahead, in this start or, as the page stored it, an earlier one, each frame
+	 * builds nothing and counts the pipelines that its preset's switch builds: where builds stall, as
+	 * WebKit's do, each preset builds at its switch, and the calibration needs to know how long.
 	 */
 	private queueProbes(calibrateTo: QualityPreset | undefined): void {
-		if (calibrateTo === undefined || this.aheadStalled()) return;
+		if (calibrateTo === undefined) return;
 		const from = presetIndex(this.quality.preset);
 		const order: number[] = [];
 		for (let k = from - 1; k >= 0; k--) order.push(k);
@@ -2321,7 +2333,7 @@ export class SketchRunner {
 			const preset = QUALITY_PRESETS[k] as QualityPreset;
 			const probe = { preset, settings: this.quality.stepSettings(preset) };
 			this.probes.push(probe);
-			if (this.quality[BUILD_AHEAD].hosts.size > 0) this.probes.push(probe);
+			if (this.quality[BUILD_AHEAD].hosts.size > 0 && !this.aheadStalled()) this.probes.push(probe);
 		}
 		this.prebuilding = this.probes.length > 0;
 		if (this.prebuilding) {
@@ -2394,12 +2406,6 @@ export class SketchRunner {
 		)
 			this.prebuildPresets();
 		if (this.room === 'reading') this.readRoom();
-		// A stall drops the builds still queued: the pipelines of the presets left build at their
-		// switches.
-		if (this.probes.length > 0 && this.aheadStalled()) {
-			this.probes.length = 0;
-			this.quality.buildAhead(undefined);
-		}
 		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame)) {
 			this.prebuilding = false;
 			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 2);
@@ -2410,7 +2416,16 @@ export class SketchRunner {
 		this.prebuildGrown();
 		const probe = this.probes[0];
 		if (!probe || this.sketch.glue.pickWaiting() !== 0 || this.awaitsProbeGap()) return false;
+		this.countHeld();
 		this.probes.shift();
+		// From a stall on, the thread that draws holds what the frame asks for, so the frame counts
+		// the pipelines of its preset's switch.
+		this.heldFrame = this.aheadStalled()
+			? {
+					preset: probe.preset,
+					from: Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead),
+				}
+			: undefined;
 		this.quality.buildAhead(probe.preset);
 		this.applyProbe(probe.settings);
 		return true;
@@ -2419,14 +2434,32 @@ export class SketchRunner {
 	/**
 	 * True while the thread that draws has not yet drawn the frame after the last frame that built
 	 * ahead. A build that holds the frames back shows in the gap before that frame, so one frame
-	 * builds ahead at a time, and a stall drops the builds still queued before any reaches the
-	 * thread that draws. The thread counts the frame taken before it draws it, so the wait lasts
-	 * until it takes the frame after that one.
+	 * builds ahead at a time, and from a stall on, the thread that draws holds the builds that the
+	 * frames still queued ask for. The thread counts the frame taken before it draws it, so the wait
+	 * lasts until it takes the frame after that one.
 	 */
 	private awaitsProbeGap(): boolean {
 		if (this.probeFrame === 0) return false;
 		const taken = Atomics.load(this.sketch.control.slots, Slot.FramesTaken);
 		return !frameReached(taken, nextFrame(nextFrame(this.probeFrame)));
+	}
+
+	/** Adds the pipelines that the last held frame counted to its preset's, once that frame drew. */
+	private countHeld(): void {
+		const held = this.heldFrame;
+		if (!held || this.awaitsProbeGap()) return;
+		this.heldFrame = undefined;
+		const counted = Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead) - held.from;
+		this.heldPipelines.set(held.preset, (this.heldPipelines.get(held.preset) ?? 0) + counted);
+	}
+
+	/**
+	 * The pipelines that the switch to `preset` builds, where a frame of that preset counted them
+	 * under a stall's hold, or undefined where none did.
+	 */
+	private switchPipelines(preset: QualityPreset): number | undefined {
+		this.countHeld();
+		return this.heldPipelines.get(preset);
 	}
 
 	/**

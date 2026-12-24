@@ -475,6 +475,8 @@ describe('WebGPUBackend', () => {
 		replayFrom(backend, third, backend.prepare(third, 0, third.length, true), false);
 		for (const end of ends.splice(0)) end();
 		await settle();
+		// The two pipelines that the lists building ahead asked for after the stall count as held.
+		expect(backend.aheadHeld).toBe(2);
 		// The held builds count as no build, so a switch or a settle that waits for quiet ends.
 		expect(backend.building).toBe(false);
 		expect(backend.pendingBuilds).toBe(0);

@@ -61,6 +61,11 @@ interface SceneBackend {
 	 * build ahead sets it.
 	 */
 	holdAhead: boolean;
+	/**
+	 * The pipelines that lists building ahead asked for while `holdAhead` held them, counting up
+	 * since the backend was made.
+	 */
+	readonly aheadHeld: number;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -269,6 +274,7 @@ export class FrameReplay {
 		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
 		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, started);
+		Atomics.store(this.slots, Slot.PipelinesHeldAhead, this.backend.aheadHeld);
 	}
 
 	/**

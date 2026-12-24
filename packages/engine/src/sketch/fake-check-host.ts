@@ -44,6 +44,8 @@ export interface HostOptions {
 	timing?: Partial<CalibrationTiming>;
 	/** The time, in ms, that each preset's pipelines take to build at its first switch. */
 	buildMs?: Partial<Record<QualityPreset, number>>;
+	/** The pipelines that the switch to each preset builds, which the host counted ahead. */
+	switchPipelines?: Partial<Record<QualityPreset, number>>;
 	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
 	prebuilt?: readonly QualityPreset[];
 	/** The engine stops once the check has switched back to this preset. */
@@ -169,7 +171,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			(restores ? restoreCalls : lowerCalls).push(to);
 			heard.push(check);
 			preset = to;
-			if (!built.has(to)) pipelines += PRESET_PIPELINES;
+			if (!built.has(to)) pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
 			while (clock < builtAt) {
 				clock += FRAME_MS;
@@ -255,6 +257,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,
 		pipelinesBuilding: () => options.building !== undefined && clock < options.building.untilMs,
+		switchPipelines: (to) => options.switchPipelines?.[to],
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,
 		buildsAtSwitch: () => options.buildsAtSwitch === true,

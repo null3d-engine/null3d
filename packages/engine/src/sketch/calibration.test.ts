@@ -801,3 +801,17 @@ test('where each preset builds at its switch, a heavier preset starts only while
 	const quick = await calibrate({ buildMs: { medium: 400, high: 400 }, buildsAtSwitch: true });
 	expect(quick.measured).toEqual(['low', 'medium', 'high']);
 });
+
+test('estimates a switch by the pipelines counted for it, at the slowest time for each pipeline', async () => {
+	// Medium's switch builds 2 pipelines quickly, and High's builds 16, as on a phone whose builds
+	// stall. The longest switch so far, Medium's, says that High's build fits, and it does not.
+	const builds = { buildMs: { medium: 400, high: 3200 }, buildsAtSwitch: true };
+	const pipelines = { medium: 2, high: 16 };
+	const counted = await calibrate({ ...builds, switchPipelines: pipelines });
+	expect(counted.measured).toEqual(['low', 'medium']);
+	expect(counted.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	expect(counted.host.restoreCalls).not.toContain('high');
+	// Without the counts, the longest switch so far lets High's switch start.
+	const uncounted = await calibrate(builds);
+	expect(uncounted.host.restoreCalls).toContain('high');
+});

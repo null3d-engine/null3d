@@ -27,6 +27,7 @@ function fakeBackend() {
 		pendingBuilds: 0,
 		holdBuilds: false,
 		holdAhead: false,
+		aheadHeld: 0,
 		replayed: 0,
 		prepared: [] as number[],
 		preparedAhead: [] as boolean[],
@@ -124,6 +125,13 @@ describe('FrameReplay', () => {
 		// The frame that draws adds its builds to the total once.
 		replay.publishBuilds(5);
 		expect(published()).toEqual([5, 0, 0]);
+	});
+
+	it('publishes the pipelines that a stall held for the frames building ahead', () => {
+		const { slots, backend, replay } = setup();
+		Object.assign(backend, { aheadHeld: 12 });
+		replay.publishBuilds(0);
+		expect(Atomics.load(slots, Slot.PipelinesHeldAhead)).toBe(12);
 	});
 
 	it('holds the builds of later frames until the GPU has finished the first one', async () => {

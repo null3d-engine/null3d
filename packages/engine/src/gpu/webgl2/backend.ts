@@ -597,6 +597,11 @@ export class WebGL2Backend {
 	 * compiles once a list that does not build ahead draws with it, as at a switch to its preset.
 	 */
 	holdAhead = false;
+	/**
+	 * The programs that lists building ahead asked for while `holdAhead` held them, counting up
+	 * since the backend was made.
+	 */
+	aheadHeld = 0;
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -1219,9 +1224,12 @@ export class WebGL2Backend {
 			const id = words[a] as number;
 			this.pending.set(id, this.creatingAhead || this.pending.get(id) === true);
 		}
+		const heldAhead = background && this.creatingAhead && this.holdAhead;
+		if (heldAhead) this.aheadHeld++;
 		try {
 			if (
-				(background && (this.holdBuilds || (this.creatingAhead && this.holdAhead))) ||
+				(background && this.holdBuilds) ||
+				heldAhead ||
 				!this.templateReady(template, permutation)
 			) {
 				// The command's header, before its operands, gives its length in words.

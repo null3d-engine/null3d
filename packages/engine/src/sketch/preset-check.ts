@@ -100,6 +100,11 @@ export interface CheckHost {
 	/** True while the thread that draws builds a pipeline that the scene may draw with. */
 	pipelinesBuilding?(): boolean;
 	/**
+	 * How many pipelines the switch to `preset` would build, where the start counted them ahead
+	 * without building them, or undefined where it did not.
+	 */
+	switchPipelines?(preset: QualityPreset): number | undefined;
+	/**
 	 * The longest wait of the probe for a build stall before the first frame, in ms, or 0 where no
 	 * probe ran.
 	 */
