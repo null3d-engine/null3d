@@ -536,13 +536,13 @@ describe('the WebGL2 compile queue', () => {
 			const early = links();
 			const from = backend.prepare(list, 0, list.length);
 			// While two files that the frame needs download, one step starts the two programs whose
-			// shaders are here before it waits for either, and the frame goes on waiting.
+			// shaders are here and waits for neither, and the frame goes on waiting.
 			const startsTogether = (count: number, step: () => void) => {
 				const start = calls.length;
 				step();
 				const made = calls.slice(start);
 				expect(made.filter((name) => name === 'linkProgram').length).toBe(count);
-				expect(made.lastIndexOf('linkProgram')).toBeLessThan(made.indexOf('getProgramParameter'));
+				expect(made).not.toContain('getProgramParameter');
 			};
 			now += 400;
 			startsTogether(2, () => backend.compileStep());
@@ -550,7 +550,7 @@ describe('the WebGL2 compile queue', () => {
 			expect(backend.holding).toBe(true);
 			images.setShader(lateFront, custom);
 			images.setShader(lateAmong, custom);
-			// Once the files arrive, the next step starts both late programs, again before it waits.
+			// Once the files arrive, the next step starts both late programs, again waiting for neither.
 			now += 400;
 			startsTogether(2, () => expect(backend.building).toBe(false));
 			// The frame draws every pipeline with no compile of its own.
@@ -646,14 +646,14 @@ describe('the WebGL2 compile queue', () => {
 				expect({
 					waitingBefore,
 					stepLinks: step.filter((name) => name === 'linkProgram').length,
-					linksBeforeWait: step.lastIndexOf('linkProgram') < step.indexOf('getProgramParameter'),
+					waitsInStep: step.includes('getProgramParameter'),
 					building,
 					links: links() - early,
 					skipped: backend.counts.skippedDraws,
 				}).toEqual({
 					waitingBefore: true,
 					stepLinks: 2,
-					linksBeforeWait: true,
+					waitsInStep: false,
 					building: false,
 					links: 2,
 					skipped: 1,
@@ -725,7 +725,7 @@ describe('the WebGL2 compile queue', () => {
 				false,
 			);
 			// The next frame, which the frames still wait for, brings two programs: the step before
-			// it starts both before it waits for either.
+			// it starts both and waits for neither.
 			const next = new Uint32Array(
 				frameList(
 					[
@@ -741,7 +741,7 @@ describe('the WebGL2 compile queue', () => {
 			backend.compileStep();
 			const step = calls.slice(start);
 			expect(step.filter((name) => name === 'linkProgram').length).toBe(2);
-			expect(step.lastIndexOf('linkProgram')).toBeLessThan(step.indexOf('getProgramParameter'));
+			expect(step).not.toContain('getProgramParameter');
 		} finally {
 			clock.mockRestore();
 		}
@@ -750,12 +750,11 @@ describe('the WebGL2 compile queue', () => {
 	it('on a normal network, compiles the late first-frame programs together in the next step and none at its draw', async () => {
 		let now = 1000;
 		let arrived = false;
+		let started = false;
 		const { gl, calls } = fakeContext((name) => {
-			if (name === 'getProgramParameter') {
-				now += 400;
-				// The late files arrive while the step waits for the first compiles.
-				arrived = true;
-			}
+			if (name === 'getProgramParameter') now += 400;
+			// The late files arrive while the browser links the frame's first programs.
+			if (name === 'linkProgram' && started) arrived = true;
 			return undefined;
 		});
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
@@ -797,6 +796,7 @@ describe('the WebGL2 compile queue', () => {
 		const clock = spyOn(performance, 'now').mockImplementation(() => now);
 		try {
 			const from = backend.prepare(list, 0, list.length);
+			started = true;
 			// The loop asks before each frame: a step, then whether the frame may draw.
 			const steps: number[] = [];
 			let asks = 0;
@@ -812,7 +812,7 @@ describe('the WebGL2 compile queue', () => {
 			backend.resetCounts();
 			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
 			expect({
-				steps: steps.filter((n) => n > 0),
+				steps,
 				atDraw: linksIn(beforeDraw),
 				skipped: backend.counts.skippedDraws,
 			}).toEqual({ steps: [2, 2], atDraw: 0, skipped: 0 });

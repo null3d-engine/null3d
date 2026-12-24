@@ -1119,10 +1119,15 @@ export class WebGL2Backend implements ViewHolder {
 	 * Takes one step of the queue, as its state allows (`stepState`). The frame loop calls it once
 	 * before each frame, and a capture while it waits. So a slow compile holds at most one frame,
 	 * however slowly the frames come, and every wait goes on: a frame that waits replays nothing,
-	 * and its steps turn held.
+	 * and its steps turn held. The programs that a waiting frame draws with start at any step, as
+	 * the step does not wait for them.
 	 */
 	compileStep(): void {
 		if (this.queue.background || this.queue.wantedCount + this.queue.waitingCount === 0) return;
+		if (this.waitForPrograms && this.queue.wantedCount > 0) {
+			this.compileWanted();
+			return;
+		}
 		const held = this.held();
 		if (held || this.stepState === 'replayed') this.compileQueued(held);
 	}
@@ -1189,20 +1194,17 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	/**
-	 * Compiles every program that a held frame draws with at once: the frame waits for all of them,
-	 * so their links start together, and the driver may overlap their compiles, before the step
-	 * waits for each link's result.
+	 * Starts every program that a waiting frame draws with at once, so the driver may overlap their
+	 * compiles. The step does not wait for their links: the browser links them apart from this
+	 * thread, which meanwhile takes the next lists and asks for their shader files. Each program's
+	 * first draw waits for what is left of its link.
 	 */
 	private compileWanted(): void {
 		const programs = this.queue.takeWanted();
 		const linking = performance.now();
 		for (const program of programs) startProgram(this.gl, program);
 		const linkMs = (performance.now() - linking) / programs.length;
-		for (const program of programs) {
-			const waiting = performance.now();
-			this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
-			this.programTimes?.started(program, linkMs, performance.now() - waiting);
-		}
+		for (const program of programs) this.programTimes?.started(program, linkMs, 0);
 		this.queuedAt = performance.now();
 		this.stepState = 'stepped';
 	}
