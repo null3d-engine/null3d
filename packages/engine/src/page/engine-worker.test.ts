@@ -408,6 +408,18 @@ test('a capture that waits fails once the page lets go of the worker', async () 
 	}
 });
 
+test('a worker that crashes fails every capture that waits', async () => {
+	const { threw, engineWorker, failures } = await started('render');
+	const settled = Promise.allSettled([engineWorker.capture(true), engineWorker.capture(false)]);
+	threw('boom');
+	expect(await settledYet(settled)).toBe(true);
+	for (const result of await settled) {
+		expect(result.status).toBe('rejected');
+		expect(String((result as PromiseRejectedResult).reason)).toContain('boom');
+	}
+	expect(failures).toHaveLength(1);
+});
+
 test('an answer for the engine before reaches no capture of the engine that has the worker now', async () => {
 	const before = await started('render');
 	const gone = before.engineWorker.capture(false).catch(() => {});

@@ -1834,12 +1834,12 @@ export class EngineWorker {
 			markEnded = resolve;
 		});
 		/**
-		 * A failure that ends the worker's loop: it fails the request that waits, such as the start's,
+		 * A failure that ends the worker's loop: it fails each request that waits, such as the start's,
 		 * and once the worker has started, it reaches the page's failure handler.
 		 */
 		const failed = (message: string) => {
 			this.stoppedCleanly = false;
-			this.waiting.shift()?.reject(startError(role, message));
+			this.failWaiting(startError(role, message));
 			if (this.started) events.failure(failureError(`the ${role} worker`, message));
 		};
 		const listen = (worker: Worker) => {
@@ -2127,7 +2127,7 @@ export class EngineWorker {
 	 */
 	detach(): void {
 		this.heardReply();
-		this.failWaiting();
+		this.failWaiting(new Error('the engine stopped'));
 		this.unwatch?.();
 		this.unwatch = undefined;
 		this.worker.onmessage = null;
@@ -2196,16 +2196,16 @@ export class EngineWorker {
 		return this.stoppedPromise;
 	}
 
-	/** Fails each request that still waits for its answer. */
-	private failWaiting(): void {
-		for (const pending of this.waiting.splice(0)) pending.reject(new Error('the engine stopped'));
+	/** Fails each request that still waits for its answer with `error`. */
+	private failWaiting(error: Error): void {
+		for (const pending of this.waiting.splice(0)) pending.reject(error);
 	}
 
 	/** Stops the worker, and fails each request that still waits for its answer. */
 	terminate(): void {
 		this.heardReply();
 		this.worker.terminate();
-		this.failWaiting();
+		this.failWaiting(new Error('the engine stopped'));
 		const waiters = this.inspectWaiters;
 		if (waiters !== undefined) {
 			for (const waiter of waiters.values()) {
