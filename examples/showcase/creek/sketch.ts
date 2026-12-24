@@ -213,6 +213,25 @@ const params = new URL(import.meta.url).searchParams;
 /** The lens's faint darkening toward the picture's corners. */
 const VIGNETTE = { intensity: 0.3, size: 1.1 } as const;
 
+/**
+ * How the eye adapts along the route in each mood: the middle of its range, in stops of light, and
+ * how far it opens and closes about it. Each middle is the mean that the eye asks for over an open
+ * view, the garden, a view under the water and one under the trees, so a mood keeps its brightness.
+ * It opens less by day, when more would turn the open view pale, and closes less at night, when more
+ * would lose the cliff in the dark.
+ */
+const EYE: Record<Mood, { middle: number; opens: number; closes: number }> = {
+	Auto: { middle: -0.85, opens: 1 / 6, closes: 1 / 3 },
+	Dawn: { middle: 0.96, opens: 1 / 3, closes: 1 / 3 },
+	Morning: { middle: -0.85, opens: 1 / 6, closes: 1 / 3 },
+	Midday: { middle: -0.38, opens: 1 / 6, closes: 1 / 3 },
+	Afternoon: { middle: -0.39, opens: 1 / 6, closes: 1 / 3 },
+	Golden: { middle: 0.04, opens: 1 / 6, closes: 1 / 3 },
+	Dusk: { middle: 0.62, opens: 1 / 3, closes: 1 / 3 },
+	Night: { middle: 2.16, opens: 1 / 3, closes: 1 / 6 },
+	Studio: { middle: 0, opens: 1 / 6, closes: 1 / 3 },
+};
+
 /** The effects that the Creek's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts', 'fireflies'],
@@ -224,9 +243,9 @@ const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
- * The parts of the scene that the address leaves out, any of `plants`, `water`, `fog`, `clouds` and
- * `bounce`, for a bisect or a measure by difference. Without fog, the mist over the water goes too,
- * as the HUD's fog switch takes it. Without clouds, their dome stays.
+ * The parts and effects of the scene that the address leaves out, any of `plants`, `water`, `fog`,
+ * `clouds`, `bounce` and `exposure`, for a bisect or a measure by difference. Without fog, the mist
+ * over the water goes too, as the HUD's fog switch takes it. Without clouds, their dome stays.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /**
@@ -494,8 +513,7 @@ export default defineSketch(async (ctx) => {
 			angularSize: SUN_DISC.clear,
 		},
 	});
-	// Automatic exposure starts off, since each mood sets its own; the HUD's Post buttons turn each
-	// effect on or off.
+	// Each mood sets its own automatic exposure; the HUD's Post buttons turn each effect on or off.
 	const vignettes = !WITHOUT.has('vignette');
 	post.set({
 		vignette: vignettes && VIGNETTE,
@@ -712,6 +730,19 @@ export default defineSketch(async (ctx) => {
 		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
 	/** How far the sky has opened now, from 0 to 1. */
 	let openSky = 0;
+	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
+	const eye = { minEv: 0, maxEv: 0, compensation: 0, speedUp: 0.5, speedDown: 0.35 };
+	let adapts = !WITHOUT.has('exposure');
+	const showEye = (): void => {
+		const from = EYE[look.from];
+		const to = EYE[look.to];
+		const middle = math.lerp(from.middle, to.middle, look.share);
+		// The range counts the scene's light, so a brighter picture stands lower in it.
+		eye.minEv = -middle - math.lerp(from.opens, to.opens, look.share);
+		eye.maxEv = -middle + math.lerp(from.closes, to.closes, look.share);
+		eye.compensation = -middle;
+		post.set({ autoExposure: adapts && eye });
+	};
 	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
@@ -730,6 +761,7 @@ export default defineSketch(async (ctx) => {
 		lanternFire.setLook(look);
 		plants?.setGlow(leafGlow(look));
 		showFireflies();
+		showEye();
 		air.setLook(look);
 		const a = CAUSTICS[look.from];
 		const b = CAUSTICS[look.to];
@@ -777,13 +809,17 @@ export default defineSketch(async (ctx) => {
 			environment: true,
 			bloom: tierBloom,
 			dof: false,
-			exposure: false,
+			exposure: adapts,
 			vignette: vignettes,
 		},
 		supported: SUPPORTED,
-		own: ['vignette'],
+		own: ['exposure', 'vignette'],
 		apply(id, on) {
 			switch (id) {
+				case 'exposure':
+					adapts = on;
+					showEye();
+					break;
 				case 'vignette':
 					post.set({ vignette: on && VIGNETTE });
 					break;
