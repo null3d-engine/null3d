@@ -13,9 +13,10 @@ import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
 import { COMPILES_AT_ONCE } from './programs';
@@ -1581,6 +1582,57 @@ function joinedImages(): { images: ImageTable; group: number } {
 	});
 	return { images, group };
 }
+
+describe('WebGL2Backend, with a material whose builds load one by one', () => {
+	it('swaps in new WGSL only once its build has arrived', async () => {
+		const TEMPLATE = G.TEMPLATE_CUSTOM_FIRST;
+		const shader = (): CustomShader => ({
+			variants: {},
+			locations: [],
+			textures: 0,
+			builds: true,
+			words: true,
+		});
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const build = {
+			plain: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const images = new ImageTable();
+		images.setShader(TEMPLATE, shader());
+		images.addBuilds(TEMPLATE, 0, build);
+		const asks: number[] = [];
+		images.askBuilds = (_, word) => asks.push(word);
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		const list = pipelineList(TEMPLATE, 0);
+		backend.prepare(list, 0, list.length);
+		expect(backend.building).toBe(false);
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const before = links();
+		images.setShader(TEMPLATE, shader());
+		expect(backend.building).toBe(true);
+		expect([asks, links()]).toEqual([[0], before]);
+		images.addBuilds(TEMPLATE, 0, build);
+		expect(backend.building).toBe(false);
+		expect(links()).toBe(before + 1);
+		// New WGSL with a fault, or whose request was lost, leaves the old program, and the frames go
+		// on.
+		for (const [answer, message] of [
+			[{ fault: 'the WGSL has a fault' }, 'the WGSL has a fault'],
+			['Failed to fetch', 'E1424: the builds of a custom shader did not load: Failed to fetch.'],
+		] as const) {
+			const logged = spyOn(console, 'error').mockImplementation(() => {});
+			images.setShader(TEMPLATE, shader());
+			expect(backend.building).toBe(true);
+			images.addBuilds(TEMPLATE, 0, answer);
+			expect([backend.building, links()]).toEqual([false, before + 1]);
+			expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
+			logged.mockRestore();
+		}
+	});
+});
 
 describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 	afterEach(() => {

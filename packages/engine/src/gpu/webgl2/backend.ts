@@ -19,13 +19,15 @@
 // Draw lists give depth as WebGPU's reversed depth. The backend draws it in its depth mode, and
 // turns clear values and viewport depth ranges around for standard depth.
 
+import { messageOf } from '../../errors/message';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
+import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
@@ -38,6 +40,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import {
 	MissingVariantError,
 	reportMissingVariant,
@@ -525,7 +528,7 @@ function glTexture(
 	};
 }
 
-export class WebGL2Backend {
+export class WebGL2Backend implements ViewHolder {
 	private readonly buffers: (GlBuffer | undefined)[] = [];
 	private readonly textures: (GlTexture | undefined)[] = [];
 	/**
@@ -654,6 +657,8 @@ export class WebGL2Backend {
 	 * program has linked a second time after Safari's random Metal fault.
 	 */
 	private readonly swapping = new Map<string, { program: Program; relinked: boolean }>();
+	/** In development builds, the programs of replaced shaders whose compile has not started. */
+	private readonly swapsToBuild = new Set<string>();
 	/**
 	 * The device shaders that load another module when a pipeline needs builds with other fixed
 	 * bits. Without it, every pipeline's build must be in the shaders that the backend got.
@@ -731,8 +736,9 @@ export class WebGL2Backend {
 		instances: 0,
 	};
 
-	// Views on engine memory, rebuilt when it grows, and copies for browsers that refuse views on
-	// shared memory. The replay's own views give the words and the floats.
+	// Views on engine memory, dropped when it grows and made again at the next replay, and copies for
+	// browsers that refuse views on shared memory. The replay's own views give the words and the
+	// floats.
 	private memory: ArrayBufferLike | undefined;
 	private bytes: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 	private halves: Uint16Array<ArrayBufferLike> = new Uint16Array(0);
@@ -1046,7 +1052,7 @@ export class WebGL2Backend {
 	 * waits for its custom material's shader. Pipelines whose shaders arrived are created first.
 	 */
 	get building(): boolean {
-		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
+		if (DEV && (this.images.replaced.length > 0 || this.swapsPending > 0)) this.swapReplaced();
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
 		if (this.awaited.size > 0) this.checkAwaited();
 		this.queue.look();
@@ -1074,7 +1080,7 @@ export class WebGL2Backend {
 			this.queue.wantedCount > 0 ||
 			this.parked.size > 0 ||
 			this.awaited.size > 0 ||
-			this.swapping.size > 0
+			this.swapsPending > 0
 		);
 	}
 
@@ -1100,8 +1106,13 @@ export class WebGL2Backend {
 			this.queue.waitingCount +
 			this.parked.size +
 			this.awaited.size +
-			this.swapping.size
+			this.swapsPending
 		);
+	}
+
+	/** The programs of replaced shaders that wait for their build, compile or link. */
+	private get swapsPending(): number {
+		return this.swapsToBuild.size + this.swapping.size;
 	}
 
 	/**
@@ -1197,11 +1208,45 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Compiles each program of a custom material whose shader a hot update replaced again, in the
-	 * background where the context can, and swaps each in once it has linked. The old program
-	 * draws until then, so no frame loses the material's objects. A link that fails with Safari's
-	 * random Metal fault is done once more, also in the background. A program that fails to link
-	 * otherwise keeps the old one and logs why.
+	 * Starts to compile the new program of a replaced shader under `key`, the key of the old one, and
+	 * returns false while its build of the shader loads.
+	 */
+	private buildSwap(key: string): boolean {
+		// A program that its last pipeline let go meanwhile stays gone.
+		if (!this.programs.has(key)) return true;
+		const [owner, word, role] = key.split(' ');
+		const template = Number(owner);
+		const permutation = Number(word);
+		const defined = this.templates[template] as GlslTemplate;
+		const build = buildPermutation(defined, permutation);
+		try {
+			if (!this.images.buildsReady(template, build, 'glsl')) return false;
+		} catch (error) {
+			this.keepOld(messageOf(error));
+			return true;
+		}
+		// In steps, the swap compiles at once, and its first check waits for the compile.
+		const waits = this.queue.background;
+		const program = createProgram(this.gl, defined, permutation, role === 'mask', waits);
+		program.background = true;
+		if (waits) this.queue.add(program);
+		this.swapping.set(key, { program, relinked: false });
+		return true;
+	}
+
+	/** Logs why the objects of a replaced shader keep the old one. */
+	private keepOld(reason: string): void {
+		console.error(
+			`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${reason}`,
+		);
+	}
+
+	/**
+	 * Compiles each program of a custom material whose shader a hot update replaced again, each once
+	 * its build of the new shader has loaded, in the background where the context can, and swaps
+	 * each in once it has linked. The old program draws until then, so no frame loses the material's
+	 * objects. A link that fails with Safari's random Metal fault is done once more, also in the
+	 * background. A program that fails to link otherwise keeps the old one and logs why.
 	 */
 	private swapReplaced(): void {
 		if (!DEV) return;
@@ -1210,22 +1255,17 @@ export class WebGL2Backend {
 			const shader = this.images.shaders.get(template);
 			// A template that no pipeline has used takes the new shader at its first use.
 			if (!shader || !this.templates[template]) continue;
-			const defined = customTemplate(shader);
-			this.templates[template] = defined;
+			this.templates[template] = customTemplate(shader);
 			for (const key of this.programs.keys()) {
-				const [owner, permutation, role] = key.split(' ');
-				if (Number(owner) !== template) continue;
+				if (Number(key.split(' ')[0]) !== template) continue;
 				const earlier = this.swapping.get(key);
 				if (earlier) this.deleteProgram(earlier.program);
-				// In steps, the swap compiles at once, and its first check waits for the compile.
-				const waits = this.queue.background;
-				const program = createProgram(gl, defined, Number(permutation), role === 'mask', waits);
-				program.background = true;
-				if (waits) this.queue.add(program);
-				this.swapping.set(key, { program, relinked: false });
+				this.swapping.delete(key);
+				this.swapsToBuild.add(key);
 				this.counts.pipelines++;
 			}
 		}
+		for (const key of this.swapsToBuild) if (this.buildSwap(key)) this.swapsToBuild.delete(key);
 		for (const [key, swap] of this.swapping) {
 			const program = swap.program;
 			if (!this.compiled(program)) continue;
@@ -1239,10 +1279,7 @@ export class WebGL2Backend {
 			}
 			this.swapping.delete(key);
 			if (!old || !linked) {
-				if (old)
-					console.error(
-						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${linkLogs(gl, program)}`,
-					);
+				if (old) this.keepOld(linkLogs(gl, program));
 				this.deleteProgram(program);
 				continue;
 			}
@@ -1517,6 +1554,21 @@ export class WebGL2Backend {
 		this.counts.instances += instances;
 		if ((this.current as Pipeline).mode === TRIANGLES)
 			this.counts.triangles += Math.floor(count / 3) * instances;
+	}
+
+	/** Has `views` tell the backend when the memory grows, so that it drops its views of it. */
+	watchMemory(views: MemoryViews): void {
+		views.holdViews(this);
+	}
+
+	/** Forgets the views of engine memory, which the next replay makes again. */
+	dropViews(): void {
+		this.memory = undefined;
+		this.bytes = new Uint8Array(0);
+		this.halves = new Uint16Array(0);
+		this.ints = new Int32Array(0);
+		this.uints = new Uint32Array(0);
+		this.floats = new Float32Array(0);
 	}
 
 	/**

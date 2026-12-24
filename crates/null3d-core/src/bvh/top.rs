@@ -7,24 +7,32 @@
 //! 64-bit floats, moves it into each cell's frame, and tests the cells' boxes first; a ray
 //! visits cells nearest first and stops once a hit lies nearer than the next cell.
 //!
-//! Leaves hold one item each, so every item's box takes one lane of the four-box test, and a
+//! The Morton build of a tree remade every frame gives leaves of one item each, so every item's
+//! box takes one lane of the four-box test. The SAH build's leaves hold up to four, and so do
+//! those of [`TopTree::build_morton_static`], which takes about a quarter of the nodes; a query
+//! that enters such a leaf tests each item's own box before it reaches the item. Either way a
 //! query reaches only the items whose boxes it meets. The query then calls the caller's test for
 //! each such item with the ray in the item's cell frame: the caller moves it into the object's
 //! space and tests the mesh tree.
 //!
 //! [`TopTree::build_sah`] suits items that rarely change, and [`TopTree::refit`] follows their
 //! moves. [`TopTree::build_morton`] suits items that move every frame: it runs on the job
-//! workers. After [`TopTree::try_reserve`] neither build allocates for as many items as were
-//! reserved.
+//! workers, in a tenth of the SAH build's time. [`TopTree::sah_job`] takes what a SAH build of the
+//! items needs, so a build away from the frame can make the tree that [`TopTree::adopt`] then
+//! takes, while the frame's queries walk a Morton tree of the same items. A build allocates only
+//! the first time it meets more items, or for the SAH build a larger tree, than any build before
+//! it. The SAH build and [`TopTree::build_morton_static`] hold exactly the nodes that their tree
+//! has, so a tree over many items holds about a tenth of a node per item, not the node per item
+//! that room for any split would take.
 
 use std::collections::TryReserveError;
 use std::ops::Range;
 
-use super::build::{SahScratch, build_sah_parallel};
-use super::morton::{MortonInput, MortonScratch, build_morton, node_room};
+use super::build::{SahScratch, build_sah_parallel, room_for};
+use super::morton::{MortonInput, MortonScratch, build_morton};
 use super::{
-    Aabb, BoxQuery, Node, Ray, RayBoxes, Reach, SphereQuery, refit_nodes, walk_boxes_any,
-    walk_boxes_near_first, walk_overlap,
+    Aabb, BoxQuery, Node, Ray, RayBoxes, Reach, SphereQuery, comes_first, refit_nodes,
+    walk_boxes_any, walk_boxes_near_first, walk_overlap,
 };
 use crate::cells::{CELL_SIZE, CellCoords, CellTable, MAX_CELLS};
 use crate::clusters::{count_cells, group_by_cell, grow, morton_sort};
@@ -33,6 +41,11 @@ use crate::shared::SharedMut;
 
 /// Items per chunk when [`TopTree::update_parallel`] splits its work.
 pub const UPDATE_CHUNK: u32 = 1024;
+
+/// The most items that a leaf of the SAH build holds. The items rarely change, so the tree is
+/// built for its memory: a leaf of up to four items takes about a quarter of the nodes that
+/// leaves of one take, and each item's own box still decides whether a query reaches it.
+const STATIC_LEAF_ITEMS: u32 = 4;
 
 /// The direction lengths whose squared parts keep full precision in 64-bit floats, well inside
 /// the range where squares neither underflow nor overflow.
@@ -128,6 +141,29 @@ pub struct CellRoot {
     pub bounds: Aabb,
 }
 
+/// Makes room in `v` for `n` items in all, with the slack of [`room_for`] when it must grow. An
+/// empty list's buffer goes before the larger one comes, so the two are never held at once.
+fn room<T>(v: &mut Vec<T>, n: usize) -> Result<(), TryReserveError> {
+    if v.capacity() < n {
+        if v.is_empty() {
+            *v = Vec::new();
+        }
+        v.try_reserve_exact(room_for(n) - v.len())?;
+    }
+    Ok(())
+}
+
+/// Lengthens `v`, a working list that each build writes before it reads, to at least `n` items.
+/// Its old items do not matter, so a list that must move starts afresh: the old buffer goes
+/// before the new one comes.
+fn fresh<T: Copy>(v: &mut Vec<T>, n: usize, fill: T) -> Result<(), TryReserveError> {
+    if v.capacity() < n {
+        *v = Vec::new();
+        v.try_reserve_exact(room_for(n))?;
+    }
+    grow(v, n, fill)
+}
+
 /// A tree over items in cells. See the module documentation.
 #[derive(Clone, Debug, Default)]
 pub struct TopTree {
@@ -153,6 +189,50 @@ pub struct TopTree {
     morton: MortonScratch,
     /// The node slots the last build used, from the first.
     used: u32,
+    /// Counts the changes to the items' boxes and cells, so a SAH job's tree is refitted only
+    /// when they moved after the job took them.
+    edits: u32,
+}
+
+/// A SAH build of a tree's items that runs away from the tree: see [`TopTree::sah_job`].
+#[derive(Debug, Default)]
+pub struct SahJob {
+    boxes: Vec<Aabb>,
+    order: Vec<u32>,
+    ends: Vec<u32>,
+    groups: Vec<Range<u32>>,
+    group_cells: Vec<u32>,
+    group_roots: Vec<u32>,
+    nodes: Vec<Node>,
+    /// The node slots that the build used, or why it failed; none before it runs.
+    built: Option<Result<u32, TryReserveError>>,
+    /// The tree's count of box changes when the job took the boxes.
+    edits: u32,
+}
+
+impl SahJob {
+    /// Builds the tree, with the loops of `jobs`, and gives back the build's working space.
+    pub fn run(&mut self, jobs: &JobSystem) {
+        let mut scratch = SahScratch::default();
+        let boxes = &self.boxes;
+        let built = build_sah_parallel(
+            jobs,
+            |id| boxes[id as usize],
+            &mut self.order,
+            &self.groups,
+            STATIC_LEAF_ITEMS,
+            &mut self.group_roots,
+            &mut self.nodes,
+            &mut scratch,
+        );
+        self.built = Some(built);
+        self.boxes = Vec::new();
+    }
+
+    /// True once [`SahJob::run`] has built the tree or failed.
+    pub fn ran(&self) -> bool {
+        self.built.is_some()
+    }
 }
 
 impl TopTree {
@@ -161,34 +241,21 @@ impl TopTree {
         Self::default()
     }
 
-    /// Makes room for `items` items, and for the trees over them. Room only grows. Each build
-    /// makes room for its own working space the first time it runs.
+    /// Makes room for `items` items. Room only grows. Each build makes room for its own nodes and
+    /// working space the first time it runs.
     pub fn try_reserve(&mut self, items: u32) -> Result<(), TryReserveError> {
         let n = items as usize;
-        for v in [&mut self.ids, &mut self.cells] {
-            if v.capacity() < n {
-                v.try_reserve_exact(n - v.len())?;
-            }
-        }
-        if self.boxes.capacity() < n {
-            self.boxes.try_reserve_exact(n - self.boxes.len())?;
-        }
-        grow(&mut self.order, n, 0)?;
+        room(&mut self.ids, n)?;
+        room(&mut self.cells, n)?;
+        room(&mut self.boxes, n)?;
+        fresh(&mut self.order, n, 0)?;
         grow(&mut self.ends, MAX_CELLS as usize, 0)?;
         let groups = n.min(MAX_CELLS as usize);
         for v in [&mut self.group_cells, &mut self.group_roots] {
             grow(v, groups, 0)?;
         }
-        if self.groups.capacity() < groups {
-            self.groups.try_reserve_exact(groups - self.groups.len())?;
-        }
-        if self.roots.capacity() < groups {
-            self.roots.try_reserve_exact(groups - self.roots.len())?;
-        }
-        let nodes = node_room(items, groups as u32);
-        if self.nodes.capacity() < nodes {
-            self.nodes.try_reserve_exact(nodes - self.nodes.len())?;
-        }
+        room(&mut self.groups, groups)?;
+        room(&mut self.roots, groups)?;
         Ok(())
     }
 
@@ -196,7 +263,7 @@ impl TopTree {
     fn reserve_morton(&mut self) -> Result<(), TryReserveError> {
         let n = self.ids.len();
         for v in &mut self.centres {
-            grow(v, n, 0.0)?;
+            fresh(v, n, 0.0)?;
         }
         for v in [
             &mut self.grouped,
@@ -204,7 +271,7 @@ impl TopTree {
             &mut self.codes_back,
             &mut self.order_back,
         ] {
-            grow(v, n, 0)?;
+            fresh(v, n, 0)?;
         }
         self.morton.try_reserve(n as u32)
     }
@@ -257,6 +324,7 @@ impl TopTree {
     pub fn set(&mut self, i: u32, cell: u32, bounds: Aabb) {
         self.cells[i as usize] = cell;
         self.boxes[i as usize] = bounds;
+        self.edits = self.edits.wrapping_add(1);
     }
 
     /// Sets the cell and box of each item of `items`, a range of item indices, to what `f`
@@ -267,6 +335,7 @@ impl TopTree {
         items: Range<u32>,
         f: &(dyn Fn(u32, u32) -> (u32, Aabb) + Sync),
     ) {
+        self.edits = self.edits.wrapping_add(1);
         let ids = &self.ids;
         let cells = SharedMut::new(&mut self.cells);
         let boxes = SharedMut::new(&mut self.boxes);
@@ -361,12 +430,97 @@ impl TopTree {
             |id| boxes[id as usize],
             &mut self.order[..n],
             &self.groups,
-            1,
+            STATIC_LEAF_ITEMS,
             &mut self.group_roots,
             &mut self.nodes,
             &mut self.sah,
         );
         self.finish(table, built)
+    }
+
+    /// The SAH build of the items as they stand, to run away from the tree with [`SahJob::run`]:
+    /// a copy of their boxes, and their order grouped by cell.
+    ///
+    /// # Errors
+    /// When memory cannot grow.
+    pub fn sah_job(&self) -> Result<SahJob, TryReserveError> {
+        let n = self.ids.len();
+        let mut job = SahJob {
+            edits: self.edits,
+            ..SahJob::default()
+        };
+        job.boxes.try_reserve_exact(n)?;
+        job.boxes.extend_from_slice(&self.boxes);
+        job.order.try_reserve_exact(n)?;
+        job.order.resize(n, 0);
+        job.ends.try_reserve_exact(MAX_CELLS as usize)?;
+        job.ends.resize(MAX_CELLS as usize, 0);
+        count_cells(&self.cells, &mut job.ends);
+        group_by_cell(&self.cells, &mut job.ends, &mut job.order);
+        let mut count = 0;
+        let mut start = 0;
+        for &end in &job.ends {
+            count += usize::from(end > start);
+            start = end;
+        }
+        job.groups.try_reserve_exact(count)?;
+        job.group_cells.try_reserve_exact(count)?;
+        job.group_roots.try_reserve_exact(count)?;
+        let mut start = 0;
+        for (cell, &end) in job.ends.iter().enumerate() {
+            if end > start {
+                job.groups.push(start..end);
+                job.group_cells.push(cell as u32);
+            }
+            start = end;
+        }
+        job.group_roots.resize(count, 0);
+        job.ends = Vec::new();
+        Ok(job)
+    }
+
+    /// Takes the tree that `job` built over these items, whose cells have not changed since
+    /// [`TopTree::sah_job`] took it, and refits it to their boxes when they moved since. A job whose build failed
+    /// leaves the tree as it is. `table` gives each cell index's coordinates.
+    ///
+    /// # Panics
+    /// When the job holds another number of items than the tree.
+    pub fn adopt(&mut self, mut job: SahJob, table: &CellTable) {
+        assert_eq!(
+            job.order.len(),
+            self.ids.len(),
+            "the job is for these items"
+        );
+        let Some(Ok(used)) = job.built else {
+            return;
+        };
+        std::mem::swap(&mut self.order, &mut job.order);
+        std::mem::swap(&mut self.nodes, &mut job.nodes);
+        std::mem::swap(&mut self.groups, &mut job.groups);
+        self.group_cells.clear();
+        self.group_cells.extend_from_slice(&job.group_cells);
+        self.group_roots.clear();
+        self.group_roots.extend_from_slice(&job.group_roots);
+        // The swapped lists hold at least as many entries as the groups, so these never grow.
+        let _ = self.finish(table, Ok(used));
+        if self.edits != job.edits {
+            self.refit();
+        }
+    }
+
+    /// Gives back the builds' working space, for a tree that is not built again soon.
+    fn release_scratch(&mut self) {
+        self.centres = Default::default();
+        for v in [
+            &mut self.grouped,
+            &mut self.codes,
+            &mut self.codes_back,
+            &mut self.order_back,
+        ] {
+            *v = Vec::new();
+        }
+        self.morton = MortonScratch::default();
+        self.sah = SahScratch::default();
     }
 
     /// Builds the tree with the Morton build (see [`super::morton`]), on the job workers.
@@ -377,6 +531,35 @@ impl TopTree {
         &mut self,
         table: &CellTable,
         jobs: &JobSystem,
+    ) -> Result<(), TryReserveError> {
+        self.morton_build(table, jobs, 1, false)
+    }
+
+    /// Builds the tree with the Morton build, with leaves of up to four items as the SAH build's,
+    /// for a static tree that a SAH build replaces later (see [`TopTree::sah_job`]). The working
+    /// space that the sort no longer needs goes before the build, which takes room for exactly
+    /// the tree's nodes, so the tree holds little more than a SAH tree would.
+    ///
+    /// # Errors
+    /// When memory cannot grow; the tree is then empty.
+    pub fn build_morton_static(
+        &mut self,
+        table: &CellTable,
+        jobs: &JobSystem,
+    ) -> Result<(), TryReserveError> {
+        let built = self.morton_build(table, jobs, STATIC_LEAF_ITEMS, true);
+        self.release_scratch();
+        built
+    }
+
+    /// The Morton build with leaves of up to `max_leaf` items. With `lean`, the sort's working
+    /// space goes before the build, and the build takes room for exactly the tree's nodes.
+    fn morton_build(
+        &mut self,
+        table: &CellTable,
+        jobs: &JobSystem,
+        max_leaf: u32,
+        lean: bool,
     ) -> Result<(), TryReserveError> {
         self.try_reserve(self.len())?;
         self.reserve_morton()?;
@@ -402,13 +585,24 @@ impl TopTree {
                 &mut self.order[r],
             );
         }
+        if lean {
+            self.centres = Default::default();
+            for v in [
+                &mut self.grouped,
+                &mut self.codes_back,
+                &mut self.order_back,
+            ] {
+                *v = Vec::new();
+            }
+        }
         let built = build_morton(
             jobs,
             MortonInput {
                 boxes: &self.boxes,
                 order: &self.order[..n],
                 codes: &self.codes[..n],
-                max_leaf: 1,
+                max_leaf,
+                exact: lean,
             },
             &self.groups,
             &mut self.group_roots,
@@ -433,7 +627,8 @@ impl TopTree {
     /// The nearest item that `hit` reports a hit on, and the hit's distance. `hit` gets each
     /// item whose box the ray meets, nearest box first, as its id and the ray in its cell's
     /// frame with the far limit at the nearest hit so far; it returns the item's hit distance
-    /// within the ray's limits, or `None`.
+    /// within the ray's limits, or `None`. Of hits at the same distance, the item with the lowest
+    /// id counts (see [`comes_first`]), so trees of other shapes over the same items agree.
     pub fn raycast(
         &self,
         ray: &WorldRay,
@@ -469,10 +664,15 @@ impl TopTree {
                 |first, count, limit| {
                     let mut limit = limit;
                     for &item in &self.order[first as usize..(first + count) as usize] {
+                        if count > 1 && boxes.entry(&self.boxes[item as usize], limit).is_none() {
+                            continue;
+                        }
                         let id = self.ids[item as usize];
                         if let Some(t) = hit(id, &local.with_max(limit)) {
-                            limit = t;
-                            best = Some((id, t));
+                            limit = limit.min(t);
+                            if comes_first(id, t, best) {
+                                best = Some((id, t));
+                            }
                         }
                     }
                     limit
@@ -511,7 +711,13 @@ impl TopTree {
                     |first, count| {
                         self.order[first as usize..(first + count) as usize]
                             .iter()
-                            .any(|&item| hit(self.ids[item as usize], &local))
+                            .any(|&item| {
+                                (count == 1
+                                    || boxes
+                                        .entry(&self.boxes[item as usize], local.t_max)
+                                        .is_some())
+                                    && hit(self.ids[item as usize], &local)
+                            })
                     },
                 )
         })
@@ -556,7 +762,9 @@ impl TopTree {
                 |n| query.test(n),
                 |first, count| {
                     for &item in &self.order[first as usize..(first + count) as usize] {
-                        visit(self.ids[item as usize], &local);
+                        if count == 1 || query.touches(&self.boxes[item as usize]) {
+                            visit(self.ids[item as usize], &local);
+                        }
                     }
                     false
                 },
@@ -584,7 +792,10 @@ impl TopTree {
                 |n| query.test(n),
                 |first, count| {
                     for &item in &self.order[first as usize..(first + count) as usize] {
-                        visit(self.ids[item as usize], local);
+                        let item_box = &self.boxes[item as usize];
+                        if count == 1 || super::sphere_touches_box(local, radius, item_box) {
+                            visit(self.ids[item as usize], local);
+                        }
                     }
                     false
                 },

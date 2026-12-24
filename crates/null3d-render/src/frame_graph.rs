@@ -591,8 +591,11 @@ impl PrepassColor {
 /// kept between frames.
 const SHADOW_ATLAS: &str = "shadowAtlas";
 /// Ids after the first texture's that the views of layers take: the plan's textures take the ones
-/// below.
+/// below. It is also the most textures of a plan, and the most layers that its passes draw into.
 const LAYER_VIEWS: u32 = 128;
+/// The ids of the textures' table that a graph may take from its first texture on: the plan's
+/// textures, then the views of their layers.
+pub(crate) const PLAN_TEXTURE_IDS: u32 = 2 * LAYER_VIEWS;
 /// No views of layers: a texture that no pass draws into by layer.
 const NO_VIEWS: u32 = u32::MAX;
 /// The slot of no texture: a view whose target the draw lists have not made.
@@ -6597,6 +6600,22 @@ impl FrameGraph {
             )
         };
         let count = textures.len();
+        // A pass that draws into one layer of an array needs a view of that layer. The targets of
+        // compute passes need none: a dispatch binds the whole texture, a clear covers it, and the
+        // fragment form makes views of its own.
+        let by_layer = |texture: &PlannedTexture| {
+            let target = texture.target;
+            target.is_array()
+                && !target.clearable
+                && texture.usage & texture_usage::RENDER_ATTACHMENT != 0
+        };
+        // The textures and the views each have a run of ids, and an id past its run belongs to
+        // another texture of the renderer.
+        let layers = textures.iter().filter(|texture| by_layer(texture));
+        let layers = layers.map(|texture| texture.target.layers).sum::<u32>();
+        if (count as u32).max(layers) > LAYER_VIEWS {
+            return Err(RecordError::GraphTexturesFull { limit: LAYER_VIEWS });
+        }
         let capacity = count.max(self.made.len());
         self.slots.clear();
         self.slots.resize(count, NO_SLOT);
@@ -6681,8 +6700,7 @@ impl FrameGraph {
         for index in 0..count {
             let target = textures[index].target;
             let slot = self.slots[index];
-            let by_layer =
-                target.is_array() && textures[index].usage & texture_usage::RENDER_ATTACHMENT != 0;
+            let by_layer = by_layer(&textures[index]);
             let first_view = if by_layer { layers } else { NO_VIEWS };
             if by_layer {
                 layers += target.layers;
@@ -6706,10 +6724,6 @@ impl FrameGraph {
                 }
             }
         }
-        debug_assert!(
-            self.made.len() as u32 <= LAYER_VIEWS && layers <= LAYER_VIEWS,
-            "the plan's textures and views fit the ids the graph has"
-        );
         for view in layers..self.made_views {
             list.push(Op::DestroyTexture, &[self.view_id(view, 0)])?;
         }
@@ -8346,6 +8360,37 @@ mod tests {
     }
 
     #[test]
+    fn the_layers_of_compute_passes_take_no_views_of_the_graph() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        frames.sync(&[View::default(), history_compute(true, 1, 128)]);
+        let mut list = DrawList::with_capacity(4096);
+        frames
+            .prepare(&mut list, (64, 48), RenderScale::FULL)
+            .unwrap();
+        let target = frames
+            .view_target(ViewId::from_index(1))
+            .expect("the frame makes the target");
+        let created = operands(&list, Op::CreateTexture);
+        let made = created.iter().find(|texture| texture[0] == target);
+        assert_eq!(made.expect("the plan makes the target")[3], 256);
+        assert!(operands(&list, Op::CreateTextureView).is_empty());
+    }
+
+    #[test]
+    fn a_plan_with_more_layers_than_the_graph_has_ids_for_is_refused() {
+        let mut list = DrawList::with_capacity(4096);
+        layered(LAYER_VIEWS)
+            .prepare(&mut list, (64, 64), RenderScale::FULL)
+            .unwrap();
+        list.clear();
+        assert_eq!(
+            layered(LAYER_VIEWS + 1).prepare(&mut list, (64, 64), RenderScale::FULL),
+            Err(RecordError::GraphTexturesFull { limit: LAYER_VIEWS })
+        );
+        assert!(operands(&list, Op::CreateTexture).is_empty());
+    }
+
+    #[test]
     fn a_history_pass_swaps_its_two_states_and_readers_sample_the_last_one() {
         let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
         frames.sync(&[View::default(), history_compute(true, 3, 1)]);
@@ -9154,7 +9199,7 @@ mod tests {
         textures.push((
             "the plan's textures and views".to_string(),
             IDS.first_texture,
-            3 * LAYER_VIEWS,
+            PLAN_TEXTURE_IDS,
         ));
         vec![
             ("buffer", buffers),

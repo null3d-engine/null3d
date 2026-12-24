@@ -129,6 +129,11 @@ export interface MaterialSource {
 	 * without any bit. Every build without it.
 	 */
 	readonly words?: readonly number[];
+	/**
+	 * The one build to make, of exactly this permutation word, for one GPU path or for each without
+	 * `target`. A material that has no such build gives none.
+	 */
+	readonly build?: { readonly word: number; readonly target?: 'wgsl' | 'glsl' };
 	/** The project's modules that the WGSL may import. */
 	readonly modules?: readonly ModuleSource[];
 }
@@ -160,6 +165,8 @@ export interface MaterialBuild {
 	 * a shader list leaves out, which tell the engine what the material can draw.
 	 */
 	readonly permutations: number;
+	/** On the dev server, the id that pages ask for the material's builds with, one by one. */
+	readonly words?: string;
 }
 
 /** The result of a custom material's compile, with its warnings when it succeeds. */
