@@ -39,7 +39,7 @@ While Auto runs, the controls model is posted to the page four times a second, s
 
 When a mode or an effect changes, the page shows a short translucent toast at the top center of the view, such as `camera: manual`, `Bloom: on` or `time of day: night`. It fades in and out over about 2 s, one replaces the old, it never takes a click, and its text names no input device. It comes from the same control model the HUD draws, so every group has it. `prefers-reduced-motion` shows it with no slide.
 
-A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.md#a-takeover-halts-the-route-at-once)). The pose passes the clearance guard, so a takeover never lands inside geometry.
+A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.md#a-takeover-halts-the-route-at-once)). The route keeps clear of the scene's solid objects, so a takeover never lands inside geometry.
 
 ## The loading overlay
 
