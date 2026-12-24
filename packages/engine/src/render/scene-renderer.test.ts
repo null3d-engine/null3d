@@ -433,6 +433,24 @@ describe('FrameReplay', () => {
 		expect((await replay.builtTaken()).frame).toBe(4);
 	});
 
+	it('captures a frame that draws soon after the newest frames stopped', async () => {
+		const { slots, replay, words } = setup();
+		Atomics.store(slots, Slot.DrawListAddress0, 400);
+		Atomics.store(slots, Slot.DrawListAddress1, 800);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		Atomics.store(slots, Slot.DrawListFrame1, 5);
+		Atomics.store(slots, Slot.FramesTaken, 5);
+		Atomics.store(slots, Slot.FrameStopped, 1109);
+		const taken = replay.builtTaken();
+		Atomics.store(slots, Slot.DrawListFrame0, 6);
+		Atomics.store(slots, Slot.DrawListWords0, 10);
+		Atomics.store(slots, Slot.FramesTaken, 6);
+		Atomics.store(slots, Slot.FrameStopped, 0);
+		words[100] = 0x0104;
+		words[103] = 5;
+		expect((await taken).frame).toBe(6);
+	});
+
 	it('stops a capture that waits for builds when the renderer is destroyed', async () => {
 		const { slots, backend, replay } = setup();
 		Atomics.store(slots, Slot.FramesTaken, 1);
