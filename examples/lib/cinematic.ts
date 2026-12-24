@@ -817,6 +817,14 @@ export function createCinematic(
 	options.target[1] = sample[4] as number;
 	options.target[2] = sample[5] as number;
 
+	/** Writes the pose that the camera holds now into `out`: its place, then what it looks at. */
+	const heldPose = (out: Float32Array): void => {
+		camera.getPosition(out);
+		out[3] = options.target[0];
+		out[4] = options.target[1];
+		out[5] = options.target[2];
+	};
+
 	/** The phase of the route whose pose is nearest to `at`, weighing the position and the target. */
 	const nearestPhase = (at: Float32Array): number => {
 		let best = 0;
@@ -983,10 +991,7 @@ export function createCinematic(
 			// mid-glide pose, so the camera never jumps either. The controls take their target from
 			// what the shot was looking at, so the camera holds still until the user moves it.
 			if (glide < 1) {
-				camera.getPosition(pose);
-				pose[3] = options.target[0];
-				pose[4] = options.target[1];
-				pose[5] = options.target[2];
+				heldPose(pose);
 			} else {
 				routePose(clock() + phaseShift, pose);
 				apply(pose);
@@ -1002,7 +1007,10 @@ export function createCinematic(
 			// A scene that the user drives moves the camera itself, so the orbit controls stay off.
 			if (driver) driver.take();
 			else controls.enabled = true;
-		} else glidesToRoute(nearestPhase(from));
+		} else {
+			heldPose(from);
+			glidesToRoute(nearestPhase(from));
+		}
 		postControls();
 	};
 
@@ -1015,10 +1023,7 @@ export function createCinematic(
 		mode = 'auto';
 		controls.stop();
 		controls.enabled = false;
-		camera.getPosition(from);
-		from[3] = options.target[0];
-		from[4] = options.target[1];
-		from[5] = options.target[2];
+		heldPose(from);
 		glideFrom = at;
 		// A glide from far off takes as long as the scene's glide speed needs.
 		routePose(glideFrom, sample);

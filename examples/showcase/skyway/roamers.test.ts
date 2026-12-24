@@ -1,9 +1,11 @@
 // Skyway's roaming cars: flown for minutes of sketch time, they stay on the streets and inside the
 // city, never enter a tower, turn at junctions, change height, and stop at the kerb now and then.
 import { expect, test } from 'bun:test';
+import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { cityTowers } from './drive';
 import { BLOCKS, STREET, streetLine } from './layout';
 import { makeRoamer, ROAMING, type Roamer, stepRoamer } from './roamers';
+import { SHOTS } from './sketch';
 
 /** A small seeded random source, so a run is the same every time. */
 function seeded(seed: number): () => number {
@@ -83,4 +85,29 @@ test('a parked roamer sits at the kerb, near the street, and still', () => {
 		}
 	}
 	throw new Error('no roamer parked in two minutes');
+});
+
+test('roamers climb or sink out of the way of the film camera, without a jump', () => {
+	const random = seeded(11);
+	const roamers: Roamer[] = Array.from({ length: 56 }, () => makeRoamer(random));
+	const route = routeTimeline(SHOTS);
+	const pose = new Float32Array(6);
+	const FRAME = 1 / 30;
+	let least = Number.POSITIVE_INFINITY;
+	for (let now = 0; now < 30 * route.total; now += FRAME) {
+		routePosition(route, now, pose);
+		for (const r of roamers) {
+			const was = r.y;
+			stepRoamer(r, FRAME, random, pose);
+			// A car that sets down also drops the last 0.2 m to the street at once.
+			if (Math.abs(r.y - was) > ROAMING.climb * FRAME + 0.2)
+				throw new Error(`a roamer jumped from ${was} to ${r.y}`);
+			least = Math.min(
+				least,
+				Math.hypot(r.x - (pose[0] as number), r.y - (pose[1] as number), r.z - (pose[2] as number)),
+			);
+		}
+	}
+	// A hull is about four meters long, so its middle this far away leaves clear air.
+	expect(least).toBeGreaterThan(4);
 });

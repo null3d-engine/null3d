@@ -20,19 +20,24 @@ export interface RoutePlace {
 export function routePlaces(shots: readonly Shot[]): RoutePlace[] {
 	const route = routeTimeline(shots);
 	const pose = new Float32Array(6);
+	const placeAt = (at: number): RoutePlace => {
+		routePosition(route, at, pose);
+		return { at, x: pose[0] as number, y: pose[1] as number, z: pose[2] as number };
+	};
 	const places: RoutePlace[] = [];
-	for (const [index, shot] of shots.entries()) {
-		if (shot.through) continue;
-		const from = route.starts[index] as number;
-		let last: RoutePlace | undefined;
-		for (let at = from, dt = 1 / RATE; at < from + shot.seconds; at += dt) {
-			routePosition(route, at, pose);
-			const place = { at, x: pose[0] as number, y: pose[1] as number, z: pose[2] as number };
-			places.push(place);
-			const moved = last ? Math.hypot(place.x - last.x, place.y - last.y, place.z - last.z) : 0;
-			if (moved > 0) dt = Math.min(1 / RATE, (dt * STEP) / moved);
-			last = place;
+	let shot = 0;
+	let step = 1 / RATE;
+	for (let place = placeAt(0); place.at < route.total; ) {
+		while (place.at >= (route.starts[shot + 1] ?? route.total)) shot++;
+		if (!shots[shot]?.through) places.push(place);
+		// The step halves until the camera moves by no more than the limit in it, from shot to shot too.
+		step = Math.min(1 / RATE, step * 2);
+		let next = placeAt(place.at + step);
+		while (Math.hypot(next.x - place.x, next.y - place.y, next.z - place.z) > STEP) {
+			step /= 2;
+			next = placeAt(place.at + step);
 		}
+		place = next;
 	}
 	return places;
 }
