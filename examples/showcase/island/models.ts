@@ -22,7 +22,14 @@ import type { OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
 import { OBJECTS_MODEL } from './objects';
-import { vehicleGlass, vehiclePaint } from './surfaces';
+import {
+	SHADE_REACH,
+	type Stance,
+	vehicleGlass,
+	vehiclePaint,
+	vehicleShade,
+	vehicleTrim,
+} from './surfaces';
 import type {
 	PersonModel,
 	TintRole,
@@ -324,8 +331,33 @@ const WHEELS = [
 	{ name: 'wheel-br', front: false },
 ] as const;
 
-/** The radius of each vehicle's wheels, in meters. */
-const WHEEL_RADIUS = { hatchback: 0.29, minibus: 0.34 } as const;
+/** Each vehicle's measures in meters: the radius of its wheels, and how it stands on the road. */
+const VEHICLES: Readonly<Record<'hatchback' | 'minibus', { radius: number; stance: Stance }>> = {
+	hatchback: {
+		radius: 0.29,
+		stance: { body: [0.755, 1.81], track: 0.655, front: 1.13, rear: -1.05 },
+	},
+	minibus: { radius: 0.34, stance: { body: [0.95, 2.44], track: 0.82, front: 1.46, rear: -1.28 } },
+};
+
+/** The materials that both vehicles share. */
+interface VehicleLooks {
+	readonly paint: Material;
+	readonly glass: Material;
+	readonly trim: Material;
+}
+
+/** The soft dark patch on the ground under a vehicle, just over the road. */
+function shadePart(ctx: SketchContext, stance: Stance): TrafficPart {
+	const [w, l] = [stance.body[0] + SHADE_REACH, stance.body[1] + SHADE_REACH];
+	const mesh = ctx.geometry.fromArrays({
+		positions: new Float32Array([-w, 0.015, -l, w, 0.015, -l, w, 0.015, l, -w, 0.015, l]),
+		normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+		uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+		indices: new Uint16Array([0, 2, 1, 0, 3, 2]),
+	});
+	return { mesh, material: vehicleShade(ctx, stance), flat: true };
+}
 
 /** A part of the file that may be missing, such as a wheel that an older build merged into its tyres. */
 function optionalModelPart(part: (name: string) => Part, name: string): Part | undefined {
@@ -354,12 +386,14 @@ function trafficPartOf(part: Part, tint?: TintRole): TrafficPart {
  * when the file holds them, and otherwise the one tyres part stands in their place.
  */
 function vehicleParts(
+	ctx: SketchContext,
 	part: (name: string) => Part,
 	name: 'hatchback' | 'minibus',
 	hidden: string[],
-	looks: { readonly paint: Material; readonly glass: Material },
+	looks: VehicleLooks,
 ): TrafficPart[] {
-	const parts: TrafficPart[] = [];
+	const { radius, stance } = VEHICLES[name];
+	const parts: TrafficPart[] = [shadePart(ctx, stance)];
 	const add = (id: string, tint?: TintRole, material?: Material): boolean => {
 		const found = optionalModelPart(part, `${name}-${id}`);
 		if (!found) return false;
@@ -370,14 +404,17 @@ function vehicleParts(
 	if (!add('hull', 'paint', looks.paint)) throw new Error(`${LIFE_MODEL} has no ${name}-hull`);
 	if (name === 'minibus') add('band', 'accent', looks.paint);
 	add('glass', undefined, looks.glass);
-	add('trim');
+	add('trim', undefined, looks.trim);
 	// A file that predates the four wheels carries one tyres part, which cannot spin.
 	if (!add('tyres')) {
-		const radius = WHEEL_RADIUS[name];
 		for (const wheel of WHEELS) {
 			const found = optionalModelPart(part, `${name}-${wheel.name}`);
 			if (found) {
-				parts.push({ ...trafficPartOf(found), wheel: { radius, front: wheel.front } });
+				parts.push({
+					...trafficPartOf(found),
+					material: looks.trim,
+					wheel: { radius, front: wheel.front },
+				});
 				hidden.push(`${name}-${wheel.name}`);
 			}
 		}
@@ -434,9 +471,9 @@ export async function loadLifeModels(
 	]);
 	const part = partsOf(prefab);
 	const hidden: string[] = [];
-	const looks = { paint: vehiclePaint(ctx), glass: vehicleGlass(ctx) };
-	const car = vehicleParts(part, 'hatchback', hidden, looks);
-	const bus = vehicleParts(part, 'minibus', hidden, looks);
+	const looks = { paint: vehiclePaint(ctx), glass: vehicleGlass(ctx), trim: vehicleTrim(ctx) };
+	const car = vehicleParts(ctx, part, 'hatchback', hidden, looks);
+	const bus = vehicleParts(ctx, part, 'minibus', hidden, looks);
 	// A walker copy hides the other kinds' walkers and every far proxy. A skinned mesh sits under
 	// the copy's own group, with no rig object above it, so the meshes of the other walkers hide
 	// one by one.

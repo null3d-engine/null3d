@@ -1434,7 +1434,7 @@ export const fillSpots = (): readonly TreeSpot[] => growPlan().fills;
 export const shrubSpots = (): readonly ShrubSpot[] => growPlan().shrubs;
 
 /** The fingerprint of the stored plan, which the plan tests and the browser test both hold it to. */
-export const PLAN_FINGERPRINT = 2413478600;
+export const PLAN_FINGERPRINT = 2539866892;
 
 /**
  * A number that changes with any road, house, tree, wall or sample of the ground, to the millimeter. A
