@@ -63,11 +63,13 @@ for (const mode of ENGINE_MODES)
 		expect(dancer.every((e) => e.time <= result.destroyedAt)).toBe(true);
 
 		// The pair's walk starts halfway through: its first footstep is the right one, a quarter of
-		// a second in. Its run plays beside it, at the weight the sketch moves, and loops too.
+		// a second in, as the hero's left one is. So both are heard in the same frame, however long a
+		// slow machine's frames take. Its run plays beside it, at the weight the sketch moves, and
+		// loops too.
 		const pair = of('pair');
 		const first = pair.find((e) => e.name === 'left' || e.name === 'right');
 		expect(first?.name).toBe('right');
-		expect(first?.time).toBeLessThan(0.5);
+		expect(first?.time).toBe(steps[0]?.time);
 		expect(names(pair)).toContain('loop run 0');
 
 		// The strider's walk and run share one phase, so they loop in the same frames, though the

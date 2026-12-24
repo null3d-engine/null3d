@@ -627,7 +627,7 @@ fn write_texels(
                 height,
                 1,
                 at,
-                width * bytes,
+                width * height * bytes,
             ],
         )?;
         texel += width * height;
@@ -639,6 +639,32 @@ fn write_texels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_write_of_several_rows_names_the_bytes_of_them_all() {
+        // The end of row 0, two whole rows and the start of the last.
+        let (first, count) = (TEXTURE_WIDTH - 3, 2 * TEXTURE_WIDTH + 5);
+        let mut list = DrawList::with_capacity(64);
+        write_texels(&mut list, 1, (first, count), 16, 1024).unwrap();
+        let writes: Vec<[u32; 6]> = null3d_gpu::drawlist::decode(list.words())
+            .map(|command| {
+                let [_, _, x, y, _, width, height, _, at, bytes] = command.unwrap().operands[..]
+                else {
+                    panic!("a texture write has ten operands");
+                };
+                [x, y, width, height, at, bytes]
+            })
+            .collect();
+        let row = TEXTURE_WIDTH * 16;
+        assert_eq!(
+            writes,
+            [
+                [TEXTURE_WIDTH - 3, 0, 3, 1, 1024, 48],
+                [0, 1, TEXTURE_WIDTH, 2, 1024 + 48, 2 * row],
+                [0, 3, 2, 1, 1024 + 48 + 2 * row, 32],
+            ]
+        );
+    }
 
     #[test]
     fn each_vertex_lists_only_the_targets_that_move_it() {

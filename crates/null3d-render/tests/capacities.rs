@@ -155,6 +155,8 @@ fn fails_whole_until_the_scene_changes<B: FrameBuilder>(builder: impl Fn(usize) 
     let objects = add_distinct_meshes(&mut world, OBJECTS);
     let error = refused(&mut world);
     assert_eq!(error, RecordError::DrawListFull { megabytes: 0 });
+    // Building the tables again would not help a builder that a failure halted.
+    assert!(!world.renderer.skip(world.frame - 1));
 
     // The builder's state no longer matches the GPU's. A frame whose scene changed records again
     // from the start, and its list replaces every object that the failed frame would have made.
@@ -170,6 +172,33 @@ fn a_frame_that_fails_part_way_draws_nothing_and_a_changed_scene_records_again()
     // builder fails here without it.
     fails_whole_until_the_scene_changes(|limit| webgpu(16 * 1024, limit));
     fails_whole_until_the_scene_changes(|limit| webgl2(false, 64 * 1024, limit));
+}
+
+/// Steps a world of `builder` to a frame that stops before it records, and checks that the frame
+/// publishes nothing, rather than the list that its parity recorded two frames ago.
+fn a_skipped_frame_publishes_nothing<B: FrameBuilder>(builder: B) {
+    let mut world = World::build(builder);
+    let mut mock = MockBackend::default();
+    let first = world.step(&mut mock, true);
+    assert!(count(&first, Op::CreateTexture) > 0);
+    world.step(&mut mock, false);
+    assert!(!world.renderer.list(world.frame).is_empty());
+    // The GPU missed what changed in the frame, so the next one builds its tables again.
+    assert!(world.renderer.skip(world.frame));
+    assert!(world.renderer.list(world.frame).is_empty());
+    world.frame += 1;
+    // The builder still knows what the GPU holds, so the next frames make nothing.
+    for structure_changed in [true, false] {
+        let next = world.step(&mut mock, structure_changed);
+        assert_eq!(count(&next, Op::CreateTexture), 0);
+        assert!(count(&next, Op::Submit) > 0);
+    }
+}
+
+#[test]
+fn a_frame_that_stops_before_it_records_does_not_repeat_an_older_list() {
+    a_skipped_frame_publishes_nothing(webgpu(16 * 1024, MAX_WORDS));
+    a_skipped_frame_publishes_nothing(webgl2(true, 16 * 1024, MAX_WORDS));
 }
 
 /// A crowd of `n` skinned columns of `around` vertices per ring, one mesh between them, on the

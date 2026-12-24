@@ -39,8 +39,12 @@ const MODULE = /^shaders-.*\.(js|ts)$/;
 const MAIN_MODULE = 'shaders.ts';
 /** The most GLSL programs that one page compiles: more than a part's share holds, with room. */
 const MOST_PROGRAMS_PER_PART = 600;
-/** Loading every module takes seconds on a busy machine, which the tests may have. */
-const LOADING_MS = scaledBudget(120_000);
+/**
+ * The first test loads every module, which takes most of the time, and a slow CI machine takes
+ * several times as long over it as a fast one. This check runs first, when the load that scales the
+ * budget still reads low, so the budget has room for a slow machine by itself.
+ */
+const LOADING_MS = scaledBudget(600_000);
 
 /** The GLSL programs of one generated module, by build name, loaded from the module itself. */
 async function programsLoadedFrom(name: string): Promise<Map<string, number>> {

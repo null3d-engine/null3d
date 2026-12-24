@@ -8,6 +8,8 @@ declare const shader: CompiledMaterial<
 		readonly foam: 'f32';
 		readonly count: 'f32';
 		readonly softness: 'f32';
+		readonly body: 'vec4f';
+		readonly absorption: 'vec3f';
 	},
 	'bands' | 'mirror'
 >;

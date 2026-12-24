@@ -294,3 +294,8 @@ export const LevelRaisedAt = 82;
 export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
+/**
+ * The number of the error that stopped the newest frame before it recorded a list, such as 1109, or
+ * 0 while the newest frame recorded one.
+ */
+export const FrameStopped = 85;

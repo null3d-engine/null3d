@@ -11,6 +11,7 @@ import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
+import { STAGING_MAX_BYTES, UploadRoutes } from './upload-routes';
 
 const scope = globalThis as Record<string, unknown>;
 const GLOBALS = {
@@ -1106,6 +1107,54 @@ describe('WebGPUBackend', () => {
 		replay(backend, drawList([G.OP_DESTROY_BUFFER, 3]));
 		await settle();
 		expect(slots[5]).toBe(1);
+	});
+
+	it('joins the pieces of a write too long for the staging ring into one writeBuffer of that length', () => {
+		const { device, log } = fakeDevice();
+		// The staging ring copies into the whole of each buffer's mapped range.
+		const create = device.createBuffer.bind(device);
+		device.createBuffer = (descriptor: GPUBufferDescriptor) =>
+			Object.assign(create(descriptor), { getMappedRange: () => new ArrayBuffer(descriptor.size) });
+		// Every upload that the routes choose for takes the ring.
+		const backend = new WebGPUBackend(
+			device,
+			undefined,
+			'rgba8unorm',
+			SHADERS,
+			new UploadRoutes(true),
+		);
+		const piece = 256 * 1024;
+		const writes = (count: number, first: number) =>
+			Array.from(
+				{ length: count },
+				(_, k) =>
+					[G.OP_WRITE_BUFFER, 1, first + k * piece, k * piece, piece] as [number, ...number[]],
+			);
+		const memory = new ArrayBuffer(STAGING_MAX_BYTES + piece);
+		const make: [number, ...number[]] = [
+			G.OP_CREATE_BUFFER,
+			1,
+			64 * 1024 * 1024,
+			G.BUFFER_USAGE_COPY_DST,
+		];
+		const pieces = STAGING_MAX_BYTES / piece;
+		const run = (words: Uint32Array) => {
+			log.length = 0;
+			backend.resetCounts();
+			backend.replay(words, new Float32Array(words.buffer), 0, words.length, memory);
+			return {
+				staged: backend.counts.stagedBytes,
+				writes: log.filter((entry) => entry === 'write buffer').length,
+			};
+		};
+		// A run of pieces as long as the ring's limit goes up as one write of that length.
+		expect(run(drawList(make, ...writes(pieces, 0)))).toEqual({ staged: 0, writes: 1 });
+		// Two runs that each stay below the limit take the ring, though they share a buffer: the
+		// second starts at a byte after the first one's end.
+		expect(run(drawList(...writes(2, 0), ...writes(2, 4 * piece)))).toEqual({
+			staged: 4 * piece,
+			writes: 0,
+		});
 	});
 });
 
