@@ -164,6 +164,7 @@ import type { WgslUpdate } from '../shared/wgsl-updates';
 import { FixedClock, FrameClock, holdSteps } from './clock';
 import type {
 	ResidentOptions,
+	SettleOptions,
 	SketchCallbacks,
 	SketchContext,
 	SketchDefinition,
@@ -514,6 +515,14 @@ const WARM_QUIET_FRAMES = 16;
  * between them.
  */
 const SETTLE_QUIET_MS = 300;
+/**
+ * The longest hold of a start's first sight, in ms of the sketch's clock from its first frame: past
+ * it, the first frame shows whatever still loads or builds, so work that never ends cannot keep the
+ * loading screen up. On a cold visit to Creek, a cloud iPhone 17 downloaded and joined the plants
+ * about 16 s after the first frame and compiled them for about 9 s, and the limit leaves about 1.8
+ * times those 25 s.
+ */
+export const FIRST_SIGHT_LIMIT_MS = 45_000;
 
 /**
  * `error` as the failure of named work quotes it: an engine error by its code and detail, without
@@ -537,6 +546,31 @@ function failedWork(error: unknown): string {
 	const reason = reasonOf(quoted(error));
 	const named = 'work that the sketch named with ctx.engine.settleAfter()';
 	return reason === '' ? `${named} failed with no message.` : `${named} failed: ${reason}.`;
+}
+
+/**
+ * Throws E1213 for options of `ctx.engine.settleAfter` that are not an object, that hold an option
+ * that it does not take, or a `beforeFirstFrame` that is not a boolean. Development builds only.
+ */
+function checkSettleOptions(options: unknown): void {
+	if (options === undefined) return;
+	if (typeof options !== 'object' || options === null)
+		throw new EngineError(
+			'E1213',
+			`ctx.engine.settleAfter() got ${String(options)}, which is not an object of options.`,
+		);
+	for (const [key, value] of Object.entries(options)) {
+		if (key !== 'beforeFirstFrame')
+			throw new EngineError(
+				'E1213',
+				`ctx.engine.settleAfter() got the option "${key}", which it does not take. It takes \`beforeFirstFrame\`.`,
+			);
+		if (typeof value !== 'boolean')
+			throw new EngineError(
+				'E1213',
+				`ctx.engine.settleAfter() got beforeFirstFrame ${String(value)}: give true to hold the first frame back for the work, or leave it out.`,
+			);
+	}
 }
 
 /** How often a wait for a control slot checks it, where the control block is not shared memory. */
@@ -903,10 +937,14 @@ export class SketchRunner {
 	private firstFramePending = false;
 	/** True while the start holds back its first sight (`holdFirstSight`). */
 	private sightHeld = false;
+	/** The work that holds back the first sight and still runs. */
+	private sightHolds = 0;
 	/** The first frame of play that the held start recorded, or 0 before it. */
 	private sightFrame = 0;
 	/** When the held start last became quiet, on the sketch's clock, or -1 while work runs. */
 	private sightQuietSince = -1;
+	/** When the held start reached its first frame, on the sketch's clock. */
+	private sightReachedAt = 0;
 	/** True once a first frame has drawn, after which the frames may list fades (`listFades`). */
 	private drewFirst = false;
 	/**
@@ -1524,7 +1562,6 @@ export class SketchRunner {
 		const firstFrame = this.armFirstFrame();
 		this.currentFirstFrame = firstFrame;
 		this.askStallProbe();
-		this.holdFirstSight();
 		this.context = {
 			get data() {
 				return runner.contextData;
@@ -1538,7 +1575,8 @@ export class SketchRunner {
 					return runner.currentFirstFrame;
 				},
 				resident: (group?: string, options?: ResidentOptions) => runner.residentOf(group, options),
-				settleAfter: (work: PromiseLike<unknown>) => runner.settleAfter(work),
+				settleAfter: (work: PromiseLike<unknown>, options?: SettleOptions) =>
+					runner.settleAfter(work, options),
 				onGpuChange: (handler) => this.gpuWatch.onChange(handler),
 			},
 			scene,
@@ -2310,16 +2348,17 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Holds back a live start's first sight where builds stall the frames (`FirstSightHold`). Where
-	 * the probe before the first frame, or an earlier start's note, finds a stall, the thread that
-	 * draws takes each frame as a load-only one until nothing that the scene loads still builds. The
-	 * sketch's `engine.firstFrame` then resolves once the first frame's pipelines are built, so the
-	 * later loads that wait for it start behind the page's loading screen, and their pipelines build
-	 * before the first frame shows instead of freezing the frames after it. Where no stall shows,
-	 * the first frame draws as soon as its pipelines are built, and the hold changes nothing.
+	 * Holds back a live start's first sight for work that the sketch marked (`beforeFirstFrame`),
+	 * where builds stall the frames (`FirstSightHold`). Where the probe before the first frame, or an
+	 * earlier start's note, finds a stall, the thread that draws takes each frame as a load-only one
+	 * until that work and the builds it starts have ended. The sketch's `engine.firstFrame` then
+	 * resolves once the first frame's pipelines are built, so marked work that waits for it starts
+	 * behind the page's loading screen, and its pipelines build before the first frame shows instead
+	 * of freezing the frames after it. Where no stall shows, or no work is marked, the first frame
+	 * draws as soon as its pipelines are built.
 	 */
 	private holdFirstSight(): void {
-		if (this.holdsFrames) return;
+		if (this.holdsFrames || this.sightHeld || !this.firstFramePending) return;
 		this.sightHeld = true;
 		this.sightFrame = 0;
 		this.sightQuietSince = -1;
@@ -2341,25 +2380,25 @@ export class SketchRunner {
 
 	/**
 	 * Ends the hold of the first sight once the first frame was reached and, for the quiet time of a
-	 * settled scene, no work that the sketch named runs, no load runs and no pipeline builds. The
-	 * next frame then draws and shows. The full chains of the textures may still upload: they draw
-	 * behind the frames and build nothing.
+	 * settled scene, no marked work runs and no pipeline of the scene builds. Marked work that
+	 * creates pipelines just after the last build ended is still held, and a compile holds the
+	 * sight until it ends, however long no build ends. Other named work and loads hold nothing. The
+	 * builds ahead of other presets never hold it: after a stall they build only at their switch, so
+	 * they count as no build. The next frame then draws and shows. Past `FIRST_SIGHT_LIMIT_MS` the
+	 * first frame shows whatever still runs.
 	 */
 	private checkFirstSight(): void {
 		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
 		const { slots } = this.sketch.control;
-		if (
-			this.prebuilding ||
-			this.settleHolds > 0 ||
-			this.residency.loads !== 0 ||
-			Atomics.load(slots, Slot.PipelinesBuilding) !== 0
-		) {
-			this.sightQuietSince = -1;
-			return;
-		}
 		const now = this.clock.ms;
-		if (this.sightQuietSince < 0) this.sightQuietSince = now;
-		if (now - this.sightQuietSince < SETTLE_QUIET_MS) return;
+		if (now - this.sightReachedAt < FIRST_SIGHT_LIMIT_MS) {
+			if (this.sightHolds > 0 || Atomics.load(slots, Slot.PipelinesBuilding) !== 0) {
+				this.sightQuietSince = -1;
+				return;
+			}
+			if (this.sightQuietSince < 0) this.sightQuietSince = now;
+			if (now - this.sightQuietSince < SETTLE_QUIET_MS) return;
+		}
 		this.sightHeld = false;
 		Atomics.store(slots, Slot.FirstSightHold, 0);
 	}
@@ -2594,6 +2633,7 @@ export class SketchRunner {
 		this.sketch.glue.setTextureFullChains(false);
 		this.residency.fullChainsHeld = false;
 		if (DEV) this.firstFrameAt = this.clock.now;
+		this.sightReachedAt = this.clock.ms;
 		this.drewFirst = true;
 		this.listFades();
 		this.firstFrameResolve();
@@ -2630,15 +2670,23 @@ export class SketchRunner {
 	 * fails the page's signals and gives a first run's calibration no result, since a scene without
 	 * a part would keep a preset too heavy for the whole one.
 	 */
-	private settleAfter(work: PromiseLike<unknown>): void {
+	private settleAfter(work: PromiseLike<unknown>, options?: SettleOptions): void {
+		if (DEV) checkSettleOptions(options);
 		const holds = !this.settledReported;
 		if (holds) this.settleHolds++;
+		const sight = options?.beforeFirstFrame === true && this.firstFramePending;
+		if (sight) {
+			this.holdFirstSight();
+			this.sightHolds++;
+		}
 		const scene = this.settleScene;
 		Promise.resolve(work).then(
 			() => {
+				if (sight) this.sightHolds--;
 				if (holds && scene === this.settleScene) this.settleHolds--;
 			},
 			(error: unknown) => {
+				if (sight) this.sightHolds--;
 				if (scene !== this.settleScene) return;
 				// The text of a value never throws, and no frame runs between the release and the
 				// record, so the scene never settles as whole.

@@ -132,10 +132,8 @@ export interface SketchEngine {
 	 * to the last frame, which no later frame follows, so work that it starts never changes the
 	 * frames that those modes show. It never resolves when the engine stops first.
 	 *
-	 * Where the browser's pipeline builds stall the frames, as a probe while the first frame waits
-	 * finds, it resolves once the first frame's pipelines are built, and that frame does not show
-	 * yet: the page keeps its loading screen until the work named with `settleAfter` has ended and
-	 * nothing loads or builds, so the later loads' builds never freeze the frames that play.
+	 * Where work named with `settleAfter(work, { beforeFirstFrame: true })` holds the first frame
+	 * back, it resolves once the first frame's pipelines are built, and that frame does not show yet.
 	 */
 	readonly firstFrame: Promise<void>;
 	/**
@@ -176,8 +174,12 @@ export interface SketchEngine {
 	 * preset. A calibration that measures holds the rejection of `engine.settled`
 	 * until it ends. One that still waits for the scene to settle stops at the failure, with no
 	 * result.
+	 *
+	 * With `{ beforeFirstFrame: true }`, the work also holds the first frame back where the browser's
+	 * pipeline builds stall the frames, as Safari's do on a first visit (`SettleOptions`). Throws
+	 * E1213 in a development build for an option that it does not take.
 	 */
-	settleAfter(work: PromiseLike<unknown>): void;
+	settleAfter(work: PromiseLike<unknown>, options?: SettleOptions): void;
 	/**
 	 * Calls `handler` with `'lost'` as soon as the sketch's thread learns that the GPU went away,
 	 * and with `'ready'` once the GPU has finished the first frame after it, as
@@ -191,6 +193,27 @@ export interface SketchEngine {
 	 * function that removes the handler.
 	 */
 	onGpuChange(handler: (state: GpuState) => void): () => void;
+}
+
+/**
+ * The options of `ctx.engine.settleAfter(work, options)`.
+ *
+ * @category api/sketch
+ */
+export interface SettleOptions {
+	/**
+	 * True to hold the first frame back for the work and the pipeline builds that it starts, where
+	 * the browser's builds stall the frames. A probe while the first frame waits for its pipelines
+	 * finds such a stall, as an earlier start's note does. The sketch's `engine.firstFrame` then
+	 * resolves once the first frame's pipelines are built, and that frame does not show yet, so work
+	 * that waits for it, such as later downloads, starts behind the page's loading screen. The first
+	 * frame shows once no such work runs and, for a short quiet time, no pipeline builds, so a load
+	 * that creates pipelines just after the last build ended is still held. It shows 45 seconds after
+	 * the first frame's pipelines are built whatever still runs. Mark the work whose builds would
+	 * freeze play on a phone, such as models that join after the first frame. Elsewhere, and for
+	 * work that does not set it, the first frame shows as soon as its pipelines are built.
+	 */
+	beforeFirstFrame?: boolean;
 }
 
 /**

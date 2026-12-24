@@ -500,6 +500,7 @@ export {
 } from './shared/version';
 export type {
 	ResidentOptions,
+	SettleOptions,
 	SketchCallbacks,
 	SketchContext,
 	SketchDefinition,

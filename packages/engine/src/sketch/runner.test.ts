@@ -66,6 +66,7 @@ import { INPUT_OFF_NOTES } from './input-off';
 import { type CheckHost, PlayReading } from './preset-check';
 import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
+	FIRST_SIGHT_LIMIT_MS,
 	FRAMES_TO_RECOVER,
 	JOB_TIMED_WORK,
 	type ListedFiles,
@@ -3264,11 +3265,12 @@ describe('SketchRunner and the settled signal', () => {
 	};
 
 	/**
-	 * A live start whose setup names work that ends when `finish` runs, and marks `reached` once its
-	 * `engine.firstFrame` resolves. With `stalled`, an earlier start's note says that builds stall
-	 * the frames, as the probe before the first frame also finds.
+	 * A live start whose setup names work that ends when `finish` runs, marked to hold the first
+	 * frame unless `marked` is false, and marks `reached` once its `engine.firstFrame` resolves.
+	 * With `stalled`, an earlier start's note says that builds stall the frames, as the probe before
+	 * the first frame also finds.
 	 */
-	const heldStart = async (stalled: boolean) => {
+	const heldStart = async (stalled: boolean, marked = true) => {
 		const control = controlViews(createControlBuffer(false));
 		if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
 		let finish = () => {};
@@ -3282,6 +3284,7 @@ describe('SketchRunner and the settled signal', () => {
 					new Promise<void>((resolve) => {
 						finish = resolve;
 					}),
+					marked ? { beforeFirstFrame: true } : undefined,
 				);
 				return {};
 			},
@@ -3316,6 +3319,101 @@ describe('SketchRunner and the settled signal', () => {
 		scene.frames(300);
 		expect(hold()).toBe(1);
 		scene.frames(100);
+		expect(hold()).toBe(0);
+	});
+
+	it('shows the first frame at the limit while a compile or marked work never ends', async () => {
+		for (const never of ['compile', 'work'] as const) {
+			const { scene, state, hold, built, finish } = await heldStart(true);
+			const { slots } = scene.control;
+			built();
+			scene.frames(50);
+			await flush();
+			expect(state.reached).toBe(true);
+			const reachedAt = scene.now();
+			if (never !== 'work') finish();
+			if (never === 'compile') Atomics.store(slots, Slot.PipelinesBuilding, 1);
+			await flush();
+			// No build ends for far longer than the stuck time, and the hold stays.
+			scene.frames(FIRST_SIGHT_LIMIT_MS - 100);
+			expect(hold()).toBe(1);
+			scene.frames(200);
+			expect(hold()).toBe(0);
+			expect(scene.now() - reachedAt).toBeGreaterThanOrEqual(FIRST_SIGHT_LIMIT_MS);
+		}
+	});
+
+	it('holds the first sight for pipelines that a load creates just after the first builds ended', async () => {
+		const { scene, hold, built, finish } = await heldStart(true);
+		const { slots } = scene.control;
+		built();
+		scene.frames(50);
+		await flush();
+		// The first view's builds have ended; the named work is still loading.
+		scene.frames(1000);
+		expect(hold()).toBe(1);
+		// The load lands and creates its pipelines, then its work ends while they compile.
+		Atomics.store(slots, Slot.PipelinesBuilding, 1);
+		finish();
+		await flush();
+		scene.frames(9000);
+		expect(hold()).toBe(1);
+		// The burst ends within the limit, and the hold ends one quiet window after it.
+		Atomics.store(slots, Slot.PipelinesBuilding, 0);
+		scene.frames(300);
+		expect(hold()).toBe(1);
+		scene.frames(100);
+		expect(hold()).toBe(0);
+	});
+
+	it('holds nothing for unmarked work or a load that never ends', async () => {
+		const { scene, state, hold, built } = await heldStart(true, false);
+		expect(hold()).toBe(0);
+		const residency = (scene.runner as unknown as { residency: object }).residency;
+		Object.defineProperty(residency, 'loads', { get: () => 1 });
+		built();
+		scene.frames(500);
+		await flush();
+		// The thread that draws shows the first frame at once, and only that resolves it.
+		expect(hold()).toBe(0);
+		expect(state.reached).toBe(false);
+		scene.firstFrame();
+		scene.frames(50);
+		await flush();
+		expect(state.reached).toBe(true);
+	});
+
+	it('ends the hold once the marked work ends, though another load never ends', async () => {
+		const { scene, hold, built, finish } = await heldStart(true);
+		const residency = (scene.runner as unknown as { residency: object }).residency;
+		Object.defineProperty(residency, 'loads', { get: () => 1 });
+		built();
+		scene.frames(50);
+		await flush();
+		finish();
+		await flush();
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
+	it('refuses a settle option that it does not take', async () => {
+		const { scene } = await heldStart(false);
+		const engine = scene.context.engine as unknown as {
+			settleAfter: (work: Promise<void>, options: unknown) => void;
+		};
+		expect(() => engine.settleAfter(Promise.resolve(), { first: true })).toThrow('E1213');
+		expect(() => engine.settleAfter(Promise.resolve(), { beforeFirstFrame: 1 })).toThrow('E1213');
+	});
+
+	it('lets no build ahead of another preset hold the first sight', async () => {
+		const { scene, hold, built, finish } = await heldStart(true);
+		built();
+		scene.frames(50);
+		await flush();
+		finish();
+		await flush();
+		(scene.runner as unknown as { prebuilding: boolean }).prebuilding = true;
+		scene.frames(400);
 		expect(hold()).toBe(0);
 	});
 
