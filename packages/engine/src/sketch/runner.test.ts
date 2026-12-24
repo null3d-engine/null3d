@@ -5383,11 +5383,12 @@ describe('SketchRunner and quality presets', () => {
 				asked: 0,
 				readsRoom: false,
 			});
-			// Nor does WebGL2 without parallel compiles, where nothing builds ahead, and the probe
-			// would time the first frame's own compiles.
+			// WebGL2 asks too, since only the thread that draws knows whether its programs compile in
+			// the background, and there it times nothing without that. Without parallel compiles,
+			// nothing builds ahead.
 			expect(await presets(false, false, 'webgl2')).toEqual({
 				sizes: morphs(['low', 'medium', 'high']),
-				asked: 0,
+				asked: 1,
 				readsRoom: false,
 			});
 		},

@@ -1155,6 +1155,49 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 });
 
 describe('the WebGL2 scene renderer', () => {
+	it('times idle work only where programs compile in the background', async () => {
+		const timing = async (parallelCompile: boolean) => {
+			const { gl } = fakeContext(false, (name, args) => {
+				if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return {};
+				if (name === 'fenceSync') return {};
+				if (name === 'getSyncParameter') return (gl as unknown as { SIGNALED: number }).SIGNALED;
+				return undefined;
+			});
+			const canvas = {
+				width: 4,
+				height: 4,
+				addEventListener() {},
+				removeEventListener() {},
+			} as unknown as OffscreenCanvas;
+			const control = createControlBuffer(false);
+			const shaders = {
+				shaders: await loadGlslShaders(0),
+				onPreloaded() {},
+			} as unknown as DeviceShaderSet;
+			const renderer = webgl2Renderer(
+				canvas,
+				gl,
+				{
+					tier: 'webgl2',
+					scene: { memory: new WebAssembly.Memory({ initial: 1 }), control },
+					device: {
+						sharedUploads: true,
+						depth: 'reversed',
+						parallelCompile,
+						transparent: false,
+						multiDraw: true,
+					},
+					imageTable: undefined,
+				} as never,
+				shaders,
+				undefined,
+			);
+			return renderer.timeIdleWork();
+		};
+		expect(await timing(true)).toBeNumber();
+		expect(await timing(false)).toBeUndefined();
+	});
+
 	it('replays a load-only frame without its draws, and every other frame with them', async () => {
 		const { gl } = fakeContext();
 		const canvas = {

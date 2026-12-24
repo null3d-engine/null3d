@@ -64,8 +64,8 @@ export interface Renderer extends CanvasHolder {
 	readonly building: boolean;
 	/**
 	 * Submits work that asks the GPU for nothing and resolves with the ms until the GPU reports it
-	 * finished, or with undefined where no report came. Work queued before it, or a build that holds
-	 * the GPU's queue, delays the report.
+	 * finished, or with undefined where no report came, or where pipelines build in the frame. Work
+	 * queued before it, or a build that holds the GPU's queue, delays the report.
 	 */
 	timeIdleWork(): Promise<number | undefined>;
 	/**

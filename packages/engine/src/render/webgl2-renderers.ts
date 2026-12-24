@@ -283,8 +283,12 @@ class WebGL2SceneRenderer implements Renderer {
 		}
 	}
 
+	/**
+	 * Times idle work only where programs compile in the background. Where they compile in the
+	 * frame, nothing builds behind the frames, and a timing would measure the frame's own compiles.
+	 */
 	timeIdleWork(): Promise<number | undefined> {
-		return timeFence(this.gl);
+		return this.backend.parallelCompile ? timeFence(this.gl) : Promise.resolve(undefined);
 	}
 
 	/**

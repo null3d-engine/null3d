@@ -2275,16 +2275,16 @@ export class SketchRunner {
 	 * Asks the thread that draws to probe the builds' stalls while the first frame waits for its
 	 * pipelines, on a start that may build the other presets ahead (`BuildStallProbe`). A stall that
 	 * it finds stops the builds ahead before any frame shows. Where pipelines build in the frame, as
-	 * on WebGL2 without parallel compiles, nothing builds ahead, and a probe would time the first
-	 * frame's own compiles.
+	 * on WebGL2 without parallel compiles, the thread that draws times nothing, since a timing would
+	 * measure the first frame's own compiles. That thread knows its context's compiles only once it
+	 * made the context, after this ask, so the ask goes to every GPU path.
 	 */
 	private askStallProbe(): void {
 		if (
 			this.holdsFrames ||
 			this.sketch.quality.calibrateTo === undefined ||
 			this.quality.picked ||
-			this.aheadStalled() ||
-			!this.buildsInBackground()
+			this.aheadStalled()
 		)
 			return;
 		Atomics.store(this.sketch.control.slots, Slot.StallProbe, 1);
