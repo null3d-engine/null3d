@@ -1418,6 +1418,8 @@ pub(crate) struct FrameGraph {
     /// texture that moved to another slot holds the image that the slot held, not its own, so
     /// its readers bind it again and those that keep state start again, as with a new texture.
     textures_made: bool,
+    /// True while the plan or its sizes changed and the plan's textures are not made for it yet.
+    textures_due: bool,
     /// The canvas size the draw lists set last, or `(0, 0)` before any.
     canvas: (u32, u32),
     /// True when the builder's scene passes bind a shadow map.
@@ -1673,6 +1675,7 @@ impl FrameGraph {
             first_texture: ids.first_texture,
             made: Vec::new(),
             textures_made: false,
+            textures_due: false,
             canvas: (0, 0),
             layer_views: Vec::new(),
             made_views: 0,
@@ -5217,7 +5220,11 @@ impl FrameGraph {
             self.canvas = canvas;
         }
         self.refill &= !std::mem::take(&mut self.refill_served);
-        self.textures_made = (compiled || resized || rescaled) && self.make_textures(list)?;
+        // The need lasts until the textures are made. A plan that is refused here stays compiled, so
+        // the next frame would otherwise draw with textures that no list made.
+        self.textures_due |= compiled || resized || rescaled;
+        self.textures_made = self.textures_due && self.make_textures(list)?;
+        self.textures_due = false;
         // New textures hold no clouds, so the step marches with no history, into the history that
         // the frame draws.
         if self.textures_made
@@ -8645,6 +8652,19 @@ mod tests {
             Err(RecordError::GraphTexturesFull { limit: LAYER_VIEWS })
         );
         assert!(operands(&list, Op::CreateTexture).is_empty());
+    }
+
+    #[test]
+    fn a_plan_that_was_refused_is_refused_again_until_it_changes() {
+        let mut frames = layered(LAYER_VIEWS + 1);
+        let mut list = DrawList::with_capacity(4096);
+        for frame in 0..3 {
+            assert_eq!(
+                frames.prepare(&mut list, (64, 64), RenderScale::FULL),
+                Err(RecordError::GraphTexturesFull { limit: LAYER_VIEWS }),
+                "frame {frame} would draw with textures that no list made"
+            );
+        }
     }
 
     #[test]
