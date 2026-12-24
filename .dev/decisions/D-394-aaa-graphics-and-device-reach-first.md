@@ -30,7 +30,7 @@ The options look the same. The change is text only.
 
 ## Decision
 
-The README opens with AAA-quality graphics, then compatibility across devices and browsers. It gives no count of devices or browsers. Its "Where it runs" section names them. Its "Why null3D" section gives four points in this order: graphics, devices, performance and coding agents. The comparison with three.js stands in the Performance section and in the porting section.
+The README opens with AAA-quality graphics, then compatibility across devices and browsers. It gives no count of devices or browsers. Its "Where it runs" section names the browsers' GPU paths and the devices that pass the whole check. Its "Why null3D" section gives four points in this order: graphics, devices, performance and coding agents. The comparison with three.js stands in the Performance section and in the porting section.
 
 The docs home page opens with the same claims, and names four aims: AAA-quality graphics, wide device compatibility, speed and coding with agents. Its points follow that order. The third is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene.
 
@@ -42,9 +42,9 @@ Options rejected:
 
 - "Faster than three.js" with no limit. null3D loses S1-static, so the README says five of six scenes. The docs home page gives the S2 figures and links the table of every scene.
 - The speed claim first. The owner wants graphics and compatibility to stand first, and the comparison stays further down the page.
-- "Tested on every device". Some runs in the record have failed pages, and many devices have no run. The text says that one sketch runs on current computers, tablets and phones, and names the devices that the test pages run on.
+- "Tested on every device". Some runs in the record have failed pages, and many devices have no run. The text says that one sketch runs on current computers, tablets and phones, and names the devices that pass the whole check.
 - The older opening, "for games and apps with many moving objects". It describes one kind of scene and leaves out the graphics and the device reach.
 
 ## Consequences
 
-A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device joins the README's "Where it runs" section. The openings hold no device or browser count, so they do not change with it.
+A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A device that passes the whole check joins the README's "Where it runs" section. The openings hold no device or browser count, so they do not change with it.
