@@ -223,7 +223,8 @@ pub(crate) fn sky_left(shadows: &CloudShadows, clouded: Option<&Atmosphere>, sky
 /// on the ground at large, for the light that the ground sends on. `clouded` is the scene's sky with
 /// the clouds that cast them, unless `shadows` has its own. `scattered` is how much of the light that
 /// the clouds scatter the ground takes from the sky, which counts there and not here. `marched` tells
-/// that the clouds are drawn in depth.
+/// that the sky's clouds are drawn in depth. Clouds that the scene names for its shadows alone draw as
+/// flat planes everywhere.
 pub(crate) fn sun_left(
     shadows: &CloudShadows,
     clouded: Option<&Atmosphere>,
@@ -237,7 +238,10 @@ pub(crate) fn sun_left(
         (None, sky) => sky.map(|sky| &sky.clouds).filter(|clouds| clouds.on),
     };
     let sheet = match (layers, clouded) {
-        (Some(clouds), _) => Ceiling::of_layers(&over_ground(clouds, marched), height),
+        (Some(clouds), _) => {
+            let marched = marched && shadows.own.is_none();
+            Ceiling::of_layers(&over_ground(clouds, marched), height)
+        }
         (None, Some(sky)) => Ceiling::of_sky(sky, height),
         (None, None) => Ceiling::default(),
     };
@@ -575,6 +579,18 @@ mod tests {
                 );
             }
         }
+        // Clouds that a scene names for its shadows alone draw flat everywhere.
+        let named = |marched: bool| {
+            let mut cloudy = heaped(50.0, 0.7, 700.0, 0.4);
+            cloudy.clouds.layers[0].towers = 0.0;
+            let own = CloudShadows {
+                own: Some((cloudy.clouds, 0.0)),
+                ..shadows()
+            };
+            1.0 - sun_left(&own, None, cloudy.sun_position, 0.0, marched)
+        };
+        assert_eq!(named(true), named(false));
+        assert_eq!(named(false), lost(0.7, 700.0, false));
         // A layer without a height is flat on every path.
         assert_eq!(lost(0.4, 0.0, true), lost(0.4, 0.0, false));
     }
