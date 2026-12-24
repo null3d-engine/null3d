@@ -579,9 +579,18 @@ describe('the column’s shader', () => {
 		);
 	});
 
+	const constant = (name: string, source = read('fall.wgsl')) =>
+		Number(new RegExp(`const ${name}(?:: f32)? = ([0-9.]+);`).exec(source)?.[1]);
+
+	it('measures the column round and deep as the mesh builds it', () => {
+		const mesh = read('fall.ts');
+		for (const name of ['VEIL_START', 'DEPTH_GROWTH', 'COLUMN_DEPTH', 'TONGUE']) {
+			expect(constant(name)).toBeGreaterThan(0);
+			expect(constant(name), name).toBe(constant(name, mesh));
+		}
+	});
+
 	it('sizes the froth’s clumps by the speed of the path’s water', () => {
-		const constant = (name: string) =>
-			Number(new RegExp(`const ${name}: f32 = ([0-9.]+);`).exec(read('fall.wgsl'))?.[1]);
 		expect(constant('FALL_SPEED')).toBe(FALL_SPEED);
 		expect(constant('DRAG_TIME')).toBeCloseTo(FALL_SPEED / GRAVITY, 6);
 	});
