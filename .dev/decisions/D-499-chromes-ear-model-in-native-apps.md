@@ -3,7 +3,7 @@
 Status: decided and built for Android. The owner enabled it where possible. The owner listened on
 headphones: the ear filters crackled on a moving sound, which Chrome's panner shares, and the owner
 chose to smooth the ear filters for a moving sound in
-[D-516](D-516-smooth-ear-filters-for-a-moving-sound.md). A second listen is pending.
+[D-521](D-521-smooth-ear-filters-for-a-moving-sound.md). A second listen is pending.
 
 Summary: A native app places sounds around the head with a copy of Chrome's HRTF model, for the 16 loudest sounds from places. Steam Audio, the strongest library found, was not clearly better: a computed listener mixed up front and back in 34.6 of 100 cases with it and in 32.5 with Chrome's model. Its data is also about twenty times as large.
 
@@ -97,7 +97,7 @@ Rejected:
   ear filters place still knocks from the right place, front and back, and found no crackle on
   knocks or blasts; a moving sound with the ear filters crackled, and Chrome's panner has the
   same crackle. The owner chose to smooth the ear filters for a moving sound in
-  [D-516](D-516-smooth-ear-filters-for-a-moving-sound.md); no person has heard that change yet.
+  [D-521](D-521-smooth-ear-filters-for-a-moving-sound.md); no person has heard that change yet.
   The record is `bench/native-h2/sound/results/d499-high-pixel9.json`, with its raw log, judge and
   trial note beside it.
 - Chrome's newer code changes direction less often while a sound moves up or down. When Chrome releases it, the sound check fails, and the copy follows.

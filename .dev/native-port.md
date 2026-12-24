@@ -2404,7 +2404,7 @@ Sound has no picture, so it has three checks of its own:
   other way of panning. `bun run test:native-sound` checks both ways. With plain panning, no block of
   1,068 is over 0.02 dB from Chrome 156. With the ear filters, no block of 1,083 is over 0.56 dB, and
   the mean is 0.015 dB. The largest differences come where a sound moves, which the app smooths
-  ([D-516](decisions/D-516-smooth-ear-filters-for-a-moving-sound.md)), and where one shot replaces
+  ([D-521](decisions/D-521-smooth-ear-filters-for-a-moving-sound.md)), and where one shot replaces
   another, for a reason that is not known. `tests/native/sound-reference.json` keeps Chrome's levels.
   The same command holds the panner to Chrome's from 299 places, with one channel and with two.
   They go around the listener, straight above and below, a hair beside both, and through the top.
@@ -2417,7 +2417,7 @@ Sound has no picture, so it has three checks of its own:
   A sound that moves with the ear filters is smoothed, unlike Chrome. The wait of each ear moves
   from the previous block's to this block's across the 128 samples, and both of an ear's filters
   run every block so the one that stands idle keeps its history for the fade back to it
-  ([D-516](decisions/D-516-smooth-ear-filters-for-a-moving-sound.md)). Chrome steps the wait once
+  ([D-521](decisions/D-521-smooth-ear-filters-for-a-moving-sound.md)). Chrome steps the wait once
   per block and runs only the sounding filter, which gives a moving sound a crackle at the block
   rate that the owner heard in the first listen. In the circling engine scene the noise between
   the tones in 900-2000 Hz is -67.9 dB of the total against -65.4 dB for plain panning and -49.5 dB
@@ -2428,7 +2428,7 @@ Sound has no picture, so it has three checks of its own:
   device replays them. Both replays passed on an Android 16 emulator: 6,000 blocks are equal bit
   for bit, plain panning is within 0.018 dB in 1,068 blocks and the ear filters within 0.484 dB in
   1,083 blocks (at 3cfaa516, before the moving-sound smoothing of
-  [D-516](decisions/D-516-smooth-ear-filters-for-a-moving-sound.md)), the 13 MP3 files decode as
+  [D-521](decisions/D-521-smooth-ear-filters-for-a-moving-sound.md)), the 13 MP3 files decode as
   in Chrome, and the output opened and closed 20 times.
   The log is `bench/native-h2/sound/results/sound-android-emulator-3cfaa516.log`. The panner's
   299 places and the ear filters' 70 directions run on the computer alone.

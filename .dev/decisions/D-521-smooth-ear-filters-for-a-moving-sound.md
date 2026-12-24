@@ -1,4 +1,4 @@
-# D-516: A native app smooths the ear filters for a sound that moves
+# D-521: A native app smooths the ear filters for a sound that moves
 
 Status: decided and built for Android. The owner chose it after the first headphone listen; a second
 listen on headphones is pending.
