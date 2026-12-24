@@ -487,6 +487,22 @@ mod tests {
         assert!(share(20.0, 1.0) < share(50.0, 1.0) && share(50.0, 1.0) < share(90.0, 1.0));
     }
 
+    /// `a_sunset_under_clouds_dims_the_light_once_for_the_sun_and_once_for_the_clouds` in
+    /// tests/sky_maps.rs expects the scene's light to take these shares once.
+    #[test]
+    fn a_half_closed_sky_leaves_a_known_share_at_sunset() {
+        for (degrees, share) in [
+            (2.0, 0.682),
+            (0.0, 0.682),
+            (-2.0, 0.707),
+            (-4.0, 0.771),
+            (-7.0, 0.892),
+        ] {
+            let left = left(&shadows(), &plain(degrees, 0.5, 1.0)).sky;
+            assert!((left - share).abs() < 1e-3, "{degrees}: {left}");
+        }
+    }
+
     #[test]
     fn the_drawn_clouds_are_as_bright_as_the_model_counts_them() {
         // The light over the clear sky's, against the model's for the part of the sky they hide.

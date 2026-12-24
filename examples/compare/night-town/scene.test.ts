@@ -112,17 +112,25 @@ describe('Night town', () => {
 		expect(NIGHT_HOLD.count % LIGHTS_PER_BLOCK).toBe(0);
 	});
 
-	test('the look is the night of timeOfDay, with clearer air and the moon low down the street', () => {
+	test('the look is the night of timeOfDay under its own sky, with the moon low down the street', () => {
 		const night = timeOfDay(NIGHT_LOOK.time.hours, {
 			heading: NIGHT_LOOK.time.heading,
 			noonElevation: NIGHT_LOOK.time.noonElevation,
 		});
 		expect(night.sky.sunPosition).toEqual([...NIGHT_LOOK.sky.sunPosition]);
-		// Less haze than the time of day's own sky, so the sky stays dark and blue over the town.
-		expect(NIGHT_LOOK.sky.turbidity).toBeLessThan(night.sky.turbidity);
-		expect(NIGHT_LOOK.sky.mieCoefficient).toBeLessThan(night.sky.mieCoefficient as number);
-		expect(night.skyIntensity).toBeCloseTo(NIGHT_LOOK.skyIntensity, 12);
-		expect(night.light.direction).toEqual([...NIGHT_LOOK.moon.direction]);
+		// The haze's light grows with both numbers. The town's sky holds less of it than the time of
+		// day's own sky, so it stays dark and blue over the town.
+		const haze = (sky: { turbidity: number; mieCoefficient?: number }) =>
+			sky.turbidity * (sky.mieCoefficient as number);
+		expect(haze(NIGHT_LOOK.sky)).toBeLessThan(0.85 * haze(night.sky));
+		// The town's air scatters more of the moon's light than the clear air that the time of day has
+		// under a low moon. The same factor would light the town too much, so the town has its own.
+		expect(NIGHT_LOOK.sky.rayleigh).toBeGreaterThan(night.sky.rayleigh as number);
+		expect(NIGHT_LOOK.skyIntensity).toBeLessThan(night.skyIntensity);
+		expect(NIGHT_LOOK.skyIntensity).toBeCloseTo(0.002284, 6);
+		night.light.direction.forEach((c, k) => {
+			expect(c).toBeCloseTo(NIGHT_LOOK.moon.direction[k] as number, 12);
+		});
 		expect(night.light.color).toEqual([...NIGHT_LOOK.moon.color]);
 		expect(night.light.intensity).toBe(NIGHT_LOOK.moon.intensity);
 		expect(night.exposure).toBe(NIGHT_LOOK.exposure);

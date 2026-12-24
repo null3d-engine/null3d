@@ -187,6 +187,13 @@ function fakeCamera(): {
 	};
 }
 
+/** A number as a half float holds it, for numbers that are not tiny. */
+function half(value: number): number {
+	if (value === 0) return 0;
+	const step = 2 ** (Math.floor(Math.log2(Math.abs(value))) - 10);
+	return Math.round(value / step) * step;
+}
+
 /** A short river, from (0, 0) to (10, 0). */
 const RIVER = {
 	kind: 'river',
@@ -577,6 +584,116 @@ describe('the water at a point', () => {
 		expect(sample[2]).toBe(0);
 		water.currentAt(50.25, 8.75, current);
 		expect(current).toEqual([0, 0]);
+		water.destroy();
+	});
+
+	it('follows the wave that the wind lifts, and tells a view what it needs to draw it', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 0 },
+			size: 0,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt(_place: ArrayLike<number>, out: { [index: number]: number }) {
+				out[0] = 3;
+				out[1] = 4;
+			},
+		} as unknown as NonNullable<WaterOptions['wind']>;
+		const context = fakeContext('medium');
+		const still = waterOn(context, { ripple: 0.2, waveAmplitude: 0.5 });
+		const calm = still.surfaceHeight(3.25, 0.75, 1.5);
+		still.destroy();
+		const water = waterOn(context, { ripple: 0.2, waveAmplitude: 0.5, wind });
+		const sample = new Float64Array(6);
+		water.sampleAt([3.25, 0.75, 1.5], sample);
+		// The air moves at 5 m/s, and its direction shifts the crest.
+		const height = 0.5 * 0.035 * 5;
+		const phase = 3 * 0.919 + 4 * 0.394;
+		const wave = Math.sin((3.25 * 0.7 + 0.75 * 0.3) * 0.5 + 1.5 * 2 + phase);
+		expect(sample[0] as number).toBeCloseTo(calm + height * wave, 9);
+		expect(water.surfaceHeight(3.25, 0.75, 1.5)).toBeCloseTo(sample[0] as number, 9);
+		expect(sample[3] as number).toBeCloseTo(0.2 * 0.5, 9);
+		expect(sample[4] as number).toBeCloseTo(height, 9);
+		expect(sample[5] as number).toBeCloseTo(phase, 9);
+		water.destroy();
+	});
+
+	it('keeps the time of a sent gust exact in the half-float texture that the surface reads', () => {
+		const settings = [1, 1, 1, 0];
+		// A gust sent after an hour, when a half float alone would hold the time to 2 seconds.
+		const sent = [10.5, -3.25, 6, 3601.359375];
+		const wind = {
+			texture: { layer: 0 },
+			size: 0,
+			air: { base: settings, gust: settings, swirl: settings, sent, surge: settings },
+			steadyAt() {},
+		} as unknown as NonNullable<WaterOptions['wind']>;
+		const context = fakeContext('medium');
+		const made: { data: Float32Array }[] = [];
+		(context.ctx.textures as { fromData: unknown }).fromData = (options: {
+			data: Float32Array;
+		}) => {
+			made.push(options);
+			return { bytes: 4, destroy() {} };
+		};
+		const water = waterOn(context, { wind });
+		const data = made.find(({ data }) => data.length === 20 && data[14] === 6)
+			?.data as Float32Array;
+		const texels = [...data].map(half);
+		expect((texels[15] as number) + (texels[11] as number)).toBe(3601.359375);
+		expect(texels.slice(12, 15)).toEqual([10.5, -3.25, 6]);
+		water.destroy();
+	});
+
+	it('refuses a wind field that cannot give the page its steady air', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 0 },
+			size: 0,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+		} as unknown as NonNullable<WaterOptions['wind']>;
+		expect(() => waterOn(fakeContext('medium'), { wind })).toThrow('steadyAt');
+	});
+
+	it('tells a view that the waves lie flat where a river meets a lake', () => {
+		const context = fakeContext('medium');
+		const water = waterOn(context, {
+			ripple: 1,
+			waveAmplitude: 1,
+			shapes: [
+				{
+					kind: 'river',
+					middle: [
+						[0, 0],
+						[20, 0],
+					],
+					halfWidth: 2,
+					depth: 0.6,
+					speed: 0.5,
+				},
+				{
+					kind: 'lake',
+					shore: [
+						[14, -10],
+						[34, -10],
+						[34, 10],
+						[14, 10],
+					],
+					depth: 1,
+				},
+			],
+		});
+		const sample = new Float64Array(6);
+		let flattest = 1;
+		for (let x = 2; x < 30; x += 0.25) {
+			water.sampleAt([x, 0, 1.5], sample);
+			const factor = sample[3] as number;
+			// Waves whose factor is small stand no higher than that share of the open water's waves.
+			expect(Math.abs(sample[0] as number)).toBeLessThanOrEqual(factor * 0.05 + 1e-9);
+			flattest = Math.min(flattest, factor);
+		}
+		expect(flattest).toBeLessThan(0.1);
+		water.sampleAt([4, 0, 1.5], sample);
+		expect(sample[3]).toBeGreaterThan(0.9);
 		water.destroy();
 	});
 

@@ -12,11 +12,11 @@ import { interact } from '../lib/interact';
 import {
 	applyCloudPreset,
 	DAY,
-	DAY_GRADE,
 	DUSK_STOPS,
 	EYE,
+	GRADE_STEPS,
+	gradeAt,
 	LAYERS,
-	NIGHT_GRADE,
 	NIGHT_LIFT,
 	NIGHT_MOON,
 	NIGHT_STOPS,
@@ -39,7 +39,7 @@ export default defineSketch(
 	async (ctx) => {
 		const { scene, post, page, quality } = ctx;
 		applyCloudPreset(quality);
-		post.set({ bloom: false, vignette: false, grading: DAY_GRADE });
+		post.set({ bloom: false, vignette: false, grading: gradeAt(0) });
 		const camera = scene.createPerspectiveCamera({ fov: 28, near: 0.1, far: 100, position: EYE });
 		camera.lookAt(...TARGET);
 		scene.setActiveCamera(camera);
@@ -85,7 +85,7 @@ export default defineSketch(
 
 		let state: CloudControls = START_STATE;
 		const clock: CloudClock = { hour: START_STATE.hour, cloud: 0, drift: 0 };
-		let nightGraded = false;
+		let graded = 0;
 		let posted = Number.NEGATIVE_INFINITY;
 		const postPanel = (now: number) => {
 			posted = now;
@@ -110,20 +110,22 @@ export default defineSketch(
 				sky.sunIntensity = day.atmosphere.sunIntensity;
 				sky.moonIntensity = day.atmosphere.moonIntensity * NIGHT_MOON;
 				sky.stars = day.atmosphere.stars;
-				// The extra stops grow from just before sunset through the blue hour, and the night
-				// stops join once the sun is deep below the horizon, so the moonlit sea stays visible.
+				// The extra stops grow from sunset into the blue hour, and close before the
+				// moon's light grows, so the picture only darkens until night. The night stops join once
+				// the sun is deep below the horizon, so the moonlit sea stays visible.
 				const below = -math.radToDeg(Math.asin(day.atmosphere.sunPosition[1]));
-				const dusk = math.smoothstep(below, -3, 6) * (1 - math.smoothstep(below, 9, 14));
+				const nightfall = math.smoothstep(below, 5, 12);
+				const dusk = math.smoothstep(below, 0, 7) * (1 - nightfall);
 				const night = math.smoothstep(below, 9, 16);
 				cloudSettings(clock, state, sky);
 				// The view rises above the cloud tops as night falls, so the moon's light shows on the
 				// tops instead of leaving the camera under a dark base.
 				sky.altitude = state.altitude + night * NIGHT_LIFT;
 				scene.setBackground(background);
-				const wantNightGrade = night > 0.5;
-				if (wantNightGrade !== nightGraded) {
-					nightGraded = wantNightGrade;
-					post.set({ grading: nightGraded ? NIGHT_GRADE : DAY_GRADE });
+				const step = Math.round(nightfall * GRADE_STEPS);
+				if (step !== graded) {
+					graded = step;
+					post.set({ grading: gradeAt(step / GRADE_STEPS) });
 				}
 				// As night falls the view rises above the tops and looks down on them, so the moon's
 				// light shows on the faces that the camera sees.

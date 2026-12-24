@@ -19,13 +19,12 @@
 // run its synchronous calls. A test compares the two.
 
 /**
- * The first value of `null3d::noise`'s `pcg3d` hash, as a signed whole number. The library returns
- * three, but value noise reads only the first, and this form makes no tuple and no closure.
+ * The top 24 bits of the first value of `null3d::noise`'s `pcg3d` hash. The library returns three
+ * values, but value noise reads only the first, and this form makes no tuple and no closure.
  *
- * Each step keeps its number in the 32 bits that a whole number holds. The hash is the same 32 bits
- * either way, and the top 24 come out the same. Read as unsigned, about half of them pass the
- * largest number that the browser keeps in the value itself, and it makes an object of each such
- * number it returns. So the steps wrap with `| 0` rather than `>>> 0`.
+ * The browser keeps a whole number of up to 30 bits in the value itself, and makes an object of a
+ * larger one that a function returns. The noise reads the top 24 bits alone, so the hash returns
+ * those, and no call makes an object.
  */
 export function lattice(x: number, y: number, z: number): number {
 	let px = (Math.imul(x, 1664525) + 1013904223) | 0;
@@ -40,12 +39,15 @@ export function lattice(x: number, y: number, z: number): number {
 	px = (px + Math.imul(py, pz)) | 0;
 	py = (py + Math.imul(pz, px)) | 0;
 	pz = (pz + Math.imul(px, py)) | 0;
-	return px;
+	return px >>> 8;
 }
 
-/** A number from 0 up to 1 made from the top 24 bits of a hash. */
+/** One more than the largest number that `lattice` returns. */
+const LATTICE_END = 16777216;
+
+/** A hash as a number from 0 up to 1. */
 function toUnit(hash: number): number {
-	return (hash >>> 8) / 16777216;
+	return hash / LATTICE_END;
 }
 
 /** Perlin's fade curve, flat at both ends. */
@@ -58,13 +60,15 @@ function blend(a: number, b: number, t: number): number {
 	return a + (b - a) * t;
 }
 
-/** A value noise corner's number: the hash's first value, from 0 up to 1. */
-function corner(x: number, y: number, z: number): number {
-	return toUnit(lattice(x, y, z));
-}
-
-/** `null3d::noise`'s value noise in 3D, from 0 to 1. */
-export function value3(px: number, py: number, pz: number): number {
+/**
+ * `null3d::noise`'s value noise in 3D at the point that the first three numbers of `at` hold, written
+ * into the fourth, from 0 to 1. The list carries the fractions, since the browser makes an object of
+ * each fraction that passes into or out of a call that it does not inline.
+ */
+function noise(at: Float64Array): void {
+	const px = at[0] as number;
+	const py = at[1] as number;
+	const pz = at[2] as number;
 	const fx = Math.floor(px);
 	const fy = Math.floor(py);
 	const fz = Math.floor(pz);
@@ -73,18 +77,30 @@ export function value3(px: number, py: number, pz: number): number {
 	const w = fade(pz - fz);
 	const near = blend(
 		blend(
-			blend(corner(fx, fy, fz), corner(fx + 1, fy, fz), u),
-			blend(corner(fx, fy + 1, fz), corner(fx + 1, fy + 1, fz), u),
+			blend(lattice(fx, fy, fz), lattice(fx + 1, fy, fz), u),
+			blend(lattice(fx, fy + 1, fz), lattice(fx + 1, fy + 1, fz), u),
 			v,
 		),
 		blend(
-			blend(corner(fx, fy, fz + 1), corner(fx + 1, fy, fz + 1), u),
-			blend(corner(fx, fy + 1, fz + 1), corner(fx + 1, fy + 1, fz + 1), u),
+			blend(lattice(fx, fy, fz + 1), lattice(fx + 1, fy, fz + 1), u),
+			blend(lattice(fx, fy + 1, fz + 1), lattice(fx + 1, fy + 1, fz + 1), u),
 			v,
 		),
 		w,
 	);
-	return near;
+	at[3] = near / LATTICE_END;
+}
+
+/** The point that the noise reads, and the value that it answers with. */
+const noiseAt = new Float64Array(4);
+
+/** `null3d::noise`'s value noise in 3D, from 0 to 1. */
+export function value3(px: number, py: number, pz: number): number {
+	noiseAt[0] = px;
+	noiseAt[1] = py;
+	noiseAt[2] = pz;
+	noise(noiseAt);
+	return noiseAt[3] as number;
 }
 
 /**
@@ -262,6 +278,10 @@ export interface FieldState {
 
 /** The height over which the air slows to the ground, in meters. */
 export const GROUND_HEIGHT = 2;
+/** The height that the grid and the readers sample the air at, where it moves at its full speed. */
+const FULL_HEIGHT = 100;
+/** How long a gust that a page sent keeps its strength for a reader without a grid, in seconds. */
+const SENT_LIFE = 8;
 /** How long a push lasts before it has faded away, in seconds. */
 export const PUSH_LIFE = 3;
 /** The pushes that the field holds: the newest replaces the oldest. */
@@ -306,106 +326,99 @@ export function defaultFieldState(): FieldState {
 }
 
 /**
- * The height's factor of the wind, from 1 at the top to `1 - ground` at the ground, so a plant's
- * crown moves more than its base.
+ * The place and the time that a call asks about: x, y, z, the time, and the share of its full speed
+ * that the air has at that height.
  */
+const scratchPlace = new Float64Array(5);
+
+/** Writes the share of its full speed that the air has at the height in `place` into its last number. */
+function slow(state: FieldState, place: Float64Array): void {
+	place[4] = 1 - state.ground * Math.exp(-Math.max(place[1] as number, 0) / GROUND_HEIGHT);
+}
+
+/** The share of its full speed that the air has at a height, slower near the ground. */
 export function profile(state: FieldState, y: number): number {
-	return 1 - state.ground * Math.exp(-Math.max(y, 0) / GROUND_HEIGHT);
-}
-
-/** The longest that one long gust and the calm after it last, in seconds. */
-function surgeLongest(state: FieldState): number {
-	return SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST;
+	scratchPlace[1] = y;
+	slow(state, scratchPlace);
+	return scratchPlace[4] as number;
 }
 
 /**
- * The time from one long gust's slot to the next, in seconds: the set time, or the longest gust and
- * its calm when the set time is shorter. Each slot holds one gust.
+ * The long gust's air at the time in `place`, in meters a second, written into `out` as x and z.
+ *
+ * Time falls into slots, and each slot holds one gust with its calm. A slot lasts the set time, or as
+ * long as the longest gust when that is longer, so a gust ends before the next slot starts, and only
+ * the gust of the time's own slot blows. Its start within the slot, its hold and its heading come
+ * from integer hashes of the slot and the seed, which the shaders hash in the same way. The gusts
+ * blow from the two sides of the wind in turn, each at least about a third of the turn from it, so
+ * each gust comes from a new direction. It rises straight, holds, and falls straight, while a slow
+ * noise makes its strength pulse.
  */
-export function surgeCycle(state: FieldState): number {
-	return Math.max(state.surgeEvery, surgeLongest(state));
-}
-
-/**
- * One long gust of the schedule, which `surgeOf` writes in place: the time it starts, how long it
- * holds, and its heading in radians.
- */
-export interface Surge {
-	start: number;
-	hold: number;
-	heading: number;
-}
-
-/**
- * Writes the long gust of slot `k` into `out`. Its start within the slot, its hold and its heading
- * come from integer hashes of the slot and the seed, which the shaders hash in the same way. The
- * gusts blow from the two sides of the wind in turn, each at least about a third of the turn from
- * it, so each gust comes from a new direction.
- */
-export function surgeOf(state: FieldState, cycle: number, k: number, out: Surge): Surge {
+function surgeAir(state: FieldState, place: Float64Array, out: Float64Array): void {
+	out[0] = 0;
+	out[1] = 0;
+	if (state.surgeStrength <= 0) return;
+	const t = place[3] as number;
+	const longest = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD) + SURGE_FALL + SURGE_REST;
+	const cycle = Math.max(state.surgeEvery, longest);
+	const slot = Math.floor(t / cycle);
 	const seed = Math.floor(state.seed);
-	const offset = toUnit(lattice(k, 1, seed));
-	const stretch = toUnit(lattice(k, 2, seed));
-	const veer = toUnit(lattice(k, 3, seed));
-	out.start = k * cycle + offset * (cycle - surgeLongest(state));
-	out.hold = state.surgeHold * (1 + SURGE_SPREAD * (2 * stretch - 1));
-	const side = (k & 1) === 0 ? 1 : -1;
-	out.heading =
-		state.heading + state.surgeTurn * side * (SURGE_LEAST_TURN + (1 - SURGE_LEAST_TURN) * veer);
-	return out;
-}
-
-/**
- * How far a long gust has risen `age` seconds after it starts, from 0 to 1: a straight rise, the
- * hold and a straight fall.
- */
-export function surgeLevel(age: number, hold: number): number {
-	const rise = Math.min(1, Math.max(0, age / SURGE_RISE));
-	const fall = Math.min(1, Math.max(0, (SURGE_RISE + hold + SURGE_FALL - age) / SURGE_FALL));
-	return Math.min(rise, fall);
-}
-
-/** The long gust's pulse at time `t`: a slow noise from 0.8 to 1.2. */
-function surgeFlicker(state: FieldState, t: number): number {
-	const at = t * 1.3;
-	const whole = Math.floor(at);
-	const f = at - whole;
-	const seed = Math.floor(state.seed);
-	const a = toUnit(lattice(whole, 4, seed));
-	const b = toUnit(lattice(whole + 1, 4, seed));
-	return 0.8 + 0.4 * blend(a, b, f * f * (3 - 2 * f));
-}
-
-/** The gust that the velocity works out, kept so that a sample allocates nothing. */
-const scratchSurge: Surge = { start: 0, hold: 0, heading: 0 };
-
-/**
- * The long gust's strength at time `t` in meters a second, with its heading written into
- * `scratchSurge`. A slot's gust ends before the next slot starts, so only the gust of the time's
- * own slot blows.
- */
-function surgeStrengthAt(state: FieldState, t: number): number {
-	if (state.surgeStrength <= 0) return 0;
-	const cycle = surgeCycle(state);
-	const surge = surgeOf(state, cycle, Math.floor(t / cycle), scratchSurge);
-	const level = surgeLevel(t - surge.start, surge.hold);
-	if (level <= 0) return 0;
-	return level * state.surgeStrength * surgeFlicker(state, t);
-}
-
-/** The stream function of the swirl, in noise cells, at a place and a time. */
-function stream(state: FieldState, x: number, y: number, z: number, t: number): number {
-	const drift = state.swirlDrift * t;
-	return value3(
-		x * state.swirlScale + drift + state.seed,
-		y * state.swirlScale,
-		z * state.swirlScale + drift * 0.5,
+	const age = t - slot * cycle - toUnit(lattice(slot, 1, seed)) * (cycle - longest);
+	const stretch = 2 * toUnit(lattice(slot, 2, seed)) - 1;
+	const lasts = SURGE_RISE + state.surgeHold * (1 + SURGE_SPREAD * stretch) + SURGE_FALL;
+	const level = Math.min(1, age / SURGE_RISE, (lasts - age) / SURGE_FALL);
+	if (level <= 0) return;
+	const side = (slot & 1) === 0 ? 1 : -1;
+	const veer = SURGE_LEAST_TURN + (1 - SURGE_LEAST_TURN) * toUnit(lattice(slot, 3, seed));
+	const heading = state.heading + state.surgeTurn * side * veer;
+	const beat = Math.floor(t * 1.3);
+	const f = t * 1.3 - beat;
+	const pulse = blend(
+		toUnit(lattice(beat, 4, seed)),
+		toUnit(lattice(beat + 1, 4, seed)),
+		f * f * (3 - 2 * f),
 	);
+	const strength = level * state.surgeStrength * (0.8 + 0.4 * pulse);
+	out[0] = Math.cos(heading) * strength;
+	out[1] = Math.sin(heading) * strength;
 }
+
+/**
+ * The slopes of the swirl's stream function across the ground at a place and a time, each over one
+ * short step in noise cells, written into `out`: the slope along z, then the one along x.
+ */
+function swirlSlopes(state: FieldState, place: Float64Array, out: Float64Array): void {
+	const scale = state.swirlScale;
+	const drift = state.swirlDrift * (place[3] as number);
+	const x = (place[0] as number) * scale + drift + state.seed;
+	const z = (place[2] as number) * scale + drift * 0.5;
+	noiseAt[1] = (place[1] as number) * scale;
+	noiseAt[0] = x;
+	noiseAt[2] = z + CURL_STEP;
+	noise(noiseAt);
+	const front = noiseAt[3] as number;
+	noiseAt[2] = z - CURL_STEP;
+	noise(noiseAt);
+	const back = noiseAt[3] as number;
+	noiseAt[2] = z;
+	noiseAt[0] = x + CURL_STEP;
+	noise(noiseAt);
+	const right = noiseAt[3] as number;
+	noiseAt[0] = x - CURL_STEP;
+	noise(noiseAt);
+	const left = noiseAt[3] as number;
+	const across = (2 * CURL_STEP) / scale;
+	out[0] = (front - back) / across;
+	out[1] = (right - left) / across;
+}
+
+/** The long gust's air, then the swirl's two slopes, kept so that a sample allocates nothing. */
+const scratchPair = new Float64Array(2);
 
 /**
  * The air's velocity at a world place and a sketch time, in meters a second, written into `out` as
- * `[x, y, z]`. It allocates nothing and reads no state that a frame changes.
+ * `[x, y, z]`. It reads no state that a frame changes. A caller that asks in every frame gives its
+ * numbers in a list, through `steadyVelocity`.
  */
 export function analyticVelocity(
 	state: FieldState,
@@ -416,18 +429,38 @@ export function analyticVelocity(
 	t: number,
 	out: [number, number, number],
 ): [number, number, number] {
-	const height = profile(state, y);
+	scratchPlace[0] = x;
+	scratchPlace[1] = y;
+	scratchPlace[2] = z;
+	scratchPlace[3] = t;
+	velocityAt(state, pushes, scratchPlace, out);
+	return out;
+}
+
+/**
+ * The air's velocity at `place`, which holds x, y, z and the time, written into `out` as x, y and z.
+ * It takes a fifth number in `place` for its own use, and allocates nothing.
+ */
+function velocityAt(
+	state: FieldState,
+	pushes: readonly (Push | undefined)[],
+	place: Float64Array,
+	out: { [index: number]: number },
+): void {
+	const x = place[0] as number;
+	const z = place[2] as number;
+	const t = place[3] as number;
+	slow(state, place);
+	const height = place[4] as number;
 	const cos = Math.cos(state.heading);
 	const sin = Math.sin(state.heading);
 	let vx = cos * state.speed * height;
 	let vz = sin * state.speed * height;
 
 	// The long gust blows the same at every place.
-	const surge = surgeStrengthAt(state, t) * height;
-	if (surge !== 0) {
-		vx += Math.cos(scratchSurge.heading) * surge;
-		vz += Math.sin(scratchSurge.heading) * surge;
-	}
+	surgeAir(state, place, scratchPair);
+	vx += (scratchPair[0] as number) * height;
+	vz += (scratchPair[1] as number) * height;
 
 	// The gust: a wave of turns that travels along the heading, so the air curls as it passes. The
 	// turns are rings about the gust's center and depend only on the distance to it, so a ring of
@@ -447,13 +480,9 @@ export function analyticVelocity(
 
 	// The swirl: the curl of one stream function in the ground plane, so the air turns without
 	// piling up. `psi` varies slowly, so a short step measures the slope.
-	const step = CURL_STEP / state.swirlScale;
-	const front = stream(state, x, y, z + step, t);
-	const back = stream(state, x, y, z - step, t);
-	const right = stream(state, x + step, y, z, t);
-	const left = stream(state, x - step, y, z, t);
-	vx += ((front - back) / (2 * step)) * state.swirl * height;
-	vz -= ((right - left) / (2 * step)) * state.swirl * height;
+	swirlSlopes(state, place, scratchPair);
+	vx += (scratchPair[0] as number) * state.swirl * height;
+	vz -= (scratchPair[1] as number) * state.swirl * height;
 
 	// The pushes and the gust: a vortex around each push, which fades as it ages, or a wave about a
 	// center that travels along the heading for the gust. The walk over the ring is the mirror of
@@ -492,7 +521,56 @@ export function analyticVelocity(
 	out[0] = vx;
 	out[1] = 0;
 	out[2] = vz;
-	return out;
+}
+
+/** No pushes, for the air that a reader works out from the settings alone. */
+const NO_PUSHES: readonly Push[] = [];
+/** The air at the asked place, kept so that a call allocates nothing. */
+const scratchAir = new Float64Array(3);
+
+/**
+ * The steady air over the ground at a place and a time, in meters a second, written into `out` as x
+ * and z. `place` holds x, z and the time. It is the air that the shaders' steady field gives a reader
+ * from the settings alone: the base wind, the traveling gust, the long gusts, the swirl, and the gust
+ * that a page sent, but no push and no wake, which only the grid holds.
+ */
+export function steadyVelocity(
+	state: FieldState,
+	sent: WindReading['sent'],
+	place: ArrayLike<number>,
+	out: { [index: number]: number },
+): void {
+	const x = place[0] as number;
+	const z = place[1] as number;
+	const t = place[2] as number;
+	scratchPlace[0] = x;
+	scratchPlace[1] = FULL_HEIGHT;
+	scratchPlace[2] = z;
+	scratchPlace[3] = t;
+	velocityAt(state, NO_PUSHES, scratchPlace, scratchAir);
+	let vx = scratchAir[0] as number;
+	let vz = scratchAir[2] as number;
+	const strength = sent[2];
+	const age = t - sent[3];
+	if (strength !== 0 && age >= 0 && age < SENT_LIFE) {
+		// The sent gust: the traveling gust's wave from the place where it was sent, which wanes.
+		const travel = state.gustSpeed * age;
+		const gx = (x - sent[0] - Math.cos(state.heading) * travel) / state.gustRadius;
+		const gz = (z - sent[1] - Math.sin(state.heading) * travel) / state.gustRadius;
+		const reach = gx * gx + gz * gz;
+		if (reach < 9) {
+			const wave =
+				Math.exp(-reach) *
+				Math.cos(Math.sqrt(reach) * state.gustWave) *
+				strength *
+				(1 - age / SENT_LIFE) *
+				(scratchPlace[4] as number);
+			vx += gz * wave;
+			vz -= gx * wave;
+		}
+	}
+	out[0] = vx;
+	out[1] = vz;
 }
 
 /** The divergence of the field at a place and a time, in a second, measured over a short step. */
