@@ -32,7 +32,7 @@ use null3d_gpu::drawlist::{
 use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::bloom::bytes_of;
-use crate::cloud_layers::{CloudLayer, CloudLayers, LayersUniform, MOST_LAYERS};
+use crate::cloud_layers::{CloudLayers, MOST_LAYERS};
 use crate::frame::{LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler};
 use crate::physical_sky::{
     Atmosphere, BOTTOM_RADIUS, SkyUniform, UNIFORM_BYTES, cloud_group, unit,
@@ -50,46 +50,6 @@ const FADE_TO: f32 = 0.208;
 /// Where the volumetric tier's clouds without a height of their own start and end, as shares of the
 /// height that the shadows give them: the slab that `null3d::cloud_volume` marches.
 const SLAB: [f32; 2] = [0.55, 1.45];
-/// How the mean light that the volumetric fog takes under one way to draw clouds follows from their
-/// coverage and depth. Land past the shadows' reach reads its mean from the map.
-#[derive(Clone, Copy, Debug)]
-struct MeanShade {
-    /// The coverages at which the clouds start to hide the sun and hide it everywhere: their noise
-    /// seldom leaves the middle of its range.
-    covers: [f32; 2],
-    /// The mean depth of a cloud as a share of its full depth, for thin clouds.
-    fill: f32,
-    /// The mean depth that ever thicker clouds come near. A flat cloud has a wide soft rim, which
-    /// stays thin however thick its middle is.
-    most: f32,
-}
-
-/// The layers that the map marches, and those that it takes as flat sheets.
-const MARCHED_LAYER: MeanShade = MeanShade {
-    covers: [0.24, 0.92],
-    fill: 0.6,
-    most: f32::INFINITY,
-};
-const FLAT_LAYER: MeanShade = MeanShade {
-    covers: [0.145, 1.1],
-    fill: 0.94,
-    most: 4.24,
-};
-/// The same two for the clouds that the sky draws without a height.
-const MARCHED_PLAIN: MeanShade = MeanShade {
-    covers: [0.4, 0.76],
-    fill: 0.6,
-    most: f32::INFINITY,
-};
-const FLAT_PLAIN: MeanShade = MeanShade {
-    covers: [0.16, 1.09],
-    fill: 0.36,
-    most: 30.0,
-};
-
-/// The optical depth, at a density of 1, of a full unit of the clouds that the sky draws without a
-/// height, as the map's shader has it.
-const PLAIN_DEPTH: f32 = 12.0;
 /// How many times the drawn depth of a cloud its shade counts. The sky draws every cloud thinner than
 /// a real one, so that a march finds its edges. With this factor the shade agrees with the eye: a
 /// cloud that hides the blue behind it leaves the ground little of the sun, and a veil leaves most.
@@ -273,109 +233,6 @@ fn casting(settings: &SceneSettings) -> Option<(&CloudShadows, Atmosphere, u32)>
         ));
     }
     Some((shadows, sky?, settings.cloud_steps()))
-}
-
-/// The light that a cloud of the optical depth `depth` straight up passes on to the ground under a
-/// sun whose height has the sine `up`, as the map's shader works it out.
-fn cloud_passes(depth: f32, up: f32) -> f32 {
-    const TURNED_BACK: f32 = 0.135;
-    let third = 2.0 / 3.0;
-    let passed =
-        third + up + (third - up) * (-depth * TURNED_BACK * (2.0 - TURNED_BACK) / up).exp();
-    passed / (2.0 * third + TURNED_BACK * depth)
-}
-
-impl MeanShade {
-    /// The mean light, under a sun whose height has the sine `up`, that clouds of the coverage
-    /// `cover` and the optical depth `depth` straight up pass on to the ground.
-    fn passes(&self, shadows: &CloudShadows, cover: f32, depth: f32, up: f32) -> f32 {
-        let thin = depth * self.fill;
-        let depth = if self.most.is_finite() {
-            self.most * (1.0 - (-thin / self.most).exp())
-        } else {
-            thin
-        };
-        let [from, to] = self.covers;
-        1.0 - smoothstep(from, to, cover) * (1.0 - cloud_passes(depth * depth_factor(shadows), up))
-    }
-
-    /// The rule for `layer`, where the map takes `steps` through the clouds that it marches.
-    fn of_layer(layer: &CloudLayer, steps: u32) -> Self {
-        if steps > 0 && layer.thickness > 0.0 {
-            MARCHED_LAYER
-        } else {
-            FLAT_LAYER
-        }
-    }
-
-    /// The rule for the clouds without a height.
-    fn of_plain(steps: u32) -> Self {
-        if steps > 0 { MARCHED_PLAIN } else { FLAT_PLAIN }
-    }
-}
-
-/// The share of the sun's light that the clouds of `settings` leave to the air round `camera`: 1
-/// without cloud shadows.
-pub(crate) fn light_through(settings: &SceneSettings, camera: [f32; 3]) -> f32 {
-    let [x, y, z, _] = settings.sun_direction();
-    casting(settings).map_or(1.0, |(shadows, sky, steps)| {
-        mean_light(shadows, &sky, steps, [-x, -y, -z], camera)
-    })
-}
-
-/// The optical depth straight up of a full cloud among those that `sky` draws without a height.
-fn plain_depth(sky: &Atmosphere) -> f32 {
-    PLAIN_DEPTH * sky.cloud_density
-}
-
-/// The share of the light from `sun` that the clouds of `sky` leave to the air round `camera`. The
-/// volumetric fog's sunlight takes this one value for the whole view. It is the mean over the clouds
-/// near the sun as the camera sees it, worked out from each layer's coverage there and its depth. It
-/// follows the banks and gaps of a wide cloud field, and changes slowly under small clouds, so no
-/// single cloud's edge makes the fog blink.
-fn mean_light(
-    shadows: &CloudShadows,
-    sky: &Atmosphere,
-    steps: u32,
-    sun: [f32; 3],
-    camera: [f32; 3],
-) -> f32 {
-    let [sx, sy, sz] = unit(sun);
-    let strength = strength_of(shadows, sy);
-    if strength <= 0.0 {
-        return 1.0;
-    }
-    let at = sky.place_of(camera);
-    let height = at[1] as f32;
-    let open = |shade: MeanShade, cover: f32, depth: f32, base: f32, top: f32| {
-        let top = top.max(base + LEAST_DEPTH);
-        let above = ((top - height) / (top - base)).clamp(0.0, 1.0);
-        1.0 - above * (1.0 - shade.passes(shadows, cover, depth, sy))
-    };
-    let mut through = 1.0;
-    if sky.clouds.on {
-        let values = LayersUniform::of(&sky.clouds, sky.time, 1.0, at);
-        let covers = values.covers([sx / sy, sz / sy]);
-        for (layer, cover) in sky.clouds.drawn().iter().zip(covers) {
-            let base = layer.base * 1e-3;
-            let top = base + layer.thickness * 1e-3;
-            let shade = MeanShade::of_layer(layer, steps);
-            through *= open(shade, cover, layer.depth(), base, top);
-        }
-    } else {
-        let [base, top] = if steps > 0 { SLAB } else { [1.0; 2] };
-        let middle = shadows.height * 1e-3;
-        let depth = plain_depth(sky);
-        let shade = MeanShade::of_plain(steps);
-        through = open(
-            shade,
-            sky.cloud_coverage,
-            depth,
-            middle * base,
-            middle * top,
-        );
-    }
-    1.0 - strength * (1.0 - through)
 }
 
 /// The map's values and the receivers' for the sky `atmosphere` lit by a light toward `sun`, seen
@@ -714,6 +571,7 @@ impl CloudShadowPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cloud_layers::CloudLayer;
 
     const SUN: [f32; 3] = [0.5, 0.8, 0.3];
 
@@ -898,74 +756,6 @@ mod tests {
         assert_eq!(above(1400.0, -500.0), 1.0);
     }
 
-    /// `x` eased as the shaders' `smoothstep` does.
-    fn eased(from: f64, to: f64, x: f64) -> f64 {
-        f64::from(smoothstep(from as f32, to as f32, x as f32))
-    }
-
-    #[test]
-    fn the_fog_takes_the_mean_light_of_flat_clouds() {
-        // Gradient noise as the flat clouds draw it, with cells of `cell` at the place `p`.
-        let noise = |p: [f64; 2], cell: f64, seed: u32| {
-            let q = p.map(|p| p / cell);
-            let base = q.map(f64::floor);
-            let f = [q[0] - base[0], q[1] - base[1]];
-            let u = f.map(|f| f * f * f * (f * (f * 6.0 - 15.0) + 10.0));
-            let corner = |dx: f64, dy: f64| {
-                let part = |salt: u32| {
-                    let mut h = ((base[0] + dx) as u32)
-                        .wrapping_mul(374_761_393)
-                        .wrapping_add(((base[1] + dy) as u32).wrapping_mul(668_265_263))
-                        .wrapping_add((seed * 2 + salt).wrapping_mul(2_246_822_519));
-                    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
-                    f64::from((h ^ (h >> 16)) & 0xffff) / 32767.5 - 1.0
-                };
-                part(0) * (f[0] - dx) + part(1) * (f[1] - dy)
-            };
-            let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
-            1.6 * mix(
-                mix(corner(0.0, 0.0), corner(1.0, 0.0), u[0]),
-                mix(corner(0.0, 1.0), corner(1.0, 1.0), u[0]),
-                u[1],
-            )
-        };
-        let up = 0.7;
-        for cover in [0.2, 0.45, 0.6, 0.8, 0.95] {
-            for (thickness, density) in [(100.0, 0.5), (400.0, 1.0), (400.0, 2.0), (2500.0, 5.0)] {
-                let layer = CloudLayer {
-                    thickness,
-                    density,
-                    coverage: cover,
-                    ..CloudLayer::default()
-                };
-                let full = f64::from(layer.depth());
-                let mut drawn = 0.0;
-                let count = 60;
-                for k in 0..count * count {
-                    let p = [k % count, k / count].map(|k| f64::from(k) * 13.7);
-                    let shape: f64 = (0..4u32)
-                        .map(|o| noise(p, 8.0 / f64::from(1 << o), o) / f64::from(1 << o))
-                        .sum();
-                    let weather = noise(p.map(|p| p * 0.157), 16.0, 9);
-                    let cover = (f64::from(cover) + weather * 0.35).clamp(0.0, 1.0);
-                    let excess = (shape * 0.7 + 0.5).clamp(0.0, 1.0) - (1.0 - cover);
-                    let thick = (excess / 0.4).clamp(0.0, 1.0);
-                    let opacity =
-                        eased(0.0, 0.3, excess) * (1.0 - (-full * (0.2 + 0.8 * thick)).exp());
-                    let depth = -(1.0 - opacity).max(1e-3).ln() as f32;
-                    drawn += f64::from(cloud_passes(depth * SHADE_DEPTH, up));
-                }
-                let drawn = drawn / f64::from(count * count);
-                let rule = FLAT_LAYER.passes(&shadows(1000.0), cover, layer.depth(), up);
-                let off = (f64::from(rule) - drawn).abs();
-                assert!(
-                    off < 0.06,
-                    "{rule} against {drawn} at {cover}, {thickness}, {density}"
-                );
-            }
-        }
-    }
-
     #[test]
     fn a_low_sun_and_an_empty_sky_cast_no_shadows() {
         let made = |sun: [f32; 3], sky: &Atmosphere| {
@@ -1000,78 +790,6 @@ mod tests {
         assert_eq!((above(800.0), above(2200.0)), (1.0, 0.0));
         assert!((above(1500.0) - 0.5).abs() < 1e-3);
         assert_eq!((r.above[1], r.climb[1]), (0.0, 0.0));
-    }
-
-    #[test]
-    fn the_fog_takes_the_shade_of_the_clouds_over_the_camera() {
-        let through = |coverage: f32, altitude: f32, shadows: CloudShadows| {
-            let mut sky = sky(altitude);
-            sky.clouds.layers[0].coverage = coverage;
-            mean_light(&shadows, &sky, 0, SUN, [0.0; 3])
-        };
-        let on = shadows(1000.0);
-        assert_eq!(through(0.0, 0.0, on), 1.0);
-        let [some, whole] = [0.5, 1.0].map(|coverage| through(coverage, 0.0, on));
-        assert!(whole < some && some < 1.0, "{whole} {some}");
-        assert!(whole > 0.05, "a thick cloud still passes light: {whole}");
-        // Half the strength takes half the shade, and a camera over the clouds sees none.
-        let half = CloudShadows {
-            intensity: 0.5,
-            ..shadows(1000.0)
-        };
-        assert!((through(1.0, 0.0, half) - (1.0 + whole) / 2.0).abs() < 1e-5);
-        assert_eq!(through(1.0, 2000.0, on), 1.0);
-        // Above the whole strength the clouds count as deeper, and still pass some light.
-        let deep = CloudShadows {
-            intensity: 2.0,
-            ..shadows(1000.0)
-        };
-        assert!((0.03..whole).contains(&through(1.0, 0.0, deep)));
-    }
-
-    #[test]
-    fn the_fogs_shade_has_no_step_as_the_camera_climbs_or_the_sun_turns() {
-        let mut sky = sky(0.0);
-        sky.clouds.layers[0].coverage = 0.8;
-        let mut last = [None; 2];
-        let mut step = |k: usize, now: f32, what: f32| {
-            let before: f32 = last[k].replace(now).unwrap_or(now);
-            assert!((now - before).abs() < 0.03, "{before} to {now} at {what}");
-        };
-        for meters in (0..2000).step_by(10) {
-            let camera = [0.0, meters as f32, 0.0];
-            let light = mean_light(&shadows(1000.0), &sky, 0, SUN, camera);
-            step(0, light, meters as f32);
-        }
-        for tenths in 0..900 {
-            let up = (tenths as f32 * 0.1).to_radians();
-            let sun = [up.cos(), up.sin(), 0.0];
-            step(
-                1,
-                mean_light(&shadows(1000.0), &sky, 0, sun, [0.0; 3]),
-                tenths as f32,
-            );
-        }
-        assert_eq!(last[0], Some(1.0), "over the clouds the air is lit whole");
-    }
-
-    #[test]
-    fn the_fog_takes_the_shade_of_every_layer_over_it() {
-        let mut one = sky(0.0);
-        one.clouds.layers[0].coverage = 1.0;
-        let mut two = one;
-        two.clouds.count = 2;
-        two.clouds.layers[1] = CloudLayer {
-            base: 3000.0,
-            ..one.clouds.layers[0]
-        };
-        let light = |sky: &Atmosphere, height: f32| {
-            mean_light(&shadows(1000.0), sky, 0, SUN, [0.0, height, 0.0])
-        };
-        assert!(light(&two, 0.0) < light(&one, 0.0));
-        // Between the two layers only the upper one shades the air.
-        assert!(light(&two, 2000.0) > light(&two, 0.0));
-        assert!(light(&two, 2000.0) < 1.0);
     }
 
     #[test]
@@ -1123,32 +841,6 @@ mod tests {
         assert_eq!(half, whole);
         assert_eq!(at_deep.along[3], at_whole.along[3]);
         assert_eq!(at_half.along[3], at_whole.along[3] * 0.5);
-    }
-
-    #[test]
-    fn a_cloud_that_hides_the_sky_shades_the_ground_and_a_veil_hardly_does() {
-        // The light under a sun half way up, by the share of the blue that the drawn cloud hides.
-        let left = |hidden: f32| cloud_passes(-(1.0 - hidden).ln() * SHADE_DEPTH, 0.7);
-        assert!(left(0.05) > 0.9);
-        assert!(left(0.95) < 0.3);
-        assert!(left(0.999) > 0.1, "no cloud blackens the ground");
-    }
-
-    #[test]
-    fn the_fog_does_not_pump_as_the_clouds_drift() {
-        let mut sky = sky(0.0);
-        sky.clouds.wind = 20.0;
-        sky.clouds.layers[0].size = 700.0;
-        let mut last = None;
-        for second in 0..1800 {
-            sky.time = second as f32;
-            let now = mean_light(&shadows(1000.0), &sky, 0, SUN, [0.0; 3]);
-            if let Some(last) = last {
-                let moved: f32 = now - last;
-                assert!(moved.abs() < 0.01, "{moved} in second {second}");
-            }
-            last = Some(now);
-        }
     }
 
     #[test]

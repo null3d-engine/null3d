@@ -32,7 +32,7 @@
 
 use null3d_gpu::drawlist::{
     DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
-    resource_kind, state_flags, template,
+    permutation, resource_kind, state_flags, template,
 };
 
 use crate::bloom::{CornerMap, bytes_of, rows_before};
@@ -139,6 +139,8 @@ pub struct FogVolumeFrame {
     /// The direction that the sun's light travels, and its exposed color.
     pub sun_direction: [f32; 3],
     pub sun_color: [f32; 3],
+    /// True while the sky's clouds shade the scene, whose mean shade then dims the sun in the fog.
+    pub clouds: bool,
 }
 
 /// The steps' block, as `null3d::fog_volume` lays out its `FogStep` struct.
@@ -183,8 +185,9 @@ pub(crate) struct FogVolumeSources {
     pub(crate) depth: u32,
 }
 
-/// The pipeline of step `step`: one triangle into its target.
-const fn pipeline(step: usize, multisampled: bool) -> PipelineKey {
+/// The pipeline of step `step`: one triangle into its target, with `clouds` for the steps that take
+/// the clouds' shade.
+const fn pipeline(step: usize, multisampled: bool, clouds: bool) -> PipelineKey {
     let template = match step {
         0 => template::FOG_LIGHT,
         1 => template::FOG_BLOCK,
@@ -194,7 +197,7 @@ const fn pipeline(step: usize, multisampled: bool) -> PipelineKey {
     };
     PipelineKey {
         template,
-        permutation: 0,
+        permutation: if clouds { permutation::CLOUD_FOG } else { 0 },
         vertex_format: 0,
         color_format: if step == STEPS - 1 {
             FORMAT
@@ -282,7 +285,9 @@ pub(crate) struct FogVolumePass {
     multisampled: bool,
     /// True on WebGL2, which counts rows from the bottom.
     rows_from_bottom: bool,
-    pipelines: [Option<u32>; STEPS],
+    /// The steps' pipelines, once asked for, and whether they take the clouds' shade.
+    pipelines: Option<[u32; STEPS]>,
+    clouds: bool,
     created: bool,
     /// The textures that the bind groups read, before the first group exists the default.
     bound: Option<FogVolumeSources>,
@@ -300,7 +305,8 @@ impl FogVolumePass {
             ids,
             multisampled: samples > 1,
             rows_from_bottom,
-            pipelines: [None; STEPS],
+            pipelines: None,
+            clouds: false,
             created: false,
             bound: None,
             frames: 0,
@@ -311,18 +317,44 @@ impl FogVolumePass {
     /// Bytes a frame may copy into its arena: the block.
     pub(crate) const UPLOAD_BYTES: usize = std::mem::size_of::<Block>();
 
-    /// Asks `pipelines` for the steps' pipelines, once.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
-        for (step, slot) in self.pipelines.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step, self.multisampled)));
+    /// Asks `pipelines` for the steps' pipelines, those that take the clouds' shade with `clouds`.
+    /// Pipelines of the other kind keep drawing until all of these are built, by the count
+    /// `pipelines_built`. Returns true when the steps can draw.
+    pub(crate) fn request_pipelines(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        clouds: bool,
+        pipelines_built: u32,
+    ) -> bool {
+        if self.pipelines.is_none() || self.clouds != clouds {
+            let multisampled = self.multisampled;
+            let wanted =
+                std::array::from_fn(|step| pipelines.id(pipeline(step, multisampled, clouds)));
+            if self.pipelines.is_none() || pipelines.all_built(wanted.into_iter(), pipelines_built)
+            {
+                self.pipelines = Some(wanted);
+                self.clouds = clouds;
             }
         }
+        pipelines.all_built(self.pipelines.into_iter().flatten(), pipelines_built)
     }
 
-    /// The ids of the steps' pipelines that the pass asked for.
-    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.pipelines.iter().flatten().copied()
+    /// The pipeline of step `step`.
+    fn pipeline(&self, step: usize) -> u32 {
+        self.pipelines
+            .expect("the steps ask for their pipelines first")[step]
+    }
+
+    /// The slices that a frame draws of the grid's `frame.slices`, and how far along the view they
+    /// reach. Under clouds the tile past them holds the clouds' shade, so a full grid gives up its
+    /// last slice, and its reach ends where that slice began: every other slice keeps its place, and
+    /// with it the glow of the lamps.
+    fn grid(&self, frame: &FogVolumeFrame) -> (u32, f32) {
+        let wanted = frame.drawn_slices.min(frame.slices).max(1);
+        let drawn = wanted.min(frame.slices - u32::from(self.clouds)).max(1);
+        let kept = drawn as f32 / wanted as f32;
+        let distance = frame.volumetric.distance.max(1e-3);
+        (drawn, distance * kept * kept)
     }
 
     /// The light texture that the frame being recorded writes: 0 or 1. The other holds the last
@@ -373,14 +405,15 @@ impl FogVolumePass {
         let block = self.block(canvas, scale, frame);
         let (at, bytes) = arena.push(bytes_of(&block))?;
         list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+        let (drawn_slices, distance) = self.grid(frame);
         self.history = Some(History {
             view_proj: frame.view_proj,
             depth_row: frame.depth_row,
             camera: frame.camera,
             canvas,
             slices: frame.slices,
-            drawn_slices: frame.drawn_slices,
-            distance: frame.volumetric.distance,
+            drawn_slices,
+            distance,
         });
         Ok(())
     }
@@ -394,13 +427,13 @@ impl FogVolumePass {
         let [forward, right, up] = rays(frame);
         let flag = |on: bool| if on { 1.0 } else { 0.0 };
         let vector = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
-        let distance = frame.volumetric.distance.max(1e-3);
+        let (drawn_slices, distance) = self.grid(frame);
         // The last frame's grid, where it had the same layout.
         let history = self.history.filter(|last| {
             last.canvas == canvas
                 && last.slices == frame.slices
-                && last.drawn_slices == frame.drawn_slices
-                && last.distance == frame.volumetric.distance
+                && last.drawn_slices == drawn_slices
+                && last.distance == distance
         });
         let (weight, history_view_proj, history_row) = match history {
             Some(last) => {
@@ -426,12 +459,7 @@ impl FogVolumePass {
         };
         let intensity = frame.volumetric.intensity.max(0.0);
         Block {
-            cells: [
-                tile.0 as f32,
-                tile.1 as f32,
-                frame.drawn_slices.clamp(1, frame.slices.max(1)) as f32,
-                distance,
-            ],
+            cells: [tile.0 as f32, tile.1 as f32, drawn_slices as f32, distance],
             texel: [
                 1.0 / extent.0 as f32,
                 1.0 / extent.1 as f32,
@@ -516,8 +544,7 @@ impl FogVolumePass {
     /// that the frame writes. The frame builder then binds the camera's frame group at index 0,
     /// and [`FogVolumePass::draw`] draws.
     pub(crate) fn begin_light(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        let pipeline = self.pipelines[0].expect("the steps ask for their pipelines first");
-        list.push(Op::SetPipeline, &[pipeline])?;
+        list.push(Op::SetPipeline, &[self.pipeline(0)])?;
         let group = self.ids.first_group + self.parity() as u32;
         list.push(Op::SetBindGroup, &[1, group, 0])?;
         Ok(())
@@ -532,8 +559,7 @@ impl FogVolumePass {
     /// Records the block step (`step` 1), the sum (`step` 2) or the apply step (`step` 3) inside
     /// the render pass that the render graph began into its target.
     pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
-        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
-        list.push(Op::SetPipeline, &[pipeline])?;
+        list.push(Op::SetPipeline, &[self.pipeline(step)])?;
         let group = match step {
             1 => 2 + self.parity() as u32,
             2 => 4,
@@ -585,6 +611,7 @@ mod tests {
             camera: [0.0; 3],
             sun_direction: [0.0, -1.0, 0.0],
             sun_color: [1.0; 3],
+            clouds: false,
         }
     }
 
@@ -649,7 +676,7 @@ mod tests {
         };
         let mut pass = FogVolumePass::new(ids, 4, false);
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines);
+        pass.request_pipelines(&mut pipelines, false, 0);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         let sources = FogVolumeSources {
@@ -724,5 +751,56 @@ mod tests {
             pass.block((1920, 1080), RenderScale::FULL, &frame()).medium[2],
             0.0
         );
+    }
+
+    #[test]
+    fn clouds_change_the_steps_once_theirs_are_built_and_take_a_tile_of_the_grid() {
+        let ids = FogVolumeIds {
+            buffer: 1,
+            sampler: 2,
+            first_group: 3,
+        };
+        let mut pass = FogVolumePass::new(ids, 1, false);
+        let mut pipelines = PipelineCache::default();
+        pass.request_pipelines(&mut pipelines, false, 0);
+        let plain = pass.pipelines.unwrap();
+        let mut list = DrawList::with_capacity(1024);
+        pipelines.create_new(&mut list, 1).unwrap();
+        let slices = |pass: &FogVolumePass, drawn_slices: u32| {
+            let frame = FogVolumeFrame {
+                drawn_slices,
+                ..frame()
+            };
+            pass.block((1920, 1080), RenderScale::FULL, &frame).cells[2]
+        };
+        // Where a slice begins along the view, as the shaders place it.
+        let start = |pass: &FogVolumePass, slice: f32| {
+            let [_, _, slices, reach] = pass.block((1920, 1080), RenderScale::FULL, &frame()).cells;
+            reach * (slice / slices).powi(2)
+        };
+        let places: [f32; 4] = [1.0, 20.0, 40.0, 63.0].map(|slice| start(&pass, slice));
+        assert_eq!(slices(&pass, 64), 64.0);
+        // The steps without clouds draw on while the others build.
+        assert!(pass.request_pipelines(&mut pipelines, true, 1));
+        pipelines.create_new(&mut list, 2).unwrap();
+        assert!(pass.request_pipelines(&mut pipelines, true, 1));
+        assert_eq!(pass.pipelines, Some(plain));
+        assert!(pass.request_pipelines(&mut pipelines, true, 2));
+        assert_ne!(pass.pipelines, Some(plain));
+        assert_eq!(slices(&pass, 64), 63.0);
+        for (slice, place) in [1.0, 20.0, 40.0, 63.0].into_iter().zip(places) {
+            let moved = (start(&pass, slice) - place).abs() / place;
+            assert!(moved < 1e-6, "slice {slice} moved by {moved}");
+        }
+        assert_eq!(
+            slices(&pass, 32),
+            32.0,
+            "a grid that draws fewer has a tile free"
+        );
+        // A scene that starts under clouds waits for no other steps.
+        let mut first = FogVolumePass::new(ids, 1, false);
+        let mut pipelines = PipelineCache::default();
+        first.request_pipelines(&mut pipelines, true, 0);
+        assert_eq!(slices(&first, 64), 63.0);
     }
 }
