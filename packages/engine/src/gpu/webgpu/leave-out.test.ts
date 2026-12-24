@@ -6,7 +6,7 @@ import { leaveOut } from './leave-out';
 const NAMES = [
 	'area_light',
 	'probe_surrounding',
-	'probe_grid_irradiance',
+	'probe_grid_light',
 	'screen_read',
 	'screen_reflection',
 	'shadow_catcher',
@@ -30,7 +30,7 @@ describe('leaving lighting out of a shader', () => {
 		const returns: Record<string, string> = {
 			area_light: 'Reflected',
 			probe_surrounding: 'Surrounding',
-			probe_grid_irradiance: 'vec3<f32>',
+			probe_grid_light: 'GridLight',
 			screen_read: 'ScreenRead',
 			screen_reflection: 'vec4<f32>',
 			shadow_catcher: 'vec4<f32>',

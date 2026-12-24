@@ -10,7 +10,7 @@ summary: "createWater: a river and a lake from one shape, with waves that the cu
 
 The water demo.
 
-`@null3d/water` draws the water in a scene. A river follows a line, and a lake fills an outline, and both come from one description. The surface has long waves that the current carries downstream, and finer ripples in its normal. It draws caustics on the bed, foam around what breaks the surface, and a shore that fades where the bed rises to meet it.
+`@null3d/water` draws the water in a scene. A river follows a line, and a lake fills an outline, and both come from one description. The surface has long waves that the current carries downstream, and finer ripples in its normal. It draws caustics on the bed, foam around what breaks the surface, and a shore that fades where the bed rises to meet it. Foam also lies along the last few centimeters of depth, where waves wash the shore or a fast current runs along the bank. Calm, still water has none, and the foam fades out where it would be thinner than a pixel.
 
 <details>
 <summary>Technical details: Water at a glance</summary>
