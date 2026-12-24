@@ -2410,6 +2410,26 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 180,
 		}),
 	),
+	// The same land under two layers of full cover, lit by the sky's own light, which holds what the clouds
+	// scatter down: the wall and the posts cast hardly a shadow there.
+	{
+		name: 'cloud-shadows-overcast',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
+	// The same layers under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
+	// sun's beam reaches the ground.
+	{
+		name: 'cloud-shadows-overcast-low-sun',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast&sun=5',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
 	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
 	{
 		name: 'cloud-shadows-fog',

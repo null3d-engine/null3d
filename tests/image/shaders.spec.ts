@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 import { repoBrowserOptions } from '../lib/chrome-for-testing.ts';
 import { pageResultWhileProgressing } from '../lib/page-result.ts';
-import { glslProgramCount } from '../lib/shader-programs.ts';
+import { buildModuleOf, glslProgramCount, shareOfPart } from '../lib/shader-programs.ts';
 
 interface ShaderResult {
 	ok: boolean;
@@ -66,15 +66,25 @@ for (let part = 1; part <= PARTS; part++)
 		page,
 	}) => {
 		test.setTimeout(PART_LIMIT_MS);
+		const files = new Set<string>();
+		page.on('request', (request) => {
+			const name = buildModuleOf(request.url());
+			if (name !== undefined) files.add(name);
+		});
 		await page.goto(`shaders.html?part=${part}&parts=${PARTS}`);
 		const result = await pageResultWhileProgressing<ShaderResult>(page, STALL_MS);
 		expect(result.error).toBeUndefined();
 		expect(result.failures).toEqual([]);
-		expect(result.glslPrograms).toBeGreaterThan(0);
 		expect(result.webgpu).toBe(true);
-		// A part's share may hold only modules that need 16-bit floats, which a GPU without them skips.
-		// The check then holds what the share holds: every module compiled or was skipped for that.
-		expect(result.wgslModules + result.wgslSkipped).toBeGreaterThan(0);
+		// The files on disk say how many modules this part must download, and how many GLSL programs
+		// those hold. The shares follow the list of module files, so a share may hold one language
+		// alone.
+		const share = shareOfPart(part, PARTS);
+		expect(files.size).toBe(share.modules);
+		expect(result.glslPrograms + result.skipped.length).toBe(share.programsOf(files));
+		expect(result.glslPrograms + result.wgslExpected).toBeGreaterThan(0);
+		// A share may hold only modules that need 16-bit floats, which a GPU without them skips. The
+		// check then holds what the share holds: every module compiled or was skipped for that.
 		expect(result.wgslModules + result.wgslSkipped).toBe(result.wgslExpected);
 		// Only programs that read the draw index may be skipped, and only without WEBGL_multi_draw,
 		// which Chrome on a real GPU always has.

@@ -623,9 +623,52 @@ pub struct MaterialSource {
     /// word without the bits that a device fixes, is listed are made. `None` makes every build.
     #[serde(default)]
     pub words: Option<BTreeSet<u32>>,
+    /// The one build to make, in place of every build, as a page asks for it on the dev server.
+    #[serde(default)]
+    pub build: Option<OneBuild>,
     /// The modules of the project that the WGSL may import.
     #[serde(default)]
     pub modules: Vec<ModuleSource>,
+}
+
+impl MaterialSource {
+    /// The builds that the request takes, or `None` for all of them.
+    fn pick(&self) -> Option<Pick> {
+        let one = self.build.map(Pick::One);
+        one.or_else(|| self.share.map(Pick::Share))
+    }
+}
+
+/// One build of a custom material: the build of exactly this permutation word, for one target, or
+/// for every target without one. A material that has no such build gives none.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OneBuild {
+    pub word: u32,
+    #[serde(default)]
+    pub target: Option<Target>,
+}
+
+/// The builds that a request for a custom material takes out of all of them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Pick {
+    Share(Share),
+    One(OneBuild),
+}
+
+impl Pick {
+    /// True when the request takes the build at `place` in the build order, of `variant`.
+    pub(crate) fn holds(self, place: usize, variant: &Variant, permutation: u32) -> bool {
+        match self {
+            Self::Share(share) => share.holds(place, variant, permutation),
+            Self::One(one) => {
+                permutation == one.word
+                    && one
+                        .target
+                        .is_none_or(|target| variant.targets.contains(&target))
+            }
+        }
+    }
 }
 
 /// One share of a custom material's builds, so that several threads build one material at once
@@ -1046,7 +1089,7 @@ impl Compiler {
             &source,
             &template.pipelines,
             &variants,
-            material.share,
+            material.pick(),
             words.as_ref(),
             None,
             &str::to_owned,
@@ -1076,8 +1119,8 @@ impl Compiler {
     /// Builds a full shader, a `@vertex` and a `@fragment` entry point, into the variants of the
     /// engine's mesh templates: for WebGPU, and for WebGL2 with and without the draw index of
     /// `WEBGL_multi_draw`, each with and without the tone mapping that `finish` applies on the
-    /// 8-bit path. The WebGPU builds also come with and without RECEIVE_SHADOWS, which the engine
-    /// asks for where an object receives shadows. Problems name the lines of the WGSL.
+    /// 8-bit path, and with and without RECEIVE_SHADOWS, which the engine asks for where an object
+    /// receives shadows. Problems name the lines of the WGSL.
     fn compile_full_shader(
         &mut self,
         material: &MaterialSource,
@@ -1126,7 +1169,11 @@ impl Compiler {
                 "webgl2".to_owned(),
                 Variant {
                     defs: vec!["WEBGL2".to_owned()],
-                    permutations: vec!["DRAW_INDEX".to_owned(), "TONE_MAP".to_owned()],
+                    permutations: vec![
+                        "DRAW_INDEX".to_owned(),
+                        "TONE_MAP".to_owned(),
+                        "RECEIVE_SHADOWS".to_owned(),
+                    ],
                     required: Vec::new(),
                     targets: vec![Target::Glsl],
                 },
@@ -1140,7 +1187,7 @@ impl Compiler {
             &source,
             &pipelines,
             &variants,
-            material.share,
+            material.pick(),
             words.as_ref(),
             None,
             &str::to_owned,

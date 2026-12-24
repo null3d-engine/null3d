@@ -138,8 +138,8 @@ export interface WaterfallOptions {
 	/**
 	 * The stones that stand on the edge and part the water, up to 4: each one's place across the water
 	 * from the lip's middle, to the water's right, and its half width, both in meters. Below each one
-	 * the fall has a notch with white water down both its sides, which closes further down. It has
-	 * none by default.
+	 * the fall has a notch between white threads, which each end at a depth of their own. It has none
+	 * by default.
 	 */
 	readonly stones?: readonly (readonly [across: number, halfWidth: number])[];
 	/**

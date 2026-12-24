@@ -14,11 +14,10 @@
 // shader reads its maps through it, and the light-map debug views place the light map through it,
 // so a view reads each texel where the lit surface reads it.
 //
-// A build writes each name once and numbers its later uses, and the WebGL2 builds pass a struct as
-// numbered values of its members. A build compiles this module's functions before its own code.
-// So they take and return no struct, and no other shader code uses the names of their parameters
-// and locals: the names of the code after them read the same in the builds that hold them and in
-// the builds that do not, and the builds keep sharing their text.
+// A build writes each name once and numbers its later uses, and it compiles this module's functions
+// before its own code. So no other shader code uses the names of their parameters and locals: the
+// names of the code after them read the same in the builds that hold them and in the builds that do
+// not, and the builds keep sharing their text.
 
 /// The map slot that holds a material's normal map, and the bump or displacement map that takes
 /// its place in the builds that read a height.

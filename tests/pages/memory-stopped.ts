@@ -3,7 +3,7 @@
 // memory, and gives the mean brightness of each quarter of the picture. ?gpu=, ?move=, ?stop= and
 // ?taa choose the run. ?threads=off runs the sketch on the page's thread, and ?pause pauses the
 // engine for a moment while the memory is full.
-import { createEngine } from '@null3d/engine';
+import { createEngine, EngineError } from '@null3d/engine';
 import { run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -48,10 +48,12 @@ run('memory-stopped', async () => {
 			engine.setPaused(false);
 		}
 		const from = performance.now();
-		const whileFull = await engine.captureFrame().then(
+		const failure = await engine.captureFrame().then(
 			() => 'captured',
-			(error: unknown) => messageOf(error),
+			(error: unknown) => error,
 		);
+		const whileFull = messageOf(failure);
+		const { code, docs } = failure instanceof EngineError ? failure : {};
 		const answerMs = performance.now() - from;
 		engine.postToSketch('free');
 		await Promise.race([waits.done.promise, failed]);
@@ -68,6 +70,8 @@ run('memory-stopped', async () => {
 		return {
 			heard,
 			whileFull,
+			code,
+			docs,
 			answerMs,
 			tier: engine.capabilities.tier,
 			quarters: { topLeft, topRight, bottomLeft, bottomRight },

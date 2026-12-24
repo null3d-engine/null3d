@@ -120,6 +120,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | --- | --- | --- |
 | Tone curve | Every scene | `toneMapping`. The default is `'agx-punchy'` (`api/post#tone-mapping-and-exposure`) |
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table (`api/post#color-grading`) |
+| Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | Make a table with `assets.lutFromData` that takes red and color from dim display colors and leaves those above about 45%, and the dim orange of lamplight, as they are. Raise `lutIntensity` from 0 as the sun goes from 4 to 14 degrees under the horizon, and set `lut: false` by day (`api/assets#tables-from-numbers`) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
@@ -132,6 +133,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Outlines | An object that the player points at or picks | `outline` (`api/post#outlines`) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` (`api/cameras#focal-length`) |
 | Film grain and an anamorphic streak | Moody scenes | Copy `guides/lens-kit` |
+| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow sine waves, under a quarter of a degree in all, and less with a lens longer than 50 mm. Keep the camera's place, so it never enters a wall, and keep the horizon level |
 
 The art of the scene decides two more effects of the lens. Color fringes at the edges suit damage and speed, and `guides/lens-kit` draws them. Dirt on the lens suits a camera that is part of the story, and it needs a custom effect (`api/post#custom-effects`).
 
