@@ -3263,6 +3263,80 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
 	};
 
+	/**
+	 * A live start whose setup names work that ends when `finish` runs, and marks `reached` once its
+	 * `engine.firstFrame` resolves. With `stalled`, an earlier start's note says that builds stall
+	 * the frames, as the probe before the first frame also finds.
+	 */
+	const heldStart = async (stalled: boolean) => {
+		const control = controlViews(createControlBuffer(false));
+		if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+		let finish = () => {};
+		const state = { reached: false };
+		const scene = await settling(
+			(context) => {
+				void context.engine.firstFrame.then(() => {
+					state.reached = true;
+				});
+				context.engine.settleAfter(
+					new Promise<void>((resolve) => {
+						finish = resolve;
+					}),
+				);
+				return {};
+			},
+			{ control },
+		);
+		const { slots } = control;
+		const hold = () => Atomics.load(slots, Slot.FirstSightHold);
+		// The thread that draws reports the frames up to the last one recorded built.
+		const recorded = (scene.runner as unknown as { recorded: { frame: number } }).recorded;
+		const built = () => Atomics.store(slots, Slot.PipelinesBuilt, recorded.frame);
+		return { scene, state, hold, built, finish: () => finish() };
+	};
+
+	it('holds back the first sight where builds stall until the named work ends and nothing builds', async () => {
+		const { scene, state, hold, built, finish } = await heldStart(true);
+		expect(hold()).toBe(1);
+		scene.frames(100);
+		await flush();
+		// The first frame's pipelines still build, so the sketch's first frame waits.
+		expect(state.reached).toBe(false);
+		built();
+		scene.frames(50);
+		await flush();
+		// No frame showed, and the later loads that wait for the first frame may start.
+		expect(state.reached).toBe(true);
+		scene.frames(2000);
+		expect(hold()).toBe(1);
+		finish();
+		await flush();
+		// The first step after the work ended finds the scene quiet, and the hold ends one quiet
+		// window after it.
+		scene.frames(300);
+		expect(hold()).toBe(1);
+		scene.frames(100);
+		expect(hold()).toBe(0);
+	});
+
+	it('leaves the first frame as it was where no stall shows, whatever the hold slot says', async () => {
+		const { scene, state, hold, built, finish } = await heldStart(false);
+		expect(hold()).toBe(1);
+		built();
+		scene.frames(500);
+		await flush();
+		// With no stall the thread that draws shows the first frame, and only that resolves it.
+		expect(state.reached).toBe(false);
+		scene.firstFrame();
+		scene.frames(50);
+		await flush();
+		expect(state.reached).toBe(true);
+		finish();
+		await flush();
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
 		const scene = await settling();
 		scene.frames(2000);

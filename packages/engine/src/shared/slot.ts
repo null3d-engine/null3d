@@ -345,3 +345,11 @@ export const PipelinesHeldAhead = 92;
  * file that never arrives keeps no measurement waiting, and so does a compile that never ends.
  */
 export const PipelinesCompiling = 93;
+/**
+ * 1 while a live start holds back its first sight: until nothing has been shown, where builds stall
+ * the frames (`BuildsAheadStall`), the thread that draws takes each frame as a load-only one, so the
+ * pipelines that the scene's loads add build behind the page's loading screen and none after the
+ * first frame shows. The sketch thread sets it at the start, and clears it once the work that the
+ * sketch named has ended and no load runs or pipeline builds.
+ */
+export const FirstSightHold = 94;

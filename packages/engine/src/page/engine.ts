@@ -1052,7 +1052,10 @@ export interface Engine {
 	readonly quality: EngineQuality;
 	/**
 	 * Resolves once the GPU has finished the first frame after the setup, so it is on screen: the
-	 * moment to remove a loading screen. It rejects when the engine stops drawing first, with the
+	 * moment to remove a loading screen. Where the browser's pipeline builds stall the frames, the
+	 * first frame waits until the work that the sketch named with `settleAfter` has ended and nothing
+	 * loads or builds, so those builds happen behind the loading screen and not in play. It rejects
+	 * when the engine stops drawing first, with the
 	 * failure that ended its frames, such as E1404 when the thread that draws fails at its first
 	 * frame. A destroy before the first frame rejects it with E1420. A page that never waits for it
 	 * gets no unhandled rejection.

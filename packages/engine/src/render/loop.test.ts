@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { controlViews, createControlBuffer, Slot } from '../shared/control';
+import { controlViews, createControlBuffer, frameLoadsOnly, Slot } from '../shared/control';
 import { Counter, createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
 import { setWakeByMessage } from '../shared/wake';
 import type { SketchRunner } from '../sketch/runner';
@@ -56,11 +56,13 @@ function setup(shared = false) {
 	const drawn: number[] = [];
 	const prepared: number[] = [];
 	const builds = { left: 0, drawn: false };
+	const { slots } = controlViews(control);
 	const renderer = {
 		prepare(frame: number) {
 			prepared.push(frame);
 			if (builds.left > 0) builds.left--;
-			return builds.drawn || builds.left === 0;
+			// A load-only frame draws nothing, so it waits for no pipeline.
+			return builds.drawn || builds.left === 0 || frameLoadsOnly(slots, frame);
 		},
 		get building() {
 			return builds.left > 0;
@@ -76,7 +78,6 @@ function setup(shared = false) {
 		confirmLoss: () => Promise.resolve(undefined),
 		resize() {},
 	} as unknown as Renderer;
-	const { slots } = controlViews(control);
 	Atomics.store(slots, Slot.Running, 1);
 	return {
 		control,
@@ -299,6 +300,46 @@ describe('the render loop', () => {
 		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
 		expect(reader.warmUpMs).toBeGreaterThanOrEqual(0);
 		expect(reader.firstFramePipelines).toBe(FIRST_FRAME_PIPELINES);
+	});
+
+	it('takes each frame as a load-only one while builds stall and the first sight is held', () => {
+		const { control, metrics, slots, builds, renderer, reader } = setup();
+		builds.left = 20;
+		Atomics.store(slots, Slot.FirstSightHold, 1);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		refresh(DISPLAY_HZ, 6, (call) => {
+			if (call === 0) Atomics.store(slots, Slot.FramesPublished, 1);
+			if (call === 2) Atomics.store(slots, Slot.FramesPublished, 2);
+		});
+		// Both frames are taken while the first frame's pipelines still build, and neither shows.
+		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(2);
+		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(1);
+		expect(Atomics.load(slots, Slot.LoadFrame0)).toBe(2);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(0);
+		expect(reader.firstFrameTime).toBe(0);
+		// Once the hold ends, the next frame draws and shows.
+		builds.left = 0;
+		Atomics.store(slots, Slot.FirstSightHold, 0);
+		refresh(DISPLAY_HZ, 3, (call) => {
+			if (call === 0) Atomics.store(slots, Slot.FramesPublished, 3);
+		});
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(3);
+		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(1);
+	});
+
+	it('takes and shows the first frame once its pipelines are built where no stall shows, held or not', () => {
+		const { control, metrics, slots, drawn, builds, renderer } = setup();
+		builds.left = 4;
+		Atomics.store(slots, Slot.FirstSightHold, 1);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 3);
+		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(0);
+		refresh(DISPLAY_HZ, 2);
+		expect(drawn).toEqual([1]);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(1);
+		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(0);
 	});
 
 	it('presents no load-only frame, and leaves the first-frame signal for a frame that draws', () => {

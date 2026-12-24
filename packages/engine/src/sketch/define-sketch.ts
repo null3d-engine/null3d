@@ -131,6 +131,11 @@ export interface SketchEngine {
 	 * for the setup. In hold mode and a replay, it resolves once the engine has stepped the sketch
 	 * to the last frame, which no later frame follows, so work that it starts never changes the
 	 * frames that those modes show. It never resolves when the engine stops first.
+	 *
+	 * Where the browser's pipeline builds stall the frames, as a probe while the first frame waits
+	 * finds, it resolves once the first frame's pipelines are built, and that frame does not show
+	 * yet: the page keeps its loading screen until the work named with `settleAfter` has ended and
+	 * nothing loads or builds, so the later loads' builds never freeze the frames that play.
 	 */
 	readonly firstFrame: Promise<void>;
 	/**

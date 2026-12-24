@@ -357,6 +357,8 @@ export default defineSketch(async ({ assets, engine, scene }) => {
 });
 ```
 
+Where the browser's pipeline builds stall the frames, as Safari's do on a first visit, the engine holds the first frame back. A probe while the first frame waits for its pipelines finds the stall. The sketch's `engine.firstFrame` then resolves once that frame's pipelines are built, and the frame does not show yet. The later loads start, and their pipelines build behind the loading screen. The first frame shows once the work named with `engine.settleAfter` has ended and nothing loads or builds, so those builds never freeze play. Elsewhere the first frame shows as soon as its pipelines are built.
+
 Give those loads a later [residency group](../api/engine.md#residency-groups) with the `group` option, as the Creek does. Their textures then upload after the first view's textures. The `texture-upload` reports that name the group let the page show their progress after the loading screen has gone. On the page, `engine.resident()` waits for the first view's textures alone, and `engine.resident('detail')` waits for the later group.
 
 On a host that serves HTTP/2, the setup can also start a later group's loads. The first frame does not wait for their textures. Until it draws, their downloads wait for the first view's downloads, two at a time and at a low priority. Over HTTP/1.1 they still share the six connections with the first frame's shader files, so start them at the first frame there.

@@ -901,6 +901,12 @@ export class SketchRunner {
 	private firstFrameResolve: () => void = () => {};
 	/** True until the current setup's `engine.firstFrame` has resolved. */
 	private firstFramePending = false;
+	/** True while the start holds back its first sight (`holdFirstSight`). */
+	private sightHeld = false;
+	/** The first frame of play that the held start recorded, or 0 before it. */
+	private sightFrame = 0;
+	/** When the held start last became quiet, on the sketch's clock, or -1 while work runs. */
+	private sightQuietSince = -1;
 	/** True once a first frame has drawn, after which the frames may list fades (`listFades`). */
 	private drewFirst = false;
 	/**
@@ -1518,6 +1524,7 @@ export class SketchRunner {
 		const firstFrame = this.armFirstFrame();
 		this.currentFirstFrame = firstFrame;
 		this.askStallProbe();
+		this.holdFirstSight();
 		this.context = {
 			get data() {
 				return runner.contextData;
@@ -2300,6 +2307,61 @@ export class SketchRunner {
 		)
 			return;
 		Atomics.store(this.sketch.control.slots, Slot.StallProbe, 1);
+	}
+
+	/**
+	 * Holds back a live start's first sight where builds stall the frames (`FirstSightHold`). Where
+	 * the probe before the first frame, or an earlier start's note, finds a stall, the thread that
+	 * draws takes each frame as a load-only one until nothing that the scene loads still builds. The
+	 * sketch's `engine.firstFrame` then resolves once the first frame's pipelines are built, so the
+	 * later loads that wait for it start behind the page's loading screen, and their pipelines build
+	 * before the first frame shows instead of freezing the frames after it. Where no stall shows,
+	 * the first frame draws as soon as its pipelines are built, and the hold changes nothing.
+	 */
+	private holdFirstSight(): void {
+		if (this.holdsFrames) return;
+		this.sightHeld = true;
+		this.sightFrame = 0;
+		this.sightQuietSince = -1;
+		Atomics.store(this.sketch.control.slots, Slot.FirstSightHold, 1);
+	}
+
+	/**
+	 * True once a held start's first frame of play has its pipelines built, where builds stall the
+	 * frames: the thread that draws took that frame without showing it.
+	 */
+	private sightBuilt(): boolean {
+		if (!this.sightHeld || this.sightFrame === 0) return false;
+		const { slots } = this.sketch.control;
+		return (
+			Atomics.load(slots, Slot.BuildsAheadStall) !== 0 &&
+			frameReached(Atomics.load(slots, Slot.PipelinesBuilt), this.sightFrame)
+		);
+	}
+
+	/**
+	 * Ends the hold of the first sight once the first frame was reached and, for the quiet time of a
+	 * settled scene, no work that the sketch named runs, no load runs and no pipeline builds. The
+	 * next frame then draws and shows. The full chains of the textures may still upload: they draw
+	 * behind the frames and build nothing.
+	 */
+	private checkFirstSight(): void {
+		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
+		const { slots } = this.sketch.control;
+		if (
+			this.prebuilding ||
+			this.settleHolds > 0 ||
+			this.residency.loads !== 0 ||
+			Atomics.load(slots, Slot.PipelinesBuilding) !== 0
+		) {
+			this.sightQuietSince = -1;
+			return;
+		}
+		const now = this.clock.ms;
+		if (this.sightQuietSince < 0) this.sightQuietSince = now;
+		if (now - this.sightQuietSince < SETTLE_QUIET_MS) return;
+		this.sightHeld = false;
+		Atomics.store(slots, Slot.FirstSightHold, 0);
 	}
 
 	/**
@@ -3805,12 +3867,13 @@ export class SketchRunner {
 	 */
 	step(timestamp: number): number {
 		// A live sketch's `firstFrame` resolves at the first step after the GPU finished the first
-		// frame, which the thread that draws records; the check ends once it has.
+		// frame, which the thread that draws records, or, where a stall holds back the first sight,
+		// once that frame's pipelines are built; the check ends once it has.
 		if (
 			this.firstFramePending &&
 			!this.holdsFrames &&
 			!this.waitingSwapFirstFrame &&
-			this.record.firstFrameDone
+			(this.record.firstFrameDone || this.sightBuilt())
 		)
 			this.reachFirstFrame();
 		const resumes = Atomics.load(this.sketch.control.slots, Slot.Resumes);
@@ -4283,6 +4346,7 @@ export class SketchRunner {
 		const frame = nextFrame(this.recorded.frame);
 		this.recorded.frame = frame;
 		if (play) time.frame++;
+		if (play && this.sightFrame === 0 && this.sightHeld && this.setUp) this.sightFrame = frame;
 		this.record.begin(frame);
 		this.updateFailed = false;
 		this.frameOpen = true;
@@ -4430,6 +4494,7 @@ export class SketchRunner {
 		if (this.textures.pollBudget()) this.quality.governed();
 		this.textures.pollProgress();
 		this.checkResidency();
+		this.checkFirstSight();
 		this.checkSettled();
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const probe = this.takeProbe(built);

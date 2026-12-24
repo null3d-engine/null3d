@@ -608,6 +608,21 @@ export class Presenter {
 		);
 	}
 
+	/**
+	 * True while the start holds back its first sight (`FirstSightHold`) and builds stall the frames,
+	 * as the probe before the first frame or an earlier start's note found, and no frame has shown
+	 * yet. Each frame is then taken as a load-only one: it creates and uploads, draws nothing, and
+	 * waits for no pipeline, so the sketch goes on to its later loads while the page keeps its
+	 * loading screen. A frame that shows draws only once the hold ends.
+	 */
+	private holdsFirstSight(): boolean {
+		return (
+			(this.lastPresented[0] as number) < 0 &&
+			Atomics.load(this.slots, Slot.FirstSightHold) !== 0 &&
+			Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0
+		);
+	}
+
 	/** Counts a frame callback that began at `began` as the thread's own work for the stall probe. */
 	worked(began: number): void {
 		this.probe.worked(performance.now() - began);
@@ -622,6 +637,7 @@ export class Presenter {
 	 */
 	ready(frame: number, stale = this.deviceStale(frame)): boolean {
 		if (stale) return true;
+		if (this.holdsFirstSight()) Atomics.store(this.slots, Slot.LoadFrame0 + (frame & 1), frame);
 		const ready = this.renderer.prepare(frame);
 		if (!ready) this.held = true;
 		if ((this.lastPresented[0] as number) < 0) {
