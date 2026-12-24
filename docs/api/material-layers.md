@@ -39,7 +39,7 @@ A surface with `transmission` lets the light behind it through. Use it for glass
 
 | Value | What it does |
 | --- | --- |
-| `transmission` | How much light passes through. That share of the surface's diffuse light becomes the light from behind it, times the base color. The surface's reflections stay, so glass still shows its highlights and the environment |
+| `transmission` | How much light passes through. That share of the surface's diffuse light becomes the light from behind it, times the base color. A custom material can give that light [a color of its own](../shaders/surface-functions.md#a-color-for-the-light-that-passes). The surface's reflections stay, so glass still shows its highlights and the environment |
 | `transmissionMap` | The same share, per texel, in red. Its red multiplies `transmission`. It samples the specular intensity slot's texture array at a layer of its own, so a specular intensity map may draw beside it |
 | `ior` | How far the light bends where it enters the volume. Glass is 1.5, water 1.33 |
 | `dispersion` | How strongly the light that passes through separates into colors, 0 or more: 20 divided by the Abbe number, as glTF's `KHR_materials_dispersion` gives it. A diamond's 0.36 is weak and rutile's 2.04 is strong. Each color bends by its own index of refraction, so the edges of a prism or a gem show a rainbow. 0 bends every color alike |

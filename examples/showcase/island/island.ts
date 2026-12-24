@@ -390,6 +390,12 @@ export function harbourShare(x: number, z: number): number {
 	return 1 - smoothstep(d, 1, 1.45);
 }
 
+/** How much the harbour's floor holds the sea's bed up, from 1 in its bay to 0 far out past its mouth. */
+function harbourMouth(x: number, z: number): number {
+	const d = hypot((x - HARBOUR.x) / HARBOUR.rx, (z - HARBOUR.z) / HARBOUR.rz);
+	return 1 - smoothstep(d, 1, 3.2);
+}
+
 /** The half width of the town at a place along its length, narrowing uphill from the quay. */
 const townWidth = (z: number) => 70 + (Math.min(290, Math.max(70, z)) - 70) * 0.74;
 /** The middle of the town at a place along its length. */
@@ -518,6 +524,16 @@ function ridgeAt(x: number, z: number): number {
 const REEF_LEAST = 30;
 const REEF_RANGE = 50;
 
+/**
+ * How steeply the bed falls past the reef's shelf and past the bay's shoal, in meters for each meter
+ * out. A steeper fall would hide the bed behind the shelf's rim and draw the rim as an outline.
+ */
+const SHELF_FALL = 0.12;
+const SHOAL_FALL = 0.07;
+/** How far out the bay's bed starts to steepen, and the distance over which it reaches its even slope, in meters. */
+const SHOAL_FROM = 25;
+const SHOAL_EASE = 80;
+
 /** The long street's middle line along the harbour's head, x and z, west to east. */
 const QUAY_STREET: readonly (readonly [number, number])[] = [
 	[-229, 310],
@@ -566,6 +582,14 @@ function quayBed(x: number, z: number, height: number): number {
 /** How deep the water stands right at the quay's wall, in meters. */
 const QUAY_BED = 4;
 
+/**
+ * How far out from the beach the sand alone makes the bed, and how far out the bay's own floor has
+ * taken over, in meters.
+ */
+const WADE_FULL = 100;
+const WADE_FADE = 185;
+/** How far from the bay's middle its sand still reaches toward the open sea, in meters. */
+const MIDDLE_REACH = 150;
 /** How far past the bay's circle the shoal's sand reaches before the wander moves it, in meters. */
 const SHOAL_EDGE = 50;
 /**
@@ -586,23 +610,51 @@ export function bayShoal(x: number, z: number): number {
 	if (fromBay * SHOAL_LEAST_STRETCH >= BAY.radius + SHOAL_EDGE) return 0;
 	const wander = 0.3 * noise.fbm2(x * 0.009 + 3, z * 0.009 + 11, 3);
 	const along = bayArc(x, z);
-	return (
+	const shoal =
 		(1 - smoothstep(fromBay * (1 + wander * 0.5), BAY.radius * 0.35, BAY.radius + SHOAL_EDGE)) *
-		smoothstep(along + wander, -0.75, 0.2) *
-		(1 - smoothstep(along - wander, 0.8, 1.75))
-	);
+		Math.max(
+			smoothstep(along + wander, -0.75, 0.2) * (1 - smoothstep(along - wander, 0.8, 1.75)),
+			// All bearings meet at the bay's middle, so there the sand fades by distance, out to the open sea.
+			1 - smoothstep(fromBay * (1 + wander), 0, MIDDLE_REACH),
+		);
+	// The sand runs on under the water in front of the beach, so a bather wades in.
+	const shallows =
+		onSand(x, z) * smoothstep(fromBay, BAY.radius - WADE_FADE, BAY.radius - WADE_FULL);
+	return Math.max(shoal, shallows);
 }
 
-/** How much the seabed at a point is pale sand, from 0 to 1: the floor of the bay and of the harbour. */
+/**
+ * How much the seabed at a point is pale sand, from 0 to 1: the floor of the bay and of the harbour.
+ * Along its rim the sand reaches out in tongues and the rock stands up through it in patches, so the
+ * rim draws no line that a view from the air could follow.
+ */
 export function sandyBed(x: number, z: number): number {
-	return Math.max(smoothstep(bayShoal(x, z), 0.1, 0.6), harbourShare(x, z));
+	const floor = Math.max(bayShoal(x, z), harbourShare(x, z));
+	if (floor === 0 || floor === 1) return floor;
+	const torn =
+		noise.fbm2(x * 0.022 + 71, z * 0.022, 3) + 0.5 * noise.fbm2(x * 0.13, z * 0.13 + 23, 2);
+	return smoothstep(floor + torn * RIM_TORN * (1 - floor), 0.12, 0.62);
 }
+
+/** How far the noise moves the rim of the sea's sand, as a share of the way from the rock to the sand. */
+const RIM_TORN = 1.6;
 
 /**
  * How far past the bay's circle the plain behind the sand reaches, in meters. The beach's own sand
  * stops nearer, where `beachShare` falls to nothing.
  */
 const PLAIN_REACH = 150;
+
+/**
+ * How deep the bay's sand lies at a distance from the shore, in meters. The bed starts almost flat and
+ * steepens slowly to an even slope. A bed that dropped faster would hide its far side from an eye
+ * near the water, and the water's color would jump along that edge.
+ */
+function shoalDepth(off: number): number {
+	const past = Math.max(0, off - SHOAL_FROM);
+	const eased = Math.min(past, SHOAL_EASE);
+	return off * 0.035 + ((eased * eased) / (2 * SHOAL_EASE) + past - eased) * SHOAL_FALL;
+}
 
 /** The land's form at a point, in meters: its hills, coast and flats, before the shelves are cut. */
 export function formHeight(x: number, z: number): number {
@@ -619,21 +671,21 @@ export function formHeight(x: number, z: number): number {
 			off <= REEF_LEAST
 				? REEF_LEAST
 				: REEF_LEAST + REEF_RANGE * smoothstep(noise.fbm2(x * 0.008 + 31, z * 0.008, 2), -0.3, 0.3);
-		const shelf = 3 + off * 0.09 + Math.max(0, off - width) * 0.3;
+		const shelf = 3 + off * 0.09 + Math.max(0, off - width) * SHELF_FALL;
 		// The reef's patches stop where the sand starts: a lump under the bay's clear water hides the bed behind it
 		// from a low view, and the water's color would jump along its outline.
 		const patches =
 			smoothstep(off, 4, 20) * (1 - smoothstep(off, 60, 130)) * (1 - smoothstep(bay, 0, 0.3));
 		const rock =
 			patches === 0 ? shelf : shelf + 7 * noise.fbm2(x * 0.05 + 21, z * 0.05 + 4, 3) * patches;
-		const shoal = off * 0.035 + Math.max(0, off - 70) * 0.28;
+		const shoal =
+			bay === 0 ? 0 : shoalDepth(off * (1 + 0.3 * noise.fbm2(x * 0.013 + 9, z * 0.013, 2)));
 		const depth = rock + (shoal - rock) * bay;
 		const harbour = harbourShare(x, z);
-		return quayBed(
-			x,
-			z,
-			-Math.min(46, depth + (Math.max(11, depth * 0.3) - depth) * harbour) - 0.15 * (1 - bay),
-		);
+		// The harbour's floor runs out through its mouth and sinks slowly into the deep.
+		const level = Math.max(11, depth * 0.3);
+		const held = depth + (level - depth) * (depth > level ? harbourMouth(x, z) : harbour);
+		return quayBed(x, z, -Math.min(46, held) - 0.15 * (1 - bay));
 	}
 	// Cliffs stand over the water wherever the coast is not sand or quay, with broken strata in them.
 	const crag = 1 + 0.45 * noise.fbm2(x * 0.02 + 5, z * 0.02, 2);

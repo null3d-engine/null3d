@@ -29,21 +29,36 @@ import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/ble
 import { markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway } from '../../lib/sway';
-import { inCore } from './ground';
-import { beachShare, golfShare, inland, townShare } from './island';
+import { CROP_KINDS, crop } from './crops';
+import { gardenPlants, inGardens } from './gardens';
+import { footpath, inCore, underChurch } from './ground';
+import { BAY, beachShare, golfShare, harbourShare, inland, TOWN, townShare } from './island';
 import { type Build, build, type Color, cypress, finish, quad, shrub } from './kit';
-import { loadPlants, type Plant, type PlantCard, type PlantKind, type Species } from './models';
 import {
+	loadPlants,
+	loadShadeTree,
+	type Plant,
+	type PlantCard,
+	type PlantKind,
+	type Species,
+} from './models';
+import { placeShare } from './objects';
+import {
+	CHURCH_AT,
 	CYPRESS,
 	canopyAt,
+	drawnGround,
+	facedGround,
 	fillSpots,
 	groundHeight,
+	inWater,
 	LOTS,
 	type Lot,
 	OAK,
 	OLIVE,
 	ROADS,
 	roadEdge,
+	SQUARE,
 	shrubSpots,
 	slopeAt,
 	standing,
@@ -51,7 +66,28 @@ import {
 	treeSpots,
 	UMBRELLA,
 } from './plan';
-import { onRetainingWall, parkLawns } from './town';
+import { gardenRows, type RowPlant } from './plots';
+import {
+	GARDEN_MARGIN,
+	HOUSE_LOTS,
+	onRetainingWall,
+	parkLawns,
+	squareFloor,
+	squarePavingHeight,
+	townGardens,
+} from './town';
+import { loadVines, standVines, vinePlaces } from './vines';
+import {
+	bankGrowth,
+	dryFlower,
+	dryTuft,
+	type FloorSpot,
+	fieldStone,
+	gritPatch,
+	insideHouses,
+	pavingEdge,
+	wallFoot,
+} from './weeds';
 
 /** The share of the plan's trees that each preset stands on the island. */
 export const TREE_SHARE: Record<QualityPreset, number> = {
@@ -72,6 +108,9 @@ const WIND_GRID = 64;
 const GRASS_TUFTS = 9000;
 /** The blades' color: a summer lawn, drier than the turf of the golf course. */
 const GRASS_COLOR = '#55752c';
+/** The tufts of dry grass on the town's banks at High, and their color: straw with a little green. */
+const BANK_TUFTS = 52000;
+const BANK_COLOR = '#8d7a43';
 /** How far a tuft draws, in meters. */
 const GRASS_REACH = 170;
 
@@ -105,7 +144,21 @@ const SCRUB_ROAD_CLEAR = 3;
 export const edgeScrub = (): readonly TreeSpot[] => (scrub ??= placeEdgeScrub());
 let scrub: readonly TreeSpot[] | undefined;
 
-/** Places the scrub along the rims of the bare patches. */
+/** Whether a place lies on the steep bank of the harbor or the coast, where no quay stands. */
+const onSteepShore = (x: number, z: number, shore: number): boolean =>
+	shore > 3 && shore < 45 && beachShare(x, z) < 0.15 && slopeAt(x, z) > 0.55;
+
+/** One bush of the scrub. */
+const bush = (x: number, z: number, scale: number): TreeSpot => ({
+	kind: 0,
+	x,
+	y: groundHeight(x, z),
+	z,
+	turn: 0,
+	scale,
+});
+
+/** Places the scrub along the rims of the bare patches, and on the steep banks by the water. */
 function placeEdgeScrub(): TreeSpot[] {
 	let seed = 1729;
 	const next = () => {
@@ -147,7 +200,10 @@ function placeEdgeScrub(): TreeSpot[] {
 		for (let z = -400; z <= 400; z += step) {
 			const px = x + (next() - 0.5) * step * 0.75;
 			const pz = z + (next() - 0.5) * step * 0.75;
-			if (inland(px, pz) < 10 || beachShare(px, pz) > 0.15 || golfShare(px, pz) > 0.02) continue;
+			const shore = inland(px, pz);
+			if (onSteepShore(px, pz, shore) && !held.has(`${cell(px)},${cell(pz)}`) && next() < 0.6)
+				spots.push(bush(px, pz, 0.6 + next() * 0.9));
+			if (shore < 10 || beachShare(px, pz) > 0.15 || golfShare(px, pz) > 0.02) continue;
 			if (townShare(px, pz) > 0.6 || held.has(`${cell(px)},${cell(pz)}`)) continue;
 			if (slopeAt(px, pz) < 0.25) continue;
 			const near = nearestTree(px, pz);
@@ -157,14 +213,7 @@ function placeEdgeScrub(): TreeSpot[] {
 			for (let k = 0; k < 3; k++) {
 				const ox = px + (next() - 0.5) * 4;
 				const oz = pz + (next() - 0.5) * 4;
-				spots.push({
-					kind: 0,
-					x: ox,
-					y: groundHeight(ox, oz),
-					z: oz,
-					turn: 0,
-					scale: 1.2 + next() * 1.2,
-				});
+				spots.push(bush(ox, oz, 1.2 + next() * 1.2));
 			}
 		}
 	return spots;
@@ -176,6 +225,8 @@ function placeEdgeScrub(): TreeSpot[] {
  * one size whatever the screen, the render scale or the plant, and one baked card serves them all.
  */
 const CARD_HAND_OVER_PIXELS = 40;
+/** The same for a cypress, whose column stands a quarter as wide as it is tall, so it covers as little. */
+const SPIRE_HAND_OVER_PIXELS = 90;
 /**
  * The lower levels that a tree's wood draws at each preset. A preset whose coarsest level would
  * switch a few meters before the card hand-over draws one level fewer: on the largest trees that
@@ -201,6 +252,9 @@ const FLOOR_REACH: Record<QualityPreset, number> = { low: 24, medium: 34, high: 
 /** Under this share of canopy the floor takes only fallen leaves, with no undergrowth. */
 const FLOOR_SHADE = 0.35;
 
+/** How far from the asphalt the growth at a wall's foot keeps, in meters. */
+const ROAD_CLEAR = 0.1;
+
 /** The tints of the floor's undergrowth: olive, lentisk and heath greens with dry straw among them. */
 const FLOOR_TINTS = [
 	[0.19, 0.28, 0.11],
@@ -217,16 +271,6 @@ const LITTER_TINTS = [
 	[0.38, 0.3, 0.17],
 	[0.22, 0.2, 0.14],
 ] as const;
-
-/** A place on the floor that takes a plant, with its own turn, size and tint. */
-interface FloorSpot {
-	x: number;
-	y: number;
-	z: number;
-	turn: number;
-	scale: number;
-	tint: readonly [number, number, number];
-}
 
 /**
  * Whether a point lies inside a house's footprint. Each plot's reach is a short radius, so a place
@@ -256,6 +300,156 @@ function onHouse(): (x: number, z: number) => boolean {
 		return false;
 	};
 }
+
+/** How far from a tree's middle its root flare reaches, in meters for each unit of its scale. */
+const FLARE = 0.55;
+
+/** The height at which a tree stands so that no side of its root flare hangs over a slope. */
+function rooted({ x, y, z, scale }: TreeSpot): number {
+	const reach = FLARE * scale;
+	const ground = groundHeight(x, z);
+	const lowest = Math.min(
+		groundHeight(x - reach, z),
+		groundHeight(x + reach, z),
+		groundHeight(x, z - reach),
+		groundHeight(x, z + reach),
+	);
+	return y - Math.max(0, ground - lowest);
+}
+
+/** How far past the town's own radius the growth of its banks runs, in meters. */
+const BANK_MARGIN = 15;
+/** How far the banks' growth keeps from the walls, whose foot has a growth of its own, in meters. */
+const WALL_CLEAR = 0.3;
+
+/** All that grows and lies on the town's open ground: at the walls, at the square's edge, on the banks. */
+/** How far from a wall the leaves gather, in meters. */
+const WALL_LEE = 0.9;
+/** The circle of thick growth around the church, and the distance between its places, in meters. */
+const CHURCH_BANKS = 46;
+const CHURCH_BANK_STEP = 0.38;
+/** The steepest ground that a planted plot of the open land takes. */
+const GARDEN_SLOPE = 0.5;
+/** How far away the gardens' rows still draw, in meters: they tell the plots apart from the air. */
+const GARDEN_REACH = 420;
+
+function townGrowth(): ReturnType<typeof bankGrowth> & {
+	/** Whether a place on a bank grows grass, thinner toward the footpaths. */
+	readonly grassy: (x: number, z: number) => boolean;
+	/** The plants of the gardens' rows. */
+	readonly rows: RowPlant[];
+} {
+	const offRoad = (x: number, z: number) => roadEdge(x, z) > ROAD_CLEAR && !inWater(x, z);
+	const housed = insideHouses(LOTS, WALL_CLEAR);
+	const walled = onRetainingWall();
+	const lawns = parkLawns();
+	const paving = squareFloor();
+	const dug = inGardens(townGardens());
+	const free = (x: number, z: number) =>
+		offRoad(x, z) &&
+		!housed(x, z) &&
+		!walled(x, z) &&
+		!dug(x, z) &&
+		!underChurch(x, z) &&
+		(Math.abs(x - paving.x) > paving.halfX || Math.abs(z - paving.z) > paving.halfZ) &&
+		inland(x, z) > 7 &&
+		harbourShare(x, z) < 0.05 &&
+		beachShare(x, z) < 0.12 &&
+		!lawns.some((lawn) => lawn.where(x, z));
+	const ground = { height: drawnGround, free };
+	const near = insideHouses(HOUSE_LOTS, WALL_LEE);
+	const lee = (x: number, z: number) =>
+		near(x, z) ||
+		[WALL_LEE, -WALL_LEE].some((off) => underChurch(x + off, z) || underChurch(x, z + off));
+	// The banks around the church stand beside the square, where visitors walk, so they grow thicker.
+	const close = { ...CHURCH_AT, radius: CHURCH_BANKS };
+	const beside = (x: number, z: number) => Math.hypot(x - close.x, z - close.z) < close.radius;
+	const outer = bankGrowth(
+		{ ...TOWN, radius: TOWN.radius + BANK_MARGIN },
+		{ ...ground, lee, free: (x, z) => !beside(x, z) && free(x, z) },
+		footpath,
+	);
+	const inner = bankGrowth(close, { ...ground, lee }, footpath, CHURCH_BANK_STEP);
+	const banks = {
+		tufts: [...outer.tufts, ...inner.tufts],
+		grit: [...outer.grit, ...inner.grit],
+		stones: [...outer.stones, ...inner.stones],
+		leaves: [...outer.leaves, ...inner.leaves],
+		flowers: [...outer.flowers, ...inner.flowers],
+		shrubs: [...outer.shrubs, ...inner.shrubs],
+	};
+	const foot = wallFoot(HOUSE_LOTS, drawnGround, offRoad);
+	const edge = pavingEdge(paving, ground, squarePavingHeight);
+	return {
+		...banks,
+		grassy: (x, z) => free(x, z) && footpath(x, z) < 0.15 + 0.5 * placeShare(x, z, 91),
+		tufts: [...foot.tufts, ...edge.tufts, ...banks.tufts],
+		grit: [...foot.grit, ...edge.grit, ...banks.grit],
+		leaves: [...foot.leaves, ...banks.leaves],
+		rows: [
+			...gardenPlants(townGardens(), facedGround),
+			...gardenRows(
+				{ ...TOWN, radius: TOWN.radius + GARDEN_MARGIN },
+				drawnGround,
+				// In the town the rows grow in the houses' own gardens.
+				(x, z) =>
+					Math.hypot(x - TOWN.x, z - TOWN.z) > TOWN.radius &&
+					free(x, z) &&
+					slopeAt(x, z) < GARDEN_SLOPE &&
+					canopyAt(x, z) < 0.5,
+			),
+		],
+	};
+}
+
+/** The meters in from the still water where the waves leave what they carry, and the band's width. */
+const WRACK_LINE = 9.5;
+const WRACK_WIDE = 2.6;
+/** The distance between two places on the sand that may hold weed or shells, in meters. */
+const WRACK_STEP = 0.55;
+
+/** What the sea leaves on the beach: dry weed in a broken line along the shore, and bits of shell. */
+function beachWrack(): { weed: FloorSpot[]; shells: FloorSpot[] } {
+	const next = random(4703);
+	const weed: FloorSpot[] = [];
+	const shells: FloorSpot[] = [];
+	const reach = BAY.radius + 45;
+	for (let x = BAY.x - reach; x < BAY.x + reach; x += WRACK_STEP)
+		for (let z = BAY.z - reach; z < BAY.z + reach; z += WRACK_STEP) {
+			const [grows, lies, size, tone] = [next(), next(), next(), next()];
+			const away = Math.hypot(x - BAY.x, z - BAY.z);
+			if (away < BAY.radius - 25 || away > reach || beachShare(x, z) < 0.6) continue;
+			const d = inland(x, z);
+			if (d < 2 || d > 30) continue;
+			const [px, pz] = [x + (size - 0.5) * WRACK_STEP, z + (tone - 0.5) * WRACK_STEP];
+			const y = drawnGround(px, pz);
+			// The line wanders, and the weed gathers in heaps along it with bare sand between them.
+			const line = WRACK_LINE + 3 * floorNoise.fbm2(x * 0.045, z * 0.045, 2);
+			const heap = Math.max(0, 0.35 + 2.2 * floorNoise.fbm2(x * 0.16 + 40, z * 0.16, 2));
+			const near = Math.max(0, 1 - Math.abs(d - line) / WRACK_WIDE);
+			if (grows < near * near * heap)
+				weed.push({
+					x: px,
+					y: y - 0.01,
+					z: pz,
+					turn: tone * 6.3,
+					scale: 0.45 + size * 0.5,
+					tint: [0.2 + tone * 0.1, 0.15 + tone * 0.06, 0.08],
+				});
+			if (lies < 0.012 + 0.16 * near)
+				shells.push({
+					x: px,
+					y,
+					z: pz,
+					turn: tone * 6.3,
+					scale: 0.7 + size * 0.6,
+					tint: [0.82, 0.76, 0.66],
+				});
+		}
+	return { weed, shells };
+}
+
+const floorNoise = new Noise(4711);
 
 /**
  * The forest floor's plants: low scrub and fallen litter. The scrub holds the shade of a closed
@@ -367,7 +561,7 @@ function leafLitter(): Build {
 	return b;
 }
 
-/** Stands a batch of the floor's spots, at the preset's share and draw reach. */
+/** Stands a batch of the floor's spots, at the preset's share and draw reach, with plainer levels. */
 function standFloor(
 	ctx: SketchContext,
 	mesh: Build,
@@ -375,10 +569,16 @@ function standFloor(
 	share: number,
 	reach: number,
 	castShadows: boolean,
+	levels: readonly { mesh: Build; error: number }[] = [],
 ): void {
 	const kept = standing(spots, share);
 	if (kept.length === 0) return;
-	const batch = ctx.scene.createInstances(ctx.geometry.fromArrays(finish(mesh)), kept.length, {
+	const near = ctx.geometry.fromArrays(finish(mesh));
+	if (levels.length > 0)
+		near.setLevels(
+			levels.map(({ mesh, error }) => ({ mesh: ctx.geometry.fromArrays(finish(mesh)), error })),
+		);
+	const batch = ctx.scene.createInstances(near, kept.length, {
 		material: ctx.materials.standard({ vertexColors: true, roughness: 1, doubleSided: true }),
 		colors: true,
 		castShadows,
@@ -408,6 +608,55 @@ const SWAY: Record<PlantKind, SwayLook> = {
 	'holm-oak': { sway: 0.016, stiffness: 2, rustle: 0.02 },
 	oleander: { sway: 0.015, stiffness: 1.5, rustle: 0.02 },
 };
+
+/** The old trees' size for each unit of the plan's scale, which gives them a square's height. */
+const OLD_TREE_SIZE = 1.28;
+/** The town's share of the ground at a place, from which its shrubs are the yards' own. */
+const TOWN_YARDS = 0.15;
+/** How far from the square's middle the old trees stand, in meters. */
+const OLD_TREE_REACH = 45;
+/** How far the soil of a bed lies over the paving that the plan stands its trees on, in meters. */
+const BED_SOIL = 0.5;
+/** How the old trees' wood and leaves move, and the light that comes through their leaves. */
+const OLD_TREE = {
+	wood: { sway: 0.01, stiffness: 2.4, rustle: 0, roughness: 1, perSize: true },
+	leaves: {
+		sway: 0.01,
+		stiffness: 2.4,
+		rustle: 0.018,
+		perSize: true,
+		translucency: { share: 0.22, color: [0.34, 0.42, 0.16] },
+	},
+} as const satisfies Record<string, SwayLook>;
+
+/** Whether a tree stands in one of the square's beds, over the paving. */
+const inBed = ({ x, z }: TreeSpot): boolean =>
+	Math.abs(x - SQUARE.x) < SQUARE.hx && Math.abs(z - SQUARE.z) < SQUARE.hz;
+
+/** Whether a tree of the plan stands in the square or beside it, where the old trees grow. */
+const inSquare = ({ x, z }: TreeSpot): boolean =>
+	Math.hypot(x - SQUARE.x, z - SQUARE.z) < OLD_TREE_REACH;
+
+/** The trees that also grow as wild scrub, and which of the scrub's places each one takes. */
+const SCRUB: readonly (readonly [Species, (share: number) => boolean])[] = [
+	['holm-oak', (share) => share < SCRUB_OAK],
+	['olive', (share) => share >= SCRUB_OAK],
+];
+/** The share of the scrub that is dark oak; the rest is gray wild olive. */
+const SCRUB_OAK = 0.62;
+/** A bush's size as its tree, for each unit of the plan's shrub scale. */
+const SCRUB_SIZE = 0.21;
+/** How deep a bush of its tree's full size would stand in the ground, in meters, to hide its trunk. */
+const SCRUB_SUNK = 1.1;
+
+/** A shrub of the plan as a stand. Its turn comes from its number, since the plan gives it none. */
+const bushStand = (
+	{ x, y, z, scale }: { x: number; y: number; z: number; scale: number },
+	k: number,
+): Stand => ({ x, y, z, yaw: Math.imul(k + 1, 2654435761) / 683565275, size: scale });
+
+/** Whether a shrub grows among the town's houses, where a visitor walks past it. */
+const inTown = ({ x, z }: { x: number; z: number }): boolean => townShare(x, z) >= TOWN_YARDS;
 
 /** A cypress's foliage: upward sprays of darker and paler green, near white, which its colors tint. */
 function spireMap({ textures }: SketchContext) {
@@ -484,11 +733,12 @@ function cardHandOver(
 	camera: PerspectiveCamera,
 	card: PlantCard,
 	stands: readonly Stand[],
+	pixels: number,
 ): number {
 	const viewport = ctx.engine.viewport;
 	return handOverDistance({
 		height: card.size[1] * typicalSize(stands),
-		pixels: CARD_HAND_OVER_PIXELS,
+		pixels,
 		fov: camera.fov,
 		renderHeight: viewport.height * viewport.pixelRatio * ctx.quality.renderScale,
 	});
@@ -638,6 +888,14 @@ function standCards(ctx: SketchContext, card: PlantCard, stands: readonly Stand[
 	return cards;
 }
 
+/** The island's plants once they stand. */
+export interface GrownTrees {
+	update(): void;
+	readonly wind: Wind;
+	/** The first error that left a kind of plant out or in a plainer form, if any did. */
+	readonly failure: unknown;
+}
+
 /**
  * Grows the island's trees for the preset, and returns the call that moves them in the wind. A
  * scene that placed the code spires before its first frame passes `spires: false`, so they are not
@@ -652,7 +910,7 @@ export async function createTrees(
 		wind: shared,
 		load,
 	}: { spires?: boolean; wind?: Wind; load?: LoadGltfOptions } = {},
-): Promise<{ update(): void; wind: Wind }> {
+): Promise<GrownTrees> {
 	const preset = ctx.quality.preset;
 	const { kept, fills } = treeStands(ctx);
 	const wind = shared ?? createIslandWind(ctx, camera);
@@ -668,7 +926,21 @@ export async function createTrees(
 	};
 	noBandFade();
 	ctx.quality.onChange(noBandFade);
-	const { species, cypress: cypressModel } = await loadPlants(ctx, load);
+	let failure: unknown;
+	/** Says which plants stand plainer, and keeps the first error for the caller. */
+	const missed = (what: string, error: unknown): undefined => {
+		console.error(`island: ${what}`, error);
+		failure ??= error;
+	};
+	const [{ species, cypress: cypressModel }, shadeTree, vines] = await Promise.all([
+		loadPlants(ctx, load),
+		loadShadeTree(ctx, load).catch((error: unknown) =>
+			missed('the square keeps its forest oaks, since its old trees failed', error),
+		),
+		loadVines(ctx, load).catch((error: unknown) =>
+			missed('the houses stand without their climbing plants', error),
+		),
+	]);
 	/**
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
 	 * past the hand-over distance.
@@ -694,10 +966,17 @@ export async function createTrees(
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
 		const cards = standCards(ctx, card, stands);
-		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands));
+		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
+		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands, pixels));
 		for (const { stands: own, switchDistance } of groups) {
-			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
-			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);
+			handOverMeshes(
+				markPlant(standPart(ctx, wood, own, woodMaterial, true, true)),
+				switchDistance,
+			);
+			handOverMeshes(
+				markPlant(standPart(ctx, leaves, own, leavesMaterial, true, true)),
+				switchDistance,
+			);
 		}
 		const earliest = groups[0]?.switchDistance;
 		if (earliest !== undefined) handOverCards(cards.batch, earliest);
@@ -705,8 +984,24 @@ export async function createTrees(
 	/** The plan's spots of one kind, as the stands of one model. */
 	const standsOf = (kind: number): Stand[] =>
 		[...kept, ...fills]
-			.filter((spot) => spot.kind === kind)
-			.map((spot) => ({ ...spot, yaw: spot.turn, size: spot.scale }));
+			.filter((spot) => spot.kind === kind && !(shadeTree && inSquare(spot)))
+			.map((spot) => ({ ...spot, y: rooted(spot), yaw: spot.turn, size: spot.scale }));
+	if (shadeTree) {
+		const stands = kept
+			.filter((spot) => spot.kind === OAK && inSquare(spot))
+			.map((spot) => ({
+				...spot,
+				y: spot.y + (inBed(spot) ? BED_SOIL : 0),
+				yaw: spot.turn,
+				size: spot.scale * OLD_TREE_SIZE,
+			}));
+		for (const [part, look, cutout] of [
+			[shadeTree.trunk, OLD_TREE.wood, false],
+			[shadeTree.limbs, OLD_TREE.wood, false],
+			[shadeTree.leaves, OLD_TREE.leaves, true],
+		] as const)
+			markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout), true, true));
+	}
 	// Each kind's kept trees and its far canopy are copies of one model, which hands every copy over
 	// to its card with distance.
 	for (const { kind, species: name } of KINDS) plant(name, species[name], standsOf(kind));
@@ -718,21 +1013,35 @@ export async function createTrees(
 	} else if (spires) {
 		fallbackSpires = placeCypresses(ctx, kept, fills);
 	}
-	// A shrub's turn comes from its place in the plan, since the plan gives it none. The rim scrub
-	// breaks the edges of the bare strips that the plan's shrubs keep clear of.
+	const shrubs = standing(shrubSpots(), TREE_SHARE[preset]);
+	// The wild scrub is what the same trees grow to on poor ground that goats graze: low cushions of
+	// dark oak, and gray wild olive among them. It also breaks the edges of the bare strips.
+	const scrub = [
+		...shrubs.filter((spot) => spot.wild),
+		...standing(edgeScrub(), TREE_SHARE[preset]),
+	].map(bushStand);
+	for (const [name, grows] of SCRUB)
+		plant(
+			name,
+			species[name],
+			scrub
+				.filter((spot) => grows(placeShare(spot.x, spot.z)))
+				.map((spot) => {
+					const size = SCRUB_SIZE * spot.size;
+					return { ...spot, y: spot.y - SCRUB_SUNK * size, size };
+				}),
+		);
+	const town = townGrowth();
+	if (vines) {
+		const yards = [...shrubs.filter(inTown), ...standing(town.shrubs, TREE_SHARE[preset])];
+		standVines(ctx, sway, vines, vinePlaces(HOUSE_LOTS, yards, drawnGround));
+	}
+	// The bushes in flower stand where people planted them, by the houses and along the roads.
+	const planted = shrubs.filter((spot) => !spot.wild);
 	plant(
 		'oleander',
 		species.oleander,
-		[
-			...standing(shrubSpots(), TREE_SHARE[preset]),
-			...standing(edgeScrub(), TREE_SHARE[preset]),
-		].map((spot, k) => ({
-			x: spot.x,
-			y: spot.y,
-			z: spot.z,
-			yaw: Math.imul(k + 1, 2654435761) / 683565275,
-			size: spot.scale,
-		})),
+		planted.filter((spot) => !(vines && inTown(spot))).map(bushStand),
 	);
 	// The floor under the near woods: low scrub that holds the shade, and fallen litter beneath it.
 	standFloor(
@@ -751,6 +1060,28 @@ export async function createTrees(
 		FLOOR_REACH[preset],
 		false,
 	);
+	const [share, reach] = [FLOOR_SHARE[preset], FLOOR_REACH[preset]];
+	standFloor(ctx, dryTuft(), town.tufts, share, reach, true);
+	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
+	standFloor(ctx, fieldStone(), town.stones, share, reach, true);
+	for (const kind of CROP_KINDS)
+		standFloor(
+			ctx,
+			crop(kind, 0),
+			town.rows.filter((plant) => plant.crop === kind),
+			1,
+			GARDEN_REACH,
+			true,
+			[
+				{ mesh: crop(kind, 1), error: 0.012 },
+				{ mesh: crop(kind, 2), error: 0.05 },
+			],
+		);
+	standFloor(ctx, dryFlower(), town.flowers, share, reach, false);
+	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
+	const wrack = beachWrack();
+	standFloor(ctx, leafLitter(), wrack.weed, share, reach, false);
+	standFloor(ctx, gritPatch(), wrack.shells, share, reach, false);
 	const lawns = await Promise.all(
 		parkLawns().map((lawn, k) =>
 			createGrass(ctx, {
@@ -772,12 +1103,31 @@ export async function createTrees(
 	for (const lawn of lawns) {
 		for (const batch of lawn.batches) markPlant(batch).setDrawRange(0, GRASS_REACH);
 	}
+	// The banks' dry grass covers the whole town, so its far tufts thin out and those out of view cost
+	// nothing.
+	const straw = await createGrass(ctx, {
+		height: drawnGround,
+		area: { x: TOWN.x, z: TOWN.z, size: (TOWN.radius + BANK_MARGIN) * 2 },
+		count: BANK_TUFTS,
+		seed: 57,
+		blades: 11,
+		segments: 2,
+		shapes: 2,
+		where: town.grassy,
+		maxSlope: 1.4,
+		color: BANK_COLOR,
+		wind: wind.field,
+		camera,
+	});
+	for (const batch of straw.batches) markPlant(batch);
+	lawns.push(straw);
 	ctx.quality.onChange(() => {
 		for (const lawn of lawns) lawn.fit(ctx.quality.preset);
 	});
 	return {
 		// The island's sound reads the same air, for the wind's and the leaves' levels.
 		wind,
+		failure,
 		update() {
 			// The field's box follows the camera, and a gust fades, so it steps every frame. A page
 			// that shares the field steps it for every reader.

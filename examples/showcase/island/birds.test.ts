@@ -35,7 +35,7 @@ const FILL_SPOTS = fillSpots();
 const SETTLE = 200;
 
 /** The highest drawn stone of a keep's merlons and of the walk inside them, from the landmark model. */
-const KEEP_MERLON_TOP = 23;
+const KEEP_MERLON_TOP = 23.12;
 const KEEP_WALK_TOP = 21.9;
 
 /** Runs the flock for some seconds, and answers the fewest and most meters apart two birds came. */
@@ -94,10 +94,10 @@ describe('the perches', () => {
 	it('stand on the keeps’ drawn stone, in the middle of the corner merlons', () => {
 		for (const [kx, kz, ky] of KEEPS) {
 			for (const [ox, oz] of [
-				[4, 5],
-				[-4, 5],
-				[4, -5],
-				[-4, -5],
+				[4.4, 4.85],
+				[-4.4, 4.85],
+				[4.4, -4.85],
+				[-4.4, -4.85],
 			] as const) {
 				const perch = perches.find(
 					(p) =>

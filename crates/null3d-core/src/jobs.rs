@@ -660,9 +660,10 @@ impl JobSystem {
         self.shutdown.load(Ordering::Acquire)
     }
 
-    /// Runs the settings' memory hook, if there is one.
+    /// Runs the settings' memory hook, if there is one, so this thread can use memory that another
+    /// thread grew, such as a background task's results.
     #[inline]
-    fn refresh_memory(&self) {
+    pub fn refresh_memory(&self) {
         if let Some(refresh) = self.refresh_memory {
             refresh();
         }

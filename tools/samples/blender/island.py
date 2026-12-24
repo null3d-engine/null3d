@@ -1,11 +1,13 @@
 # Builds the plants of the island showcase scene in Blender: four Mediterranean trees and a
-# flowering shrub. Everything comes from this script and a fixed seed: the shapes, and every
-# texture, which numpy paints. Nothing is downloaded.
+# flowering shrub. The shapes come from this script and a fixed seed, and numpy paints the leaves. The
+# trees' bark comes from Poly Haven's CC0 scans, except the cypress's, which is painted too.
 #
 #   blender --background --factory-startup \
-#     --python tools/samples/blender/island.py -- <output folder> [--preview <folder>]
+#     --python tools/samples/blender/island.py -- <output folder> --raw <folder> [--preview <folder>]
 #
-# `bun tools/samples/blender/island.ts <folder>` runs it and optimizes the files for the scene.
+# `bun tools/samples/blender/island.ts <folder> --raw <folder>` runs it and optimizes the files for
+# the scene. The raw folder holds pine_bark, bark_brown_01 and bark_willow_02, each with its
+# color.jpg, normal.jpg and arm.jpg.
 #
 # It writes two binary glTF files into the output folder, and prints each part's triangles:
 #   trees.glb   cypress, stone-pine, olive and holm-oak, each a wood node and a leaves node; the
@@ -153,38 +155,7 @@ def oleander_atlas(size, rng):
 
 def bark(kind, w, h, rng):
     """Bark that tiles around and along a branch: color, height, and roughness."""
-    if kind == 'pine':
-        # Broad orange-brown plates between dark fissures that run along the trunk.
-        plates = fbm(h, w, 10, 6, rng, 4)
-        ridges = 1 - np.abs(2 * fbm(h, w, 6, 10, rng, 4) - 1)
-        fissure = 1 - smoothstep(0.55, 0.8, ridges)
-        height = plates * 0.6 - 0.8 * fissure
-        flake = fbm(h, w, 24, 16, rng, 3)
-        plate = np.array([0.52, 0.27, 0.15])[None, None] * (0.75 + 0.5 * plates[..., None]) * (0.85 + 0.3 * flake[..., None])
-        color = plate * (1 - fissure[..., None]) + np.array([0.17, 0.14, 0.12]) * fissure[..., None]
-        rough = 0.8 + 0.15 * fissure
-    elif kind == 'olive':
-        # Pale grey bark with twisted furrows and patches of lichen.
-        twist = np.arange(w)[None, :] / w + np.arange(h)[:, None] / h * 0.6
-        ridges = 0.5 + 0.5 * np.sin(twist * np.pi * 2 * 9 + fbm(h, w, 6, 6, rng, 4) * 8)
-        furrow = smoothstep(0.65, 0.95, ridges)
-        mottle = fbm(h, w, 6, 4, rng, 5)
-        height = 0.4 * mottle - 0.6 * furrow
-        color = np.array([0.45, 0.43, 0.38])[None, None] * (0.8 + 0.35 * mottle[..., None])
-        color = color * (1 - 0.55 * furrow[..., None])
-        lichen = smoothstep(0.66, 0.82, fbm(h, w, 8, 6, rng, 4))
-        color = color * (1 - 0.5 * lichen[..., None]) + np.array([0.62, 0.64, 0.5]) * 0.5 * lichen[..., None]
-        rough = 0.82 + 0.12 * furrow
-    elif kind == 'holm':
-        # Dark bark broken into small square scales.
-        across = 0.5 + 0.5 * np.sin(np.arange(w)[None, :] / w * np.pi * 2 * 14 + fbm(h, w, 8, 8, rng, 3) * 4)
-        along = 0.5 + 0.5 * np.sin(np.arange(h)[:, None] / h * np.pi * 2 * 26 + fbm(h, w, 8, 8, rng, 3) * 4)
-        cracks = np.maximum(smoothstep(0.82, 0.97, across), smoothstep(0.86, 0.98, along))
-        mottle = fbm(h, w, 6, 4, rng, 4)
-        height = 0.3 * mottle - 0.7 * cracks
-        color = np.array([0.26, 0.22, 0.19])[None, None] * (0.8 + 0.35 * mottle[..., None]) * (1 - 0.6 * cracks[..., None])
-        rough = 0.85 + 0.1 * cracks
-    elif kind == 'cypress':
+    if kind == 'cypress':
         # Grey-brown bark in long fibrous shreds, parted by furrows that run up the trunk.
         fibre = fbm(h, w, 3, 18, rng, 4)
         ridges = 0.5 + 0.5 * np.sin(np.arange(w)[None, :] / w * np.pi * 2 * 15 + fbm(h, w, 7, 5, rng, 3) * 11)
@@ -204,6 +175,43 @@ def bark(kind, w, h, rng):
 # ---------------------------------------------------------------------------------------------
 # Skeletons and crowns
 # ---------------------------------------------------------------------------------------------
+
+
+# Each scanned bark: its Poly Haven name, the width of bark that one tile shows in meters, how much of
+# its own hue it keeps, and the linear tint that brings it to its species.
+SCANNED = {
+    'pine': ('pine_bark', 1.5, 0.42, (1.24, 1.12, 1.0)),
+    'olive': ('bark_brown_01', 0.8, 0.25, (0.95, 0.93, 0.86)),
+    'holm': ('bark_willow_02', 1.4, 0.6, (1.0, 0.96, 0.9)),
+}
+# The width of bark that one tile of a painted bark shows, in meters.
+PAINTED_WIDTH = 0.6
+
+
+def scanned_bark(kind, raw):
+    """A species' bark from its scan: color, normals, and occlusion with roughness."""
+    scan, _, hue, tint = SCANNED[kind]
+
+    def read(file):
+        image = bpy.data.images.load(os.path.join(raw, scan, file))
+        image.colorspace_settings.name = 'Non-Color'
+        image.scale(512, 512)
+        px = np.empty(512 * 512 * 4, np.float32)
+        image.pixels.foreach_get(px)
+        bpy.data.images.remove(image)
+        return px.reshape(512, 512, 4)
+
+    color = read('color.jpg')
+    light = color[..., :3] @ np.array([0.3, 0.59, 0.11], np.float32)
+    color[..., :3] = np.clip((color[..., :3] * hue + light[..., None] * (1 - hue)) * np.array(tint, np.float32), 0, 1)
+    packed = read('arm.jpg')
+    packed[..., 2] = 0
+    return material(
+        f'bark-{kind}',
+        image(f'bark-{kind}-color', color[..., :3]),
+        image(f'bark-{kind}-normal', read('normal.jpg'), 'Non-Color'),
+        image(f'bark-{kind}-orm', half(packed), 'Non-Color'),
+    )
 
 
 def path(start, direction, length, r0, r1, steps, rng, wobble=0.1, pull=(0, 0, 0)):
@@ -228,6 +236,40 @@ def at(points, t):
 def outward(az, tilt):
     """A direction at an azimuth, tilted from the vertical by `tilt` radians."""
     return Vector((math.sin(tilt) * math.cos(az), math.sin(tilt) * math.sin(az), math.cos(tilt)))
+
+
+def joined(plant, lower):
+    """
+    Grows each trunk's limbs out of it: a limb starts inside the trunk, `lower` meters under the fork,
+    and leaves along it, while the trunk narrows and closes to a point among its limbs. The trunk's
+    foot takes rings close together, so its roots curve into the ground.
+    """
+    trunks = [k for k, branch in enumerate(plant.branches) if branch[2] == 0]
+    for trunk, after in zip(trunks, [*trunks[1:], len(plant.branches)]):
+        points, radii, _ = plant.branches[trunk]
+        way = (points[-1] - points[-2]).normalized()
+        for line, thick, level in plant.branches[trunk + 1:after]:
+            if level != 1:
+                continue
+            first = (line[1] - line[0]).normalized()
+            start = line[0].copy()
+            thick[0] = min(radii[-1] * 0.85, thick[0] * 1.35)
+            # The first ring is narrow and lies deep in the trunk, so the limb swells out through the
+            # bark rather than start at a collar.
+            line[0] = start - way * lower + first * 0.04
+            line.insert(1, start - way * lower * 0.3 + first * 0.16)
+            line.insert(2, start + first * 0.42 + way * 0.04)
+            thick[0:1] = [thick[0] * 0.8, thick[0] * 0.92, thick[0] * 0.86]
+        # The trunk narrows from where its limbs part, under the bark that they share.
+        radii[-1] *= 0.88
+        points.append(points[-1] + way * 0.3)
+        radii.append(radii[-1] * 0.3)
+        for height in (0.65, 0.32, 0.08):
+            k = next(k for k, p in enumerate(points) if p.z > height)
+            [a, b] = [points[k - 1], points[k]]
+            t = (height - a.z) / (b.z - a.z)
+            points.insert(k, a.lerp(b, t))
+            radii.insert(k, radii[k - 1] + (radii[k] - radii[k - 1]) * t)
 
 
 def stone_pine(rng):
@@ -261,6 +303,7 @@ def stone_pine(rng):
             plant.pad(sp[-1] + Vector((0, 0, 0.3)), (1.6 + 0.5 * rng.random(), 1.6 + 0.5 * rng.random(), 0.6 + 0.15 * rng.random()), twig)
     # The crown's middle fills too, over the fork, so the umbrella shows no hole from above.
     plant.pad(fork + Vector((0, 0, 1.6)), (2.0, 2.0, 0.8), trunk)
+    joined(plant, 0.5)
     return plant
 
 
@@ -295,6 +338,7 @@ def olive(rng):
                 plant.pad(sp[-1] + Vector((0, 0, 0.1)), (size, size, 0.6 + 0.25 * rng.random()), twig)
     # A thinner pad over the middle, so the crown is broken but has no gap down its middle.
     plant.pad((0, 0, 4.4), (1.2, 1.2, 0.8), stem)
+    joined(plant, 0.16)
     return plant
 
 
@@ -323,6 +367,7 @@ def holm_oak(rng):
             plant.pad(sp[-1] + Vector((0, 0, 0.2)), (size, size, size * 0.9), twig)
     plant.pad(top + Vector((0, 0, 5.8)), (2.6, 2.6, 2.2), trunk)
     plant.pad(top + Vector((0, 0, 3.9)), (3.0, 3.0, 1.9), trunk)
+    joined(plant, 0.6)
     return plant
 
 
@@ -415,13 +460,19 @@ def wood_part(spec, plant, depth, fewer, thin):
         pts, rad = [points[i] for i in keep], [radii[i] for i in keep]
         if len(pts) < 2:
             continue
+        if thin == 1:
+            # A blunt tip closes the branch's end.
+            pts.append(pts[-1] + (pts[-1] - pts[-2]).normalized() * rad[-1] * 0.7)
+            rad.append(rad[-1] * 0.12)
         r = rad[0]
-        around = max(1, round(2 * math.pi * r / 0.6))
-        along = 2 * math.pi * r / around * 2
+        scan = SCANNED.get(spec['bark'])
+        around = max(1, round(2 * math.pi * r / (scan[1] if scan else PAINTED_WIDTH)))
+        # A scan's tile is square, and a painted one is twice as long as it is wide.
+        along = 2 * math.pi * r / around * (1 if scan else 2)
 
         def wood_color(p, t, level=level):
             # Darker at the foot and deep in the crown.
-            ground = smoothstep(0.0, 1.2, p.z)
+            ground = smoothstep(-0.1, 1.6 if level == 0 else 1.2, p.z)
             shade = (0.62 + 0.38 * ground) * (0.8 if level >= 2 else 1.0)
             return (shade, shade, shade)
 
@@ -429,9 +480,10 @@ def wood_part(spec, plant, depth, fewer, thin):
         if level == 0 and spec['flare'] > 0:
             phase = index * 1.7
             lift = spec['flare']
-            flare = lambda z, a, phase=phase, lift=lift: 1 + lift * math.exp(-max(z, 0) / 0.45) * (
-                0.4 + 0.6 * max(0.0, math.cos(4 * a + phase)) ** 2
-            )
+            # Roots of unequal strength run down the foot into the ground.
+            flare = lambda z, a, phase=phase, lift=lift: 1 + lift * math.exp(-max(z, -0.3) / 0.38) * (
+                0.35 + 0.65 * max(0.0, math.cos(2.5 * a + phase)) ** 2 * (0.7 + 0.3 * math.sin(a + phase))
+            ) + 0.05 * math.sin(3 * a + phase + z * 1.7)
         sides = max(3, spec['sides'][min(level, 2)] - fewer)
         sway_of = lambda p, t, index=index: (
             0.75 * max(0.0, p.z) / top + 0.25 * math.hypot(p.x, p.y) / reach, branch_phase(index))
@@ -515,7 +567,7 @@ def oleander_cards(spec, plant, places, rng):
 TREES = {
     'cypress': dict(
         grow=cypress, bark='cypress', cards=2400, card=0.85, lift=0.1, scatter=0.35, centered=0.45,
-        cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0),
+        cells=(0, 1, 2, 3), fold=0.16, bend=0.55, flare=0.2, sides=(7, 4, 3), tint=(1.0, 1.0, 1.0), brightest=1.0,
         up=0.45, depth=0.55, tent=True, shade=0.55,
         levels=(
             dict(branches=1, sides=2, thin=2, error=0.03),
@@ -524,15 +576,15 @@ TREES = {
     ),
     'stone-pine': dict(
         grow=stone_pine, bark='pine', cards=700, card=1.5, lift=0.45, scatter=0.25, centered=0.5,
-        cells=(0, 1, 2, 3), fold=0.06, bend=0.55, flare=0.45, sides=(8, 5, 3), tint=(1.0, 1.0, 1.0), up=0.85,
+        cells=(0, 1, 2, 3), fold=0.06, bend=0.55, flare=0.8, sides=(13, 8, 4), tint=(1.0, 1.0, 1.0), brightest=1.0, up=0.85,
     ),
     'olive': dict(
-        grow=olive, bark='olive', cards=520, card=0.85, lift=0.15, scatter=0.45, centered=0.3,
-        cells=(0, 1, 2, 3), fold=0.12, bend=0.6, flare=0.35, sides=(7, 5, 3), tint=(1.0, 1.0, 1.0), up=0.5,
+        grow=olive, bark='olive', cards=900, card=0.95, lift=0.15, scatter=0.45, centered=0.3,
+        cells=(0, 1, 2, 3), fold=0.12, bend=0.6, flare=0.5, sides=(10, 7, 4), tint=(1.0, 1.0, 1.0), brightest=1.0, up=0.5,
     ),
     'holm-oak': dict(
         grow=holm_oak, bark='holm', cards=1800, card=1.0, lift=0.1, scatter=0.4, centered=0.5,
-        cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.35, sides=(9, 6, 3), tint=(1.0, 1.0, 1.0),
+        cells=(0, 1, 2, 3), tent=True, fold=0.2, bend=0.55, flare=0.75, sides=(15, 9, 4), tint=(1.0, 1.0, 1.0), brightest=1.0,
         up=0.5, depth=0.6,
         levels=(
             dict(branches=1, sides=2, thin=2, error=0.03),
@@ -607,9 +659,9 @@ def main():
         # with the sky showing only between the tufts' outer leaves. A cypress stands as a vertical
         # column, so its cards catch less of the sun than a broad crown's do; the green is set bright
         # enough that the crown reads green against turf in the engine instead of black.
-        'cypress': lambda rng: clump_atlas(1024, rng, 760, 0.045, 0.55, ([0.18, 0.33, 0.14], [0.21, 0.37, 0.17], [0.15, 0.3, 0.13]), [0.2, 0.17, 0.12], 0.45),
+        'cypress': lambda rng: clump_atlas(1024, rng, 760, 0.045, 0.55, ([0.25, 0.31, 0.185], [0.29, 0.355, 0.22], [0.21, 0.285, 0.17]), [0.2, 0.17, 0.12], 0.45),
         'stone-pine': lambda rng: needle_atlas(1024, rng),
-        'olive': lambda rng: sprig_atlas(1024, rng, 90, 0.13, 0.15, ([0.36, 0.4, 0.28], [0.32, 0.37, 0.25]), 0.3, [0.36, 0.33, 0.28], 0.6, (0.35, 0.9), 4),
+        'olive': lambda rng: sprig_atlas(1024, rng, 170, 0.13, 0.17, ([0.35, 0.41, 0.27], [0.3, 0.37, 0.23]), 0.3, [0.36, 0.33, 0.28], 0.6, (0.35, 0.9), 4),
         # Small oval leaves, 2 to 4 cm on a card, dark and waxy, many to a spray.
         'holm-oak': lambda rng: clump_atlas(1024, rng, 620, 0.05, 0.55, ([0.19, 0.29, 0.14], [0.21, 0.31, 0.15], [0.17, 0.26, 0.12]), [0.22, 0.18, 0.14], 0.5),
         'oleander': lambda rng: oleander_atlas(1024, rng),
@@ -620,8 +672,10 @@ def main():
     }
     barks = {
         kind: bark_material(kind, stream(f'bark-{kind}', 1), strength)
-        for kind, strength in (('pine', 8), ('olive', 6), ('holm', 5), ('cypress', 6), ('stem', 2))
+        for kind, strength in (('cypress', 6), ('stem', 2))
     }
+    raw = os.path.abspath(sys.argv[sys.argv.index('--raw') + 1])
+    barks.update({kind: scanned_bark(kind, raw) for kind in SCANNED})
 
     trees, plants = [], {}
     for name, spec in TREES.items():

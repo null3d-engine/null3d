@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       release-type:
-        description: Version bump. Auto releases a patch; pick minor or major when a roadmap release is done.
+        description: Version bump. Auto releases a patch; pick minor or major when a set of features is done.
         type: choice
         options: [auto, patch, minor, major]
         default: auto

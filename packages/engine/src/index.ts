@@ -396,6 +396,7 @@ export type {
 	AmbientLightOptions,
 	Camera,
 	CameraOptions,
+	CloudShadowOptions,
 	DirectionalLight,
 	DirectionalLightOptions,
 	DirectionalShadowOptions,
