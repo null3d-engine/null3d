@@ -16,6 +16,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::environment::{Environment, EnvironmentUniform};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::GpuDrivenRenderer;
+use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::sky_maps::blend_stage;
 use null3d_render::view::{ViewFrame, ViewId};
 
@@ -563,6 +564,64 @@ fn the_shadows_keep_the_scattered_light_that_the_environment_leaves_out() {
     assert_eq!(maps_drawn(0.0), 1);
     assert_eq!(maps_drawn(1.0), 1);
     assert_eq!(maps_drawn(2.0), 0, "an environment gives the light once");
+}
+
+/// The bounce of a probe grid takes the sun that the clouds let through, and counts the light that
+/// they scatter only as far as the environment does not give it.
+#[test]
+fn clouds_that_cast_shadows_dim_the_sun_that_a_probe_grid_bounces() {
+    let mut world = World::new();
+    let mut mock = MockBackend::default();
+    let mut overcast = sky([0.0, 500.0, -1000.0]);
+    if let BackgroundSource::Sky(ref mut stars) = overcast.source {
+        stars.cloud_coverage = 1.0;
+        stars.cloud_density = 1.0;
+    }
+    let (_, _, texture) = filled_map(&mut world, &mut mock, overcast, STAGES);
+    let settings = world.renderer.settings_mut();
+    settings.set_sun([0.0, -0.447, 0.894], [3.0; 3]);
+    let textures = settings.textures_mut();
+    let volume = textures
+        .create_volume(2, 2, 12, format::RGBA16_FLOAT)
+        .unwrap();
+    textures.set_data(volume, 2, 2).unwrap().0.fill(0x3c00_3c00);
+    settings.set_probe_grid(Some(ProbeGrid {
+        texture: volume,
+        origin: [0.0; 3],
+        spacing: [1.0; 3],
+        counts: [2, 2, 2],
+        intensity: 1.0,
+        environment_weight: 1.0,
+        live_bounce: true,
+        sees_sky: true,
+    }));
+    let mut bounced = |shadows: bool, intensity: f32| {
+        let settings = world.renderer.settings_mut();
+        settings.set_cloud_shadows(shadows.then_some(CloudShadows {
+            intensity: 1.0,
+            distance: 1000.0,
+            height: 1500.0,
+            own: None,
+        }));
+        settings.set_environment(Some(Environment {
+            texture,
+            intensity,
+            rotation: [0.0; 3],
+            sh: [[0.0; 3]; 9],
+        }));
+        for _ in 0..4 {
+            world.step(&mut mock, false);
+        }
+        // Only the directional lights change with the way that a surface faces.
+        let frame = world.renderer.view_frame(ViewId::CAMERA).unwrap();
+        frame.uniform.probe_grid.bounce_z[0]
+    };
+    let open = bounced(false, 1.0);
+    assert!(open > 0.1, "{open}");
+    let without_sky = bounced(true, 0.0) / open;
+    assert!((0.1..0.5).contains(&without_sky), "{without_sky}");
+    let with_sky = bounced(true, 1.0) / open;
+    assert!(with_sky < 0.5 * without_sky, "{with_sky} {without_sky}");
 }
 
 /// A clear sky that closes at once, and a closed one that clears, move the scene's light in even
