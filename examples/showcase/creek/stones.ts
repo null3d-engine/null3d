@@ -33,6 +33,7 @@ import {
 	mossyRock,
 	type Scans,
 	whitened,
+	withColors,
 } from './surfaces';
 
 /** A stone where it breaks the water: its middle and its radius at the water's height. */
@@ -147,7 +148,7 @@ export function mossy(
 			colors[v * 3 + c] =
 				shade * ((stone[c] as number) + ((mossTone[c] as number) - (stone[c] as number)) * moss);
 	}
-	return { ...arrays, colors };
+	return withColors(arrays, colors);
 }
 
 /** A turn about y by an angle, as the four numbers of a quaternion. */

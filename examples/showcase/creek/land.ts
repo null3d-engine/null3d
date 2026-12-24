@@ -908,9 +908,6 @@ export function groundCover(x: number, z: number, out: number[]): void {
 	out[3] = shore;
 }
 
-/** The meters that one repeat of the ground's detail covers. */
-const TILE = 1.6;
-
 /**
  * The raked lines of the gravel: the meters between two lines, how many closed rings run around
  * each island, and the texels of the map that steers them, one map over the band's box.
@@ -1207,10 +1204,11 @@ export interface Land {
 
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
 export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Array } {
-	const arrays = terrain({
+	// The scans lie by the place in the world, so the mesh keeps no texture coordinates.
+	const { uvs: _, ...arrays } = terrain({
 		size: RIM * 2,
 		quads,
-		tile: TILE,
+		tile: 1,
 		height: groundHeight,
 		color: groundColor,
 		outline: rimRadius,

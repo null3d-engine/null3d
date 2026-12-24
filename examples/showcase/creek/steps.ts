@@ -68,7 +68,6 @@ function face(
 		positions: number[];
 		normals: number[];
 		colors: number[];
-		uvs: number[];
 		indices: number[];
 	},
 	corners: readonly (readonly [number, number, number])[],
@@ -76,15 +75,10 @@ function face(
 	normal: readonly [number, number, number],
 ): void {
 	const first = built.positions.length / 3;
-	// An upright face takes its texture along itself and up, so the grain does not run in streaks.
-	const upright = Math.abs(normal[1]) < 0.5;
 	corners.forEach((corner, k) => {
 		built.positions.push(...corner);
 		built.normals.push(...normal);
 		built.colors.push(...(shades[k] as readonly [number, number, number]));
-		if (upright)
-			built.uvs.push((corner[0] * -normal[2] + corner[2] * normal[0]) * 0.5, corner[1] * 0.5);
-		else built.uvs.push(corner[0] * 0.5, corner[2] * 0.5);
 	});
 	// The triangles wind so that their front faces the given normal.
 	const [a, b, c] = corners as readonly [
@@ -292,7 +286,7 @@ export function createSteps(
 	scans: Scans,
 ): (x: number, z: number) => boolean {
 	const next = random(74);
-	const built = { positions: [], normals: [], colors: [], uvs: [], indices: [] } as Parameters<
+	const built = { positions: [], normals: [], colors: [], indices: [] } as Parameters<
 		typeof face
 	>[0];
 	for (const place of slabPlaces()) slab(built, next, place);
@@ -300,7 +294,6 @@ export function createSteps(
 		positions: new Float32Array(built.positions),
 		normals: new Float32Array(built.normals),
 		colors: new Float32Array(built.colors),
-		uvs: new Float32Array(built.uvs),
 		indices: new Uint32Array(built.indices),
 	};
 	// The rock's grain over the slabs' colours, so no slab reads as smooth: the steps are worn, warm cut

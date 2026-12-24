@@ -647,7 +647,6 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 	const noise = new Noise(95);
 	const positions: number[] = [];
 	const colors: number[] = [];
-	const uvs: number[] = [];
 	const indices: number[] = [];
 	const n = ledge.outline.length;
 	// The rings, from the top's middle out and down: the top's rim, the chamfer, and the foot.
@@ -656,7 +655,7 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 		{ out: 0.08, down: 0.1, moss: 0.6 },
 		{ out: 0.2, down: ledge.top - ledge.foot, moss: 0 },
 	];
-	const add = (x: number, y: number, z: number, moss: number, u: number, v: number) => {
+	const add = (x: number, y: number, z: number, moss: number) => {
 		const shade = 0.8 + 0.35 * noise.value2(x * 2.3, z * 2.3 + y);
 		const m = Math.min(1, Math.max(0, moss + 0.35 * noise.value2(x * 1.4 + 3, z * 1.4)));
 		positions.push(x, y, z);
@@ -666,28 +665,24 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 					((TEXTURED_MOSS[c] as number) - (LEDGE_ROCK[c] as number)) * m) *
 					shade,
 			);
-		uvs.push(u, v);
 	};
 	// The top: a fan from the middle, flat, bare under the slab and mossy in the band round it.
-	add(ledge.x, ledge.top, ledge.z, 0, ledge.x * 0.4, ledge.z * 0.4);
+	add(ledge.x, ledge.top, ledge.z, 0);
 	for (let k = 0; k < n; k++) {
 		const [x, z] = ledgePoint(ledge, ledge.outline[k] as readonly [number, number]);
-		add(x, ledge.top, z, 0.85, x * 0.4, z * 0.4);
+		add(x, ledge.top, z, 0.85);
 	}
 	for (let k = 0; k < n; k++) indices.push(0, 1 + ((k + 1) % n), 1 + k);
 	// The sides: each ring of the outline pushed out and down, with rough wander, joined by quads.
 	const side = positions.length / 3;
-	let around = 0;
 	for (let k = 0; k <= n; k++) {
 		const point = ledge.outline[k % n] as readonly [number, number];
 		const length = Math.hypot(point[0], point[1]);
-		const prev = ledge.outline[(k + n - 1) % n] as readonly [number, number];
-		if (k > 0) around += Math.hypot(point[0] - prev[0], point[1] - prev[1]);
 		rings.forEach(({ out, down, moss }, ring) => {
 			const wander = ring === 0 ? 0 : 0.06 * noise.value2(k * 0.7, ring * 3.1);
 			const grow = (length + out + wander) / length;
 			const [x, z] = ledgePoint(ledge, [point[0] * grow, point[1] * grow]);
-			add(x, ledge.top - down, z, moss, around * 0.4, (ledge.top - down) * 0.4);
+			add(x, ledge.top - down, z, moss);
 		});
 	}
 	const per = rings.length;
@@ -700,7 +695,6 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 	return {
 		positions: new Float32Array(positions),
 		colors: new Float32Array(colors),
-		uvs: new Float32Array(uvs),
 		indices: new Uint32Array(indices),
 		computeNormals: true,
 	};

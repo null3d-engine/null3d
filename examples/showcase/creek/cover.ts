@@ -15,6 +15,7 @@ import type { Wind } from '@null3d/wind';
 import { markPlant } from '../../lib/layers';
 import { Noise, random, rock } from '../../lib/procedural';
 import { grassTuft } from './fronds';
+import { gardenPlaces } from './garden';
 import {
 	GRAVEL,
 	gravelLine,
@@ -518,17 +519,22 @@ export function createLowGrass(ctx: SketchContext, valley: Valley, material: Mat
 
 /**
  * The gravel that has rolled out of the raked garden: how many stones, their sizes and how far past
- * the garden's edge half of them lie, in meters; and their tones: two of the raked gravel's own, and
+ * the garden's edge half of them lie, in meters; how many more lie against each boulder in it; and
+ * their tones: two of the raked gravel's own, and
  * one of the ground's.
  */
 const STRAYS = {
 	count: 1800,
 	size: [0.008, 0.028],
 	out: 0.09,
+	against: 34,
 	tones: ['#b8ab92', '#9a8d77', '#5f5444'],
 } as const;
 
-/** Places the stray gravel in a loose, thinning fringe outside the raked garden's edge. */
+/**
+ * Places the stray gravel in a loose, thinning fringe outside the raked garden's edge, and against
+ * the feet of the boulders that stand in it.
+ */
 export function strayGravel(): { x: number; z: number; size: number; turn: number }[] {
 	const next = random(SEED + 31);
 	const stones: { x: number; z: number; size: number; turn: number }[] = [];
@@ -541,6 +547,17 @@ export function strayGravel(): { x: number; z: number; size: number; turn: numbe
 		if (out < -0.02 || next() > 0.5 ** (out / STRAYS.out)) continue;
 		const size = least + (most - least) * next() ** 2;
 		stones.push({ x, z, size, turn: next() * Math.PI * 2 });
+	}
+	const { rocks, ring } = gardenPlaces();
+	for (const rock of [...rocks, ...ring]) {
+		if (gravelPlace(rock.x, rock.z).edge > rock.reach) continue;
+		for (let k = 0; k < STRAYS.against; k++) {
+			// The foot is uneven, so some of the stones lie under it, where none shows.
+			const [side, away] = [next() * Math.PI * 2, rock.reach * (0.7 + 0.4 * next())];
+			const [x, z] = [rock.x + Math.cos(side) * away, rock.z + Math.sin(side) * away];
+			const size = least + (most - least) * next();
+			stones.push({ x, z, size, turn: next() * Math.PI * 2 });
+		}
 	}
 	return stones;
 }

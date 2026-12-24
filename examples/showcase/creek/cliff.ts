@@ -93,8 +93,6 @@ const LOWER = { out: 0, from: 3.5, to: 10 } as const;
  * no crag shows an underside where it meets the cloud.
  */
 const HANG = { most: 0.6, from: 0.8, to: 2.6 } as const;
-/** The meters that one repeat of the rock's detail covers, about: a whole number go round the rim. */
-const TILE = 2.2;
 
 const noise = new Noise(53);
 const { smoothstep } = math;
@@ -264,7 +262,7 @@ const SOIL_TONE = [0.07, 0.052, 0.032];
 /** Builds the wall's arrays from the rim's vertices, in order up the bearings. */
 export function wallArrays(rim: Float32Array): MeshArrays {
 	const count = rim.length / 3;
-	// The length along the rim at each vertex, which places the pillars and the texture.
+	// The length along the rim at each vertex, which places the pillars.
 	const along = new Float32Array(count + 1);
 	for (let k = 1; k <= count; k++) {
 		const a = (k - 1) * 3;
@@ -277,14 +275,12 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			);
 	}
 	const length = along[count] as number;
-	const tile = length / Math.max(1, Math.round(length / TILE));
 	const list = pillars(length);
-	// The last column repeats the first, with the texture's next repeat, so the ring closes.
+	// The last column repeats the first, so the ring closes.
 	const columns = count + 1;
 	const vertices = columns * (ROWS + 1);
 	const positions = new Float32Array(vertices * 3);
 	const colors = new Float32Array(vertices * 3);
-	const uvs = new Float32Array(vertices * 2);
 	// How far out the wall has stood so far down each column.
 	const furthest = new Float32Array(columns).fill(-Infinity);
 	for (let row = 0; row <= ROWS; row++) {
@@ -358,7 +354,6 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 				const rock = shade * dark;
 				colors[v + c] = rock + ((SOIL_TONE[c] as number) * dark - rock) * soil;
 			}
-			uvs.set([(along[column] as number) / tile, -y / tile], (row * columns + column) * 2);
 		}
 	}
 	const normals = ringNormals(positions, columns, ROWS + 1);
@@ -369,7 +364,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const b = a + columns;
 			indices.set([a, a + 1, b, a + 1, b + 1, b], (row * count + column) * 6);
 		}
-	return { positions, normals, colors, uvs, indices };
+	return { positions, normals, colors, indices };
 }
 
 /**
