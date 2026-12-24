@@ -70,6 +70,7 @@ struct Surface {
   lampOffset: vec3f,       // where point, spot and area lights light the point, relative to it; zero by default, and only WGSL that names it pays
   faceShade: f32,          // 0 to 1; 1 fades lights out before the lit side's edge, so triangles do not show under a normal map with shadowSide 'both'; only WGSL that names it pays
   transmission: f32,       // share of the light behind that passes through; WGSL that sets it builds the see-through shaders
+  transmissionColor: vec3f,  // linear color of the light that passes by transmission, so baseColor colors only the scattered light; starts as the material's color, and only WGSL that names it pays
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back
   diffuseTransmissionColor: vec3f,  // linear tint of that light; the base color does not tint it
@@ -133,6 +134,7 @@ Imports: the engine adds WGSL after yours. An `#import` line cannot bind the nam
   height += sin(angle) * amplitude / (1.0 + w * w);  // this octave fades out where it would alias
   ```
 
+- Compare a pattern that fades by `fwidth` on WebGL2 with `?gpu=compat`, from close by, on a mesh of many small triangles. If a grid of thin lines follows the triangle edges on WebGL2, `fwidth` jumps there. Work the size of a pixel out from `input.relativePosition`, `camera.viewProjection` and `frame.resolution` in its place. The water add-on's waterfall does this.
 - Gate an idle effect behind one uniform test, such as `if (material.ripples > 0.0) { ... }`. Every pixel takes the same branch, so the idle effect costs one comparison.
 - Give interaction effects a fixed number of uniform slots, such as three ripple centers, and reuse the oldest slot for a new tap. A material's uniforms are fixed when you create it, and a fixed count also caps the cost per frame.
 - Work out sizes from the texture with `textureDimensions` or `textureNumLevels`, never from a number written for one size. When a preset loads a smaller texture, a constant written for the larger one samples the wrong level, and nothing reports it.
@@ -423,7 +425,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-- The engine lights `s.reflection.rgb` as the light from the mirror direction, in place of that share of the environment's reflection, so Fresnel and metalness weigh it. A tilted normal times a small factor as `reflection_uv`'s offset makes water ripple.
+- The engine lights `s.reflection.rgb` as the light from the mirror direction, in place of that share of the environment's reflection, so Fresnel and metalness weigh it. For ripples, read the texture with `rippled_reflection(camera.viewProjection, input.relativePosition, s.normal, planeNormal, reach)`: the rippled and the plane's world normals, and about how far the mirrored things stand from the surface. Sample at its `xy`, and use its `z`, the share of the mirror that counts, as the reflection's alpha.
 - Roughness does not blur it. Docs: `api/render`, `shaders/surface-functions`, and the water recipe in `guides/custom-passes`.
 
 Grass and leaves lit from behind: give the custom material `diffuseTransmission` at creation and `doubleSided: true`, and set `s.diffuseTransmission` and `s.diffuseTransmissionColor` in the surface function, such as more at the blade's tip and the base color brightened. Shadows fall on that light. Docs: `api/material-layers` (Light through thin surfaces), `shaders/surface-functions`.

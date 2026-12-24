@@ -1077,6 +1077,10 @@ pub mod permutation {
     /// The low bit of the debug view's number in the debug view template's variants: 0 normals,
     /// 1 depth, 2 overdraw, 3 wireframe.
     pub const DEBUG_VIEW_LOW: u32 = 1024;
+    /// The volumetric fog's steps under clouds that shade the scene: the sun's light in the fog takes
+    /// the clouds' mean shade. It shares [`DEBUG_VIEW_LOW`]'s value: only the debug view template
+    /// lists that bit, and only the fog's steps list this one.
+    pub const CLOUD_FOG: u32 = DEBUG_VIEW_LOW;
     /// The high bit of the debug view's number.
     pub const DEBUG_VIEW_HIGH: u32 = 2048;
     /// The debug view of levels of detail: each draw takes its level's color, a fading band dithers
@@ -1193,7 +1197,7 @@ pub mod permutation {
     pub const WEIGHTED: u32 = 1 << 31;
 
     /// Every bit with its name: the shader def that turns its code on, in bit order.
-    pub const NAMES: [(&str, u32); 37] = [
+    pub const NAMES: [(&str, u32); 38] = [
         ("DRAW_INDEX", DRAW_INDEX),
         ("TONE_MAP", TONE_MAP),
         ("VERTEX_COLOR", VERTEX_COLOR),
@@ -1206,6 +1210,7 @@ pub mod permutation {
         ("AREA_LIGHTS", AREA_LIGHTS),
         ("VERTEX_TANGENT", VERTEX_TANGENT),
         ("DEBUG_VIEW_LOW", DEBUG_VIEW_LOW),
+        ("CLOUD_FOG", CLOUD_FOG),
         ("DEBUG_VIEW_HIGH", DEBUG_VIEW_HIGH),
         ("PREPASS", PREPASS),
         ("HALF", HALF),
@@ -1235,10 +1240,11 @@ pub mod permutation {
 
     /// Pairs of names that share one value, because no template lists both: the shader build
     /// refuses a template that lists two names of one value, and any other shared value.
-    pub const SHARED: [(&str, &str); 5] = [
+    pub const SHARED: [(&str, &str); 6] = [
         ("FXAA", "AREA_LIGHTS"),
         ("CASTER_OFFSET", "UPSCALE"),
         ("BLOOM", "PICK"),
+        ("DEBUG_VIEW_LOW", "CLOUD_FOG"),
         ("OUTLINE_VISIBLE", "DEBUG_VIEW_LEVELS"),
         ("DEPTH_MULTISAMPLED", "CARDS"),
     ];
@@ -1432,6 +1438,10 @@ pub mod state_flags {
     /// fragment at the far plane draws where no object wrote depth, as backgrounds draw after the
     /// opaque objects.
     pub const DEPTH_OR_EQUAL: u32 = 1024;
+    /// Draws a surface that receives shadows with the shadows of the sky's clouds alone: no
+    /// object's shadow falls on it. The thread that draws makes this shader from the receiving
+    /// build's text, so the flag needs no build of its own.
+    pub const CLOUD_SHADOWS_ONLY: u32 = 2048;
     /// Every flag.
     pub const ALL: u32 = CULL_NONE
         | LINE_LIST
@@ -1442,7 +1452,8 @@ pub mod state_flags {
         | DEPTH_EQUAL
         | NO_COLOR_WRITE
         | ALPHA_TO_COVERAGE
-        | DEPTH_OR_EQUAL;
+        | DEPTH_OR_EQUAL
+        | CLOUD_SHADOWS_ONLY;
 }
 
 /// Vertex formats. Every vertex has a position and a normal. A format adds optional attributes
@@ -1992,10 +2003,14 @@ pub mod sizes {
     /// Bytes of the uniform block of the sun's hero shadow: its matrix, then its vector of the
     /// texel size, the light's biases and its layer.
     pub const SHADOW_HERO_UNIFORM_BYTES: u32 = 80;
-    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block and the hero's,
-    /// one binding of the frame's group (D-146).
-    pub const SHADOW_SETTINGS_BYTES: u32 =
+    /// Bytes of what receivers read of the clouds' shadows: five vectors, and their place after the
+    /// hero's block.
+    pub const SHADOW_CLOUDS_BYTES: u32 = 80;
+    pub const SHADOW_CLOUDS_OFFSET: u32 =
         SHADOW_UNIFORM_BYTES + SHADOW_TILES_UNIFORM_BYTES + SHADOW_HERO_UNIFORM_BYTES;
+    /// Bytes of the frame's shadow settings: the cascades' block, the tiles' block, the hero's and
+    /// the clouds', one binding of the frame's group (D-146).
+    pub const SHADOW_SETTINGS_BYTES: u32 = SHADOW_CLOUDS_OFFSET + SHADOW_CLOUDS_BYTES;
     /// Bytes of the background's uniform block: ten vectors, which the cube map, the sky, a plain
     /// color and a sky layer's sun visibility read (see `null3d_render::background`).
     pub const BACKGROUND_UNIFORM_BYTES: u32 = 160;
@@ -2399,6 +2414,9 @@ pub mod template {
     pub const CLOUD_MARCH_LAYERS: u32 = 115;
     /// [`BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY`] for the layered clouds.
     pub const BACKGROUND_CLOUD_LAYERS_HISTORY: u32 = 116;
+    /// The map of the shadows that the layered clouds cast (see `null3d_render::cloud_shadow`): one
+    /// triangle, from the map's own values and the group of the layered clouds' draw.
+    pub const CLOUD_SHADOW_LAYERS: u32 = 125;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2461,7 +2479,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 122] = [
+    pub const NAMES: [(&str, u32); 123] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2571,6 +2589,7 @@ pub mod template {
         ),
         ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
         ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
+        ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
         (
             "BACKGROUND_CLOUD_LAYERS_HISTORY",
             BACKGROUND_CLOUD_LAYERS_HISTORY,
@@ -2829,6 +2848,10 @@ pub mod groups {
                 &[layout::CLOUDS_ATMOSPHERE],
                 &[layout::CLOUD_HISTORY],
             ],
+        ),
+        (
+            template::CLOUD_SHADOW_LAYERS,
+            &[&[layout::BACKGROUND_LAYER], &[layout::CLOUDS_ATMOSPHERE]],
         ),
         (
             template::BACKGROUND_CLOUD_LAYERS_HISTORY,
@@ -3350,6 +3373,7 @@ pub fn typescript_constants() -> String {
                 ("NO_COLOR_WRITE", state_flags::NO_COLOR_WRITE),
                 ("ALPHA_TO_COVERAGE", state_flags::ALPHA_TO_COVERAGE),
                 ("DEPTH_OR_EQUAL", state_flags::DEPTH_OR_EQUAL),
+                ("CLOUD_SHADOWS_ONLY", state_flags::CLOUD_SHADOWS_ONLY),
             ],
         ),
         ("TEMPLATE", &template::NAMES),

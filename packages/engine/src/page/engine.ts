@@ -1300,7 +1300,8 @@ export interface Engine {
 	 * new frame comes within a second or two, as after a sketch error, the image shows the frame
 	 * drawn last. Fails with E1414 once the engine has stopped, when the thread that draws gives no
 	 * answer within the engine's wait, or when that thread could not read the frame back, with the
-	 * cause that the GPU gave, such as a lost device or too little memory.
+	 * cause that the GPU gave, such as a lost device or too little memory. It fails the same way
+	 * while every frame stops before it draws, as while engine memory stays full.
 	 */
 	capture(): Promise<Blob>;
 	/**
@@ -1313,7 +1314,8 @@ export interface Engine {
 	 * it returns the frame on the canvas. A hidden page draws no frames, so its pixels come once the
 	 * page shows again. When no new frame comes within a second or two, as after a
 	 * sketch error, it returns the frame drawn last. It fails when the thread that draws gives no
-	 * answer within the engine's wait, rather than waiting with no end.
+	 * answer within the engine's wait, rather than waiting with no end. While every frame stops
+	 * before it draws, as with E1109 while engine memory stays full, it fails with that error.
 	 */
 	captureFrame(): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }>;
 	/**
@@ -4720,10 +4722,13 @@ async function startEngine(
 		/** Hold mode's frame, read back once. */
 		let held: CapturedFrame | undefined;
 		/** The error of a thread that draws when it could not capture a frame. */
-		const captureFailure = (reply: WorkerReply | undefined) =>
-			new Error(
-				`the frame could not be captured${reply?.type === 'capture-failed' ? `: ${reply.message}` : ''}`,
+		const captureFailure = (reply: WorkerReply | undefined) => {
+			const cause = reply?.type === 'capture-failed' ? reply.message : undefined;
+			return (
+				(cause && errorOfMessage(cause)) ||
+				new Error(`the frame could not be captured${cause ? `: ${cause}` : ''}`)
 			);
+		};
 		/** Draws a frame offscreen on the thread that draws, and reads it back. */
 		const capture = async (): Promise<CapturedFrame> => {
 			if (localDrawing && draw) return draw.captureFrame(localDrawing, slots);

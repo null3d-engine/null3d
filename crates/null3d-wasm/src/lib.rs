@@ -31,7 +31,7 @@ use null3d_core::chunk_rows::ChunkRowTable;
 use null3d_core::error::CoreError;
 use null3d_core::frames::{frame_after, next_frame};
 use null3d_core::handle::{Handle, MAX_SLOTS};
-use null3d_core::instances::BatchTable;
+use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::jobs::{BackgroundTask, JobConfig, JobSystem, LoopExit, WorkerId};
 use null3d_core::levels::{Card, Switch};
 use null3d_core::lights::{LightTable, kind as light_kind, value as light_value};
@@ -51,6 +51,7 @@ use null3d_render::background::{Background, BackgroundSource, Sky, SkyLayer};
 use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
 use null3d_render::cloud_layers::{CloudKind, CloudLayer, CloudLayers, MOST_LAYERS};
+use null3d_render::cloud_shadow::CloudShadows;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_lines::LineStore;
 use null3d_render::debug_view::{DebugView, RowSwitches};
@@ -63,7 +64,7 @@ use null3d_render::exposure::{AutoExposure, Meter as ExposureMeter, Metering};
 use null3d_render::fog::Fog;
 use null3d_render::fog_volume::{self, Volumetric};
 use null3d_render::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
 };
 use null3d_render::frame_graph::PrepassColor;
 use null3d_render::geometry::{Geometry, OutOfMemory, Shape, generate};
@@ -1130,8 +1131,8 @@ fn grown_capacity(capacity: u32, needed: u32) -> u32 {
 }
 
 /// Grows the scene to hold `capacity` objects, or as many as the renderer draws beside the
-/// instance batches' rows, but at least `needed`. The renderer makes room first, as for a new
-/// batch, so no later frame runs out of memory while it records.
+/// instance batches' rows, but at least `needed`. The renderer checks for its own room first, as for
+/// a new batch.
 fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
     let batch_rows = e
         .batches
@@ -1143,14 +1144,21 @@ fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
         return Err(record_failure(RecordError::TooManySources { limit }));
     }
     let added = capacity.saturating_sub(e.scene.capacity());
+    let rows = AddedRows {
+        rows: added,
+        mesh: 0,
+        // The arrays grow into new ones, so the old rows count again.
+        bytes: u64::from(capacity) * u64::from(null3d_core::scene::ROW_BYTES),
+    };
     e.renderer
-        .reserve_sources(capacity + 1 + batch_rows)
+        .reserve_sources(capacity + 1 + batch_rows, &rows)
         .map_err(|_| {
             core_failure(CoreError::OutOfMemory {
                 bytes: added.saturating_mul(BYTES_PER_SOURCE),
             })
         })?;
     e.scene.try_grow(capacity).map_err(core_failure)?;
+    e.renderer.note_added(Handle::NONE, &rows);
     e.structure_changed = true;
     arrays_moved();
     Ok(())
@@ -1402,20 +1410,44 @@ pub fn record_frame(
     built: u32,
     draws: u32,
 ) -> u32 {
-    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
-    if heap_reserve_spent() {
-        let failed = reserve_spent_failure();
-        take_back_reserve();
+    let spent = heap_reserve_spent();
+    let failed = if spent {
+        reserve_spent_failure()
+    } else {
+        record_whole_frame(frame, width, height, scale, built, draws)
+    };
+    if failed != 0 {
+        // Every failure ends here, so no frame publishes the list that its parity held before, and
+        // the next frame uploads what this one did not.
         with_engine(|e| {
+            e.structure_changed |= e.renderer.skip(frame);
             e.renderer.settings_mut().materials_mut().end_frame();
             0
         });
-        return failed;
     }
+    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
+    if spent {
+        take_back_reserve();
+    }
+    failed
+}
+
+/// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
+fn record_whole_frame(
+    frame: u32,
+    width: u32,
+    height: u32,
+    scale: u32,
+    built: u32,
+    draws: u32,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
     };
     with_engine(|e| {
+        // The new meshes' boxes, so the first query after a load takes none. A failure leaves them
+        // to the next sync, which reports it.
+        let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
@@ -1655,18 +1687,25 @@ pub fn create_batch(
 ) -> u32 {
     value_with_engine(|e| {
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, material, |batches, center, radius| {
-            let id = batches.create(
-                capacity,
-                dynamic,
-                row_values,
-                mesh,
-                material,
-                radius + margin,
-            )?;
-            batches.get_mut(id)?.set_local_center(center);
-            Ok(id)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::row_bytes(row_values),
+            |batches, center, radius| {
+                let id = batches.create(
+                    capacity,
+                    dynamic,
+                    row_values,
+                    mesh,
+                    material,
+                    radius + margin,
+                )?;
+                batches.get_mut(id)?.set_local_center(center);
+                Ok(id)
+            },
+        )
     })
 }
 
@@ -1695,20 +1734,27 @@ pub fn create_batch_part(
         let n = part.len().min(matrix.len());
         matrix[..n].copy_from_slice(&part[..n]);
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, material, |batches, center, radius| {
-            let id = batches.create_part(
-                source,
-                capacity,
-                dynamic,
-                row_values,
-                mesh,
-                material,
-                radius + margin,
-                matrix,
-            )?;
-            batches.get_mut(id)?.set_local_center(center);
-            Ok(id)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::row_bytes(row_values),
+            |batches, center, radius| {
+                let id = batches.create_part(
+                    source,
+                    capacity,
+                    dynamic,
+                    row_values,
+                    mesh,
+                    material,
+                    radius + margin,
+                    matrix,
+                )?;
+                batches.get_mut(id)?.set_local_center(center);
+                Ok(id)
+            },
+        )
     })
 }
 
@@ -1731,9 +1777,16 @@ pub fn create_sprite_batch(
     let look = SpriteLook::new(columns, rows, screen_size);
     let look = if points { look.as_points() } else { look };
     value_with_engine(|e| {
-        add_batch(e, capacity, mesh, material, |batches, _, radius| {
-            batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::sprite_row_bytes(),
+            |batches, _, radius| {
+                batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
+            },
+        )
     })
 }
 
@@ -1766,6 +1819,7 @@ pub fn create_line_batch(
             mode.rows(points),
             mesh,
             material,
+            InstanceBatch::line_point_bytes(),
             |batches, _, radius| {
                 batches.create_lines(points, dynamic, mesh, material, radius, look)
             },
@@ -1798,14 +1852,16 @@ fn displacement_margin(e: &Engine, material: u32) -> f32 {
         .bounds_margin(material.wrapping_sub(1))
 }
 
-/// Adds a batch of `capacity` rows of `mesh`, made by `make` with the mesh's bounding center and
-/// radius, once the renderer has room for its rows, and returns its id. A batch of copies of the
-/// mesh takes its sphere at that center; sprite and line batches pack their rows around the origin.
+/// Adds a batch of `capacity` rows of `mesh`, each `row_bytes` bytes of engine memory, made by
+/// `make` with the mesh's bounding center and radius, once the renderer has room for its rows, and
+/// returns its id. A batch of copies of the mesh takes its sphere at that center; sprite and line
+/// batches pack their rows around the origin.
 fn add_batch(
     e: &mut Engine,
     capacity: u32,
     mesh: u32,
     material: u32,
+    row_bytes: u64,
     make: impl FnOnce(&mut BatchTable, [f32; 3], f32) -> Result<Handle, CoreError>,
 ) -> Result<u32, u32> {
     let Some(slot) = mesh
@@ -1828,9 +1884,14 @@ fn add_batch(
     if sources > limit {
         return Err(record_failure(RecordError::TooManySources { limit }));
     }
-    // The renderer's own room for the new rows comes first, so no later frame runs out of
-    // memory while it records.
-    e.renderer.reserve_sources(sources).map_err(|_| {
+    // The renderer checks for its own room first, so a batch that memory clearly cannot hold is
+    // refused here. The check keeps no memory, so a later frame can still stop with E1109.
+    let rows = AddedRows {
+        rows: capacity,
+        mesh,
+        bytes: u64::from(capacity) * row_bytes,
+    };
+    e.renderer.reserve_sources(sources, &rows).map_err(|_| {
         core_failure(CoreError::OutOfMemory {
             bytes: capacity.saturating_mul(BYTES_PER_SOURCE),
         })
@@ -1850,6 +1911,7 @@ fn add_batch(
             return Err(core_failure(error));
         }
     };
+    e.renderer.note_added(id, &rows);
     e.structure_changed = true;
     Ok(id.raw())
 }
@@ -1867,6 +1929,7 @@ pub fn destroy_batch(batch: u32, frame: u32) -> u32 {
                         .remove_material_user(material)
                         .expect("a batch holds its material");
                 }
+                e.renderer.note_removed(id);
                 e.structure_changed = true;
                 0
             }
@@ -6281,6 +6344,26 @@ pub fn set_probe_size(size: u32) -> u32 {
     })
 }
 
+/// Sets how the clouds shade the scene, from the next frame on, from the background's values. With
+/// `own`, the cloud layers among those values cast the shadows, in the place of the sky's. The
+/// TypeScript API checks the values.
+#[wasm_bindgen(js_name = setCloudShadows)]
+pub fn set_cloud_shadows(own: bool) -> u32 {
+    with_engine(|e| {
+        let values = &e.background_values[..];
+        let shade = constants::background_value::SHADE as usize;
+        let [intensity, distance, height, time] = std::array::from_fn(|k| values[shade + k]);
+        let shadows = (intensity >= 0.0).then(|| CloudShadows {
+            intensity,
+            distance,
+            height,
+            own: own.then(|| (cloud_layers_of(values), time)),
+        });
+        e.renderer.settings_mut().set_cloud_shadows(shadows);
+        0
+    })
+}
+
 // Returns 1 while a reflection probe waits for its first capture or for a capture that a recapture
 // asked for, and 0 otherwise. A frame that skips its draws would lose that capture.
 /// True while a reflection probe waits for its first capture or for one that a recapture asked for.
@@ -7106,8 +7189,13 @@ struct QueryParts<'a> {
 }
 
 /// Runs a query on `layers` on the engine after a sync of its trees, and again once the trees that it asked
-/// for are built; returns its hit count, or `query::FAILED` with the last error set.
-fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
+/// for are built; returns its hit count, or `query::FAILED` with the last error set. With `ahead`,
+/// the input's ray then looks ahead for the trees of the meshes near its origin.
+fn run_query(
+    layers: u32,
+    ahead: bool,
+    mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         fail(codes::NOT_READY, [0, 0]);
         return query::FAILED;
@@ -7135,6 +7223,10 @@ fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>)
                 jobs,
             })
         });
+        let input = &e.query_input;
+        if ahead && let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) {
+            e.queries.look_ahead(&view, jobs, &ray, layers);
+        }
         match answer {
             Ok(Ok(n)) => {
                 count = n;
@@ -7377,7 +7469,7 @@ pub fn reserve_rays(count: u32) -> u32 {
 /// Casts the input's ray on the layers of `layers`.
 #[wasm_bindgen(js_name = raycast)]
 pub fn raycast(kind: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, true, |q| {
         let input = q.input;
         let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) else {
             return Ok(0);
@@ -7397,7 +7489,7 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
 /// Casts the first `count` rays of the ray array on the job workers.
 #[wasm_bindgen(js_name = raycastBatch)]
 pub fn raycast_batch(count: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, false, |q| {
         let (ray_floats, hit_floats) = (query::RAY_FLOATS as usize, query::HIT_FLOATS as usize);
         let room = (q.rays.len() / ray_floats).min(q.hits.len() / hit_floats) as u32;
         if count > room {
@@ -7424,7 +7516,7 @@ pub fn raycast_batch(count: u32, layers: u32) -> u32 {
 /// Finds the objects on the layers of `layers` with a triangle in the input's sphere or box.
 #[wasm_bindgen(js_name = overlap)]
 pub fn overlap(kind: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, false, |q| {
         let input = q.input;
         let a = [input[0], input[1], input[2]];
         let found = if kind == query::BOX {

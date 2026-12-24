@@ -252,6 +252,32 @@ fn cloud_march(
     return vec4f(scattered * horizon, alpha);
 }
 
+/// The optical depth straight up, as `cloud_march` hides the sky by, of the slab of clouds along a
+/// ray that leaves the level of the camera at `foot` and moves `slope` along x and z for each unit it
+/// climbs. The unit is the height of the flat layer's plane, about which the slab lies. `texel` is
+/// the width that one read stands for, and `steps` the march's step count.
+fn cloud_depth_along(foot: vec2f, slope: vec2f, texel: f32, field: CloudField, steps: f32) -> f32 {
+    let cover = field.settings.z;
+    let elevation = mix(1.0, 0.1, field.place.x);
+    let texels = field.settings.x * CLOUD_PATTERN_TEXELS / elevation;
+    let drift = field.place.y * field.settings.y * CLOUD_DRIFT_TEXELS;
+    let level = max(log2(max(texel * texels, 1e-6)), 0.0);
+    var sum = 0.0;
+    for (var k = 0.5; k < steps; k += 1.0) {
+        let height = k / steps;
+        let profile = smoothstep(0.0, 0.22, height) * (1.0 - smoothstep(0.72, 1.0, height));
+        let across = (foot + slope * (0.55 + 0.9 * height)) * texels + vec2f(drift);
+        let vertical = height * 16.0 + drift * 0.15;
+        let n = cloud_noise_at(vec3f(across.x, vertical, across.y), level);
+        let shape = n.r * 0.65 + n.g * 0.35;
+        let coverage = clamp(cover + (n.a - 0.5) * 0.6, 0.0, 1.0);
+        let threshold = 1.0 - coverage;
+        sum += cloud_body(shape + n.b * 0.12 - threshold, cloud_lost_variance(level)) * profile;
+    }
+    // The slab's thickness, in the unit that the march's steps take.
+    return sum / steps * field.settings.w * CLOUD_EXTINCTION * 0.9 / elevation;
+}
+
 /// The values of the camera's cloud step, as the renderer's `clouds` module writes them.
 struct CloudFrame {
     /// From the clip space of this frame's pixels to points relative to the camera: the inverse of

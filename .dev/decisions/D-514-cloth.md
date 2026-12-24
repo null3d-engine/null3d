@@ -1,4 +1,4 @@
-# D-510: Cloth as an add-on with two ways to move
+# D-514: Cloth as an add-on with two ways to move
 
 Status: decided and built. The frame cost of a full town scene on a quiet machine is pending.
 

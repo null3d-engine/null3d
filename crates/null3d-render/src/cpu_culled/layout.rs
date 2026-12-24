@@ -216,9 +216,10 @@ impl BatchSlot {
     }
 }
 
-/// The room that each view's culling output needs for the layout: rows, culling runs, runs that
-/// look up their rows' buckets, and buckets, and the batches whose culling each frame notes.
-/// Views that see many grid cells cull more, shorter runs, and grow their room as they need it.
+/// The room that culling the layout needs. Each view's output has room for the rows and buckets.
+/// The working space, which the views share, also has room for the culling runs, and for those that
+/// look up their rows' buckets. Each frame notes the culling of the batches. A view that sees many
+/// grid cells culls more, shorter runs, and grows the working space as it needs.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct CullRoom {
     pub(super) rows: u32,
@@ -562,13 +563,7 @@ impl Layout {
                 return None;
             }
             let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
-            let pipeline = if pipeline.template == template::DEBUG_VIEW {
-                settings.receiving(pipeline, receives)
-            } else if receives {
-                settings.receiving(pipeline, true)
-            } else {
-                pipeline
-            };
+            let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
             // The skin pass draws the pair with its own builds, which bind the same maps.
@@ -722,7 +717,7 @@ impl Layout {
                 0 => key.4,
                 own => own,
             };
-            let object = if key.0.permutation & permutation::RECEIVE_SHADOWS != 0 {
+            let object = if key.0.receives_objects() {
                 flags::RECEIVE_SHADOWS
             } else {
                 0
@@ -1152,6 +1147,11 @@ fn picks_any(scene_buckets: &[u32], links: &[LevelLink]) -> bool {
 }
 
 impl Layout {
+    /// True when some scene slot picks its level or thins its cards.
+    pub(super) fn scene_picks(&self) -> bool {
+        picks_any(&self.scene_buckets, &self.level_links)
+    }
+
     /// Makes room in each ring slot of draw records for `bytes` bytes of the transparent and decal
     /// passes' records, after the opaque draws' records, and marks the scene slots in `sorted` and
     /// `decals` as rows that draw.
@@ -1214,6 +1214,15 @@ impl Clusters {
     pub(super) fn current_order(&self, slot: &BatchSlot) -> Option<&[u32]> {
         let set = self.sets.get(slot.id.slot() as usize)?;
         (set.id == slot.id && set.current).then(|| set.clusters.order())
+    }
+
+    /// Makes every batch's clusters stale, after a frame that did not look at the rows that changed
+    /// in it. Each batch at rest builds its clusters again when a frame next refreshes them.
+    pub(super) fn go_stale(&mut self) {
+        for set in &mut self.sets {
+            set.current = false;
+            set.unfit = false;
+        }
     }
 
     /// Keeps a static batch's clusters in step with its rows: they go stale while the batch

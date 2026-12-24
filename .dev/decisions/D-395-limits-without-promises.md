@@ -2,7 +2,7 @@
 
 Status: decided and written. The docs and the skills state each limit as a present fact. No published text promises a later feature, and the docs check refuses a planned page. The 8 placeholder pages are written.
 
-Summary: The owner ruled that users must know what null3D can and cannot do, and that published text holds no "coming soon" content. Each limit stays, as a present fact with its workaround. Promises, roadmap steps of built features and placeholder pages are gone, and the [gaps guide](../gaps.md) tracks the work that is not done.
+Summary: The owner ruled that users must know what null3D can and cannot do, and that published text holds no "coming soon" content. Each limit stays, as a present fact with its workaround. Promises, roadmap steps of built features and placeholder pages are gone, and the [gaps guide](../gaps.md) lists what the engine lacks.
 
 ## Question
 
@@ -45,4 +45,4 @@ Options rejected:
 
 ## Consequences
 
-A branch that finds a limit states it on the feature's page and adds it to the [gaps guide](../gaps.md). A branch that removes a limit removes its sentence and its line in the guide ([AGENTS.md](../../AGENTS.md#hard-rules), rule 19).
+A branch that finds a limit states it on the feature's page and adds it to the [gaps guide](../gaps.md). A branch that removes a limit removes its sentence and its line in the guide ([AGENTS.md](../../AGENTS.md#hard-rules), rule 19). No page tracks a task (rule 48).

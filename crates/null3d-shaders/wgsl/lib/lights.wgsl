@@ -253,8 +253,9 @@ fn spot_map(
 }
 
 #ifdef CUSTOM_FACE_SHADE
-/// The dot product of the mesh's normal and the way to a light at which the fade ends. The steepest
-/// triangles of a mesh with a few dozen parts around it turn away from the light below this value.
+/// The dot product of the mesh's normal and the way to a light at which the fade ends. On a
+/// smooth, even shape with a few dozen parts around it, the triangles turn away from the light below
+/// this value. A sculpted shape of few triangles can keep some that turn away above it.
 const FACE_FADE: f32 = 0.2;
 
 /// The mesh's unit normal, and the share by which a light fades where it turns away, which the

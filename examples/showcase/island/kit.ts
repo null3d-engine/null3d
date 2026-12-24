@@ -568,6 +568,8 @@ export interface HouseKind {
 	readonly town: boolean;
 	/** The half width of the walls along the road, and their half depth, in meters. */
 	readonly half: readonly [number, number];
+	/** Each block that stands on the ground: its near and far corners in x and z, and its floors. */
+	readonly blocks: readonly HouseBlock[];
 	/** True for walls of bare stone, and false for plastered walls that take an instance's color. */
 	readonly stone: boolean;
 	readonly walls: Build;
@@ -579,6 +581,9 @@ export interface HouseKind {
 
 /** A roof terrace's top room over a block: its near and far corners, in meters. */
 type Room = readonly [number, number, number, number];
+
+/** A house's block: its near and far corners in x and z, its floors and its top room, if any. */
+type HouseBlock = readonly [number, number, number, number, number, Room?];
 
 /** The height of a roof terrace's top room, in meters. */
 const ROOM_HEIGHT = 2.3;
@@ -610,7 +615,7 @@ function farHip(roof: Build, x0: number, z0: number, x1: number, z1: number, y: 
 function kind(
 	town: boolean,
 	stone: boolean,
-	blocks: readonly (readonly [number, number, number, number, number, Room?])[],
+	blocks: readonly HouseBlock[],
 	add: (w: Build, r: Build) => void,
 ): HouseKind {
 	const w = build();
@@ -658,6 +663,7 @@ function kind(
 		reach: Math.hypot(hx, hz),
 		town,
 		half: [hx, hz],
+		blocks,
 		stone,
 		walls: w,
 		roof: r,
@@ -1073,6 +1079,40 @@ export function ring(
 			[cx + Math.sin(a0) * r1, y1, cz + Math.cos(a0) * r1],
 			color,
 		);
+	}
+}
+
+/**
+ * A turned form, such as a basin or a column: its profile's points, each a radius and a height, swept
+ * about a vertical axis from the foot up. It shades smooth around and crisp between its points. Its
+ * texture coordinates run in meters, around it and along the profile.
+ */
+export function turned(
+	b: Build,
+	cx: number,
+	cz: number,
+	profile: readonly (readonly [radius: number, height: number])[],
+	sides: number,
+	color: Color,
+): void {
+	let along = 0;
+	for (let i = 0; i + 1 < profile.length; i++) {
+		const [r0, y0] = profile[i] as readonly [number, number];
+		const [r1, y1] = profile[i + 1] as readonly [number, number];
+		const next = along + Math.hypot(r1 - r0, y1 - y0);
+		const at = b.positions.length / 3;
+		const around = Math.max(r0, r1);
+		for (let k = 0; k <= sides; k++) {
+			const a = (k / sides) * Math.PI * 2;
+			const [sin, cos] = [Math.sin(a), Math.cos(a)];
+			b.positions.push(cx + sin * r0, y0, cz + cos * r0, cx + sin * r1, y1, cz + cos * r1);
+			b.colors.push(...color, ...color);
+			b.uvs.push(a * around, along, a * around, next);
+			if (k === sides) break;
+			const p = at + k * 2;
+			b.indices.push(p, p + 2, p + 3, p, p + 3, p + 1);
+		}
+		along = next;
 	}
 }
 
@@ -1510,6 +1550,46 @@ export function streetLamp(): Build {
 	] as const)
 		box(b, x, 3.6, z, x + 0.02, 4.1, z + 0.02, IRON);
 	box(b, -0.26, 4.1, -0.26, 0.26, 4.2, 0.26, IRON);
+	return b;
+}
+
+/** A lantern on an iron arm from the wall behind it, at the height of a street lamp's own. */
+export function wallLantern(): Build {
+	const b = build();
+	box(b, -0.02, 4.36, -0.42, 0.02, 4.4, 0.03, IRON);
+	box(b, -0.06, 3.9, -0.445, 0.06, 4.5, -0.41, IRON);
+	box(b, -0.012, 4.28, -0.012, 0.012, 4.37, 0.012, IRON);
+	// A brace runs from the plate's foot up to the arm.
+	for (const [x0, x1] of [
+		[-0.014, 0.014],
+		[0.014, -0.014],
+	] as const)
+		for (const [low, high] of [
+			[3.98, 4.36],
+			[4.01, 4.39],
+		] as const)
+			quad(b, [x0, low, -0.41], [x1, low, -0.41], [x1, high, -0.08], [x0, high, -0.08], IRON);
+	for (const [x, z] of [
+		[-0.2, -0.2],
+		[0.18, -0.2],
+		[-0.2, 0.18],
+		[0.18, 0.18],
+	] as const)
+		box(b, x, 3.57, z, x + 0.02, 4.1, z + 0.02, IRON);
+	box(b, -0.23, 4.1, -0.23, 0.23, 4.13, 0.23, IRON);
+	// The roof's four slopes meet under the ring that it hangs from.
+	const eaves = [
+		[-0.23, -0.23],
+		[-0.23, 0.23],
+		[0.23, 0.23],
+		[0.23, -0.23],
+	] as const;
+	eaves.forEach(([ax, az], k) => {
+		const [cx, cz] = eaves[(k + 1) % eaves.length] as (typeof eaves)[number];
+		const top = (x: number, z: number) => [x * 0.12, 4.29, z * 0.12];
+		quad(b, [ax, 4.13, az], [cx, 4.13, cz], top(cx, cz), top(ax, az), IRON);
+	});
+	box(b, -0.21, 3.54, -0.21, 0.21, 3.58, 0.21, IRON);
 	return b;
 }
 

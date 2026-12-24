@@ -182,6 +182,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'guides/loading-screens', group: 'Performance and loading' },
 	{ id: 'guides/first-use-shaders', title: 'Shaders that load on first use', summary: "The features whose shaders download on first use, which createEngine's preload takes.", group: 'Performance and loading', generated: true },
 	{ id: 'guides/start-time', group: 'Performance and loading' },
+	{ id: 'guides/aaa-look', group: 'Shaders and rendering' },
 	{ id: 'guides/custom-shaders', group: 'Shaders and rendering' },
 	{ id: 'guides/custom-passes', group: 'Shaders and rendering' },
 	{ id: 'guides/baked-light-data', group: 'Shaders and rendering' },

@@ -1,7 +1,7 @@
 //! Allocation that reports an error instead of aborting when WebAssembly memory cannot grow, for
 //! the arrays whose size the scene's author chooses.
 
-use std::collections::TryReserveError;
+use std::collections::{TryReserveError, TryReserveErrorKind};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A vector of `len` copies of `value`, or an error when memory cannot grow for it.
@@ -18,25 +18,29 @@ pub fn reserve_len<T>(v: &mut Vec<T>, len: usize) -> Result<(), TryReserveError>
     v.try_reserve_exact(len.saturating_sub(v.len()))
 }
 
-/// Makes room in `v` for `len` items in all, without changing its length, and without freeing the
-/// memory it held: a list that the thread that draws still replays may point into it. A larger
-/// buffer takes the items, and the old one goes into `kept`, which the owner empties once no list
-/// can point into it. The larger buffer at least doubles the old one, as a vector's own growth
-/// does, so a size that creeps up from frame to frame moves the buffer only a few times.
-pub fn reserve_keeping<T: Copy>(
-    v: &mut Vec<T>,
-    len: usize,
-    kept: &mut Vec<Vec<T>>,
-) -> Result<(), TryReserveError> {
-    if v.capacity() >= len {
+/// Empties `v` and gives it room for `len` items. A list too short frees its memory before it asks
+/// for more, so the old list and the new one never take memory together. A list that grows takes an
+/// eighth more than it needs, where the memory has that, so a size that creeps up from frame to
+/// frame seldom moves it.
+pub fn renew_room<T>(v: &mut Vec<T>, len: usize) -> Result<(), TryReserveError> {
+    v.clear();
+    let held = v.capacity();
+    if held >= len {
         return Ok(());
     }
-    kept.try_reserve(1)?;
-    let mut larger = Vec::new();
-    larger.try_reserve_exact(len.max(v.capacity().saturating_mul(2)))?;
-    larger.extend_from_slice(v);
-    kept.push(std::mem::replace(v, larger));
-    Ok(())
+    *v = Vec::new();
+    let spare = if held == 0 { 0 } else { len / 8 };
+    v.try_reserve_exact(len.saturating_add(spare))
+        .or_else(|_| v.try_reserve_exact(len))
+}
+
+/// The bytes of the request that `error` refused: the size of the allocation that memory could not
+/// give, or the largest size for a request past what an address reaches.
+pub fn refused_bytes(error: &TryReserveError) -> u64 {
+    match error.kind() {
+        TryReserveErrorKind::AllocError { layout, .. } => layout.size() as u64,
+        TryReserveErrorKind::CapacityOverflow => u64::MAX,
+    }
 }
 
 /// The room at the top of the memory that only small requests may take, in bytes. They cannot report
@@ -80,15 +84,27 @@ fn memory_size() -> u64 {
 /// this first with their sum, so they fit. A memory with that many pages left to grow into needs no
 /// request. Only a scene near its limit asks the heap for the bytes and gives them back.
 pub fn keep_room(bytes: usize) -> Result<(), TryReserveError> {
-    if pages_left_hold(
-        MEMORY_MAXIMUM.load(Ordering::Relaxed),
-        memory_size(),
-        bytes as u64,
-    ) {
+    keep_blocks(&[(1, bytes)])
+}
+
+/// Checks that the heap can give all of `blocks` together, each a count of blocks and the bytes of
+/// one, as [`keep_room`] checks a single block. The blocks may lie apart, so the check passes in a
+/// memory that has room for each, but none for all in one piece.
+pub fn keep_blocks(blocks: &[(usize, usize)]) -> Result<(), TryReserveError> {
+    let all = blocks.iter().fold(0u64, |sum, &(count, bytes)| {
+        sum.saturating_add((count as u64).saturating_mul(bytes as u64))
+    });
+    if pages_left_hold(MEMORY_MAXIMUM.load(Ordering::Relaxed), memory_size(), all) {
         return Ok(());
     }
-    let mut probe: Vec<u8> = Vec::new();
-    probe.try_reserve_exact(bytes)
+    let mut probes: Vec<Vec<u8>> = Vec::new();
+    probes.try_reserve_exact(blocks.iter().map(|&(count, _)| count).sum())?;
+    for bytes in (blocks.iter()).flat_map(|&(count, bytes)| std::iter::repeat_n(bytes, count)) {
+        let mut probe = Vec::new();
+        probe.try_reserve_exact(bytes)?;
+        probes.push(probe);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -122,26 +138,24 @@ mod tests {
     }
 
     #[test]
-    fn reserving_keeps_the_old_buffer_where_it_was() {
-        let mut v = vec![1u32, 2, 3];
-        let mut kept = Vec::new();
-        reserve_keeping(&mut v, 2, &mut kept).unwrap();
-        assert!(kept.is_empty());
-        let old = v.as_ptr();
-        reserve_keeping(&mut v, 100, &mut kept).unwrap();
-        assert_eq!((v.as_slice(), v.capacity() >= 100), (&[1, 2, 3][..], true));
-        assert_eq!(kept.len(), 1);
-        assert_eq!(kept[0].as_ptr(), old);
+    fn keeping_blocks_reports_a_block_the_heap_cannot_give() {
+        assert!(keep_blocks(&[(1, 1024), (2, usize::MAX / 2)]).is_err());
+        assert!(keep_blocks(&[(3, 1024), (1, 64)]).is_ok());
+        assert!(keep_blocks(&[(0, usize::MAX)]).is_ok());
     }
 
     #[test]
-    fn reserving_a_little_more_doubles_the_buffer() {
-        let mut v: Vec<u8> = Vec::with_capacity(1_000);
-        let mut kept = Vec::new();
-        reserve_keeping(&mut v, 1_001, &mut kept).unwrap();
-        assert!(v.capacity() >= 2_000);
-        // Sizes up to the doubled room move nothing.
-        reserve_keeping(&mut v, 1_900, &mut kept).unwrap();
-        assert_eq!(kept.len(), 1);
+    fn a_renewed_list_is_empty_and_takes_spare_room_only_when_it_grows() {
+        let mut v = Vec::new();
+        renew_room(&mut v, 800).unwrap();
+        assert_eq!((v.len(), v.capacity()), (0, 800));
+        v.push(1u32);
+        let first = v.as_ptr();
+        renew_room(&mut v, 800).unwrap();
+        assert_eq!((v.len(), v.as_ptr()), (0, first));
+        renew_room(&mut v, 1_600).unwrap();
+        assert_eq!(v.capacity(), 1_800);
+        assert!(renew_room(&mut v, usize::MAX / 8).is_err());
+        assert_eq!(v.capacity(), 0);
     }
 }

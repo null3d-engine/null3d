@@ -2013,6 +2013,20 @@
 		"verdict": "shots-api__scene.md; shots-guides__baked-light-data.md"
 	},
 	{
+		"id": "api/scene/cloud-shadows",
+		"pages": ["api/environment#Shadows of the clouds"],
+		"source": "reference",
+		"images": ["webgpu/cloud-shadows-valley.png"],
+		"alt": "A mountain valley under white cumulus clouds. A cloud's shade darkens the green slope, and the stony shore in front lies in the sun.",
+		"caption": "The shade of one big cloud on a slope.",
+		"files": [
+			"tests/pages/sketches/cloud-shadows-valley-sketch.ts",
+			"examples/terrain/valley.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/cloud-shadows-valley.png"
+		],
+		"verdict": "shots-api__scene.md"
+	},
+	{
 		"id": "api/scene/time-of-day-presets",
 		"pages": ["api/environment#Time of day"],
 		"source": "reference",

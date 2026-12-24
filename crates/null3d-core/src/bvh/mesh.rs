@@ -43,6 +43,132 @@ pub trait Triangles {
     fn triangle_normal(&self, _i: u32) -> Option<[[f32; 3]; 3]> {
         None
     }
+    /// Adds a copy of the mesh's triangles to `into`, after the meshes that it holds. The copy
+    /// gives the corners that [`Triangles::triangle`] gives. A mesh that stores its positions in
+    /// its own encoding copies their bytes and leaves the decoding to the copy's reader, so the
+    /// copy costs little more than moving the bytes. Returns false when memory cannot grow.
+    fn copy_into(&self, into: &mut MeshCopy) -> bool {
+        let n = self.count() as usize;
+        if !into.reserve(n * 36, n * 3) {
+            return false;
+        }
+        into.read = read_floats;
+        let first = into.bytes.len();
+        for i in 0..self.count() {
+            for corner in self.triangle(i) {
+                into.bytes
+                    .extend(corner.iter().flat_map(|v| v.to_le_bytes()));
+            }
+        }
+        into.indices.extend(0..n as u32 * 3);
+        into.end_mesh(first, 12, 0);
+        true
+    }
+}
+
+/// Copies of meshes' triangles, which a job worker reads while the meshes themselves may change:
+/// each vertex's position in the bytes that its mesh stores, and each triangle's three vertices.
+/// The meshes share two lists, so the copies hold the room of the largest set of them that ever
+/// came at once.
+#[derive(Clone, Debug)]
+pub struct MeshCopy {
+    /// The positions' bytes, mesh after mesh.
+    pub bytes: Vec<u8>,
+    /// The vertex of each triangle's corners, three per triangle, mesh after mesh, each counted
+    /// from its mesh's first vertex.
+    pub indices: Vec<u32>,
+    /// Each mesh's end in `indices`, its first byte in `bytes`, the bytes of one of its positions
+    /// and its vertex format.
+    meshes: Vec<[u32; 4]>,
+    /// Reads a position from its bytes, given the vertex format, as the mesh itself reads it. One
+    /// reader serves every mesh of the copy, and each mesh that is copied sets it, so the meshes of
+    /// one copy must all be of one kind.
+    pub read: fn(u32, &[u8]) -> [f32; 3],
+}
+
+impl Default for MeshCopy {
+    fn default() -> Self {
+        Self {
+            bytes: Vec::new(),
+            indices: Vec::new(),
+            meshes: Vec::new(),
+            read: |_, _| [f32::NAN; 3],
+        }
+    }
+}
+
+/// A position held as three little-endian 32-bit floats.
+fn read_floats(_: u32, bytes: &[u8]) -> [f32; 3] {
+    std::array::from_fn(|k| f32::from_le_bytes([0, 1, 2, 3].map(|i| bytes[k * 4 + i])))
+}
+
+impl MeshCopy {
+    /// Empties the copies and keeps their room.
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+        self.indices.clear();
+        self.meshes.clear();
+    }
+
+    /// Makes exact room for one more mesh of `bytes` bytes and `indices` indices. False when
+    /// memory cannot grow.
+    pub fn reserve(&mut self, bytes: usize, indices: usize) -> bool {
+        self.bytes.try_reserve_exact(bytes).is_ok()
+            && self.indices.try_reserve_exact(indices).is_ok()
+            && self.meshes.try_reserve_exact(1).is_ok()
+    }
+
+    /// Ends the mesh whose bytes start at byte `first`, with positions of `size` bytes in a vertex of
+    /// `format`, after [`MeshCopy::reserve`] made room for it.
+    pub fn end_mesh(&mut self, first: usize, size: u32, format: u32) {
+        self.meshes
+            .push([self.indices.len() as u32, first as u32, size, format]);
+    }
+
+    /// The bytes of room that the copies hold.
+    pub fn room(&self) -> usize {
+        self.bytes.capacity() + self.indices.capacity() * 4 + self.meshes.capacity() * 16
+    }
+
+    /// The `k`th mesh copied.
+    pub fn mesh(&self, k: usize) -> CopiedMesh<'_> {
+        let [end, first, size, format] = self.meshes[k];
+        let start = k.checked_sub(1).map_or(0, |k| self.meshes[k][0]);
+        CopiedMesh {
+            copy: self,
+            indices: start as usize..end as usize,
+            first: first as usize,
+            size: size as usize,
+            format,
+        }
+    }
+}
+
+/// One mesh of a [`MeshCopy`].
+#[derive(Clone, Debug)]
+pub struct CopiedMesh<'a> {
+    copy: &'a MeshCopy,
+    indices: std::ops::Range<usize>,
+    first: usize,
+    size: usize,
+    format: u32,
+}
+
+impl Triangles for CopiedMesh<'_> {
+    fn count(&self) -> u32 {
+        (self.indices.len() / 3) as u32
+    }
+
+    // The tree's build reads each triangle once, so a call costs little beside a second copy
+    // of the reading in the build.
+    #[inline(never)]
+    fn triangle(&self, i: u32) -> [[f32; 3]; 3] {
+        std::array::from_fn(|c| {
+            let v = self.copy.indices[self.indices.start + i as usize * 3 + c] as usize;
+            let at = self.first + v * self.size;
+            (self.copy.read)(self.format, &self.copy.bytes[at..at + self.size])
+        })
+    }
 }
 
 /// The corner at `index` of a position array with three floats per vertex, or NaN when the index
@@ -191,31 +317,32 @@ impl MeshBvh {
     /// [`CoreError::OutOfRange`] when the mesh has more than [`child::MAX_PRIMITIVES`] triangles,
     /// and [`CoreError::OutOfMemory`] when memory cannot grow for the build.
     pub fn build(mesh: &impl Triangles) -> Result<MeshBvh, CoreError> {
-        let n = mesh.count();
+        Self::build_over(mesh.count(), &|tri| Aabb::of_triangle(&mesh.triangle(tri)))
+    }
+
+    /// The build of every kind of mesh: one copy of the code serves them all.
+    fn build_over(n: u32, box_of: &dyn Fn(u32) -> Aabb) -> Result<MeshBvh, CoreError> {
         if n > child::MAX_PRIMITIVES {
             return Err(CoreError::OutOfRange {
                 value: n,
                 limit: child::MAX_PRIMITIVES,
             });
         }
-        let oom = |bytes: usize| CoreError::OutOfMemory {
-            bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
-        };
         let mut order = Vec::new();
         order
             .try_reserve_exact(n as usize)
-            .map_err(|_| oom(n as usize * 4))?;
+            .map_err(|error| CoreError::refused(&error))?;
         order.extend(0..n);
         let mut nodes = Vec::new();
         build_sah(
-            |tri| Aabb::of_triangle(&mesh.triangle(tri)),
+            box_of,
             &mut order,
             0..n,
             LEAF_TRIANGLES,
             &mut nodes,
             &mut SahScratch::default(),
         )
-        .map_err(|_| oom(n as usize * 32))?;
+        .map_err(|error| CoreError::refused(&error))?;
         nodes.shrink_to_fit();
         let bounds = nodes.first().map_or(Aabb::EMPTY, Node::bounds);
         Ok(MeshBvh {
@@ -223,6 +350,13 @@ impl MeshBvh {
             order,
             bounds,
         })
+    }
+
+    /// The box that [`MeshBvh::build`] gives the mesh's tree, to the bit, without building the
+    /// tree: one pass over the triangles that allocates nothing. A mesh with no triangles gives the
+    /// empty box.
+    pub fn bounds_of(mesh: &impl Triangles) -> Aabb {
+        super::build::tree_bounds(mesh.count(), |tri| Aabb::of_triangle(&mesh.triangle(tri)))
     }
 
     /// The nodes; node 0 is the root.
@@ -383,6 +517,32 @@ mod tests {
         assert!(!ray_triangle(&up, &tri, Side::Back).unwrap().3);
         assert!(ray_triangle(&up, &tri, Side::Double).is_some());
         assert!(ray_triangle(&down.with_max(0.5), &tri, Side::Front).is_none());
+    }
+
+    #[test]
+    fn the_box_without_a_tree_is_the_tree_box_to_the_bit() {
+        // Coordinates with no short binary form, far from the origin and on both sides of it,
+        // so any change in the order or the rounding of the union would show.
+        let mut positions = Vec::new();
+        let mut x = 0.1f32;
+        for i in 0..3 * 3 * 500 {
+            x = (x * 1.713 + 0.337).fract();
+            positions.push((x - 0.5) * if i % 7 == 0 { 9.0e4 } else { 3.3 });
+        }
+        for count in [0, 1, 2, 4, 5, 17, 500] {
+            let mesh = TriangleSoup {
+                positions: &positions[..count * 9],
+            };
+            let (tree, boxed) = (
+                MeshBvh::build(&mesh).unwrap().bounds(),
+                MeshBvh::bounds_of(&mesh),
+            );
+            assert_eq!(
+                (tree.min.map(f32::to_bits), tree.max.map(f32::to_bits)),
+                (boxed.min.map(f32::to_bits), boxed.max.map(f32::to_bits)),
+                "{count} triangles"
+            );
+        }
     }
 
     #[test]

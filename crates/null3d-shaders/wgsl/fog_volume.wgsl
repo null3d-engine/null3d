@@ -76,7 +76,12 @@ fn block_sum(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let grid = settings.grid;
     let at = grid_cell(vec2u(position.xy));
     if at.slice >= u32(grid.cells.z) {
+#ifdef CLOUD_FOG
+        // The tile past the slices carries the clouds' shade from the light step to the apply step.
+        return textureLoad(source, vec2u(position.xy), 0);
+#else
         return vec4f(0.0, 0.0, 0.0, 1.0);
+#endif
     }
     // A view ray's length per unit along the view.
     let screen = (vec2f(at.cell) + 0.5) / grid.cells.xy;
@@ -110,7 +115,12 @@ fn sum(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let slices = u32(settings.grid.cells.z);
     let at = grid_cell(vec2u(position.xy));
     if at.slice >= slices {
+#ifdef CLOUD_FOG
+        // The tile past the slices carries the clouds' shade from the light step to the apply step.
+        return textureLoad(source, vec2u(position.xy), 0);
+#else
         return vec4f(0.0, 0.0, 0.0, 1.0);
+#endif
     }
     let own = at.slice / SLICES_PER_ROW;
     var result = vec4f(0.0, 0.0, 0.0, 1.0);
@@ -198,7 +208,12 @@ fn apply(@builtin(position) position: vec4f) -> @location(0) vec4f {
         let left = passing(along * stretch, direction.y);
         let g = settings.sun_direction.w;
         let phase = fog_phase(g, dot(-settings.sun_direction.xyz, direction));
+#ifdef CLOUD_FOG
+        let open = summed_at(place.cell, u32(settings.grid.cells.z)).a;
+        scattered += settings.sun_color.rgb * (open * phase * max(entered - left, 0.0));
+#else
         scattered += settings.sun_color.rgb * (phase * max(entered - left, 0.0));
+#endif
     }
     return vec4f(color.rgb + scattered, color.a);
 }

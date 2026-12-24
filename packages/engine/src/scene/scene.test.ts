@@ -95,6 +95,7 @@ function fakeCore(largeWorld = false) {
 	};
 	const backgrounds: (number | number[])[] = [];
 	/** The sky layer calls: the shader's template, the share of the sun it hides and its opacity. */
+	const cloudShadows: unknown[][] = [];
 	const skyLayers: number[][] = [];
 	const overrides: number[] = [];
 	/** The calls that make and change views: the rectangle's numbers, by call. */
@@ -148,6 +149,14 @@ function fakeCore(largeWorld = false) {
 			skyLayers.push([template, sun, opacity, map]);
 			return 0;
 		},
+		setCloudShadows: (own: boolean) => {
+			const [intensity, distance, height, time] = f32(
+				AT.background + 4 * C.BACKGROUND_VALUE_SHADE,
+				4,
+			);
+			cloudShadows.push([intensity, distance, height, own, time]);
+			return 0;
+		},
 		setOverrideMaterial: (material: number) => overrides.push(material) && 0,
 		setMaterialValue: (material: number, param: number, x: number, y: number, z: number) =>
 			materialValues.push([material, param, x, y, z]) && 0,
@@ -188,6 +197,8 @@ function fakeCore(largeWorld = false) {
 		backgrounds,
 		/** The sky layer calls: each shader's template, the sun it hides and its opacity. */
 		skyLayers,
+		/** The cloud shadow calls: intensity, distance, height, whether the layers are its own, time. */
+		cloudShadows,
 		/** The block of the background's values. */
 		backgroundValues: () => [...f32(AT.background, C.BACKGROUND_VALUE_COUNT)],
 		/** The calls that make and change views. */
@@ -1093,6 +1104,56 @@ describe('scene.setBackground', () => {
 		expect(layer(2, C.CLOUD_LAYER_VALUE_THICKNESS)).toBe(0);
 		expect(layer(2, C.CLOUD_LAYER_VALUE_TOP)).toBe(9000);
 		expect(layer(2, C.CLOUD_LAYER_VALUE_OPACITY)).toBeCloseTo(0.5, 6);
+	});
+
+	test('the shadows of the clouds take their options, and layers of their own', () => {
+		const { scene, cloudShadows, backgroundValues } = fakeCore();
+		let asked = 0;
+		scene.needCloudShadows = () => asked++;
+		scene.setCloudShadows(null);
+		expect(asked).toBe(0);
+		scene.setCloudShadows({});
+		scene.setCloudShadows({ intensity: 0.5, distance: 900, height: 400 });
+		scene.setCloudShadows({
+			clouds: { wind: 9, layers: [{ kind: 'stratus' }, { base: 700, coverage: 0.25 }] },
+			time: 12,
+		});
+		expect(asked).toBe(3);
+		expect(cloudShadows).toEqual([
+			[-1, 4000, 1500, false, 0],
+			[1, 4000, 1500, false, 0],
+			[0.5, 900, 400, false, 0],
+			[1, 4000, 1500, true, 12],
+		]);
+		const values = backgroundValues();
+		expect(values[C.BACKGROUND_VALUE_CLOUD_LAYER_COUNT]).toBe(2);
+		expect(values[C.BACKGROUND_VALUE_CLOUD_WIND]).toBe(9);
+		const second = C.BACKGROUND_VALUE_CLOUD_LAYERS + C.CLOUD_LAYER_VALUE_COUNT;
+		expect(values[second + C.CLOUD_LAYER_VALUE_BASE]).toBe(700);
+		expect(values[second + C.CLOUD_LAYER_VALUE_COVERAGE]).toBe(0.25);
+	});
+
+	test('the shadows of the clouds refuse values outside their ranges', () => {
+		const { scene, cloudShadows } = fakeCore();
+		for (const [options, code] of [
+			[{ intensity: 2.5 }, 'E1108'],
+			[{ distance: 0 }, 'E1108'],
+			[{ height: Number.NaN }, 'E1203'],
+			[{ time: Number.POSITIVE_INFINITY }, 'E1203'],
+			[{ clouds: null }, 'E1213'],
+			[{ clouds: 4 }, 'E1213'],
+			[{ clouds: { layers: [{ coverage: 2 }] } }, 'E1108'],
+		] as const) {
+			let thrown: unknown;
+			try {
+				scene.setCloudShadows(options as never);
+			} catch (error) {
+				thrown = error;
+			}
+			expect((thrown as { code?: string })?.code).toBe(code);
+			expect(String(thrown)).toContain('setCloudShadows()');
+		}
+		expect(cloudShadows).toEqual([]);
 	});
 
 	test('layered clouds outside their ranges throw before the core sees them', () => {
