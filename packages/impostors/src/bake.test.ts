@@ -771,6 +771,35 @@ describe('a card must read as its mesh', () => {
 		expect(greys(0)).toBe(0);
 		expect(greys(1)).toBeGreaterThan(0);
 
+		// A map that repeats still repeats at the smaller level: the square's coordinates run over two
+		// repeats, and both halves draw the map's own two colors.
+		const bands = new Uint8Array(4 * 4 * 4);
+		for (let i = 0; i < 16; i++) bands.set(i % 4 < 2 ? [255, 0, 0, 255] : [0, 0, 255, 255], i * 4);
+		const reds = (mip: number) => {
+			const { data } = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 16,
+				parts: [
+					{
+						positions: SQUARE.positions,
+						normals: SQUARE.normals,
+						uvs: uvs.map((v) => v * 2),
+						indices: SQUARE.indices,
+						color: { width: 4, height: 4, data: bands, wrap: 'repeat', tiles: 1 },
+						mip,
+					},
+				],
+				...BOUNDS,
+			}).color;
+			let count = 0;
+			for (let at = 0; at < data.length; at += 4)
+				if ((data[at + 3] as number) > 0 && (data[at] as number) > (data[at + 2] as number))
+					count++;
+			return count;
+		};
+		expect(reds(0)).toBeGreaterThan(0);
+		expect(Math.abs(reds(1) - reds(0))).toBeLessThan(reds(0) * 0.2);
+
 		// A leaf map's transparent space does not wash its colour at the smaller level: the colour
 		// is weighted by the alpha, as the GPU filters a map with soft cut-out edges.
 		const leaf = new Uint8Array([

@@ -9,12 +9,14 @@ import {
 	KHRNodeVisibility,
 	KHRTextureTransform,
 } from '@gltf-transform/extensions';
+import { planCards } from '@null3d/engine/cards-planner';
 import { checkImpostorFile, IMPOSTOR_FILE_VERSION } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, type ImpostorBakePart, octahedralAtlas } from '@null3d/impostors/bake';
 import { writeMeshoptCopies } from '../../../../tests/lib/meshopt-names.ts';
 import { UsageError } from '../args.js';
 import { run as runAssets } from '../assets.js';
 import { encodePng, readPng } from '../png.js';
+import { crownDocument } from './card-fixture.ts';
 import {
 	bakeModelImpostor,
 	impostorFileNames,
@@ -110,7 +112,13 @@ describe('parseImpostorArgs', () => {
 		expect(args.out.endsWith('models')).toBe(true);
 		expect(args.views).toBe(25);
 		expect(args.texels).toBe(64);
-		expect(args.light).toEqual({ occlusion: 0, normalTrim: { viewer: 0, up: 0 } });
+		expect(args.settings).toEqual({
+			samples: 1,
+			keep: 1,
+			mip: 0,
+			occlusion: 0,
+			normalTrim: { viewer: 0, up: 0 },
+		});
 	});
 
 	it('refuses a bad count, a second file and a model it cannot read', () => {
@@ -120,17 +128,28 @@ describe('parseImpostorArgs', () => {
 		expect(() => parseImpostorArgs(['pine.obj'])).toThrow('assets convert');
 	});
 
-	it('takes the light settings within the ranges that the bake takes', () => {
-		const light = (option: string, value: string) =>
-			parseImpostorArgs(['pine.glb', `${option}=${value}`]).light;
-		expect(light('--occlusion', '1').occlusion).toBe(1);
-		expect(light('--normal-trim-viewer', '0.4').normalTrim).toEqual({ viewer: 0.4, up: 0 });
-		expect(light('--normal-trim-up', '0.5').normalTrim).toEqual({ viewer: 0, up: 0.5 });
+	it('takes the bake settings within the ranges that the bake takes', () => {
+		const settings = (option: string, value: string) =>
+			parseImpostorArgs(['pine.glb', `${option}=${value}`]).settings;
+		expect(settings('--samples', '8').samples).toBe(8);
+		expect(settings('--keep', '0.25').keep).toBe(0.25);
+		expect(settings('--mip', '3.4').mip).toBe(3.4);
+		for (const [option, bad] of [
+			['--samples', ['0', '9', '2.5', 'much', '']],
+			['--keep', ['0', '1.1', '-0.1', 'much', '']],
+			['--mip', ['-1', 'Infinity', 'much', '']],
+		] as const)
+			for (const value of bad) expect(() => settings(option, value)).toThrow(`${option} takes`);
+		expect(settings('--occlusion', '1').occlusion).toBe(1);
+		expect(settings('--normal-trim-viewer', '0.4').normalTrim).toEqual({ viewer: 0.4, up: 0 });
+		expect(settings('--normal-trim-up', '0.5').normalTrim).toEqual({ viewer: 0, up: 0.5 });
 		for (const value of ['-0.1', '1.1', 'much', ''])
-			expect(() => light('--occlusion', value)).toThrow('--occlusion takes a number from 0 to 1');
+			expect(() => settings('--occlusion', value)).toThrow(
+				'--occlusion takes a number from 0 to 1',
+			);
 		for (const option of ['--normal-trim-viewer', '--normal-trim-up'])
 			for (const value of ['-0.1', '1', 'much', ''])
-				expect(() => light(option, value)).toThrow(UsageError);
+				expect(() => settings(option, value)).toThrow(UsageError);
 	});
 
 	it('names the three files after the model', () => {
@@ -445,6 +464,94 @@ describe('assets impostor', () => {
 		}
 		// Every setting changes the atlases, so none is lost on the way.
 		expect(seen.size).toBe(4);
+	});
+
+	it('hands the samples, the kept leaves and the texture level to the bake', async () => {
+		const { doc, cards } = crownDocument();
+		// A checker that repeats over the crown, so a smaller level that forgot its repeats would show.
+		const image = encodePng({
+			width: 2,
+			height: 2,
+			data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]),
+		});
+		const position = cards.getAttribute('POSITION');
+		if (!position) throw new Error('the crown has no positions');
+		const uvs = new Float32Array(position.getCount() * 2).map((_, i) => (i % 7) / 2);
+		cards.setAttribute(
+			'TEXCOORD_0',
+			doc
+				.createAccessor()
+				.setType('VEC2')
+				.setArray(uvs)
+				.setBuffer(doc.getRoot().listBuffers()[0] ?? null),
+		);
+		cards
+			.getMaterial()
+			?.setBaseColorTexture(doc.createTexture().setImage(image).setMimeType('image/png'));
+		const [node] = doc.getRoot().listNodes();
+		node?.setTranslation([1, 7, 2]).setScale([2, 1, 1]);
+		const io = await glTFIO();
+		const path = join(scratch, 'crown.glb');
+		await io.write(path, doc);
+
+		// The crown's own card plan, with its anchors moved as the node moves the leaves.
+		const plan = planCards(
+			Float32Array.from(position.getArray() ?? []),
+			Uint32Array.from(cards.getIndices()?.getArray() ?? []),
+		);
+		if (!plan) throw new Error('the crown has no card plan');
+		const records = plan.record.map((v, i) => [v * 2 + 1, v + 7, v + 2, v][i % 4] as number);
+		const { parts, min, max } = impostorParts(await io.read(path));
+		const atlas = octahedralAtlas(4);
+		const seen = new Set<string>();
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			for (const [option, settings, change] of [
+				[[], {}, {}],
+				[['--samples', '3'], { samples: 3 }, {}],
+				[['--keep', '0.3'], { keep: 0.3 }, { records }],
+				[['--mip', '1'], {}, { mip: 1 }],
+			] as const) {
+				const out = join(scratch, 'crown-out');
+				expect(await run([path, '--out', out, '--views', '4', '--texels', '24', ...option])).toBe(
+					0,
+				);
+				const [crown, ...rest] = parts as [ImpostorBakePart, ...ImpostorBakePart[]];
+				const bake = bakeImpostorAtlas({
+					atlas,
+					texels: 24,
+					parts: [{ ...crown, ...change }, ...rest],
+					min,
+					max,
+					...settings,
+				});
+				const color = readPng(join(out, 'crown-impostor-color.png')).data;
+				const surface = readPng(join(out, 'crown-impostor-surface.png')).data;
+				expect(Bun.hash(color)).toBe(Bun.hash(uprightImage(bake.color).data));
+				expect(Bun.hash(surface)).toBe(Bun.hash(uprightImage(bake.surface).data));
+				seen.add(`${Bun.hash(color)} ${Bun.hash(surface)}`);
+			}
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			log.mockRestore();
+			warn.mockRestore();
+		}
+		expect(seen.size).toBe(4);
+	});
+
+	it('says why a share of the leaves thins nothing', async () => {
+		const io = await glTFIO();
+		const floor = join(scratch, 'floor.glb');
+		const { doc } = crownDocument({ floor: true });
+		doc.getRoot().listNodes()[0]?.setTranslation([0, 7, 0]);
+		await io.write(floor, doc);
+		const settings = { keep: 0.5 };
+		const out = join(scratch, 'whole-out');
+		expect((await bakeModelImpostor(floor, out, 1, 8, settings)).whole).toContain('a floor');
+		const square = await squareModel('plain');
+		expect((await bakeModelImpostor(square, out, 1, 8, settings)).whole).toContain('no mesh is');
+		expect((await bakeModelImpostor(square, out, 1, 8)).whole).toBeNull();
 	});
 
 	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {

@@ -10,6 +10,7 @@ import { readArguments, UsageError } from '../args.js';
 import { encodeSmallPng } from '../png.js';
 import { counted, shownPath } from '../text.js';
 import { decodeImage } from './images.js';
+import { planCardMeshes } from './levels.js';
 import {
 	drawnCorners,
 	drawnPrimitives,
@@ -24,6 +25,7 @@ import {
 } from './mesh-reader.js';
 import { glTFIO, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
+import { CARD_ATTRIBUTE } from './shaders.js';
 
 /** @import { Document, Material, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { ImpostorBakeMap, ImpostorBakeOptions, ImpostorBakePart } from '@null3d/impostors/bake' */
@@ -33,6 +35,9 @@ export const DEFAULT_VIEWS = 25;
 /** The texels on each side of a cell when the command names none. */
 export const DEFAULT_TEXELS = 64;
 
+/** The most samples on each side of a texel that the bake takes. */
+const MAX_SAMPLES = 8;
+
 /** glTF's clamp-to-edge wrap. */
 const CLAMP_TO_EDGE = 33071;
 
@@ -40,6 +45,9 @@ const OPTIONS = /** @type {const} */ ({
 	out: { type: 'string' },
 	views: { type: 'string', default: String(DEFAULT_VIEWS) },
 	texels: { type: 'string', default: String(DEFAULT_TEXELS) },
+	samples: { type: 'string', default: '1' },
+	keep: { type: 'string', default: '1' },
+	mip: { type: 'string', default: '0' },
 	occlusion: { type: 'string', default: '0' },
 	'normal-trim-viewer': { type: 'string', default: '0' },
 	'normal-trim-up': { type: 'string', default: '0' },
@@ -63,6 +71,12 @@ Options:
   --out <folder>     The folder for the three files (the model's folder)
   --views <count>    The fewest views in the grid: the squarest grid that holds them (${DEFAULT_VIEWS})
   --texels <count>   The texels on each side of a cell (${DEFAULT_TEXELS})
+  --samples <count>  The samples on each side of a texel, from 1 to ${MAX_SAMPLES}, so leaves thinner than a texel
+                     keep their share of the picture (1)
+  --keep <share>     The share of a crown's leaf cards to keep, past 0 and up to 1, as the mesh shows
+                     where the card takes over (1)
+  --mip <level>      The smaller level that the textures are read at, from 0, as the mesh shows where
+                     the card takes over (0)
   --occlusion <share>
                      How strongly the crown's own shade darkens the colour, from 0 to 1 (0)
   --normal-trim-viewer <share>
@@ -72,13 +86,15 @@ Options:
                      The share to take off each normal's vertical part, from 0 to below 1, for a
                      flat crown that draws too bright under a high sun (0)
 
-For a tree, start with --occlusion 0.7 --normal-trim-viewer 0.2 and compare the card with its mesh.
+For a tree of loose leaves, bake with --samples 4. Start with --occlusion 0.7
+--normal-trim-viewer 0.2 and compare the card with its mesh.
 The impostors page of the docs says how to find the values.`;
 
 /**
- * How a baked card takes the light: the bake's own `occlusion` and `normalTrim`.
+ * What a bake keeps of the plant and how its card takes the light: the bake's own options, and
+ * `mip`, the smaller level that every part's textures are read at.
  *
- * @typedef {Pick<ImpostorBakeOptions, 'occlusion' | 'normalTrim'>} CardLight
+ * @typedef {Pick<ImpostorBakeOptions, 'samples' | 'keep' | 'occlusion' | 'normalTrim'> & { mip?: number }} BakeSettings
  */
 
 /**
@@ -87,7 +103,7 @@ The impostors page of the docs says how to find the values.`;
  * @property {string} out
  * @property {number} views
  * @property {number} texels
- * @property {CardLight} light
+ * @property {BakeSettings} settings
  * @property {boolean} help
  */
 
@@ -99,7 +115,7 @@ The impostors page of the docs says how to find the values.`;
  */
 export function parseImpostorArgs(args) {
 	const { values, positionals } = readArguments(args, OPTIONS, true);
-	if (values.help) return { input: '', out: '', views: 1, texels: 1, light: {}, help: true };
+	if (values.help) return { input: '', out: '', views: 1, texels: 1, settings: {}, help: true };
 	if (positionals.length !== 1)
 		throw new UsageError(`it takes one model file, not ${counted(positionals.length, 'argument')}`);
 	const input = resolve(/** @type {string} */ (positionals[0]));
@@ -111,13 +127,36 @@ export function parseImpostorArgs(args) {
 	return {
 		input,
 		out: values.out === undefined ? dirname(input) : resolve(values.out),
-		views: wholeNumber('--views', values.views),
-		texels: wholeNumber('--texels', values.texels),
-		light: {
-			occlusion: share('--occlusion', values.occlusion, true),
+		views: count('--views', values.views),
+		texels: count('--texels', values.texels),
+		settings: {
+			samples: numberFrom(
+				'--samples',
+				values.samples,
+				(v) => Number.isInteger(v) && v >= 1 && v <= MAX_SAMPLES,
+				`a whole number from 1 to ${MAX_SAMPLES}, such as 4`,
+			),
+			keep: numberFrom(
+				'--keep',
+				values.keep,
+				(v) => v > 0 && v <= 1,
+				'a number past 0 and up to 1, such as 0.4',
+			),
+			mip: numberFrom(
+				'--mip',
+				values.mip,
+				(v) => v >= 0 && Number.isFinite(v),
+				'a number from 0, such as 3',
+			),
+			occlusion: numberFrom(
+				'--occlusion',
+				values.occlusion,
+				(v) => v >= 0 && v <= 1,
+				'a number from 0 to 1, such as 0.4',
+			),
 			normalTrim: {
-				viewer: share('--normal-trim-viewer', values['normal-trim-viewer'], false),
-				up: share('--normal-trim-up', values['normal-trim-up'], false),
+				viewer: trimShare('--normal-trim-viewer', values['normal-trim-viewer']),
+				up: trimShare('--normal-trim-up', values['normal-trim-up']),
 			},
 		},
 		help: false,
@@ -125,33 +164,42 @@ export function parseImpostorArgs(args) {
 }
 
 /**
- * A whole number from 1 that an option gives, or a usage error.
+ * The number that an option gives, or a usage error for one that `accepts` refuses. `takes` names
+ * the numbers that the option takes, with an example.
  *
  * @param {string} option
  * @param {string} text
+ * @param {(value: number) => boolean} accepts
+ * @param {string} takes
  */
-function wholeNumber(option, text) {
+function numberFrom(option, text, accepts, takes) {
 	const value = text.trim() === '' ? Number.NaN : Number(text);
-	if (!(Number.isInteger(value) && value >= 1))
-		throw new UsageError(`${option} takes a whole number from 1, such as 32, not "${text}"`);
+	if (!accepts(value)) throw new UsageError(`${option} takes ${takes}, not "${text}"`);
 	return value;
 }
 
 /**
- * A share from 0 to 1 that an option gives, or a usage error. `whole` says whether 1 is allowed.
+ * A whole number from 1 that an option gives.
  *
  * @param {string} option
  * @param {string} text
- * @param {boolean} whole
  */
-function share(option, text, whole) {
-	const value = text.trim() === '' ? Number.NaN : Number(text);
-	if (!(value >= 0 && (whole ? value <= 1 : value < 1)))
-		throw new UsageError(
-			`${option} takes a number from 0 to ${whole ? '1' : 'below 1'}, such as 0.4, not "${text}"`,
-		);
-	return value;
-}
+const count = (option, text) =>
+	numberFrom(
+		option,
+		text,
+		(v) => Number.isInteger(v) && v >= 1,
+		'a whole number from 1, such as 32',
+	);
+
+/**
+ * A share to take off the normals that an option gives, from 0 to below 1.
+ *
+ * @param {string} option
+ * @param {string} text
+ */
+const trimShare = (option, text) =>
+	numberFrom(option, text, (v) => v >= 0 && v < 1, 'a number from 0 to below 1, such as 0.4');
 
 /**
  * The names of the three files that the command writes for a model.
@@ -172,12 +220,13 @@ export function impostorFileNames(input) {
  * The parts that a bake draws for a model: every triangle that a mesh of its scene draws, from
  * lists, strips and fans, once for each copy that the scene draws, in the scene's frame, with each
  * material's colour, coverage, sides and roughness. A node that KHR_node_visibility hides draws
- * nothing, nor do the nodes below it.
+ * nothing, nor do the nodes below it. A crown that holds a leaf-card record gives it to its part.
  *
  * @param {Document} doc
+ * @param {number} [mip] The smaller level that the parts' textures are read at.
  * @returns {{ parts: ImpostorBakePart[], min: [number, number, number], max: [number, number, number] }}
  */
-export function impostorParts(doc) {
+export function impostorParts(doc, mip = 0) {
 	/** @type {ImpostorBakePart[]} */
 	const parts = [];
 	/** @type {[number, number, number]} */
@@ -197,7 +246,7 @@ export function impostorParts(doc) {
 				if (v < /** @type {number} */ (min[axis])) min[axis] = v;
 				if (v > /** @type {number} */ (max[axis])) max[axis] = v;
 			}
-		parts.push(part);
+		parts.push(mip > 0 ? { ...part, mip } : part);
 	}
 	if (parts.length === 0) throw new Error('its scene has no mesh of triangles');
 	return { parts, min, max };
@@ -226,6 +275,7 @@ function primitivePart(primitive, matrix, images) {
 			indices[i + 1] = /** @type {number} */ (indices[i + 2]);
 			indices[i + 2] = b;
 		}
+	const records = cardRecords(primitive, matrix);
 	const material = primitive.getMaterial();
 	const factor = material?.getBaseColorFactor() ?? [1, 1, 1, 1];
 	const alphaMode = material?.getAlphaMode() ?? 'OPAQUE';
@@ -236,6 +286,7 @@ function primitivePart(primitive, matrix, images) {
 	const base = {
 		positions,
 		...(normals ? { normals } : {}),
+		...(records ? { records } : {}),
 		indices,
 		tint: [
 			/** @type {number} */ (factor[0]),
@@ -274,6 +325,30 @@ function primitivePart(primitive, matrix, images) {
 		colors[at + 3] = covered ? alpha * /** @type {number} */ (factor[3]) : 1;
 	}
 	return { ...base, colors };
+}
+
+/**
+ * The leaf-card record of each of a primitive's vertices, or null for a primitive without one: the
+ * point that the vertex's card grows about, moved into the scene's frame by `matrix`, then the
+ * card's rank.
+ *
+ * @param {Primitive} primitive
+ * @param {readonly number[]} matrix
+ */
+function cardRecords(primitive, matrix) {
+	const accessor = primitive.getAttribute(CARD_ATTRIBUTE);
+	if (!accessor) return null;
+	const records = Float32Array.from(exactValues(accessor));
+	for (let at = 0; at < records.length; at += 4) {
+		const x = /** @type {number} */ (records[at]);
+		const y = /** @type {number} */ (records[at + 1]);
+		const z = /** @type {number} */ (records[at + 2]);
+		for (let r = 0; r < 3; r++) {
+			const m = (/** @type {number} */ k) => /** @type {number} */ (matrix[k * 4 + r]);
+			records[at + r] = m(0) * x + m(1) * y + m(2) * z + m(3);
+		}
+	}
+	return records;
 }
 
 /**
@@ -371,14 +446,25 @@ export function uprightImage({ width, height, data }) {
  * @param {string} out The folder for the files.
  * @param {number} views The fewest views in the grid.
  * @param {number} texels The texels on each side of a cell.
- * @param {CardLight} [light] How the card takes the light, or the bake's defaults.
- * @returns {Promise<{ json: string, color: string, surface: string, bytes: number, atlas: { columns: number, rows: number } }>}
+ * @param {BakeSettings} [settings] What the bake keeps and how the card takes the light, or the
+ *   bake's defaults.
+ * @returns {Promise<{ json: string, color: string, surface: string, bytes: number, atlas: { columns: number, rows: number }, whole: string | null }>}
+ *   The files, their size, the grid and, for a bake that should thin its leaf cards and found none,
+ *   the reason.
  */
-export async function bakeModelImpostor(input, out, views, texels, light = {}) {
+export async function bakeModelImpostor(input, out, views, texels, settings = {}) {
 	const doc = await readModelToInspect(await glTFIO(), input);
-	const { parts, min, max } = impostorParts(doc);
+	const { mip, ...options } = settings;
+	const thins = (options.keep ?? 1) < 1;
+	const skipped = thins ? planCardMeshes(doc).skipped : [];
+	const { parts, min, max } = impostorParts(doc, mip);
+	const whole =
+		thins && !parts.some((part) => part.records)
+			? (skipped.map(({ mesh, reason }) => `${mesh}: ${reason}`)[0] ??
+				'no mesh is a crown of separate cut-out leaf cards')
+			: null;
 	const atlas = octahedralAtlas(views);
-	const bake = bakeImpostorAtlas({ atlas, texels, parts, min, max, ...light });
+	const bake = bakeImpostorAtlas({ atlas, texels, parts, min, max, ...options });
 	const names = impostorFileNames(input);
 	const color = encodeSmallPng(uprightImage(bake.color));
 	const surface = encodeSmallPng(uprightImage(bake.surface));
@@ -406,7 +492,7 @@ export async function bakeModelImpostor(input, out, views, texels, light = {}) {
 	writeFileSync(paths.color, color);
 	writeFileSync(paths.surface, surface);
 	writeFileSync(paths.json, `${JSON.stringify(json, null, '\t')}\n`);
-	return { ...paths, bytes: color.byteLength + surface.byteLength, atlas };
+	return { ...paths, bytes: color.byteLength + surface.byteLength, atlas, whole };
 }
 
 /**
@@ -416,7 +502,7 @@ export async function bakeModelImpostor(input, out, views, texels, light = {}) {
  * @returns {Promise<number>}
  */
 export async function run(args) {
-	const { input, out, views, texels, light, help } = parseImpostorArgs(args);
+	const { input, out, views, texels, settings, help } = parseImpostorArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
@@ -424,11 +510,13 @@ export async function run(args) {
 	const start = performance.now();
 	let written;
 	try {
-		written = await bakeModelImpostor(input, out, views, texels, light);
+		written = await bakeModelImpostor(input, out, views, texels, settings);
 	} catch (error) {
 		console.error(`${shownPath(input)}: ${error instanceof Error ? error.message : String(error)}`);
 		return 1;
 	}
+	if (written.whole)
+		console.warn(`${shownPath(input)}: --keep thins no leaves here (${written.whole})`);
 	const { columns, rows } = written.atlas;
 	console.log(
 		`${shownPath(input)} to ${shownPath(written.json)}: ${columns} x ${rows} views of ${texels} texels, ${columns * texels} x ${rows * texels} atlases, ${shownBytes(written.bytes)}, in ${((performance.now() - start) / 1000).toFixed(1)} s`,
