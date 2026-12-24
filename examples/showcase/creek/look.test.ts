@@ -99,19 +99,48 @@ test('the air grows with distance over the garden and builds over the cloud sea'
 /** The share of the main light that an average billow of the sea sends to the eye. */
 const SEA_MAIN_LIGHT = 0.0435;
 
-test('the sea of cloud only darkens from the late afternoon until the moon stands high', () => {
+/**
+ * The sea of cloud's light on the picture at an hour, at the stage's exposure, and how many times
+ * the twilight lifts the air's light on it. The eye's own adaptation is left out: it adds a third of
+ * a stop at most.
+ */
+function seaThroughNight() {
 	const { stage, last } = staged();
 	const luminance = (c: readonly number[]) =>
 		0.2126 * (c[0] as number) + 0.7152 * (c[1] as number) + 0.0722 * (c[2] as number);
 	const air: [number, number, number] = [0, 0, 0];
-	let darkest = Infinity;
-	for (let hour = 17.6; hour < 19.35; hour += 0.1) {
+	const dusk = { share: 0, dim: 0, sea: 0 };
+	return (hour: number) => {
 		stage.setHour(hour);
 		for (let k = 0; k < 240; k++) stage.update(1 / 60);
-		seaAir(stage.airColor, twilight(stage.sunToward[1]), 1, air);
-		const sea = last.exposure * (luminance(air) + SEA_MAIN_LIGHT * luminance(stage.light.color));
+		seaAir(stage.airColor, twilight(stage.sunToward[1], dusk), 1, air);
+		const light = luminance(air) + SEA_MAIN_LIGHT * luminance(stage.light.color);
+		return { light: last.exposure * light, lift: dusk.sea };
+	};
+}
+
+test('the sea of cloud only darkens from the late afternoon until the twilight ends', () => {
+	const sea = seaThroughNight();
+	let darkest = Infinity;
+	for (let hour = 17.6; hour < 19.35; hour += 0.1) {
+		const { light } = sea(hour);
 		// A rise under two hundredths is far less than one level on the screen's scale.
-		expect(sea, `the sea at ${hour.toFixed(1)} h`).toBeLessThan(darkest * 1.02);
-		darkest = Math.min(darkest, sea);
+		expect(light, `the sea at ${hour.toFixed(1)} h`).toBeLessThan(darkest * 1.02);
+		darkest = Math.min(darkest, light);
 	}
+});
+
+test('after the twilight the climbing moon alone lights the sea of cloud, a little more each hour', () => {
+	const sea = seaThroughNight();
+	const first = sea(19.4);
+	let brightest = 0;
+	for (let hour = 19.4; hour < 23.05; hour += 0.2) {
+		const { light, lift } = sea(hour);
+		expect(lift, `the twilight's lift at ${hour.toFixed(1)} h`).toBeCloseTo(1, 2);
+		expect(light, `the sea at ${hour.toFixed(1)} h`).toBeGreaterThan(brightest);
+		brightest = light;
+	}
+	expect(brightest / first.light, 'the whole rise').toBeLessThan(2);
+	// The moonlit sea stays far darker than the sea of the late afternoon.
+	expect(brightest).toBeLessThan(sea(17.6).light / 3);
 });
