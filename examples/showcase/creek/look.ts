@@ -75,8 +75,6 @@ export const STAGE: StageOptions = {
 	sunAt: { Morning: 1.45 },
 	environmentAt: { Morning: 0.86, Midday: 1.35, Afternoon: 1.2 },
 	sunScale: 2.4,
-	// After sunset the horizon still lights the garden from one side, so each form keeps a warm rim.
-	afterglow: { color: [1, 0.42, 0.2], intensity: 0.95, height: 0.16 },
 	backdrop: [0.02, 0.03, 0.05],
 };
 

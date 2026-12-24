@@ -3,6 +3,7 @@
 import { expect, test } from 'bun:test';
 import {
 	createMoods,
+	type FixedMood,
 	HOURS,
 	lampShare,
 	type Mood,
@@ -12,6 +13,7 @@ import {
 	nightAlbedo,
 	type StageOptions,
 	type StagePart,
+	sunHour,
 } from './stage';
 
 const SKY = { name: 'sky' };
@@ -38,6 +40,7 @@ function staged(
 		} | null;
 		dir?: readonly number[];
 		exposure?: number;
+		sunColor?: readonly number[];
 		sunIntensity?: number;
 	} = {};
 	const scene = {
@@ -56,7 +59,9 @@ function staged(
 		setDirection(x: number, y: number, z: number) {
 			last.dir = [x, y, z];
 		},
-		setColor() {},
+		setColor(color: readonly number[]) {
+			last.sunColor = [...color];
+		},
 		setIntensity(value: number) {
 			last.sunIntensity = value;
 		},
@@ -520,27 +525,211 @@ test('a mood’s own sun hour lowers its sun, and no other mood’s', () => {
 	expect(height(late.last)).toBeCloseTo(height(plain.last), 3);
 });
 
-test('an afterglow lights the land after sunset from a low height, and no other mood', () => {
-	const plain = staged();
-	const glowing = staged({ afterglow: { color: [1, 0.4, 0.2], intensity: 0.9, height: 0.15 } });
-	const show = (mood: Mood) => {
-		for (const { stage, frames } of [plain, glowing]) {
-			stage.set(mood);
-			frames(240);
+test('the sun sets once and rises once, whatever hours its moods give it', () => {
+	for (const at of [
+		{ Midday: 10, Dusk: 18.1, Night: 20 },
+		{ Night: 18.5 },
+		{ Night: 19 },
+		{ Night: 5.8 },
+	] as Partial<Record<FixedMood, number>>[]) {
+		for (const [mood, hour] of Object.entries(HOURS) as [FixedMood, number][])
+			expect(sunHour(hour, at) % 24).toBeCloseTo(at[mood] ?? hour, 9);
+		// Round the whole day the sun's own clock only runs forward, and makes one turn.
+		let turned = 0;
+		for (let hours = 0; hours < 24; hours += 0.01) {
+			const step = (sunHour(hours + 0.01, at) - sunHour(hours, at) + 48) % 24;
+			expect(step).toBeGreaterThan(0);
+			expect(step).toBeLessThan(0.05);
+			turned += step;
 		}
-	};
-	show('Dusk');
-	expect(plain.last.sunIntensity as number).toBeLessThan(0.1);
-	expect(glowing.last.sunIntensity as number).toBeGreaterThan(0.5);
-	// The light comes from low over the horizon, so it still travels down.
-	expect(glowing.last.dir?.[1] as number).toBeLessThan(0);
-	expect(glowing.last.dir?.[1] as number).toBeGreaterThan(-0.3);
-	for (const mood of ['Dawn', 'Midday', 'Golden', 'Night'] as const) {
-		show(mood);
-		// Each light still eases a little from where Dusk left it.
-		expect(glowing.last.sunIntensity).toBeCloseTo(plain.last.sunIntensity as number, 2);
-		expect(glowing.last.dir?.[1]).toBeCloseTo(plain.last.dir?.[1] as number, 2);
+		expect(turned).toBeCloseTo(24, 6);
 	}
+	expect(sunHour(7.3, {})).toBeCloseTo(7.3, 9);
+});
+
+/** The stage options of a scene whose moods move the sun, as the island's do. */
+const MOVED = {
+	turnAt: { Golden: -3.35, Dusk: -4.3, Night: 0.9 },
+	sunHourAt: { Midday: 10, Dusk: 18.1, Night: 20 },
+};
+
+/** The angle between two directions, in degrees. */
+const apart = (a: readonly number[], b: readonly number[]) => {
+	const along = a.reduce((sum, c, k) => sum + c * (b[k] as number), 0);
+	const length = Math.hypot(...a) * Math.hypot(...b);
+	return (Math.acos(Math.min(1, Math.max(-1, along / length))) * 180) / Math.PI;
+};
+
+test('no main light shines in Auto while the sun and the moon are both down or barely up', () => {
+	for (const options of [{}, MOVED]) {
+		const { stage, last, frames } = staged(options);
+		stage.setHour(16);
+		frames(120);
+		stage.set('Auto');
+		let sunsets = 0;
+		let up = true;
+		for (let k = 0; k < 80 * 60; k++) {
+			stage.update(1 / 60);
+			const degrees = (Math.asin(stage.sunToward[1]) * 180) / Math.PI;
+			// The look eases a moment behind the hour, so the horizon takes a little room.
+			if (degrees < -1.5 && degrees > -4) expect(last.sunIntensity as number).toBeLessThan(0.02);
+			if (up && degrees < -0.5) sunsets++;
+			up = degrees > -0.5;
+		}
+		expect(sunsets).toBe(1);
+	}
+});
+
+test('a tinted light stays a color that a light takes, at every hour', () => {
+	const { stage, last, frames } = staged({
+		...MOVED,
+		sunTintAt: { Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
+	});
+	for (let hours = 0; hours <= 24; hours += 0.05) {
+		stage.setHour(hours);
+		frames(60);
+		expect(Math.max(...(last.sunColor as readonly number[]))).toBeLessThanOrEqual(1);
+	}
+});
+
+test('the exposure only opens from midday to the night', () => {
+	const { stage, last, frames } = staged();
+	let before = 0;
+	for (let hours = 12; hours <= 24; hours += 0.05) {
+		stage.setHour(hours);
+		frames(60);
+		expect(last.exposure as number).toBeGreaterThanOrEqual(before - 1e-3);
+		before = last.exposure as number;
+	}
+});
+
+test('the setting sun of a day that runs only fades, at any frame rate', () => {
+	for (const rate of [15, 60])
+		for (const options of [{}, MOVED]) {
+			const { stage, last, frames } = staged(options);
+			stage.setHour(17.3);
+			frames(120);
+			stage.set('Auto');
+			let least = Number.POSITIVE_INFINITY;
+			while (stage.hours < 18.4) {
+				stage.update(1 / rate);
+				const light = last.sunIntensity as number;
+				expect(light).toBeLessThan(least * 1.01 + 1e-3);
+				least = Math.min(least, light);
+			}
+			expect(least).toBeLessThan(0.02);
+		}
+});
+
+/** The heights of the sun and the moon in the sky that the stage wrote last, in degrees. */
+const heights = (last: { background?: unknown }) => {
+	const { atmosphere } = last.background as {
+		atmosphere: Record<'sunPosition' | 'moonPosition', readonly number[]>;
+	};
+	const height = (v: readonly number[]) =>
+		(Math.asin((v[1] as number) / Math.hypot(...v)) * 180) / Math.PI;
+	return { sun: height(atmosphere.sunPosition), moon: height(atmosphere.moonPosition) };
+};
+
+test('neither the sun nor the moon lights the scene while it is drawn under the horizon', () => {
+	for (const options of [{}, MOVED]) {
+		const { stage, last, frames } = staged(options);
+		const check = () => {
+			stage.update(1 / 60);
+			const { sun, moon } = heights(last);
+			if (sun <= 0 && moon <= 0) expect(last.sunIntensity).toBe(0);
+			// The moon's whole light stays under this strength, so more than this is the sun's.
+			if (sun <= 0) expect(last.sunIntensity as number).toBeLessThan(0.35);
+		};
+		for (const from of Object.keys(HOURS) as FixedMood[])
+			for (const to of Object.keys(HOURS) as FixedMood[]) {
+				stage.set(from);
+				frames(240);
+				stage.set(to);
+				for (let k = 0; k < 120; k++) check();
+			}
+		// A quick drag of the slider over the horizon, both ways.
+		for (const [from, to] of [
+			[20, 16],
+			[16, 20],
+			[4, 8],
+			[8, 4],
+		] as const) {
+			for (let k = 0; k <= 60; k++) {
+				stage.setHour(from + ((to - from) * k) / 60);
+				check();
+			}
+			for (let k = 0; k < 60; k++) check();
+		}
+	}
+});
+
+test('a change between the sun and the moon puts the light out first, so no lit light sweeps', () => {
+	for (const options of [{}, MOVED])
+		for (const from of Object.keys(HOURS) as FixedMood[])
+			for (const to of Object.keys(HOURS) as FixedMood[]) {
+				const { stage, last, frames } = staged(options);
+				stage.set(to);
+				frames(400);
+				const end = [...(last.dir as readonly number[])];
+				const endsUnderSun = heights(last).sun > 0;
+				stage.set(from);
+				frames(400);
+				if (heights(last).sun > 0 === endsUnderSun) continue;
+				const start = [...(last.dir as readonly number[])];
+				stage.set(to);
+				for (let k = 0; k < 90; k++) {
+					stage.update(1 / 60);
+					if ((last.sunIntensity as number) < 0.02) continue;
+					const dir = last.dir as readonly number[];
+					expect(Math.min(apart(dir, start), apart(dir, end))).toBeLessThan(3.5);
+				}
+			}
+});
+
+test('the main light fades out where it stands before the other body takes it', () => {
+	for (const [from, to] of [
+		['Morning', 'Night'],
+		['Night', 'Morning'],
+	] as const) {
+		const { stage, last, frames } = staged();
+		stage.set(from);
+		frames(400);
+		const start = [...(last.dir as readonly number[])];
+		const whole = last.sunIntensity as number;
+		stage.set(to);
+		stage.update(1 / 60);
+		// One frame takes a part of the light away. The rest still shines from the first body.
+		expect(last.sunIntensity as number).toBeGreaterThan(whole * 0.4);
+		expect(last.sunIntensity as number).toBeLessThan(whole);
+		expect(apart(last.dir as readonly number[], start)).toBeLessThan(0.5);
+	}
+});
+
+test('the sun’s light never blinks while the hour moves quickly through the day', () => {
+	for (const options of [{}, MOVED])
+		for (const rate of [15, 60, 144]) {
+			const { stage, last, frames } = staged(options);
+			const settled = (hours: number) => {
+				stage.setHour(hours);
+				frames(400);
+				return last.sunIntensity as number;
+			};
+			for (const [from, to, seconds] of [
+				[HOURS.Midday, HOURS.Golden, 0],
+				[9, 16, 0.2],
+				[8, 17.3, 2],
+			] as const) {
+				const end = settled(to);
+				const least = Math.min(settled(from), end) - 1e-3;
+				const steps = Math.max(1, Math.round(seconds * rate));
+				for (let k = 1; k <= steps + rate; k++) {
+					stage.setHour(from + (to - from) * Math.min(1, k / steps));
+					stage.update(1 / rate);
+					expect(last.sunIntensity as number).toBeGreaterThan(least);
+				}
+			}
+		}
 });
 
 test('layered clouds and the air’s haze reach the sky only when a scene asks for them', () => {
