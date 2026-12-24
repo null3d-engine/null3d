@@ -228,15 +228,13 @@ pub(crate) fn sun_left(
     })
 }
 
-/// How much of the light that the clouds scatter down the light of `sky` holds, from 0 to 1. The
-/// shadows leave that part out: it comes from the whole sky, so nothing under the clouds casts a sharp
-/// shadow in it. The clouds count as they stand over the ground, because the shadows fall there,
-/// also while the camera is above them. A point above the clouds takes none of their shadow.
-pub(crate) fn scattered_in(sky: &MapSky) -> f32 {
+/// How much of the light that the clouds of `sky` over a place `height` kilometres above the ground
+/// scatter down the light of that sky holds, from 0 to 1. The shadows leave that part out: it comes
+/// from the whole sky, so nothing under those clouds casts a sharp shadow in it. The camera's own
+/// height changes nothing here. Clouds without a height of their own hang over every place.
+pub(crate) fn scattered_in(sky: &MapSky, height: f32) -> f32 {
     match sky {
-        MapSky::Physical { atmosphere, .. } => {
-            Ceiling::of_sky(atmosphere, atmosphere.height_of(0.0)).closed()
-        }
+        MapSky::Physical { atmosphere, .. } => Ceiling::of_sky(atmosphere, height).closed(),
         MapSky::Analytic { .. } => Ceiling::drawn_in(sky).closed(),
     }
 }
@@ -345,7 +343,12 @@ mod tests {
         };
         CloudedLight {
             sky: sky_left(shadows, Some(a), &map),
-            sun: sun_left(shadows, Some(a), a.sun_position, scattered_in(&map)),
+            sun: sun_left(
+                shadows,
+                Some(a),
+                a.sun_position,
+                scattered_in(&map, a.height_of(0.0)),
+            ),
         }
     }
 
@@ -448,10 +451,8 @@ mod tests {
     #[test]
     fn a_sky_holds_the_scattered_light_of_the_clouds_that_it_draws() {
         let held = |atmosphere: Atmosphere| {
-            scattered_in(&MapSky::Physical {
-                atmosphere,
-                height: atmosphere.height_of(0.0),
-            })
+            let height = atmosphere.height_of(0.0);
+            scattered_in(&MapSky::Physical { atmosphere, height }, height)
         };
         assert_eq!(held(sky(50.0)), 0.0);
         assert!(held(heaped(50.0, 0.1, 700.0, 0.4)) < 0.01);
@@ -462,12 +463,39 @@ mod tests {
     #[test]
     fn a_camera_above_the_clouds_sees_no_sharp_shadow_on_the_ground_under_them() {
         for atmosphere in [heaped(50.0, 1.0, 700.0, 0.4), heaped(50.0, 0.5, 700.0, 0.4)] {
-            let held = |height: f32| scattered_in(&MapSky::Physical { atmosphere, height });
+            let held = |height: f32| scattered_in(&MapSky::Physical { atmosphere, height }, 0.0);
             for height in [0.5, 1.3, 2.3, 9.0] {
                 assert_eq!(held(height), held(0.0), "{height} km up");
             }
             assert!(held(9.0) > 0.1);
         }
+    }
+
+    #[test]
+    fn a_place_between_two_layers_counts_only_the_clouds_above_it() {
+        let mut both = heaped(50.0, 1.0, 700.0, 0.4);
+        both.clouds.count = 2;
+        both.clouds.layers[1] = CloudLayer {
+            base: 9000.0,
+            thickness: 0.0,
+            coverage: 1.0,
+            opacity: 0.5,
+            ..CloudLayer::default()
+        };
+        let mut high = both;
+        high.clouds.layers[0].coverage = 0.0;
+        let held = |atmosphere: Atmosphere, height: f32| {
+            let map = MapSky::Physical {
+                atmosphere,
+                height: 3.5,
+            };
+            scattered_in(&map, height)
+        };
+        assert!(held(both, 0.0) > 0.95);
+        assert_eq!(held(both, 1.0), held(both, 0.0));
+        assert_eq!(held(both, 2.5), held(high, 0.0));
+        assert!(held(both, 2.5) < 0.6, "{}", held(both, 2.5));
+        assert_eq!(held(both, 9.5), 0.0);
     }
 
     #[test]

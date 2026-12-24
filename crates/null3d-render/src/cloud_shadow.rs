@@ -117,6 +117,8 @@ struct MapUniform {
     /// How far a sun ray runs along x and z for each unit it climbs, the length of its path, and the
     /// height, in kilometres, of the clouds that the sky draws without one.
     sun: [f32; 4],
+    /// How much of the light that the clouds scatter each layer leaves out, from 0 to 1.
+    scattered: [f32; MOST_LAYERS],
 }
 
 const MAP_BYTES: u32 = std::mem::size_of::<MapUniform>() as u32;
@@ -253,6 +255,24 @@ fn casting(settings: &SceneSettings) -> Option<(&CloudShadows, Atmosphere, u32)>
     Some((shadows, sky?, settings.cloud_steps()))
 }
 
+/// How much of the light that the clouds scatter each layer of `atmosphere` leaves out of the
+/// shadows, because the sky's light holds it. A layer shades the places under it, so only the clouds
+/// from its own height up count: a peak between two layers takes no light from the lower one. Layers
+/// that a scene names for its shadows alone stand for all of the clouds that the sky draws. `held` gives
+/// the share that the sky's light holds of the clouds over a height, in kilometres above the ground.
+fn left_out(
+    shadows: &CloudShadows,
+    atmosphere: &Atmosphere,
+    held: impl Fn(f32) -> f32,
+) -> [f32; MOST_LAYERS] {
+    let clouds = &atmosphere.clouds;
+    let from = |k: usize| match clouds.drawn().get(k) {
+        Some(layer) if clouds.on && shadows.own.is_none() => layer.base * 1e-3,
+        _ => 0.0,
+    };
+    std::array::from_fn(|k| held(from(k)))
+}
+
 /// The map's values and the receivers' for the sky `atmosphere` lit by a light toward `sun`, seen
 /// from `camera`. `share` is the map's part of its layer's width, and `steps` is above 0 where the
 /// map marches the clouds' depth, and 0 where it takes each layer as a sheet. `anchor` is a corner of
@@ -336,6 +356,7 @@ fn values_of(
                 corner,
                 steps: steps_on,
                 sun: [slope[0], slope[1], 1.0 / up, shadows.height * 1e-3],
+                scattered: [0.0; MOST_LAYERS],
             },
             SkyUniform::of(atmosphere, BOTTOM_RADIUS, 1.0, steps, middle)
                 .with_cloud_depth(depth_factor(shadows)),
@@ -406,11 +427,13 @@ impl CloudShadowPass {
                 let [x, y, z, _] = settings.sun_direction();
                 let share = MAP_SIZE as f32 / size as f32;
                 let sun = [-x, -y, -z];
-                let scattered = settings.clouds_in_sky_light();
+                let scattered = left_out(shadows, &atmosphere, |height| {
+                    settings.clouds_in_sky_light(height)
+                });
                 let anchor = &mut self.anchor;
                 values_of(shadows, &atmosphere, sun, camera, share, steps, anchor).map(
                     |((map, sky), receiver)| {
-                        let values = (map, sky.without_scattered(scattered));
+                        let values = (MapUniform { scattered, ..map }, sky);
                         (values, receiver, (array, size), pipeline, steps > 0)
                     },
                 )
@@ -897,5 +920,42 @@ mod tests {
         }
         assert!(source.contains("plane * 0.55") && source.contains("plane * 0.9;"));
         assert_eq!(SLAB, [0.55, 0.55 + 0.9]);
+    }
+
+    #[test]
+    fn each_layer_leaves_out_the_light_of_the_clouds_from_its_height_up_at_any_altitude() {
+        for altitude in [0.0, 3500.0] {
+            let mut sky = sky(altitude);
+            sky.clouds.count = 2;
+            sky.clouds.layers[1].base = 9000.0;
+            let heights = |shadows: &CloudShadows| left_out(shadows, &sky, |height| height);
+            assert_eq!(heights(&shadows(1000.0)), [1.0, 9.0, 0.0, 0.0]);
+            let own = CloudShadows {
+                own: Some((sky.clouds, 0.0)),
+                ..shadows(1000.0)
+            };
+            assert_eq!(heights(&own), [0.0; 4]);
+        }
+    }
+
+    #[test]
+    fn a_new_gpu_keeps_the_order_of_the_rows() {
+        let ids = CloudShadowIds {
+            buffers: 1,
+            view: 3,
+            groups: 4,
+            blanks: 7,
+            blank_sampler: 9,
+            noise: [10, 11],
+            settings: 12,
+            offset: 0,
+        };
+        for rows_from_bottom in [false, true] {
+            let mut pass = CloudShadowPass::new(ids, rows_from_bottom);
+            pass.created = true;
+            pass.reset_gpu();
+            assert_eq!(pass.rows_from_bottom, rows_from_bottom);
+            assert!(!pass.created);
+        }
     }
 }

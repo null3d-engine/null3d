@@ -238,7 +238,7 @@ fn cloud_cover(d: vec3f, clouds: vec4f, place: vec4f, pixel: f32) -> CloudCover 
     let closing = cloud_closing(clouds.z);
     let coverage = clamp(clouds.z + (region - 0.5) * 0.6 * (1.0 - closing), 0.0, 1.0);
     // The variance of the density less the threshold that the pixel's fades leave out.
-    let region_weight = 0.37 * 0.6;
+    let region_weight = 0.37 * 0.6 * (1.0 - closing);
     let lost = fbm.y * 0.49
         + region_weight * region_weight * (1.0 - region_share * region_share) * CLOUD_NOISE_VARIANCE;
 

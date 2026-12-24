@@ -41,7 +41,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
 		page,
 	}) => {
 		test.setTimeout(300_000);
-		for (const sun of [5, 60]) {
+		for (const sun of [4, 60]) {
 			const left = await shareLeft(page, gpu, `clear&sun=${sun}`);
 			expect(Math.min(...left), `${sun} degrees`).toBeGreaterThan(1 - UNTOUCHED);
 			expect(Math.max(...left), `${sun} degrees`).toBeLessThan(1 + UNTOUCHED);
