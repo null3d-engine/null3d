@@ -114,8 +114,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let above = place.y - ground_height(shape, material.groundBase);
     let above_across = dpdx(above);
     let above_down = dpdy(above);
-    // The object's own light fades out before its first triangle that faces away, whose dark shape
-    // the shadow of both faces would show under a normal map. The foot takes the ground's shade.
+    // The object's own light fades out before the edge of its lit side, where the shadow of both
+    // faces would show the dark shapes of triangles under a normal map. The foot takes the ground's shade.
     s.faceShade = 1.0;
     if (known > 0.0) {
         let lie = ground_normal(shape);
