@@ -25,15 +25,8 @@ const CELL = 2;
 const SHORE_CELLS = 2;
 /** How far past a river's half width its mesh reaches, as a factor, which covers the shore band. */
 const REACH = 1.36;
-/**
- * The least advance of a river's edge from one cross section to the next, as a share of the middle
- * line's own. Below it the sections nearly cross.
- */
-const LEAST_ADVANCE = 0.2;
-/** The least that a turned section may lie square to the middle line, from 0 to 1. */
-const LEAST_SQUARE = 0.5;
-/** The most passes that turn a river's cross sections, for each section that it has. */
-const MOST_PASSES = 8;
+/** How much of the way to a neighbor's line a cut section goes, so its triangles keep some area. */
+const CUT = 0.999;
 
 /**
  * How fine a mesh is: the meters along a river, the sections across it, and a lake's grid cell.
@@ -126,53 +119,70 @@ interface Section {
 	/** The direction across the river along which the section lies, as a unit vector. */
 	nx: number;
 	nz: number;
-	/** How far it reaches along that direction, which grows as it lies aslant to the middle line. */
-	span: number;
+	/** How far it reaches against that direction, and along it, in meters. */
+	before: number;
+	after: number;
 }
 
-/** True where the edges of two neighboring sections run back, or nearly so, on either side. */
-function crosses(a: Section, b: Section): boolean {
-	const ex = b.x - a.x;
-	const ez = b.z - a.z;
-	const least = LEAST_ADVANCE * (ex * ex + ez * ez);
-	const sx = b.nx * b.span - a.nx * a.span;
-	const sz = b.nz * b.span - a.nz * a.span;
-	const wider = sx * ex + sz * ez;
-	return ex * ex + ez * ez - Math.abs(wider) < least;
+/** Cuts the side of a section that reaches `at` meters along its direction, or further. */
+function cut(section: Section, at: number): void {
+	if (at >= 0) section.after = Math.min(section.after, at * CUT);
+	else section.before = Math.min(section.before, -at * CUT);
 }
 
 /**
- * Turns the cross sections so that no two cross. On the inside of a bend tighter than the river is
- * wide, sections square to the middle line would cross, and the surface would fold over its own back.
- * Each pass shares the turn of the bend out over one more section on both sides, and the two ends
- * stay square. A river without such a bend keeps every section.
+ * Where the lines of two neighboring sections meet, as the meters along each one's direction from the
+ * middle line, written into `out`. False where neither section reaches the other's line.
  */
-function uncross(list: Section[]): void {
-	const folds = () => list.some((section, i) => i > 0 && crosses(list[i - 1] as Section, section));
-	for (let pass = 0; pass < MOST_PASSES * list.length && folds(); pass++) {
-		let { nx, nz } = list[0] as Section;
-		for (let i = 1; i + 1 < list.length; i++) {
-			const here = list[i] as Section;
-			const next = list[i + 1] as Section;
-			const x = nx + 2 * here.nx + next.nx;
-			const z = nz + 2 * here.nz + next.nz;
-			({ nx, nz } = here);
-			const length = Math.hypot(x, z);
-			if (length > 1e-6) {
-				const before = squareness(here);
-				here.nx = x / length;
-				here.nz = z / length;
-				// The section reaches as far from the middle line as it did, however it lies.
-				here.span *= before / squareness(here);
-			}
-		}
+function meet(a: Section, b: Section, out: [number, number]): boolean {
+	const turn = a.nx * b.nz - a.nz * b.nx;
+	if (Math.abs(turn) < 1e-9) return false;
+	const ex = b.x - a.x;
+	const ez = b.z - a.z;
+	out[0] = (ex * b.nz - ez * b.nx) / turn;
+	out[1] = (ex * a.nz - ez * a.nx) / turn;
+	const reaches = (s: Section, at: number) => at < s.after && at > -s.before;
+	return reaches(a, out[0]) || reaches(b, out[1]);
+}
+
+/**
+ * Ends each section where it meets its neighbor's line, so the triangles between two sections do not
+ * turn over. On the inside of a bend tighter than the river is wide, the sections would cross, and the
+ * surface would fold over its own back. The water past such a cut lies nearer to another part of the
+ * river, whose own sections draw it. At a corner of the middle line, a section that meets another
+ * lies halfway through the turn first. A single corner sharper than a right angle can still fold where
+ * the sections lie about half the river's width apart, or further, so a sharp hairpin needs more than
+ * one point. A river without such a bend keeps every section.
+ */
+function trim(list: Section[]): void {
+	const at: [number, number] = [0, 0];
+	const meets = list.map(
+		(section, i) => i + 1 < list.length && meet(section, list[i + 1] as Section, at),
+	);
+	if (!meets.includes(true)) return;
+	const across = list.map(({ nx, nz }) => [nx, nz] as const);
+	for (let i = 1; i + 1 < list.length; i++) {
+		if (!meets[i - 1] && !meets[i]) continue;
+		const [ax, az] = across[i - 1] as readonly [number, number];
+		const [bx, bz] = across[i] as readonly [number, number];
+		const length = Math.hypot(ax + bx, az + bz);
+		if (length < 1e-6) continue;
+		const section = list[i] as Section;
+		section.nx = (ax + bx) / length;
+		section.nz = (az + bz) / length;
+	}
+	for (let i = 0; i + 1 < list.length; i++) {
+		const [a, b] = [list[i] as Section, list[i + 1] as Section];
+		if (!meet(a, b, at)) continue;
+		cut(a, at[0]);
+		cut(b, at[1]);
 	}
 }
 
-/** How square a section lies to the middle line: 1 when square, and never under a least share. */
-const squareness = ({ nx, nz, dx, dz }: Section) => Math.max(nz * dx - nx * dz, LEAST_SQUARE);
-
-/** The cross sections of a river, subdivided so that no two lie more than `step` meters apart. */
+/**
+ * The cross sections of a river, subdivided so that no two lie more than `step` meters apart. Each
+ * lies square to the middle line, and ends where the next one would cross it.
+ */
 function sections(shape: RiverShape, step: number, reach: number): Section[] {
 	const sections: Section[] = [];
 	const { middle } = shape;
@@ -187,6 +197,7 @@ function sections(shape: RiverShape, step: number, reach: number): Section[] {
 		const count = Math.max(1, Math.ceil(length / step));
 		for (let k = 0; k < count; k++) {
 			const share = k / count;
+			const span = (width(i) + (width(i + 1) - width(i)) * share) * reach;
 			sections.push({
 				x: ax + (bx - ax) * share,
 				z: az + (bz - az) * share,
@@ -194,7 +205,8 @@ function sections(shape: RiverShape, step: number, reach: number): Section[] {
 				dz,
 				nx: -dz,
 				nz: dx,
-				span: (width(i) + (width(i + 1) - width(i)) * share) * reach,
+				before: span,
+				after: span,
 			});
 		}
 	}
@@ -202,15 +214,11 @@ function sections(shape: RiverShape, step: number, reach: number): Section[] {
 	const [lx, lz] = middle[last] as readonly [number, number];
 	const [px, pz] = middle[last - 1] as readonly [number, number];
 	const length = Math.hypot(lx - px, lz - pz);
-	sections.push({
-		x: lx,
-		z: lz,
-		dx: (lx - px) / length,
-		dz: (lz - pz) / length,
-		nx: -(lz - pz) / length,
-		nz: (lx - px) / length,
-		span: width(last) * reach,
-	});
+	const dx = (lx - px) / length;
+	const dz = (lz - pz) / length;
+	const span = width(last) * reach;
+	sections.push({ x: lx, z: lz, dx, dz, nx: -dz, nz: dx, before: span, after: span });
+	trim(sections);
 	return sections;
 }
 
@@ -227,14 +235,14 @@ function riverMesh(
 	bed: boolean,
 ): MeshArrays {
 	const list = sections(shape, step, reach);
-	uncross(list);
 	const rows = across + 1;
 	const b = builder(bed);
 	const current = shape.current;
 	for (const section of list) {
-		const { nx, nz, span } = section;
+		const { nx, nz, before, after } = section;
 		for (let j = 0; j < rows; j++) {
 			const offset = (j / across) * 2 - 1;
+			const span = offset < 0 ? before : after;
 			const x = section.x + nx * offset * span;
 			const z = section.z + nz * offset * span;
 			// A current of its own is read at each vertex, so a river whose flow does not follow

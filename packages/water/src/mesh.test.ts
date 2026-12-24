@@ -82,37 +82,147 @@ describe('a river’s mesh', () => {
 		}
 	});
 
+	/** The triangles of a mesh that face down or have no area. */
+	const down = (mesh: Arrays): number => {
+		let count = 0;
+		for (let k = 0; k < mesh.indices.length / 3; k++) if (normalOf(mesh, k)[1] <= 0) count++;
+		return count;
+	};
+
+	/** True where a triangle of a mesh covers a point of the ground. */
+	const covers = (mesh: Arrays, x: number, z: number): boolean => {
+		const side = (k: number, from: number, to: number): number => {
+			const a = (mesh.indices[k + from] as number) * 3;
+			const b = (mesh.indices[k + to] as number) * 3;
+			const [ax, az] = [mesh.positions[a] as number, mesh.positions[a + 2] as number];
+			const [bx, bz] = [mesh.positions[b] as number, mesh.positions[b + 2] as number];
+			return (bx - ax) * (z - az) - (bz - az) * (x - ax);
+		};
+		for (let k = 0; k < mesh.indices.length; k += 3) {
+			const sides = [side(k, 0, 1), side(k, 1, 2), side(k, 2, 0)];
+			if (sides.every((s) => s <= 1e-4) || sides.every((s) => s >= -1e-4)) return true;
+		}
+		return false;
+	};
+
+	/** A river of straight legs and round turns, as points on its middle line. */
+	const course = (parts: readonly (readonly [length: number, turn: number])[], step: number) => {
+		const points: [number, number][] = [[0, 0]];
+		let [x, z, heading] = [0, 0, 0];
+		for (const [length, turn] of parts) {
+			const count = Math.ceil(length / step);
+			for (let k = 0; k < count; k++) {
+				heading += turn / count / 2;
+				x += (Math.cos(heading) * length) / count;
+				z += (Math.sin(heading) * length) / count;
+				heading += turn / count / 2;
+				points.push([x, z]);
+			}
+		}
+		return points;
+	};
+
 	// As many rows as a showcase stream takes on each quality preset, from Low to Ultra.
-	it.each([160, 240, 300, 360])(
-		'never folds in a bend tighter than its half width, with %i rows',
-		(rows) => {
-			// A stream 7 m wide whose last two meters turn by 38 degrees.
-			const turned = Array.from({ length: rows + 1 }, (_, k) => {
-				const x = (40 * k) / rows;
-				const past = Math.max(x - 38, 0);
-				return [x, 0.2 * past * past] as const;
-			});
-			const mesh = meshOf({ kind: 'river', middle: turned, halfWidth: 3.5, depth: 1 }, 0, {
-				step: 1e9,
-				reach: 1,
-			});
-			let down = 0;
-			for (let k = 0; k < mesh.indices.length / 3; k++) if (normalOf(mesh, k)[1] <= 0) down++;
-			expect(down).toBe(0);
-			// The end stays square across the stream, where a fall takes the water over.
-			const first = mesh.positions.length / 3 - 17;
-			const [ax, az] = [mesh.positions[first * 3], mesh.positions[first * 3 + 2]] as [
-				number,
-				number,
-			];
-			const [bx, bz] = [mesh.positions.at(-3), mesh.positions.at(-1)] as [number, number];
-			const [[px, pz], [lx, lz]] = turned.slice(-2) as [
-				readonly [number, number],
-				readonly [number, number],
-			];
-			expect((bx - ax) * (lx - px) + (bz - az) * (lz - pz)).toBeCloseTo(0, 4);
-		},
-	);
+	it.each([160, 240, 300, 360])('never folds in a tight bend at its end, with %i rows', (rows) => {
+		// A stream 7 m wide whose last two meters turn by 38 degrees.
+		const turned = Array.from({ length: rows + 1 }, (_, k) => {
+			const x = (40 * k) / rows;
+			const past = Math.max(x - 38, 0);
+			return [x, 0.2 * past * past] as const;
+		});
+		const river = { kind: 'river', middle: turned, halfWidth: 3.5, depth: 1 } as const;
+		const mesh = meshOf(river, 0, { step: 1e9, reach: 1 });
+		expect(down(mesh)).toBe(0);
+		// The end stays square across the stream, where a fall takes the water over.
+		const first = mesh.positions.length / 3 - 17;
+		const [ax, az] = [mesh.positions[first * 3], mesh.positions[first * 3 + 2]] as [number, number];
+		const [bx, bz] = [mesh.positions.at(-3), mesh.positions.at(-1)] as [number, number];
+		const [[px, pz], [lx, lz]] = turned.slice(-2) as [
+			readonly [number, number],
+			readonly [number, number],
+		];
+		expect((bx - ax) * (lx - px) + (bz - az) * (lz - pz)).toBeCloseTo(0, 4);
+	});
+
+	const meander = Array.from({ length: 101 }, (_, k): [number, number] => [
+		k * 0.8,
+		3 * Math.sin((k * 0.8 * 2 * Math.PI) / 10.5),
+	]);
+	it.each([
+		[
+			'a hairpin',
+			course(
+				[
+					[20, 0],
+					[2 * Math.PI, Math.PI],
+					[20, 0],
+				],
+				0.5,
+			),
+		],
+		['a tight meander', meander],
+		[
+			'a corner of three points',
+			[
+				[-20, 0],
+				[0, 0],
+				[0, 20],
+			] as [number, number][],
+		],
+	])('never folds in %s, and leaves no dry place along it', (_name, middle) => {
+		const mesh = meshOf({ kind: 'river', middle, halfWidth: 3, depth: 1 });
+		expect(down(mesh)).toBe(0);
+		// Points beside each part of the middle line, from bank to bank, clear of the river's ends.
+		const dry: number[][] = [];
+		for (let k = 1; k + 2 < middle.length || k === 1; k++) {
+			const [ax, az] = middle[k - 1] as [number, number];
+			const [bx, bz] = middle[k] as [number, number];
+			const length = Math.hypot(bx - ax, bz - az);
+			for (const across of [-2.7, -1.3, 0, 1.3, 2.7]) {
+				const x = (ax + bx) / 2 - ((bz - az) / length) * across;
+				const z = (az + bz) / 2 + ((bx - ax) / length) * across;
+				if (!covers(mesh, x, z)) dry.push([x, z]);
+			}
+		}
+		expect(dry).toEqual([]);
+	});
+
+	it('moves no row away from a bend, and none where the rows do not cross', () => {
+		// Two straight legs of 60 m with a hairpin between them.
+		const middle = course(
+			[
+				[60, 0],
+				[2 * Math.PI, Math.PI],
+				[60, 0],
+			],
+			0.5,
+		);
+		const mesh = meshOf({ kind: 'river', middle, halfWidth: 3, depth: 1 }, 0, { reach: 1 });
+		for (let row = 0; row < 110; row++) {
+			const at = row * 17 * 3;
+			expect(mesh.positions[at] as number).toBeCloseTo(row * 0.5, 4);
+			expect(mesh.positions[at + 2] as number).toBe(-3);
+			expect(mesh.positions[at + 48] as number).toBeCloseTo(row * 0.5, 4);
+			expect(mesh.positions[at + 50] as number).toBe(3);
+		}
+		// A bend of five meters under a river three meters to each side keeps its full width all round.
+		const wide = course(
+			[
+				[20, 0],
+				[2.5 * Math.PI, Math.PI / 2],
+				[20, 0],
+			],
+			0.5,
+		);
+		const round = meshOf({ kind: 'river', middle: wide, halfWidth: 3, depth: 1 }, 0, { reach: 1 });
+		for (let at = 0; at < round.positions.length; at += 51)
+			expect(
+				Math.hypot(
+					(round.positions[at + 48] as number) - (round.positions[at] as number),
+					(round.positions[at + 50] as number) - (round.positions[at + 2] as number),
+				),
+			).toBeCloseTo(6, 4);
+	});
 
 	it('reads a current of its own at each vertex, where the middle line does not give it', () => {
 		// A current that turns across the river, so each vertex's own point decides its direction.

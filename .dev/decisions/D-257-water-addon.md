@@ -159,10 +159,17 @@ the last 2 m before its east lip. There, 203 of its 33,600 triangles faced down 
 view from close by showed them as torn dark lines and flat blue pieces, since a downward face draws
 as the water seen from below.
 
-The mesh now turns the rows until none cross. Each pass gives a row the mean direction of itself and
-its two neighbors, so the turn spreads over as many rows as it needs. The two ends keep their
-direction, because a fall takes the water over there. Narrowing the inside of the bend instead would
-leave the bank dry. A river without such a bend keeps the mesh that it had, vertex for vertex.
+Each row now ends where it meets its neighbor's line, on each side by itself. All points of one row
+then lie on one side of the next, so the triangles between them do not turn over. The water past such a cut
+lies nearer to another part of the river, whose own rows draw it, so the inside of the bend stays
+covered. On the Creek the cut takes at most 0.05 m² of water from the 370 m² sheet. At a sharp corner
+of the middle line, the corner's row first turns halfway, or it would lie along the river itself.
+A single corner of more than 90 degrees can still fold where the rows lie about half the river's width
+apart, or further. The water page asks for more points there, and the mesh has no extra code for it.
+
+A first version turned the rows until none crossed. It moved rows far from the bend, its cost grew
+with the square of the length, and a tight meander still folded. The cut is one pass, and a river
+without such a bend keeps the mesh that it had, vertex for vertex.
 
 ### Where bodies meet
 
