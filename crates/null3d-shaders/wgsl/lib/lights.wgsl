@@ -3,7 +3,7 @@
 #import null3d::area_lights::{range_window, rectangle_light, tube_light}
 #import null3d::tables::{AreaTerms, area_terms}
 #endif
-#import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
+#import null3d::lighting::{PbrMaterial, Reflected, crack_light, distance_attenuation, spot_attenuation}
 #ifdef HALF
 #import null3d::half::{direct_light}
 #else
@@ -155,7 +155,10 @@ fn area_light(
     to_view: vec3f,
 ) -> Reflected {
     let toward = light.position_range.xyz - relative;
-    let color = light.color_decay.rgb * range_window(length(toward), light.position_range.w);
+    let gap = length(toward);
+    // The surface's cracks let the light in by the angle of the light's middle.
+    let open = crack_light(m.openness, saturate(dot(normal, toward) / max(gap, 1e-6)));
+    let color = light.color_decay.rgb * (range_window(gap, light.position_range.w) * open);
     let along = light.direction_cone.xyz;
     let across = area_across(light);
     if kind == KIND_TUBE {

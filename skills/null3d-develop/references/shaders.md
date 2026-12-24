@@ -61,7 +61,7 @@ struct Surface {
   diffuseNormal: vec3f,    // lights the sun's diffuse and the ambient and hemisphere lights; starts as the mesh's normal
   ambientNormal: vec3f,    // lights the sky's light alone: ambient, hemisphere, environment, probes; starts as the mesh's normal
   emissive: vec3f,         // linear RGB, added after lighting
-  occlusion: f32,          // ambient occlusion, 0 to 1; darkens the ambient light and irradiance
+  occlusion: f32,          // 0 to 1; darkens the ambient light and irradiance, and direct light in cracks
   occlusionByMinimum: bool,  // true joins occlusion with screen-space occlusion by the smaller, not the product; for a baked occlusion
   irradiance: vec3f,       // baked light added to the ambient light, zero by default
   reflection: vec4f,       // light from the mirror direction in rgb, its share of the environment's reflection in a
