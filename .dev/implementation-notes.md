@@ -1065,6 +1065,7 @@ A feature that most pages do not use keeps its shader builds out of the start fi
 - Without the limit, Chrome's slower frame callbacks also slow the refresh meter of the thread that draws. It reads 36 Hz on a 144 Hz display. With the limit, the callbacks keep the display's rate, and so does the meter.
 - Apple's GPUs work on two frames at once. A frame's GPU time from timestamps can then exceed the time between completed frames.
 - Frames whose fences the thread finds signaled at one check share the GPU's time since it took the oldest of them. Each frame's time is then its own. The whole span, counted as one frame's time, would hold the next frame for four times the batch's time.
+- On CI's software GPU, the terrain demo's card failed on main's code in 6 of 12 runs. The software GPU took 10 to 21 s over the first frame and 3 to 5 s over each frame after it, and the fences show every frame finishing on its own. So the frames truly waited on the GPU. The scene first stood quiet 9 to 13 s after its first frame. The settle check's quiet window then took two more frames, 6 to 14 s each, because the step cap counts a quarter second of sketch time for a frame of several seconds. With the page's 30 s limit, that failed. The window now counts the frames' own time (`FrameClock.frameMs`), which a pause still stops. On such a GPU, the step after the scene first stands quiet ends the window. At 60 frames a second, nothing changes.
 
 ## A hidden canvas and the display's rate
 

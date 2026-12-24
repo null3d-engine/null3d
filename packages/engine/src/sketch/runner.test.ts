@@ -3409,6 +3409,18 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeGreaterThan(quiet + 10_000);
 	});
 
+	it('ends the quiet window on the step after the scene stands quiet when each frame takes seconds', async () => {
+		const scene = await settling();
+		scene.firstFrame();
+		// On a GPU that takes seconds over each frame, the step cap counts a quarter second of
+		// sketch time for each. The scene first stands quiet at the first of these steps, and the
+		// next step, seconds later, ends the window.
+		scene.pause(4000);
+		expect(scene.heard).toEqual([]);
+		scene.pause(4000);
+		expect(scene.heard).toEqual([scene.now()]);
+	});
+
 	it('reports once: work, loads and builds after the scene settled do not report it again', async () => {
 		let context: SketchContext | undefined;
 		const scene = await settling((ctx) => {

@@ -491,7 +491,9 @@ const WARM_QUIET_FRAMES = 16;
 /**
  * How long, in milliseconds, the scene stays quiet after its first frame before it reports that it
  * settled: long enough that a load which starts as soon as the last one ends does not settle it
- * between them.
+ * between them. The window counts the frames' own time, not the sketch's, so on a GPU that takes
+ * seconds over each frame, a single step after the scene first stands quiet ends it, and the
+ * step cap does not stretch it over more frames.
  */
 const SETTLE_QUIET_MS = 300;
 
@@ -2232,7 +2234,7 @@ export class SketchRunner {
 			this.residency.loads !== 0 ||
 			this.textures.waitingFullGroups !== 0 ||
 			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0;
-		const now = this.clock.ms;
+		const now = this.clock.frameMs;
 		if (!this.builtReported) {
 			if (busy) {
 				this.builtQuietSince = -1;
