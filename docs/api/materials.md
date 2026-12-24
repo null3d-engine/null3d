@@ -519,7 +519,7 @@ The map moves vertices after skinning and morph targets.
 
 A material of your own can march through its own height texture with the same functions: [Relief in a surface function](../shaders/surface-functions.md#relief-in-a-surface-function).
 
-The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
+The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone. When it changes during play, each object keeps its old look until the shaders for the new one are ready.
 
 A page without relief pays nothing for it. The first material with a bump map loads the shader builds of bump maps, and the first with a displacement map those of displacement, with `parallax` or without. To load them before the first frame instead, list the ones that the scene uses in `createEngine`'s `preload` option: `'bump'`, `'displacement'`, and `'parallax'` for displacement with `parallax`.
 

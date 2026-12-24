@@ -1556,6 +1556,8 @@ pub struct SceneSettings {
     /// [`NO_MATERIAL`] for none.
     override_material: u32,
     /// True when materials with parallax draw it, as the quality preset says.
+    parallax_wanted: bool,
+    /// True while their pipelines draw it. It follows the wish once the pipelines are built.
     parallax: bool,
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
@@ -1772,6 +1774,7 @@ impl SceneSettings {
             row_switches: RowSwitches::default(),
             switched_rows: Vec::new(),
             override_material: NO_MATERIAL,
+            parallax_wanted: true,
             parallax: true,
             moment_transparency: false,
             casters_moved: false,
@@ -1986,10 +1989,29 @@ impl SceneSettings {
     }
 
     /// Lets materials with parallax draw it, or draws them with their displacement alone, from the
-    /// next rebuild of the draw tables on. Returns true when the choice changed, so the caller
-    /// rebuilds the draw tables.
-    pub fn set_parallax(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut self.parallax, on) != on
+    /// first frame on that has the pipelines for it.
+    pub fn set_parallax(&mut self, on: bool) {
+        self.parallax_wanted = on;
+    }
+
+    /// Moves the materials with parallax to or from the pipelines that draw it, once those are
+    /// built, so no object goes missing while a shader file loads. Before the first frame, while
+    /// `pipelines_built` is 0, it moves at once, as that frame waits for every pipeline. Returns true
+    /// when it moves them, so the layouts take their keys again.
+    pub(crate) fn update_parallax(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let wanted = self.parallax_wanted;
+        if self.parallax == wanted
+            || (pipelines_built != 0
+                && !pipelines.others_built(|key| key.with_parallax(wanted), pipelines_built))
+        {
+            return false;
+        }
+        self.parallax = wanted;
+        true
     }
 
     /// Draws the blended surfaces in the camera's moment transparency layer, or back to front in

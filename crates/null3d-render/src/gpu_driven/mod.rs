@@ -2015,8 +2015,12 @@ impl GpuDrivenRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let parallax_switched = self
+            .settings
+            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let upload_everything = particles_changed
             || clouds_switched
+            || parallax_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
             || !self.layout.built
