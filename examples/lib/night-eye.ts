@@ -1,10 +1,12 @@
 // How an eye sees in dim light. The cells that see color need light to work. In the dark the cells
 // that take over see no color, hardly any red, and more blue, so a moonlit scene looks gray to blue
-// and red things go dark. A lamp is bright enough for color, so it keeps its own.
+// and red things go dark. A lamp is bright enough for color, so it keeps its own, and the dim edge
+// of its light on the ground stays warm.
 //
 // The shift is a color grading table that the last pass of the picture reads, after the glow, the
 // focus blur and the tone curve, so each of those sees the same colors as before. The table tells
-// dim pixels from bright ones, and its share in the picture tells how far the scene's light is gone.
+// dim pixels from bright ones and lamplight from other colors, and its share in the picture tells
+// how far the scene's light is gone.
 import type { LutData } from '@null3d/engine';
 
 /** The texels along each side of the table. The change is smooth, so more would show nothing. */
@@ -17,6 +19,17 @@ const NIGHT_BLUE = [0.6, 0.977, 2.4] as const;
 const [DARK, LIT] = [0.012, 0.16] as const;
 /** The most that night sight takes of a pixel, so a dark thing keeps a trace of its color. */
 const MOST = 0.7;
+/**
+ * The hues that count as lamplight on a pale thing: orange to yellow. The first two are the ratios
+ * of linear red to green at which the hue starts and is whole, and the next two those at which it
+ * fades and ends, since the red of leaves holds hardly any green. The last pair is the ratio of
+ * green to blue, which leaves out grays and pinks.
+ */
+const LAMP = { red: [1, 1.6], tooRed: [2.4, 6], yellow: [1.2, 2.4] } as const;
+/** Light too weak to tell a hue by, which keeps the ratios of near black steady. */
+const NO_HUE = 0.0003;
+/** The most that a lamplit pixel holds back of the change. */
+const LAMP_KEEPS = 0.9;
 
 /** The sun's height, as the sine of its elevation, at which night sight starts, and is whole. */
 const [FIRST_DARK, FULL_DARK] = [-0.07, -0.24] as const;
@@ -29,12 +42,25 @@ const smoothstep = (a: number, b: number, x: number) => {
 	return t * t * (3 - 2 * t);
 };
 
+/** How far a linear color has the hue of lamplight, from 0 to 1. */
+const lampHue = (r: number, g: number, b: number) => {
+	const red = r / (g + NO_HUE);
+	return (
+		smoothstep(LAMP.red[0], LAMP.red[1], red) *
+		smoothstep(LAMP.tooRed[1], LAMP.tooRed[0], red) *
+		smoothstep(LAMP.yellow[0], LAMP.yellow[1], g / (b + NO_HUE))
+	);
+};
+
 /** The display color, from 0 to 1, that an eye used to the dark sees for a display color. */
 export function nightSight(r: number, g: number, b: number): [number, number, number] {
 	const color = [toLinear(r), toLinear(g), toLinear(b)] as const;
 	const bright = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
 	// The eye answers to ratios of light, so the change from the one sight to the other does too.
-	const night = MOST * smoothstep(Math.log2(LIT), Math.log2(DARK), Math.log2(bright + 1e-6));
+	const night =
+		MOST *
+		smoothstep(Math.log2(LIT), Math.log2(DARK), Math.log2(bright + 1e-6)) *
+		(1 - LAMP_KEEPS * lampHue(...color));
 	const seen = DARK_SIGHT[0] * color[0] + DARK_SIGHT[1] * color[1] + DARK_SIGHT[2] * color[2];
 	const at = (c: 0 | 1 | 2) =>
 		Math.min(1, toDisplay(color[c] + (NIGHT_BLUE[c] * seen - color[c]) * night));

@@ -184,7 +184,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | --- | --- | --- |
 | Tone curve | Every scene | `toneMapping`. The default is `'agx-punchy'` ([Tone mapping](../api/post.md#tone-mapping-and-exposure)) |
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table ([Color grading](../api/post.md#color-grading)) |
-| Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | A `lut` from `assets.lutFromData` that changes only the dim colors, with `lutIntensity` rising as the light leaves the sky. Copy [night-eye.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/night-eye.ts) |
+| Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | A `lut` from `assets.lutFromData` that changes the dim colors but not the orange of lamplight, with `lutIntensity` rising as the light leaves the sky. Copy [night-eye.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/night-eye.ts) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
 | Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
