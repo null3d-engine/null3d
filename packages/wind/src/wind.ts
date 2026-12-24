@@ -26,7 +26,7 @@ import { WindProbes } from './field';
 import { ASK_NUMBERS, ASK_PUSH_RADIUS, ASK_TIME, SLOT_FLOATS } from './field-layout';
 import fallbackShader from './grid.fallback.wgsl';
 import gridShader from './grid.wgsl';
-import { roundToHalf } from './half';
+import { roundHalves, roundToHalf } from './half';
 import { startWindMath, windMath } from './math-wasm';
 import { NAMESPACE } from './namespace';
 
@@ -286,6 +286,8 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	/** The long gusts' timing as the page made the field, which a setting left out of a call takes. */
 	const made = { every: air.surgeEvery, hold: air.surgeHold, turn: air.surgeTurn };
 	const pushes = createPushRing();
+	/** The base wind's speed and heading while they are rounded, so that a call makes no object. */
+	const base = new Float64Array(2);
 	/** True until the WebAssembly field has the current settings and ring. */
 	let wasmDirty = true;
 
@@ -641,8 +643,11 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		},
 		budget,
 		setBase(speed, heading) {
-			air.speed = roundToHalf(speed);
-			air.heading = roundToHalf(heading);
+			base[0] = speed;
+			base[1] = heading;
+			roundHalves(base);
+			air.speed = base[0] as number;
+			air.heading = base[1] as number;
 			wasmDirty = true;
 			writeReading(air, field.air);
 		},

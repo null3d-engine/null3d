@@ -277,6 +277,9 @@ finer `mesh` closes that gap, and a smaller `waveAmplitude` shrinks it in propor
 Half the spacing makes four times the triangles, so give a fine mesh to a small body, or to one that
 the view comes close to. The table's river also gets more sections `across` it at each step.
 
+A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
+between the drawn water and the waterline. At 0.5 m it sees none.
+
 ## The tint of the water
 
 The surface lets the bed's light through. The attenuation then takes a share of that light, for
