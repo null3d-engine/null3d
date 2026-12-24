@@ -38,7 +38,8 @@ export default defineSketch(({ scene, materials, geometry }) => {
 		target: [0, 0, 0],
 	});
 	scene.setActiveCamera(camera);
-	// A light with shadows, so the surfaces draw with a build that the page asks for by its features.
+	// A light with shadows, so the two surface functions draw with a build that the page asks for by its
+	// features. The full shader has no such build on every GPU path.
 	scene.createDirectionalLight({ direction: [0, 0, -1], intensity: 0.1, castShadows: true });
 	const plane = geometry.plane();
 	const surfaces = [
@@ -48,6 +49,6 @@ export default defineSketch(({ scene, materials, geometry }) => {
 	];
 	surfaces.forEach((material, k) => {
 		const position: [number, number, number] = [(k - 1) * 3, 0, 0];
-		scene.createMesh({ mesh: plane, material, position, receiveShadows: true });
+		scene.createMesh({ mesh: plane, material, position, receiveShadows: k < 2 });
 	});
 });

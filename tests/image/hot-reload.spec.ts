@@ -52,9 +52,11 @@ function colorOf([r = 0, g = 0, b = 0]: number[]): string {
 	return most === r ? 'red' : most === g ? 'green' : 'blue';
 }
 
-/** The color of each column of the frame: left, middle and right. */
+/** The color of each column of the frame: left, middle and right. None while the page loads. */
 async function columns(page: Page): Promise<string[]> {
-	const colors = await page.evaluate(() => (globalThis as unknown as HotPage).__hot.colors());
+	const colors = await page
+		.evaluate(() => (globalThis as unknown as Partial<HotPage>).__hot?.colors() ?? [])
+		.catch(() => []);
 	return colors.map(colorOf);
 }
 
@@ -123,7 +125,7 @@ for (const tier of TIERS) {
 		const seen: string[] = [];
 		const note = (what: string) =>
 			seen.push(
-				`${((Date.now() - began) / 1000).toFixed(2)} s ${what.replace(/\s+/g, ' ').slice(0, 240)}`,
+				`${((Date.now() - began) / 1000).toFixed(2)} s ${what.replace(/\s+/g, ' ').slice(0, 600)}`,
 			);
 		const logger = createLogger('info', { allowClearScreen: false });
 		logger.info = (message) => note(`server: ${message}`);
