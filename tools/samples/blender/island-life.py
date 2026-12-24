@@ -3,7 +3,7 @@
 # them, so a rebuild gives the same files:
 #
 #   blender --background --factory-startup --python tools/samples/blender/island-life.py -- \
-#     <output folder> --raw <folder of the four raw files> [--preview <folder>]
+#     <output folder> --raw <folder of the raw files> [--preview <folder>]
 #
 # `bun tools/samples/blender/island-life.ts <folder> --raw <folder>` runs it and optimizes the file.
 #
@@ -15,8 +15,8 @@
 #   *-far         each person's standing parts, with two lower levels of detail, for the copies that
 #                 a scene draws too far off to walk; all but the villager's come from the rest pose
 #                 that the rig was fitted to
-#   hatchback     the car, split into hull, glass, trim and its four wheels, each with two lower
-#                 levels of detail
+#   hatchback     the small car that vehicles.py builds from its measures, split into hull, glass,
+#                 trim and its four wheels, each with two lower levels of detail
 #   minibus       the bus, split into hull, band, glass, trim and its four wheels, each with two
 #                 lower levels. A wheel's origin stands on its axle, so a scene turns it by the
 #                 distance travelled over its radius; the script prints each radius.
@@ -24,6 +24,7 @@
 # Every part keeps the raw model's texture, except the clothing and the vehicle bodies: those carry
 # a plain white base, so a scene multiplies each copy's own colour into them exactly and one
 # material draws a blue shirt and a cream one. Skin, hair, glass, wheels and trim keep the texture.
+# The vehicles have no texture: vertex colors hold their dust, their rims and their lamps.
 # The villager is about 1.75 m tall, the woman 1.70 m and the young man 1.80 m; the hatchback is
 # about 3.7 m long and the minibus about 4.9 m. Origins stand at the feet or the tyres' base, and
 # every model faces the engine's forward axis: Blender's -y, which the glTF export turns into +z.
@@ -31,7 +32,9 @@
 #
 # The parts are cut by the colour that each face samples from its own texture atlas, checked against
 # the face's height. The raw meshes are too fragmented for their loose parts to stand for a part of
-# the body or the vehicle: the villager alone is 59 islands.
+# the body or the vehicle: the villager alone is 59 islands. Along a border between two parts the
+# faces are cut finer, and a level cut parts a shirt from what is worn under it, so no border runs
+# along the raw mesh's large triangles.
 #
 # A skinned mesh cannot take MSFT_lod levels: the engine refuses levels on a mesh with joints. So
 # each walking person has one level, and the standing parts are the lower-detail proxy that a scene
@@ -43,6 +46,7 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -51,6 +55,7 @@ from mathutils.bvhtree import BVHTree
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import close_up, export, preview  # noqa: E402
+from vehicles import minibus, small_car  # noqa: E402
 
 # The most texels along a side of a model's color map. A person or a car passes the camera at a few
 # meters, where this many show the weave of the clothing.
@@ -58,24 +63,16 @@ TEXTURE_SIDE = 1024
 
 # The parts, the colour rules that cut them, and the sizes the finished models stand at.
 VILLAGER_HEIGHT = 1.75
-HATCHBACK_LENGTH = 3.7
-MINIBUS_LENGTH = 4.9
 # Each lower level keeps this share of its part's triangles.
 LOD_SHARES = (0.4, 0.12)
-# The parts, in the order that the raw models' texels name them. A vehicle's tyres are cut into
-# its four wheels, each a part of its own.
+# The parts of a person, in the order that the raw models' texels name them.
 VILLAGER_PARTS = ('body', 'hair', 'shirt', 'trousers', 'shoes')
-WHEEL_NAMES = ('wheel-fl', 'wheel-fr', 'wheel-bl', 'wheel-br')
-HATCHBACK_PARTS = ('hull', 'glass', 'trim') + WHEEL_NAMES
-MINIBUS_PARTS = ('hull', 'band', 'glass', 'trim') + WHEEL_NAMES
 # The raw files, as the sample-assets manifest records them, so a swapped input fails the build.
 RAW_SHA256 = {
     'villager/model.glb': '66477dc89da1baecc482d895d45384c4f190daadc91f7723d59271e9fd4eb7a8',
     'villager-walk/model.glb': 'eab971a7831ce759d49ea1fd2737bb5ac8744a54f11e803b2009788e82ae6591',
     'woman/model.glb': 'e5e9f97708d0a3cca3b7ba9925f75962378b41dbc9607a9274557fa3d1762b64',
     'youngman/model.glb': 'e3f13ec5da8954150eadce086c17403341fce6eb3f76b0dab0485f3c8b7ffc56',
-    'hatchback/model.glb': '2968bff94ffd3820166903fd8ee5fe4af4ab446b7fe46f86bfd66c5e0f937ec4',
-    'minibus/model.glb': '81df03e556ec33fbea737e9b5464642b1dcfaf8eb41395306e9b70389c5463be',
 }
 
 
@@ -188,6 +185,10 @@ def villager_part(rgb, z, height):
     return 'body'
 
 
+# The height of the woman's neck, as a share of her own. The red over it is her lips, not her dress.
+WOMAN_NECK = 0.865
+
+
 def woman_part(rgb, z, height):
     """A woman face's part: her terracotta dress holds red where her skin holds green.
 
@@ -202,7 +203,8 @@ def woman_part(rgb, z, height):
     green = rgb[1] / max(rgb[0], 1e-4)
     if h < 0.08:
         return 'shoes'
-    if red > 0.30 or (rgb[0] > 0.10 and green < 0.40) or (red > 0.19 and rgb[1] - rgb[2] < 0.085):
+    dressed = red > 0.30 or (rgb[0] > 0.10 and green < 0.40) or (red > 0.19 and rgb[1] - rgb[2] < 0.085)
+    if dressed and h < WOMAN_NECK:
         return 'shirt' if h > 0.53 else 'trousers'
     if h > 0.78 and light < 0.32 and red < 0.15:
         return 'hair'
@@ -225,32 +227,6 @@ def youngman_part(rgb, z, height):
     return 'body'
 
 
-def hatchback_part(rgb, h):
-    """A car face's part, from its colour and its height above the tyres' base, in metres."""
-    light = luminance(rgb)
-    if h < 0.42 and light < 0.24:
-        return 'tyres'
-    if h > 0.42 and rgb[1] - rgb[0] > 0.015 and rgb[1] - rgb[2] > -0.02 and light < 0.5:
-        return 'glass'
-    if light > 0.42:
-        return 'hull'
-    return 'trim'
-
-
-def minibus_part(rgb, h):
-    """A bus face's part, from its colour and its height above the tyres' base, in metres."""
-    light = luminance(rgb)
-    if h < 0.55 and light < 0.24:
-        return 'tyres'
-    if rgb[2] - rgb[0] > 0.18 and light > 0.18:
-        return 'band'
-    if h > 0.55 and rgb[1] - rgb[0] > 0.01 and light < 0.42:
-        return 'glass'
-    if light > 0.42:
-        return 'hull'
-    return 'trim'
-
-
 def part_material(name, texture, roughness=0.8, metallic=0.0, base=(1.0, 1.0, 1.0)):
     """A metal-rough material for the part's own region of the model's texture.
 
@@ -271,26 +247,31 @@ def part_material(name, texture, roughness=0.8, metallic=0.0, base=(1.0, 1.0, 1.
     return mat
 
 
+def colored_material(name, roughness):
+    """A plain material whose color is the mesh's own vertex colors."""
+    mat = bpy.data.materials.new(name)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes.get('Principled BSDF')
+    bsdf.inputs['Metallic'].default_value = 0.0
+    bsdf.inputs['Roughness'].default_value = roughness
+    colors = nodes.new('ShaderNodeVertexColor')
+    colors.layer_name = 'Color'
+    links.new(colors.outputs['Color'], bsdf.inputs['Base Color'])
+    mat.use_backface_culling = True
+    return mat
+
+
+# The vehicles' surfaces: glossy paint, glass, and duller plastic and rubber.
+VEHICLE_ROUGHNESS = {'hull': 0.3, 'band': 0.3, 'glass': 0.04, 'trim': 0.5}
 # The look of each part: the raw texture keeps the model's colour, and the finish sets its surfaces.
 ROUGHNESS = {
     'body': 0.72, 'hair': 0.62, 'shirt': 0.86, 'trousers': 0.88, 'shoes': 0.7,
-    'hull': 0.42, 'band': 0.45, 'glass': 0.12, 'trim': 0.62,
 }
-METALLIC = {'glass': 0.1, 'hull': 0.15, 'band': 0.1, 'trim': 0.1}
 # The parts that a scene tints: clothing on a person, and a vehicle's body. Each keeps a plain white
 # base, which the copy's own colour multiplies exactly. Skin, hair, glass, tyres and trim keep the
 # texture.
 CLOTHING = ('shirt', 'trousers', 'shoes')
-BODY = ('hull', 'band')
 PLAIN_BASE = (1.0, 1.0, 1.0)
-# A vehicle's four wheels, as parts of their own: a scene turns each about the axle through its
-# origin by the distance travelled over its radius. Their treads keep the texture, so they never
-# join the tintable parts.
-# The plan reach that holds one wheel's tyre faces, and the outer share of the width that holds a
-# tyre alone rather than the inboard underbody.
-WHEEL_CROP = 0.30
-WHEEL_BAND = 0.26
-WHEEL_MARGIN = 0.01
 
 
 def median(values):
@@ -310,84 +291,6 @@ def face_centres(me, world):
             sum(world[v].z for v in verts) / count,
         )))
     return out
-
-
-def fit_wheels(me, labels, world, centres):
-    """The four wheels, from the tyre-coloured faces: each axle's centre, radius and width.
-
-    A wheel's tyre faces form a dense cluster at its corner of the vehicle, while the bumper and
-    underbody faces that share their dark colour lie away from it. A median within a crop around
-    each quadrant's centre settles on the wheel, and the outer band of its width then measures the
-    tyre alone. The axle stands a radius above the ground, where the tyre's lowest face touches it.
-    """
-    tyres = [i for i, label in enumerate(labels) if label == 'tyres']
-    if len(tyres) < 4:
-        raise SystemExit(f'{len(tyres)} tyre faces cannot make four wheels')
-    mid_x = median([centres[i].x for i in tyres])
-    mid_y = median([centres[i].y for i in tyres])
-    seeds = []
-    for sx in (1, -1):
-        for sy in (1, -1):
-            pick = [i for i in tyres if (1 if centres[i].x >= mid_x else -1) == sx
-                    and (1 if centres[i].y >= mid_y else -1) == sy]
-            if not pick:
-                raise SystemExit('a vehicle corner has no tyre faces')
-            seeds.append([sum(centres[i].x for i in pick) / len(pick),
-                          sum(centres[i].y for i in pick) / len(pick)])
-    for _ in range(10):
-        for k, (cx, cy) in enumerate(seeds):
-            crop = [i for i in tyres
-                    if math.hypot(centres[i].x - cx, centres[i].y - cy) < WHEEL_CROP]
-            if crop:
-                seeds[k] = [median([centres[i].x for i in crop]),
-                            median([centres[i].y for i in crop])]
-    wheels = []
-    for cx, cy in seeds:
-        crop = [i for i in tyres if math.hypot(centres[i].x - cx, centres[i].y - cy) < WHEEL_CROP]
-        verts = {v for i in crop for v in me.polygons[i].vertices}
-        points = [world[v] for v in verts]
-        outer = max(p.x for p in points) if cx > 0 else min(p.x for p in points)
-        band = [p for p in points
-                if (p.x >= outer - WHEEL_BAND if cx > 0 else p.x <= outer + WHEEL_BAND)]
-        if not band:
-            raise SystemExit('a wheel has no tyre faces at its outer side')
-        x0, x1 = min(p.x for p in band), max(p.x for p in band)
-        y0, y1 = min(p.y for p in band), max(p.y for p in band)
-        axle_y = (y0 + y1) / 2
-        axle_z = min(p.z for p in band) + (y1 - y0) / 2
-        radii = sorted(math.hypot(p.y - axle_y, p.z - axle_z) for p in band)
-        wheels.append(dict(
-            cx=(x0 + x1) / 2, cy=axle_y, cz=axle_z, x0=x0, x1=x1,
-            radius=radii[min(len(radii) - 1, int(0.99 * len(radii)))],
-        ))
-    mid_x = (min(w['cx'] for w in wheels) + max(w['cx'] for w in wheels)) / 2
-    mid_y = (min(w['cy'] for w in wheels) + max(w['cy'] for w in wheels)) / 2
-    for wheel in wheels:
-        front = wheel['cy'] < mid_y
-        left = wheel['cx'] > mid_x
-        wheel['name'] = 'wheel-' + ('f' if front else 'b') + ('l' if left else 'r')
-    return wheels
-
-
-def resolve_wheels(labels, centres, wheels):
-    """Gives each face inside a wheel's cylinder its wheel, and the other tyre faces to the trim.
-
-    The cylinder holds the tyre, its rim and its hub, so they turn together; a body panel outside
-    the tyre's radius, such as the arch's lip, stays with the body.
-    """
-    for index, centre in enumerate(centres):
-        for wheel in wheels:
-            inside_x = wheel['x0'] - WHEEL_MARGIN <= centre.x <= wheel['x1'] + WHEEL_MARGIN
-            inside_tyre = math.hypot(centre.y - wheel['cy'], centre.z - wheel['cz']) <= (
-                wheel['radius'] + WHEEL_MARGIN
-            )
-            if inside_x and inside_tyre:
-                labels[index] = wheel['name']
-                break
-        else:
-            if labels[index] == 'tyres':
-                labels[index] = 'trim'
-    return labels
 
 
 def smooth_labels(me, labels, rounds=2):
@@ -443,6 +346,68 @@ def raw_labels(object, classify, smooth=False):
     return labels, world
 
 
+def cut_borders(object, classify, rounds=2):
+    """Cuts the mesh finer along the borders of its parts, and gives each face its part.
+
+    A shirt ends on a level line, at the middle of the border that the texture's colors give it. The
+    mesh's own normals and weights carry over to the new corners.
+    """
+    me = object.data
+    me.attributes.new('kept_normal', 'FLOAT_VECTOR', 'CORNER').data.foreach_set(
+        'vector', np.array([tuple(n.vector) for n in me.corner_normals], np.float32).ravel())
+    labels, world = raw_labels(object, classify, smooth=True)
+    centres = face_centres(me, world)
+    shared = {}
+    for face in me.polygons:
+        for key in face.edge_keys:
+            shared.setdefault(key, set()).add(labels[face.index])
+    waists = [(world[a].z + world[b].z) / 2 for (a, b), names in shared.items() if {'shirt', 'trousers'} <= names]
+    if not waists:
+        waists = [(min(c.z for c, n in zip(centres, labels) if n == 'shirt')
+                   + max(c.z for c, n in zip(centres, labels) if n == 'trousers')) / 2]
+    waist = median(waists)
+
+    def parted(rgb, z, height):
+        name = classify(rgb, z, height)
+        return ('shirt' if z > waist else 'trousers') if name in ('shirt', 'trousers') else name
+
+    to_mesh = object.matrix_world.inverted()
+    up = (object.matrix_world.to_3x3().transposed() @ Vector((0, 0, 1))).normalized()
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=1e-5,
+                           plane_co=to_mesh @ Vector((0, 0, waist)), plane_no=up)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    labels, _ = raw_labels(object, parted, smooth=True)
+    for _ in range(rounds):
+        bm.faces.ensure_lookup_table()
+        spots = {}
+        for face in bm.faces:
+            for v in face.verts:
+                spots.setdefault(tuple(round(c, 5) for c in v.co), set()).add(labels[face.index])
+        rim = [f for f in bm.faces if any(
+            len(spots[tuple(round(c, 5) for c in v.co)] - {'shirt', 'trousers'}) + bool(
+                spots[tuple(round(c, 5) for c in v.co)] & {'shirt', 'trousers'}) > 1 for v in f.verts)]
+        bmesh.ops.subdivide_edges(bm, edges=list({e for f in rim for e in f.edges}), cuts=1, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+        bm.to_mesh(me)
+        labels, _ = raw_labels(object, parted, smooth=True)
+    bm.free()
+    kept = np.empty(len(me.loops) * 3, np.float32)
+    me.attributes['kept_normal'].data.foreach_get('vector', kept)
+    kept = kept.reshape(-1, 3)
+    kept /= np.maximum(np.linalg.norm(kept, axis=1, keepdims=True), 1e-6)
+    me.attributes.remove(me.attributes['kept_normal'])
+    me.normals_split_custom_set([tuple(n) for n in kept])
+    # The labels' smoothing may carry a part a face past the level line, which the line takes back.
+    matrix = object.matrix_world
+    for face in me.polygons:
+        if labels[face.index] in ('shirt', 'trousers'):
+            labels[face.index] = 'shirt' if (matrix @ face.center).z > waist else 'trousers'
+    return labels
+
+
 def assign_parts(object, parts, labels, plain=()):
     """Adds one material a part to the object and gives each face the part in `labels`."""
     me = object.data
@@ -453,8 +418,8 @@ def assign_parts(object, parts, labels, plain=()):
         made = part_material(
             f'life-{parts.prefix}-{name}',
             None if name in plain else texture,
-            0.92 if name.startswith('wheel-') else ROUGHNESS.get(name, 0.8),
-            0.0 if name.startswith('wheel-') else METALLIC.get(name, 0.0),
+            ROUGHNESS.get(name, 0.8),
+            0.0,
             PLAIN_BASE,
         )
         slots[name] = len(me.materials)
@@ -679,7 +644,7 @@ def build_person(prefix, walk, classify, height=None, far_static=None, far_textu
     rest = None if far_static else static_proxy(body, f'{prefix}-rest')
 
     parts = NamedParts(prefix, VILLAGER_PARTS)
-    labels, _ = raw_labels(body, classify, smooth=True)
+    labels = cut_borders(body, classify)
     counts = assign_parts(body, parts, labels, CLOTHING)
     pieces = split(body, parts)
 
@@ -756,7 +721,7 @@ def main():
     raw = os.path.abspath(args[args.index('--raw') + 1]) if '--raw' in args else None
     shots = os.path.abspath(args[args.index('--preview') + 1]) if '--preview' in args else None
     if not raw:
-        raise SystemExit('island-life.py: --raw names the folder of the four raw Tripo3D files')
+        raise SystemExit('island-life.py: --raw names the folder of the raw Tripo3D files')
     check_raw(raw)
     os.makedirs(out, exist_ok=True)
     if shots:
@@ -783,49 +748,35 @@ def main():
               f'removed helpers {made["removed"]}; far faces {made["far_counts"]}, '
               f'level errors {[round(e, 4) for e in made["errors"]]}')
 
-    # The vehicles: three levels each, cut by colour and height above the tyres' base.
-    for model, parts, classify, length in (
-        ('hatchback', HATCHBACK_PARTS, hatchback_part, HATCHBACK_LENGTH),
-        ('minibus', MINIBUS_PARTS, minibus_part, MINIBUS_LENGTH),
+    # The vehicles: three levels each.
+    def vehicle_look(model):
+        return lambda part: colored_material(f'life-{model}-{part}', VEHICLE_ROUGHNESS.get(part, 0.8))
+
+    for model, (pieces, wheels) in (
+        ('hatchback', small_car('hatchback', vehicle_look('hatchback'))),
+        ('minibus', minibus('minibus', vehicle_look('minibus'))),
     ):
-        imported = import_glb(os.path.join(raw, model, 'model.glb'))
-        imported, _ = remove_helpers(imported)
-        mesh_objects = [o for o in imported if o.type == 'MESH']
-        if len(mesh_objects) != 1:
-            raise SystemExit(f'{model}.glb has {len(mesh_objects)} meshes, not one')
-        body = mesh_objects[0]
-        me = body.data
-        co = np.array([tuple(body.matrix_world @ v.co) for v in me.vertices], np.float32)
-        low, high = co.min(axis=0), co.max(axis=0)
-        scale = length / (high[0] - low[0])
-        bake(body, -math.pi / 2, scale, 0.0)
-        named = NamedParts(model, parts)
-        labels, world = raw_labels(body, lambda rgb, z, height: classify(rgb, z))
-        centres = face_centres(me, world)
-        wheels = fit_wheels(me, labels, world, centres)
-        labels = resolve_wheels(labels, centres, wheels)
-        counts = assign_parts(body, named, labels, BODY)
-        pieces = split(body, named)
-        # Each wheel's origin stands on its axle, so a scene turns it about itself.
-        for wheel in wheels:
-            piece = pieces[wheel['name']]
-            centre = Vector((wheel['cx'], wheel['cy'], wheel['cz']))
-            piece.data.transform(Matrix.Translation(-centre))
-            piece.location = centre
-        bpy.context.view_layer.update()
         models = []
         errors = [0.0, 0.0]
+        lowered = {}
         for name, piece in pieces.items():
             models.append(piece)
             for k, share in enumerate(LOD_SHARES, start=1):
+                shared = lowered.get((piece.data.name, k))
+                if shared:
+                    lower = bpy.data.objects.new(f'{piece.name}-{k}', shared)
+                    lower.location = piece.location
+                    bpy.context.scene.collection.objects.link(lower)
+                    models.append(lower)
+                    continue
                 lower, error = lower_level(piece, share, f'{piece.name}-{k}', piece)
+                lowered[piece.data.name, k] = lower.data
                 models.append(lower)
                 errors[k - 1] = max(errors[k - 1], error)
         near[model] = pieces
         everything += models
         reports.append(report_model(model, pieces, errors))
-        print(f'LIFE {model}: scale {scale:.4f}, faces per part {counts}, measured level errors '
-              f'{[round(e, 4) for e in errors]}')
+        print(f'LIFE {model}: measured level errors {[round(e, 4) for e in errors]}')
         for wheel in sorted(wheels, key=lambda w: w['name']):
             print(f'LIFE {model} {wheel["name"]}: radius {wheel["radius"]:.3f} m, '
                   f'axle ({wheel["cx"]:.3f}, {wheel["cy"]:.3f}, {wheel["cz"]:.3f})')

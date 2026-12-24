@@ -24,7 +24,7 @@ const FRUIT: readonly Color[] = [
 ];
 const GREENS: Record<CropKind, Color> = {
 	tomato: [0.1, 0.17, 0.045],
-	lettuce: [0.27, 0.4, 0.09],
+	lettuce: [0.2, 0.34, 0.085],
 	beans: [0.12, 0.23, 0.05],
 	herb: [0.21, 0.26, 0.17],
 };
@@ -41,6 +41,7 @@ const shade = ([r, g, b]: Color, by: number): Color => [r * by, g * by, b * by];
 /**
  * One leaf from its stalk to its tip, folded along its middle and bent down toward the tip. `way` is
  * its turn about the upright, `rise` its slope at the stalk and `droop` how much of it the tip loses.
+ * `blunt` is the tip's width as a share of the leaf's, and 0 for a pointed leaf.
  */
 function leaf(
 	b: Build,
@@ -52,6 +53,7 @@ function leaf(
 	wide: number,
 	color: Color,
 	fine: boolean,
+	blunt = 0,
 ): void {
 	const [cos, sin] = [Math.cos(way), Math.sin(way)];
 	const flat = Math.sqrt(Math.max(0.05, 1 - rise * rise));
@@ -72,7 +74,12 @@ function leaf(
 	for (const s of [-1, 1]) {
 		const tone = s < 0 ? color : pale;
 		triangle(b, mid(0), side(0.32, s), mid(0.4), tone);
-		quad(b, mid(0.4), side(0.32, s), side(0.68, s * 0.8), mid(1), tone);
+		if (blunt === 0) quad(b, mid(0.4), side(0.32, s), side(0.68, s * 0.8), mid(1), tone);
+		else {
+			// The rim of a broad leaf stands up in a frill.
+			quad(b, mid(0.4), side(0.32, s), side(0.72, s * 1.1), mid(0.8), tone);
+			quad(b, mid(0.8), side(0.72, s * 1.1), side(1.04, s * blunt), mid(0.96), shade(tone, 1.2));
+		}
 	}
 }
 
@@ -92,7 +99,7 @@ function fruit(b: Build, [x, y, z]: Point, r: number, color: Color): void {
 /** How many leaves each crop has at its three levels, from the nearest. */
 const LEAVES: Record<CropKind, readonly [number, number, number]> = {
 	tomato: [74, 20, 4],
-	lettuce: [22, 9, 3],
+	lettuce: [34, 10, 3],
 	beans: [62, 18, 4],
 	herb: [120, 30, 4],
 };
@@ -122,10 +129,11 @@ export function crop(kind: CropKind, level: 0 | 1 | 2): Build {
 				way,
 				0.25 + 0.65 * heart,
 				0.12 + 0.3 * t,
-				(0.1 + 0.1 * t) * (level === 2 ? 1.2 : 1),
-				(0.12 + 0.05 * own(k, 3)) * Math.min(1.6, grown),
-				shade(green, (0.72 + 0.5 * heart) * tone),
+				(0.09 + 0.09 * t) * (level === 2 ? 1.2 : 1),
+				(0.13 + 0.07 * own(k, 3)) * Math.min(1.6, grown),
+				shade(green, (0.62 + 0.55 * heart) * tone),
 				fine,
+				0.75,
 			);
 			continue;
 		}

@@ -597,6 +597,7 @@ export default defineSketch(
 		const town = createTown(ctx, {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER }),
+			ground: land.ground(),
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.
 		const settleTown = async (): Promise<unknown> => {
