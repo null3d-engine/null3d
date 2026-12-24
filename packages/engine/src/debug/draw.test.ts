@@ -54,6 +54,7 @@ function fakeCore(
 		handle: number;
 		mesh: { radius: number; center: readonly number[]; levels: readonly unknown[] };
 	}[] = [],
+	host: Partial<DebugHost> = {},
 ) {
 	const memory = new WebAssembly.Memory({ initial: 1, maximum: 1024 });
 	let positionsAt = 0;
@@ -128,7 +129,7 @@ function fakeCore(
 			for (const object of levelMeshes) if (!visit(object)) return;
 		},
 	} as unknown as Scene;
-	const draw = new DebugDraw(core, HOST, scene);
+	const draw = new DebugDraw(core, { ...HOST, ...host }, scene);
 	return { core, draw, frames, reserves, matrices, memory, views, rows, shadowCameras };
 }
 
@@ -566,6 +567,74 @@ describe('debug.view', () => {
 			C.DEBUG_VIEW_ENVIRONMENT_SHARE,
 			C.DEBUG_VIEW_LIT,
 		]);
+	});
+
+	test('tells the frame that first draws a changed view, once', () => {
+		const { draw } = fakeCore();
+		draw.view('lit');
+		expect(draw.takeViewChange()).toBe(false);
+		draw.view('normals');
+		expect(draw.takeViewChange()).toBe(true);
+		draw.view('normals');
+		expect(draw.takeViewChange()).toBe(false);
+		draw.view('lit');
+		expect(draw.takeViewChange()).toBe(true);
+	});
+
+	test('waits for the shaders of a view, and keeps the view before when they do not load', async () => {
+		const asked: string[][] = [];
+		const failed: string[] = [];
+		let answer: (failure?: string) => void = () => {};
+		const { draw, views } = fakeCore([], {
+			loadDebugShaders: (names) => {
+				asked.push([...names]);
+				return new Promise((resolve) => {
+					answer = resolve;
+				});
+			},
+			failed: (error) => failed.push(error.code),
+		});
+		draw.view('normals');
+		expect(views).toEqual([]);
+		expect(draw.viewLoading).toBeDefined();
+		answer('the file did not load');
+		await draw.viewLoading;
+		expect(draw.viewLoading).toBeUndefined();
+		expect(failed).toEqual(['E1451']);
+		expect(views).toEqual([]);
+		expect(draw.takeViewChange()).toBe(false);
+		// The next call asks again.
+		draw.view('normals');
+		answer();
+		await draw.viewLoading;
+		expect(views).toEqual([C.DEBUG_VIEW_NORMALS]);
+		expect(draw.takeViewChange()).toBe(true);
+		// The thread that draws holds the file now, so views of the same shader switch at once.
+		draw.view('depth');
+		expect(draw.viewLoading).toBeUndefined();
+		expect(asked).toEqual([['debug_view'], ['debug_view']]);
+		expect(views).toEqual([C.DEBUG_VIEW_NORMALS, C.DEBUG_VIEW_DEPTH]);
+	});
+
+	test('shows the view asked for last, whichever file arrives first', async () => {
+		const answers: ((failure?: string) => void)[] = [];
+		const { draw, views } = fakeCore([], {
+			loadDebugShaders: () => new Promise((resolve) => answers.push(resolve)),
+		});
+		draw.view('motion');
+		draw.view('normals');
+		const last = draw.viewLoading;
+		answers[1]?.();
+		await last;
+		answers[0]?.();
+		await Bun.sleep(0);
+		expect(views).toEqual([C.DEBUG_VIEW_NORMALS]);
+		// The materials need no file, so they end the wait for a view.
+		draw.view('levels');
+		draw.view('shadows');
+		draw.view('lit');
+		expect(draw.viewLoading).toBeUndefined();
+		expect(views.at(-1)).toBe(C.DEBUG_VIEW_LIT);
 	});
 
 	test('takes every name of the engine views, each with a code of its own', () => {

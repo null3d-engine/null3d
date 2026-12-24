@@ -113,6 +113,7 @@ import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers'
 import {
 	type BuildsAsker,
 	type BuildsSender,
+	type DebugShaderLoader,
 	type ImageSender,
 	imagesArrived,
 	type PreloadSender,
@@ -270,6 +271,8 @@ export interface SketchCore {
 	onAskBuilds(handler: BuildsAsker): void;
 	/** Asks the thread that draws to load the shader files of features that the sketch will use. */
 	sendPreload: PreloadSender;
+	/** Has the thread that draws load a debug view's shaders, for development builds. */
+	loadDebugShaders?: DebugShaderLoader;
 	/**
 	 * True when the page asked for the development probe of the two-step pass, whose answers it
 	 * reads from the control block after each frame.
@@ -746,8 +749,8 @@ export async function runPipelined(
 				if (change) await change;
 				continue;
 			}
-			if (sketch.swapping) {
-				await sketch.settledSwap();
+			if (sketch.stepsWait) {
+				await sketch.stepsResume();
 				continue;
 			}
 			const taken = Atomics.load(slots, Slot.FramesTaken);
@@ -1360,6 +1363,12 @@ export class SketchRunner {
 		const host: DebugHost = {
 			showStats: sketch.showStats,
 			probePixel: sketch.probePixel,
+			loadDebugShaders: sketch.loadDebugShaders,
+			failed: (error) => {
+				// Each failed load is an event of its own, so the same message counts again.
+				this.reported.delete(error.message);
+				this.tellFailure(error);
+			},
 			metrics,
 			threads: sketch.threads,
 			sources: {
@@ -1668,14 +1677,26 @@ export class SketchRunner {
 		if (error) throw error;
 	}
 
-	/** True while a scene swap frees the old scene and builds the new one, when no frame steps. */
-	get swapping(): boolean {
-		return this.swappingNow;
+	/**
+	 * True while no frame steps: a scene swap frees the old scene and builds the new one, or the
+	 * thread that draws loads the shaders of a debug view that the next frame shows.
+	 */
+	get stepsWait(): boolean {
+		return this.swappingNow || (DEV && this.debugDraw?.viewLoading !== undefined);
 	}
 
-	/** Settles when the swap in progress has ended, or at once when none runs. */
-	async settledSwap(): Promise<void> {
+	/** Settles when the wait in progress has ended, or at once when none runs. */
+	async stepsResume(): Promise<void> {
 		await this.swapBarrier;
+		await this.debugViewLoaded();
+	}
+
+	/**
+	 * Settles once a debug view that the sketch asked for shows from the next frame on, or its
+	 * shaders did not load and the view before it stays. A frame that must show the view waits here.
+	 */
+	private async debugViewLoaded(): Promise<void> {
+		while (DEV && this.debugDraw?.viewLoading) await this.debugDraw.viewLoading;
 	}
 
 	/**
@@ -2662,6 +2683,7 @@ export class SketchRunner {
 			Atomics.load(slots, Slot.Running) !== 0
 		)
 			await reached(slots, Slot.FramesTaken, this.recorded.frame);
+		await this.debugViewLoaded();
 		const frame = this.frame(false);
 		if (this.holdsPipelines) Atomics.store(slots, Slot.PipelineHold, frame);
 		Atomics.store(slots, Slot.FramesPublished, frame);
@@ -3479,6 +3501,7 @@ export class SketchRunner {
 					this.gpuEpoch = -1;
 				}
 				this.checkNamedWork();
+				if (DEV && this.debugDraw?.viewLoading) await this.debugViewLoaded();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 				for (const one of this.scriptDumps) this.dumpScriptStep(one, dumps, problems);
@@ -3651,6 +3674,7 @@ export class SketchRunner {
 					glue.setTextureOption(TEXTURE_OPTION_UPLOAD_ALL, 1);
 					this.gpuEpoch = -1;
 				}
+				if (DEV && this.debugDraw?.viewLoading) await this.debugViewLoaded();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 			}
@@ -4132,7 +4156,10 @@ export class SketchRunner {
 		// The first frame that records after a restart, whether the sketch asked for it between
 		// frames or in this frame's own code, has the new settings, so the thread that draws holds it
 		// until its pipelines are built.
-		if ((this.quality.takeRestart() || restart) && this.holdsPipelines)
+		// A new debug view's shaders load and build with its first frame, and the picture before it
+		// stays on screen until they are there.
+		const viewed = DEV && this.debugDraw?.takeViewChange() === true;
+		if (((this.quality.takeRestart() || restart) && this.holdsPipelines) || viewed)
 			Atomics.store(slots, Slot.PipelineHold, frame);
 		this.core.refresh();
 		this.endPhase(Phase.Record);

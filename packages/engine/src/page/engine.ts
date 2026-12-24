@@ -1028,6 +1028,12 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 	const key = `${pipeline}\n${reason}`;
 	if (unavailableShaders.has(key)) return;
 	unavailableShaders.add(key);
+	// The file of the debug lines' shader brings an error of its own.
+	const error = DEV ? errorOfMessage(reason) : undefined;
+	if (error) {
+		console.error(error);
+		return;
+	}
 	console.warn(
 		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
