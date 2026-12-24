@@ -98,3 +98,16 @@ the main thread measures 342,925 bytes after gzip. The trims of
 
 How the data was produced: `bun tools/build-wasm.ts --check-size` at that tip, with main f96250ab as
 its base.
+
+## The merge with main: 260 KB
+
+Merging main at ccc142517 brings the per-path core, the first-visit shader work and the shared WGSL
+modules together with the native host services. The pipelined WebGL2 start measures 264,177 bytes
+after Brotli, 2,033 bytes over 256 KB, the low latency WebGL2 start 258,728 bytes, and the start
+that draws on the main thread 257,895 bytes. The gzip start measures 349.3 KB against its 466 KB
+figure. Under the owner's standing ruling, the Brotli figure rises to 260 KB (266,240), which
+leaves 2,063 bytes for another machine's build. No trim pays it back yet; the trims of
+[D-14](D-14-js-budget.md#trims-still-owed) remain owed.
+
+How the data was produced: `bun run build` on the merged branch, reading the size report's start
+table.

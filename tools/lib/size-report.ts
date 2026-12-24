@@ -470,6 +470,14 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		alsoInStart: true,
 	},
 	{
+		// The sketch worker's copy loads with the first feature that reads text, such as the
+		// environment file or the glTF parser.
+		name: 'sketch-worker-text.js',
+		module: 'host/services/text.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
+	{
 		name: 'page-timers.js',
 		module: 'host/services/timers.ts',
 		loadedBy: 'page.js',
@@ -1280,8 +1288,8 @@ export function checkStartFiles(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 257,817 bytes of WebGL2's
- * pipelined start, the largest, it leaves 4,327 bytes of room. The figure is not a target, and the
+ * for a crossing while the trims run beside it. At the measured 264,177 bytes of WebGL2's
+ * pipelined start, the largest, it leaves 2,063 bytes of room. The figure is not a target, and the
  * first trim that wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
@@ -1297,7 +1305,7 @@ export function checkStartFiles(
  * and the start that draws on the main thread 342,925. The figure of 466 KB (477,184) leaves
  * 127,068 bytes for another machine's build. The D-14 trims remain owed.
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 466 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 466 * 1024, brotli: 260 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file
