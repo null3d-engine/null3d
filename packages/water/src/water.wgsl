@@ -765,13 +765,25 @@ fn to_shore(
     return rise * mix(1.0, clamp(ashore / MIRROR_RISE, 1e-3, 1.0), gentle * still);
 }
 
-/// How still the water is, from 0 to 1. Waves or a current bend the mirror so much that the facets of
-/// the bed would show as seams in it. A bed that the shape describes is not the ground behind the
-/// pixel, so such water counts as moving.
-fn stillness(speed: f32) -> f32 {
+/// The slope that the fine ripples of a ripple strength of 1 spread the mirror by, as the root of the
+/// mean of their squares, where a pixel resolves none of them.
+const RIPPLE_SPREAD: f32 = 0.06;
+
+/// The spread of the mirror up to which the whole shore rule counts, and the spread from which none of
+/// it does.
+const SHARP_SPREAD: vec2f = vec2f(0.026, 0.038);
+
+/// How still and smooth the water is, from 0 to 1. Waves or a current bend the mirror so much that the
+/// facets of the bed would show as seams in it. Strong ripples or a rough surface of `roughness`
+/// gather the mirror over more than the bank's image, which already softens the shore, and a gather
+/// held short of the shore would show the sky there instead. A bed that the shape describes is not the
+/// ground behind the pixel, so such water counts as moving.
+fn stillness(speed: f32, roughness: f32) -> f32 {
     let waves = smoothstep(0.1, 0.3, material.ripple * material.waveAmplitude);
+    let spread = material.ripple * RIPPLE_SPREAD + roughness * roughness;
+    let sharp = 1.0 - smoothstep(SHARP_SPREAD.x, SHARP_SPREAD.y, spread);
     let flows = smoothstep(0.05, 0.2, speed);
-    return (1.0 - waves) * (1.0 - flows) * (1.0 - material.bedFromShape);
+    return (1.0 - waves) * (1.0 - flows) * sharp * (1.0 - material.bedFromShape);
 }
 
 /// How the mirror's columns and rows run against the picture's: its columns run the other way, and its
@@ -1069,7 +1081,7 @@ fn surface(input: SurfaceInput) -> Surface {
         dpdx(bedPoint),
         dpdy(bedPoint) * dpdy(input.fragCoord.y),
         normalize(input.relativePosition.xz + vec2f(1e-6, 0.0)),
-        stillness(current.z * share),
+        stillness(current.z * share, s.roughness),
     );
     // The pixel's mirror reads the slope that it resolves as a bend of the image. The waves' slope
     // that it cannot resolve still scatters the light, and the surface's roughness spreads it
