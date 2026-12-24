@@ -73,7 +73,7 @@ Roughness and metalness.
 | `bumpScale` | A finite number | 1 | How strongly the bump map bends normals. Negative values turn bumps into dents |
 | `displacementScale` | A finite number | 1 | How far the displacement map's white moves a vertex, in the mesh's units |
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
-| `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
+| `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens the light |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
 | `lightMapMinRadiance` | 0 or more | 0 | The least light that the light map's texels draw, in the file's decoded light. It lifts a bake's darkest texels without a re-bake |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start |
@@ -149,7 +149,7 @@ const brick = materials.standard({
 | `normalMap` | Standard | RGB, linear | Bends normals in tangent space, scaled by `normalScale` |
 | `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See [Relief](#relief) |
 | `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See [Relief](#relief) |
-| `aoMap` | Standard | R, linear | Darkens ambient light, by `aoMapIntensity` |
+| `aoMap` | Standard | R, linear | Darkens the ambient light, and the direct light in cracks, by `aoMapIntensity`. See [Cracks in direct light](#cracks-in-direct-light) |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
 | `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal |
@@ -205,6 +205,27 @@ A normal map takes its frame from the mesh's tangents when the mesh has them, as
 Until a map's image reaches the GPU, the material draws as without that map.
 
 On WebGL2, the maps of one material share at most six textures on the GPU. Maps with the same size, format and sampling count once, so a material rarely reaches the limit. [Texture arrays](textures.md#texture-arrays) says which maps a material drops past it.
+
+### Cracks in direct light
+
+A mortar joint, a crack in stone and the gaps in moss are too small for a shadow map. The `aoMap` holds their shade, so the sun and the lamps read it too.
+
+- A slanted light leaves a shallow crack dark. A light straight above darkens only the deep ones.
+- The effect fades as the light sinks toward the surface. So a low sun still lights the flat tops of paving stones.
+- A white texel changes nothing. A surface without an `aoMap` draws the full direct light.
+- `aoMapIntensity` scales the shade of both the ambient and the direct light.
+- It costs a few multiplies and adds for each light, and no texture read of its own.
+
+A custom material gets the same shade from [`s.occlusion`](../shaders/surface-functions.md#occlusion-counted-once). The highlight of a clear coat keeps its full light, because the lacquer fills the cracks.
+
+<details>
+<summary>Technical details: the formula</summary>
+
+Each light's cosine is multiplied by a second factor, the larger of two. The first is `saturate(cosine + 2 * occlusion * occlusion - 1)`, which comes from Naughty Dog's work on Uncharted 4. The second is `occlusion * (1 - cosine)²`, which brings the light back where it runs almost along the surface. `crack_light` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds it.
+
+An area light uses the angle of its middle. Light that passes through a surface from behind takes no such shade.
+
+</details>
 
 ## Texture coordinate transform
 

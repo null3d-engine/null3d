@@ -329,6 +329,9 @@ struct PbrMaterial {
     roughness: f32,
     /// The metalness, from 0 to 1.
     metalness: f32,
+    /// How open the surface is where cracks and joints too small for a shadow map darken it, from 0
+    /// to 1: 1 for a surface without them. `crack_light` turns it into the light that gets in.
+    openness: f32,
 #ifdef COAT_SHEEN
     /// How much a thin film above the surface tints the specular reflection, from 0 to 1: 0 for a
     /// surface without iridescence.
@@ -368,6 +371,7 @@ fn pbr_material(base_color: vec3f, metalness: f32, roughness: f32, kernel: f32) 
     let filtered = sqrt(sqrt(saturate(alpha * alpha + kernel)));
     m.roughness = clamp(filtered, ROUGHNESS_FLOOR, 1.0);
     m.metalness = metalness;
+    m.openness = 1.0;
     return m;
 }
 
@@ -392,6 +396,16 @@ struct Reflected {
     specular: vec3f,
 }
 
+/// The share of a light that reaches a surface past its own cracks and joints. `openness` is the
+/// surface's ambient occlusion in its shade map, from 0 to 1, and `cosine` the light's cosine to the
+/// normal, from 0 to 1. A light straight above darkens only deep cracks, and a slanted one the
+/// shallow ones too. A light almost along the surface still reaches the tops around the cracks,
+/// which a shade map darkens a little, so there the share comes back to the openness.
+fn crack_light(openness: f32, cosine: f32) -> f32 {
+    let along = 1.0 - cosine;
+    return max(saturate(cosine + 2.0 * openness * openness - 1.0), openness * along * along);
+}
+
 /// The light that a PBR surface reflects from one direct light. `light` is the light's color after
 /// attenuation and shadows. `compensation` comes from `multiscatter_compensation`. The diffuse
 /// part leaves out the light that the specular layer reflects.
@@ -403,7 +417,8 @@ fn direct_light(
     light: vec3f,
     compensation: vec3f,
 ) -> Reflected {
-    let irradiance = saturate(dot(normal, to_light)) * light;
+    let n_dot_l = saturate(dot(normal, to_light));
+    let irradiance = n_dot_l * crack_light(m.openness, n_dot_l) * light;
     let brdf = brdf_ggx_physical(m, normal, to_view, to_light);
     let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_light, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);

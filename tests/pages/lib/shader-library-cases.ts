@@ -610,6 +610,9 @@ function pbrMaterial(base: V3, metalness: number, roughness: number, kernel: num
 		metalness,
 	};
 }
+/** `null3d::lighting::crack_light`. */
+const crackLight = (openness: number, cosine: number) =>
+	Math.max(saturate(cosine + 2 * openness ** 2 - 1), openness * (1 - cosine) ** 2);
 /** The material that the test shader's cases build from the first two texels. */
 const materialOf = (i: Inputs) => {
 	const [r, g, b, metalness] = i.f(0);
@@ -1188,7 +1191,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, m.grazing],
 				[...m.diffuse, m.roughness],
 				[...m.specular, m.metalness],
-				m.blended,
+				[...m.blended, 1],
 			);
 		},
 	},
@@ -1205,7 +1208,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				.setF(3, [0, 0, -1])
 				.setF(4, [0, 0, 1])
 				.setF(5, [1, 1, 1])
-				.setF(6, [1.2, 1.2, 1.2]),
+				.setF(6, [1.2, 1.2, 1.2, 1]),
 			...materialCase((random, i) => {
 				const normal = unit(random);
 				const facing = (v: V3) => (dot(v, normal) < 0 ? scale(v, -1) : v);
@@ -1213,7 +1216,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 					.setF(3, facing(unit(random)))
 					.setF(4, facing(unit(random)))
 					.setF(5, values(random, 3, 0, 3))
-					.setF(6, values(random, 3, 1, 1.5));
+					.setF(6, [...values(random, 3, 1, 1.5), between(random, 0, 1)]);
 			})(random),
 		],
 		expected: (i) => {
@@ -1221,7 +1224,8 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [normal, toView, toLight, light, compensation] = [2, 3, 4, 5, 6].map((k) =>
 				xyz(i.f(k)),
 			);
-			const irradiance = scale(light!, saturate(dot(normal!, toLight!)));
+			const cosine = saturate(dot(normal!, toLight!));
+			const irradiance = scale(light!, cosine * crackLight(i.f(6)[3], cosine));
 			const brdf = brdfGgx(toLight!, toView!, normal!, m.blended, m.grazing, m.roughness);
 			const vDotH = saturate(dot(toView!, halfVector(toLight!, toView!)));
 			const fresnel = fSchlick(m.specular, m.grazing, vDotH);
@@ -1672,7 +1676,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, intensity + (1 - intensity) * m.metalness],
 				[...m.diffuse, m.roughness],
 				[...specular, m.metalness],
-				mix3(specular, m.base, m.metalness),
+				[...mix3(specular, m.base, m.metalness), 1],
 			);
 		},
 	},
@@ -2518,6 +2522,15 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const above = 1 - smooth(0, 0.2, -dot(bounced, plane));
 			return floats([...inside.map((v) => Math.min(Math.max(v, 0), 1)), ahead ? held * above : 0]);
 		},
+	},
+	{
+		name: 'lighting::crack_light',
+		// From a closed crack to a plain surface, under a light along it, low, slanted and above.
+		cases: () =>
+			[0, 0.3, 0.5, 0.7, 0.9, 1].flatMap((openness) =>
+				[0, 0.1, 0.3, 0.6, 1].map((cosine) => new Inputs().setF(0, [openness, cosine])),
+			),
+		expected: (i) => scalar(crackLight(i.f(0)[0], i.f(0)[1])),
 	},
 ];
 

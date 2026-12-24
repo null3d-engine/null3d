@@ -2083,7 +2083,7 @@ export interface StandardValues extends MaterialOptions {
 	 * share of `displacementScale`, in the mesh's units. The default is 0.
 	 */
 	displacementBias?: number;
-	/** How much the occlusion map darkens ambient light, 0 or more. The default is 1. */
+	/** How much the occlusion map darkens the light, 0 or more. The default is 1. */
 	aoMapIntensity?: number;
 	/**
 	 * The factor of the light map's light: 0 or more. The default is 1. A baked light map's scale
@@ -2346,7 +2346,10 @@ export interface StandardMaps {
 	 * it off. Only opaque and masked surfaces take it. The default is false.
 	 */
 	parallax?: boolean;
-	/** Ambient occlusion in red, in linear color, which darkens ambient light. */
+	/**
+	 * Ambient occlusion in red, in linear color. It darkens the ambient light, and it keeps direct
+	 * light out of the cracks and joints that are too small for a shadow map.
+	 */
 	aoMap?: Texture;
 	/** The emissive color map, in sRGB. Its color multiplies `emissive`. */
 	emissiveMap?: Texture;

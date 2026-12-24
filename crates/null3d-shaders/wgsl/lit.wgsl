@@ -294,9 +294,6 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::math::{half_vector}
 #import null3d::tables::{AreaTerms, area_terms}
 #endif
-#ifdef CUSTOM_DIFFUSE_NORMAL
-#import null3d::lighting::{brdf_lambert, f_schlick}
-#endif
 #ifdef ALPHA_COVERAGE
 #import null3d::cutout::{alpha_coverage}
 #endif
@@ -2343,10 +2340,7 @@ fn light_surface(
 #ifdef CUSTOM_DIFFUSE_NORMAL
     // The diffuse light takes the surface's own normal, and the specular keeps the surface normal.
     // The sun's colour holds its shadow by now, so one lookup lights both.
-    let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_sun, to_view)));
-    let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);
-    sun.diffuse = saturate(dot(diffuse_normal, to_sun)) * sun_color
-        * brdf_lambert(m.diffuse) * (1.0 - fresnel);
+    sun.diffuse = direct_light(m, diffuse_normal, to_view, to_sun, sun_color, compensation).diffuse;
 #endif
 
 #ifdef CUSTOM_LOBE
@@ -2643,6 +2637,16 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     pbr.diffuse *= 1.0 - through_share;
 #else
     var pbr = with_specular(plain, material_row.uv_v.w, specular.rgb, specular.a);
+#endif
+    // The cracks and joints that the shade map darkens lie too close together for a shadow map, so
+    // the direct light takes their shade from the map too. A surface whose occlusion comes from the
+    // shapes that shadows and ambient occlusion see has no such cracks.
+#ifdef CUSTOM_OCCLUSION_MINIMUM
+    pbr.openness = select(saturate(s.occlusion), 1.0, s.occlusionByMinimum);
+#else ifdef CUSTOM
+    pbr.openness = saturate(s.occlusion);
+#else ifdef MAPS
+    pbr.openness = saturate(s.occlusion);
 #endif
     let n_dot_v = saturate(dot(normal, input.viewDirection));
     let dfg = dfg_lut(n_dot_v, pbr.roughness);

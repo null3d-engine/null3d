@@ -1,7 +1,8 @@
 // The surface's light hooks on every tier, drawn by `light-hooks-sketch.ts`: a normal for the
 // sky's light alone (`s.ambientNormal`), the switch that joins the surface's occlusion with
 // screen-space ambient occlusion by the smaller of the two (`s.occlusionByMinimum`), and the color of
-// the light that passes through the surface (`s.transmissionColor`).
+// the light that passes through the surface (`s.transmissionColor`). The shade that small cracks take
+// from direct light, by the surface's own occlusion, has its test here too.
 //
 // Each test draws the cases it needs and compares them pixel by pixel. A material that names a
 // hook and leaves it at its default draws the picture of a material that names none, down to the
@@ -69,6 +70,23 @@ function brightening(before: Pixels, after: Pixels, steps = 1.5) {
 	return { brighter, darker, blue: blue / (before.length / 4) };
 }
 
+/**
+ * The share of its brightness that `after` keeps, over the pixels of `before` in a range of
+ * brightness. `from` and `to` are shares of the brightest pixel of `before`.
+ */
+function kept(before: Pixels, after: Pixels, from: number, to: number): number {
+	let brightest = 0;
+	for (let at = 0; at < before.length; at += 4) brightest = Math.max(brightest, luma(before, at));
+	let [had, has] = [0, 0];
+	for (let at = 0; at < before.length; at += 4) {
+		const was = luma(before, at);
+		if (was < from * brightest || was > to * brightest) continue;
+		had += was;
+		has += luma(after, at);
+	}
+	return has / had;
+}
+
 for (const tier of TIERS) {
 	test(`a surface's sky normal lights the sky's light alone on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
@@ -99,6 +117,35 @@ for (const tier of TIERS) {
 		expect(sunUp, `${sunUp} pixels differ under the sun alone`).toBe(0);
 		const sunBent = differing(sun, await sky('diffuse-up', 'sun'));
 		expect(sunBent, `${sunBent} pixels change with the diffuse normal`).toBeGreaterThan(ACTS);
+	});
+
+	test(`the shade of small cracks holds in the sun's light on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const sun = (normal: string) => draw(page, tier, `normal=${normal}&sky=sun`);
+		const plain = await sun('plain');
+		// A surface with no gap draws the plain picture, from its own occlusion and from a white map.
+		const open = differing(plain, await sun('open'));
+		expect(open, `${open} pixels differ with an occlusion of 1`).toBe(0);
+		// The sun is the scene's only light, so all of the change is in direct light. The shade holds
+		// everywhere. It is deepest where the light comes in at a slant, and it fades again where the
+		// light runs almost along the surface, so flat tops keep a low sun's light.
+		const cracked = await sun('cracked');
+		const shade = brightening(plain, cracked);
+		expect(shade.darker, `${shade.darker} pixels darken in the sun`).toBeGreaterThan(ACTS);
+		expect(shade.brighter, `${shade.brighter} pixels lighten`).toBe(0);
+		const facing = kept(plain, cracked, 0.9, 1);
+		const slanted = kept(plain, cracked, 0.6, 0.8);
+		const low = kept(plain, cracked, 0.12, 0.35);
+		expect(facing, 'light from above reaches into a crack').toBeGreaterThan(slanted + 0.1);
+		expect(low, 'a low light reaches the tops around a crack').toBeGreaterThan(slanted + 0.05);
+		// The shadows hold the shade of the shapes that they see, so their occlusion adds none.
+		const shape = differing(plain, await sun('cracked-shape'));
+		expect(shape, `${shape} pixels differ with the occlusion of a shape`).toBe(0);
+		// A standard material's occlusion map acts as the surface's own occlusion does.
+		const white = await sun('map-white');
+		const map = brightening(white, await sun('map'));
+		expect(map.darker, `${map.darker} pixels darken with an occlusion map`).toBeGreaterThan(ACTS);
+		expect(map.brighter, `${map.brighter} pixels lighten with an occlusion map`).toBe(0);
 	});
 
 	test(`a surface's occlusion joins ambient occlusion by the smaller on ${tier}`, async ({

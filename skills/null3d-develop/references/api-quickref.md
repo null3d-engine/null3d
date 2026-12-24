@@ -434,7 +434,7 @@ paint.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture }
 const brick = materials.standard({   // setMaps changes the maps later; the mesh needs texture coordinates
   map: color,                        // sRGB texture; multiplies color (its alpha multiplies opacity)
   metalnessRoughnessMap: orm,        // linear: roughness in G, metalness in B, as glTF packs them
-  aoMap: orm, aoMapIntensity: 1,     // linear: occlusion in R darkens ambient light
+  aoMap: orm, aoMapIntensity: 1,     // linear: occlusion in R darkens ambient light, and direct light in cracks
   normalMap: normals, normalScale: [1, 1],   // linear, tangent space
   // bumpMap: heights, bumpScale: 1,          // linear; a normalMap wins over it
   // displacementMap: heights,                // linear; moves vertices along their normals,
