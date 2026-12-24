@@ -78,7 +78,7 @@ import {
 	slotOf,
 	UPLOAD_UNIT,
 } from './programs';
-import { ROUND_BYTES, TextureRewrites } from './texture-rewrites';
+import { TextureRewrites } from './texture-rewrites';
 
 /** The unit that the mip level shader samples: its source texture's group 0, binding 0. */
 const MIP_UNIT = 0;
@@ -809,7 +809,8 @@ export class WebGL2Backend {
 		this.programHost = programHost(gl, this.depth, this.parallel);
 		this.rewrites = new TextureRewrites(gl, this.gpuMemory, {
 			rewrites: (id) => this.rewritten(this.textures[id]),
-			write: (target, offset, source, bytes) => this.writeBytes(target, offset, source, bytes),
+			write: (offset, source, bytes) =>
+				this.writeBytes(gl.PIXEL_UNPACK_BUFFER, offset, source, bytes),
 		});
 		const host = this.programHost;
 		this.images.warmGeneratorsWith((code) => {
@@ -2134,56 +2135,6 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Writes a box of texels that is larger than a round of rewrites, in pieces of whole rows, each
-	 * a round of its own.
-	 */
-	private rewriteInPieces(words: Uint32Array, a: number, texture: GlTexture): void {
-		const gl = this.gl;
-		const level = words[a + 1] as number;
-		const x = words[a + 2] as number;
-		const y = words[a + 3] as number;
-		const z = words[a + 4] as number;
-		const width = words[a + 5] as number;
-		const height = words[a + 6] as number;
-		const depth = words[a + 7] as number;
-		const source = words[a + 8] as number;
-		const rowBytes = (words[a + 9] as number) / depth / height;
-		const most = Math.floor(ROUND_BYTES / rowBytes);
-		const { format, type } = texture.format;
-		for (let k = 0; k < depth; k++)
-			for (let row = 0; row < height; row += most) {
-				const rows = Math.min(most, height - row);
-				this.rewrites.placeAlone(source + (k * height + row) * rowBytes, rows * rowBytes);
-				if (this.layered(texture.target))
-					gl.texSubImage3D(
-						texture.target,
-						level,
-						x,
-						y + row,
-						z + k,
-						width,
-						rows,
-						1,
-						format,
-						type,
-						0,
-					);
-				else
-					gl.texSubImage2D(
-						this.planeTarget(texture, z + k),
-						level,
-						x,
-						y + row,
-						width,
-						rows,
-						format,
-						type,
-						0,
-					);
-			}
-	}
-
-	/**
 	 * Writes a box of texels, layer after layer, from tightly packed rows in engine memory. The
 	 * layers of a cube are its faces, and those of a 3D texture its depth slices. A
 	 * compressed format's rows are rows of blocks: WebGL2 takes the box in texels, cut by the
@@ -2207,18 +2158,11 @@ export class WebGL2Backend {
 		const depth = words[a + 7] as number;
 		const target = texture.target;
 		this.editTexture(UPLOAD_UNIT, target, texture.texture);
-		const rewritten = this.rewritten(texture);
-		texture.written = true;
-		if (rewritten && bytes > ROUND_BYTES) {
-			this.rewriteInPieces(words, a, texture);
-			gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-			this.counts.uploadBytes += bytes;
-			return;
-		}
-		const at = rewritten ? this.rewrites.place(words, a - 1, end) : -1;
 		const layered = this.layered(target);
 		// A cube's faces take one call each, as calls in two dimensions reach one face.
 		const planeBytes = bytes / depth;
+		const at = this.rewritten(texture) ? this.rewrites.place(words, a - 1, end) : -1;
+		texture.written = true;
 		if (at >= 0) {
 			if (layered) gl.texSubImage3D(target, level, x, y, z, width, height, depth, format, type, at);
 			else
