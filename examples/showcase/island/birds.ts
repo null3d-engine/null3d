@@ -70,7 +70,7 @@ const HOP_CHOICES = 6;
  * ground. The landmark model's blocks are a meter square with their tops at the battlements' height,
  * and the walk that they ring lies below it.
  */
-const KEEP_MERLON_TOP = 23;
+const KEEP_MERLON_TOP = 23.12;
 const KEEP_WALK_TOP = 21.9;
 /** Where a wing turns from the body's origin, and how far the wings fold at rest. */
 const SHOULDER = { x: 0.045, y: 0.16, z: 0.02 } as const;
@@ -244,10 +244,10 @@ export function islandPerches(): Perch[] {
 	// looks out over the wall; the middle of the tower's walk holds one as well.
 	for (const [kx, kz, ky] of KEEPS)
 		for (const [ox, oz] of [
-			[4, 5],
-			[-4, 5],
-			[4, -5],
-			[-4, -5],
+			[4.4, 4.85],
+			[-4.4, 4.85],
+			[4.4, -4.85],
+			[-4.4, -4.85],
 		] as const)
 			add({ x: kx + ox, y: ky + KEEP_MERLON_TOP, z: kz + oz, yaw: Math.atan2(ox, oz) });
 	for (const [kx, kz, ky] of KEEPS) add({ x: kx, y: ky + KEEP_WALK_TOP, z: kz, yaw: 0 });

@@ -54,13 +54,14 @@ const HEADING = 4.6;
  * How far the path turns further as the day goes on. The hill behind the church would hide the low
  * sun from the town, so the evening sun stands over the open bay instead and rakes across the square.
  */
-const SUN_TURN = { Midday: -1.5, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3 } as const;
+const SUN_TURN = { Midday: -1.5, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3, Night: 0.9 } as const;
 
 /**
  * Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with
- * length. Dusk's has just set, so the sky still glows over the place where it went down.
+ * length. Dusk's has just set, so the sky still glows over the place where it went down. The
+ * night's moon is still low over the open bay, so its path lies on the water in front of the harbor.
  */
-const SUN_HOUR = { Midday: 10, Dusk: 18.1 } as const;
+const SUN_HOUR = { Midday: 10, Dusk: 18.1, Night: 20 } as const;
 
 /** The hour that the scene starts at. */
 const MORNING = 10;
@@ -296,7 +297,7 @@ export const SHOTS: readonly Shot[] = [
  * glow so nothing reads as black.
  */
 const AMBIENT_DAY = { sky: '#8fa3bf', ground: '#c2965c', intensity: 0.2 } as const;
-const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.06 } as const;
+const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.14 } as const;
 
 /**
  * The island's lit fog: the dry haze over the sea and the town, with the low sun's shafts through
@@ -492,6 +493,12 @@ export default defineSketch(
 				Dusk: 5,
 				Night: 0.8,
 			},
+			// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
+			// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
+			// lead. The sky's light makes up for a part of it in the town.
+			sunAt: { Night: 0.5 },
+			sunTintAt: { Night: [1.55, 1.35, 1] },
+			environmentAt: { Night: 1.8 },
 			// The haze is gray at dusk, and would cover the last light over the sea.
 			haze: { Golden: 0.7, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],

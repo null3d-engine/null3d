@@ -232,7 +232,8 @@ export function standHouse(
 			const part = model.parts[name];
 			if (!part) continue;
 			const palette = look && colors[name];
-			const colorOf = palette && ((stand: Stand) => colorAt(palette, stand, name.length));
+			// A part with no palette takes white, so all the parts share one set of the shader's builds.
+			const colorOf = !palette || ((stand: Stand) => colorAt(palette, stand, name.length));
 			made.push(standPart(ctx, part, stands, materials[name] ?? part.material, true, colorOf));
 		}
 	} catch (error) {

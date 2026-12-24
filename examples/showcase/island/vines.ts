@@ -264,8 +264,8 @@ export function standVines(
 			[leaves, LEAVES, true],
 		] as const) {
 			const material = swayingPart(sway, part, look, cutout);
-			markPlant(standPart(ctx, part, stands, material)).setDrawRange(0, SHADE_REACH);
-			markPlant(standPart(ctx, part, stands, material, false)).setDrawRange(
+			markPlant(standPart(ctx, part, stands, material, true, true)).setDrawRange(0, SHADE_REACH);
+			markPlant(standPart(ctx, part, stands, material, false, true)).setDrawRange(
 				SHADE_REACH,
 				Number.POSITIVE_INFINITY,
 			);

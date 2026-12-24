@@ -943,8 +943,14 @@ export async function createTrees(
 		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
 		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands, pixels));
 		for (const { stands: own, switchDistance } of groups) {
-			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
-			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);
+			handOverMeshes(
+				markPlant(standPart(ctx, wood, own, woodMaterial, true, true)),
+				switchDistance,
+			);
+			handOverMeshes(
+				markPlant(standPart(ctx, leaves, own, leavesMaterial, true, true)),
+				switchDistance,
+			);
 		}
 		const earliest = groups[0]?.switchDistance;
 		if (earliest !== undefined) handOverCards(cards.batch, earliest);
@@ -968,7 +974,7 @@ export async function createTrees(
 			[shadeTree.limbs, OLD_TREE.wood, false],
 			[shadeTree.leaves, OLD_TREE.leaves, true],
 		] as const)
-			markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout)));
+			markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout), true, true));
 	}
 	// Each kind's kept trees and its far canopy are copies of one model, which hands every copy over
 	// to its card with distance.
