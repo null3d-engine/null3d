@@ -1,0 +1,65 @@
+import { expect, test } from 'bun:test';
+import { timeOfDay } from '@null3d/engine';
+import { nightEyeTable, nightShare, nightSight } from './night-eye';
+
+/** How far apart a color's brightest and darkest channels stand, as a share of the brightest. */
+const colorful = (c: readonly number[]) => (Math.max(...c) - Math.min(...c)) / Math.max(...c, 1e-9);
+
+test('dim things lose red and lean to blue', () => {
+	const [r, g, b] = nightSight(0.1, 0.1, 0.1);
+	expect(b).toBeGreaterThan(g);
+	expect(g).toBeGreaterThan(r);
+	const roof = nightSight(0.14, 0.05, 0.04);
+	expect(roof[0]).toBeLessThan(0.14 * 0.7);
+	const leaf = nightSight(0.05, 0.12, 0.04);
+	expect(colorful(leaf)).toBeLessThan(colorful([0.05, 0.12, 0.04]));
+	expect(leaf[1]).toBeGreaterThan(roof[1]);
+});
+
+test('a lamp, a lit window and the moon keep their color to the last step of the display', () => {
+	const LAMPS: [number, number, number][] = [
+		[1, 0.72, 0.4],
+		[0.8, 0.5, 0.25],
+		[0.62, 0.44, 0.3],
+		[1, 1, 1],
+	];
+	for (const lamp of LAMPS) {
+		const seen = nightSight(...lamp);
+		for (let c = 0; c < 3; c++)
+			expect(Math.abs((seen[c] as number) - (lamp[c] as number))).toBeLessThan(0.5 / 255);
+	}
+});
+
+test('black stays black, and a brighter gray never comes out darker', () => {
+	expect(Math.max(...nightSight(0, 0, 0))).toBeLessThan(1e-3);
+	let last = [0, 0, 0];
+	for (let gray = 0; gray <= 1; gray += 1 / 255) {
+		const now = nightSight(gray, gray, gray);
+		for (let c = 0; c < 3; c++)
+			expect(now[c] as number).toBeGreaterThanOrEqual((last[c] as number) - 1e-6);
+		last = now;
+	}
+});
+
+test('the table holds the shift in the order that the engine reads', () => {
+	const { size, data } = nightEyeTable();
+	expect(data.length).toBe(size ** 3 * 3);
+	const [r, g, b] = [5, 2, 9];
+	const at = (r + size * (g + size * b)) * 3;
+	const wanted = nightSight(r / (size - 1), g / (size - 1), b / (size - 1));
+	for (let c = 0; c < 3; c++) expect(data[at + c]).toBeCloseTo(wanted[c] as number, 6);
+});
+
+test('the shift waits for the light to leave the sky, then grows with no way back until dawn', () => {
+	const share = (hours: number) =>
+		nightShare(timeOfDay(hours, { model: 'physical' }).atmosphere.sunPosition[1] as number);
+	for (let hours = 6; hours <= 18; hours += 0.25) expect(share(hours)).toBe(0);
+	let last = 0;
+	for (let hours = 18; hours <= 24; hours += 0.02) {
+		const now = share(hours);
+		expect(now).toBeGreaterThanOrEqual(last);
+		expect(now - last).toBeLessThan(0.05);
+		last = now;
+	}
+	expect(last).toBe(1);
+});

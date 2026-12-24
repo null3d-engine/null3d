@@ -13,9 +13,11 @@ import {
 	type CloudLayers,
 	type DirectionalLight,
 	type Environment,
+	type Lut,
 	type SketchContext,
 	timeOfDay,
 } from '@null3d/engine';
+import { nightEyeTable, nightShare } from './night-eye';
 
 /** The moods, as the HUD names them. `Auto` eases through the hours and loops. */
 export const MOODS = [
@@ -327,6 +329,13 @@ export interface StageOptions {
 	 * lit city. The faint stars drop out first. The default is 1.
 	 */
 	starScale?: number;
+	/**
+	 * How far the picture goes over to the way an eye sees in the dark once the sky's light is gone,
+	 * from 0 to 1: dim things lose color, red first, and lean to blue, and a lamp keeps its own. It
+	 * follows the sun in the sky, and takes the place of a color grading table of the scene's own.
+	 * The default is 0, which makes no table.
+	 */
+	nightEye?: number;
 	/** The minutes a whole day takes in Auto. The default is 4/3, a day in 80 seconds. */
 	minutesPerDay?: number;
 	/** The plain background color, in linear RGB, that shows while the sky is off. */
@@ -458,6 +467,7 @@ export function createMoods(
 		afterglow,
 		skyScale = 1,
 		starScale = 1,
+		nightEye = 0,
 	} = options;
 	const perDay = options.minutesPerDay ?? MINUTES_PER_DAY;
 	/** The scene's own weather over the hour's look, which its HUD may change. */
@@ -542,7 +552,7 @@ export function createMoods(
 				: { height: options.fogHeight.height, heightFalloff: options.fogHeight.falloff }),
 			...(options.fogCurve === undefined ? {} : { curve: options.fogCurve }),
 		},
-		post: { exposure: 1 },
+		post: { exposure: 1 } as { exposure: number; lut?: Lut | false; lutIntensity?: number },
 	};
 	/** False while any value still eases toward its target, so the frame writes the look again. */
 	let still = false;
@@ -552,6 +562,21 @@ export function createMoods(
 	 * their target while the scene holds the studio's look.
 	 */
 	let needsLook = false;
+
+	/** The table of night sight once it is made, for a scene that asks for it. */
+	let nightTable: Lut | undefined;
+	const nightTableArrives = nightEye
+		? ctx.assets.lutFromData(nightEyeTable()).then((made) => {
+				nightTable = made;
+				needsLook = true;
+			})
+		: undefined;
+	/** Puts a share of night sight into the look's post settings. By day the pass reads no table. */
+	const seeByNight = (share: number): void => {
+		if (!nightTable) return;
+		look.post.lut = share > 0 && nightTable;
+		look.post.lutIntensity = share * nightEye;
+	};
 
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
@@ -734,6 +759,7 @@ export function createMoods(
 			scene.setFog(look.fog);
 		}
 		look.post.exposure = current.exposure;
+		seeByNight(nightShare(current.sunPosition[1] as number));
 		post.set(look.post);
 	};
 
@@ -761,6 +787,7 @@ export function createMoods(
 			scene.setFog(look.fog);
 		}
 		look.post.exposure = 1;
+		seeByNight(0);
 		post.set(look.post);
 	};
 
@@ -882,7 +909,7 @@ export function createMoods(
 			apply();
 		},
 		async ready() {
-			await (mood === 'Studio' ? askRoom() : skyArrives);
+			await Promise.all([mood === 'Studio' ? askRoom() : skyArrives, nightTableArrives]);
 		},
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;
