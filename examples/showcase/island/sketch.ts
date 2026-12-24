@@ -765,7 +765,8 @@ export default defineSketch(
 		 */
 		const batches = 3;
 		let stood = 0;
-		// The page's loading card waits for the three, and for the light that the stage's maps give. A
+		// The page's loading card waits for the three, for the light that the stage's maps give and for
+		// the bounce light. The cloth stands before any of the three can end. A
 		// batch that failed fails the whole once all have ended, so an island without a part never
 		// chooses the quality preset.
 		let end: (failure?: unknown) => void = () => {};
@@ -802,7 +803,8 @@ export default defineSketch(
 			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
 			void settleTraffic().then(() => landed(), landed);
 		};
-		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
+		// A step that throws ends the wait as a failure, so the loading card never waits for ever.
+		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater).catch(end);
 		if (grownFirst) {
 			cloth = createIslandCloth(ctx, camera, wind);
 			const grown = await createTrees(ctx, camera, { wind });
