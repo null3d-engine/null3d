@@ -100,6 +100,12 @@ describe("the island's close look at its highest tower", () => {
 /** How far a route keeps from a solid object, in meters. */
 const SOLID_CLEARANCE = 0.5;
 
+/**
+ * The tops of Creek's garden models over their own foot, in meters at their own size, as the model
+ * files give them. The gate's counts the dragons on its ridge.
+ */
+const GARDEN_TOPS = { statue: 7.98, gate: 4.53, lantern: 2.78 } as const;
+
 /** An upright box about a place: its near and far corners in its own frame, and its turn about y. */
 interface Box {
 	readonly name: string;
@@ -182,11 +188,15 @@ describe('the routes miss the solid objects', () => {
 
 	it('the creek’s film keeps off the statue, the gate, the lanterns and the rocks', () => {
 		const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
-		// Each thing stands as an upright cylinder over its footprint, as tall as the camera could meet.
+		// Each thing stands as an upright cylinder over its footprint, as tall as its model.
 		const solids = [
-			{ name: 'statue', top: 8, ...statue },
-			{ name: 'gate', top: 6, ...gate },
-			...lanterns.map((lantern) => ({ name: 'lantern', top: 3, ...lantern })),
+			{ name: 'statue', top: GARDEN_TOPS.statue * statue.size, ...statue },
+			{ name: 'gate', top: GARDEN_TOPS.gate * gate.size, ...gate },
+			...lanterns.map((lantern) => ({
+				name: 'lantern',
+				top: GARDEN_TOPS.lantern * lantern.size,
+				...lantern,
+			})),
 			...rocks.map((rock) => ({ name: 'rock', top: 4 * rock.size, ...rock })),
 			...ring.map((rock) => ({ ...rock, name: 'rock', top: rock.top - rock.y })),
 		];
