@@ -109,6 +109,15 @@ If phones open the port, name the kinds of lighting that the original never uses
 
 Write `PORTING-REPORT.md` with the template in `references/verification.md`. It says what was ported, the parity results per view, and performance before and after. It also says what changed visually and why, and lists every feature left out with its workaround.
 
+### Phase 8: Offer the AAA look
+
+A port keeps the original's look, so do this only after the parity report. Offer the user the techniques that the original could not draw or did not use.
+
+1. Read `guides/aaa-look` in the engine docs. The null3d-develop skill has the same list.
+2. List every technique whose subject the scene contains, and say which ones the port has already.
+3. Offer the whole list. If the user accepts, turn all of them on, and leave turning off to the quality presets.
+4. Commit this step apart from the port, with new pictures. The parity images describe the port alone.
+
 ## 3. Differences that break ports
 
 | three.js habit | null3D way | Why |
