@@ -66,6 +66,7 @@ import {
 	JOB_TIMED_WORK,
 	type ListedFiles,
 	runPipelined,
+	type SketchCore,
 	SketchRunner,
 	startListedFiles,
 	UPLOAD_STALL_SECONDS,
@@ -521,6 +522,8 @@ interface FakeDrawing {
 	pageHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
 	onPreset?: (preset: string) => void;
+	/** The CPU time of each frame's draw, in ms, 0 without it. */
+	drawMs?: number;
 }
 
 /**
@@ -572,13 +575,13 @@ function drawFrames(
 			replaying = published;
 			replayEnd = performance.now() + drawing.replayMs;
 		}
-		for (const [recorder, ms] of [
-			[render, drawing.presentedMs],
-			[completion, drawing.completedMs],
+		for (const [recorder, ms, busy] of [
+			[render, drawing.presentedMs, drawing.drawMs ?? 0],
+			[completion, drawing.completedMs, 0],
 		] as const) {
 			recorder.begin(published);
 			recorder.interval(ms);
-			recorder.commit(0);
+			recorder.commit(busy);
 		}
 	}, 2);
 	return () => clearInterval(timer);
@@ -699,6 +702,7 @@ async function start(
 		device,
 		loadFrames,
 		answers,
+		threads = [['sketch-worker', [Role.Sketch, Role.Render]]],
 		hearAddons = onAddonChecked,
 		listed,
 		data,
@@ -751,6 +755,8 @@ async function start(
 		/** The page's ?load-frames= switch, or undefined for the engine to keep load-only frames on. */
 		loadFrames?: boolean;
 		answers?: GlueAnswers;
+		/** Each engine thread's name and the roles that it runs. */
+		threads?: SketchCore['threads'];
 		/** How the runner hears add-ons, which a worker gives as `onAddonChecked`. */
 		hearAddons?: (heard: (name: string) => void) => () => void;
 		/** The downloads of the sketch's list that the thread began before the runner. */
@@ -862,7 +868,7 @@ async function start(
 			sketchUrl: 'http://localhost/sketch.ts',
 			maxTargetFps,
 			calibrating,
-			threads: [['sketch-worker', [Role.Sketch, Role.Render]]],
+			threads,
 			showStats: (show) => log.push(`stats ${show}`),
 			twoStepProbe: false,
 			wantJobs,
@@ -5036,7 +5042,7 @@ describe('SketchRunner and quality presets', () => {
 							return 0;
 						},
 						recordFrame: () => {
-							marked ||= Atomics.load(control.slots, Slot.BuildingAhead) !== 0;
+							marked ||= Atomics.load(control.slots, Slot.BuildingAhead) === 1;
 							return 0;
 						},
 						setKeepSkyTiers: (keep: number) => {
@@ -5046,8 +5052,9 @@ describe('SketchRunner and quality presets', () => {
 					},
 				});
 				stopDrawing();
-				// The draw thread's watch sees no builds ahead once the start ends them.
-				expect(Atomics.load(control.slots, Slot.BuildingAhead)).toBe(0);
+				// The draw thread's watch sees no builds ahead once the start ends them, and the page
+				// sees that a pass ended.
+				expect(Atomics.load(control.slots, Slot.BuildingAhead)).toBe(stalled ? 0 : 2);
 				// It marks the builds ahead for that watch while they run, and only then.
 				expect(marked).toBe(!stalled);
 				// A start that builds nothing ahead keeps no sky tier for builds.
@@ -5879,6 +5886,50 @@ describe('SketchRunner and quality presets', () => {
 			}
 		},
 		scaledBudget(20_000),
+	);
+
+	it(
+		"counts a round's CPU work across the threads that run the sketch's step and the draw",
+		async () => {
+			/** The first round's CPU work, where the sketch's step takes 6 ms and the draw 6 ms. */
+			const cpuMs = async (threads: SketchCore['threads']) => {
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					() => ({
+						onUpdate: () => {
+							const until = performance.now() + 6;
+							while (performance.now() < until);
+						},
+					}),
+					{ calibrateOnCall: true },
+					{
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16, drawMs: 6 },
+						threads,
+					},
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					let ended = false;
+					void context.quality.calibrate().then(() => {
+						ended = true;
+					});
+					await play(runner, control, () => ended);
+					return updates.at(-1)?.check?.rounds[0]?.cpuMs ?? 0;
+				} finally {
+					stopDrawing();
+				}
+			};
+			// One thread runs both, so their times add up.
+			expect(await cpuMs([['sketch-worker', [Role.Sketch, Role.Render]]])).toBeGreaterThan(11);
+			// Each runs on its own thread, so the larger counts.
+			expect(
+				await cpuMs([
+					['sketch-worker', [Role.Sketch]],
+					['render-worker', [Role.Render]],
+				]),
+			).toBeLessThan(10);
+		},
+		scaledBudget(30_000),
 	);
 
 	it('calibrates nothing when the page checks no first run', async () => {

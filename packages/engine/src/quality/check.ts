@@ -18,6 +18,11 @@ export const CHECK_MAX_FPS = 60;
 /** A preset holds its target when the measured rate reaches this share of it. */
 export const CHECK_HOLD_SHARE = 0.9;
 /**
+ * The fewest frames that the GPU timer must time in a round for its mean to stand for the round's
+ * GPU work. A round times every frame; with fewer, as at a low rate, the delay stands in.
+ */
+export const CHECK_GPU_SAMPLES = 10;
+/**
  * A round misses clearly when its rate stays under this share of the hold line: a second round
  * could not make the preset hold, so it gets none. A round that misses by less gets its second
  * round, on the way up and on the way down. A first round in quiet runs read as low as 0.867 of
@@ -165,10 +170,14 @@ export interface PresetCheckRound {
 	gpuDelayMs?: number;
 	/**
 	 * The ms that the GPU took for each frame on average, from the GPU path's timer queries, where
-	 * the GPU path has them. It leaves out the waits that the delay counts.
+	 * the GPU path has them and they timed enough of the round's frames. It leaves out the waits
+	 * that the delay counts.
 	 */
 	gpuMs?: number;
-	/** The ms of CPU work for each frame on average: the sketch's step and the frame's draw. */
+	/**
+	 * The ms of CPU work for each frame on average: the sketch's step and the frame's draw, added
+	 * where one thread runs both, and the larger of the two where each has its own.
+	 */
 	cpuMs?: number;
 	/**
 	 * For a round of a first run's calibration that follows a switch to its preset: the ms from the

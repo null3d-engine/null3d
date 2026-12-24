@@ -185,7 +185,7 @@ export class GpuTimer {
 		this.slot = -1;
 		this.passes = 0;
 		this.renderMask = 0;
-		if (!this.recorder.timesGpu || this.drawn++ % sampleEvery !== 0) return;
+		if (!this.recorder.timesFrame(this.drawn++, sampleEvery)) return;
 		if (this.pending[this.next] !== 0) return;
 		this.slot = this.next;
 		this.frames[this.slot] = frame;

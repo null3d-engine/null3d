@@ -64,8 +64,8 @@ export const STALL_FLOOR_MS = 150;
 
 /**
  * Watches the gaps between the frames that the thread that draws takes while the calibration
- * builds the other presets' pipelines ahead, and marks the control slot of a stall at the first
- * gap that passes both the recent median by `STALL_PERCENT` and `STALL_FLOOR_MS`. A gap across a
+ * builds the other presets' pipelines ahead, and counts a stall in a control slot at each gap that
+ * passes both the recent median by `STALL_PERCENT` and `STALL_FLOOR_MS`. A gap across a
  * hidden page, or one in which a frame waited for its own pipelines, is no stall of the builds
  * ahead.
  */
@@ -93,10 +93,10 @@ export class BuildStallWatch {
 		if (
 			gap > STALL_FLOOR_MS &&
 			this.count > 0 &&
-			Atomics.load(this.slots, Slot.BuildingAhead) !== 0 &&
+			Atomics.load(this.slots, Slot.BuildingAhead) === 1 &&
 			gap * 100 > this.median() * STALL_PERCENT
 		)
-			Atomics.store(this.slots, Slot.BuildsAheadStall, 1);
+			Atomics.add(this.slots, Slot.BuildsAheadStall, 1);
 		this.gaps[this.count % STALL_GAPS] = gap;
 		this.count++;
 	}

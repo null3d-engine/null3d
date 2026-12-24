@@ -613,12 +613,13 @@ test('a preset that a slow display holds passes where its GPU work fits the full
 	).toMatchObject({ targetFps: 60, endedAt: 'low' });
 	// A phone's delay counts waits besides the GPU's work: where the GPU timer gives a time that
 	// fits, that time decides, and the delay alone would stop short.
-	const timed = async (gpuMs?: number) => {
+	const timed = async (gpuMs?: number, gpuEvery?: number) => {
 		const host = fakeCheckHost({
 			start: 'low',
 			refreshHz: 30,
 			busyMs: 17,
 			...(gpuMs !== undefined && { gpuMs }),
+			...(gpuEvery !== undefined && { gpuEvery }),
 			rates: { low: 30, medium: 30, high: 30 },
 		});
 		const result = await calibratePreset(host, {
@@ -633,16 +634,21 @@ test('a preset that a slow display holds passes where its GPU work fits the full
 	expect(fromTimer).toMatchObject({ endedAt: 'high' });
 	expect(fromTimer?.rounds[0]).toMatchObject({ gpuMs: 9, gpuDelayMs: 17 });
 	expect(await timed()).toMatchObject({ endedAt: 'low' });
+	// A timer that timed fewer than ten of a round's frames gives no figure, and the delay decides.
+	const fewSamples = await timed(9, 4);
+	expect(fewSamples).toMatchObject({ endedAt: 'low' });
+	expect(fewSamples?.rounds[0]?.gpuMs).toBeUndefined();
 	// A loop that its own CPU work holds to 30 a second reads as a 30 Hz display where it draws on
 	// the thread whose callbacks the meter reads, so its CPU work must fit 60's frame time too: the
-	// draw alone, or the draw with the sketch's step on the same frame.
-	const busy = (drawMs: number, stepMs?: number) =>
+	// draw and the sketch's step added where one thread runs both, else the larger of the two.
+	const busy = (drawMs: number, stepMs?: number, stepSharesDraw = true) =>
 		calibratePreset(
 			fakeCheckHost({
 				start: 'low',
 				refreshHz: 30,
 				busyMs: 5,
 				drawMs,
+				stepSharesDraw,
 				...(stepMs !== undefined && { stepMs }),
 				rates: { low: 30, medium: 30, high: 30 },
 			}),
@@ -653,6 +659,11 @@ test('a preset that a slow display holds passes where its GPU work fits the full
 	expect(cpuHeld?.rounds[0]?.cpuMs).toBeCloseTo(30, 0);
 	expect(await busy(8, 8)).toMatchObject({ endedAt: 'low' });
 	expect(await busy(4, 6)).toMatchObject({ endedAt: 'high' });
+	// Where each runs on its own thread, the two overlap.
+	const apart = await busy(8, 8, false);
+	expect(apart).toMatchObject({ endedAt: 'high' });
+	expect(apart?.rounds[0]?.cpuMs).toBeCloseTo(8, 0);
+	expect(await busy(4, 16, false)).toMatchObject({ endedAt: 'low' });
 	// A GPU that holds a phone's frames to 30 a second still steps down to Low.
 	const phone = fakeCheckHost({
 		start: 'medium',

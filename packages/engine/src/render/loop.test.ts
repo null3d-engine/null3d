@@ -130,6 +130,14 @@ describe('the render loop', () => {
 		call(1000 / DISPLAY_HZ);
 		call(600);
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+		// It counts each stall while the builds run, and none once a pass of them ended.
+		call(1000 / DISPLAY_HZ);
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
+		Atomics.store(slots, Slot.BuildingAhead, 2);
+		call(1000 / DISPLAY_HZ);
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
 	});
 
 	it('draws nothing at a callback that finds no new frame', () => {

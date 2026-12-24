@@ -53,7 +53,7 @@ export class WebGL2GpuTimer {
 	beginFrame(frame: number): void {
 		this.poll();
 		this.open = -1;
-		if (!this.recorder.timesGpu || this.drawn++ % SAMPLED_EVERY !== 0) return;
+		if (!this.recorder.timesFrame(this.drawn++, SAMPLED_EVERY)) return;
 		if (this.pending[this.next] !== 0) return;
 		const slot = this.next;
 		this.next = (slot + 1) % SLOTS;

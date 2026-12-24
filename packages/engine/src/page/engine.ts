@@ -3140,9 +3140,9 @@ async function startEngine(
 	/** The stored list of the first frame's pipelines, on a start that keeps one. */
 	let pipelineStore: PipelineStore | undefined;
 	/**
-	 * The stored note of builds ahead that stalled the frames, on a start that keeps the list. The
-	 * calibration's reports and the settled signal store it once the thread that draws measured a
-	 * stall.
+	 * The stored note of the stalls that builds ahead gave this sketch's starts, on a start that
+	 * keeps the list. The calibration's reports and the settled signal hand it this start's stalls,
+	 * as the thread that draws counts them.
 	 */
 	let stallNote: BuildStallNote | undefined;
 	/**
@@ -4182,7 +4182,7 @@ async function startEngine(
 			);
 			rendererSetup.keepBuilds = true;
 			if (!switches.freshBuilds) rendererSetup.earlyBuilds = pipelineStore.read();
-			// A start whose builds ahead stalled an earlier start's frames builds none.
+			// A start after enough stalls of earlier starts' builds ahead builds none.
 			stallNote = new BuildStallNote(sketchKey(sketchUrl));
 			stallNote.start(slots);
 		}

@@ -133,6 +133,7 @@ import {
 	RingFrames,
 	Role,
 	refreshRate,
+	stepSharesDraw,
 } from '../shared/metrics';
 import type { Recorder, ReplayProgram, ReplayResult } from '../shared/recording';
 import { jobTasks } from '../shared/task-host';
@@ -2115,6 +2116,7 @@ export class SketchRunner {
 			drawFrame,
 			uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
 			maxTargetFps,
+			stepSharesDraw: stepSharesDraw(this.sketch.threads),
 			pageDisplay: () => {
 				const { slots } = this.sketch.control;
 				const us = Atomics.load(slots, Slot.DisplayInterval);
@@ -2299,7 +2301,7 @@ export class SketchRunner {
 		}
 		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame)) {
 			this.prebuilding = false;
-			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 0);
+			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 2);
 			this.builtAhead = Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted);
 		}
 		// A preset that the player or the sketch picks leaves no calibration to switch.

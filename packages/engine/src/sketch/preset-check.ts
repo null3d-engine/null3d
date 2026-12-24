@@ -10,6 +10,7 @@
 
 import {
 	type CalibrationTiming,
+	CHECK_GPU_SAMPLES,
 	CHECK_SETTLE_FRAMES,
 	CHECK_SETTLE_INTERVAL_MS,
 	CHECK_SETTLE_WAIT_MS,
@@ -81,6 +82,8 @@ export interface CheckHost {
 	uploading(): boolean;
 	/** The highest target that the page's `targetFps` setting and the ?fps= switch allow. */
 	maxTargetFps: number;
+	/** True where one thread runs both the sketch's step and the frame's draw. */
+	readonly stepSharesDraw?: boolean;
 	/**
 	 * The page's latest reading of the display from its own frame callbacks, which the GPU does not
 	 * hold back: the rate in hertz, or 0 before the first, and the count of readings so far, 0 where
@@ -178,6 +181,15 @@ export function gpuDelayMs(host: CheckHost, completed: RingSums, fps: number): n
 	return gpuDelaySumMs(completed.sums, reportMs, 1000 / fps) / frames;
 }
 
+/**
+ * The CPU's work for each frame, from the draw's mean `drawMs` and the sketch's step's `stepMs`:
+ * added where one thread runs both, else the larger. Undefined without a draw's figure.
+ */
+function cpuWork(drawMs: number | undefined, stepMs: number, shared = false): number | undefined {
+	if (drawMs === undefined) return undefined;
+	return shared ? drawMs + stepMs : Math.max(drawMs, stepMs);
+}
+
 /** The mean busy time of the records that `sums` took in, in ms; undefined without records. */
 function meanBusyMs(sums: RingSums): number | undefined {
 	const records = sums.sums[SUM_RECORDS] as number;
@@ -207,7 +219,8 @@ export function checkStart(
 /**
  * Measures one sustained window of the preset that runs, after a short grace and while textures
  * upload, with the GPU's delay and the CPU's work for each frame, and the GPU's time from the
- * timer queries where the GPU path has them. The timer runs from the grace until the window ends.
+ * timer queries where the GPU path has them. The timer times every frame from the grace until the
+ * window ends.
  * A round during which the page was hidden measures again while `repeats` allows it, and gives null
  * otherwise. Undefined when the engine stopped.
  */
@@ -225,11 +238,11 @@ export async function measure(
 	timing: CheckTiming,
 	repeats = () => true,
 ): Promise<PresetCheckRound | null | undefined> {
-	sampleGpuTimes(host.metrics, true);
+	sampleGpuTimes(host.metrics, true, true);
 	try {
 		return await measureWindow(host, timing, repeats);
 	} finally {
-		sampleGpuTimes(host.metrics, false);
+		sampleGpuTimes(host.metrics, false, true);
 	}
 }
 
@@ -257,9 +270,9 @@ async function measureWindow(
 			return null;
 		}
 		const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
-		const gpuMs = meanBusyMs(gpu);
-		const drawMs = meanBusyMs(presented);
-		const cpuMs = drawMs === undefined ? undefined : drawMs + (meanBusyMs(sketch) ?? 0);
+		const gpuMs =
+			(gpu.sums[SUM_RECORDS] as number) >= CHECK_GPU_SAMPLES ? meanBusyMs(gpu) : undefined;
+		const cpuMs = cpuWork(meanBusyMs(presented), meanBusyMs(sketch) ?? 0, host.stepSharesDraw);
 		return {
 			preset: host.preset,
 			presentedFps: rateOf(presented),

@@ -98,51 +98,64 @@ describe('the stored pipeline list', () => {
 
 describe('BuildStallNote', () => {
 	const SAFARI = JSON.stringify(['1.0.0', 'Safari 18']);
-	it('skips the builds ahead of a later start with the same engine and browser', () => {
-		const { storage } = memoryStorage();
-		expect(new BuildStallNote(SKETCH, SAFARI, storage).read()).toBe(false);
-		new BuildStallNote(SKETCH, SAFARI, storage).save();
-		expect(new BuildStallNote(SKETCH, SAFARI, storage).read()).toBe(true);
-		// Another sketch measures its own builds.
-		expect(new BuildStallNote(`${SKETCH}?other`, SAFARI, storage).read()).toBe(false);
+
+	/**
+	 * One visit with the note: `stalls` frames stall while its builds ahead run, and `ended` says
+	 * that a pass of them ended. Returns whether the visit's start was marked to build none ahead.
+	 */
+	const visit = (storage: Storage, stalls: number, ended = true, facts = SAFARI) => {
+		const { slots } = controlViews(createControlBuffer(false));
+		const note = new BuildStallNote(SKETCH, facts, storage);
+		note.start(slots);
+		const skipped = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
+		if (!skipped) {
+			Atomics.store(slots, Slot.BuildingAhead, 1);
+			note.follow(slots);
+			for (let k = 0; k < stalls; k++) {
+				Atomics.add(slots, Slot.BuildsAheadStall, 1);
+				note.follow(slots);
+			}
+			if (ended) Atomics.store(slots, Slot.BuildingAhead, 2);
+			note.follow(slots);
+		}
+		return skipped;
+	};
+
+	it("stores no note for one stall, as a Chrome start's long pause gives, and a clean start clears it", () => {
+		const { items, storage } = memoryStorage();
+		expect(visit(storage, 1)).toBe(false);
+		// The next start builds ahead again, and its builds end with no stall.
+		expect(visit(storage, 0)).toBe(false);
+		expect(items.size).toBe(0);
+		expect(visit(storage, 1)).toBe(false);
+		expect(visit(storage, 0)).toBe(false);
 	});
 
-	it("marks the next visit's stall at its start, and stores a stall that a start measured once", () => {
-		const { items, storage } = memoryStorage();
-		const visit = () => {
-			const { slots } = controlViews(createControlBuffer(false));
-			const note = new BuildStallNote(SKETCH, SAFARI, storage);
-			note.start(slots);
-			return { slots, note };
-		};
-		const first = visit();
-		expect(Atomics.load(first.slots, Slot.BuildsAheadStall)).toBe(0);
-		first.note.follow(first.slots);
-		expect(items.size).toBe(0);
-		Atomics.store(first.slots, Slot.BuildsAheadStall, 1);
-		first.note.follow(first.slots);
-		expect(items.size).toBe(1);
-		// The next visit builds nothing ahead from its start.
-		expect(Atomics.load(visit().slots, Slot.BuildsAheadStall)).toBe(1);
-		// A new browser measures again.
+	it("skips the builds ahead after a stall in each of two starts, or two in one, as WebKit's give", () => {
+		const twice = memoryStorage();
+		expect(visit(twice.storage, 1)).toBe(false);
+		expect(visit(twice.storage, 1)).toBe(false);
+		expect(visit(twice.storage, 0)).toBe(true);
+		const inOne = memoryStorage();
+		expect(visit(inOne.storage, 3)).toBe(false);
+		expect(visit(inOne.storage, 0)).toBe(true);
+		// Another sketch measures its own builds.
 		const { slots } = controlViews(createControlBuffer(false));
-		new BuildStallNote(SKETCH, JSON.stringify(['1.0.0', 'Safari 19']), storage).start(slots);
+		new BuildStallNote(`${SKETCH}?other`, SAFARI, inOne.storage).start(slots);
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
 	});
 
 	it('forgets the note for a new browser, which may build without a stall', () => {
 		const { items, storage } = memoryStorage();
-		new BuildStallNote(SKETCH, SAFARI, storage).save();
-		const updated = JSON.stringify(['1.0.0', 'Safari 19']);
-		expect(new BuildStallNote(SKETCH, updated, storage).read()).toBe(false);
+		visit(storage, 2);
+		expect(visit(storage, 0, true, JSON.stringify(['1.0.0', 'Safari 19']))).toBe(false);
 		expect(items.size).toBe(0);
-		expect(new BuildStallNote(SKETCH, SAFARI, storage).read()).toBe(false);
+		expect(visit(storage, 0)).toBe(false);
 	});
 
 	it('counts storage that refuses as holding no note', () => {
 		const { storage } = memoryStorage(true);
-		const note = new BuildStallNote(SKETCH, SAFARI, storage);
-		note.save();
-		expect(note.read()).toBe(false);
+		expect(visit(storage, 2)).toBe(false);
+		expect(visit(storage, 0)).toBe(false);
 	});
 });

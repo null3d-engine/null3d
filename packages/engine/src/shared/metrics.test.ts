@@ -29,6 +29,8 @@ import {
 	SUM_PHASES,
 	SUM_RECORDS,
 	sampleFrames,
+	sampleGpuTimes,
+	stepSharesDraw,
 	threadRoles,
 	UNTIMED,
 } from './metrics';
@@ -901,5 +903,29 @@ describe('SAMPLED_EVERY', () => {
 			for (let k = 0; k < interval; k++) phases.add((k * SAMPLED_EVERY) % interval);
 			expect([interval, phases.size]).toEqual([interval, interval]);
 		}
+	});
+});
+
+describe('the GPU timer and the threads of a round', () => {
+	it('times one frame in a sampled run, and every frame while a reader asks for each', () => {
+		const buffer = createMetricsBuffer(false, 0);
+		const gpu = new FrameRecorder(buffer, Role.Gpu);
+		const timed = () => [0, 1, 2, 3, 4].filter((drawn) => gpu.timesFrame(drawn, 2));
+		expect(timed()).toEqual([]);
+		sampleGpuTimes(buffer, true);
+		expect(timed()).toEqual([0, 2, 4]);
+		sampleGpuTimes(buffer, true, true);
+		expect(timed()).toEqual([0, 1, 2, 3, 4]);
+		sampleGpuTimes(buffer, false, true);
+		expect(timed()).toEqual([0, 2, 4]);
+	});
+
+	it("knows where one thread runs both the sketch's step and the draw", () => {
+		const mode = (latency: string, renderThread: string) =>
+			stepSharesDraw(threadRoles({ latency, renderThread, jobWorkers: 1 }));
+		expect(mode('single', 'main')).toBe(true);
+		expect(mode('low', 'sketch-worker')).toBe(true);
+		expect(mode('normal', 'render-worker')).toBe(false);
+		expect(mode('normal', 'main')).toBe(false);
 	});
 });

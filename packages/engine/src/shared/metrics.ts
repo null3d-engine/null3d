@@ -43,6 +43,16 @@ export function threadRoles(mode: {
 	return threads;
 }
 
+/**
+ * True where one of the engine's `threads`, each with the roles that it runs as `threadRoles` gives
+ * them, runs both the sketch's step and the frame's draw.
+ */
+export function stepSharesDraw(threads: Iterable<readonly [string, readonly number[]]>): boolean {
+	for (const [, roles] of threads)
+		if (roles.includes(Role.Sketch) && roles.includes(Role.Render)) return true;
+	return false;
+}
+
 export const PHASE_NAMES = [
 	'update',
 	'commands',
@@ -226,6 +236,11 @@ const REPORT_MS = DRAWING_START + DRAWING_STEPS.length;
  * headroom: the GPU timer runs for them, while the other costly figures stay off.
  */
 const GPU_TIMES = 2 * (REPORT_MS + 1);
+/**
+ * Int32 word of the readers that want the GPU timer on every frame, such as a calibration's round,
+ * whose short window would hold too few of the sampled frames.
+ */
+const GPU_EVERY = GPU_TIMES + 1;
 const HEADER_WORDS = GPU_TIMES + 2;
 const WRITTEN = HEADER_WORDS;
 
@@ -293,9 +308,14 @@ export function sampleFrames(buffer: ArrayBufferLike, on: boolean): void {
 	sample(header, FIGURES, on);
 }
 
-/** Turns the GPU's frame times on or off for one reader that wants them alone. */
-export function sampleGpuTimes(buffer: ArrayBufferLike, on: boolean): void {
-	sample(new Int32Array(buffer, 0, HEADER_WORDS), GPU_TIMES, on);
+/**
+ * Turns the GPU's frame times on or off for one reader that wants them alone. With `everyFrame`,
+ * the timer times every frame while the reader wants it, not one in `SAMPLED_EVERY`.
+ */
+export function sampleGpuTimes(buffer: ArrayBufferLike, on: boolean, everyFrame = false): void {
+	const header = new Int32Array(buffer, 0, HEADER_WORDS);
+	sample(header, GPU_TIMES, on);
+	if (everyFrame) sample(header, GPU_EVERY, on);
 }
 
 /**
@@ -422,6 +442,19 @@ export class FrameRecorder {
 	get timesGpu(): boolean {
 		const { header } = this.views;
 		return Atomics.load(header, MEASURING) !== 0 || Atomics.load(header, GPU_TIMES) !== 0;
+	}
+
+	/** True while a reader wants the GPU timer on every frame. */
+	get timesEveryFrame(): boolean {
+		return Atomics.load(this.views.header, GPU_EVERY) !== 0;
+	}
+
+	/**
+	 * True when the GPU timer times the drawn frame whose count from 0 is `drawn`: while a reader
+	 * wants GPU times, every frame where a reader asks for every one, else one in `every`.
+	 */
+	timesFrame(drawn: number, every: number): boolean {
+		return this.timesGpu && drawn % (this.timesEveryFrame ? 1 : every) === 0;
 	}
 
 	/**

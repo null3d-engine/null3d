@@ -101,17 +101,38 @@ export class PipelineStore {
 }
 
 const STALL_PREFIX = 'null3d.builds-ahead-stall:';
+/**
+ * The stalls of the builds ahead, over the starts that the note counts, after which a start builds
+ * none ahead. One stall can come from a long upload or garbage collection in a browser whose
+ * builds never stall, so it stops the builds of its own start alone.
+ */
+export const STALLS_TO_SKIP = 2;
+
+/** What the note keeps for a sketch. */
+interface StoredStalls {
+	/** The engine's version and the user agent, as one text. */
+	facts: string;
+	/** The stalls that the starts counted, each start's at most `STALLS_TO_SKIP`. */
+	stalls: number;
+}
 
 /**
- * The note that builds ahead stalled the frames of a sketch's start, kept in the page's
- * localStorage, so a later start of it skips them at once. The note holds the engine's version and
- * the browser's user agent: a start with others forgets it, as a new engine or browser may build in
- * the background without a stall.
+ * The note of the stalls that builds ahead gave a sketch's starts, kept in the page's localStorage.
+ * Once the starts counted `STALLS_TO_SKIP` stalls, in one start or over several, a later start
+ * builds nothing ahead from its start. A start whose builds ahead ended with no stall clears the
+ * count. The note holds the engine's version and the browser's user agent: a start with others
+ * forgets it, as a new engine or browser may build in the background without a stall. The thread
+ * that draws counts this start's stalls in a control slot, and the sketch marks its builds ahead in
+ * another, 2 once a pass of them ended.
  */
 export class BuildStallNote {
 	private readonly key: string;
-	/** True once the note stands for this start: read at its start, or stored after its stall. */
-	private noted = false;
+	/** The stalls that earlier starts counted. */
+	private readonly before: number;
+	/** The count that this start stored last. */
+	private stored: number;
+	/** True when an earlier start's note marked the stall, so this start measures nothing. */
+	private skips = false;
 
 	/**
 	 * `sketch` names the sketch, as `sketchKey` gives it. `facts` stand in for the engine's version
@@ -123,39 +144,56 @@ export class BuildStallNote {
 		private readonly storage: Storage | undefined = pageStorage(),
 	) {
 		this.key = STALL_PREFIX + sketch;
+		this.before = this.read();
+		this.stored = this.before;
 	}
 
-	/** True when an earlier start with the same facts stored a stall. Other facts clear the note. */
-	read(): boolean {
+	/** Marks the stall in the control `slots` where earlier starts counted enough of them. */
+	start(slots: Int32Array): void {
+		if (this.before < STALLS_TO_SKIP) return;
+		this.skips = true;
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+	}
+
+	/**
+	 * Follows this start's stalls in the control `slots`: it adds them to the count, or clears the
+	 * count once a pass of builds ahead ended with none.
+	 */
+	follow(slots: Int32Array): void {
+		if (this.skips) return;
+		const stalls = Atomics.load(slots, Slot.BuildsAheadStall);
+		const count =
+			stalls > 0
+				? this.before + Math.min(stalls, STALLS_TO_SKIP)
+				: Atomics.load(slots, Slot.BuildingAhead) === 2
+					? 0
+					: this.stored;
+		if (count === this.stored) return;
+		this.stored = count;
+		this.write(count);
+	}
+
+	/** The stalls that earlier starts with the same facts counted. Other facts clear the note. */
+	private read(): number {
 		try {
 			const text = this.storage?.getItem(this.key);
-			if (text === null || text === undefined) return false;
-			if (text === this.facts) return true;
+			if (!text) return 0;
+			const stored = JSON.parse(text) as Partial<StoredStalls> | null;
+			if (stored?.facts === this.facts && typeof stored.stalls === 'number') return stored.stalls;
 			this.storage?.removeItem(this.key);
 		} catch {
 			// Storage that cannot be read holds no note.
 		}
-		return false;
+		return 0;
 	}
 
-	/** Marks the stall in the control `slots` where an earlier start stored one. */
-	start(slots: Int32Array): void {
-		if (!this.read()) return;
-		this.noted = true;
-		Atomics.store(slots, Slot.BuildsAheadStall, 1);
-	}
-
-	/** Stores the note once the control `slots` show a stall that this start measured. */
-	follow(slots: Int32Array): void {
-		if (this.noted || Atomics.load(slots, Slot.BuildsAheadStall) === 0) return;
-		this.noted = true;
-		this.save();
-	}
-
-	/** Stores that this start's builds ahead stalled its frames. */
-	save(): void {
+	private write(stalls: number): void {
 		try {
-			this.storage?.setItem(this.key, this.facts);
+			if (stalls === 0) this.storage?.removeItem(this.key);
+			else {
+				const stored: StoredStalls = { facts: this.facts, stalls };
+				this.storage?.setItem(this.key, JSON.stringify(stored));
+			}
 		} catch {
 			// The next start measures the builds ahead again.
 		}

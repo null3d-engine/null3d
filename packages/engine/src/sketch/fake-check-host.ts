@@ -5,7 +5,7 @@
 
 import type { CalibrationTiming, PresetCheck } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
-import { createMetricsBuffer, FrameRecorder, Role } from '../shared/metrics';
+import { createMetricsBuffer, FrameRecorder, Role, SAMPLED_EVERY } from '../shared/metrics';
 import type { CheckHost } from './preset-check';
 
 /** The clock's step in ms while pipelines build. */
@@ -62,6 +62,13 @@ export interface HostOptions {
 	 * without it, no timer.
 	 */
 	gpuMs?: number;
+	/**
+	 * The timer times one frame in this many while a reader asks for every frame, as a timer whose
+	 * readbacks lag; 1 without it. Otherwise it times one in `SAMPLED_EVERY`.
+	 */
+	gpuEvery?: number;
+	/** True where one thread runs both the sketch's step and the frame's draw. */
+	stepSharesDraw?: boolean;
 	/** The CPU time of each frame's draw, in ms, 1 without it. */
 	drawMs?: number;
 	/** The CPU time of the sketch's step for each frame, in ms; without it, no records. */
@@ -207,7 +214,8 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			completed.begin(frame);
 			completed.interval(completedInterval);
 			completed.commit(options.busyMs ?? 1);
-			if (options.gpuMs !== undefined && gpu.timesGpu) {
+			const lags = gpu.timesEveryFrame && frame % (options.gpuEvery ?? 1) !== 0;
+			if (options.gpuMs !== undefined && gpu.timesFrame(frame, SAMPLED_EVERY) && !lags) {
 				gpu.begin(frame);
 				gpu.commit(options.gpuMs);
 			}
@@ -219,6 +227,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		},
 		uploading: () => false,
 		maxTargetFps: options.maxTargetFps ?? 60,
+		stepSharesDraw: options.stepSharesDraw,
 		pageDisplay: options.page
 			? () => {
 					const {
