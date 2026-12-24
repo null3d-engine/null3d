@@ -47,6 +47,13 @@ const SOFTWARE_FIRST_FRAME_MS = 300_000;
  * settles the same way at any size.
  */
 const SOFTWARE_WINDOW = { width: 640, height: 400 };
+/**
+ * How many loads the software GPU allows: a cold load that may run out the page's limit, and the
+ * load after it.
+ */
+const SOFTWARE_LOADS = 2;
+/** How many times the card check opens a demo. */
+const LOADS = SOFTWARE_GPU ? SOFTWARE_LOADS : 1;
 /** How often the test reads the page's state. */
 const POLL_MS = 250;
 /**
@@ -81,7 +88,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const firstFrameMs = SOFTWARE_GPU
 				? SOFTWARE_FIRST_FRAME_MS
 				: (demo.timeoutSeconds ?? 0) * 1000 || FIRST_FRAME_MS;
-			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + 30_000 + CLOSE_MS);
+			test.setTimeout(LOADS * (firstFrameMs + AFTER_FIRST_FRAME_MS) + 30_000 + CLOSE_MS);
 			// Each demo opens in a browser of its own, which closes with the test. On CI's software
 			// GPU, the browser that had shown the terrain demo on WebGL2 opened no new context for the
 			// next test in the same worker, which timed out before it started.
@@ -112,10 +119,9 @@ async function checkCard(
 	});
 	page.on('pageerror', (error) => faults.push(error.message));
 	const url = `/examples/index.html?demo=${name}&preset=${PRESET}&gpu=${gpu}`;
-	const loads = SOFTWARE_GPU ? 2 : 1;
 	let state: CardState | undefined;
 	let reading = '';
-	for (let load = 1; load <= loads; load++) {
+	for (let load = 1; load <= LOADS; load++) {
 		warnings.length = 0;
 		faults.length = 0;
 		if (load === 1) await page.goto(url);
