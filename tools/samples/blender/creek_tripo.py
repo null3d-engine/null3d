@@ -41,7 +41,8 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
+from mathutils.kdtree import KDTree
 
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
@@ -153,7 +154,12 @@ STATUE = dict(
 # times, so the pits read; its moss keeps `moss_darken` of its lightness, white specks fade
 # to pale gray-green, and its foot darkens below `foot` of its height. `flatten` lowers moss that
 # Tripo3D built as spikes to that share of its height above its rim, after smoothing it, and
-# `wide` keeps the boulder's width within that many times its height.
+# `wide` keeps the boulder's width within that many times its height. Its shape is rebuilt as one
+# closed skin of squares, `skin` of its height wide, so no triangle folds over when it is reduced.
+# The skin's flat underside bulges down by `round` of the height, so no cut shows on a slope or under
+# a tipped stone. The skin is worn smooth `wear` times, then takes a weathered relief: each (size, depth) pair of
+# `weather`, as shares of the height, raises broken bumps that wide and that deep.
+ROUND = dict(round=0.14, wear=6, weather=((0.16, 0.012), (0.06, 0.005), (0.025, 0.002)), limits=(0.04, 0.07, 0.14))
 MODELS = {
     'lantern': dict(file='model.glb', turn=-90.0, height=2.8, sink=0.03, triangles=1500, levels=(0.6, 0.3),
                     texture=512, darken=0.6, stone_vivid=1.5, moss_edge=(0.35, 0.75), moss=(0.99, 1.0, 0.82),
@@ -167,13 +173,15 @@ MODELS = {
     'dragon': dict(file='model.glb', turn=180.0, height=0.9, sink=0.01, triangles=3000, levels=(0.55, 0.25),
                    texture=512, base_cut=0.02, base=(0.16, 0.16), darken=0.8, joints=1.5, glaze=0.4,
                    teeth=1.25, glaze_rgb=(0.07, 0.30, 0.28), glaze_mix=0.95),
-    'boulder-1': dict(file='model.glb', turn=0.0, height=4.0, sink=0.12, triangles=1500, levels=(0.6, 0.3),
-                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=1.0, foot=0.08, specks=True),
-    'boulder-2': dict(file='model.glb', turn=0.0, height=2.4, sink=0.08, triangles=1500, levels=(0.6, 0.3),
-                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.72, foot=0.08, specks=True),
-    'boulder-3': dict(file='model.glb', turn=0.0, height=0.9, sink=0.04, triangles=1500, levels=(0.6, 0.4),
+    'boulder-1': dict(file='model.glb', turn=0.0, height=4.0, sink=0.12, triangles=12000, levels=(0.3, 0.1, 0.035),
+                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=1.0, foot=0.08, specks=True, skin=0.009, **ROUND),
+    'boulder-2': dict(file='model.glb', turn=0.0, height=2.4, sink=0.08, triangles=12000, levels=(0.3, 0.1, 0.035),
+                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.72, foot=0.08, specks=True, skin=0.009, **ROUND),
+    'boulder-3': dict(file='model.glb', turn=0.0, height=0.9, sink=0.04, triangles=8000, levels=(0.35, 0.15, 0.06),
                       texture=512, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.62, foot=0.08, specks=False,
-                      flatten=0.35, wide=(1.6, 2.0)),
+                      flatten=0.35, wide=(1.6, 2.0), skin=0.012, **ROUND,
+                      lean=(0.16, -0.07), breaks=(((0.8, 0.45, 0.55), 0.66), ((-0.35, -0.9, 0.25), 0.8), ((-0.9, 0.5, -0.1), 0.86)),
+                      cracks=(((0.95, -0.3), -0.35, 0.045, 0.16),)),
 }
 
 # The weathered bronze. The raw color is the base: its hue and color strength stay, cyan on the
@@ -512,6 +520,115 @@ def decimated(obj, triangles, name):
     mesh.name = name
     mesh.shade_smooth()
     return copy
+
+
+def closed_skin(obj, voxel):
+    """
+    A copy of the mesh rebuilt as one closed skin of even squares, `voxel` meters wide. The raw mesh of
+    a rock crosses itself in its cracks, and a reduction turns those places into folded triangles.
+    """
+    copy = link(bpy.data.objects.new(f'{obj.name}-skin', obj.data.copy()))
+    mod = copy.modifiers.new('remesh', 'REMESH')
+    mod.mode = 'VOXEL'
+    mod.voxel_size = voxel
+    mesh = bpy.data.meshes.new_from_object(copy.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    old = copy.data
+    copy.modifiers.clear()
+    copy.data = mesh
+    bpy.data.meshes.remove(old)
+    return copy
+
+
+def marked(obj, high, color):
+    """
+    Gives each vertex the raw stone's marks as a color, for a scene that draws the stone with a rock of
+    its own: its moss in red, its pale lichen in green, and in blue how far the surface curves in,
+    from a ridge at 0 over a flat at one half to a hollow at 1.
+    """
+    raw = vertex_colors_of(high, color)
+    pale = smoothstep(0.42, 0.62, raw.min(axis=1)) * (1 - smoothstep(0.2, 0.35, strength_of(raw)))
+    tree = KDTree(len(high.data.vertices))
+    for k, v in enumerate(high.data.vertices):
+        tree.insert(v.co, k)
+    tree.balance()
+    near = np.array([tree.find(v.co)[1] for v in obj.data.vertices])
+    even = link(bpy.data.objects.new('even', obj.data.copy()))
+    smooth_where(even, np.ones(len(near), bool), 12)
+    normals = np.empty(len(near) * 3, np.float32)
+    obj.data.vertices.foreach_get('normal', normals)
+    curve = np.einsum('ij,ij->i', vertices_of(even) - vertices_of(obj), normals.reshape(-1, 3))
+    bpy.data.objects.remove(even)
+    marks = np.ones((len(near), 4), np.float32)
+    marks[:, 0] = mossy(raw)[near]
+    marks[:, 1] = pale[near]
+    marks[:, 2] = np.clip(0.5 + 0.25 * curve / max(float(np.abs(curve).mean()), 1e-6), 0, 1)
+    attr = obj.data.color_attributes.new('Marks', 'FLOAT_COLOR', 'POINT')
+    attr.data.foreach_set('color', marks.ravel())
+    obj.data.color_attributes.active_color = attr
+
+
+def rounded_foot(obj, depth):
+    """
+    Rounds the flat underside of a closed skin down by `depth` meters at its middle, so a stone that
+    stands tipped or on a slope shows no cut. The push fades out up the lowest part of the sides and
+    toward the outline, so nothing tears.
+    """
+    co = vertices_of(obj)
+    low = co[:, 2].min()
+    near = co[:, 2] < low + depth
+    out = co[near, :2] - (co[near, :2].min(axis=0) + co[near, :2].max(axis=0)) / 2
+    angle, reach = np.arctan2(out[:, 1], out[:, 0]), np.hypot(out[:, 0], out[:, 1])
+    # The foot's own outline: how far it reaches in each direction.
+    turns = np.linspace(-math.pi, math.pi, 37)
+    slot = np.clip(np.digitize(angle, turns) - 1, 0, 35)
+    outline = np.array([reach[slot == k].max(initial=1e-3) for k in range(36)])
+    share = np.clip(reach / np.interp(angle, (turns[:-1] + turns[1:]) / 2, outline, period=2 * math.pi), 0, 1)
+    height = (co[near, 2] - low) / depth
+    co[near, 2] -= depth * (1 - height) * np.sqrt(1 - share**2)
+    set_vertices(obj, co)
+
+
+def weathered(obj, height, weather):
+    """Raises the broken relief of weathered stone along the mesh's normals, one layer of noise per size."""
+    mesh = obj.data
+    normals = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get('normal', normals)
+    co = vertices_of(obj)
+    lift = np.zeros(len(co), np.float32)
+    for size, depth in weather:
+        at = co / (size * height)
+        # A ridge where the noise crosses zero, and a hollow between: planes that meet in soft edges.
+        lift += np.array([0.5 - 2 * abs(noise.noise(Vector(p))) for p in at.tolist()], np.float32) * depth * height
+    set_vertices(obj, co + normals.reshape(-1, 3) * lift[:, None])
+
+
+def unfold(obj, rounds=40):
+    """
+    Relaxes the corners of every triangle that faces away from the surface round it, until none is
+    left. A sliver or a flap that no relaxing opens closes along its shortest edge. The build stops
+    when the rounds run out first, since such a triangle shows as a sharp dent.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    folded = []
+    for k in range(rounds):
+        bm.normal_update()
+        folded = [f for f in bm.faces if f.normal.dot(sum((v.normal for v in f.verts), Vector()).normalized()) < 0.5]
+        if not folded:
+            break
+        if k % 10 == 9:
+            shortest = list(dict.fromkeys(min(f.edges, key=lambda e: e.calc_length()) for f in folded))
+            bmesh.ops.collapse(bm, edges=shortest, uvs=True)
+            bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=list(bm.edges))
+            bmesh.ops.triangulate(bm, faces=list(bm.faces))
+            continue
+        corners = list(dict.fromkeys(v for f in folded for v in f.verts))
+        bmesh.ops.smooth_vert(bm, verts=corners, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.shade_smooth()
+    if folded:
+        raise SystemExit(f'{obj.name} keeps {len(folded)} folded triangles')
 
 
 def unwrap(obj):
@@ -1321,6 +1438,36 @@ def flatten_moss(obj, color, spec):
     return int(moss.sum())
 
 
+def broken(obj, spec):
+    """
+    Breaks a rock that is too even: leans its top by `lean` of the height over its width, breaks
+    pieces off along `breaks`, each a direction and how far out its face stands as a share of the
+    rock's reach that way, and opens `cracks`, each a level direction across the crack, its place,
+    its width and its depth as shares of the height. The rock then keeps its height.
+    """
+    co = vertices_of(obj)
+    height = float(np.ptp(co[:, 2]))
+    middle = (co.min(axis=0) + co.max(axis=0)) / 2
+    p = co - middle
+    up = (p[:, 2] / height + 0.5)[:, None]
+    p[:, 2:] += up * (p[:, :2] @ np.array(spec['lean'], np.float32))[:, None]
+    for way, place in spec['breaks']:
+        way = np.array(way, np.float32) / np.linalg.norm(way)
+        over = p @ way
+        over = np.maximum(over - place * over.max(), 0)
+        # The face keeps a little of the old roundness, so its rim is worn rather than cut.
+        p -= 0.88 * over[:, None] * way
+    for way, place, width, depth in spec['cracks']:
+        way = np.array([*way, 0], np.float32) / np.linalg.norm(way)
+        along = np.array([-way[1], way[0], 0], np.float32)
+        wander = np.array([noise.noise(Vector((float(a), float(b), 0))) for a, b in zip(p @ along / (0.4 * height), p[:, 2] / (0.4 * height))], np.float32)
+        away = (p @ way - (place + 0.12 * wander) * height) / (width * height)
+        inward = p / np.maximum(np.linalg.norm(p, axis=1), 1e-6)[:, None]
+        p -= inward * (depth * height * np.exp(-away**2) * smoothstep(0.25, 0.7, up[:, 0]))[:, None]
+    co = p + middle
+    set_vertices(obj, standing(co, spec['height'], 0.0, -spec['sink'])(co))
+
+
 def cut_away(bm, faces, point, normal):
     """
     Cuts the faces with the plane through `point` along `normal` and removes what lies on the
@@ -1671,7 +1818,7 @@ def repaint_model(name, spec, maps, rng):
 
 
 def finish_model(name, spec, raw, rng):
-    """One of the garden's other models, with two lower levels, their errors, and its figures."""
+    """One of the garden's other models, with its lower levels, their errors, and its figures."""
     high, color, normal = import_raw(os.path.join(raw, name, spec['file']), name)
     figures = dict(raw_triangles=triangles_of(high))
     if 'base_cut' in spec:
@@ -1684,13 +1831,25 @@ def finish_model(name, spec, raw, rng):
         figures['base_trimmed'] = trim_base(high, spec)
     if 'flatten' in spec:
         figures['moss_flattened'] = flatten_moss(high, color, spec)
+    if 'breaks' in spec:
+        broken(high, spec)
     if name == 'lantern':
         smooth_where(high, mossy(vertex_colors_of(high, color)) > 0.5, spec['smooth'])
         # The cap's edge, chipped in the raw mesh, is smoothed too: its last `rim` meters.
         on_cap, _, _, out, apothem = cap_shape(spec, vertices_of(high))
         smooth_where(high, (on_cap > 0.5) & (out > apothem - spec['rim']), spec['smooth'])
     figures['pits_filled'] = fill_pits(high)
-    model = decimated(high, spec['triangles'], name)
+    if 'skin' in spec:
+        skin = closed_skin(high, spec['skin'] * spec['height'])
+        rounded_foot(skin, spec['round'] * spec['height'])
+        smooth_where(skin, np.ones(len(skin.data.vertices), bool), spec['wear'])
+        weathered(skin, spec['height'], spec['weather'])
+        model = decimated(skin, spec['triangles'], name)
+        bpy.data.objects.remove(skin)
+        unfold(model)
+        marked(model, high, color)
+    else:
+        model = decimated(high, spec['triangles'], name)
     unwrap(model)
     maps = bake_maps(high, model, color, normal, spec['texture'], bake_color=True)
     painted, roughness, metal, occlusion = repaint_model(name, spec, maps, rng)
@@ -1704,8 +1863,14 @@ def finish_model(name, spec, raw, rng):
         roughness=0.9,
         tint=False,
     ))
-    levels, errors = levels_of(name, model, lambda k: decimated(
-        model, round(spec['triangles'] * spec['levels'][k - 1]), f'{name}-{k}'), spec['height'], LEVEL_ERROR_LIMIT, 0.0)
+
+    def level(k):
+        made = decimated(model, round(spec['triangles'] * spec['levels'][k - 1]), f'{name}-{k}')
+        if 'skin' in spec:
+            unfold(made)
+        return made
+
+    levels, errors = levels_of(name, model, level, spec['height'], spec.get('limits', LEVEL_ERROR_LIMIT), 0.0)
     bpy.data.objects.remove(high)
     extent = vertices_of(model).max(axis=0) - vertices_of(model).min(axis=0)
     figures['size'] = ' x '.join(f'{v:.2f}' for v in extent)
@@ -1899,11 +2064,11 @@ def levels_of(name, finest, make, height, limits, floor=-math.inf):
     `height`, or the build stops.
     """
     levels, errors = [], []
-    for k in (1, 2):
+    for k, limit in enumerate(limits, 1):
         level = make(k)
         level.name = level.data.name = f'{name}-{k}'
         levels.append(level)
-        errors.append(level_error(level, finest, share=None, floor=floor, limit=limits[k - 1] * height))
+        errors.append(level_error(level, finest, share=None, floor=floor, limit=limit * height))
     return levels, errors
 
 

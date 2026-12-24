@@ -2,7 +2,14 @@
 // keeps within what the particles take, with its hue, at the bright noon air.
 import { expect, test } from 'bun:test';
 import { MOODS } from '../../lib/stage';
-import { createMoodSkies, MOOD_SKIES, sprayLight } from './lights';
+import {
+	createLanternFire,
+	createMoodSkies,
+	LANTERN_FIRE,
+	leafGlow,
+	MOOD_SKIES,
+	sprayLight,
+} from './lights';
 
 test("each mood's own sky light shines in that mood alone, eased in and out of it", () => {
 	const made: { skyColor: unknown; groundColor: unknown; intensity: number }[] = [];
@@ -36,6 +43,42 @@ test("each mood's own sky light shines in that mood alone, eased in and out of i
 		MOOD_SKIES.Dusk.gain / 2,
 		6,
 	);
+});
+
+test('the lanterns burn in the dark moods alone, and the leaves glow by day', () => {
+	const strengths: number[] = [];
+	let flame = Number.NaN;
+	const ctx = {
+		scene: {
+			createMesh() {},
+			createPointLight() {
+				const k = strengths.push(Number.NaN) - 1;
+				return { setIntensity: (value: number) => (strengths[k] = value) };
+			},
+		},
+		geometry: { sphere() {} },
+		materials: {
+			standard: () => ({
+				set: (values: { emissiveIntensity: number }) => {
+					flame = values.emissiveIntensity;
+				},
+			}),
+		},
+	};
+	const fire = createLanternFire(ctx as never, [
+		[0, 1, 0],
+		[2, 1, 0],
+	]);
+	const burns: Partial<Record<string, number>> = LANTERN_FIRE.burns;
+	for (const mood of MOODS) {
+		const look = { from: mood, to: mood, share: 0 };
+		fire.setLook(look);
+		expect(flame, `the flame in ${mood}`).toBeCloseTo(LANTERN_FIRE.flame * (burns[mood] ?? 0), 6);
+		for (const light of strengths)
+			expect(light, `the light in ${mood}`).toBeCloseTo(LANTERN_FIRE.light * (burns[mood] ?? 0), 6);
+	}
+	expect(leafGlow({ from: 'Morning', to: 'Morning', share: 0 })).toBe(1);
+	expect(leafGlow({ from: 'Night', to: 'Night', share: 0 })).toBeLessThan(0.3);
 });
 
 test("the spray light keeps within one in each part, and keeps the air's hue at noon", () => {

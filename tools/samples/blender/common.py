@@ -684,6 +684,8 @@ def leaf_part(spec, plant, places, rng):
                maple's outer leaves do
       slant    how steeply a card runs up from its place, out along the pad: 0.8 by default, and
                below 0 for a spray that droops
+      upright  the share of the cards that stand on edge and point up, none by default, as a pine
+               holds its needles
     """
     leaves = Builder()
     top = plant_top(plant)
@@ -694,10 +696,15 @@ def leaf_part(spec, plant, places, rng):
     for p, n, branch in places:
         facing = (n * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
         facing = (facing + Vector(rng.normal(0, spec['scatter'], 3))).normalized()
+        slant = spec.get('slant', 0.8)
+        if 'upright' in spec and rng.random() < spec['upright']:
+            turn = rng.random() * 2 * math.pi
+            facing = Vector((math.cos(turn), math.sin(turn), 0.25)).normalized()
+            slant = 2.0
         # The card runs up and out along the pad's surface, as the twig that bears it does.
         out = Vector((p.x, p.y, 0))
         out = out.normalized() if out.length > 1e-3 else Vector((1, 0, 0))
-        along = out + Vector((0, 0, spec.get('slant', 0.8))) + Vector(rng.normal(0, 0.5, 3))
+        along = out + Vector((0, 0, slant)) + Vector(rng.normal(0, 0.5, 3))
         along = (along - facing * along.dot(facing))
         along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
         size = spec['card'] * (0.8 + 0.4 * rng.random())
