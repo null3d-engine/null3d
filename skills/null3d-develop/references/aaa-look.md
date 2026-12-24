@@ -110,6 +110,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` (`api/post#screen-space-reflections`) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
+| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` (`api/particles#leaves-that-settle`) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Places and objects captured from photographs | `api/splats` |
 

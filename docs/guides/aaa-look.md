@@ -175,6 +175,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
+| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 
