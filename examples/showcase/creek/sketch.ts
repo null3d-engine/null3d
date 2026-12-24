@@ -378,7 +378,7 @@ function createCreekWater(
 		// The creek runs smooth between its foam: the swell is a tenth of a lake's, and the fine
 		// ripples are faint, so a low view along the water shows no even lines of them.
 		waveAmplitude: 0.1,
-		ripple: 0.35,
+		ripple: 0.2,
 		wind,
 		...(reflectScale !== undefined && { reflectionScale: reflectScale }),
 		...(alwaysReflect && { reflectionEvery: { low: 1, medium: 1, high: 1, ultra: 1 } }),

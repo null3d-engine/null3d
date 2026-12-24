@@ -4,17 +4,26 @@
 // own detail, while each mesh's vertex colors set the tone, so moss, rock and maples stay in one
 // autumn palette.
 import type { Material, MeshArrays, MeshGeometry, SketchContext, Texture } from '@null3d/engine';
+import { type GroundPicture, groundPicture } from '@null3d/engine/ground';
 import { sampleUrl } from '../../lib/samples';
-import { WATER } from './land';
+import { groundCover, groundTint, RIM, sameHeight, WATER } from './land';
 
 /** The two arrays of the scanned surfaces. */
 export interface Scans {
 	readonly color: Texture;
 	readonly detail: Texture;
+	/** The garden's ground from above, which the foot of each rock and lantern wears. */
+	readonly ground: GroundPicture;
 }
 
-/** Loads the scanned surfaces. */
-export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Promise<Scans> {
+/** The samples along each side of the ground's picture. */
+const GROUND_SAMPLES = 192;
+
+/** Loads the scanned surfaces, and takes the ground's picture. */
+export async function loadScans({
+	assets,
+	textures,
+}: Pick<SketchContext, 'assets' | 'textures'>): Promise<Scans> {
 	const tiled = {
 		wrap: 'repeat',
 		anisotropy: 8,
@@ -23,7 +32,20 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 		assets.loadTexture(sampleUrl('sources/materials/creek-ground/ground-color.ktx2'), tiled),
 		assets.loadTexture(sampleUrl('sources/materials/creek-ground/ground-detail.ktx2'), tiled),
 	]);
-	return { color, detail };
+	const ground = groundPicture(
+		{ textures },
+		{
+			size: 2 * RIM + 1,
+			resolution: GROUND_SAMPLES,
+			height: sameHeight,
+			maps: { color, surface: detail },
+			// The scans' own layers, in their order, with the meters that each covers on the ground.
+			layers: [{ tile: 0.75 }, { tile: 1.7 }, { tile: 2.6 }, { tile: 0.9 }],
+			weights: groundCover,
+			tint: groundTint,
+		},
+	);
+	return { color, detail, ground };
 }
 
 /**
@@ -32,12 +54,15 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
  * blue. The two scans meet by height, so moss fills the rock's cracks first and its border is uneven.
  */
 const mossyRockWgsl = /* wgsl */ `
+#import null3d::ground::{ground_away, ground_distance, ground_height, ground_normal, ground_reach, ground_share, ground_strongest, ground_tint, ground_turn, ground_weights}
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, foot: f32, groundBase: f32, groundArea: vec4f }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
+var groundHeights: texture_2d_array<f32>;
+var groundTints: texture_2d<f32>;
 
 const MOSS: i32 = 0;
 const ROCK: i32 = 2;
@@ -46,6 +71,14 @@ const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
 const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
+
+/// The mean linear color of each layer of the scans, and the meters that it covers on the ground.
+fn ground_layer(layer: i32) -> vec4f {
+    if (layer == 0) { return vec4f(MOSS_MEAN, 0.75); }
+    if (layer == 1) { return vec4f(0.138, 0.1, 0.072, 1.7); }
+    if (layer == 2) { return vec4f(ROCK_MEAN, 2.6); }
+    return vec4f(0.27, 0.25, 0.185, 0.9);
+}
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -153,12 +186,51 @@ fn surface(input: SurfaceInput) -> Surface {
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
         bump = mix(bump, along * mix(1.7, 0.5, material.worn), w);
     }
+    // The ground climbs the rock's foot: its own moss, litter or gravel, in the ground's tone there,
+    // fills the hollows first, so no line shows where the two meet.
+    var lit = n;
+    if (material.foot > 0.0) {
+        let at = p.xz * material.groundArea.zw + material.groundArea.xy;
+        let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
+        let slope = ground_normal(shape);
+        let reach = ground_reach(material.foot, n, p);
+        let away = ground_away(ground_distance(p.y - ground_height(shape, material.groundBase), slope), reach);
+        if (away < 2.0 * reach) {
+            let cover = ground_strongest(ground_weights(textureSampleLevel(groundHeights, groundHeightsSampler, at, 1, 0.0)));
+            let tint = ground_tint(textureSampleLevel(groundTints, groundTintsSampler, at, 0.0)).rgb;
+            let steep = axes.y < 0.4;
+            let side = axes.x > axes.z;
+            let uv = select(p.xz, select(p.xy, p.zy, side), steep);
+            let ux = select(dx.xz, select(dx.xy, dx.zy, side), steep);
+            let uy = select(dy.xz, select(dy.xy, dy.zy, side), steep);
+            var laid = vec4f(0.0);
+            var laidDetail = vec4f(0.0);
+            for (var layer = 0; layer < 4; layer++) {
+                let weight = cover[layer];
+                if (weight > 0.01) {
+                    let about = ground_layer(layer);
+                    let c = textureSampleGrad(scanColor, scanColorSampler, uv / about.w, layer, ux / about.w, uy / about.w);
+                    let ratio = c.rgb / about.rgb;
+                    laid += weight * vec4f(about.rgb * mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.4), c.a);
+                    laidDetail += weight * textureSampleGrad(scanDetail, scanDetailSampler, uv / about.w, layer, ux / about.w, uy / about.w);
+                }
+            }
+            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3);
+            let t = laidDetail.xy * 2.0 - 1.0;
+            let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
+            color = mix(color, tint * laid.rgb, climbs);
+            roughness = mix(roughness, max(laidDetail.z, 0.72), climbs);
+            occlusion = mix(occlusion, laidDetail.w, climbs);
+            bump = mix(bump, along, climbs);
+            lit = normalize(mix(n, slope, climbs * ground_turn(n, away, reach)));
+        }
+    }
     // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
     var wet = material.wet;
     // A stone at the water is wet in a band over it, with an uneven edge, and dry above that.
     if (material.splash > 0.0) {
         let line = material.splash * (0.35 + 1.3 * value3(vec3f(p.x * 2.3, 0.0, p.z * 2.3) + 41.0));
-        wet *= 1.0 - smoothstep(0.55 * line, 1.15 * line, p.y - material.water);
+        wet *= 1.0 - smoothstep(0.2 * line, 1.3 * line, p.y - material.water);
     }
     if (material.seeps > 0.0) {
         let run = value3(vec3f(p.x * 0.5, p.y * 0.035, p.z * 0.5) + 3.0);
@@ -168,11 +240,16 @@ fn surface(input: SurfaceInput) -> Surface {
         let fed = material.weeps * smoothstep(-7.0, 0.5, p.y + 4.0 * (ragged - 0.5));
         wet = max(wet, material.seeps * steep * smoothstep(0.6, 0.74, run + 0.12 * fed + 0.22 * (ragged - 0.5)));
     }
-    let bent = normalize(n + bump - n * dot(bump, n));
+    let bent = normalize(lit + bump - lit * dot(bump, lit));
     s.normal = bent;
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
-    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(0.45, 0.62, material.weeps) * wet);
+    // A thin film of algae greens the stone just over the water, thicker in some places than others.
+    if (material.splash > 0.0) {
+        let film = 1.0 - smoothstep(0.0, 0.05 + 0.12 * fine, p.y - material.water);
+        color = mix(color, vec3f(0.062, 0.07, 0.04), 0.5 * film);
+    }
+    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet);
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
     // damp up, so it turns dark and cool and gains no shine.
     if (material.damp > 0.0) {
@@ -220,6 +297,8 @@ export interface MossyRock {
 	readonly growth?: number;
 	/** How much moss grows on ledges of bare rock, from 0 to 1. */
 	readonly ledges?: number;
+	/** How high the ground's own moss, litter and gravel climb the rock's foot, in meters: 0 for none. */
+	readonly foot?: number;
 	/** A color that multiplies the mesh's own, for a mesh with plain white ones. */
 	readonly tone?: string;
 }
@@ -243,6 +322,7 @@ export const mossyRock = (
 		crevices = 0,
 		worn = 0,
 		splash = 0,
+		foot = 0,
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
 		ledges = 0,
@@ -252,6 +332,8 @@ export const mossyRock = (
 	materials.shader({
 		wgsl: mossyRockWgsl,
 		vertexColors: true,
+		// A stone's lit faces cast too, so its shadow starts at its very foot and leaves no bright line.
+		...(foot > 0 && { shadowSide: 'both' as const }),
 		...(tone !== undefined && { color: tone }),
 		uniforms: {
 			rockTile,
@@ -271,8 +353,10 @@ export const mossyRock = (
 			crevices,
 			worn,
 			splash,
+			foot,
+			...scans.ground.uniforms,
 		},
-		textures: { scanColor: scans.color, scanDetail: scans.detail },
+		textures: { scanColor: scans.color, scanDetail: scans.detail, ...scans.ground.textures },
 	});
 
 /** A mesh of rock with plain white colors, for a material that gives it one tone. */
@@ -293,6 +377,7 @@ export const boulderRock = (materials: SketchContext['materials'], scans: Scans)
 		worn: 1,
 		wet: 0.85,
 		splash: 0.2,
+		foot: 0.14,
 	});
 
 /**

@@ -8,6 +8,7 @@
 // detail. Places follow the concept picture, read from the opening view onto this land, and every
 // model is seated on the lowest ground under its footprint, so no part of it hangs over a slope.
 import { type LoadGltfOptions, type MeshArrays, quat, type SketchContext } from '@null3d/engine';
+import { groundedMaterial } from '@null3d/engine/ground';
 import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib/blender-models';
 import { Noise, random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
@@ -710,7 +711,7 @@ export function createGarden(
 	scans: Scans,
 ): (x: number, z: number) => boolean {
 	const { scene, geometry, materials } = ctx;
-	const stoneMaterial = mossyRock(materials, scans);
+	const stoneMaterial = mossyRock(materials, scans, { foot: 0.12 });
 	const places = gardenPlaces();
 	standRock(scene, geometry.fromArrays(ledgeArrays(places.ledge)), stoneMaterial);
 	// The slab's stone reads grey, as the concept's does, under a cool tint over its warm texture,
@@ -719,7 +720,16 @@ export function createGarden(
 	standPart(ctx, models.statue, [places.statue], bronze(materials, models.statue));
 	standPart(ctx, models.gate, [places.gate], models.gate.material);
 	standPart(ctx, models.dragon, places.dragons, models.dragon.material);
-	standPart(ctx, models.lantern, places.lanterns, models.lantern.material);
+	// The ground's moss climbs each lantern's foot.
+	const { map, normalMap } = models.lantern.maps;
+	const lantern = groundedMaterial(ctx, {
+		ground: scans.ground,
+		...(map && { map }),
+		...(normalMap && { normalMap }),
+		roughness: 0.92,
+		height: 0.1,
+	});
+	standPart(ctx, models.lantern, places.lanterns, lantern);
 	const boulders = boulderRock(materials, scans);
 	for (const model of [0, 1] as const)
 		standPart(
