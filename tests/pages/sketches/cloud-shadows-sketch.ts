@@ -27,16 +27,6 @@ function sunAt(up: number): [number, number, number] {
 	return [Math.cos(up) * 0.8, Math.sin(up), Math.cos(up) * -0.6];
 }
 
-/** The layer under the heaps that closes the sky. */
-const DECK: NonNullable<CloudLayers['layers']>[number] = {
-	kind: 'stratus',
-	base: 300,
-	thickness: 400,
-	coverage: 1,
-	size: 1100,
-	density: 2,
-};
-
 const CLOUDS: CloudLayers = {
 	wind: 0,
 	boil: 0,
@@ -51,8 +41,6 @@ const CLOUDS: CloudLayers = {
 			towers: 0,
 			density: 2,
 		},
-		// A layer of full cover still has gaps, and a second one of another size covers most of them.
-		...(params.has('overcast') ? [DECK] : []),
 	],
 };
 

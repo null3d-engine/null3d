@@ -2410,8 +2410,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 180,
 		}),
 	),
-	// The same land under two layers of full cover, lit by the sky's own light, which holds what the clouds
-	// scatter down: the wall and the posts cast hardly a shadow there.
+	// The same land under a layer of full cover, lit by the sky's own light, which holds what the clouds
+	// scatter down: the wall casts a faint shadow there, the posts hardly any, and no bright spot
+	// shows a gap in the clouds.
 	{
 		name: 'cloud-shadows-overcast',
 		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast',
@@ -2420,7 +2421,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		timeoutSeconds: 180,
 	},
-	// The same layers under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
+	// The same layer under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
 	// sun's beam reaches the ground.
 	{
 		name: 'cloud-shadows-overcast-low-sun',

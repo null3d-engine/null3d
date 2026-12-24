@@ -222,6 +222,15 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   rates, and boil and growth change the shapes. A drift therefore leaves a little more difference
   than the flat keys'. Neither difference has a bias, and the tier's fine detail tracks the
   reference's.
+- **Full cover.** A plane at a cover of 1 used to keep small gaps. The cover itself stays 1 there. The
+  gaps come from the lowest places of the shape noise, which fall below a cloud's body: with the
+  slow weather field switched off, the pictures were the same to the pixel. From a cover of 0.9 to 1,
+  the plane lifts those low places into the body and keeps half of their relief, so a closed gap
+  shows faint cloud and no flat patch. The flat keys' clouds do the same on their flat tier, where
+  the slow field also lets go of the cover, because there it did open gaps. The clouds' shadows, the
+  sky maps and the processor's sky light read the same rule. Below 0.9 the shader adds zero. Marched
+  clouds need no cure: their body is deep enough that no view found open sky at a cover of 1. A solid
+  core inside the volume was tried for them too, and it smeared the tops that a camera above sees.
 - **WebGL2.** The planes pass each layer from the block on its own and return each plane as a
   vector. A copy of the whole block copies an array, which an Adreno 830 driver leaves empty. A GLSL
   array of structures holds its values at 16 bits on an Adreno 619 driver.
