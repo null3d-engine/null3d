@@ -227,6 +227,8 @@ export interface CacheStore {
 export interface CalibrationTimes {
 	leftMs: number;
 	readingMs: number;
+	room?: RoomReading;
+	stallProbeMs?: number;
 	warmUpMs: number;
 }
 
@@ -983,6 +985,7 @@ export interface FrameMetrics extends FrameSummary {
 	memory: MemoryStats;
 	perSecond: SecondRates[];
 	refreshHz: null | number;
+	reportDelayMs: null | number;
 	seconds: number;
 	slow?: SlowFrame[];
 	textures: TextureMemoryStats | null;
@@ -2346,7 +2349,10 @@ export interface PresetCheck {
 
 export interface PresetCheckRound {
 	completedFps: number;
+	cpuMs?: number;
 	endMs?: number;
+	gpuDelayMs?: number;
+	gpuMs?: number;
 	pipelines?: number;
 	presentedFps: number;
 	preset: QualityPreset;
@@ -2636,6 +2642,12 @@ export interface RingOptions extends ShapeLevels {
 	thetaLength?: number;
 	thetaSegments?: number;
 	thetaStart?: number;
+}
+
+export interface RoomReading {
+	found: boolean;
+	round: PresetCheckRound;
+	targetFps: number;
 }
 
 declare class Scene implements ViewHolder {

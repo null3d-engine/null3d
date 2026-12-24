@@ -1,8 +1,8 @@
 // Starts a first run that calibrates, whose sketch hosts an add-on feature with a setting of its
 // own on each preset. Before the calibration, the engine builds the other presets' shaders ahead,
 // and gives the add-on features each preset's settings for those frames. The page reports the
-// preset that ran and each preset whose settings the feature was given for a frame built ahead,
-// once the calibration ended.
+// preset that ran, each preset whose settings the feature was given for a frame built ahead, and the
+// reading of the room that decided whether anything built ahead, once the calibration ended.
 // The production build project runs it too, where the sketch's bundle holds a copy of the engine of
 // its own beside the sketch worker's.
 import { createEngine } from '@null3d/engine';
@@ -35,6 +35,7 @@ run('build-ahead', async (): Promise<BuildAheadResult> => {
 			from: engine.mode.presetCheck?.from ?? null,
 			buildsAhead: tier !== 'webgl2' || parallel !== null,
 			followed: [...followed].sort(),
+			room: engine.mode.presetCheck?.times?.room ?? null,
 		};
 	} finally {
 		await engine.destroy();

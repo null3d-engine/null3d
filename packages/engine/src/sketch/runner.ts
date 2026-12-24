@@ -64,6 +64,7 @@ import {
 	CALIBRATION_LIMIT_MS,
 	checkTargetFps,
 	type PresetCheck,
+	type RoomReading,
 	roomAbove,
 } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
@@ -1180,6 +1181,8 @@ export class SketchRunner {
 	private room: 'reading' | 'room' | 'none' | undefined;
 	/** The reading of those frames, once its module has loaded. */
 	private roomReading: PlayReading | undefined;
+	/** What the room's reading found, once it ended, for the calibration's result. */
+	private roomRead: RoomReading | undefined;
 	/**
 	 * The pipelines that the thread that draws had started to build once the last pass of builds
 	 * ahead was built, or -1 before one. Frames of the preset that runs that build more after it
@@ -2148,6 +2151,7 @@ export class SketchRunner {
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
+			roomReading: () => this.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
 		};
 		return calibration.calibratePreset(host, {
@@ -2227,7 +2231,9 @@ export class SketchRunner {
 			refreshRate(this.metrics) || this.setupRefreshHz,
 			this.sketch.maxTargetFps,
 		);
-		this.room = roomAbove(round, target) ? 'room' : 'none';
+		const found = roomAbove(round, target);
+		this.room = found ? 'room' : 'none';
+		this.roomRead = { round, targetFps: target, found };
 		if (!this.buildsAhead()) return;
 		this.queueProbes(this.sketch.quality.calibrateTo);
 		this.prebuildAgain = this.prebuilding && this.calibratesSettled;

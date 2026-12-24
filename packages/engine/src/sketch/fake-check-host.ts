@@ -3,7 +3,7 @@
 // each drawn frame advances the host's clock by the current preset's frame interval, and records
 // that interval.
 
-import type { CalibrationTiming, PresetCheck } from '../quality/check';
+import type { CalibrationTiming, PresetCheck, RoomReading } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
 import { createMetricsBuffer, FrameRecorder, Role, SAMPLED_EVERY } from '../shared/metrics';
 import type { CheckHost } from './preset-check';
@@ -21,6 +21,8 @@ const PRESET_PIPELINES = 12;
 export interface HostOptions {
 	/** The longest wait of the probe for a build stall before the first frame, in ms. */
 	stallProbeMs?: number;
+	/** The reading of the room for the next preset up, once one ended. */
+	roomReading?: RoomReading;
 	/** True where each preset builds its pipelines at the switch to it, not ahead of it. */
 	buildsAtSwitch?: boolean;
 	/** The frame rate at each preset; an absent preset draws at 60. */
@@ -249,6 +251,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,
 		stallProbeMs: () => options.stallProbeMs ?? 0,
+		roomReading: () => options.roomReading,
 		buildsAtSwitch: () => options.buildsAtSwitch === true,
 	};
 	return host;

@@ -6,6 +6,7 @@ import {
 	CALIBRATION_TIMING,
 	CHECK_CLEAR_MISS_SHARE,
 	CHECK_HOLD_SHARE,
+	type PresetCheckRound,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
 import { FrameRecorder, Role } from '../shared/metrics';
@@ -224,10 +225,20 @@ test('the result gives where the limit went: the reading, the warm-up, each roun
 	}
 	expect(times?.leftMs).toBeGreaterThan(0);
 	expect(at + (times?.leftMs ?? 0)).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS);
-	// No probe for a build stall ran, so the result gives no wait of one.
+	// No probe for a build stall ran, and no room's reading ended, so the result gives neither.
 	expect(times && 'stallProbeMs' in times).toBe(false);
-	const probed = await calibrate({ prebuilt: ['medium', 'high'], stallProbeMs: 37 }, { spentMs });
+	expect(times && 'room' in times).toBe(false);
+	const room = {
+		round: { preset: 'low', presentedFps: 60, completedFps: 60, gpuMs: 4 } as PresetCheckRound,
+		targetFps: 60,
+		found: true,
+	};
+	const probed = await calibrate(
+		{ prebuilt: ['medium', 'high'], stallProbeMs: 37, roomReading: room },
+		{ spentMs },
+	);
 	expect(probed.result?.times?.stallProbeMs).toBe(37);
+	expect(probed.result?.times?.room).toEqual(room);
 });
 
 test('the time that went by before the calibration counts in its limit and its reports', async () => {

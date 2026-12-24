@@ -19,6 +19,7 @@ import {
 	frameRate,
 	type PresetCheck,
 	type PresetCheckRound,
+	type RoomReading,
 	raiseTarget,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
@@ -101,6 +102,8 @@ export interface CheckHost {
 	 * probe ran.
 	 */
 	stallProbeMs?(): number;
+	/** The reading of the room for the next preset up, once one ended. */
+	roomReading?(): RoomReading | undefined;
 	/**
 	 * True where a preset builds its pipelines at the switch to it, so the switch costs their whole
 	 * build: where builds ahead stalled a frame, or where pipelines build in the frame, as on WebGL2

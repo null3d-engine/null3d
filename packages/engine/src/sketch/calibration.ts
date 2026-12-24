@@ -216,10 +216,11 @@ export async function calibratePreset(
 		...(unfinished && { unfinished }),
 		...(times && { times: { ...times, leftMs: Math.max(0, Math.round(left())), ...probed() } }),
 	});
-	/** The probe's longest wait for a build stall, where one ran. */
+	/** The probe's longest wait for a build stall, where one ran, and the room's reading. */
 	const probed = () => {
 		const stallProbeMs = host.stallProbeMs?.() ?? 0;
-		return stallProbeMs > 0 ? { stallProbeMs } : {};
+		const room = host.roomReading?.();
+		return { ...(stallProbeMs > 0 && { stallProbeMs }), ...(room && { room }) };
 	};
 	/**
 	 * Measures the preset that runs, at most `tries` times while it misses and time is left. The

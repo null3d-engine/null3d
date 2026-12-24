@@ -219,6 +219,26 @@ export interface CalibrationTimes {
 	 * the thread that draws spent on its own work meanwhile. Absent where no probe ran.
 	 */
 	stallProbeMs?: number;
+	/**
+	 * The reading of the preset that ran before the builds of the other presets ahead: its frames,
+	 * the target that they were judged at, and whether they left room for the next preset up
+	 * (`found`). Without room, the start built nothing ahead. Absent where no reading ended.
+	 */
+	room?: RoomReading;
+}
+
+/**
+ * The reading of the room for the next preset up, as `CalibrationTimes.room` reports it.
+ *
+ * @category api/quality
+ */
+export interface RoomReading {
+	/** The frames of the preset that ran, read as a round. */
+	round: PresetCheckRound;
+	/** The frame rate that the next preset up had to hold. */
+	targetFps: number;
+	/** True when the round left room for the next preset up. */
+	found: boolean;
 }
 
 /**

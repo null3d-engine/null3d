@@ -114,6 +114,7 @@ export type {
 	CalibrationTimes,
 	PresetCheck,
 	PresetCheckRound,
+	RoomReading,
 	TargetFps,
 } from './quality/check';
 export type { DeviceHints, DeviceKind } from './quality/chooser';
