@@ -457,7 +457,7 @@ const MOVING_CAR_COLOURS = [
 	'#d9d3c4',
 ] as const;
 /** The palette of the cars at the kerb, which shares no color with the moving ones. */
-const PARKED_CAR_COLOURS = ['#cfc6b1', '#9aa3a8', '#8899ab', '#5f8f80'] as const;
+const PARKED_CAR_COLOURS = ['#cfc6b1', '#5f8f80', '#8899ab', '#9aa3a8'] as const;
 /** The bus's hull and its band. */
 const BUS_PAINT = '#2f5d85';
 const BUS_BAND = '#e8e0cc';
