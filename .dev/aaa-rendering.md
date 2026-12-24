@@ -1,6 +1,6 @@
 # AAA rendering
 
-This guide lists the rendering techniques behind the look of the best current games, and says which of them null3D has. It is the maintainers' reference for engine work on visuals and for the showcase demos. [Hard rule 46](../AGENTS.md#hard-rules) holds the demos to that look.
+This guide lists the rendering techniques behind the look of the best current games, and says which of them null3D has. It is the maintainers' reference for engine work on visuals and for the showcase demos. [Hard rule 47](../AGENTS.md#hard-rules) holds the demos to that look.
 
 Four guides hold the detail. Each one says, for every technique, what it does for the eye, who ships it, what a browser allows, what it costs and whether null3D should build it.
 
@@ -58,7 +58,7 @@ A showcase uses every technique in this table that suits its scene. "Partly" and
 | Cloth, ropes and flags | No solver | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) |
 | Tone curve, white balance and grading | Yes | Every scene | [Color](aaa-image.md#tone-exposure-and-color) |
 | Automatic exposure in narrow limits | Yes | Routes between sun and shade | [Color](aaa-image.md#tone-exposure-and-color) |
-| Local exposure | No | Bright sky over a shaded street | [Color](aaa-image.md#tone-exposure-and-color) |
+| Local exposure | Yes | Bright sky over a shaded street | [Color](aaa-image.md#tone-exposure-and-color) |
 | Bloom | Yes | Sun glints, lamps and fire, never white walls | [Lens](aaa-image.md#lens-and-film-effects) |
 | Smooth edges, then sharpening | Yes | Every scene | [Edges](aaa-image.md#clean-edges-upscaling-and-noise) |
 | Vignette and film grain | Yes | Moody scenes, so weak that a viewer does not see them | [Lens](aaa-image.md#lens-and-film-effects) |
@@ -72,19 +72,18 @@ This order joins the four guides' own lists. It weighs what a viewer sees in the
 | Rank | Gap | What a viewer sees without it |
 | --- | --- | --- |
 | 1 | [Sun and moon bounce in the probe grid](aaa-light.md#sky-visibility-with-live-bounce) | Shade goes nearly black beside sunlit ground |
-| 2 | [Local exposure](aaa-image.md#tone-exposure-and-color) | A white sky or a black street, but never both right |
-| 3 | [Shadow edges that soften with distance](aaa-light.md#sun-and-lamp-shadows) | Every shadow is equally sharp, at the foot and at the top |
-| 4 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land in one even light |
-| 5 | [Objects blended into the ground](aaa-worlds.md#terrain-and-contact-with-the-ground) | Rocks that look placed by hand |
-| 6 | [Moving cloth, ropes and bunting](aaa-worlds.md#cloth-ropes-and-breaking-things) | Stiff cloth beside moving trees |
-| 7 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Clean surfaces with no age |
-| 8 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks that catch the sun, and gray corners on pale walls |
-| 9 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist as bright in shade as in sun |
-| 10 | [Decals that change one property](aaa-surfaces.md#decals) | Stains that cover the surface like stickers |
-| 11 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees that thin out |
-| 12 | [Shore waves, wakes and floating boats](aaa-worlds.md#water) | Water that ignores the things in it |
-| 13 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | A hard line where the sea meets the sky |
-| 14 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Flat far hills, and valleys that stay lit at sunset |
+| 2 | [Shadow edges that soften with distance](aaa-light.md#sun-and-lamp-shadows) | Every shadow is equally sharp, at the foot and at the top |
+| 3 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land in one even light |
+| 4 | [Objects blended into the ground](aaa-worlds.md#terrain-and-contact-with-the-ground) | Rocks that look placed by hand |
+| 5 | [Moving cloth, ropes and bunting](aaa-worlds.md#cloth-ropes-and-breaking-things) | Stiff cloth beside moving trees |
+| 6 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Clean surfaces with no age |
+| 7 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks that catch the sun, and gray corners on pale walls |
+| 8 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist as bright in shade as in sun |
+| 9 | [Decals that change one property](aaa-surfaces.md#decals) | Stains that cover the surface like stickers |
+| 10 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees that thin out |
+| 11 | [Shore waves, wakes and floating boats](aaa-worlds.md#water) | Water that ignores the things in it |
+| 12 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | A hard line where the sea meets the sky |
+| 13 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Flat far hills, and valleys that stay lit at sunset |
 
 ## What not to build
 

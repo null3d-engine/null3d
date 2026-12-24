@@ -186,6 +186,7 @@ import {
 	type VertexLayout,
 	valuesOf,
 } from './mesh-arrays';
+import { checkListsRead, noteListsRead } from './missing-lists';
 import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
@@ -987,6 +988,7 @@ export class MeshGeometry {
 	 * takes no automatic levels from then on, and drops the ones it has.
 	 */
 	drawnWith(material: Material, copies: number, call: string): void {
+		if (DEV) checkListsRead(this, () => this.vertexLayout(), material, call);
 		// Copies count toward the levels and the pieces where their material draws the mesh's own
 		// shape in buckets: one that moves the vertices draws another shape, and one that blends or
 		// lets light through draws the base level whole and sorted.
@@ -2870,6 +2872,7 @@ function customShader(compiled: CompiledMaterial): CustomShader {
 		variants: compiled.variants,
 		locations: compiled.locations,
 		textures: compiled.textures.length,
+		...(DEV && compiled.hot !== undefined && { label: compiled.hot }),
 		...(compiled.meshless === true && { meshless: true }),
 		...(compiled.sceneDepth === true && { sceneDepth: true }),
 		...(compiled.functions.includes('coverage') && { coverage: true }),
@@ -5714,6 +5717,7 @@ export class Materials {
 	 * objects, and the scene's fog leaves it alone. It takes no texture maps.
 	 */
 	shadowCatcher(options: ShadowCatcherOptions = {}): Material<ShadowCatcherValues> {
+		if (DEV) this.core.checkLeftOut('shadow_catcher', 'materials.shadowCatcher');
 		return this.create<ShadowCatcherValues>(
 			SHADING_LIT,
 			{ ...options, color: options.color ?? '#000000', alphaMode: 'blend' },
@@ -5864,6 +5868,7 @@ export class Materials {
 		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
 		this.made.add(material);
 		material.givenName = nameOf(options, call);
+		if (DEV) noteListsRead(material, compiled.attributes);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;

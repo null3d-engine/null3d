@@ -71,11 +71,30 @@ Settle its state before you design the scene.
 | Grass over a ground, swaying in the wind | `@null3d/grass` | see the docs page api/grass |
 | Rigid bodies, joints and character movement | Rapier or cannon-es | run the library in the sketch worker |
 | Text in the scene | HTML labels | `ui.trackLabel` keeps a label on an object |
+| Flags, awnings, laundry, sails, bunting or ropes that move in the wind | `@null3d/cloth` | see the docs page api/cloth |
 | A river or a lake, with waves, foam and soft shores | `@null3d/water` | see the docs page api/water |
 | Trees, shrubs and ferns | code or glTF models | make plants in code or from glTF models, with `@null3d/wind` for the sway |
 | Wind that plants, flags and smoke read, with travelling gusts and pushes | `@null3d/wind` | see the docs page api/wind |
 | Sound placed in the scene: loops, groups of many sources and one-shots | `@null3d/sound` | see the docs page api/sound |
 | three.js look modes for a port | `@null3d/three-compat` | |
+
+## Before a phone opens the page for the first time
+
+A phone builds the scene's pipelines many times more slowly than a computer, and only a phone shows
+it. The docs pages are in `node_modules/@null3d/engine/docs/`.
+
+1. Call `createEngine` as soon as the page has its canvas. On a site that a framework draws, start it
+   from a script in the server's HTML, before hydration (`guides/existing-websites`).
+2. Create the first view's materials, and one mesh for each, before the setup's long work
+   (`guides/loading-screens`).
+3. Keep the first view's custom materials few. Merge those that differ only in values
+   (`guides/custom-shaders`). Name the kinds of lighting that no part of the app uses in
+   `createEngine`'s `leaveOut` option (`guides/start-time`).
+4. Keep a loading stage after the setup's last one, and hide the loader at `engine.firstFrame`. The
+   wait for pipelines comes between the two (`guides/loading-screens`).
+5. After you deploy, compare the core's download with its best size:
+   `bunx @null3d/cli bench start --url <address> --profile desktop` (`getting-started/hosting`).
+6. Time a first and a repeat visit on a real iPhone and a real Android phone. If you cannot, say so.
 
 ## Rules
 

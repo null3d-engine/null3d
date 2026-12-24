@@ -297,8 +297,12 @@ pub mod post_value {
     pub const MOTION_BLUR_SHUTTER: u32 = 64;
     /// The longest streak of motion blur, as a share of the image's height.
     pub const MOTION_BLUR_MAX: u32 = 65;
+    /// The shares of their distance from middle gray that local exposure lets dark and bright
+    /// places keep, in this order.
+    pub const LOCAL_EXPOSURE_SHADOWS: u32 = 66;
+    pub const LOCAL_EXPOSURE_HIGHLIGHTS: u32 = 67;
     /// The values in the block.
-    pub const COUNT: u32 = 66;
+    pub const COUNT: u32 = 68;
 }
 
 /// The block of numbers that `callValues` gives: 64-bit floats that TypeScript writes before a
@@ -341,8 +345,11 @@ pub mod light_probe_value {
     /// 1 where the frame's sky and sun light the bounce of a grid that a white sky lit in its bake,
     /// and 0 where the probes hold the bounce itself.
     pub const LIVE_BOUNCE: u32 = 11;
+    /// 1 where the probes see some of the sky, so the environment lights what lies past the grid's
+    /// box, and 0 where they see none and the edge probes light it.
+    pub const SEES_SKY: u32 = 12;
     /// The values in the block.
-    pub const COUNT: u32 = 12;
+    pub const COUNT: u32 = 13;
 }
 
 /// The places of the background's values in the block that `backgroundValues` gives: 32-bit floats
@@ -1542,6 +1549,11 @@ pub fn typescript() -> String {
                 ("SHARPEN", post_value::SHARPEN),
                 ("MOTION_BLUR_SHUTTER", post_value::MOTION_BLUR_SHUTTER),
                 ("MOTION_BLUR_MAX", post_value::MOTION_BLUR_MAX),
+                ("LOCAL_EXPOSURE_SHADOWS", post_value::LOCAL_EXPOSURE_SHADOWS),
+                (
+                    "LOCAL_EXPOSURE_HIGHLIGHTS",
+                    post_value::LOCAL_EXPOSURE_HIGHLIGHTS,
+                ),
                 ("COUNT", post_value::COUNT),
             ],
         ),
@@ -1564,6 +1576,7 @@ pub fn typescript() -> String {
                 ("INTENSITY", light_probe_value::INTENSITY),
                 ("ENVIRONMENT_WEIGHT", light_probe_value::ENVIRONMENT_WEIGHT),
                 ("LIVE_BOUNCE", light_probe_value::LIVE_BOUNCE),
+                ("SEES_SKY", light_probe_value::SEES_SKY),
                 ("COUNT", light_probe_value::COUNT),
             ],
         ),

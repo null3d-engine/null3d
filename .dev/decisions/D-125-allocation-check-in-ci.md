@@ -71,7 +71,7 @@ By the owner's choice, the loops stay untimed until a frame hands out 2,048 or m
 | The bucket cull and its copy (`culling.rs`), the depth sort's runs (`depth_sort.rs`) | Rows |
 | The depth sort's chunks (`depth_sort.rs`) | Keys |
 | The batches' row update (`instances.rs`) | Rows |
-| The mesh trees' build (`bvh/query.rs`) | Triangles |
+| The meshes' boxes and their trees' build (`bvh/query.rs`) | Triangles |
 | The spatial tree's tasks (`bvh/morton.rs`, `bvh/build.rs`) | Primitives |
 | The occlusion bands (`occlusion.rs`) | Pixels |
 | The light grid's slices (`light_grid.rs`) | The grid's own work figure, which also decides whether its loop runs in parallel |
@@ -154,7 +154,7 @@ A weighted unit costs no more. A scene object's 3 rows take 15 ns, 5.2 ns each, 
 
 So a frame of 2,047 rows spends about 12 µs on its loops' work, on one thread of a Mac with an Apple GPU. A device about 17 times slower still stays under 200 µs. The 682 objects that fit under the cut-off take about 10 µs, so for them the device can be about 19 times slower. The 341 joints take about 8 µs, about 26 times.
 
-The handing out and waking add their own time, which more job workers do not shorten (see the next sections). The mesh trees' triangles cost more than a row. But the trees build at load, not in each frame.
+The handing out and waking add their own time, which more job workers do not shorten (see the next sections). The mesh trees' triangles cost more than a row. But a tree builds once, not in each frame.
 
 ### Frames that alternate
 

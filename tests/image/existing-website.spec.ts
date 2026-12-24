@@ -26,6 +26,8 @@ const SITE = join(REPO_ROOT, 'target/existing-website');
 const FOLDER = '/app/scene/';
 /** How long the server holds the page's script back for the core's request, in ms. */
 const HOLD_MS = 5_000;
+/** How long the component's script of a framework's page takes to come, in ms. */
+const HYDRATION_MS = 3_000;
 
 /** The media type of each kind of file in the folder. */
 const TYPES: Record<string, string> = {
@@ -44,7 +46,7 @@ function headFiles(): string[] {
 function headTags(address: string): string {
 	const [early, ...modules] = headFiles();
 	return [
-		`<script type="module" async src="${address}${early}"></script>`,
+		`<script type="module" src="${address}${early}"></script>`,
 		...modules.map((file) => `<link rel="modulepreload" href="${address}${file}">`),
 	].join('\n');
 }
@@ -91,6 +93,34 @@ try {
 }
 `;
 
+/**
+ * A page of a framework: a script in its HTML starts the engine, and the component's own script
+ * comes later, as after hydration.
+ */
+const hydratedHtml = (address: string) =>
+	html(address)
+		.replace('<canvas ', '<canvas id="scene" ')
+		.replace(
+			'<script type="module" src="/site.js">',
+			`<script>import('${address}entry.js').then((entry) =>
+	entry.startScene(document.getElementById('scene'))).catch(() => {});</script>
+<script type="module" src="/component.js">`,
+		);
+
+/** The component's script, which must take the engine that the page's HTML started. */
+const COMPONENT_SCRIPT = `const report = (value) => { globalThis.__site = value; };
+try {
+	const canvas = document.getElementById('scene');
+	const before = canvas.dataset.null3dCoreReady !== undefined;
+	const entry = await import(document.documentElement.dataset.scene + 'entry.js');
+	const engine = await entry.startScene(canvas);
+	await engine.firstFrame;
+	report({ before, same: engine === (await entry.startScene(canvas)) });
+} catch (error) {
+	report({ error: String(error) });
+}
+`;
+
 /** What the page's script reports. */
 interface SiteResult {
 	error?: string;
@@ -131,6 +161,18 @@ async function serveSite(isolated: boolean, otherOrigin: boolean): Promise<Site>
 		if (path === '/product') {
 			response.setHeader('content-type', 'text/html');
 			response.end(html(site.folder));
+			return;
+		}
+		if (path === '/hydrated') {
+			response.setHeader('content-type', 'text/html');
+			response.end(hydratedHtml(site.folder));
+			return;
+		}
+		if (path === '/component.js') {
+			// A framework's own scripts take seconds on a phone. The engine starts meanwhile.
+			await new Promise((resolve) => setTimeout(resolve, HYDRATION_MS));
+			response.setHeader('content-type', TYPES['.js'] as string);
+			response.end(COMPONENT_SCRIPT);
 			return;
 		}
 		if (path === '/site.js') {
@@ -249,3 +291,19 @@ for (const [where, isolated, otherOrigin] of [
 			site.server.close();
 		}
 	});
+
+test("a script in the page's HTML starts the engine before the page's component runs", async ({
+	page,
+}) => {
+	test.setTimeout(2 * 60_000);
+	const site = await serveSite(true, false);
+	try {
+		await page.goto(site.page.replace('/product', '/hydrated'));
+		await page.waitForFunction(() => '__site' in globalThis, undefined, { timeout: 60_000 });
+		const result = await page.evaluate(() => (globalThis as unknown as { __site: object }).__site);
+		expect(result).toEqual({ before: true, same: true });
+	} finally {
+		site.server.closeAllConnections();
+		site.server.close();
+	}
+});

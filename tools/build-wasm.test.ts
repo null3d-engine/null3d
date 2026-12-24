@@ -12,7 +12,6 @@ import {
 	buildCodeHash,
 	buildLog,
 	cargoHomeRemap,
-	cargoTargetBase,
 	checkHeapStart,
 	checkNoMachineFolders,
 	compilerOptions,
@@ -25,6 +24,7 @@ import {
 	readArtifacts,
 	releaseTarget,
 	runBuilds,
+	sharedGlue,
 	sizeCheckLock,
 	type ToolVersions,
 	toolInputs,
@@ -34,7 +34,7 @@ import {
 	variantStagingFolder,
 	writeArtifacts,
 } from './build-wasm';
-import { CACHE_ROOT } from './lib/build-cache';
+import { CACHE_ROOT, cargoTargetBase } from './lib/build-cache';
 import { compilerInputStamp, inputFiles } from './lib/shader-modules';
 
 /** The crate folders of the modules that the tools and the add-ons load, whose files key their entry. */
@@ -283,6 +283,22 @@ describe('compilerOptions', () => {
 	});
 });
 
+describe('sharedGlue', () => {
+	const glue = (pages: number, body = '') =>
+		`memory: memory || new WebAssembly.Memory({initial:${pages}})\n${body}        module_or_path = new URL('null3d_bg.wasm', import.meta.url);\n`;
+
+	it("gives one glue for cores that differ in their memory's first size, and names no core", () => {
+		const shared = sharedGlue([glue(18), glue(19)]);
+		expect(shared).toContain('initial:18');
+		expect(shared).not.toContain('null3d_bg.wasm');
+	});
+
+	it('refuses cores that need different glue, and a glue it does not know', () => {
+		expect(() => sharedGlue([glue(18), glue(18, 'import x;')])).toThrow('cannot share one file');
+		expect(() => sharedGlue(['x', 'x'])).toThrow('update sharedGlue');
+	});
+});
+
 describe('checkNoMachineFolders', () => {
 	const folders = ['/home/runner/.rustup/toolchains/x/', '/home/runner/'];
 	const module = (text: string) => new TextEncoder().encode(`\0asm${text}`);
@@ -385,21 +401,6 @@ describe('variantStagingFolder', () => {
 			expect(staged.startsWith(`${process.cwd()}/target/`)).toBe(true);
 			expect(staged.endsWith(`out-${process.pid}`)).toBe(true);
 		}
-	});
-});
-
-describe('cargoTargetBase', () => {
-	it('gives two checkouts two Rust build folders by default, each inside its checkout', () => {
-		// Cargo finds the engine's crates at the same workspace paths in every checkout and judges
-		// them fresh by file times, so a shared folder lets one checkout link another's crates.
-		for (const override of [undefined, '', 'local']) {
-			const one = cargoTargetBase('/work/one', override);
-			const two = cargoTargetBase('/work/two', override);
-			expect(one).toBe('/work/one/target');
-			expect(two).toBe('/work/two/target');
-		}
-		expect(cargoTargetBase(process.cwd()).startsWith(CACHE_ROOT)).toBe(false);
-		expect(cargoTargetBase('/work/one', '/elsewhere')).toBe('/elsewhere');
 	});
 });
 

@@ -128,25 +128,50 @@ fn nearest_code(code_place: vec2f, code_drawn: vec2f, code_full: vec2f) -> f32 {
     return code_nearest;
 }
 
+/// The share of the room up to the screen's edge that a bend may take before it is shortened.
+const FREE_BEND: f32 = 1.0 / 3.0;
+
+/// The place that a ray bent from pixel `bend_from` to `bend_to` reads, both inside or past a drawn
+/// part of `bend_drawn` pixels. Each axis keeps the bend while it takes up a small share of the
+/// room between `bend_from` and the edge ahead of it. A longer bend levels off toward twice that
+/// share, so its end comes near the edge and never passes it.
+///
+/// The curve has no kink where the shortening starts. For one bend over rows of pixels that come
+/// nearer to the edge, the places that they read move on toward the edge at every row, so the
+/// picture neither folds back nor repeats a row in streaks.
+fn shortened_bend(bend_from: vec2f, bend_to: vec2f, bend_drawn: vec2f) -> vec2f {
+    let bend = bend_to - bend_from;
+    let bend_room = select(bend_from, bend_drawn - bend_from, bend > vec2f(0.0));
+    let bend_free = bend_room * FREE_BEND;
+    let bend_long = abs(bend) > bend_free;
+    let bend_length = max(abs(bend), vec2f(1e-4));
+    let bend_level = 2.0 * bend_free - bend_free * bend_free / bend_length;
+    return select(bend_to, bend_from + sign(bend) * bend_level, bend_long);
+}
+
 /// The copy's light at the point that `clip`, a position in clip space, projects to, blurred by
-/// `roughness` of a surface with index of refraction `ior`. The point stays inside the part of the
-/// copy that the frame drew. Where the copy's opaque surface there stands in front of the surface
-/// at `surface_at`, its fragment position, the light comes from that pixel instead.
+/// `roughness` of a surface with index of refraction `ior`. A bend that would leave the part of the
+/// copy that the frame drew is shortened. Where the copy's opaque surface there stands in front of
+/// the surface at `surface_at`, its fragment position, the light comes from that pixel instead.
 fn copied_light(clip: vec4f, surface_at: vec3f, roughness: f32, ior: f32) -> vec3f {
     let full = vec2f(textureDimensions(transmission_map, 0));
     let drawn = frame.target_size.xy;
     // Down from the drawn corner's top-left, in its pixels.
     let ndc = clip.xy / clip.w;
     let pixel = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * drawn;
-    // A ray bent past the drawn part's edge reads the mirror image across that edge. Clamped to the
-    // edge, every such pixel would read the edge's last row or column, which draws upright streaks
-    // along the frame's foot under water seen close by.
-    let mirrored = drawn - abs(drawn - abs(pixel));
-    var uv = clamp(mirrored, vec2f(0.5), drawn - 0.5) / full;
+    // The copy holds nothing past the drawn part's edge. A bend that would reach past it, or close
+    // to it, is shortened by the room that the surface's own pixel leaves.
+#ifdef WEBGL2
+    let own_pixel = vec2f(surface_at.x, full.y - surface_at.y);
+#else
+    let own_pixel = surface_at.xy;
+#endif
+    let read_pixel = shortened_bend(own_pixel, pixel, drawn);
+    var uv = clamp(read_pixel, vec2f(0.5), drawn - 0.5) / full;
 #ifdef WEBGL2
     uv.y = 1.0 - uv.y;
 #endif
-    if nearest_code(mirrored, drawn, full) < distance_code(surface_at.z) - IN_FRONT {
+    if nearest_code(read_pixel, drawn, full) < distance_code(surface_at.z) - IN_FRONT {
         // A fragment's position counts rows as the copy keeps them on each GPU path.
         uv = surface_at.xy / full;
     }

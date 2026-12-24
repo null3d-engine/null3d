@@ -376,7 +376,7 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 	return `{
 \t"format": "${BAKED_LIGHT_FORMAT}",
 \t"version": ${PROBE_GRID_VERSION},
-\t"kind": "probe-grid",${grid.liveBounce ? `\n\t"requires": ["${LIVE_BOUNCE_FEATURE}", "${HALF_FLOAT_FEATURE}"],` : ''}
+\t"kind": "probe-grid",${grid.liveBounce ? `\n\t"requires": ["${LIVE_BOUNCE_FEATURE}", "${HALF_FLOAT_FEATURE}"],` : ''}${grid.closed ? '\n\t"closed": true,' : ''}
 \t"origin": ${three(grid.origin)},
 \t"spacing": ${three(grid.spacing)},
 \t"counts": ${three(counts)},
@@ -459,18 +459,17 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 	// and every probe is valid.
 	const validity = mask(file.validity, 'validity', half, probes, 1, 1);
 	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', half, probes, skyFloats(live), 0);
-	return {
-		kind: 'probe-grid',
-		grid: new LightProbeGridData(
-			origin,
-			spacing,
-			counts,
-			coefficients,
-			validity,
-			skyVisibility,
-			live,
-		),
-	};
+	const grid = new LightProbeGridData(
+		origin,
+		spacing,
+		counts,
+		coefficients,
+		validity,
+		skyVisibility,
+		live,
+	);
+	grid.closed = file.closed === true;
+	return { kind: 'probe-grid', grid };
 }
 
 /**

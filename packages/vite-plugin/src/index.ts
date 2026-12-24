@@ -94,6 +94,7 @@ import {
 	type TableModuleFile,
 	tableImportsOfFile,
 } from './paragraphs.ts';
+import { writePackedCopies } from './precompress.ts';
 import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
 import {
 	builtWords,
@@ -120,7 +121,7 @@ import {
 	stableFileReferences,
 	syncMapFiles,
 } from './source-map-edits.ts';
-import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
+import { manifestRelativeTo, quotedNames, startFilesManifest } from './start-files.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
@@ -193,6 +194,14 @@ export interface Null3dPluginOptions {
 	 * WGSL that the project's own shaders share and import from.
 	 */
 	shaders?: ShaderOptions;
+	/**
+	 * Write a copy of each of the build's files, compressed at Brotli's best quality, beside the file
+	 * with `.br` after its name, for a host that sends such copies. Many hosts compress on the fly at
+	 * a quicker level, which makes the engine's core about a quarter larger to download. Give the
+	 * build a shader list too: without one, the copies leave out the engine's own shader files, whose
+	 * whole set would take very long to compress.
+	 */
+	precompress?: boolean;
 }
 
 /** Sets the isolation headers on every response, including `.wasm` files and worker scripts. */
@@ -293,9 +302,11 @@ const WORKER_BEFORE = /new\s+(?:Shared)?Worker\(\s*$/;
 /** The engine core's files, which every production build ships. */
 export const CORE_FILES = [
 	'threaded/null3d.js',
-	'threaded/null3d_bg.wasm',
+	'threaded/null3d_bg-webgpu.wasm',
+	'threaded/null3d_bg-webgl2.wasm',
 	'single/null3d.js',
-	'single/null3d_bg.wasm',
+	'single/null3d_bg-webgpu.wasm',
+	'single/null3d_bg-webgl2.wasm',
 ];
 
 /**
@@ -326,7 +337,8 @@ function reportShaderSource(message: string): void {
 /**
  * The script tag of the early script for a built page, or undefined when the page's scripts do not
  * load the engine core. `htmlFile` is the page's path in the build, and `base` the build's public
- * base.
+ * base. The tag is not `async`: Safari can run an async module after the page's own scripts, while a
+ * module without it runs in its place in the page, before them.
  */
 export function earlyCoreTag(
 	early: Rollup.OutputChunk,
@@ -345,7 +357,7 @@ export function earlyCoreTag(
 		: `${base}${early.fileName}`;
 	return {
 		tag: 'script',
-		attrs: { type: 'module', async: true, src },
+		attrs: { type: 'module', src },
 		injectTo: 'head-prepend',
 	};
 }
@@ -685,6 +697,7 @@ export function missingCoreFiles(root: string): string[] | null {
  * from each page that loads it.
  */
 export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
+	const { precompress = false } = options;
 	let building = false;
 	/** True for a production build of pages, which gets the early script. */
 	let buildingPages = false;
@@ -733,6 +746,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
+	/** The code of each of the project's own modules, without its dependencies'. */
+	const projectScripts = (context: Rollup.PluginContext): string[] =>
+		[...context.getModuleIds()]
+			.filter(
+				(id) =>
+					!id.startsWith('\0') &&
+					!id.includes('/node_modules/') &&
+					!packageOf(id.split('?')[0] ?? id),
+			)
+			.map((id) => context.getModuleInfo(id)?.code ?? '');
 	/**
 	 * The files for the head of a page that Vite does not build, by entry script: each entry chunk
 	 * that loads the core. A page that Vite builds gets its tags from Vite, so its entry has no list.
@@ -1734,9 +1757,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 								digest: table.name,
 							});
 					const early = earlyCoreChunk(bundle);
-					const manifest = startFilesManifest(listed);
-					if (early && Object.keys(manifest).length > 0) {
-						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
+					const manifest = startFilesManifest(
+						listed,
+						listedWords() && quotedNames(projectScripts(this)),
+					);
+					const sources = new Map<string, string>();
+					for (const file of Object.values(bundle)) {
+						if (file.type !== 'chunk' || !file.isEntry || !file.facadeModuleId) continue;
+						if (!workerModules.has(file.facadeModuleId)) continue;
+						const source = (file.facadeModuleId.split('?')[0] as string).replaceAll('\\', '/');
+						sources.set(file.fileName, posix.relative(root.replaceAll('\\', '/'), source));
+					}
+					if (early && Object.keys(manifest).length + sources.size > 0) {
+						const relativeManifest = manifestRelativeTo(manifest, early.fileName, sources);
 						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
 						// The list changes the script after the bundler named it, so the script takes the
 						// name of its code with the list before the list of files for offline play names it.
@@ -1763,7 +1796,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// and its list of files for offline play take it as they take the others.
 		writeBundle: {
 			order: 'post',
-			handler(options, bundle) {
+			async handler(options, bundle) {
 				const outDir = options.dir;
 				if (!outDir) return;
 				// The generated shader files are copied one at a time, so the build never holds the
@@ -1787,7 +1820,24 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				const recovered = missingWorkerAssets(bundle, workerFiles)
 					.map(({ fileName, source }) => ({ fileName, source: resolve(root, source) }))
 					.filter(({ source }) => existsSync(source));
-				if (recovered.length === 0) return;
+				const pack = async () => {
+					if (!precompress || !buildingPages) return;
+					const names = [...Object.keys(bundle), ...recovered.map(({ fileName }) => fileName)];
+					let left = 0;
+					for (const [name, copy] of copiedShaders)
+						if (listedWords() || copy.custom) names.push(posix.join(assetsDir, name));
+						else left++;
+					const { files, bytes, packed } = await writePackedCopies(outDir, names);
+					const mb = (size: number) => (size / 1e6).toFixed(2);
+					this.info(
+						`null3D: compressed ${files} files with Brotli, from ${mb(bytes)} MB to ${mb(packed)} MB`,
+					);
+					if (left > 0)
+						this.warn(
+							`null3D: ${left} engine shader files got no compressed copy, because this build holds the whole shader set. Name a shader list with the plugin's shaders.list option, which bunx @null3d/cli shaders record writes`,
+						);
+				};
+				if (recovered.length === 0) return pack();
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
 					mkdirSync(dirname(path), { recursive: true });
@@ -1796,7 +1846,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					listDigests.set(fileName, fileDigest(bytes));
 				}
 				const listPath = join(outDir, FILES_LIST);
-				if (!buildingPages || !existsSync(listPath)) return;
+				if (!buildingPages || !existsSync(listPath)) return pack();
 				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
@@ -1812,6 +1862,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				}
 				list.start.sort();
 				writeFileSync(listPath, `${JSON.stringify(offlineList(list, listDigests), null, '\t')}\n`);
+				return pack();
 			},
 		},
 		configureServer(server) {
