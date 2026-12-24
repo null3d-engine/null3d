@@ -165,6 +165,7 @@ Every figure below is S5's held frame at 640 x 360 without multisampling on an M
 - With half the crowd, S5 still fell into three exact states (13, 3 and 2 of 18 pictures), so the states do not come from a buffer of geometry that fills up.
 - Across 29 pairs of differing pictures, the most pixels that differed was 12,108 of 230,400, 5.3 per cent, and the largest step of a channel was 43 levels of 255; most differed by 1 level.
 - With FXAA, which compatibility mode draws at High where its bounce light draws, the states remain and FXAA spreads each change to the pixels beside it. In compatibility mode, S5 differed in 3 of 27 runs, each time by the same 27,393 pixels, 11.9 per cent, by up to 38 levels. On WebGPU with FXAA, it differed in none of 26 runs.
+- Without the order pass, compatibility mode without MSAA does not repeat on Apple's GPU. Creek uses bloom, so compatibility mode draws it on HDR color with FXAA, while core WebGPU keeps MSAA. On main, three runs of Creek's held frame differed pairwise by 155 to 234 pixels in compatibility mode, by up to 21 levels and mostly by 1, on its plants, rocks and small objects. Core WebGPU and WebGL2 repeated exactly. The same held at main's head, at this branch's base on main, and at the commit before the order pass (93 to 167 pixels). At the order pass's commit and at this branch's head, compatibility mode repeated in every run: 3 of 3 at each step, and 17 more drawings at Medium and High at this branch's head.
 
 ### The WebGPU core's budget
 
