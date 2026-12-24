@@ -7,8 +7,8 @@ import {
 	percentOf,
 	reportLoading,
 	StartMeter,
+	settleFailure,
 } from './progress';
-import { settleFailure } from './run';
 
 describe('reportLoading', () => {
 	/** The messages that a scene posts, driven by the assets progress that it registers. */

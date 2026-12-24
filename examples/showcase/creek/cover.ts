@@ -495,12 +495,16 @@ export function createLowGrass(ctx: SketchContext, valley: Valley, material: Mat
 	for (let shape = 0; shape < LOW_GRASS.shapes; shape++) {
 		const mine = tufts.filter((_, k) => k % LOW_GRASS.shapes === shape);
 		const mesh = ctx.geometry.fromArrays({ ...grassTuft(shape), levels: false });
-		mesh.setLevels([
-			{
-				mesh: ctx.geometry.fromArrays({ ...grassTuft(shape, 1), levels: false }),
-				error: LOW_GRASS.error,
-			},
-		]);
+		// The level switches at once: a shared band would dot a tuft while the camera rests in it.
+		mesh.setLevels(
+			[
+				{
+					mesh: ctx.geometry.fromArrays({ ...grassTuft(shape, 1), levels: false }),
+					error: LOW_GRASS.error,
+				},
+			],
+			{ fade: false },
+		);
 		const batch = ctx.scene.createInstances(mesh, mine.length, {
 			material,
 			receiveShadows: true,

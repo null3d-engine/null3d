@@ -255,6 +255,42 @@ test('the stats overlay opens and closes by pointer and keyboard, and keeps its 
 	expect((await call<{ canvasDowns: number }>(page, 'inputSeen')).canvasDowns).toBe(downs + 1);
 });
 
+test("the stats overlay's button shows the number alone, and its card shows the rate with its unit", async ({
+	page,
+}, info) => {
+	await openStats(page, 'gpu=webgl2');
+	await page.evaluate(showFromPage, { collapsed: true });
+	const header = page.locator(HEADER);
+	// Screen readers hear the unit, which takes no place in the button.
+	await expect(header).toHaveAccessibleName(/^\d+ fps$/);
+	const unit = await page.locator(`${OVERLAY} .fps-unit`).boundingBox();
+	expect(unit?.width).toBeLessThanOrEqual(1);
+	for (const [name, size] of [
+		['desktop', { width: 1280, height: 720 }],
+		['phone', { width: 320, height: 640 }],
+	] as const) {
+		await page.setViewportSize(size);
+		await header.click();
+		await expect(page.locator(`${OVERLAY} [data-figure="rate"]`)).toHaveText(/^\d+$/);
+		await expect(page.locator(`${OVERLAY} .fig`).first()).toHaveText(/^\d+fps$/);
+		// The largest counts of a heavy scene stay inside their columns.
+		const crowded = await page.locator(`${OVERLAY} .figs`).evaluate((row) => {
+			const values = [...row.querySelectorAll('b')];
+			for (const [index, text] of ['120', '9999', '123.45 M', '12.30 M'].entries()) {
+				const node = values[index]?.firstChild;
+				if (node) node.textContent = text;
+			}
+			return values
+				.filter((value) => value.scrollWidth > value.clientWidth)
+				.map((value) => value.textContent);
+		});
+		expect(crowded).toEqual([]);
+		await page.screenshot({ path: info.outputPath(`${name}-open.png`) });
+		await header.click();
+		await page.screenshot({ path: info.outputPath(`${name}.png`) });
+	}
+});
+
 test('the stats overlay sits at the bottom right from the ?stats switch, opens above its button, and moves between corners', async ({
 	page,
 }) => {

@@ -2,10 +2,12 @@
 // path allocates nothing. The engine runs this sketch on the page's own thread, so the loop is a
 // function on the page's global object that the test calls. The camera sits low over the river's
 // mouth, where the junction mixes the two bodies' waves and the view from under the water adds its
-// effect, so the loop reaches the whole per-frame path. Each iteration calls the two updates that a
-// frame calls, as the add-on's own page does.
+// effect. A wind with a long gust and a sent one lifts the surface, so the loop reaches the whole
+// per-frame path. Each iteration sets the wind, as a page with a changing wind does, and calls the two
+// updates that a frame calls, as the add-on's own page does.
 import { defineSketch } from '@null3d/engine';
 import { createUnderwater, createWater } from '@null3d/water';
+import { createWind } from '@null3d/wind';
 
 /** The page's global object, which holds the loop and the time that the test sets. */
 const scope = globalThis as {
@@ -66,7 +68,13 @@ export default defineSketch((ctx) => {
 		target: [4, 0, 0],
 	});
 	scene.setActiveCamera(camera);
-	const water = createWater(ctx, { shapes: shapes() });
+	const wind = createWind(ctx, {
+		camera,
+		grid: 64,
+		air: { speed: 4.3, heading: 0.7, surgeStrength: 3.5, surgeEvery: 7, surgeHold: 4.5 },
+	});
+	wind.gust([3.2, 1.7], 2.5);
+	const water = createWater(ctx, { shapes: shapes(), wind: wind.field });
 	const caustics: [number, number, number] = [0.6, 0.55, 0.4];
 	water.setCaustics(caustics);
 	const underwater = createUnderwater(ctx, camera, water);
@@ -76,14 +84,18 @@ export default defineSketch((ctx) => {
 	scope.__null3dWaterSetTime = (now) => {
 		(time as { now: number }).now = now;
 	};
+	// The list keeps its winds as objects, because of its text, so that the loop itself makes none.
+	const winds: unknown[] = ['', 4.31, 5.77, 2.93, 6.17];
 	scope.__null3dWaterFrameLoop = (iterations) => {
 		for (let i = 0; i < iterations; i++) {
+			wind.setBase(winds[1 + (i & 3)] as number, winds[1 + ((i >> 2) & 3)] as number);
 			water.update();
 			underwater.update(air, caustics);
 		}
 	};
 	return {
 		onUpdate() {
+			wind.update();
 			water.update();
 			underwater.update(air, caustics);
 		},

@@ -2410,6 +2410,26 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 180,
 		}),
 	),
+	// The same land under two layers of full cover, lit by the sky's own light, which holds what the clouds
+	// scatter down: the wall and the posts cast hardly a shadow there.
+	{
+		name: 'cloud-shadows-overcast',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
+	// The same layers under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
+	// sun's beam reaches the ground.
+	{
+		name: 'cloud-shadows-overcast-low-sun',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast&sun=5',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
 	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
 	{
 		name: 'cloud-shadows-fog',
@@ -2448,6 +2468,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: SKINNING_HOLD,
 		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
 		sameOnEveryTier: true,
+	},
+	// The characters with a full shader that shows their world normals. The skinning pass moves their
+	// vertices on WebGPU, and the instance's matrix holds each vertex's skin on WebGL2. Edges in
+	// compatibility mode differ from WebGPU's in a little more than the default share of the pixels.
+	{
+		name: 'skinning-full-shader',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?full&shadows',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+		sameOnEveryTier: true,
+		tolerance: { maxDiffRatio: 0.002 },
 	},
 	// The characters with joints turned on top of the clip: rotations set and added, and look-ats
 	// of chains at full and half weight, which the job workers apply before the skinning matrices.

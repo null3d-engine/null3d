@@ -1,6 +1,7 @@
 //! Custom materials built into the repository's template, as the Vite plugin builds them through
 //! the shader compiler.
 
+mod made_names;
 mod precision;
 
 use std::collections::BTreeSet;
@@ -831,6 +832,14 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
             "webgl2_draw_index_tone_map",
             "webgl2_draw_index_tone_map_receive_shadows",
             "webgl2_receive_shadows",
+            "webgl2_skinned_draw_index_receive_shadows_skin",
+            "webgl2_skinned_draw_index_skin",
+            "webgl2_skinned_draw_index_tone_map_receive_shadows_skin",
+            "webgl2_skinned_draw_index_tone_map_skin",
+            "webgl2_skinned_receive_shadows_skin",
+            "webgl2_skinned_skin",
+            "webgl2_skinned_tone_map_receive_shadows_skin",
+            "webgl2_skinned_tone_map_skin",
             "webgl2_tone_map",
             "webgl2_tone_map_receive_shadows",
             "webgpu",
@@ -844,6 +853,29 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
     let wgsl = built.variants["webgpu"].wgsl.as_ref().expect("WGSL");
     assert_eq!(wgsl.pipelines["main"].vertex, "vs");
     assert_eq!(wgsl.pipelines["main"].fragment, "fs");
+}
+
+#[test]
+fn a_full_shader_that_takes_the_joints_itself_has_no_builds_for_skinned_meshes() {
+    let skin = null3d_gpu::drawlist::permutation::SKIN;
+    let skinned = |source: &str| {
+        let built = compile(source).expect("the full shader builds");
+        let held = built.variants.values().any(|b| b.permutation & skin != 0);
+        assert_eq!(built.permutations & skin != 0, held);
+        held
+    };
+    assert!(skinned(FULL));
+    let own = FULL.replace(
+        "    i: InstanceIn,\n",
+        "    @location(6) joints: vec4u,\n    i: InstanceIn,\n",
+    );
+    assert!(!skinned(&own));
+    // A varying at the same location is no vertex attribute.
+    let varying = FULL.replace(
+        "@location(1) color: vec4f,\n}",
+        "@location(6) color: vec4f,\n}",
+    );
+    assert!(skinned(&varying));
 }
 
 #[test]
@@ -1297,11 +1329,53 @@ fn custom_materials_build_arrays_without_sized_array_types_in_glsl() {
             for (stage, fragment) in [(&program.vertex, false), (&program.fragment, true)] {
                 let mut breaks = precision::precision_breaks(&stage.source, fragment);
                 breaks.extend(precision::newer_built_in_calls(&stage.source));
+                breaks.extend(made_names::made_name_clashes(&stage.source));
                 assert!(breaks.is_empty(), "{name}: {breaks:#?}\n{}", stage.source);
             }
         }
     }
     assert!(checked > 30, "only {checked} GLSL programs were built");
+}
+
+/// `text` with each whole word `from` written as `to`.
+fn reworded(text: &str, from: &str, to: &str) -> String {
+    text.split_inclusive(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .map(|part| match part.strip_prefix(from) {
+            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') => {
+                format!("{to}{rest}")
+            }
+            _ => part.to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_check_of_made_names_finds_a_planted_clash() {
+    let built = compile_with(ARRAYS, None, &[0]).expect("the surface function builds");
+    let stage = built
+        .variants
+        .values()
+        .filter_map(|variant| variant.glsl.as_ref())
+        .flat_map(|programs| programs.values())
+        .map(|program| &program.fragment.source)
+        .find(|source| source.contains(" param_1"))
+        .expect("a function with two made parameters");
+    assert_eq!(made_names::made_name_clashes(stage), Vec::<String>::new());
+    // Two variables of one function get one name.
+    let merged = made_names::made_name_clashes(&reworded(stage, "param_1", "param"));
+    assert!(
+        merged.iter().any(|clash| clash.contains("`param` twice")),
+        "{merged:#?}"
+    );
+    // A variable of a function gets a name of the whole shader.
+    let hidden = format!("float param_1 = 0.0;\n{stage}");
+    let hidden = made_names::made_name_clashes(&hidden);
+    assert!(
+        hidden
+            .iter()
+            .any(|clash| clash.contains("hides the shader's own `param_1`")),
+        "{hidden:#?}"
+    );
 }
 
 /// A surface function with an array of arrays, which WGSL allows and GLSL ES 3.00 does not.
