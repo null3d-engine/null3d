@@ -14,7 +14,8 @@
 // play, once the check at the start has ended. With ?calibrate=grown, the setup names work that
 // loads textures after the first frame, and the page reports what had happened when that work ended
 // and when the scene settled. With ?calibrate=never, that work never ends, and neither does the
-// preset check, so the page does not wait for it.
+// preset check, so the page does not wait for it. ?scene=grid has the sketch light its scene with a light probe
+// grid, and ?scene=scatter gives it a material that scatters, with the bounce light off.
 import {
 	createEngine,
 	type EngineOptions,
@@ -59,6 +60,8 @@ run('quality', async () => {
 	const calibrate = params.get('calibrate');
 	const light = new URL('./sketches/quality-sketch.ts', import.meta.url);
 	if (calibrate !== null) light.searchParams.set('calibrate', calibrate);
+	const scene = params.get('scene');
+	if (scene !== null) light.searchParams.set('scene', scene);
 	const calibration: StartupProgress[] = [];
 	const card = () => document.querySelector('[role=progressbar]') !== null;
 	let cardSeen = false;

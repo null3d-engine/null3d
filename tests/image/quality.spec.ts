@@ -209,6 +209,25 @@ async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Pa
 	return page;
 }
 
+// Compatibility mode cannot multisample float targets, so it trades MSAA for FXAA only while High's
+// light that needs HDR color will draw. A light probe grid takes the place of the bounce light, so
+// the frame keeps MSAA. A material that scatters needs the subsurface blur, so the frame takes FXAA
+// even with the bounce light off.
+test('compatibility mode at High keeps MSAA where a light probe grid lights the scene', async ({
+	page,
+}) => {
+	const result = await openQuality(page, 'gpu=compat&preset=high&scene=grid');
+	expect([result.sketch.settings.bounceRays > 0, result.quality.antialias]).toEqual([true, 'msaa']);
+});
+
+test('compatibility mode at High takes FXAA where a material scatters, with the bounce light off', async ({
+	page,
+}) => {
+	const result = await openQuality(page, 'gpu=compat&preset=high&scene=scatter');
+	expect(result.sketch.settings.subsurfaceSamples).toBeGreaterThan(0);
+	expect(result.quality.antialias).toBe('fxaa');
+});
+
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	test(`?preset= fixes each preset, High and Ultra included, on ${gpu}`, async ({ page }) => {
 		for (const preset of ['low', 'medium', 'high', 'ultra']) {

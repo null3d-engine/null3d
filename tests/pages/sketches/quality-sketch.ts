@@ -6,10 +6,13 @@
 // that moment. With ?calibrate=call in its own address, it leaves the calibration of a first run to
 // the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
 // that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
-// ends.
-import { defineSketch } from '@null3d/engine';
+// ends. With ?scene=grid, a light probe grid lights the scene, which takes the place of the bounce
+// light. With ?scene=scatter, a box has a material that scatters, and the bounce light is off.
+import { bakeProbes, defineSketch } from '@null3d/engine';
 
-const calibrate = new URL(import.meta.url).searchParams.get('calibrate');
+const params = new URL(import.meta.url).searchParams;
+const calibrate = params.get('calibrate');
+const lightScene = params.get('scene');
 /** The boxes of the later work, and the width and height of each one's map. */
 const BOXES = 8;
 const MAP_SIZE = 2048;
@@ -40,6 +43,22 @@ export default defineSketch(
 				});
 			page.post('grown', null);
 		};
+		if (lightScene === 'grid') {
+			const grid = bakeProbes(scene, { box: { min: [-1, 0, -1], max: [1, 1, 1] } }).finish();
+			scene.setLightProbeGrid({
+				texture: grid.toTexture(textures),
+				origin: grid.origin,
+				spacing: grid.spacing,
+				counts: grid.counts,
+			});
+		}
+		if (lightScene === 'scatter') {
+			quality.set({ bounceRays: 0 });
+			scene.createMesh({
+				mesh: geometry.box(),
+				material: materials.standard({ subsurfaceRadius: 0.01 }),
+			});
+		}
 		if (calibrate === 'grown') engine.settleAfter(grow());
 		if (calibrate === 'never') engine.settleAfter(new Promise(() => {}));
 		const report = () => ({
