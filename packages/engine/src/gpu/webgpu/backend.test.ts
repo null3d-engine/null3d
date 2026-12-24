@@ -1843,8 +1843,12 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 			[G.OP_END_RENDER_PASS],
 		);
 		const from = backend.prepare(words, 0, words.length);
+		expect(backend.counts.pipelines).toBe(1);
+		// A later frame counts its own work alone, so the pipeline that it drops takes nothing off.
+		backend.resetCounts();
 		// The getter sees the parked pipeline, drops it, and the frame stops waiting.
 		expect(backend.building).toBe(false);
+		expect(backend.counts.pipelines).toBe(0);
 		replayFrom(backend, words, from);
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(reports).toEqual([
