@@ -73,6 +73,7 @@ pub mod bloom;
 pub mod bounce;
 pub mod camera;
 mod cells;
+pub mod chunk_list;
 mod cloud_history;
 pub mod cloud_layers;
 pub mod cloud_noise;

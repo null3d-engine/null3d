@@ -1080,15 +1080,59 @@ fn scene_trees_follow_the_scene() {
             );
         }
         assert!(hits > 50, "frame {frame}: {hits} hits");
-        // Every live object is in exactly one tree.
-        let mut ids: Vec<u32> = bvh
-            .statics()
-            .ids()
+        // Every live object has an item, and only live objects have items that a query can
+        // meet, one each. An object that went, or left the static tree when it changed cell,
+        // keeps an empty item until the next listing.
+        let items = |tree: &TopTree| {
+            tree.ids()
+                .iter()
+                .copied()
+                .zip(tree.boxes().iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let mut all = items(bvh.statics());
+        all.extend(items(bvh.dynamics()));
+        let mut held: Vec<u32> = all.iter().map(|&(id, _)| id).collect();
+        held.sort_unstable();
+        held.dedup();
+        assert!(
+            slots.iter().all(|s| held.binary_search(s).is_ok()),
+            "frame {frame}"
+        );
+        let mut met: Vec<u32> = all
             .iter()
-            .chain(bvh.dynamics().ids())
-            .copied()
+            .filter(|(_, b)| !b.is_empty())
+            .map(|&(id, _)| id)
             .collect();
-        ids.sort_unstable();
-        assert_eq!(ids, slots);
+        met.sort_unstable();
+        let count = met.len();
+        met.dedup();
+        assert_eq!(met.len(), count, "frame {frame}: an object has two items");
+        assert!(
+            met.iter().all(|s| slots.binary_search(s).is_ok()),
+            "frame {frame}"
+        );
     }
+}
+
+#[test]
+fn a_sah_top_tree_holds_about_a_tenth_of_a_node_per_item() {
+    // The SAH build's leaves hold up to four items, which takes about a quarter of the nodes that
+    // leaves of one item take: the memory that a large static scene's tree holds.
+    let mut rng = Rng::new(61);
+    let mut table = CellTable::new();
+    let cell = table.acquire([0, 0, 0]).unwrap();
+    let items = 40_000u32;
+    let mut tree = TopTree::new();
+    tree.try_reserve(items).unwrap();
+    for i in 0..items {
+        let c: [f32; 3] = std::array::from_fn(|_| rng.range(-500.0, 500.0));
+        tree.push(i, cell, Aabb::of_sphere(c, rng.range(0.5, 3.0)));
+    }
+    tree.build_sah(&table, &JobSystem::new(0)).unwrap();
+    let nodes = tree.nodes().len() as u32;
+    assert!(
+        nodes * 6 <= items,
+        "{nodes} nodes for {items} items, past a sixth of a node per item"
+    );
 }

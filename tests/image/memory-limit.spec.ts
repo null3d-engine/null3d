@@ -217,6 +217,12 @@ const MESH_MIB = [70, 85, 100, 110, 120, 130, 140, 160, 200];
 
 /** The memory maximum in MiB that the island scene must draw under, on the direct path's peak. */
 const ISLAND_LIMIT = 320;
+/**
+ * The sketch time in seconds that the island test runs to: just past the end of the island's camera
+ * route, so every frame of the route draws under the limit. Objects and meshes join the scene
+ * along the route, and queries along it build more mesh trees.
+ */
+const ISLAND_ROUTE_SECONDS = 246;
 
 for (const direct of ['on', 'off'])
 	test(`a first frame near the memory limit never traps, direct draws ${direct}`, async ({
@@ -244,7 +250,7 @@ for (const direct of ['on', 'off'])
 		expect(ends.at(-1)).toBe('stopped');
 	});
 
-test('the island scene draws under a third of the default memory limit on both paths', async ({
+test('the island scene draws its whole camera route under a third of the default memory limit on both paths', async ({
 	page,
 	browserName,
 }, info) => {
@@ -252,17 +258,21 @@ test('the island scene draws under a third of the default memory limit on both p
 		browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
 		'the scene takes minutes to draw on a software GPU',
 	);
-	test.setTimeout(600_000);
+	test.setTimeout(900_000);
 	for (const direct of ['on', 'off']) {
-		const { ok, error } = await holdOnce(page, {
-			sketch: '/examples/showcase/island/sketch.ts',
-			hold: '1',
-			size: '640x360',
-			preset: 'high',
-			gpu: 'webgpu',
-			direct,
-			memory: `${ISLAND_LIMIT}`,
-		});
+		const { ok, error } = await holdOnce(
+			page,
+			{
+				sketch: '/examples/showcase/island/sketch.ts',
+				hold: `${ISLAND_ROUTE_SECONDS}`,
+				size: '640x360',
+				preset: 'high',
+				gpu: 'webgpu',
+				direct,
+				memory: `${ISLAND_LIMIT}`,
+			},
+			400_000,
+		);
 		expect(ok, `direct draws ${direct}: ${error}`).toBe(true);
 	}
 });

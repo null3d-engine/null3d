@@ -1438,6 +1438,9 @@ fn record_whole_frame(
         return fail(codes::NOT_READY, [0, 0]);
     };
     with_engine(|e| {
+        // The new meshes' boxes, so the first query after a load takes none. A failure leaves them
+        // to the next sync, which reports it.
+        let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
@@ -7148,8 +7151,13 @@ struct QueryParts<'a> {
 }
 
 /// Runs a query on `layers` on the engine after a sync of its trees, and again once the trees that it asked
-/// for are built; returns its hit count, or `query::FAILED` with the last error set.
-fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
+/// for are built; returns its hit count, or `query::FAILED` with the last error set. With `ahead`,
+/// the input's ray then looks ahead for the trees of the meshes near its origin.
+fn run_query(
+    layers: u32,
+    ahead: bool,
+    mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         fail(codes::NOT_READY, [0, 0]);
         return query::FAILED;
@@ -7177,6 +7185,10 @@ fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>)
                 jobs,
             })
         });
+        let input = &e.query_input;
+        if ahead && let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) {
+            e.queries.look_ahead(&view, jobs, &ray, layers);
+        }
         match answer {
             Ok(Ok(n)) => {
                 count = n;
@@ -7419,7 +7431,7 @@ pub fn reserve_rays(count: u32) -> u32 {
 /// Casts the input's ray on the layers of `layers`.
 #[wasm_bindgen(js_name = raycast)]
 pub fn raycast(kind: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, true, |q| {
         let input = q.input;
         let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) else {
             return Ok(0);
@@ -7439,7 +7451,7 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
 /// Casts the first `count` rays of the ray array on the job workers.
 #[wasm_bindgen(js_name = raycastBatch)]
 pub fn raycast_batch(count: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, false, |q| {
         let (ray_floats, hit_floats) = (query::RAY_FLOATS as usize, query::HIT_FLOATS as usize);
         let room = (q.rays.len() / ray_floats).min(q.hits.len() / hit_floats) as u32;
         if count > room {
@@ -7466,7 +7478,7 @@ pub fn raycast_batch(count: u32, layers: u32) -> u32 {
 /// Finds the objects on the layers of `layers` with a triangle in the input's sphere or box.
 #[wasm_bindgen(js_name = overlap)]
 pub fn overlap(kind: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, false, |q| {
         let input = q.input;
         let a = [input[0], input[1], input[2]];
         let found = if kind == query::BOX {

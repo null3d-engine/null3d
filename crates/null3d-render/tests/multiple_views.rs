@@ -7,6 +7,7 @@ mod common;
 
 use common::{LENS, World, count};
 use null3d_core::handle::Handle;
+use null3d_core::memory::{MemoryRegister, area};
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::Op;
 use null3d_gpu::mock::MockBackend;
@@ -245,6 +246,104 @@ fn a_view_draws_where_the_device_draws_directly() {
     add_view(&mut world, [0.0, 0.0, 8.0], RIGHT);
     let areas = viewports(&world.step(&mut mock, true));
     assert!(areas.contains(&Some([320, 0, 320, 360])), "{areas:?}");
+}
+
+/// The instance count of each direct draw, per render pass and with the pass's viewport.
+fn pass_counts(commands: &[(Op, Vec<u32>)]) -> Vec<(Option<[u32; 4]>, Vec<u32>)> {
+    let mut passes = Vec::new();
+    let (mut area, mut counts) = (None, Vec::new());
+    for (op, operands) in commands {
+        match op {
+            Op::BeginRenderPass => (area, counts) = (None, Vec::new()),
+            Op::SetViewport => area = Some([operands[0], operands[1], operands[2], operands[3]]),
+            Op::DrawIndexed => counts.push(operands[1]),
+            Op::EndRenderPass if !counts.is_empty() => {
+                passes.push((area.take(), std::mem::take(&mut counts)));
+            }
+            _ => {}
+        }
+    }
+    passes
+}
+
+#[test]
+fn views_that_draw_directly_keep_their_own_counts() {
+    // The direct path culls each view in turn into one shared output. A view that looks away from
+    // the scene leaves the camera's draws as they are without it, frame after frame, and a view
+    // that sees the scene draws its own counts.
+    let config = RendererConfig {
+        direct_draws: true,
+        ..RendererConfig::default()
+    };
+    let mut alone = World::with_config(config);
+    let mut away = World::with_config(config);
+    let mut near = World::with_config(config);
+    add_view(&mut away, [100_000.0, 0.0, 8.0], RIGHT);
+    add_view(&mut near, [0.0, 0.0, 8.0], RIGHT);
+    let (mut a, mut b, mut c) = (
+        MockBackend::default(),
+        MockBackend::default(),
+        MockBackend::default(),
+    );
+    for frame in 0..3 {
+        let changed = frame == 0;
+        let camera = pass_counts(&alone.step(&mut a, changed));
+        assert!(!camera.is_empty(), "the camera draws");
+        let with_away = pass_counts(&away.step(&mut b, changed));
+        let view_area = Some([320, 0, 320, 360]);
+        let camera_passes: Vec<_> = with_away
+            .iter()
+            .filter(|(area, _)| *area != view_area)
+            .cloned()
+            .collect();
+        assert_eq!(camera_passes, camera, "frame {frame}");
+        assert!(
+            with_away
+                .iter()
+                .filter(|(area, _)| *area == view_area)
+                .all(|(_, counts)| counts.iter().all(|&n| n == 0)),
+            "the view that looks away draws nothing: {with_away:?}"
+        );
+        let with_near = pass_counts(&near.step(&mut c, changed));
+        assert!(
+            with_near
+                .iter()
+                .any(|(area, counts)| *area == view_area && counts.iter().any(|&n| n > 0)),
+            "the view that sees the scene draws: {with_near:?}"
+        );
+    }
+}
+
+#[test]
+fn views_that_draw_directly_share_one_list_of_visible_rows() {
+    // The views of a direct-draw frame cull in turn into one list, sized for the largest view. So
+    // views that see the whole scene add their counts, not a list of visible rows each.
+    let draw_tables = |views: usize, direct_draws: bool| {
+        let config = RendererConfig {
+            direct_draws,
+            ..RendererConfig::default()
+        };
+        let mut world = World::with_config(config);
+        world.spread(0, 20_000, 7);
+        for _ in 0..views {
+            add_view(&mut world, [0.0, 0.0, 8.0], RIGHT);
+        }
+        let mut mock = MockBackend::default();
+        world.step(&mut mock, true);
+        world.step(&mut mock, false);
+        let mut register = MemoryRegister::new();
+        world.renderer.account(&mut register);
+        register.area(area::LAYOUTS).reserved as i64
+    };
+    // One view's list holds a word for each of the batch's rows that it sees.
+    let one_list = draw_tables(0, true) - draw_tables(0, false);
+    assert!(one_list >= 20_000 * 4, "one list holds {one_list} bytes");
+    let added = (draw_tables(4, true) - draw_tables(0, true))
+        - (draw_tables(4, false) - draw_tables(0, false));
+    assert!(
+        added < one_list / 4,
+        "four more views added {added} bytes to a list of {one_list}"
+    );
 }
 
 #[test]

@@ -26,6 +26,7 @@ use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{LevelLink, LevelRule, card_word_values};
+use null3d_core::memory::{MemoryUse, vec_bytes};
 use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{DrawList, Op, sizes};
 
@@ -54,18 +55,15 @@ const IDS_FADE: usize = 15;
 /// Floats of one world matrix: three rows of four.
 const MATRIX_FLOATS: usize = 12;
 
-/// One view's culling output, its buckets' instance counts and the bytes to upload.
-#[derive(Default)]
-struct ViewCull {
-    cull: BucketedCull,
-    /// Each bucket's instance count, in the layout's bucket order.
-    counts: Vec<u32>,
-}
-
 /// Every view's culling output on the direct-draw path.
 #[derive(Default)]
 pub(super) struct Direct {
-    views: Vec<ViewCull>,
+    /// The culling output of the view being recorded. A view's record copies every entry that it
+    /// draws into the frame's upload arena before the next view culls, so the views share one
+    /// output, sized for the largest, and a growth moves one list rather than one per view.
+    cull: BucketedCull,
+    /// Each view's instance count per bucket, in its layout's bucket order, which the draws read.
+    counts: Vec<Vec<u32>>,
     /// The runs of the view being culled.
     runs: Vec<CullRun>,
     /// The offsets from the frame's view to each cell in use.
@@ -76,6 +74,17 @@ pub(super) struct Direct {
 }
 
 impl Direct {
+    /// Adds the bytes that the culling output, the counts and the scratch hold to `use_`.
+    pub(super) fn account(&self, use_: &mut MemoryUse) {
+        use_.add(self.cull.memory_use());
+        for counts in &self.counts {
+            use_.add(vec_bytes(counts));
+        }
+        use_.add(vec_bytes(&self.counts));
+        use_.add(vec_bytes(&self.runs));
+        use_.add(vec_bytes(&self.bucket_copies));
+    }
+
     /// Culls `drawn` for `view` on the CPU, uploads the visible instances into the view's
     /// compacted instance buffer, and keeps each bucket's count for the draws. `sources` is the
     /// scene's layout, whose world matrices, layer table and skin firsts every view reads.
@@ -115,11 +124,11 @@ impl Direct {
         .map_err(out_of_memory)?;
         let runs = &self.runs;
         let buckets = drawn.buckets.len() as u32;
-        if self.views.len() <= view.index() {
-            self.views.resize_with(view.index() + 1, ViewCull::default);
+        if self.counts.len() <= view.index() {
+            self.counts.resize_with(view.index() + 1, Vec::new);
         }
-        if self.views[view.index()].counts.len() < buckets as usize {
-            self.views[view.index()].counts.resize(buckets as usize, 0);
+        if self.counts[view.index()].len() < buckets as usize {
+            self.counts[view.index()].resize(buckets as usize, 0);
         }
         let scene_layers = scene
             .common_layers()
@@ -211,9 +220,7 @@ impl Direct {
             .iter()
             .filter(|run| choice.run_looks_up(run.bucket, run.set))
             .count();
-        let entry = &mut self.views[view.index()];
-        entry
-            .cull
+        self.cull
             .try_reserve(drawn.cull_rows(), runs.len() as u32, by_row as u32, buckets)
             .map_err(out_of_memory)?;
         let cull_view = CullView {
@@ -222,7 +229,7 @@ impl Direct {
             layers: frame.layers,
             occlusion: None,
         };
-        let ViewCull { cull, counts } = entry;
+        let (cull, counts) = (&mut self.cull, &mut self.counts[view.index()]);
         let mut copies = std::mem::take(&mut self.bucket_copies);
         cull_into_buckets(
             jobs,
@@ -266,9 +273,7 @@ impl Direct {
     /// The instance count of each bucket of `view` in the frame just culled, or an empty slice
     /// before the view culls.
     pub(super) fn counts(&self, view: ViewId) -> &[u32] {
-        self.views
-            .get(view.index())
-            .map_or(&[], |view| &view.counts[..])
+        self.counts.get(view.index()).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -538,6 +543,8 @@ fn push_view_runs(
 }
 
 /// A growth that failed: the culling output asked for more memory than the engine has.
-fn out_of_memory(_: TryReserveError) -> RecordError {
-    RecordError::OutOfMemory { bytes: u32::MAX }
+fn out_of_memory(error: TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
+    }
 }

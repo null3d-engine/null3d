@@ -2,7 +2,7 @@
 
 Status: decided and built, with input checks in every build. Not built yet: the capsule test for skinned characters, so queries test a skinned character in its bind pose. Task: M2-D2.
 
-Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first meets its box. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
+Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first meets its box or, on a job worker, when a ray comes close to it. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
 
 ## Question
 
@@ -37,20 +37,23 @@ The test in `crates/null3d-core/tests/bvh_no_alloc.rs` counts allocator calls on
 
 ### Costs
 
-`bench_scene_queries` in `crates/null3d-core/tests/bench.rs` builds 20,000 static objects, 2,000 dynamic ones and a static batch of 10,000 rows in a square of 1 km. Half the objects are boxes of 12 triangles, and half are spheres of 960. Its 10,000 rays run from 30 m up toward random points on the ground, and 9,896 of them hit something. Two runs on a MacBook Pro, at load averages of 55 to 79 while other helpers built:
+`bench_scene_queries` in `crates/null3d-core/tests/bench.rs` builds 20,000 static objects, 2,000 dynamic ones and a static batch of 10,000 rows in a square of 1 km. Half the objects are boxes of 12 triangles, and half are spheres of 960. Its 10,000 rays run from 30 m up toward random points on the ground, and 9,896 of them hit something. Two runs on a MacBook Pro with an M3 Max, at commit a73e47f5bd, with nothing else running, at a one-minute load average of 2.7:
 
-| Measure | First run | Second run |
+| Measure | Cold run, right after the build | Warm run |
 | --- | --- | --- |
-| First sync: both mesh trees and both scene trees, one thread | 8.1 ms | 19.1 ms |
-| `raycast`, one thread, per ray | 0.96 µs | 2.6 µs |
-| `raycastAny`, one thread, per ray | 0.54 µs | 1.5 µs |
-| `raycastAll`, one thread, per ray | 6.4 µs | 15.8 µs |
-| `overlapSphere` of 10 m, 10.2 objects found | 36 µs | 78 µs |
-| `overlapBox` of 20 m | 10 µs | 22 µs |
-| A batch of 10,000 rays: 1, 4 and 8 threads | 10.4, 2.7 and 1.4 ms | 23.3, 3.9 and 2.8 ms |
-| A sync where 2,000 dynamic objects moved, 4 threads | 60 µs | 120 µs |
+| First sync: mesh boxes and both scene trees, one thread | 31.0 ms | 13.9 ms |
+| First query to reach every mesh, 32,000 items, one thread | 6.8 ms | 3.8 ms |
+| `raycast`, one thread, per ray | 1.36 µs | 1.38 µs |
+| `raycastAny`, one thread, per ray | 0.76 µs | 0.76 µs |
+| `raycastAll`, one thread, per ray | 8.3 µs | 8.8 µs |
+| `overlapSphere` of 10 m, 10.2 objects found | 39 µs | 39 µs |
+| `overlapBox` of 20 m | 12 µs | 12 µs |
+| A batch of 10,000 rays: 1, 4 and 8 threads | 13.4, 3.5 and 1.8 ms | 13.4, 3.5 and 1.8 ms |
+| A sync where 2,000 dynamic objects moved, 4 threads | 68 µs | 67 µs |
 
-A batch on 8 threads runs 7.3 times as fast as on one in the first run. A sketch can cast about 1,000 rays per millisecond on one thread, so pointer picks and line-of-sight checks cost little next to a frame.
+The first sync builds only the boxes of the meshes and the two scene trees. A mesh builds its own ray tree when a query first reaches it. The second row is the cost of the first query that reaches all of them.
+
+The cold run started right after the bench was built, and its first sync and first query took longer. Compare figures with the warm run, not the cold one. A batch on 8 threads runs 7.3 times as fast as on one. A sketch can cast about 730 rays per millisecond on one thread, so pointer picks and line-of-sight checks cost little next to a frame.
 
 How the data was produced: `cargo test -p null3d-core --release --test bench -- --ignored --nocapture --test-threads=1 bench_scene_queries`, twice.
 
@@ -103,11 +106,13 @@ The moved box grows by 2^-20 of its size and position and by 0.24 mm, four float
 
 ### Instance rows join the trees
 
-Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch, a destroyed batch or a new active count lists every item again.
+Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch or a destroyed batch lists every item again. An active count no higher than at the last listing refits: the listing keeps a place for each of those rows, and a row past the active count holds an empty box. A higher count lists again.
 
 ### A mesh's tree builds when a query first meets it
 
 The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. The first sync after new meshes only measures the box around each one's triangles, on the job workers, one mesh per job.
+
+Each frame's record step measures the boxes of the meshes made since the last frame. A load then spreads the passes over the frames that make the meshes, and the first query after the load measures none. A mesh that takes a removed mesh's id waits for the next sync, so a sketch that never queries pays only for its new meshes.
 
 A query that meets the box of an item on its layers, whose mesh has no tree, asks for the tree. `SceneQueries::ask` then builds the trees that were asked for, one mesh per job, and runs the query again. The first run treats those meshes as missed, so no hit on one shortens the ray, and it meets every item that the second run can meet. A sketch that never queries builds no tree, and a mesh that no query comes near costs none.
 
@@ -119,7 +124,103 @@ An item takes over 130 bytes in the scene's trees. Most items of an outdoor scen
 
 Rejected: a tree for each layer. An item on several layers would stand in several trees, and a query on all layers would walk them all.
 
-Each build works in room of its own, about 36 bytes per triangle. Builds that find no room beside the others run again one by one. An error then names the bytes that the one build asked for. Loaded models bring stored trees for large meshes, as D-27 says.
+Each build works in room of its own, about 36 bytes per triangle. Builds that find no room beside the others run again one by one. An error then names the bytes that the one build asked for, with the memory's declared maximum. The trees built before it, and those that models stored, stay, so a later query needs no more memory than the first. Loaded models bring stored trees for large meshes, as D-27 says.
+
+### A ray builds the trees ahead of it
+
+A large mesh's tree takes longer than a frame to build. On the island route, the camera's clearance ray first meets large meshes at frames 2,465 and 2,675, and their trees took 26.9 ms (1.6 MB of tree) and 14.4 ms (1.0 MB) to build in those frames. Main stalls the same way: at 320 MB its rays there took 28.9 and 13.3 ms.
+
+So after each single ray, a job worker builds the trees of the meshes past the ray's end, between frames (`SceneQueries::look_ahead`). The look ahead casts the ray again, 32 times as long, at least 2 m and at most 32 m. That cast walks the scene as any raycast does. It asks for the tree of each mesh without one that it meets before its first hit, and the look ahead takes those asks and builds no tree in the frame. A ray of 32 m or more, such as a pick ray with no limit, reaches no further, and its own query has built the trees up to its end, so it starts no cast. A cast that asks for no tree ends there; only a cast that asks reads each mesh's state to find the meshes. One look ahead builds at most 8 meshes and 262,144 triangles. A ray that moves with the camera then finds built the trees of the meshes that it comes to.
+
+The look ahead follows the ray's line, because the guard's ray points along the camera's next move. The guard's ray is one move plus a margin of half a metre, about 0.86 m on the island route, where the camera moves about 0.35 m a frame. At four ray lengths, the look ahead saw the mesh of frame 2,675 only 9 frames before the ray met it, and its build was still running then, so that frame built the tree itself in 15.2 ms. At 32 lengths, about 27 m, a mesh comes into reach about 75 frames ahead. A sphere of that size round the ray's origin would build trees for many meshes that the camera never meets, and that memory counts against the page's limit. On the whole route the line starts 7 builds, of 133,996 triangles in all.
+
+The renderer may change or free a mesh's pages while the worker runs, so the worker builds from a copy of the mesh (`Triangles::copy_into`). The copy holds each vertex's position in the bytes that the mesh stores, from the lowest vertex that the mesh's triangles use to the highest, and each triangle's three vertices. The frame decodes nothing. The worker reads the copy with the same decode that the mesh uses, so its tree equals a query's tree to the bit. For a mesh of 262,144 triangles the copy takes 0.37 ms (median of 12, worst 0.57 ms) on the M3 Max, natively. A copy that decodes each triangle's corners into boxes took 7.3 ms there.
+
+All the meshes of a look ahead share one list of bytes and one list of indices, which every look ahead fills again. So the frame allocates only when a look ahead copies more than every look ahead before it, and the lists keep the room of that largest look ahead for the page's life: about 5 MB for a mesh of 262,144 triangles, and at most about 13 MB, for the most triangles that one look ahead copies. The page's memory limit covers them, because it bounds the whole core heap, so the island memory test at 320 MB draws with them in place. The count of the mesh trees' bytes leaves them out. The next sync takes the trees without a lock, as it takes the static tree's job. Each mesh counts the times that it lost its tree, and the sync takes no tree built from an older copy.
+
+A mesh that changed since it was measured or last seen waits for a look ahead that sees the same triangles, and each version of its triangles is built once. So a mesh that changes each frame is never copied, and a build that memory refused is not tried again until the mesh changes.
+
+A query that meets a mesh first still builds its tree in the frame, so every answer stays exact. A mesh of more triangles than one look ahead copies is never built ahead. The island's largest mesh, of 294,912 triangles, is one, and the route's clearance ray never meets it. Lists that memory cannot grow start nothing.
+
+Five tests cover the look ahead. The first checks that a ray away from the mesh starts no build, that the worker's tree equals a query's tree, and that the next ray that meets the mesh builds none. The second changes the mesh while the worker builds, and checks that the sync does not take the tree. The third changes the mesh before each ray, and checks that no look ahead starts. The fourth looks ahead at two meshes of different sizes, in both orders, and checks that the copies then hold the room of the larger look alone. The fifth, in the renderer, checks that a copy gives every triangle as the mesh does, to the bit, for a mesh split over several pages behind another mesh, copied after that mesh, in both packings and with packed positions.
+
+Rejected: building one large tree on all the job workers in the frame. The parallel build splits its upper levels on one thread, so a tree of 80,000 triangles would still take about half as long, past a frame.
+
+How the data was produced: a timing probe in the core's query entry point, on the island route at 320 MB in Chrome on the M3 Max, and the same route on main at bbc067294. The copy times come from a native program that copies a sphere of 262,144 triangles held in the renderer's paged storage.
+
+### The static tree holds its own nodes
+
+The static tree's SAH build splits the upper levels on one thread and hands the smaller parts to the job workers. A part's node count is known only after its splits. Room for any split takes one node per item, 112 bytes each. For the island's 155,000 static objects that was 17 MB, most of it empty.
+
+The workers therefore split each part twice. The first split works on a copy of the part's boxes and ids, and counts its nodes. The second split fills exactly that many slots, after the parts before it.
+
+Each split depends only on its input, so the second split makes the nodes that the first counted. The tree is the same for any number of threads. Indexing past a part's slots fails in every build, never only in debug builds.
+
+Leaves hold up to four items, and a query tests each item's own box before it reaches the item. So it finds exactly the items that leaves of one would give. The tree then holds about a tenth of a node per item. For the island that is 6 MB less than leaves of one, and its queries are no slower.
+
+A list that must grow drops its old buffer first when its old entries do not matter. So a sync that lists one more object never holds two copies of the tree's lists at once. The island's camera route adds one more static object at 61 seconds. A list that kept its old buffer would then move the whole node room and pass the cap.
+
+### A large static tree builds on a job worker
+
+A SAH build of the island's 155,000 static objects takes 23 to 25 ms on seven job workers, and 85 ms on one thread. In the frame of the first query, that is a stalled frame. So a sync that lists more than 16,384 static items (`SAH_ON_FRAME_ITEMS`) builds a Morton tree in the frame, in 3 to 4 ms. When the page has job workers, it then queues a SAH build on one.
+
+The job builds from its own copy of the items' boxes, grouped by cell. A later sync takes the job's tree when the job is done and the listing is still the same. It swaps in the nodes, and refits them only when a box changed after the copy.
+
+A new listing makes the job's tree unused, and the sync queues a new job. A sync never waits for a job. The job passes between the threads with no lock: the worker sets a flag once it is done, and the sync takes the job only after it reads the flag. So the sketch thread can never block on the worker (hard rule 5).
+
+Both trees hold the same items, so a query gives the same hits from either. A tree's shape sets the order in which a walk reaches hits at the same distance. So every closest-hit query reports the one on the item with the lowest id, as `raycast_all` orders such hits. The hit then never depends on whether the job has finished. The Morton tree's leaves also hold up to four items. Its build first counts each part's nodes from the Morton codes, on the job workers, and then takes exactly that many slots. The sort's working space goes before that, so the Morton tree holds little more than the SAH tree.
+
+A test checks that rays find the same hits as brute force before and after a job's tree is taken, the hit object as well as the distance. Half its rows stand two to a place, so many rays hit two rows at the same distance. It also checks that the taken tree is the one that a SAH build in the frame makes, node for node. The memory test counts the job's copy too. For 90,000 objects, the first sync and the job peak at 11.0 MB, against a budget of 12.6 MB.
+
+Natively, for the island's item count, the first sync took 22 ms before and takes 6.2 ms now. The first ray after it takes no build.
+
+### Small changes refit the static tree
+
+A listing costs the whole scene, about 2 ms for the island, and a rebuild of the static tree after it. The island's camera route destroys an object about once a second, moves static objects to other cells, and changes its batches' active counts. Each of these listed the scene again before. Now each refits the static tree, which keeps its shape.
+
+- A source that goes keeps its item with an empty box until the next listing. No query meets it, and a new source that takes its slot joins the moving tree, so no source is found twice.
+- A static object that moves to another cell leaves its static item with an empty box and joins the moving tree. That tree holds up to 512 items that came after the listing, new sources included, and more of them list the scene again.
+- A static batch's active count, when it falls or rises no higher than at the listing, gives the rows past it empty boxes.
+
+A test checks each of these. The static tree keeps its item count through eight frames of changes, and every ray finds the hits that brute force finds. Natively, a sync after a new active count took 21 ms before and takes 1.1 to 1.8 ms now.
+
+How the data was produced: the scene query tests, and a scratch timing test of 155,000 static items on seven job workers. Both ran with `cargo test --release` on the M3 Max.
+
+### The views of a direct-draw frame share one visible list
+
+On WebGPU with direct draws, the job workers cull each view on the CPU into a list of visible rows. The views of a frame share one list, sized for the largest view, and each view keeps its own counts per bucket.
+
+A view's record copies every row that it draws into the frame's upload arena before the next view culls. After that, the frame reads only the view's counts. One view culls at a time, because the record step holds the renderer alone.
+
+A list for each view holds room that no frame needs. The island's five views, the camera and the shadow views, would hold 25.7 MB of lists and scratch space from the first frame on. At frame 14,761 of the camera route, the row count passes that room and each list doubles. The first doubling asks for 5.15 MB at a heap end of 322.4 MB, and the heap refuses it.
+
+With one shared list, the island passes its whole route at 320 MB. It has at most 281.4 MB in use, and a heap end of at most 286.0 MB. The list grows once, by 2.57 MB, where lists for each view ask for 15.4 MB in six growths. The mean record time over the route is 6.79 ms.
+
+Two other designs were measured and rejected. Lists that keep their old buffer and grow by a quarter reach a heap end of 333.9 MB, and the same frame fails. Freeing the old list before a growth still moves five lists, and it leaves 20 MB of lists that no frame needs.
+
+### Long buffer writes go up in pieces, joined on the page
+
+The upload arena splits a write longer than its ordinary 256 KiB block into pieces, one per block. So no copy needs a free stretch of the heap longer than one block.
+
+Without the split, the island fails at frame 14,761 without direct draws. A 5.4 MB upload needs a 6.1 MB block of the arena, and the heap has no free stretch that long. With the split, the island uses about 9.5 MB less over its whole route.
+
+The pieces cost the page time in Chrome. Chrome takes a buffer write of 4 MiB or more by a fast route, and a shorter one about ten times as slowly. A probe page with no engine code wrote 120 MB in 3.0 to 3.4 ms in writes of 4 MiB. In writes of 4 MiB less 4 bytes it took 48 to 55 ms, and in pieces of 256 KiB 42 to 49 ms.
+
+On the island's route, the frame after the largest one sends 21.6 MB. With plain pieces, its replay takes 38.8 ms, against 10.0 to 11.1 ms with one write per upload.
+
+So the WebGPU replay can join the pieces again. A run is the writes that follow one another to one buffer, each from the byte where the one before it ended. A joined run of 4 MiB or more is copied into a buffer of the page's own. It goes up in writes of at least 4 MiB, and the last write takes the whole rest of the run.
+
+The copy is the one cost. In Chrome's probe, 120 MB joined took 6.4 to 6.9 ms after a first, cold round of 20 ms. On the route, that next frame takes 10.4 ms joined, against 9.4 and 9.6 ms with one write per upload.
+
+Safari 26.2 and Firefox 162 on the same Mac have no such step, so the copy only adds time there. In Safari, 120 MB took 13.1 to 15.6 ms in pieces and 9.6 to 17.0 ms joined. In Firefox, it took 9.1 and 13.0 ms in pieces, against 18.1 and 37.5 ms joined, in the two rounds before its times rose.
+
+So the replay times both routes on the device, as the upload routes do, and never decides from the browser's name. The first long run goes up joined and the second in pieces. Each later run takes the cheaper route, and one run in 16 takes the other, so both costs stay current.
+
+The joining buffer holds 8 MiB, outside the engine's memory and its limit. It exists only from a joined run until two seconds pass with none. A timer frees it, so a page that loaded its content once and then stops drawing keeps nothing. The worker that draws counts the buffer in its JavaScript heap figure, which `engine.measure` reports.
+
+WebGL2 keeps the pieces. In the same probes, `bufferSubData` took about as long in pieces of 256 KiB as in writes of 5 MiB, in Chrome, Safari and Firefox. Joining would only add the copy.
+
+How the data was produced: the island at 320 MB through `heavy.sh`, in quiet windows, without direct draws. The builds before and after the change ran in turn. The probe page wrote a 120 MB flood and then a 21.6 MB frame from shared memory, with no engine code, three rounds of each piece size. Safari's run shared the GPU with another app, and Firefox's had it to itself.
 
 ### Positions of the last update
 
