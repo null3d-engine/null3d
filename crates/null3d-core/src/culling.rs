@@ -1052,9 +1052,8 @@ impl CullSpace {
     }
 }
 
-/// The output of [`cull_into_buckets`]: the list of visible entries grouped by bucket. Buffers grow
-/// only through [`BucketedCull::try_reserve`] and [`BucketedCull::list_kept`], so culling itself
-/// never allocates.
+/// The output of [`cull_into_buckets`]: the list of visible entries grouped by bucket. The list
+/// holds what its view sees, with some room to grow, and not all that the view could ever see.
 #[derive(Clone, Debug, Default)]
 pub struct BucketedCull {
     indices: Vec<u32>,
@@ -1074,18 +1073,17 @@ impl BucketedCull {
         use_
     }
 
-    /// Makes room for `rows` words in the list and for `buckets` buckets, or fails when memory
-    /// cannot grow. Room only grows. An output without enough room for either loses what it listed.
-    /// So call it just before the cull that fills the output, once no upload reads the list. Rows
-    /// that fade between levels of detail list up to four words each, which the caller counts in
-    /// `rows`.
-    pub fn try_reserve(&mut self, rows: u32, buckets: u32) -> Result<(), TryReserveError> {
-        let (rows, starts) = (rows as usize, buckets as usize + 1);
-        if self.indices.len() < rows || self.bucket_starts.len() < starts {
+    /// Makes room for `buckets` buckets and for the first `words` words of the list, or fails when
+    /// memory cannot grow. Room only grows. An output without enough room loses what it listed. So
+    /// call it just before the cull that fills the output, once no upload reads the list. The cull
+    /// makes more room for a longer list.
+    pub fn try_reserve(&mut self, words: u32, buckets: u32) -> Result<(), TryReserveError> {
+        let (words, starts) = (words as usize, buckets as usize + 1);
+        if self.indices.len() < words || self.bucket_starts.len() < starts {
             (self.len, self.buckets) = (0, 0);
         }
         renew(&mut self.bucket_starts, starts)?;
-        renew(&mut self.indices, rows)
+        renew(&mut self.indices, words)
     }
 
     /// The words that the list has room for.
@@ -1142,8 +1140,12 @@ impl BucketedCull {
         );
         let room = self.len + (end - start);
         if self.indices.len() < room {
-            self.indices.try_reserve_exact(room - self.indices.len())?;
-            self.indices.resize(room, 0);
+            // Some words more than the entries need, where memory has them, so a list that creeps
+            // up seldom moves.
+            let short = room - self.indices.len();
+            (self.indices.try_reserve_exact(short + room / 8))
+                .or_else(|_| self.indices.try_reserve_exact(short))?;
+            self.indices.resize(self.indices.capacity(), 0);
         }
         self.bucket_starts[to] = self.len as u32;
         for at in (start..end).step_by(words.max(1)) {
@@ -1195,11 +1197,16 @@ fn same_words(a: &[u32], b: &[u32]) -> bool {
 /// job workers too when the runs hold many rows. A prefix sum over the buckets and runs then
 /// gives each run the places of its rows in the list, and a second pass copies them there, in
 /// parallel when the list is long. Runs are best kept to [`CULL_CHUNK`] rows or fewer, so the
-/// work spreads over the workers. `space` holds the work, and `out` the list.
+/// work spreads over the workers. `space` holds the work, and `out` the list, which grows between
+/// the passes when it is too short for the words that the first one counted. So a list never cuts a
+/// row, however much more a view sees than in the frame before.
+///
+/// # Errors
+/// When memory cannot grow for the list. `out` then lists nothing.
 ///
 /// # Panics
-/// When `space` or `out` has less room than the runs, their rows or the buckets need, or a run's
-/// bucket or cell is out of range.
+/// When `space` has less room than the runs, their rows or the buckets need, when `out` has less
+/// room than the buckets need, or a run's bucket or cell is out of range.
 #[allow(clippy::too_many_arguments)]
 pub fn cull_into_buckets<'a>(
     jobs: &JobSystem,
@@ -1211,7 +1218,7 @@ pub fn cull_into_buckets<'a>(
     levels: Option<&LevelChoice<'_>>,
     space: &mut CullSpace,
     out: &mut BucketedCull,
-) -> usize {
+) -> Result<usize, TryReserveError> {
     let CullView {
         offsets, layers, ..
     } = view;
@@ -1352,12 +1359,15 @@ pub fn cull_into_buckets<'a>(
         *cursor = *start;
     }
     out.bucket_starts[bucket_count] = total;
-    // Fading rows list two pairs of words, so the list can outgrow the rows.
-    assert!(
-        total as usize <= out.indices.len(),
-        "the output has room for {} words, fewer than the {total} listed",
-        out.indices.len()
-    );
+    // The first room of a list has some to spare too, as a camera seldom stays still.
+    let words = total as usize;
+    let first = if out.indices.is_empty() { words / 8 } else { 0 };
+    if let Err(error) =
+        renew(&mut out.indices, words + first).or_else(|_| renew(&mut out.indices, words))
+    {
+        (out.len, out.buckets) = (0, 0);
+        return Err(error);
+    }
     let cursors = &mut space.cursors[..bucket_count];
     for (index, run) in runs.iter().enumerate() {
         if looks_up(run) {
@@ -1481,7 +1491,7 @@ pub fn cull_into_buckets<'a>(
         .iter()
         .map(|&n| n as usize)
         .sum();
-    out.len
+    Ok(out.len)
 }
 
 #[cfg(test)]
