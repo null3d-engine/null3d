@@ -5206,7 +5206,7 @@ pub(crate) fn collect_bucket_keys(
             out.push((key, batch.capacity()));
         }
     }
-    out.sort_unstable_by_key(|&(key, _)| key);
+    crate::levels::sort_by_bucket(out);
     out.dedup_by(|next, kept| {
         let same = next.0 == kept.0;
         if same {
@@ -5219,8 +5219,7 @@ pub(crate) fn collect_bucket_keys(
 /// The bucket of a key in a table that [`collect_bucket_keys`] made, or `None` for no key.
 pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> Option<u32> {
     let key = key?;
-    table
-        .binary_search_by_key(&key, |&(k, _)| k)
+    crate::levels::bucket_place(table, &key)
         .ok()
         .map(|bucket| bucket as u32)
 }

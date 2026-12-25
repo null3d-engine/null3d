@@ -43,8 +43,8 @@ use crate::frame::{
     grown_size, joined_rows, words_as_bytes,
 };
 use crate::levels::{
-    BucketKey, FadeListing, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key,
-    links_of,
+    BucketKey, FadeListing, KeyLinks, bucket_place, expand_level_keys, is_fade_key, key_level,
+    level_key, links_of, sort_by_bucket,
 };
 use crate::meshes::MeshStorage;
 use crate::motion::ChangedRanges;
@@ -1513,9 +1513,8 @@ impl Layout {
                         .scene_trees
                         .iter()
                         .any(|tree| tree.object == slot as u32);
-                    let single = key_counts
-                        .binary_search_by_key(&key, |&(key, _)| key)
-                        .is_ok_and(|at| key_counts[at].1 == 1);
+                    let single =
+                        bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                     let lines = key.0.state & state_flags::LINE_LIST != 0;
                     let by_index = self.index_instances && key.0.reads_index();
                     if scene_tree && single && !lines && !by_index {
@@ -1523,9 +1522,7 @@ impl Layout {
                     }
                     continue;
                 }
-                let single = key_counts
-                    .binary_search_by_key(&key, |&(key, _)| key)
-                    .is_ok_and(|at| key_counts[at].1 == 1);
+                let single = bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                 let Some(tree) = patches.of(key.3).filter(|_| single) else {
                     continue;
                 };
@@ -1554,7 +1551,7 @@ impl Layout {
                 (tree_patches, tree_indices) = (more_patches, more_indices);
                 treed_keys.push((key, slot as u32));
             }
-            treed_keys.sort_unstable_by_key(|&(key, _)| key);
+            sort_by_bucket(&mut treed_keys);
             treed_keys.dedup_by_key(|pair| pair.0);
             let generation = settings.patches().generation();
             let keys_hash = treed_keys_of(&treed_keys);
@@ -1566,8 +1563,7 @@ impl Layout {
             self.treed_keys_hash = keys_hash;
         }
         let tree_object = |key: &BucketKey| {
-            treed_keys
-                .binary_search_by_key(key, |&(key, _)| key)
+            bucket_place(&treed_keys, key)
                 .ok()
                 .map(|at| treed_keys[at].1)
         };
@@ -1632,7 +1628,7 @@ impl Layout {
         let measured_fades = settings.measured_levels_fade() && !self.index_instances;
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
-        let mut ranged_keys: Vec<BucketKey> = Vec::new();
+        let mut ranged_keys: Vec<(BucketKey, u32)> = Vec::new();
         if fades {
             for slot in 0..scene_rows as usize {
                 let [start, end] = scene
@@ -1640,18 +1636,18 @@ impl Layout {
                     .get(slot * 2..slot * 2 + 2)
                     .map_or([0.0, f32::INFINITY], |range| [range[0], range[1]]);
                 if start > 0.0 || end.is_finite() {
-                    ranged_keys.extend(scene_key(slot));
+                    ranged_keys.extend(scene_key(slot).map(|key| (key, 0)));
                 }
             }
             for (_, batch) in batches.iter() {
                 if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch));
+                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
                 }
             }
-            ranged_keys.sort_unstable();
-            ranged_keys.dedup();
+            sort_by_bucket(&mut ranged_keys);
+            ranged_keys.dedup_by_key(|entry| entry.0);
         }
-        let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let ranged = |key: &BucketKey| bucket_place(&ranged_keys, key).is_ok();
         expand_level_keys(
             key_counts,
             levels,
