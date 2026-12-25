@@ -3542,6 +3542,22 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		timeoutSeconds: 180,
 	},
+	// The veins of the settling leaves and the light through them, from close by and from far away.
+	{
+		name: 'leaf-look-near',
+		sketch: 'tests/pages/sketches/leaf-look-sketch.ts?view=near',
+		hold: 3,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'leaf-look-far',
+		sketch: 'tests/pages/sketches/leaf-look-sketch.ts?view=far',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
 	// Terrain of the terrain add-on: a height field drawn as a camera-centred quadtree of blocks,
 	// lit per pixel from normals baked over the ground, with grass, soil, rock and snow blended by
 	// a splat map and each layer's own height, and stones seated with heightAt.

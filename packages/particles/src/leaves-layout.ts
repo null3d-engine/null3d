@@ -9,6 +9,7 @@ export const H_RATE = 3;
 export const H_SIZE = 4;
 export const H_SIDE = 6;
 export const H_CORNER = 7;
+export const H_CORNER_Z = 8;
 export const H_CELL = 9;
 export const H_FIRST = 10;
 export const H_CROWNS = 11;
@@ -35,16 +36,50 @@ export const H_LEAF_AT = 67;
 export const H_ACTIVE_AT = 68;
 export const H_HEAD_AT = 69;
 export const H_PAST = 70;
-export const HEADER = 72;
+export const H_AGED = 71;
+export const H_PLACES = 72;
+export const H_PLACE_AT = 73;
+export const H_LAID_AT = 74;
+export const H_OWN = 75;
+export const H_USED = 76;
+export const H_ARCH = 77;
+export const H_LAID_COLORS = 78;
+export const HEADER = 81;
 
-/** The numbers of a water, a crown, a color, a stone, a square of the gusts' map and a leaf. */
+/** The numbers of the header that belong to one place's map of the ground, as a place keeps them. */
+export const MAP = [
+	H_SIDE,
+	H_CORNER,
+	H_CORNER_Z,
+	H_CELL,
+	H_LOST,
+	H_HEIGHT_AT,
+	H_FLOW_AT,
+	H_WET_AT,
+	H_SHELTER_AT,
+	H_NEAR_AT,
+	H_FILL_AT,
+	H_GUST_AT,
+	H_HEAD_AT,
+];
+export const P_FIRST = 13;
+export const P_COUNT = 14;
+export const P_MIDDLE = 15;
+export const P_RADIUS = 18;
+export const P_IN_USE = 19;
+export const P_ROWS = 21;
+export const PLACE = 25;
+
+/** The numbers of a water, a crown, a color, a stone, a square of the gusts' map, a leaf that the
+ * page lays, and a leaf. */
 export const WATER = 3;
 export const CROWN = 6;
 export const COLOR = 3;
 export const STONE = 5;
 export const CAP = 13;
 export const GUST = 4;
-export const LEAF = 32;
+export const LAID = 10;
+export const LEAF = 34;
 /** The ground's samples along each side of a gust's square. */
 export const SQUARE = 8;
 /** Where each kind of number starts in the rows, for each row: places, turns, sizes and colors. */
