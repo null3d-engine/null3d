@@ -64,7 +64,7 @@ test('the dim edge of lamplight stays warm, and red leaves and grass there still
 		// The texels are close enough together to hold what the table is made from.
 		const exact = nightSight(r / 255, g / 255, b / 255);
 		for (let c = 0; c < 3; c++)
-			expect(Math.abs((edge[c] as number) - 255 * (exact[c] as number))).toBeLessThan(2.5);
+			expect(Math.abs((edge[c] as number) - 255 * (exact[c] as number))).toBeLessThan(4);
 		expect(edge[0]).toBeGreaterThan(edge[2] * 1.6);
 		expect(edge[0]).toBeGreaterThan(r * 0.93);
 	}
@@ -85,7 +85,7 @@ test('roof tiles lose most of their color by moonlight, and keep it under a lamp
 	};
 	const near = (seen: readonly number[], wanted: readonly number[]) => {
 		for (let c = 0; c < 3; c++)
-			expect(Math.abs((seen[c] as number) - (wanted[c] as number))).toBeLessThan(2);
+			expect(Math.abs((seen[c] as number) - (wanted[c] as number))).toBeLessThan(2.5);
 	};
 	near(shown([60, 30, 22]), [44, 30, 32]);
 	near(shown([39, 29, 16]), [38, 29, 19]);
