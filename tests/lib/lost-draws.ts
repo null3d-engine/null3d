@@ -15,13 +15,18 @@ export interface LostDraw {
 /**
  * What the engine says when it draws without something: a shader that the build's list lacks, a
  * shader file that did not load, or a mesh that WebGL2 cannot animate. The file of the debug lines
- * has an error of its own.
+ * has an error of its own. Then what the engine says of the calls that WebGL2 refused, and what the
+ * browser says of each, which it logs only for a page that draws on its main thread.
  */
-const LOST =
-	/^null3D: .*(?:draws without it\b|the mesh stays out of the picture)|E1451: the shader file of the debug drawing 'debug_lines'/s;
+const LOST_DRAWS = [
+	/^null3D: .*(?:draws without it\b|the mesh stays out of the picture|WebGL2 refused calls)/s,
+	/E1451: the shader file of the debug drawing 'debug_lines'/,
+	/^(?:\[\.?WebGL[^\]]*\]|WebGL:) .*INVALID_/s,
+];
 
 /** True for a console message that says that the engine left something out of the picture. */
-export const saysLostDraw = (text: string): boolean => LOST.test(text);
+export const saysLostDraw = (text: string): boolean =>
+	LOST_DRAWS.some((message) => message.test(text));
 
 /** The address of a page as a test names it, without the server that it came from. */
 export function pageAddress(url: string): string {
@@ -34,8 +39,9 @@ export function lostDrawProblems(lost: readonly LostDraw[]): string[] {
 	return [...new Set(lost.map(({ page, text }) => `the picture of ${page} lacks a draw. ${text}`))];
 }
 
-/** Words that stand in the messages of every shader, so they name none. */
-const COMMON = 'null3D: the engine draws without it';
+/** The words that every message of a missing shader holds, so none of them names a shader. */
+const COMMON =
+	'null3D: the engine draws without it. asks for the permutation word 0x, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.';
 
 /**
  * What is wrong with the messages of a test that causes some on purpose, and names each by a part of

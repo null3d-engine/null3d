@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { missingVariantWarning } from '../../packages/engine/src/gpu/variants.ts';
+import {
+	missingVariantWarning,
+	refusedCallsError,
+} from '../../packages/engine/src/gpu/variants.ts';
 import {
 	type LostDraw,
 	LostDrawLog,
@@ -15,6 +18,10 @@ const FILE =
 	'null3D: engine template 6 needs a shader file that did not load, so the engine draws without it: no shader module holds the WGSL builds of hash with permutation bits 0.';
 const LINES =
 	"EngineError: E1451: the shader file of the debug drawing 'debug_lines' did not load: Failed to fetch.";
+const REFUSED = refusedCallsError('INVALID_OPERATION');
+const BROWSER =
+	'[.WebGL-0x11c00] GL_INVALID_OPERATION: glDrawArraysInstanced: It is undefined behaviour to use a uniform buffer that is too small.';
+const CALL = 'WebGL: INVALID_VALUE: bufferSubData: buffer overflow';
 const lost = (...texts: string[]): LostDraw[] => texts.map((text) => ({ page: PAGE, text }));
 
 /** A console message of `page`, as a context's listener hears it. */
@@ -49,10 +56,14 @@ function fakeBrowser() {
 
 describe('a console message about a lost draw', () => {
 	it('is each of the engine texts that leave something out of the picture', () => {
-		for (const text of [WORD, JOINTS, FILE, LINES]) expect(saysLostDraw(text)).toBe(true);
+		for (const text of [WORD, JOINTS, FILE, LINES, REFUSED, BROWSER, CALL])
+			expect(saysLostDraw(text)).toBe(true);
 	});
 
 	it('is no other warning', () => {
+		expect(saysLostDraw('[.WebGL-0x11c00] GL Driver Message: GPU stall due to ReadPixels')).toBe(
+			false,
+		);
 		expect(saysLostDraw('null3D: the page draws instead of a worker')).toBe(false);
 		// A debug view whose file is missing leaves the picture as it was.
 		expect(saysLostDraw(LINES.replace('debug_lines', 'debug_view'))).toBe(false);
@@ -81,7 +92,8 @@ describe('the error of a test whose page lacks a draw', () => {
 	});
 
 	it('refuses an expected text that every message holds, and still names the messages', () => {
-		for (const part of ['', ' ', 'null3D', 'draws without it']) {
+		const fixed = missingVariantWarning('', 0, false).split('00000000');
+		for (const part of ['', ' ', '.', 'null3D', '0x', 'The engine', fixed[1] as string]) {
 			const text = lostDrawError(lost(WORD), [part])?.message ?? '';
 			expect(text).toContain(`expectedLostDraws holds ${JSON.stringify(part)}`);
 			expect(text).toContain('0x10300030');

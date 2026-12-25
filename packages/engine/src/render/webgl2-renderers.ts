@@ -4,7 +4,7 @@
 import { clearWebGL2Canvas } from '../gpu/canvas-release';
 import { FenceCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
-import { readbackWebGL2 } from '../gpu/readback';
+import { readbackWebGL2, refusedCalls } from '../gpu/readback';
 import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
@@ -13,6 +13,7 @@ import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
+import type { CapturedFrame } from '../workers/protocol';
 import { contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
 import {
 	type FrameInput,
@@ -278,12 +279,7 @@ class WebGL2SceneRenderer implements Renderer {
 	 * Replays the frame taken last into an offscreen stand-in for the canvas, of the canvas's format
 	 * and size, once every pipeline is built, and reads its pixels back.
 	 */
-	async capture(): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}> {
+	async capture(): Promise<CapturedFrame> {
 		const list = await this.frames.builtTaken();
 		const gl = this.gl;
 		const { width, height } = this.canvas;
@@ -309,7 +305,8 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
-		return { width, height, pixels, frame: list.frame };
+		const refused = DEV ? refusedCalls(gl) : undefined;
+		return { width, height, pixels, frame: list.frame, ...(refused && { refused }) };
 	}
 
 	simulateLoss(): void {
