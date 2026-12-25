@@ -1,6 +1,6 @@
 // The foam round one stone over a black bed, seen from straight above. `?still` makes the water a lake
 // and not a river, and `?solid=` gives the stone a share of white water, which it otherwise leaves to
-// the water. `?opacity=` thins the foam.
+// the water. `?speed=` sets the river's current, and `?opacity=` thins the foam.
 import { defineSketch } from '@null3d/engine';
 import { createWater, foamMap, type WaterOptions } from '@null3d/water';
 
@@ -30,7 +30,7 @@ const shapes: WaterOptions['shapes'] = switches.has('still')
 			],
 			halfWidth: 12,
 			depth: DEPTH,
-			speed: 0.8,
+			speed: Number(switches.get('speed') ?? 0.8),
 			bed,
 		};
 

@@ -1,6 +1,7 @@
 // The foam round a stone that names no share of white water. In a current it is white water, closed
 // at the stone and open further downstream. On a lake it stays in flecks. The page's opacity thins white
-// water as it thins flecks. On each GPU path.
+// water as it thins flecks. In a stream between the two speeds the one gives way to the other, and the
+// stone never stands without foam. On each GPU path.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -12,6 +13,9 @@ const HEIGHT = 540;
 /** Parts of the picture's width: the water right behind the stone, and the open wake after it. */
 const LEE = [0.4, 0.5] as const;
 const OPEN = [0.5, 1] as const;
+
+/** Currents from still flecks to full white water, in meters a second. */
+const SPEEDS = [0.05, 0.12, 0.2, 0.27, 0.35, 0.5] as const;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Buffer> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
@@ -71,4 +75,20 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 		expect(thin).toBeGreaterThan(0.3);
 		expect(thin).toBeLessThan(0.85);
 		expect(left).toBe(0);
+	});
+
+for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
+	test(`a stone keeps its foam in a slow stream, on ${tier}`, async ({ page }) => {
+		test.setTimeout(400_000);
+		const foam: number[] = [];
+		for (const speed of SPEEDS)
+			foam.push(
+				bright(await draw(page, tier, `?speed=${speed}`), [0, 1]) -
+					bright(await draw(page, tier, `?speed=${speed}&opacity=0`), [0, 1]),
+			);
+		const seen = SPEEDS.map((speed, k) => `${foam[k]?.toFixed(2)} at ${speed} m/s`).join(', ');
+		console.log(`${tier}: foam adds ${seen}`);
+		// The flecks alone and the white water alone stand at the two ends.
+		const least = Math.min(foam[0] as number, foam.at(-1) as number);
+		expect(Math.min(...foam), seen).toBeGreaterThan(0.8 * least);
 	});

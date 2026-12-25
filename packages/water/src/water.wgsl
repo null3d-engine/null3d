@@ -1525,17 +1525,20 @@ fn surface(input: SurfaceInput) -> Surface {
     var milk = 0.0;
     var matte = 0.0;
     var foamTilt = vec2f(0.0);
-    // One share of white water holds in any water, and the other as far as the current runs.
-    // Where the current brings its share, white water takes the whole wake from the flecks, so its thin
-    // end breaks into threads and never into a haze of both.
+    // One share of white water holds in any water. The other comes as far as the current runs, and
+    // the flecks leave as fast, so a slow stream shows some of both.
+    // White water takes the whole wake from the flecks, so its thin end breaks into threads and never
+    // into a haze of both.
     var marked = 0.0;
     var taken = 0.0;
+    var comes = 0.0;
     if material.foamSolid > 0.0 {
         let runs = smoothstep(FOAM_RUNS.x, FOAM_RUNS.y, current.z * share);
-        marked = max(marks.g, marks.b * runs);
-        taken = max(marks.g, min(marks.r, 4.0 * marks.b) * runs);
+        marked = max(marks.g, marks.b);
+        taken = max(marks.g, min(marks.r, 4.0 * marks.b));
+        comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));
     }
-    if marked > 0.0 {
+    if marked * comes > 0.0 {
         let flow = current.xy * current.z;
         let close = 1.0 - smoothstep(0.012, 0.05, footprint);
         // Eddies curl the strands, most behind a stone. Far off the strands stay as the current lays them.
@@ -1548,7 +1551,7 @@ fn surface(input: SurfaceInput) -> Surface {
         // Solid foam takes over from the plain foam beside it as its mark grows, so no edge shows
         // where the two meet.
         let torn = smoothstep(0.0, 0.25, taken);
-        let solid = close * torn;
+        let solid = close * torn * comes;
         let body = 1.1 * marked + 1.2 * (froth - 0.5) * torn;
         let cover = smoothstep(0.3, 0.85, body);
         let lit = smoothstep(0.2, 0.75, 0.8 * froth + 0.3 * cover);
@@ -1633,9 +1636,10 @@ fn surface(input: SurfaceInput) -> Surface {
                 + near.fineSlope * (FOAM_HEIGHT.w * stands.z)) * (close * covered), 0.25);
         }
         // A page that asks for thin foam gets thin white water too.
-        foam = max(foam, thick * material.foamOpacity);
+        let drawn = comes * material.foamOpacity;
+        foam = max(foam, thick * drawn);
         milk *= material.foamOpacity;
-        foamTilt *= material.foamOpacity;
+        foamTilt *= drawn;
         matte = solid * foam;
     }
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.
