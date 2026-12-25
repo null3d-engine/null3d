@@ -59,6 +59,7 @@ export interface GrassOptions {
 	readonly shapes?: number;
 	readonly sway?: number;
 	readonly swayDistance?: number;
+	readonly translucency?: number;
 	readonly where?: (x: number, z: number) => boolean;
 	readonly wind?: WindField;
 }

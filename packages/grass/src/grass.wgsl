@@ -25,6 +25,9 @@ struct Uniforms {
     // the mesh's own normals hold at the blade's edges.
     fold: f32,
     keel: f32,
+    // The light that a blade's tip lets through from behind, as a share of the light that it sends
+    // back.
+    translucency: f32,
     // The distances from the camera past which no grass draws and none casts a shadow, in meters: 0
     // for no limit.
     drawDistance: f32,
@@ -559,6 +562,9 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     return offset * kept - input.position * (1.0 - kept);
 }
 
+/// The tint that light takes on its way through a blade, over the blade's own color.
+const THROUGH_TINT = vec3f(1.15, 1.1, 0.6);
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     // The tuft's matrix holds its clump's height, which says how well the clump grows. A tall clump
@@ -602,10 +608,24 @@ fn surface(input: SurfaceInput) -> Surface {
     let half = clamp((across - 0.5) * 16.0, -1.0, 1.0);
     let keel = material.fold * half - material.keel * (2.0 * across - 1.0);
     let tilt = RIB_DEPTH * ribbed * sin(rib) - folded * keel;
-    s.normal = normalize(face + edgeward * (tilt / max(length(edgeward), 1e-9)));
+    let lit = normalize(face + edgeward * (tilt / max(length(edgeward), 1e-9)));
+    s.diffuseNormal = lit;
+    s.ambientNormal = lit;
+    // The light from behind needs the side of the blade that the camera sees, not the lean of the
+    // lit normal. A far blade is too narrow for its own side to hold still, and the blades of a
+    // field turn every way, so there the side that faces the camera stands for them all.
+    let toward = normalize(vec3f(input.viewDirection.x, 0.15, input.viewDirection.z));
+    let side = out * (select(-1.0, 1.0, dot(out, input.viewDirection) > 0.0) / max(length(out), 1e-9));
+    s.normal = normalize(mix(toward, side, folded));
     // The middle rib is pale, and the ribs scatter the shine.
     let middle = folded * select(0.0, 1.0, material.fold > 0.0) * (1.0 - smoothstep(0.04, 0.12, abs(across - 0.5)));
     s.baseColor *= 1.0 + 0.25 * middle + 0.1 * ribbed * cos(rib);
     s.roughness = min(1.0, s.roughness + 0.12 + 0.05 * ribbed * cos(rib));
+    // A blade is thick at its root and thin toward its tip, so the tip lets more light through. The
+    // light takes the blade's own color and turns a little yellower. The front keeps its light.
+    let through = material.translucency * up;
+    s.baseColor *= 1.0 + through;
+    s.diffuseTransmission = through / (1.0 + through);
+    s.diffuseTransmissionColor = s.baseColor * THROUGH_TINT;
     return s;
 }

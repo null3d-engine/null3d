@@ -13,6 +13,7 @@ declare const shader: CompiledMaterial<
 		readonly stems: 'f32';
 		readonly fold: 'f32';
 		readonly keel: 'f32';
+		readonly translucency: 'f32';
 		readonly drawDistance: 'f32';
 		readonly shadowDistance: 'f32';
 	},
