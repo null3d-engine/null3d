@@ -2740,9 +2740,12 @@ impl GpuDrivenRenderer {
             dfg::upload(list, arena, ids::CUSTOM_VALUES, MATERIAL_TEXELS)?;
             ao::upload_blank(list, arena, ids::BLANK_AO)?;
         }
-        let pages_remade = self
-            .meshes
-            .upload(list, arena, self.settings.meshes().pages())?;
+        let pages_remade = self.meshes.upload(
+            list,
+            arena,
+            self.settings.meshes_mut().pages_mut(),
+            input.frame,
+        )?;
         let skinned_remade = self.skinning.apply(
             list,
             input.animations,
@@ -4695,7 +4698,8 @@ impl FrameBuilder for GpuDrivenRenderer {
             forecast
         };
         self.pipelines.note_list(input.frame, &list);
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        marks.settled &= !self.meshes.lent();
         self.lists.restore(
             input.frame,
             list,

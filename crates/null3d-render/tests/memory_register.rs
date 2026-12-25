@@ -104,7 +104,7 @@ type Commands = Vec<(Op, Vec<u32>)>;
 
 /// The bytes that a frame's list writes: the byte lengths of its write commands. In the scenes
 /// below every write copies from the upload arena, which holds those bytes padded to four. A light
-/// table or an image can write from its own bytes instead, and this count cannot tell the two
+/// table, a new mesh or an image can write from its own bytes instead, and this count cannot tell the two
 /// apart.
 fn uploaded(commands: &[(Op, Vec<u32>)]) -> u64 {
     let mut bytes = 0;

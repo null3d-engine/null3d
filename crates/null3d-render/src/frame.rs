@@ -5403,6 +5403,29 @@ pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> O
         .map(|bucket| bucket as u32)
 }
 
+/// The error for a heap with no room for the marks of lent mesh memory.
+fn no_marks() -> RecordError {
+    RecordError::OutOfMemory { bytes: 0 }
+}
+
+/// Records one write to the buffer `id` for each of `runs`, which lie one after the other in the
+/// buffer from byte `offset` on. The writes read the runs where they are, so the caller keeps their
+/// memory until the frame's list has been replayed. Each run holds whole four-byte words.
+fn write_lent<'a>(
+    list: &mut DrawList,
+    id: u32,
+    mut offset: usize,
+    runs: impl Iterator<Item = &'a [u8]>,
+) -> Result<(), RecordError> {
+    for run in runs {
+        debug_assert!(run.len().is_multiple_of(4) && address(run).is_multiple_of(4));
+        let words = [id, offset as u32, address(run), run.len() as u32];
+        list.push(Op::WriteBuffer, &words)?;
+        offset += run.len();
+    }
+    Ok(())
+}
+
 /// How large one mesh page's GPU vertex and index buffers are, and how much of the page they hold.
 #[derive(Clone, Copy, Debug, Default)]
 struct PageBuffers {
@@ -5423,8 +5446,8 @@ impl PageBuffers {
         vertex_bytes > u64::from(self.vertex_bytes) || index_bytes > u64::from(self.index_bytes)
     }
 
-    /// The bytes that the next upload copies into the arena: the page's data added since the last
-    /// one, or the whole page when it outgrew its buffers.
+    /// The bytes that the next upload copies into the arena: the vertices that changed in place, and
+    /// the last word of the new indices, which can need padding.
     fn pending_bytes(&self, page: &Page) -> usize {
         let held = if self.outgrown(page) {
             PageBuffers::default()
@@ -5432,9 +5455,8 @@ impl PageBuffers {
             *self
         };
         let (first, end) = held.changed;
-        (page.vertices.len() - held.vertices)
-            + end.min(held.vertices).saturating_sub(first)
-            + ((page.indices.len() - (held.indices & !1)) * 2).next_multiple_of(4)
+        let padded = page.indices.len() % 2 == 1 && held.indices < page.indices.len();
+        end.min(held.vertices).saturating_sub(first) + if padded { 4 } else { 0 }
     }
 }
 
@@ -5444,6 +5466,10 @@ impl PageBuffers {
 pub(crate) struct MeshBuffers {
     first_id: u32,
     pages: Vec<PageBuffers>,
+    /// The frame of the last upload, or `None` before the first.
+    frame: Option<u32>,
+    /// True when the last upload wrote from the pages' own memory.
+    lent: bool,
 }
 
 impl MeshBuffers {
@@ -5451,7 +5477,15 @@ impl MeshBuffers {
         Self {
             first_id,
             pages: Vec::new(),
+            frame: None,
+            lent: false,
         }
+    }
+
+    /// True when the last upload wrote from the pages' own memory. The still-camera comparison
+    /// sees only the addresses of such writes, not their bytes, so the frame counts as changed.
+    pub(crate) fn lent(&self) -> bool {
+        self.lent
     }
 
     /// The vertex and index buffer ids of a page.
@@ -5479,8 +5513,10 @@ impl MeshBuffers {
             .sum()
     }
 
-    /// Uploads the pages' data added since the last upload, from copies in the frame's arena, in
-    /// pieces of at most one of its ordinary blocks. A
+    /// Uploads the pages' data added since the last upload in the frame `frame`. The writes read the
+    /// pages' own blocks, which the pages lend to the frame, so a scene's meshes take no second
+    /// place in memory while they load. Vertices that changed in place go through copies in the
+    /// arena, as they can change again before the thread that draws reads them. A
     /// page whose buffers are too small gets new ones, with room to grow, and uploads again whole.
     /// Returns true when it made a buffer again, which a recorded bundle that draws from it must
     /// see. Writes land on four-byte boundaries, so index uploads start at an even index; the index
@@ -5489,10 +5525,19 @@ impl MeshBuffers {
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        pages: &[Page],
+        pages: &mut [Page],
+        frame: u32,
     ) -> Result<bool, RecordError> {
+        self.lent = false;
+        // A frame that records again after a failure lets no reader go.
+        if self.frame.replace(frame) != Some(frame) {
+            for page in &mut *pages {
+                page.vertices.next_frame();
+                page.indices.next_frame();
+            }
+        }
         let mut remade = false;
-        for (p, page) in pages.iter().enumerate() {
+        for (p, page) in pages.iter_mut().enumerate() {
             if self.pages.len() <= p {
                 self.pages.push(PageBuffers::default());
             }
@@ -5534,17 +5579,25 @@ impl MeshBuffers {
             }
             let (held, len) = (buffers.vertices, page.vertices.len());
             if held < len {
-                let runs = page.vertices.slices(held..len);
-                arena.write_buffer_runs(list, vertex_id, held as u32, len - held, runs)?;
+                page.vertices.lend(held..len).map_err(|_| no_marks())?;
+                write_lent(list, vertex_id, held, page.vertices.slices(held..len))?;
                 buffers.vertices = len;
+                self.lent = true;
             }
             if buffers.indices < page.indices.len() {
                 let first = buffers.indices & !1;
-                let offset = (first * 2) as u32;
                 let len = page.indices.len();
-                let runs = page.indices.slices(first..len).map(indices_as_bytes);
-                arena.write_buffer_runs(list, index_id, offset, (len - first) * 2, runs)?;
+                // The bytes behind an odd last index are not the page's, so it goes from a copy.
+                let whole = len & !1;
+                page.indices.lend(first..whole).map_err(|_| no_marks())?;
+                let runs = page.indices.slices(first..whole).map(indices_as_bytes);
+                write_lent(list, index_id, first * 2, runs)?;
+                if whole < len {
+                    let last = page.indices[whole].to_le_bytes();
+                    arena.write_buffer(list, index_id, (whole * 2) as u32, &last)?;
+                }
                 buffers.indices = len;
+                self.lent = true;
             }
         }
         Ok(remade)
