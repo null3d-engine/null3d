@@ -31,6 +31,8 @@ interface StartFileManifest {
 	webgl2?: PathStartFiles;
 	/** A name for each sketch that stays the same from build to build, by the sketch's file. */
 	sketches?: Readonly<Record<string, string>>;
+	/** 1 where the build wrote the file of the held materials' lists beside the script. */
+	held?: 1;
 }
 
 /** The manifest that the early core script left on the page, if the build wrote one. */
@@ -102,6 +104,73 @@ export function materialFilesFor(tier: Tier, bits: number, sketchUrl: string): s
 	return (lists?.[String(bits)] ?? []).map(
 		(k) => new URL(manifest.names?.[k] as string, base).href,
 	);
+}
+
+/**
+ * The address of the file that lists the custom materials of each sketch for a page whose marked
+ * work holds its first frame, where the build wrote one: a build that ships the whole shader set
+ * and has custom materials names them there, beside its early core script and with its name, and
+ * the script says only that the file exists.
+ */
+export function heldMaterialsFor(): string | undefined {
+	const manifest = pageManifest();
+	if (manifest?.held !== 1 || manifest.base === undefined) return undefined;
+	const url = new URL(manifest.base);
+	if (!url.pathname.endsWith('.js')) return undefined;
+	url.pathname = url.pathname.replace(/\.js$/, '-materials.json');
+	url.search = '';
+	url.hash = '';
+	return url.href;
+}
+
+/** The addresses that a sketch's thread reads: its module's, the page's and its materials list's. */
+export interface SketchAddresses {
+	/** The sketch module's address, which a recording keeps and a replay compares. */
+	sketchUrl: string;
+	/** The page's address, which the sketch's relative asset addresses resolve against. */
+	pageUrl: string;
+	/**
+	 * The address of the file that lists the sketch's custom materials, which the sketch downloads
+	 * while marked work holds the first frame (`heldMaterialsFor`).
+	 */
+	heldMaterials?: string;
+}
+
+/**
+ * The addresses that the page hands the sketch at `sketchUrl`, on the page at `pageUrl` or, with
+ * none, at the sketch's own address.
+ */
+export function sketchAddresses(sketchUrl: string, pageUrl: string | undefined): SketchAddresses {
+	const heldMaterials = heldMaterialsFor();
+	return { sketchUrl, pageUrl: pageUrl ?? sketchUrl, ...(heldMaterials && { heldMaterials }) };
+}
+
+/** The addresses of a start message that the sketch's thread hands its runner. */
+export function addressesOf(message: SketchAddresses): SketchAddresses {
+	const { sketchUrl, pageUrl, heldMaterials } = message;
+	return { sketchUrl, pageUrl, ...(heldMaterials !== undefined && { heldMaterials }) };
+}
+
+/**
+ * The files that `list`, the text of the file at `listUrl` that `heldMaterialsFor` names, lists
+ * for the sketch at `sketchUrl` on the GPU path `path` with the device's shader `bits`, as absolute
+ * addresses. A list that is not one gives none.
+ */
+export function heldMaterialFiles(
+	list: unknown,
+	listUrl: string,
+	path: GpuPath,
+	bits: number,
+	sketchUrl: string,
+): string[] {
+	const bySketch = (list as Partial<Record<GpuPath, Record<string, unknown>>> | null)?.[path];
+	if (bySketch === null || typeof bySketch !== 'object') return [];
+	const files = (ofSketch(bySketch, listUrl, sketchUrl) as Record<string, unknown> | undefined)?.[
+		String(bits)
+	];
+	return Array.isArray(files)
+		? files.filter((file) => typeof file === 'string').map((file) => new URL(file, listUrl).href)
+		: [];
 }
 
 /**

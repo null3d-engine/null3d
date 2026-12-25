@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play, before it or once at a game's first run; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the calibration at a game's first run; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -17,14 +17,14 @@ flowchart LR
     preload --> setup["The setup reports progress and<br/>builds its scene from the files"]
     setup --> warm["await scene.warmUp():<br/>the GPU builds its pipelines"]
     warm --> load["Frames that upload without drawing<br/>run until the maps are on the GPU"]
-    load --> first["createEngine, engine.firstFrame and<br/>engine.texturesResident resolve: remove the loading screen"]
+    load --> calibrate["On a first run, the calibration:<br/>the heaviest preset that holds,<br/>stored for later starts"]
+    calibrate --> first["createEngine, engine.firstFrame and<br/>engine.texturesResident resolve: remove the loading screen"]
     first --> uploads["When a pass, probe or pick keeps the frames drawing:<br/>textures upload over the first frames"]
-    first --> check["The preset check in the first frames of play:<br/>a lighter preset if the GPU is slow,<br/>skipped on a repeat visit"]
 ```
 
 </details>
 
-Then comes warm-up: the GPU builds a pipeline for each kind of object in the scene. When the engine chose the quality preset itself, it then checks that the GPU draws the scene fast enough at that preset. By default it checks in the first moments of play, so the loading screen does not wait for it.
+Then comes warm-up: the GPU builds a pipeline for each kind of object in the scene. When the engine chooses the quality preset itself, a game's first run on the device then calibrates it: the engine measures the scene at one preset after another, and keeps the heaviest that the GPU holds. The loading screen covers it.
 
 ## The progress loader
 
@@ -50,7 +50,7 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A scene that loads a [later group of textures](#textures-that-the-first-view-does-not-need) hides the loader at `engine.resident()` instead, because `engine.texturesResident` also waits for that group.
 
-`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. The count also moves between the setup's end and the first frame, with no `scene.warmUp()`, so a loader can show that wait. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
+`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. A start that calibrates stops these reports at its first `calibration` report, since the calibration waits for those builds ([The calibration](#the-calibration)). The count also moves between the setup's end and the first frame, with no `scene.warmUp()`, so a loader can show that wait. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
 
 The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)). A page can then show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
@@ -508,7 +508,7 @@ A preset with those features therefore uploads only around drawn frames. Keep su
 
 An `always` probe's own turn does not keep a frame drawing. An upload-only frame can skip that recapture, and its map keeps the last capture until the probe's next turn.
 
-The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.
+The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. On a first run, the calibration of a scene that the setup loads itself comes between the two: [The calibration](#the-calibration).
 
 A setup function that awaits `scene.warmUp()` after it creates the scene, as the sketch above does, lets the engine build the pipelines while the setup runs ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). The engine then draws the first frame as soon as they are built.
 
@@ -596,51 +596,25 @@ try {
 
 Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. It rejects with [E1109](../errors/E1109.md) when a texture stalls for engine memory. In both cases the engine keeps drawing, so the page can show the scene without that part, or show the error.
 
-The page's `onSketchError` receives the work's own error once: at the failure, or when the setup ends for work that fails during the setup. While the preset check or a calibration measures, the rejection of `engine.settled` waits until it ends. Thus, the presets do not change after the loader has left. A check or a calibration that still waits for the scene to settle stops at the failure, so the rejection then comes at once.
+The page's `onSketchError` receives the work's own error once: at the failure, or when the setup ends for work that fails during the setup. While a calibration measures, the rejection of `engine.settled` waits until it ends. Thus, the presets do not change after the loader has left. A calibration that still waits for the scene to settle stops at the failure, so the rejection then comes at once.
 
 For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
 
-When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check, and rejects for the same failures, at once. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
+When the loader should not wait for a calibration, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the calibration, and rejects for the same failures, at once. The calibration can change the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
 
 Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
 
 The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A game that should be playable at once reveals at the first frame instead. A content page waits for `engine.settled` too, but behind stills of the scene, not a loader ([3D scenes on content pages](content-pages.md#show-the-canvas-once-the-scene-has-built)).
 
-## The preset check
+## The calibration
 
-When the page leaves the quality preset to the engine, the engine checks its choice in the first frames of play ([preset-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/preset-check.ts), [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts)). For about three quarters of a second, it measures the frame rate while the sketch plays. The sketch's `onUpdate`, its input and its animations run as usual.
+When the page leaves the quality preset to the engine, the game's first run on a device calibrates it ([Quality presets](../concepts/quality-presets.md#the-calibration)). The engine measures the scene at one preset after another, for 6 seconds at most, and keeps the heaviest preset that holds the [target frame rate](../concepts/quality-presets.md#the-target-frame-rate). It waits until the scene has loaded, behind your loader, and those seconds start then. Once it has ended, `engine.presetChecked` resolves, and `engine.mode.preset` holds the preset that it chose. The engine stores the result in the page's `localStorage`, so a later start runs that preset from its setup, with no calibration. After play showed lasting headroom, or once the result is old, a start calibrates again from the stored preset, behind the same loader ([Calibrating again](../concepts/quality-presets.md#calibrating-again)). [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses.
 
-Where the GPU cannot hold the [target frame rate](../concepts/quality-presets.md#the-target-frame-rate), the engine lowers the preset and measures again. By default the target is the display's rate, up to 60 frames per second. Once the check has ended, `engine.presetChecked` resolves, and `engine.mode.preset` holds the preset that it chose.
+A scene that the setup loads itself is measured before the sketch's first `onUpdate`, and the promise of `createEngine` resolves after it. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. When that work fails, no calibration runs, and `engine.settled` rejects with E1448. A game that hides the loader earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play.
 
-So the loading screen goes at the first frame, and a lighter preset applies in front of the viewer. The pixel ratio, the shadows and the anti-aliasing change. The last frame stays on screen while the new preset's pipelines build. A page that would rather hide that change asks for the check before play:
+`onProgress` reports it as the `calibration` stage, in milliseconds. From its first report, the stage counts the rest of the start's wait, the pipeline builds included, so no `pipelines` report comes after it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`. Take a loader that covers the canvas away at that stage, or keep it up and show the stage in it.
 
-```ts
-// page.ts
-const engine = await createEngine({
-  canvas: document.querySelector('canvas')!,
-  sketch: new URL('./sketch.ts', import.meta.url),
-  presetCheck: 'before-play',
-});
-```
-
-The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
-
-A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. When that work fails, no calibration runs, and `engine.settled` rejects with E1448. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
-
-<details>
-<summary>Technical details: what the check costs on each device</summary>
-
-The engine's warm-up time test measured this on an 11-inch iPad Pro, with the check before play. Each benchmark scene and demo showed its first frame about 1 second after the call to `createEngine`. It took about 2 seconds when the check lowered the preset once. On a Galaxy S24+, the same test showed the first frame after 0.23 to 0.43 seconds. In the examples' production build in Chrome on a MacBook Pro, the instances demo's loading screen left 0.49 seconds after navigation on a first visit. With the check before play, it left after 1.18 seconds.
-
-In the warm-up time test on the iPad, the first frame of a repeat visit showed after 0.25 to 0.52 seconds.
-
-</details>
-
-The engine stores the check's result in the page's `localStorage`. A repeat visit in the same browser on the same device takes that result. Its setup runs at the checked preset, and the check does not run. Only the first visit, and the first after a week, runs the check.
-
-A viewer who leaves during the check loses none of the presets it measured. The next visit starts at the preset that the check had lowered to, and its check goes on from there. [Quality presets](../concepts/quality-presets.md#repeat-visits) says when a stored result applies, and [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses.
-
-So build the whole first view in the setup, with its textures. The check measures the scene from its first frame, and waits while textures upload. A sketch whose setup leaves the scene empty gets a preset that the scene may not hold.
+So build the whole first view in the setup, with its textures. The calibration measures the scene that the setup built, and waits while textures upload. A sketch whose setup leaves the scene empty gets a preset that the scene may not hold.
 
 ## A later loading stage
 

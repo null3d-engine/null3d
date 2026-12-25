@@ -78,8 +78,8 @@ run('scene', async () => {
 	// engine's own passes.
 	if (live) {
 		await engine.firstFrame;
-		// The preset check measures the first frames of play, and a lowering builds the draw tables
-		// again. The page measures the preset that plays, so it starts once the check has ended.
+		// The calibration switches the preset, which builds the draw tables again. The page measures
+		// the preset that plays, so it starts once the calibration has ended.
 		await engine.presetChecked;
 	}
 	const stats = live ? await measureFrames(engine) : undefined;
