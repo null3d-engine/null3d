@@ -714,6 +714,15 @@ function wrapAround(p: V3, center: V3, half: V3): V3 {
 	return [0, 1, 2].map((k) => center[k]! + relative[k]!) as V3;
 }
 
+/** The angular radius of the sun's disc in radians, and the share of a disc's light that is drawn. */
+const DISC_RADIUS = 0.00467;
+const DISC_SHARE = 0.935;
+/** The mean light of the default sun's disc under a clear sky at an exposure of 1, in units of white. */
+const DEFAULT_SUN = 48_900;
+/** Radii of a disc in pixels, and how much of its drawn light the default sun's can hold at each. */
+const DISC_SIZES = [0.25, 0.5, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.6, 4.5, 6, 12];
+const HELD_SHARES = [1, 1, 1, 1, 1, 0.77, 0.84, 0.82, 0.8, 0.84, 0.88, 0.94, 0.98, 1, 1];
+
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
 	// null3d::math
@@ -2655,6 +2664,32 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [roughness, nDotL, nDotV, lDotV] = i.f(0);
 			return scalar(roughDiffuse(roughness, nDotL, nDotV, lDotV));
 		},
+	},
+	// null3d::sky_scattering: the light of all the pixels of a sun and of a moon, whose rims are dimmed
+	// to fade in even steps, stays that of the whole disc at any size and any place between the pixels.
+	// The brightest two suns are the engine's default one at a day's exposure and at an exposure of 1.
+	// The second meets the most that a 16-bit float holds in the few pixels inside a small disc's rim.
+	{
+		name: 'sky_scattering::disc_over',
+		cases: (random) =>
+			DISC_SIZES.flatMap((pixels) =>
+				[
+					[20_000, 0.2, 1],
+					[36_000, 0.2, 1],
+					[DEFAULT_SUN, 0.2, 1],
+					[2500, 0.01, 0],
+				].map(([light, sky, limb]) =>
+					new Inputs()
+						.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
+						.setF(1, [light as number, sky as number, limb as number]),
+				),
+			),
+		expected: (i) => {
+			const pixels = i.f(0)[0] / i.f(0)[1];
+			const size = DISC_SIZES.findIndex((radius) => Math.abs(radius - pixels) < 0.01);
+			return scalar(DISC_SHARE * (i.f(1)[0] === DEFAULT_SUN ? HELD_SHARES[size]! : 1));
+		},
+		tolerance: 0.03 * DISC_SHARE,
 	},
 ];
 
