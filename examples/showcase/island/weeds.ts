@@ -460,26 +460,39 @@ export const TUFT_ERROR = 0.012;
 export const STONE_ERROR = 0.05;
 
 /**
- * A tuft of dry grass: thin blades that lean out from one root and bend over at their tips. The plain
- * form has fewer and wider blades of one triangle each.
+ * A tuft of dry grass: blades of many widths that lean out from one root, in loose bunches. Most bend
+ * over at their tips, some have a break from which the end hangs down, and a few are only stubs. The
+ * plain form has fewer and wider blades of one triangle each.
  */
 export function dryTuft(plain = false): Build {
 	const b = build();
 	const next = random(907);
 	const root: Color = [0.76, 0.84, 0.64];
 	const tip: Color = [1.25, 1.12, 0.9];
-	for (let k = 0; k < (plain ? 16 : 30); k++) {
-		const way = next() * Math.PI * 2;
+	for (let k = 0; k < (plain ? 16 : 34); k++) {
+		const bunch = k % 5;
+		const way = bunch * 1.9 + (next() + next() - 1) * (bunch === 0 ? 3 : 0.9);
 		const [dx, dz] = [Math.cos(way), Math.sin(way)];
 		const lean = 0.2 + next() * 0.9;
 		const height = 0.07 + next() * 0.2;
-		const half = (0.0011 + next() * 0.0011) * (plain ? 2.2 : 1);
+		const slim = next();
+		const half = (0.00055 + slim * slim * 0.0015) * (plain ? 2.8 : 1);
+		const fate = next();
 		const from = next() * 0.05;
 		const [px, pz] = [-dz * half, dx * half];
 		// The blade rises, bows out, and its tip hangs over.
 		const point = (up: number, out: number) =>
 			[dx * (from + out * lean * height), up * height, dz * (from + out * lean * height)] as const;
-		const rows = plain ? [point(0, 0)] : [point(0, 0), point(0.55, 0.26), point(0.86, 0.72)];
+		const broken = !plain && fate < 0.24;
+		const stub = !plain && fate > 0.88;
+		const bow = 0.12 + 0.3 * slim;
+		const rows = plain
+			? [point(0, 0)]
+			: stub
+				? [point(0, 0), point(0.3, 0.12), point(0.42, 0.2)]
+				: broken
+					? [point(0, 0), point(0.52 + 0.2 * slim, bow), point(0.5 + 0.12 * slim, 0.75)]
+					: [point(0, 0), point(0.55, bow), point(0.86, bow + 0.42)];
 		for (const [q, low] of rows.entries()) {
 			const up = rows[q + 1];
 			const [w, v] = [1 - 0.14 * q, 0.86 - 0.14 * q];
@@ -498,7 +511,11 @@ export function dryTuft(plain = false): Build {
 					b,
 					[low[0] - px * w, low[1], low[2] - pz * w],
 					[low[0] + px * w, low[1], low[2] + pz * w],
-					point(0.92 - 0.2 * next(), 1.25),
+					stub
+						? point(0.46, 0.22)
+						: broken
+							? point(0.2 + 0.2 * next(), 1.15)
+							: point(0.92 - 0.2 * next(), 1.25),
 					color,
 				);
 		}
@@ -521,7 +538,17 @@ interface FlowerForm {
 	/** One stalk in this many has only seeds. */
 	readonly seeds: number;
 	readonly stalk: Color;
+	/** Whether the petals are broad and round, with a waved rim, and dark at their foot. */
+	readonly round?: boolean;
 }
+
+/** The part of a flower that a mesh holds: its petals, or its stalks, its hearts and its petals' dark foot. */
+export type FlowerPart = 'petals' | 'stalks';
+/** The rows of points from a round petal's foot to its rim, by its length, and the points across it. */
+const PETAL_ROWS = [0.12, 0.42, 0.74, 1] as const;
+const PETAL_ACROSS = 5;
+/** How far the plain form of a flower lies off, in meters. */
+export const FLOWER_ERROR = 0.005;
 
 /** Flowers gone dry, whose copies' colors tint them. */
 const DRY_FLOWER: FlowerForm = {
@@ -539,10 +566,11 @@ const DRY_FLOWER: FlowerForm = {
 /** The flowers in bloom. */
 const BLOOMS: Readonly<Record<Bloom, FlowerForm>> = {
 	poppy: {
-		petals: 5,
-		half: 0.74,
-		cup: 0.75,
-		size: [0.026, 0.012],
+		petals: 4,
+		half: 1.05,
+		cup: 0.62,
+		size: [0.028, 0.012],
+		round: true,
 		color: [0.6, 0.03, 0.012],
 		heart: [0.025, 0.02, 0.02],
 		knob: 0.24,
@@ -573,11 +601,12 @@ const BLOOMS: Readonly<Record<Bloom, FlowerForm>> = {
 	},
 };
 
-/** A clump of one of the flowers in bloom. */
-export const bloom = (kind: Bloom): Build => dryFlower(BLOOMS[kind]);
+/** A clump of one of the flowers in bloom, or one part of it. The plain form has petals of one face each. */
+export const bloom = (kind: Bloom, part?: FlowerPart, plain = false): Build =>
+	dryFlower(BLOOMS[kind], part, plain);
 
 /** A clump of wild flowers: thin stalks that lean apart, with open flowers and dry heads of seeds. */
-export function dryFlower(form: FlowerForm = DRY_FLOWER): Build {
+export function dryFlower(form: FlowerForm = DRY_FLOWER, part?: FlowerPart, plain = false): Build {
 	const b = build();
 	const next = random(919);
 	const { petals, stalk, heart } = form;
@@ -588,14 +617,29 @@ export function dryFlower(form: FlowerForm = DRY_FLOWER): Build {
 		const [x, z] = [Math.cos(way) * lean, Math.sin(way) * lean];
 		const [px, pz] = [-Math.sin(way) * 0.0022, Math.cos(way) * 0.0022];
 		const foot = 0.15;
-		quad(
-			b,
-			[x * foot - px, 0, z * foot - pz],
-			[x * foot + px, 0, z * foot + pz],
-			[x + px, tall, z + pz],
-			[x - px, tall, z - pz],
-			stalk,
-		);
+		if (part !== 'petals') {
+			// The stalk rises, then bows out to its flower.
+			const stem = [
+				[foot, 0],
+				[foot + 0.18, 0.4],
+				[foot + 0.52, 0.8],
+				[1, 1],
+			] as const;
+			for (let q = 0; q < stem.length - 1; q++) {
+				const [[a, low], [c, high]] = [stem[q], stem[q + 1]] as [
+					readonly [number, number],
+					readonly [number, number],
+				];
+				quad(
+					b,
+					[x * a - px, low * tall, z * a - pz],
+					[x * a + px, low * tall, z * a + pz],
+					[x * c + px, high * tall, z * c + pz],
+					[x * c - px, high * tall, z * c - pz],
+					stalk,
+				);
+			}
+		}
 		const wide = form.size[0] + next() * form.size[1];
 		const tone = 0.85 + next() * 0.35;
 		// Each head nods its own way.
@@ -612,6 +656,48 @@ export function dryFlower(form: FlowerForm = DRY_FLOWER): Build {
 				const a = way + ((q + 0.3 * next()) / petals) * Math.PI * 2;
 				const droop = wide * (form.cup + 0.35 * next());
 				const shade = tone * (0.85 + 0.2 * next());
+				if (form.round && !plain) {
+					const [wave, inner] = [next() * 6, (q % 2) * wide * 0.05];
+					/** A point of the petal, by its row's distance out and its place across from -1 to 1. */
+					const petal = (out: number, t: number, over = 0) => {
+						const reach = wide * out * (1 - 0.24 * t * t * out);
+						const lift = droop * out ** 1.5 + inner + over;
+						const ruffle = wide * 0.07 * out * out * Math.sin(t * 4.2 + wave);
+						return head(a + form.half * t * (0.72 + 0.28 * out), reach, lift + ruffle);
+					};
+					if (part !== 'stalks') {
+						const first = b.positions.length / 3;
+						PETAL_ROWS.forEach((out, row) => {
+							for (let i = 0; i < PETAL_ACROSS; i++) {
+								const t = (i / (PETAL_ACROSS - 1)) * 2 - 1;
+								b.positions.push(...petal(out, t));
+								const lit = shade * (0.45 + 0.65 * out - 0.1 * t * t);
+								b.colors.push(...mixed([0, 0, 0], form.color, lit));
+								b.uvs.push(0, 0);
+								if (row === 0 || i === 0) continue;
+								const at = first + row * PETAL_ACROSS + i;
+								const below = at - PETAL_ACROSS;
+								b.indices.push(below - 1, at - 1, below, below, at - 1, at);
+							}
+						});
+					}
+					if (part !== 'petals') {
+						// The dark foot is a fan with a round end.
+						const rim = [-0.62, -0.32, 0.1, 0.42, 0.66].map((t) =>
+							petal(0.42 - 0.3 * t * t, t, wide * 0.03),
+						);
+						for (let q = 0; q + 1 < rim.length; q++)
+							triangle(
+								b,
+								petal(0.1, 0, wide * 0.02),
+								rim[q + 1] as readonly number[],
+								rim[q] as readonly number[],
+								heart,
+							);
+					}
+					continue;
+				}
+				if (part === 'stalks') continue;
 				triangle(
 					b,
 					head(a, wide * 0.2, 0),
@@ -620,6 +706,7 @@ export function dryFlower(form: FlowerForm = DRY_FLOWER): Build {
 					mixed([0, 0, 0], form.color, shade),
 				);
 			}
+		if (part === 'petals') continue;
 		const knob = wide * (seeded ? 0.42 : form.knob);
 		for (let q = 0; q < 4; q++) {
 			const [a, c] = [way + (q / 4) * Math.PI * 2, way + ((q + 1) / 4) * Math.PI * 2];

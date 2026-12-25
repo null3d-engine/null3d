@@ -191,9 +191,10 @@ const RETAINING_LEAST = 1.2;
 const SHORTEST_RETAINING = 18;
 /** The depth below the land's form at which a road's cut must have its wall, in meters. */
 export const MOST_RETAINING = 4;
-/** How far along a road its flared mouth runs, and how far of that lies inside the road it meets, in meters. */
+/** How far along a road its flared mouth runs, in meters. */
 const MOUTH_RUN = 10;
-const MOUTH_INSIDE = 4;
+/** How far a road's surface lies under the surface of the road that it meets, at its first points, in meters. */
+const MOUTH_UNDER = [0.04, 0.012] as const;
 /** How far the golf course's turf and the square's paving lie above the ground. */
 const DRAPE = 0.14;
 /** The colors of the plastered walls: warm cream and ochre, pale rose, and a little white. */
@@ -494,7 +495,8 @@ function ribbon(
 /**
  * Adds a road's asphalt as a row of three points at each station, with a shallow crown across it.
  * The color may vary across the width too, so the worn edges show, and a camera at its closest
- * range does not read the surface as one flat strip. The crown flattens where a road runs inside
+ * range does not read the surface as one flat strip. `town` is 1 for a street with the town's pale sand
+ * beside it, and 0 for a road through soil. The crown flattens where a road runs inside
  * the road that it meets, so no lip stands over the other road's surface.
  */
 function crownStrip(
@@ -504,6 +506,7 @@ function crownStrip(
 	color: (k: number, t: number) => Color,
 	lift: (k: number) => number,
 	cross: (k: number) => number,
+	town: number,
 ): void {
 	const crown = (k: number) => (lift(k) === ROAD_LIFT ? ROAD_CROWN : 0);
 	const first = b.positions.length / 3;
@@ -524,7 +527,7 @@ function crownStrip(
 			);
 			b.colors.push(tint[0], tint[1], tint[2]);
 			// The way in from the asphalt's edge, in meters, by which the surface breaks up there.
-			b.uvs.push((1 - Math.abs(t)) * width, 0);
+			b.uvs.push((1 - Math.abs(t)) * width, town);
 		}
 		if (k + 1 < line.length) {
 			const at = first + k * 3;
@@ -746,8 +749,8 @@ const MOUTH_NEAR = 9;
 const SHOULDER_ACROSS = [-1, 1] as const;
 const MOUTH_ACROSS = [-1, -0.7, -0.35, 0, 0.35, 0.7, 1] as const;
 /** How far a shoulder lies under the asphalt that crosses it, and how far round a point it looks, in meters. */
-const SHOULDER_UNDER = 0.05;
-const SHOULDER_LOOK = 0.45;
+const SHOULDER_UNDER = 0.03;
+const SHOULDER_LOOK = 0.35;
 
 /**
  * A call that gives the lowest height of a mesh's faces at a point and `look` meters round it, or no
@@ -809,8 +812,11 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 	const tarmac = build();
 	const kerbs = build();
 	const verges = build();
-	/** How a road's mouth tilts across its width to lie on the slope of the road it meets there. */
-	const mouthSlope = (road: Road, end: RoadPoint, next: RoadPoint): number => {
+	/**
+	 * How a road's mouth tilts across its width to lie on the slope of the road it meets there, and that
+	 * road's half width, over which the tilt holds.
+	 */
+	const mouthSlope = (road: Road, end: RoadPoint, next: RoadPoint): [number, number] => {
 		let [parent, at, least] = [undefined as Road | undefined, 0, 2];
 		for (const other of ROADS) {
 			if (other === road) continue;
@@ -819,14 +825,14 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 				if (d < least) [parent, at, least] = [other, k, d];
 			});
 		}
-		if (!parent) return 0;
+		if (!parent) return [0, 0];
 		const u = parent.points[Math.max(0, at - 1)] as RoadPoint;
 		const v = parent.points[Math.min(parent.points.length - 1, at + 1)] as RoadPoint;
 		const run = hypot(v.x - u.x, v.z - u.z) || 1;
 		const [tx, tz] = [(v.x - u.x) / run, (v.z - u.z) / run];
 		const length = hypot(next.x - end.x, next.z - end.z) || 1;
 		const [nx, nz] = [-(next.z - end.z) / length, (next.x - end.x) / length];
-		return ((v.y - u.y) / run) * (tx * nx + tz * nz);
+		return [((v.y - u.y) / run) * (tx * nx + tz * nz), parent.half];
 	};
 	// All the asphalt comes first, so every shoulder can pass under it.
 	const laid = ROADS.map((road) => {
@@ -836,20 +842,17 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 		const paved = half >= MAIN && half < 2.8;
 		const b = paved ? kerbs : verges;
 		const dust: Color = paved ? [0.42, 0.36, 0.27] : VERGE_SOIL;
-		const startSlope =
-			end === 'loop' ? 0 : mouthSlope(road, points[0] as RoadPoint, points[1] as RoadPoint);
+		const [startSlope, startWide] =
+			end === 'loop' ? [0, 0] : mouthSlope(road, points[0] as RoadPoint, points[1] as RoadPoint);
 		// A far end's stretch runs the other way along the road, so its normal is the other way round.
-		const endSlope =
+		const [endSlope, endWide] =
 			end === 'junction'
-				? -mouthSlope(road, points[last] as RoadPoint, points[last - 1] as RoadPoint)
-				: 0;
-		const cross = (k: number) => {
-			const [fromStart, fromEnd] = [k * 3, (last - k) * 3];
-			return (
-				startSlope * (1 - Math.min(1, fromStart / MOUTH_RUN)) ** 2 +
-				endSlope * (1 - Math.min(1, fromEnd / MOUTH_RUN)) ** 2
-			);
-		};
+				? mouthSlope(road, points[last] as RoadPoint, points[last - 1] as RoadPoint)
+				: [0, 0];
+		const tilt = (slope: number, past: number) =>
+			slope * (1 - Math.min(1, Math.max(0, past) / MOUTH_RUN)) ** 2;
+		const cross = (k: number) =>
+			tilt(startSlope, k * 3 - startWide) - tilt(endSlope, (last - k) * 3 - endWide);
 		// A road widens into a short flared mouth where it meets another, as junctions are built.
 		const flare = (k: number) => {
 			const fromStart = k * 3;
@@ -859,9 +862,10 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 		};
 		// Inside the road that it meets, a road's surface lies under that road's, so one surface shows.
 		const under = (k: number) => {
-			const fromEnd = (last - k) * 3;
-			const inside = k * 3 < MOUTH_INSIDE || (end === 'junction' && fromEnd < MOUTH_INSIDE);
-			return inside ? ROAD_LIFT - 0.04 : ROAD_LIFT;
+			const near = Math.min(end === 'loop' ? last : k, end === 'junction' ? last - k : last);
+			const [a, b] = [Math.floor(near), Math.ceil(near)];
+			const [from, to] = [MOUTH_UNDER[a] ?? 0, MOUTH_UNDER[b] ?? 0];
+			return ROAD_LIFT - (from + (to - from) * (near - a));
 		};
 		// The surface goes a little lighter and darker along the way, as patched roads do. The main
 		// road is the one strong line, and the lanes are paler and narrower.
@@ -878,7 +882,7 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 			const value = tar * Math.max(0.7, fine) * (Math.abs(t) < 0.5 ? 0.94 : 1.06);
 			return [value * 1.08, value, value * 0.9];
 		};
-		crownStrip(tarmac, points, (k) => half * flare(k), tone, under, cross);
+		crownStrip(tarmac, points, (k) => half * flare(k), tone, under, cross, paved ? 1 : 0);
 		if (end === 'circle') {
 			const tail = points[last] as RoadPoint;
 			const flat = () => tail.y;

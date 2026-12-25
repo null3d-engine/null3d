@@ -30,6 +30,7 @@ import {
 	pavilion,
 } from './kit';
 import { GROUND_ERROR } from './land';
+import { besideLine, nearestOther as roadMet } from './layers';
 import {
 	circleRadius,
 	doorOf,
@@ -98,6 +99,8 @@ const GROUND_GRADE = 0.12;
 const RADIUS_SLACK = 0.92;
 /** How far a road's end may lie from the middle line of the road it joins, in meters. */
 const JOIN = 1;
+/** The most that a road's line may leave that of the road it meets before that road's edge, in meters. */
+const MOST_STEP = 0.08;
 /** The shallowest angle at which two roads may meet, as its cosine, 6 m and 15 m back from the join. */
 const SHALLOWEST = 0.5;
 /** The meters that two junctions stand apart at least, and within which two ends make one junction. */
@@ -397,6 +400,28 @@ describe('the road network', () => {
 				const p = other?.points[at] as RoadPoint;
 				if (d > JOIN || Math.abs(p.y - end.y) > 0.6)
 					bad.push(`${end.x | 0},${end.z | 0} off by ${d.toFixed(1)}`);
+			}
+		expect(bad.length, failures(bad)).toBe(0);
+	});
+
+	it("lies level with the road that it meets until that road's edge", () => {
+		const bad: string[] = [];
+		for (const road of ROADS)
+			for (const start of [true, false]) {
+				if (road.end === 'loop' || (!start && road.end !== 'junction')) continue;
+				const line = start ? road.points : [...road.points].reverse();
+				const end = line[0] as RoadPoint;
+				const { other } = roadMet(ROADS, road, end.x, end.z);
+				let most = 0;
+				for (let t = 0; t < line.length - 1; t += 0.1) {
+					const [p, q] = [line[Math.floor(t)] as RoadPoint, line[Math.floor(t) + 1] as RoadPoint];
+					const share = t - Math.floor(t);
+					const at = (from: number, to: number) => from + (to - from) * share;
+					const { y, off } = besideLine(other, at(p.x, q.x), at(p.z, q.z));
+					if (off > other.half) break;
+					most = Math.max(most, Math.abs(y - at(p.y, q.y)));
+				}
+				if (most > MOST_STEP) bad.push(`${most.toFixed(2)} at ${end.x | 0},${end.z | 0}`);
 			}
 		expect(bad.length, failures(bad)).toBe(0);
 	});

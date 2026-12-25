@@ -2,6 +2,7 @@
 // houses in the town, on the quay, behind the beach and over the village crowns. No house of the search
 // moves, and each addition keeps clear of what stands already.
 
+import { math } from '@null3d/engine';
 import {
 	bake,
 	currentGround,
@@ -34,6 +35,8 @@ import {
 } from './island';
 import { HOUSE_KINDS } from './kit';
 import { PARKS, type Road, type RoadPoint, STREET_RADIUS } from './routes';
+
+const { smoothstep } = math;
 
 /** The most sand that may lie under a house's plot, as the land's weight of it. */
 const MOST_SAND = 0.1;
@@ -90,7 +93,7 @@ function plotsTouch(a: Lot, b: Lot, gap: number): boolean {
 }
 
 /** The nearest point of any other road to a place: its road, its index and how far it lies. */
-function nearestOther(roads: readonly Road[], road: Road, x: number, z: number) {
+export function nearestOther(roads: readonly Road[], road: Road, x: number, z: number) {
 	let best = { other: road, at: 0, d: Number.POSITIVE_INFINITY };
 	for (const other of roads) {
 		if (other === road) continue;
@@ -274,6 +277,110 @@ export function shiftJoins(roads: readonly Road[]): void {
 			z: p.z + (q.z - p.z) * share,
 		});
 	}
+}
+
+/** The meters between two of a road's points. */
+const ROAD_STEP = 3;
+/** How near the edge of the road that it meets a road may leave that road's plane, in meters. */
+const PLANE_SHORT = 0.35;
+/** The least points over which a road leaves that plane, and the most grade that this adds on the way. */
+const PLANE_BLEND = 8;
+const PLANE_GRADE = 0.014;
+/** The steepest that a road runs where it leaves the plane. */
+const PLANE_STEEPEST = 0.118;
+
+/** The height of a road's middle line at the place on it that lies nearest a point, and how far off that is. */
+export function besideLine(road: Road, x: number, z: number): { y: number; off: number } {
+	let [y, off] = [0, Number.POSITIVE_INFINITY];
+	for (let k = 0; k + 1 < road.points.length; k++) {
+		const [a, b] = [road.points[k] as RoadPoint, road.points[k + 1] as RoadPoint];
+		const [dx, dz] = [b.x - a.x, b.z - a.z];
+		const t = Math.max(
+			0,
+			Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)),
+		);
+		const d = hypot(x - a.x - dx * t, z - a.z - dz * t);
+		if (d < off) [y, off] = [a.y + (b.y - a.y) * t, d];
+	}
+	return { y, off };
+}
+
+/**
+ * Lays one end of a road in the plane of the road that it meets, with the points after it easing back
+ * to their own heights. Returns how many points lie in that plane.
+ */
+function levelEnd(roads: readonly Road[], road: Road, start: boolean): number {
+	const { points } = road;
+	const at = (k: number) => points[start ? k : points.length - 1 - k] as RoadPoint;
+	const { other } = nearestOther(roads, road, at(0).x, at(0).z);
+	let [inside, offset, off] = [0, 0, 0];
+	// The first point at the edge or past it lies in the plane too, so the stretch up to it does.
+	for (; inside * 2 < points.length && off < other.half - PLANE_SHORT; inside++) {
+		const p = at(inside);
+		const beside = besideLine(other, p.x, p.z);
+		offset = beside.y - p.y;
+		off = beside.off;
+		p.y = beside.y;
+	}
+	const blend = Math.max(PLANE_BLEND, (Math.abs(offset) * 1.5) / (ROAD_STEP * PLANE_GRADE));
+	for (let k = 0; k < blend && inside + k < points.length - 2; k++)
+		at(inside + k).y += offset * (1 - smoothstep(k + 1, 0, blend));
+	return inside;
+}
+
+/**
+ * Lays each road's end in the plane of the road that it meets until it reaches that road's edge, and
+ * lets it climb or fall only from there. A road that climbed from the middle of the other one would
+ * leave that road's edge standing over it as a step. A second round follows the roads that the first
+ * one moved.
+ */
+function levelJoins(roads: readonly Road[]): void {
+	for (let round = 0; round < 2; round++)
+		for (const road of roads) {
+			if (road.end === 'loop') continue;
+			const { points } = road;
+			const from = levelEnd(roads, road, true);
+			const to = points.length - (road.end === 'junction' ? levelEnd(roads, road, false) : 0);
+			const limit = (k: number, beside: number) => {
+				const [p, q] = [points[k] as RoadPoint, points[beside] as RoadPoint];
+				const most = hypot(p.x - q.x, p.z - q.z) * PLANE_STEEPEST;
+				p.y = Math.min(q.y + most, Math.max(q.y - most, p.y));
+			};
+			for (let pass = 0; pass < 6; pass++) {
+				for (let k = from; k < to; k++) limit(k, k - 1);
+				for (let k = to - 1; k >= from; k--) if (k + 1 < points.length) limit(k, k + 1);
+			}
+		}
+}
+
+/** The least that the ground at a house's door has to move for the house to move with it, in meters. */
+const LEAST_LIFT = 0.03;
+
+/**
+ * Levels the joins, and lifts or lowers each house with the ground in front of its door, so no street
+ * that moved buries a doorstep or leaves one in the air.
+ */
+export function levelStreets(
+	roads: readonly Road[],
+	lots: readonly Lot[],
+	stairs: readonly (readonly Tread[])[],
+): void {
+	const atDoors = (): number[] => {
+		rasterAll(roads);
+		bake(lots, stairs);
+		const land = currentGround();
+		return lots.map((lot) => {
+			const front = (HOUSE_KINDS[lot.kind] as (typeof HOUSE_KINDS)[number]).half[1];
+			return read(land, lot.x + front * Math.sin(lot.yaw), lot.z + front * Math.cos(lot.yaw));
+		});
+	};
+	const before = atDoors();
+	levelJoins(roads);
+	atDoors().forEach((y, k) => {
+		const lift = y - (before[k] as number);
+		if (Math.abs(lift) >= LEAST_LIFT) (lots[k] as Lot).y += lift;
+	});
+	mendGates(lots);
 }
 
 /** Cuts back the circles that stand too close to another. */
