@@ -189,7 +189,18 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   cloud. The light march stops at an optical depth of 12 and counts no more than that. A lower stop
   shows as a hard line inside a cloud: the light that scatters many times is still bright at a depth
   of 4, and a march that stops there counts less cloud than its neighbor that goes one long step
-  further. By day and in the twilight, the sky's light is the light straight up, so a cloud turns
+  further. The march spreads its six reads, three past 40 km, over the light's way through the layer
+  around the point, up to 5 km. Each step is longer than the one before by one ratio, from even
+  steps in a thin layer to 1.6 over the full reach. The last read stands for the next layer above,
+  where the way meets one. Steps of a fixed length jump over a thin deck from some points of its
+  base and hit it from others, and draw lighter patches with cut edges. Steps that double end in one
+  of 2.5 km, longer than a tower is wide, and its one read draws the outline of a gap between two
+  towers as a pale square on a third. Against a march of 128 even steps, a dense low deck at noon is
+  0.8 levels of 255 off on average, and 5.0 with fixed lengths. Of fifteen other skies, fourteen are
+  as near as with fixed lengths or nearer, and one is 0.8 off where it was 0.7. The Sea of Cloud demo
+  is 6.4 off, where it was 7.3: its largest tower shows a flatter shade on one half than the fine
+  march gives it. Eight reads bring it to 5.3, which does not pay for a third more reads. A smoother
+  density for the long steps puts more demo pixels off, up to 9.2. By day and in the twilight, the sky's light is the light straight up, so a cloud turns
   gray when the sun's own light leaves it. With the sun from 1.7 to 6.9 degrees down, a cloud takes
   the glow along the horizon on the moon's side instead, which lights it at night. The glow of the
   sunset's side stays out. Its red light reaches only the lowest air by then, and it turns dark
@@ -262,6 +273,14 @@ Rejected:
   follow.
 - **A uniform block of its own.** WebGL2's second bind group has no free slot.
 - **A light volumetric tier on Medium.** The owner keeps Medium flat.
+- **A darker base.** A trial dimmed the sky's light at a point by the cloud that stands over it,
+  from the point's own density and its height in the layer. In a harbor scene at noon, the
+  undersides of the cumulus stand as bright as their tops, and the stronger of two trials made them
+  1 to 2% darker. Sunlight that has passed through the cloud lights them, and the trial left the
+  sun's light alone. The sky's light is also the blue part, so the undersides turned warmer, against
+  the real ones. A nearly closed cover lost 11% of its display level, which alone does not pay for
+  another rule. The same trial on the flat keys' march darkened thick parts by at most 13 of 255
+  levels.
 - **Layers in the analytic sky.** The analytic sky keeps today's tier, as the design says.
 
 ## Consequences
