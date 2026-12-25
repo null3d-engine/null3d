@@ -2,9 +2,9 @@
 // one pixel in steps that the eye sees as even. The sun is thousands of times white, so an edge that
 // fades its light in even parts shows as white steps, and the disc as a square with its corners cut.
 // The spec compares each pixel's share between the sky and white with the share that a round disc
-// covers of it, for discs of several sizes and three places between the pixels. A sun half under the horizon ends
-// there at once. The spec needs no reference picture, and the shader library test holds the
-// disc's light.
+// covers of it, for discs of several sizes and three places between the pixels. A sun behind fog or a
+// thin cloud keeps its size and its soft edge, and one half under the horizon ends there at once.
+// The spec needs no reference picture, and the shader library test holds the disc's light.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -61,6 +61,24 @@ function shares(picture: Uint8Array, radius: number, left: number, down: number)
 		.map((pixel) => ({ ...pixel, share: (pixel.share - sky) / (255 - sky) }));
 }
 
+/** How far the disc of `query` in each place is from a round one, and how wide it shows. */
+async function outline(page: Page, gpu: string, name: string, query: string, radius: number) {
+	const found = [];
+	for (const [left, down] of PLACES) {
+		const picture = await greens(page, gpu, query, radius, left, down);
+		const near = shares(picture, radius, left, down);
+		const round = (distance: number) => Math.min(1, Math.max(0, radius - distance + 0.5));
+		const off = Math.max(...near.map(({ share, distance }) => Math.abs(share - round(distance))));
+		const area = near.reduce((sum, { share }) => sum + share, 0);
+		const across = 2 * Math.sqrt(area / Math.PI);
+		console.log(
+			`SUNEDGE ${name} ${gpu} at ${left}, ${down}: ${off.toFixed(2)} off a round disc, ${across.toFixed(2)} of ${(2 * radius).toFixed(2)} pixels across`,
+		);
+		found.push({ off, across });
+	}
+	return found;
+}
+
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	for (const [body, query] of [
 		['sun', 'hour=10'],
@@ -69,22 +87,25 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		test(`the ${body} is round and has its true size on ${gpu}`, async ({ page }) => {
 			test.setTimeout(PAGE_MS * RADII.length * PLACES.length + 60_000);
 			for (const radius of RADII)
-				for (const [left, down] of PLACES) {
-					const picture = await greens(page, gpu, query, radius, left, down);
-					const near = shares(picture, radius, left, down);
-					const round = (distance: number) => Math.min(1, Math.max(0, radius - distance + 0.5));
-					const off = Math.max(
-						...near.map(({ share, distance }) => Math.abs(share - round(distance))),
-					);
-					const area = near.reduce((sum, { share }) => sum + share, 0);
-					const across = 2 * Math.sqrt(area / Math.PI);
-					console.log(
-						`SUNEDGE ${body} ${gpu} at ${left}, ${down}: ${off.toFixed(2)} off a round disc, ${across.toFixed(2)} of ${(2 * radius).toFixed(2)} pixels across`,
-					);
+				for (const { off, across } of await outline(page, gpu, body, query, radius)) {
 					// So close to a round disc, a half covered pixel shows neither as white nor as the sky.
 					expect(off, 'the furthest pixel from a round disc').toBeLessThan(0.3);
 					expect(Math.abs(across - 2 * radius), 'the difference in width').toBeLessThan(0.5);
 				}
+		});
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	for (const [front, query] of [
+		['fog', 'fog=0.7&hour=10'],
+		// The sunlit sheet is nearly white, so a lower exposure leaves room between it and the disc.
+		['a thin cloud', 'veil=0.5&hour=10&light=0.25'],
+	] as const)
+		test(`the sun keeps its size and its soft edge behind ${front} on ${gpu}`, async ({ page }) => {
+			test.setTimeout(PAGE_MS * PLACES.length + 60_000);
+			for (const { off, across } of await outline(page, gpu, front, query, LARGE)) {
+				expect.soft(off, 'the furthest pixel from a round disc').toBeLessThan(0.35);
+				expect.soft(Math.abs(across - 2 * LARGE), 'the difference in width').toBeLessThan(0.7);
+			}
 		});
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
