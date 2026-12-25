@@ -192,6 +192,29 @@ describe('a waterfall’s column', () => {
 		}
 	});
 
+	it('draws its back before its front, in strips down the fall, so the two never take turns on top', () => {
+		const { indices, uvs1 } = meshOf(SHEET);
+		const across = SHEET.mesh?.across as number;
+		const strip = indices.length / across;
+		const fronts: boolean[] = [];
+		for (let k = 0; k < across; k++) {
+			// One strip keeps to one column, and each of its pieces lies below the last.
+			const columns = new Set<number>();
+			let fallen = -1;
+			for (let at = k * strip; at < (k + 1) * strip; at += 6) {
+				const corner = indices[at] as number;
+				columns.add(corner % (across + 1));
+				expect(uvs1[corner * 2 + 1] as number).toBeGreaterThanOrEqual(fallen);
+				fallen = uvs1[corner * 2 + 1] as number;
+			}
+			expect(columns.size).toBe(1);
+			const [column] = columns;
+			fronts.push(Math.cos((((column as number) + 0.5) / across) * Math.PI * 2) > 0);
+		}
+		expect(fronts).toContain(true);
+		expect(fronts.lastIndexOf(false)).toBeLessThan(fronts.indexOf(true));
+	});
+
 	it('turns down at an uneven brink, never behind the lip’s line and never far past it', () => {
 		const { positions, uvs } = meshOf(SHEET);
 		const xs = lipRow().map((v) => positions[v * 3] as number);

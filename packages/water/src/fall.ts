@@ -360,9 +360,15 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 			uvs1[v * 2 + 1] = fallen;
 		}
 	}
+	// The two sides draw in one pass, so the triangles' order tells which side lies on top. The back
+	// comes first and the front after it, each in strips that run down the fall. In rows across, the
+	// two sides would take turns on top wherever a pixel shows a row of each.
+	const strips = Array.from({ length: around }, (_, column) => column);
+	const front = (column: number) => Math.cos(((column + 0.5) / around) * Math.PI * 2) > 0;
+	strips.sort((a, b) => Number(front(a)) - Number(front(b)));
 	let k = 0;
-	for (let row = 0; row + 1 < rows; row++)
-		for (let column = 0; column < around; column++) {
+	for (const column of strips)
+		for (let row = 0; row + 1 < rows; row++) {
 			const a = row * columns + column;
 			const b = a + 1;
 			const c = a + columns;
