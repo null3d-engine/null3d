@@ -66,7 +66,7 @@ struct SkyValues {
     /// The unit direction toward the moon, and its light above the air, 0 for no moon.
     moon: vec4f,
     /// The cosines of the sun's and the moon's angular radii, 1 where the sky shows the sun's
-    /// disc, else 0, and the stars' brightness, 0 for none.
+    /// disc, else 0, and the stars' brightness: 0 for none, and below 0 for the stars of a star map.
     discs: vec4f,
     /// The cloud scale, speed, coverage and density, as the analytic sky takes them.
     clouds: vec4f,

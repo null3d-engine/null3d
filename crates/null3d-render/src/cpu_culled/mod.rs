@@ -2476,7 +2476,6 @@ impl CpuCulledRenderer {
             self.background
                 .stars_built(&self.pipelines, input.pipelines_built),
             list,
-            arena,
         )?;
         // The frame's texture work recorded the uploads, so a texture that a light's image copies
         // from is on the GPU by the time the frame's passes run.
