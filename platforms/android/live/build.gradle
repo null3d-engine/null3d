@@ -6,6 +6,9 @@ def abi = providers.gradleProperty('null3dAbi').orElse('arm64-v8a').get()
 if (!(abi == 'arm64-v8a' || abi == 'x86_64')) {
     throw new GradleException("unsupported null3dAbi ${abi}; use arm64-v8a or x86_64")
 }
+def okhttpNoticesDir = providers.gradleProperty('null3dOkhttpNoticesDir')
+        .map { file(it) }
+        .getOrNull()
 
 android {
     namespace 'dev.null3d.nativehost.live'
@@ -33,6 +36,12 @@ android {
         noCompress 'js'
     }
 
+    sourceSets {
+        main {
+            if (okhttpNoticesDir != null) assets.srcDirs += okhttpNoticesDir
+        }
+    }
+
     buildTypes {
         debug {
             debuggable true
@@ -45,6 +54,7 @@ android {
 
 dependencies {
     implementation project(':lib')
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'junit:junit:4.13.2'
 }
 

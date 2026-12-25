@@ -251,6 +251,7 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'android-template/gradlew',
 			'android-template/gradle/wrapper/gradle-wrapper.properties',
 			'android-template/app/src/main/java/dev/null3d/app/MainActivity.java',
+			'src/android/OKHTTP-NOTICES.txt',
 			'android-template/gradle/wrapper/gradle-wrapper.jar',
 			'vendor/basis/basis_encoder.js',
 			'vendor/basis/basis_encoder.wasm',

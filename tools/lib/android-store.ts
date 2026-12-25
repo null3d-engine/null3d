@@ -5,6 +5,15 @@
 /** The Vulkan version that Dawn needs, as Android writes versions: 1.1.0. */
 const VULKAN_1_1 = 0x0040_1000;
 
+/** The permission that lets an app reach network addresses. */
+export const INTERNET_PERMISSION = 'android.permission.INTERNET';
+
+/** True when a manifest's XML or `aapt2 dump badging` text declares `permission`. */
+export function usesPermission(text: string, permission: string): boolean {
+	const literal = permission.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`uses-permission[^\\n]*name=['"]${literal}['"]`).test(text);
+}
+
 /** The screen sizes that Android knows, all of which a package supports unless it says otherwise. */
 const SCREENS = ['small', 'normal', 'large', 'xlarge'];
 

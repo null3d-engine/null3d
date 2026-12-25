@@ -3,6 +3,7 @@
 import { readOptions, UsageError } from '../args.js';
 import { shownPath } from '../text.js';
 import { prepareAndroidDependency, runGradle } from './gradle.js';
+import { stageOkhttpNotices } from './okhttp.js';
 import { projectRoot, requireAndroid } from './project.js';
 import { buildNativeSketch, stageScene } from './sketch.js';
 
@@ -87,6 +88,7 @@ export async function buildAndroidProject({
 			`Built ${built.manifest.assets.length} sketch files${built.listFile ? ` for ${built.listFile}` : ''}`,
 		);
 	stageScene({ out: paths.scene, assets: paths.assets });
+	stageOkhttpNotices({ app: paths.app, assets: paths.assets });
 	const artifact = await runGradle({ root, abi, maven: dependency.maven, release });
 	return { artifact, paths, abi, release, dependency, manifest: built.manifest };
 }

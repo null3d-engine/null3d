@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { storeFilterProblems } from './android-store';
+import { INTERNET_PERMISSION, storeFilterProblems, usesPermission } from './android-store';
 
 /** What `aapt2 dump badging` prints of an app that has the library's manifest. */
 const BADGING = `package: name='dev.example.game' versionCode='1' versionName='0.1'
 minSdkVersion:'29'
-uses-permission: name='android.permission.INTERNET'
 feature-group: label=''
   uses-feature-not-required: name='android.hardware.touchscreen'
   uses-feature: name='android.hardware.vulkan.version' version='4198400'
@@ -57,6 +56,33 @@ describe("the store's filters of an Android app", () => {
 			expect.stringContaining('it does not say that a touch screen is optional'),
 			expect.stringContaining('it also requires android.hardware.faketouch'),
 		]);
+	});
+
+	it('sees the INTERNET permission only where a manifest declares it', () => {
+		expect(usesPermission(BADGING, INTERNET_PERMISSION)).toBe(false);
+		const badging = BADGING.replace(
+			"minSdkVersion:'29'",
+			"minSdkVersion:'29'\nuses-permission: name='android.permission.INTERNET'",
+		);
+		expect(usesPermission(badging, INTERNET_PERMISSION)).toBe(true);
+		expect(
+			usesPermission(
+				'<uses-permission android:name="android.permission.INTERNET" />',
+				INTERNET_PERMISSION,
+			),
+		).toBe(true);
+		expect(
+			usesPermission(
+				'<uses-permission android:name="android.permission.CAMERA" />',
+				INTERNET_PERMISSION,
+			),
+		).toBe(false);
+		expect(
+			usesPermission(
+				"uses-permission: name='android.permission.INTERNET_VOIP'",
+				INTERNET_PERMISSION,
+			),
+		).toBe(false);
 	});
 
 	it('refuses OpenGL ES and any feature that hides the app from more devices', () => {

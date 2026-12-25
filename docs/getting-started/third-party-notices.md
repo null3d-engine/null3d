@@ -56,6 +56,8 @@ The full texts are in the engine's [`THIRD-PARTY-NOTICES.txt`](https://github.co
 
 The command-line tool and the Vite plugin put no code in a page. Their packages still ship WebAssembly modules. The Vite plugin's module also holds the text of every engine shader, so the projects whose code those shaders port are named there too.
 
+`@null3d/cli` also ships `src/android/OKHTTP-NOTICES.txt`, the notices for an Android app that adds OkHttp. The tool copies it into an app's generated assets only when the app's Gradle build names OkHttp, and it runs none of that code itself.
+
 `@null3d/cli` ships these parts:
 
 | Part | License |

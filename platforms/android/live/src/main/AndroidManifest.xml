@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:dataExtractionRules="@xml/null3d_data_extraction_rules"
         android:fullBackupContent="@xml/null3d_backup_rules"

@@ -67,6 +67,8 @@ bunx @null3d/cli add android
 
 `android/app/build.gradle` holds the application id and the version of the Android library. `android/app/src/main/java/dev/null3d/app/MainActivity.java` holds the activity and its native UI. The command writes a score text view when `src/sketch.ts` or `src/page.ts` posts the message named `score` with a literal string, or handles `score` as a message; another message name keeps the plain activity until you edit the activity. The build and run commands default to `src/sketch.ts` and accept another path with `--sketch`. They stage the sketch and its assets into `android/app/src/main/assets` and overwrite that folder, so keep your own files outside it.
 
+The app template is offline: its manifest asks for no `android.permission.INTERNET` permission and its Gradle build adds no network client. To let `fetch` reach network addresses, add `implementation 'com.squareup.okhttp3:okhttp:4.12.0'` to the `dependencies` block of `android/app/build.gradle` and `<uses-permission android:name="android.permission.INTERNET" />` to `android/app/src/main/AndroidManifest.xml`. The null3D library compiles against OkHttp as an optional client and its Maven POM lists no dependencies, so an offline app pulls no HTTP client. Without OkHttp the app still starts and reads its assets, and a network `fetch` fails with `network is not supported`.
+
 ## build android
 
 `build android` builds the project's sketch for Android with the Android library, stages its files in `android/app/src/main/assets`, and runs Gradle. Without `--release` it writes a debug APK for tests. With `--release` it writes a release AAB for the store.
@@ -86,6 +88,8 @@ bunx @null3d/cli build android --release --abi x86_64
 Until the Android library is published, the command takes an AAR from `NULL3D_ANDROID_AAR`. It also takes one from the null3D checkout above the project. The command keeps the AAR in the app's local Maven repository. The project needs `android/` from `add android` and the installed packages from `bun install`.
 
 The Android sketch build uses the installed null3D Vite plugin with the project's sketch and assets. Custom plugins and resolve aliases in the project's `vite.config.ts` are not carried into it; the starter templates need none. A release build with no release AAR in the checkout uses the debug AAR and prints a warning. A sketch that uses a browser API that Android lacks stops the build with that API's name, such as `OffscreenCanvas`.
+
+When `android/app/build.gradle` names OkHttp, `build android` copies `OKHTTP-NOTICES.txt` into `android/app/src/main/assets` beside the sketch. The app's package then carries OkHttp's classes and the notices of OkHttp, Okio, the Kotlin standard library and annotations. An app without OkHttp carries neither the classes nor the notice.
 
 ## run android
 

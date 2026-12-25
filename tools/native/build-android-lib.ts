@@ -10,10 +10,10 @@
 // name or a mail address, which a game can hold on purpose.
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ANDROID_TARGETS, buildNative, ndkTools, parseAndroidAbi, run } from '../build-native';
-import { storeFilterProblems } from '../lib/android-store';
+import { INTERNET_PERMISSION, storeFilterProblems, usesPermission } from '../lib/android-store';
 import { checkJscExports, verifyJscBuild } from '../lib/jsc-build';
 import {
 	checkLibraryPageSize,
@@ -28,7 +28,7 @@ import {
 	writeDawnNotices,
 } from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
-import { OKHTTP_NOTICES } from '../lib/native-okhttp';
+import { dexHasOkhttp, OKHTTP_NOTICE_NAME, OKHTTP_NOTICES } from '../lib/native-okhttp';
 import { buildNativeReplay } from '../lib/native-replay';
 import { refreshScene, SCENE_RECORD, STAGED_SCENE, sceneFiles } from '../lib/native-scene';
 import { SOUND_NOTICES } from '../lib/native-sound';
@@ -129,7 +129,11 @@ for (const setting of [
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
 const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
 copyFileSync(SOUND_NOTICES, join(dawnNoticesDir, basename(SOUND_NOTICES)));
-copyFileSync(OKHTTP_NOTICES, join(dawnNoticesDir, basename(OKHTTP_NOTICES)));
+const okhttpNoticesDir = join(androidDawnOutputDir(ABI), 'okhttp-notices');
+if (WITH_LIVE) {
+	mkdirSync(okhttpNoticesDir, { recursive: true });
+	copyFileSync(OKHTTP_NOTICES, join(okhttpNoticesDir, OKHTTP_NOTICE_NAME));
+}
 const cxxShared = androidCxxShared(ABI);
 if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 	throw new Error(
@@ -165,6 +169,7 @@ await run([
 	`-Pnull3dDawnLib=${dawn.library}`,
 	`-Pnull3dDawnInclude=${dawn.include_dir}`,
 	`-Pnull3dDawnNoticesDir=${dawnNoticesDir}`,
+	...(WITH_LIVE ? [`-Pnull3dOkhttpNoticesDir=${okhttpNoticesDir}`] : []),
 	`-Pnull3dCxxSharedLib=${cxxShared.path}`,
 	`-Pnull3dLabelTiming=${WITH_LABEL_TIMING ? '1' : '0'}`,
 	':lib:assembleDebug',
@@ -224,8 +229,8 @@ const noticeChecks: [string, string][] = [
 	['assets/DAWN-NOTICES.txt', dawnNotices.notice],
 	['assets/dawn-build-manifest.json', dawnNotices.manifest],
 	[`assets/${basename(SOUND_NOTICES)}`, SOUND_NOTICES],
-	[`assets/${basename(OKHTTP_NOTICES)}`, OKHTTP_NOTICES],
 ];
+const okhttpNoticeEntry = `assets/${OKHTTP_NOTICE_NAME}`;
 function checkZipEntry(
 	label: string,
 	entries: ReturnType<typeof readZipEntries>,
@@ -241,8 +246,32 @@ function checkZipEntry(
 		throw new Error(`${label} ${name} differs from ${expectedPath}`);
 	}
 }
-for (const [name, path] of noticeChecks) {
-	checkZipEntry('the AAR', aarEntries, aarBytes, name, path);
+/** Checks a package's notices against what it actually packages, OkHttp notice included or not. */
+function checkNotices(
+	label: string,
+	entries: ReturnType<typeof readZipEntries>,
+	bytes: Buffer,
+	okhttp: boolean,
+): void {
+	for (const [name, path] of noticeChecks) checkZipEntry(label, entries, bytes, name, path);
+	if (okhttp) checkZipEntry(label, entries, bytes, okhttpNoticeEntry, OKHTTP_NOTICES);
+	else if (entries.some((entry) => entry.name === okhttpNoticeEntry))
+		throw new Error(`${label} carries ${okhttpNoticeEntry} without packaging OkHttp`);
+}
+checkNotices('the AAR', aarEntries, aarBytes, false);
+const aarManifest = aarEntries.find((entry) => entry.name === 'AndroidManifest.xml');
+if (aarManifest === undefined) throw new Error('the AAR lacks AndroidManifest.xml');
+if (usesPermission(readZipEntryBytes(aarBytes, aarManifest).toString('utf8'), INTERNET_PERMISSION))
+	throw new Error(
+		'the AAR manifest declares android.permission.INTERNET; each app asks for the permission it needs',
+	);
+const aarClasses = aarEntries.find((entry) => entry.name === 'classes.jar');
+if (aarClasses !== undefined) {
+	const packaged = readZipEntries(readZipEntryBytes(aarBytes, aarClasses))
+		.map((entry) => entry.name)
+		.filter((name) => name.startsWith('okhttp3/'));
+	if (packaged.length > 0)
+		throw new Error(`the AAR packages OkHttp (${packaged[0]}); OkHttp belongs to the app`);
 }
 
 function buildTool(name: 'zipalign' | 'aapt2'): string {
@@ -262,7 +291,8 @@ function checkApk(
 	label: string,
 	path: string,
 	requiredAssets: readonly string[],
-	assetFolder?: string,
+	assetFolder: string | undefined,
+	expected: { internet: boolean; okhttp: boolean },
 ): Map<string, string> {
 	const bytes = readFileSync(path);
 	searchPackage(label, bytes);
@@ -281,9 +311,14 @@ function checkApk(
 	for (const name of aarLibraries.keys()) {
 		if (!libraries.has(name)) throw new Error(`${label} lacks ${name}`);
 	}
-	for (const [name, expected] of noticeChecks) {
-		checkZipEntry(label, entries, bytes, name, expected);
-	}
+	const dex = entries
+		.filter((entry) => /^classes\d*\.dex$/.test(entry.name))
+		.map((entry) => readZipEntryBytes(bytes, entry));
+	if (dex.some(dexHasOkhttp) !== expected.okhttp)
+		throw new Error(
+			`${label} ${expected.okhttp ? 'lacks' : 'packages'} OkHttp classes, against what it should package`,
+		);
+	checkNotices(label, entries, bytes, expected.okhttp);
 	const assetNames = new Set(entries.map((entry) => entry.name));
 	for (const asset of requiredAssets) {
 		if (!assetNames.has(asset)) throw new Error(`${label} lacks ${asset}`);
@@ -300,13 +335,28 @@ function checkApk(
 	const badging = Bun.spawnSync([aapt2, 'dump', 'badging', path]);
 	if (badging.exitCode !== 0)
 		throw new Error(`aapt2 cannot read ${label}: ${badging.stderr.toString().trim()}`);
-	const filters = storeFilterProblems(badging.stdout.toString());
+	const badgingText = badging.stdout.toString();
+	const filters = storeFilterProblems(badgingText);
 	if (filters.length) throw new Error(`${label}'s manifest: ${filters.join('; ')}`);
+	if (usesPermission(badgingText, INTERNET_PERMISSION) !== expected.internet)
+		throw new Error(
+			`${label} ${expected.internet ? 'lacks' : 'declares'} android.permission.INTERNET, against what it should declare`,
+		);
 	return libraries;
 }
 
-checkApk('the APK', APK, ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']);
-if (WITH_LIVE) checkApk('the live APK', LIVE_APK, [], sceneFolder);
+checkApk(
+	'the APK',
+	APK,
+	['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js'],
+	undefined,
+	{
+		internet: false,
+		okhttp: false,
+	},
+);
+if (WITH_LIVE)
+	checkApk('the live APK', LIVE_APK, [], sceneFolder, { internet: true, okhttp: true });
 
 console.log(
 	`AAR: ${AAR} (${(Bun.file(AAR).size / (1024 * 1024)).toFixed(1)} MB)\n` +

@@ -79,7 +79,8 @@ public final class NativeHost implements AutoCloseable {
     private final float devicePixelRatioOverride;
     private final float initialDevicePixelRatio;
     private final HostHandle handle;
-    private final NativeNetwork network;
+    /** The app's network client, or null when the app packages no OkHttp. */
+    private final Object network;
     private volatile int activeViewToken;
 
     public NativeHost(Context context) {
@@ -152,12 +153,38 @@ public final class NativeHost implements AutoCloseable {
         }
         if (created == 0) throw new IllegalStateException("the null3D native host did not start");
         handle = new HostHandle(created);
-        network = new NativeNetwork(created);
+        network = openNetwork(created);
+        if (network != null) {
+            try {
+                nativeSetNetworkBridge(created, network);
+            } catch (RuntimeException failure) {
+                close();
+                throw failure;
+            }
+        }
+    }
+
+    /**
+     * Opens the app's network client when it packages OkHttp, and returns null when it does not.
+     * NativeHost names no OkHttp or NativeNetwork type, so an offline app starts without them.
+     */
+    private static Object openNetwork(long handle) {
         try {
-            nativeSetNetworkBridge(created, network);
-        } catch (RuntimeException failure) {
-            close();
-            throw failure;
+            final Class<?> type = Class.forName("dev.null3d.nativehost.NativeNetwork");
+            return type.getConstructor(long.class).newInstance(handle);
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            Log.i(TAG, "network is not available in this app: " + absent);
+            return null;
+        }
+    }
+
+    /** Closes the network client if the app has one. */
+    private static void closeNetwork(Object network) {
+        if (network == null) return;
+        try {
+            network.getClass().getMethod("close").invoke(network);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            Log.w(TAG, "closing the network failed", failure);
         }
     }
 
@@ -651,7 +678,7 @@ public final class NativeHost implements AutoCloseable {
         leave();
         releaseSurface();
         letScriptSave(leftAt.get());
-        network.close();
+        closeNetwork(network);
         handle.close(
                 NativeHost::nativeEndScripts,
                 open -> {
@@ -816,7 +843,7 @@ public final class NativeHost implements AutoCloseable {
 
     private static native long[] nativeLabelFrameTiming();
 
-    private static native void nativeSetNetworkBridge(long handle, NativeNetwork network);
+    private static native void nativeSetNetworkBridge(long handle, Object network);
 
     private static native void nativeSetUiBridge(long handle, NativeUiBridge bridge);
 

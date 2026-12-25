@@ -1,8 +1,12 @@
 # D-487: Sending request bodies in native apps
 
-Status: decided and built. The web side keeps using browser `fetch`; the native side extends the
-page's `fetch` from GET/HEAD to methods with request bodies. TypeScript, the shared host, JNI and
-the Android OkHttp transport are built. On the honest build of 78cf37ad8 (APK SHA-256
+Status: decided and built, revised so the network client is the app's choice. The web side keeps
+using browser `fetch`; the native side extends the page's `fetch` from GET/HEAD to methods with
+request bodies. TypeScript, the shared host, JNI and the Android OkHttp transport are built. The
+library compiles against OkHttp as an optional client: an offline app declares no INTERNET
+permission, packages no OkHttp classes or notices and starts without OkHttp; an app that needs
+network fetch adds OkHttp 4.12.0 and `android.permission.INTERNET` to its own Android app. The rules
+below hold in an app that packages OkHttp. On the honest build of 78cf37ad8 (APK SHA-256
 2f2c0eefe305492c73c141098a31f3f40e00dad70ed5ececd5767ee486b4b9fc), the API 36 16 KB emulator probe
 passes all 16 checks; real-phone probes pass 15 of 16 on BrowserStack Pixel 9 Android 17 and 13 of
 16 on TestMu Pixel 9 Android 15, with only tunnel-proxy artifacts recorded below.
@@ -19,10 +23,32 @@ The native `fetch` could only read GET and HEAD, through Android `HttpURLConnect
 worker threads, with five redirects and a visited-URL loop check. A game that posts a score, sends
 a form or talks to a REST endpoint needs request bodies, redirects with the right method changes
 and a close that does not lose an answer that the script can still save. OkHttp 4.12.0 is the
-transport: it builds at compileSdk 36 with no AndroidX and adds 5.265 MiB to the debug APK and
-2.817 MiB to the release APK, accepted by the lead. Its licence and the notices of Okio, the
-Kotlin standard library, JetBrains annotations and the Public Suffix List data ship as
-`OKHTTP-NOTICES.txt` beside the existing Dawn and sound notices.
+transport when the app packages it: it builds at compileSdk 36 with no AndroidX and adds 5.265 MiB
+to the debug APK and 2.817 MiB to the release APK, accepted by the lead. An app that adds OkHttp
+ships its licence and the notices of Okio, the Kotlin standard library, JetBrains annotations and
+the Public Suffix List data as `OKHTTP-NOTICES.txt`; the AAR and an offline app carry neither
+OkHttp nor that notice.
+
+## Offline apps and the network client
+
+- **Library:** `platforms/android/lib/build.gradle` uses OkHttp as `compileOnly` and as
+  `testImplementation` for `NativeNetworkTest`, so the AAR packages no OkHttp classes. The library
+  manifest declares no `android.permission.INTERNET` permission.
+- **Optional bridge:** `NativeHost` loads `NativeNetwork` reflectively with its constructor and
+  stores the bridge as an `Object`. When OkHttp is absent, loading the class or calling its
+  constructor fails with a `LinkageError`, wrapped in `InvocationTargetException` by reflection;
+  `NativeHost` catches either, logs the failure, starts without a network bridge and registers none.
+  `close()` closes the bridge only when it exists. The JNI method takes `jobject`, so its short
+  exported symbol is unchanged; the JNI code finds `fetch`, `setFollowRedirects` and `cancel` on the
+  object by name. Without a bridge, `AndroidPlatform::Fetch` returns `network is not supported`.
+- **Apps:** `platforms/android/live` adds OkHttp 4.12.0 and `android.permission.INTERNET`, so it
+  stays online. The smoke app and the CLI Android template stay offline. The CLI's local Maven POM
+  lists no dependencies, so an app that adds OkHttp gets it from its own `dependencies` block
+  against Maven Central; an app that wants a different client can add that instead.
+- **Notices:** `OKHTTP-NOTICES.txt` belongs only to packages that carry OkHttp classes. The build
+  tool checks that the AAR and smoke APK have no OkHttp dex classes and no such notice and no
+  INTERNET permission, and that the live APK has all three. The CLI ships `OKHTTP-NOTICES.txt` and
+  copies it into `android/app/src/main/assets` only when `android/app/build.gradle` names OkHttp.
 
 ## Rule
 
@@ -101,7 +127,8 @@ Kotlin standard library, JetBrains annotations and the Public Suffix List data s
   checks, 64 MiB buffered response with temporary-file spill, TLS through the platform trust store
   and Android's cleartext policy through OkHttp's Android platform. `Call.cancel()` stops a
   request; close cancels active calls and waits for no worker thread. `tools/native/build-android-lib.ts`
-  copies `OKHTTP-NOTICES.txt` into the packaged notices and checks it in the AAR and APKs.
+  packages `OKHTTP-NOTICES.txt` only in the live app and checks each package against the OkHttp
+  classes, notice and INTERNET permission it should carry.
 - Tests: native TypeScript, host hook/direct platform, Java `NativeNetworkTest`, local Chrome
   matrix and the emulator network probe through the heavy queue.
 - Phone evidence: the API 36 16 KB emulator passed all 16 checks on the honest APK at

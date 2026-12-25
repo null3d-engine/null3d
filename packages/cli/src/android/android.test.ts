@@ -26,6 +26,12 @@ import {
 	libraryVersionFromGradle,
 	seedMavenRepository,
 } from './gradle.js';
+import {
+	gradleUsesOkhttp,
+	OKHTTP_NOTICE_FILE,
+	OKHTTP_NOTICES,
+	stageOkhttpNotices,
+} from './okhttp.js';
 import { addAndroid, androidAppId, projectShowsScore, sketchPath } from './project.js';
 import { parseRunArgs } from './run.js';
 import { buildNativeSketch } from './sketch.js';
@@ -74,6 +80,38 @@ describe('add android', () => {
 		]) {
 			expect(readFileSync(join(written.android, file), 'utf8')).not.toContain('{{');
 		}
+	});
+
+	it('keeps the template app offline: no INTERNET permission and no OkHttp', () => {
+		const root = project('empty');
+		const written = addAndroid({ root });
+		const manifest = readFileSync(written.manifest, 'utf8');
+		const gradle = readFileSync(join(written.app, 'build.gradle'), 'utf8');
+		expect(manifest).not.toContain('android.permission.INTERNET');
+		expect(gradle.toLowerCase()).not.toContain('okhttp');
+	});
+
+	it('copies the OkHttp notices only when the app build names OkHttp', () => {
+		const root = project('empty');
+		const written = addAndroid({ root });
+		expect(stageOkhttpNotices({ app: written.app, assets: written.assets })).toBe(false);
+		expect(existsSync(join(written.assets, OKHTTP_NOTICE_FILE))).toBe(false);
+		const file = join(written.app, 'build.gradle');
+		writeFileSync(
+			file,
+			readFileSync(file, 'utf8').replace(
+				`implementation 'dev.null3d:null3d-android:${VERSION}'`,
+				`implementation 'dev.null3d:null3d-android:${VERSION}'\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'`,
+			),
+		);
+		expect(gradleUsesOkhttp(readFileSync(file, 'utf8'))).toBe(true);
+		expect(stageOkhttpNotices({ app: written.app, assets: written.assets })).toBe(true);
+		const canonical = readFileSync(
+			join(REPO_ROOT, 'native/third_party/okhttp/OKHTTP-NOTICES.txt'),
+			'utf8',
+		);
+		expect(readFileSync(OKHTTP_NOTICES, 'utf8')).toBe(canonical);
+		expect(readFileSync(join(written.assets, OKHTTP_NOTICE_FILE), 'utf8')).toBe(canonical);
 	});
 
 	it('writes no score view for an empty or product project', () => {
@@ -165,6 +203,8 @@ describe('the local Android library repository', () => {
 		expect(pom).toContain('<artifactId>null3d-android</artifactId>');
 		expect(pom).toContain('<version>1.2.3</version>');
 		expect(pom).toContain('<packaging>aar</packaging>');
+		expect(pom).not.toContain('<dependencies>');
+		expect(pom.toLowerCase()).not.toContain('okhttp');
 	});
 
 	it('takes the AAR named by the environment, and refuses one that is missing', () => {

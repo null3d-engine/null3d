@@ -362,10 +362,13 @@ supporting frameworks; the Android host links the shared `libwebgpu_dawn.so`. Th
 build writes `DAWN-NOTICES.txt` and `dawn-build-manifest.json` from that provenance and packages
 both as app assets beside the library. `SOUND-NOTICES.txt` goes with them. It holds the licences
 of the Chromium code that the sound mixer follows and of the ear measurements in it
-(`native/third_party/chromium-audio`). `OKHTTP-NOTICES.txt` also goes with them. It holds the
-Apache License 2.0 notices of OkHttp 4.12.0, Okio 3.6.0, the Kotlin standard library 1.9.10 and
-JetBrains annotations 13.0, and the notice and Mozilla Public License 2.0 text for the Public
-Suffix List data inside OkHttp (`native/third_party/okhttp`).
+(`native/third_party/chromium-audio`). `OKHTTP-NOTICES.txt` goes only with an app that packages
+OkHttp: the live app carries it, while the AAR, the smoke app and the CLI template stay offline and
+carry neither OkHttp nor its notice. It holds the Apache License 2.0 notices of OkHttp 4.12.0, Okio
+3.6.0, the Kotlin standard library 1.9.10 and JetBrains annotations 13.0, and the notice and
+Mozilla Public License 2.0 text for the Public Suffix List data inside OkHttp
+(`native/third_party/okhttp`). The CLI ships that notice and copies it into an app's generated
+assets only when the app's `build.gradle` names OkHttp.
 
 ```sh
 rustup target add aarch64-linux-android
@@ -844,7 +847,13 @@ The Android platform provides:
   app marks its scripts `noCompress`.
 - an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
   surface, stops frame callbacks and discards a posted frame callback while the core memory stays.
-- network through OkHttp 4.12.0 on four worker threads: GET, HEAD, POST, PUT, PATCH, DELETE,
+- optional network through OkHttp 4.12.0 on four worker threads: the library compiles against
+  OkHttp as `compileOnly`, declares no `android.permission.INTERNET` permission and packages no
+  OkHttp classes or notices. `NativeHost` opens `NativeNetwork` reflectively, stores the bridge as
+  an `Object`, registers it with the native host only when OkHttp is present and closes it only when
+  present, so an offline app starts without OkHttp; without a bridge `AndroidPlatform::Fetch`
+  returns `network is not supported`. The live app adds OkHttp and the permission; the smoke app
+  and the CLI template stay offline. With OkHttp present: GET, HEAD, POST, PUT, PATCH, DELETE,
   OPTIONS and other valid token methods with bodies up to 64 MiB; a custom redirect loop of up to
   20 hops following Chrome's method and body-header rules, with no visited-URL check, Authorization
   stripped when scheme, host or port changes, an ordinary response when Location is missing,
@@ -858,10 +867,10 @@ The Android platform provides:
   OkHttp's Android platform; a 64 MiB buffered response limit checked against declared length and
   received bytes, with large bodies spilling to a cache temporary file. `Call.cancel()` stops a
   request; completion callbacks run outside the request lock; the host's close hold covers a body
-  or keepalive request and closing cancels active calls without waiting for a worker thread. The
-  library manifest declares `android.permission.INTERNET`. Cleartext stays disabled by default; the
-  debug live build's network security config allows it only to loopback hosts and the local
-  probe tunnel hostnames used by cloud device runs.
+  or keepalive request and closing cancels active calls without waiting for a worker thread. An app
+  that packages OkHttp declares `android.permission.INTERNET` in its own manifest. Cleartext stays
+  disabled by default; the debug live build's network security config allows it only to loopback
+  hosts and the local probe tunnel hostnames used by cloud device runs.
 - device facts from the app's display size, density, core count and Android version.
 
 These parts are stubs or open in this slice:
@@ -2608,4 +2617,4 @@ A desktop host adds a window, a mouse and a keyboard.
   their workarounds until a device run shows that one is not needed.
 - **App size.** Dawn is about 16 MB and JavaScriptCore 10 or 20 MB by its build, for each
   processor type and before compression. A0 records the size of the app.
-- **Licences.** Dawn, JavaScriptCore, the sound mixer, the bundled shaders and the HTTP client libraries (OkHttp, Okio, the Kotlin standard library and annotations) need their notices in every app.
+- **Licences.** Dawn, JavaScriptCore, the sound mixer and the bundled shaders need their notices in every app. OkHttp, Okio, the Kotlin standard library and annotations need their notices only in an app that packages OkHttp; an offline app carries none of them.

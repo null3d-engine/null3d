@@ -114,7 +114,9 @@ export function extractNativeLibrary({ aar, abi, outFolder }) {
 
 /**
  * Writes the AAR into a local Maven repository under the library's coordinate, so a developer app
- * resolves it from the version number in its Gradle build.
+ * resolves it from the version number in its Gradle build. The POM lists no dependencies: the
+ * library compiles against OkHttp only as an optional network client, so an offline app pulls none.
+ * An app that needs network fetch adds OkHttp and the INTERNET permission to its own build.
  *
  * @param {{ aar: string, version: string, maven: string }} options
  */
