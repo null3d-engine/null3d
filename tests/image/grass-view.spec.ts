@@ -1,6 +1,8 @@
 // Grass seen from inside a field, which `grass-view-sketch.ts` draws. The two ways to build the
 // blades draw the same tufts, to the picture's sides. The field covers its share of the ground, near
-// and far. A blade keeps its color at a smoothed outline, and its fold and ribs close to the camera.
+// and far. The blade list leaves out the tufts behind its camera, and the page draws on when that
+// camera is gone. A blade keeps its color at a smoothed outline, and its fold and ribs close to the
+// camera.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns, TIERS, type Tier } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -110,6 +112,41 @@ for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
 			const only = lone(tiles, views) + lone(views, tiles);
 			expect(only, `${only} pixels hold grass in one picture at turn ${turn}`).toBeLessThan(LONE);
 		}
+	});
+
+for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
+	test(`the blade list drops the tufts behind the camera with no wind on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		const { pixels, width } = await draw(page, tier, 'look=above');
+		const height = pixels.length / 4 / width;
+		/** The pixels of grass between two rows, given as shares of the picture's height. */
+		const grass = (from: number, to: number) => {
+			let count = 0;
+			for (let at = Math.round(from * height) * width; at < Math.round(to * height) * width; at++)
+				if ((pixels[at * 4 + 1] ?? 0) > 24) count++;
+			return count;
+		};
+		// The camera looks up the picture. The tiles just behind it may stay.
+		expect(grass(0, 0.25), 'tufts ahead').toBeGreaterThan(200);
+		expect(grass(0.75, 1), 'tufts behind').toBe(0);
+	});
+
+for (const tier of TIERS)
+	test(`the grass draws on after its camera is destroyed on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		// The page destroys the camera before the frame that it holds, so a picture means that the
+		// frames went on. The held view draws the same tufts.
+		const kept = await draw(page, tier, 'look=above');
+		const gone = await draw(page, tier, 'look=above&camera=gone');
+		let [grass, changed] = [0, 0];
+		for (let at = 1; at < kept.pixels.length; at += 4) {
+			if ((kept.pixels[at] ?? 0) > 24) grass++;
+			if (kept.pixels[at] !== gone.pixels[at]) changed++;
+		}
+		expect(grass, 'the picture shows grass').toBeGreaterThan(1000);
+		expect(changed, `${changed} pixels change when the camera goes`).toBe(0);
 	});
 
 for (const tier of TIERS)

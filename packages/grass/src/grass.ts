@@ -19,6 +19,11 @@ import grassShader from './grass.wgsl';
 import bladesShader from './grass-blades.wgsl';
 import { unitAt } from './hash';
 
+declare const __NULL3D_DEV__: boolean | undefined;
+
+/** True in development builds, and whenever no bundler has defined the constant. */
+const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
+
 /** The share of the High count that each preset draws. */
 const PRESET_SHARE: Record<QualityPreset, number> = {
 	low: 0.35,
@@ -105,6 +110,7 @@ export interface GrassOptions {
 	/**
 	 * The size of each tuft: the count of tall blades whose triangles it may use. The default is 13.
 	 * A tuft gives a part of those triangles to short blades near the ground, which take one each.
+	 * A tuft of 1 or 2 is too small to hold a seed stem.
 	 */
 	readonly blades?: number;
 	/** The segments of each blade. The default is 3. */
@@ -185,8 +191,8 @@ export interface Grass {
 	 */
 	setSwayDistance(distance: number): void;
 	/**
-	 * Gives the blades the field's newest state for this frame, and the blade list the camera's
-	 * view. Call it once in each frame, before the frame draws.
+	 * Gives the blades the field's newest state for this frame. Call it once in each frame, before
+	 * the frame draws.
 	 */
 	setWindLayer(field: WindField): void;
 }
@@ -618,6 +624,56 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
 	const compute = options.compute !== false && ctx.engine.capabilities.tier !== 'webgl2';
+	// The camera's basis and lens, which a shape's blade list culls and thins by. The world matrix is
+	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
+	// the hill that the lag moves past the view's edge.
+	const world = new Float64Array(16);
+	// The camera that the blade list follows, until the page destroys it. The list then keeps the
+	// last view that it was given.
+	let followed = options.camera;
+	const readCamera = (camera: PerspectiveCamera): boolean => {
+		try {
+			camera.getWorldMatrix(world);
+			return true;
+		} catch (error) {
+			if ((error as { code?: string }).code !== 'E1101') throw error;
+			followed = undefined;
+			if (DEV)
+				console.warn(
+					'null3D grass: the camera that createGrass() got was destroyed. The grass keeps the last view that it had, so it may miss from other views. Keep that camera, and move it, for as long as the grass draws.',
+				);
+			return false;
+		}
+	};
+	const followCamera = (camera: PerspectiveCamera, { pass, values }: GradedPass): void => {
+		if (!readCamera(camera)) return;
+		const tanY = Math.tan((camera.fov * Math.PI) / 360);
+		const view = ctx.engine.viewport;
+		const aspect = view.width / Math.max(1, view.height);
+		values[0] = world[12] as number;
+		values[1] = world[13] as number;
+		values[2] = world[14] as number;
+		values[3] = 1;
+		values[4] = world[0] as number;
+		values[5] = world[1] as number;
+		values[6] = world[2] as number;
+		values[7] = tanY;
+		values[8] = world[4] as number;
+		values[9] = world[5] as number;
+		values[10] = world[6] as number;
+		values[11] = aspect;
+		// The camera looks down its own -z, which is the world matrix's third column.
+		values[12] = -(world[8] as number);
+		values[13] = -(world[9] as number);
+		values[14] = -(world[10] as number);
+		values[15] = camera.near;
+		values[19] = camera.far;
+		// The middle of a shifted view, across and up per unit along the view.
+		const shift = camera.lensShift;
+		values[20] = 2 * shift[0] * tanY * aspect;
+		values[21] = 2 * shift[1] * tanY;
+		ctx.render.setPassUniforms(pass, values);
+	};
 	const high = Math.max(1, Math.floor(options.count));
 	for (let shape = 0; shape < shapes; shape++) {
 		const shapeHigh = Math.ceil(high / shapes);
@@ -633,6 +689,15 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					kind: 'draw',
 					band: 'normal',
 					views: ['main'],
+					// The engine asks this once before each frame, so the blade list follows the camera
+					// with no call from the page.
+					...(options.camera && {
+						ready: () => {
+							const filled = passes[shape];
+							if (filled && followed) followCamera(followed, filled);
+							return true;
+						},
+					}),
 				}),
 				{
 					...materialOptions(),
@@ -720,53 +785,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		});
 	};
 	fit(ctx.quality.preset);
-	// The camera's basis and lens, which the blade list culls and thins by. The world matrix is
-	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
-	// the hill that the lag moves past the view's edge.
-	const world = new Float64Array(16);
-	const updateCull = (): void => {
-		if (passes.length === 0) return;
-		const camera = options.camera;
-		const tanY = camera ? Math.tan((camera.fov * Math.PI) / 360) : 0;
-		const view = ctx.engine.viewport;
-		const aspect = view.width / Math.max(1, view.height);
-		for (const filled of passes) {
-			const values = filled.values;
-			if (camera) {
-				camera.getWorldMatrix(world);
-				values[0] = world[12] as number;
-				values[1] = world[13] as number;
-				values[2] = world[14] as number;
-				values[3] = 1;
-				values[4] = world[0] as number;
-				values[5] = world[1] as number;
-				values[6] = world[2] as number;
-				values[7] = tanY;
-				values[8] = world[4] as number;
-				values[9] = world[5] as number;
-				values[10] = world[6] as number;
-				values[11] = aspect;
-				// The camera looks down its own -z, which is the world matrix's third column.
-				values[12] = -(world[8] as number);
-				values[13] = -(world[9] as number);
-				values[14] = -(world[10] as number);
-				values[15] = camera.near;
-				values[19] = camera.far;
-				// The middle of a shifted view, across and up per unit along the view.
-				const shift = camera.lensShift;
-				values[20] = 2 * shift[0] * tanY * aspect;
-				values[21] = 2 * shift[1] * tanY;
-			} else {
-				values[3] = 0;
-			}
-			ctx.render.setPassUniforms(filled.pass, values);
-		}
-	};
-	updateCull();
 	const setWindLayer = (field: WindField) => {
 		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
-		// The cull follows the camera, so a moving page gives the blade list its view each frame.
-		if (passes.length > 0) updateCull();
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);
