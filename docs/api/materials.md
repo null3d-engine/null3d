@@ -66,7 +66,7 @@ Roughness and metalness.
 | `opacity` | 0 to 1 | 1 | How opaque the surface is. The `mask` alpha mode tests it, and the `blend` alpha mode blends with it |
 | `alphaCutoff` | 0 to 1 | 0.5 | With the `mask` alpha mode, the alpha below which the surface draws nothing |
 | `metalness` | 0 to 1 | 0 | 0 is a surface such as paint or plastic, and 1 is a metal |
-| `roughness` | 0 to 1 | 1 | 0 is a mirror finish with a small, sharp highlight, and 1 is fully matte |
+| `roughness` | 0 to 1 | 1 | 0 is a mirror finish with a small, sharp highlight, and 1 is dry and fully matte. See [Rough surfaces](#rough-surfaces) |
 | `emissive` | A [color](#color), which may go past 1 | Black | Light that the surface gives off itself, whatever the lights |
 | `emissiveIntensity` | 0 or more | 1 | The factor of the emissive color |
 | `normalScale` | Two finite numbers | `[1, 1]` | How strongly the normal map bends normals along u and v |
@@ -114,6 +114,24 @@ The engine holds a depth bias's `constant` as a 32-bit whole number on both GPU 
 The material's values reach the GPU as 32-bit floats. A number a little past the largest 32-bit float rounds to that float there, such as 3.4028235e38, which is how Rust and numpy print it. A number that rounds past that float would be infinity there. A development build refuses such a number, as [Ranges](#ranges) says.
 
 The next page, [Material layers](material-layers.md), explains the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](environment.md#the-environment).
+
+### Rough surfaces
+
+Plaster, clay and dry stone look flat and chalky, because the small facets of the surface shade each other. The standard material draws that look from its `roughness`.
+
+- With the sun behind the camera, a rough wall is brighter than a smooth one of the same color. A round shape looks flatter.
+- Against the sun, the same wall is darker.
+- A smooth surface keeps plain diffuse light.
+- The change moves light from one direction to another. It never makes the surface brighter on the whole, so the light from the sky needs no change.
+
+So give plaster, clay, bare stone and unglazed roof tiles a `roughness` near 0.9 or above. Polished stone and paint go lower.
+
+<details>
+<summary>Technical details: the diffuse model</summary>
+
+The model is Oren and Nayar's in Fujii's form, with an energy term after the EON paper by Portsmouth, Kutz and Hill. The tilt of the facets comes from the roughness, by the same distribution that shapes the highlight. The sun, the directional, point and spot lights use it. Area lights, ambient light and light that passes through a surface keep Lambert's law. `rough_diffuse` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds the formula.
+
+</details>
 
 ## Color
 

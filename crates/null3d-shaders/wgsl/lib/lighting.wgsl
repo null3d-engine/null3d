@@ -4,7 +4,7 @@
 #import null3d::tables::{DFG_SIZE, dfg_entry}
 
 // Lighting in linear color: the Lambert model, and the physically based model of glTF's
-// metallic-roughness materials, with Lambert diffuse light and a GGX highlight. Directions
+// metallic-roughness materials, with rough diffuse light and a GGX highlight. Directions
 // are unit vectors that point away from the surface: `to_light` toward the light and `to_view`
 // toward the camera. Light colors include the intensity.
 
@@ -18,6 +18,9 @@ const CRACK_HIDDEN: f32 = 0.3;
 const CRACK_OPEN: f32 = 0.75;
 /// The share of the light that reaches a hidden floor by one bounce off the gap's walls.
 const CRACK_BOUNCE: f32 = 0.3;
+/// The angle in radians that the facets of the roughest surface tilt from its normal: the arc
+/// tangent of the slope's deviation, one over the square root of 2, of a GGX surface of alpha 1.
+const FACET_TILT: f32 = 0.6155;
 /// How much the change of the normal across a pixel widens the highlight, Filament's variance of
 /// its specular anti-aliasing kernel.
 const SPECULAR_AA_VARIANCE: f32 = 0.15;
@@ -37,6 +40,23 @@ fn lambert(albedo: vec3f, normal: vec3f, to_light: vec3f, light: vec3f, ambient:
 /// The Lambert diffuse reflectance: the diffuse color over pi.
 fn brdf_lambert(diffuse: vec3f) -> vec3f {
     return null3d::math::INV_PI * diffuse;
+}
+
+/// How bright a rough surface's diffuse light is beside a Lambert surface's, for one direct light.
+/// Small facets shade each other, so plaster, clay and dry stone look flat: brighter where the
+/// light comes from behind the camera, and darker against the light. The form is Fujii's of the
+/// Oren-Nayar model, with facets that tilt as far as the highlight's do at the perceptual
+/// `roughness`. The last term gives back the light that bounces between the facets, after
+/// Portsmouth, Kutz and Hill, so the surface sends out as much light in all as a Lambert surface
+/// of its color.
+fn rough_diffuse(roughness: f32, n_dot_l: f32, n_dot_v: f32, l_dot_v: f32) -> f32 {
+    let tilt = FACET_TILT * roughness * roughness;
+    let aligned = l_dot_v - n_dot_l * n_dot_v;
+    let toward = select(aligned, aligned / max(max(n_dot_l, n_dot_v), 1e-3), aligned > 0.0);
+    let cosines = vec2f(n_dot_l, n_dot_v);
+    // The light that each direction loses between the facets, fitted to its integral.
+    let lost = cosines * (1.41 - 0.41 * cosines);
+    return (1.0 + tilt * (toward + 0.3847 * lost.x * lost.y)) / (1.0 + 0.2878 * tilt);
 }
 
 /// Schlick's Fresnel term, in the form with `exp2` that Epic gave.
@@ -435,8 +455,14 @@ fn direct_light(
     let brdf = brdf_ggx_physical(m, normal, to_view, to_light);
     let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_light, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);
+    let shape = rough_diffuse(
+        m.roughness,
+        n_dot_l,
+        saturate(dot(normal, to_view)),
+        dot(to_light, to_view),
+    );
     return Reflected(
-        irradiance * brdf_lambert(m.diffuse) * (1.0 - fresnel),
+        irradiance * brdf_lambert(m.diffuse) * (shape * (1.0 - fresnel)),
         irradiance * brdf * compensation,
     );
 }
