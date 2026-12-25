@@ -277,11 +277,12 @@ impl ComputePasses {
     }
 
     /// Makes the buffer when the GPU lacks it, records the pipeline of the pass at view place
-    /// `place` when its template changed or the thread that draws may hold it, uploads its block when it changed, and binds it to its
-    /// target in `target` when the group is new or the frame made the plan's textures again
-    /// (`textures_made`). `drawn` is the pass's target size in texels, `canvas` the canvas's size
-    /// and `scale` the render scale, `clock` the sketch time and the seconds since the frame
-    /// before, and `inverse_projection` the inverse of the camera's projection.
+    /// `place` when its template changed or the thread that draws may hold it, uploads its block
+    /// when it changed, and binds it to its target in `target` when the group is new or the frame
+    /// made the plan's textures again (`textures_made`). `drawn` is the pass's target size in
+    /// texels, `canvas` the canvas's size and `scale` the render scale, `clock` the sketch time and
+    /// the seconds since the frame before, and `inverse_projection` the inverse of the camera's
+    /// projection.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,

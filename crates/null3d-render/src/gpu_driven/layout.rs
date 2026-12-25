@@ -1501,7 +1501,7 @@ impl Layout {
             if pipeline.sorts() {
                 return None;
             }
-            let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
+            let receives = object & flags::RECEIVE_SHADOWS != 0;
             let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let group = settings.texture_group(material, pipeline);

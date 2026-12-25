@@ -378,6 +378,16 @@ struct TextureSlot {
 }
 
 impl TextureSlot {
+    /// True until the texture's first map is up, for which its hidden texture waits. A texture that
+    /// was up and lost its texels with the GPU has none to wait for: its hidden texture brings them.
+    fn first_map_due(&self) -> bool {
+        match self.state {
+            State::Uploaded { .. } => false,
+            State::Queued { .. } => true,
+            State::Empty => self.uploaded_in == 0,
+        }
+    }
+
     /// A texture of `width` x `height` texels with none of its texels yet.
     fn new(sampler: u32, mipmaps: bool, levels: u32, width: u32, height: u32) -> Self {
         Self {
@@ -2662,9 +2672,7 @@ impl TextureStore {
                     continue;
                 }
                 let owner = self.slot(slot.owner).ok();
-                let first_map_up =
-                    owner.is_some_and(|owner| matches!(owner.state, State::Uploaded { .. }));
-                if !first_map_up || owner.is_some_and(|owner| owner.uploaded_in == frame) {
+                if owner.is_none_or(|owner| owner.first_map_due() || owner.uploaded_in == frame) {
                     continue;
                 }
                 if owner.is_some_and(|owner| owner.residency == 0) && self.waiting_in[0] > 0 {

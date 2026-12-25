@@ -340,7 +340,7 @@ export async function calibratePreset(
 	 */
 	const trial = async (
 		tries: number,
-		switched?: Pick<PresetCheckRound, 'switchMs' | 'pipelines'>,
+		switched?: Pick<PresetCheckRound, 'switchMs' | 'pipelines' | 'held'>,
 	): Promise<Trial> => {
 		trying = host.preset;
 		let found: Trial = 'untested';
@@ -388,7 +388,9 @@ export async function calibratePreset(
 		switchingTo = undefined;
 		if (lost()) return 'lost';
 		const switchMs = Math.round(clock.now() - from);
-		const pipelines = Math.max(counted, (host.pipelinesStarted?.() ?? 0) - builds);
+		// A held pipeline started when its frame asked for it, so those that start during the switch
+		// come on top of the held ones.
+		const pipelines = counted + (host.pipelinesStarted?.() ?? 0) - builds;
 		// Only a cold switch times a build, and none lowers the times: a quick one found its
 		// pipelines in the cache, or built fewer.
 		if (!built.has(to)) {
@@ -396,7 +398,8 @@ export async function calibratePreset(
 			if (pipelines > 0) pipelineMs = Math.max(pipelineMs, switchMs / pipelines);
 		}
 		built.add(to);
-		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
+		const switched = host.pipelinesStarted ? { switchMs, pipelines } : { switchMs };
+		return trial(tries, counted > 0 ? { ...switched, held: counted } : switched);
 	};
 	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */
 	const back = async (to: QualityPreset, found: Trial): Promise<PresetCheck> => {

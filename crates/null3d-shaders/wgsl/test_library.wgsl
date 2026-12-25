@@ -48,6 +48,9 @@
 #ifdef SDF
 #import null3d::sdf
 #endif
+#ifdef SKY_SCATTERING
+#import null3d::sky_scattering
+#endif
 #ifdef TEMPORAL
 #import null3d::temporal
 #endif
@@ -495,6 +498,32 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
 #ifdef LIGHTING
         case 157u: { return scalar(null3d::lighting::crack_light(f[0].x)); }
         case 158u: { return scalar(null3d::lighting::rough_diffuse(f[0].x, f[0].y, f[0].z, f[0].w)); }
+#endif
+#ifdef SKY_SCATTERING
+        case 159u: {
+            // The light that every pixel near a disc adds to the sky, as a share of the disc's own,
+            // on average over places of the disc between the pixels.
+            let width = f[0].y;
+            let radius = null3d::sky_scattering::disc_drawn(f[0].x, width);
+            let whole = null3d::sky_scattering::PI * f[0].x * f[0].x;
+            let light = f[1].x * f[0].x * f[0].x / (radius * radius);
+            let reach = i32(ceil(radius / width)) + 2;
+            var sum = 0.0;
+            for (var place = 0; place < 9; place++) {
+                let middle = f[0].zw + vec2f(f32(place % 3), f32(place / 3)) / 3.0;
+                for (var y = -reach; y <= reach; y++) {
+                    for (var x = -reach; x <= reach; x++) {
+                        let angle = length(vec2f(f32(x), f32(y)) - middle) * width;
+                        let cover = null3d::sky_scattering::disc_cover(angle, radius, width);
+                        let drawn = null3d::sky_scattering::disc_over(
+                            vec3f(f[1].y), vec3f(light), cover, angle, radius, width, f[1].z,
+                        );
+                        sum += (drawn.y - f[1].y) / 9.0;
+                    }
+                }
+            }
+            return scalar(sum * width * width / (whole * f[1].x));
+        }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
