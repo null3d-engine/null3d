@@ -403,7 +403,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let edge = saturate((distance - 0.5) / max(fwidth(distance), 1e-4) + 0.5);
     s.alpha = select(distance, edge, material.picture.w > 0.5);
     let share = distances / max(distance, 1e-4);
-    s.baseColor = colors[0] * share.x + colors[1] * share.y + colors[2] * share.z;
+    // The default surface holds the material's color, which is the cards' tint.
+    s.baseColor *= colors[0] * share.x + colors[1] * share.y + colors[2] * share.z;
     // Each stored normal is decoded into the tree's own frame. The blend of the three is the tree's
     // normal, and the tree's turn takes it to the world. The card's quad faces the eye, but the
     // normal does not: a light that stands still lights the same side of a tree from every camera.
