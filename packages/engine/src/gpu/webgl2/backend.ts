@@ -492,6 +492,14 @@ interface ProgramSwap {
 	readonly defined: GlslTemplate;
 }
 
+/** A new program under the key of the one whose place it takes. */
+interface Replacement {
+	readonly program: Program;
+	readonly refusal: string;
+	/** True once it has linked a second time after Safari's random Metal fault. */
+	relinked: boolean;
+}
+
 function glTexture(
 	texture: WebGLTexture | null,
 	renderbuffer: WebGLRenderbuffer | null,
@@ -658,14 +666,16 @@ export class WebGL2Backend implements ViewHolder {
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */
 	private early: EarlyBuilds<never> | undefined;
 	/**
-	 * In development builds, the programs that a hot update of a custom material's shader compiles,
-	 * each under the key of the program it replaces once it has compiled. `relinked` is set once the
-	 * program has linked a second time after Safari's random Metal fault.
+	 * The programs that take the place of others, each under the key of the one it replaces once it
+	 * has linked: with soft shadow edges, or in development builds with a custom material's edited
+	 * shader. Without background compiles, those whose compile has not started wait here for a step.
 	 */
-	private readonly swapping = new Map<
-		string,
-		{ program: Program; relinked: boolean; refusal: string }
-	>();
+	private readonly swapping = new Map<string, Replacement>();
+	/**
+	 * How many replays drew a frame. A program that a replay sets keeps its number, so the queue
+	 * knows which programs the newest frame drew with (`Program.setIn`).
+	 */
+	private replays = 0;
 	/**
 	 * The new programs whose compile has not started, each under the key of the program it replaces.
 	 */
@@ -1047,10 +1057,11 @@ export class WebGL2Backend implements ViewHolder {
 
 	/**
 	 * The programs that may still compile, for the two-step probe: those compiling in the
-	 * background, and those that wait in the queue of a context without background compiles.
+	 * background, and those that wait for the steps of a context without background compiles.
 	 */
 	get compilingCount(): number {
-		return this.compiling.length + this.queue.wantedCount + this.queue.waitingCount;
+		const swaps = this.queue.background ? 0 : this.swapsPending;
+		return this.compiling.length + this.queue.wantedCount + this.queue.waitingCount + swaps;
 	}
 
 	/** True when the context has `KHR_parallel_shader_compile` and the device compiles with it. */
@@ -1069,8 +1080,7 @@ export class WebGL2Backend implements ViewHolder {
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
 		if (this.awaited.size > 0) this.checkAwaited();
 		this.queue.look();
-		if (this.queue.wantedCount + this.queue.waitingCount > 0 && this.held())
-			this.compileQueued(true);
+		if (this.steps && this.held()) this.compileQueued(true);
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
 			const program = compiling[k] as Program;
@@ -1080,12 +1090,15 @@ export class WebGL2Backend implements ViewHolder {
 				compiling.pop();
 			}
 		}
-		return this.holding || this.queue.waitingCount > 0;
+		return this.holding || this.queue.waitingCount > 0 || this.swapsPending > 0;
 	}
 
 	/**
 	 * True while a build that a prepared frame draws with runs, as `building` last found it: the
 	 * frames wait for these, and not for the queued programs that no frame has drawn with yet.
+	 * Without background compiles, a program that takes the place of another holds only the frames
+	 * that wait for builds, and only when the newest frame drew with the other. In play the old
+	 * program draws until the new one has linked.
 	 */
 	get holding(): boolean {
 		return (
@@ -1093,7 +1106,29 @@ export class WebGL2Backend implements ViewHolder {
 			this.queue.wantedCount > 0 ||
 			this.parked.size > 0 ||
 			this.awaited.size > 0 ||
-			this.swapsPending > 0
+			(this.swapsPending > 0 &&
+				(this.queue.background || (this.waitForPrograms && this.swapsDrawn())))
+		);
+	}
+
+	/** True when the newest frame drew with a program that another takes the place of. */
+	private swapsDrawn(): boolean {
+		for (const key of this.swapsToBuild.keys()) if (this.drew(key)) return true;
+		for (const key of this.swapping.keys()) if (this.drew(key)) return true;
+		return false;
+	}
+
+	/** True when the newest frame drew with the program at `key`, and for each before the first. */
+	private drew(key: string): boolean {
+		return !this.drawn || this.programs.get(key)?.setIn === this.replays;
+	}
+
+	/** True while a program waits for one of the queue's steps, without background compiles. */
+	private get steps(): boolean {
+		if (this.queue.background) return false;
+		return (
+			this.queue.wantedCount + this.queue.waitingCount > 0 ||
+			(this.swapping.size > 0 && this.nextSwap(false) !== undefined)
 		);
 	}
 
@@ -1136,11 +1171,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * the step does not wait for them.
 	 */
 	compileStep(): void {
-		if (this.queue.background || this.queue.wantedCount + this.queue.waitingCount === 0) return;
-		if (this.waitForPrograms && this.queue.wantedCount > 0) {
-			this.compileWanted();
-			return;
-		}
+		if (!this.steps || (this.waitForPrograms && this.compileWanted())) return;
 		const held = this.held();
 		if (held || this.stepState === 'replayed') this.compileQueued(held);
 	}
@@ -1169,15 +1200,12 @@ export class WebGL2Backend implements ViewHolder {
 	 * one compile at most.
 	 */
 	private compileQueued(held: boolean): void {
-		if (this.waitForPrograms && this.queue.wantedCount > 0) {
-			this.compileWanted();
-			return;
-		}
+		if (this.waitForPrograms && this.compileWanted()) return;
 		const start = performance.now();
 		const budget = held ? HELD_COMPILE_BUDGET_MS : QUEUED_COMPILE_BUDGET_MS;
 		let compiled = false;
 		do {
-			const program = this.queue.next(this.drawn);
+			const program = this.nextQueued();
 			if (!program) break;
 			compiled = true;
 			this.compile(program);
@@ -1185,6 +1213,30 @@ export class WebGL2Backend implements ViewHolder {
 		if (!compiled) return;
 		this.queuedAt = performance.now();
 		this.stepState = 'stepped';
+	}
+
+	/**
+	 * In steps, takes the next program to compile: one that a prepared frame lacks, then one that
+	 * takes the place of a program that the newest frame drew with, then those that no frame draws
+	 * with, new ones before replacements.
+	 */
+	private nextQueued(): Program | undefined {
+		return (
+			this.queue.next(false) ??
+			this.nextSwap(true) ??
+			this.queue.next(this.drawn) ??
+			this.nextSwap(false)
+		);
+	}
+
+	/**
+	 * In steps, the first program that waits to take the place of another: with `drawn`, only of one
+	 * that the newest frame drew with. It counts as waiting until it starts.
+	 */
+	private nextSwap(drawn: boolean): Program | undefined {
+		for (const [key, { program }] of this.swapping)
+			if (program.waiting && (!drawn || this.drew(key))) return program;
+		return undefined;
 	}
 
 	/**
@@ -1207,24 +1259,33 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	/**
-	 * Starts every program that a waiting frame draws with at once, so the driver may overlap their
-	 * compiles. The step does not wait for their links: the browser links them apart from this
+	 * Starts every program that a waiting frame draws with at once, those that take the place of
+	 * another too, so the driver may overlap their compiles, and returns false when none waits. The
+	 * step does not wait for their links: the browser links them apart from this
 	 * thread, which meanwhile takes the next lists and asks for their shader files. Each program's
 	 * first draw waits for what is left of its link.
 	 */
-	private compileWanted(): void {
+	private compileWanted(): boolean {
 		const programs = this.queue.takeWanted();
 		const linking = performance.now();
 		for (const program of programs) startProgram(this.gl, program);
+		for (let swap = this.nextSwap(true); swap; swap = this.nextSwap(true)) {
+			startProgram(this.gl, swap);
+			programs.push(swap);
+		}
+		if (programs.length === 0) return false;
 		const linkMs = (performance.now() - linking) / programs.length;
 		for (const program of programs) this.programTimes?.started(program, linkMs, 0);
 		this.queuedAt = performance.now();
 		this.stepState = 'stepped';
+		return true;
 	}
 
 	/**
-	 * Starts to compile the program that takes the place of the one at `key`, and returns false while
-	 * its build of the shader loads. When that fails, the program at `key` stays.
+	 * Makes the program that takes the place of the one at `key`, and returns false while its build
+	 * of the shader loads. It waits for its turn to compile: in the queue, or without background
+	 * compiles in `swapping`, from where the queue's steps take it (`nextQueued`). When the program
+	 * cannot be made, the one at `key` stays.
 	 */
 	private buildSwap(key: string, { refusal, defined }: ProgramSwap): boolean {
 		// A program that its last pipeline let go meanwhile stays gone.
@@ -1237,11 +1298,9 @@ export class WebGL2Backend implements ViewHolder {
 			// The builds of a shader that an edit has replaced load no more.
 			if (defined === this.templates[template] && !this.buildsReady(template, permutation, role))
 				return false;
-			// In steps, the swap compiles at once, and its first check waits for the compile.
-			const waits = this.queue.background;
-			const program = createProgram(this.gl, defined, permutation, role, waits, this.sunJoin);
+			const program = createProgram(this.gl, defined, permutation, role, true, this.sunJoin);
 			program.background = true;
-			if (waits) this.queue.add(program);
+			if (this.queue.background) this.queue.add(program);
 			this.swapping.set(key, { program, relinked: false, refusal });
 		} catch (error) {
 			if (refusal === SOFT_REFUSED && error instanceof MissingVariantError)
@@ -1319,8 +1378,7 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	/**
-	 * Starts to compile each program of `swap` whose build of its shader has loaded, and swaps in
-	 * each that has linked.
+	 * Makes each new program whose build of its shader has loaded, and swaps in each that has linked.
 	 */
 	private finishSwaps(): void {
 		const gl = this.gl;
@@ -1333,8 +1391,12 @@ export class WebGL2Backend implements ViewHolder {
 			if (!this.compiled(program)) continue;
 			const old = this.programs.get(key);
 			const linked = gl.getProgramParameter(program.program, gl.LINK_STATUS);
+			// A lost context links nothing, and the recovery's new backend takes the newest shaders.
+			if (!linked && gl.isContextLost()) return;
+			// The answer waits for a compile that a waiting frame started, which is no hold of the frames.
+			if (!this.queue.background) this.queuedAt = performance.now();
 			if (old && !linked && !swap.relinked && metalFault(gl, program)) {
-				relink(gl, program);
+				relink(gl, program, !this.queue.background);
 				if (this.queue.background) this.queue.follow(program);
 				swap.relinked = true;
 				continue;
@@ -1358,10 +1420,15 @@ export class WebGL2Backend implements ViewHolder {
 	 * template whose build for it is loaded, or a custom material's whose shader arrived, which it
 	 * defines at its first use, once the set of its builds that holds the build has arrived too. A
 	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
-	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges.
+	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges,
+	 * unless its program was made before a light asked for them: a frame that was prepared then
+	 * would skip the pipeline's draws.
 	 */
 	private templateReady(template: number, permutation: number, role: ProgramRole): boolean {
-		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) return false;
+		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) {
+			const made = this.programs.get(programKey(template, permutation, role));
+			if (!made || made.early) return false;
+		}
 		let defined = this.templates[template];
 		if (!defined) {
 			const shader = this.images.shaders.get(template);
@@ -1679,6 +1746,7 @@ export class WebGL2Backend implements ViewHolder {
 		this.rewrites.begin();
 		this.programTimes?.replayStarted();
 		if (!this.capturing) this.stepState = 'replayed';
+		if (draws && !this.capturing) this.replays++;
 		try {
 			this.replayOps(words, floats, start, end, draws);
 			this.programTimes?.replayEnded();
@@ -3588,6 +3656,7 @@ export class WebGL2Backend implements ViewHolder {
 
 	private setPipeline(p: Pipeline): void {
 		const program = p.program;
+		program.setIn = this.replays;
 		if (program.waiting && this.waitForPrograms) this.compileNow(program);
 		this.skipDraws =
 			program.joined?.failed === true ||

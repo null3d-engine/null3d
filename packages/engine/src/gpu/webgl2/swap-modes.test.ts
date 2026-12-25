@@ -136,8 +136,10 @@ for (const mode of ['in steps', 'in the background'] as const)
 				for (let k = 0; k < 4 && after; k++) after = backend.building;
 				expect([after, backend.pendingBuilds, links()]).toEqual([false, 0, before + 1]);
 			} else {
-				// In steps, the swap compiles at once outside the queue, and no frame step waits for it.
-				expect([first, backend.pendingBuilds, links()]).toEqual([false, 0, before + 1]);
+				// In steps, the new program waits for the step before a frame, and links there.
+				expect([first, backend.pendingBuilds, links()]).toEqual([true, 1, before]);
+				backend.compileStep();
+				expect([backend.building, backend.pendingBuilds, links()]).toEqual([false, 0, before + 1]);
 			}
 		});
 
@@ -167,7 +169,10 @@ for (const mode of ['in steps', 'in the background'] as const)
 			expect([backend.building, backend.pendingBuilds]).toEqual([true, 1]);
 			images.addBuilds(TEMPLATE, 0, build);
 			let after = backend.building;
-			for (let k = 0; k < 4 && after; k++) after = backend.building;
+			for (let k = 0; k < 4 && after; k++) {
+				backend.compileStep();
+				after = backend.building;
+			}
 			expect([after, backend.pendingBuilds, links()]).toEqual([false, 0, before + 1]);
 		});
 	});

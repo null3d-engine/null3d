@@ -20,7 +20,7 @@ import { ReadSink } from '../readback';
 import { ShaderLoadError } from '../shader-load-error';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
-import { COMPILES_AT_ONCE, type Program } from './programs';
+import { COMPILES_AT_ONCE, METAL_FAULT, type Program, RELINK_TAIL } from './programs';
 
 /**
  * A WebGL2 context that lists the calls made on it, with their arguments in `log`. Its constants
@@ -71,6 +71,32 @@ function fakeContext(
 /** The two stages of a program whose code stands for itself. */
 const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
 
+/** Gives `backend` a stand-in for the soft shadow edges, whose code is there once `ready` is true. */
+function softJoin(backend: WebGL2Backend) {
+	const join = { ready: false, news: true };
+	const soften = (source: string) => source.replace('hard', 'soft');
+	Object.assign(backend, {
+		sunJoin: {
+			asked: true,
+			get ready() {
+				return join.ready;
+			},
+			waits: () => false,
+			buildOf: (permutation: number) => permutation,
+			arrived: () => {
+				const news = join.ready && join.news;
+				if (news) join.news = false;
+				return news;
+			},
+			glsl: (program: GlslProgram) =>
+				join.ready && program.fragment.source.startsWith('hard')
+					? { ...program, fragment: stage(soften(program.fragment.source)) }
+					: program,
+		},
+	});
+	return join;
+}
+
 /**
  * A backend that compiles its first programs of `count` surfaces that read the sun's shadow, while
  * the last two wait. The code of the soft edges counts as there once `join.ready` is true, and the
@@ -97,31 +123,122 @@ async function backendWithWaitingPrograms(images = new ImageTable()) {
 		const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0];
 		return [G.OP_CREATE_RENDER_PIPELINE, G.TEMPLATE_CUSTOM_FIRST + k, permutation, ...target];
 	});
-	// The code of the soft edges arrives once the first programs compile and the last two wait.
-	const join = { ready: false, news: true };
-	const soften = (source: string) => source.replace('hard', 'soft');
-	Object.assign(backend, {
-		sunJoin: {
-			asked: true,
-			get ready() {
-				return join.ready;
-			},
-			waits: () => false,
-			buildOf: (permutation: number) => permutation,
-			arrived: () => {
-				const news = join.ready && join.news;
-				if (news) join.news = false;
-				return news;
-			},
-			glsl: (program: GlslProgram) =>
-				join.ready && program.fragment.source.startsWith('hard')
-					? { ...program, fragment: stage(soften(program.fragment.source)) }
-					: program,
-		},
-	});
+	const join = softJoin(backend);
 	log.length = 0;
 	backend.buildEarly(Uint32Array.from(list.flat()));
 	return { backend, log, done, join, count, permutation };
+}
+
+/**
+ * A backend on a context without background compiles that has drawn a frame with `drawn` surfaces
+ * that read the sun's shadow, and that holds `hidden` more which no frame draws with. All are built,
+ * and the frames wait for no build. Every compile is slow. `frame` runs one frame of play, as the
+ * frame replay does, and gives what it compiled and drew. `arrive` brings the code of the soft edges.
+ */
+async function steppedSurfaces(drawn: number, hidden: number) {
+	const slow = 400;
+	let now = 1000;
+	const texts = new Map<object, string>();
+	const linking: object[] = [];
+	const compiled: string[] = [];
+	const deleted = new Set<object>();
+	let refused: string | undefined;
+	const { gl } = fakeContext(false, (name, args) => {
+		if (name === 'createProgram' || name === 'createShader') return {};
+		if (name === 'shaderSource') texts.set(args[0] as object, String(args[1]));
+		if (name === 'attachShader')
+			texts.set(args[0] as object, texts.get(args[1] as object) as string);
+		if (name === 'deleteProgram') deleted.add(args[0] as object);
+		if (name === 'linkProgram') linking.push(args[0] as object);
+		if (/^(get|check)/.test(name) && name !== 'getExtension')
+			for (const program of linking.splice(0)) {
+				if (deleted.has(program)) continue;
+				now += slow;
+				compiled.push(texts.get(program) as string);
+			}
+		const faulty = texts.get(args[0] as object) === refused;
+		if (name === 'getProgramInfoLog' && faulty) return METAL_FAULT;
+		return name === 'getProgramParameter' ? !faulty : undefined;
+	});
+	const clock = spyOn(performance, 'now').mockImplementation(() => now);
+	const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+	const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+	const join = softJoin(backend);
+	const permutation = G.PERMUTATION_RECEIVE_SHADOWS;
+	const words: number[] = [];
+	const push = (op: number, operands: number[]) =>
+		words.push(op | ((operands.length + 1) << 8), ...operands);
+	for (let k = 0; k < drawn + hidden; k++) {
+		const template = G.TEMPLATE_CUSTOM_FIRST + k;
+		const glsl = { main: { vertex: stage('vertex'), fragment: stage(`hard ${k};`) } };
+		const shader: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
+		backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+		push(G.OP_CREATE_RENDER_PIPELINE, [
+			...[k + 1, template, permutation, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE],
+			...[1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+	}
+	const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+	push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+	const created = words.length;
+	push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+	// The hidden ones came first, so the order of the pipelines alone does not put the drawn ahead.
+	for (let k = hidden; k < drawn + hidden; k++) {
+		push(G.OP_SET_PIPELINE, [k + 1]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+	}
+	push(G.OP_END_RENDER_PASS, []);
+	const list = new Uint32Array(words);
+	let start = 0;
+	let last = drawn + hidden;
+	const frame = () => {
+		compiled.length = 0;
+		backend.resetCounts();
+		backend.compileStep();
+		const from = backend.prepare(list, start, list.length);
+		const building = backend.building;
+		const holding = backend.holding;
+		if (!(building && holding && backend.waitForPrograms))
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+		start = created;
+		const { drawCalls, skippedDraws } = backend.counts;
+		// The frame loop reads the state again after the replay, and the frames come fast.
+		const after = backend.building;
+		now += 16;
+		return { compiled: [...compiled], building: after, holding, drawCalls, skippedDraws };
+	};
+	for (let k = 0; (frame().building || backend.waitForPrograms) && k < 100; k++)
+		if (!backend.building) backend.waitForPrograms = false;
+	return {
+		backend,
+		frame,
+		/** Has the first link of the program with this fragment shader fail as Safari's Metal does. */
+		fault: (fragment: string) => {
+			refused = fragment;
+		},
+		advance: (ms: number) => {
+			now += ms;
+		},
+		arrive: () => {
+			join.ready = true;
+		},
+		/** Creates one more surface's pipeline in play, as a list does, with `shows` in its draws too. */
+		add: (fragment: string, shows: boolean) => {
+			const id = ++last;
+			const template = G.TEMPLATE_CUSTOM_FIRST + id;
+			const glsl = { main: { vertex: stage('vertex'), fragment: stage(fragment) } };
+			const shader: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
+			backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+			const added = [
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id, template, permutation, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE],
+				...[1, 0, G.VERTEX_ALL, 0, 0],
+				...(shows ? [G.OP_SET_PIPELINE | (2 << 8), id] : []),
+			];
+			backend.prepare(Uint32Array.from(added), 0, added.length);
+		},
+		end: () => clock.mockRestore(),
+	};
 }
 
 describe('WebGL2Backend', () => {
@@ -778,6 +895,138 @@ describe('WebGL2Backend', () => {
 			[...each(0, COMPILES_AT_ONCE, 'hard'), ...each(0, count, 'soft')].sort(),
 		);
 		backend.destroy();
+	});
+
+	it('makes programs again for late soft edges one a frame without background compiles, the drawn ones first, while the old ones draw', async () => {
+		const [drawn, hidden] = [8, 4];
+		const { backend, frame, arrive, end } = await steppedSurfaces(drawn, hidden);
+		try {
+			expect(frame()).toMatchObject({ compiled: [], building: false, drawCalls: drawn });
+			arrive();
+			const order: string[] = [];
+			for (let k = 0; k < 40; k++) {
+				const { compiled, holding, drawCalls, skippedDraws, building } = frame();
+				expect(compiled.length).toBeLessThanOrEqual(1);
+				expect(holding).toBe(false);
+				expect([drawCalls, skippedDraws]).toEqual([drawn, 0]);
+				order.push(...compiled);
+				if (!building) break;
+			}
+			const soft = (from: number, to: number) =>
+				Array.from({ length: to - from }, (_, k) => `soft ${from + k};`);
+			expect(order.slice(0, drawn).sort()).toEqual(soft(hidden, hidden + drawn).sort());
+			expect(order.slice(drawn).sort()).toEqual(soft(0, hidden).sort());
+			expect(backend.building).toBe(false);
+			expect(backend.pendingBuilds).toBe(0);
+			// Every pipeline draws with its new program.
+			const { programs } = backend as unknown as { programs: Map<string, Program> };
+			const texts = [...programs.values()].map((p) => p.source.fragment.source);
+			expect(texts.filter((text) => text.startsWith('hard'))).toEqual([]);
+		} finally {
+			end();
+		}
+	});
+
+	it('compiles a program that a frame lacks before the soft edges of those that it has', async () => {
+		const { frame, arrive, add, end } = await steppedSurfaces(3, 1);
+		try {
+			arrive();
+			expect(frame().compiled).toEqual([]);
+			add('new;', true);
+			expect(frame().compiled).toEqual(['new;']);
+			expect(frame().compiled[0]).toStartWith('soft');
+		} finally {
+			end();
+		}
+	});
+
+	it('starts the soft edges of the drawn programs together while the frames wait for builds, and leaves the hidden ones to the steps', async () => {
+		const [drawn, hidden] = [5, 3];
+		const { backend, frame, arrive, end } = await steppedSurfaces(drawn, hidden);
+		try {
+			// A hold, as a change of preset makes, has the frames wait again.
+			backend.waitForPrograms = true;
+			arrive();
+			const held: string[] = [];
+			let last = frame();
+			for (let k = 0; last.holding && k < 20; k++) {
+				held.push(...last.compiled);
+				last = frame();
+			}
+			// The hidden ones have the first numbers.
+			const numbers = held
+				.concat(last.compiled)
+				.map((text) => Number(text.slice('soft '.length, -1)));
+			expect(numbers.sort()).toEqual(Array.from({ length: drawn }, (_, k) => hidden + k));
+			expect(last.drawCalls).toBe(drawn);
+			backend.waitForPrograms = false;
+			for (let k = 0; backend.building && k < 20; k++)
+				expect(frame().compiled.length).toBeLessThanOrEqual(1);
+			expect(backend.pendingBuilds).toBe(0);
+		} finally {
+			end();
+		}
+	});
+
+	it("gives the second link after Safari's Metal fault a step of its own", async () => {
+		const { frame, arrive, end, fault } = await steppedSurfaces(2, 0);
+		try {
+			arrive();
+			fault('soft 0;');
+			const order: string[] = [];
+			for (let k = 0; k < 20; k++) {
+				const { compiled, drawCalls, building } = frame();
+				expect(compiled.length).toBeLessThanOrEqual(1);
+				expect(drawCalls).toBe(2);
+				order.push(...compiled);
+				if (!building) break;
+			}
+			expect(order).toHaveLength(3);
+			expect(order.filter((text) => text.startsWith('soft 0;'))).toEqual([
+				'soft 0;',
+				`soft 0;${RELINK_TAIL}`,
+			]);
+		} finally {
+			end();
+		}
+	});
+
+	it('tells the sketch thread that pipelines build until the last program of a hidden object has compiled', async () => {
+		// `engine.settled` waits while this is so, so a loading screen that awaits it waits for the
+		// programs of objects that nobody sees yet, one a frame.
+		const hidden = 5;
+		const { backend, frame, add, end } = await steppedSurfaces(2, 0);
+		try {
+			const control = createControlBuffer(false);
+			const { slots } = controlViews(control);
+			const memory = { buffer: new ArrayBuffer(64) } as WebAssembly.Memory;
+			const replay = new FrameReplay(backend, memory, control);
+			for (let k = 0; k < hidden; k++) add(`hidden ${k};`, false);
+			const pending: number[] = [];
+			for (let k = 0; k < 20; k++) {
+				expect(frame()).toMatchObject({ holding: false, drawCalls: 2, skippedDraws: 0 });
+				replay.publishBuilds(0);
+				if (Atomics.load(slots, Slot.PipelinesBuilding) === 0) break;
+				pending.push(Atomics.load(slots, Slot.PipelinesPending));
+			}
+			expect(pending).toEqual([4, 3, 2, 1]);
+		} finally {
+			end();
+		}
+	});
+
+	it('goes on with the replacements while no frame draws', async () => {
+		const { backend, arrive, advance, end } = await steppedSurfaces(4, 2);
+		try {
+			arrive();
+			for (let k = 0; backend.building && k < 40; k++) {
+				advance(200);
+				backend.compileStep();
+			}
+			expect(backend.building).toBe(false);
+		} finally {
+			end();
+		}
 	});
 
 	it('keeps a program whose build for the soft shadow edges the loaded set lacks', async () => {
@@ -1795,6 +2044,9 @@ describe('WebGL2Backend, with a material whose builds load one by one', () => {
 		expect(backend.building).toBe(true);
 		expect([asks, links()]).toEqual([[0], before]);
 		images.addBuilds(TEMPLATE, 0, build);
+		// The new program waits for the step before a frame, and the old one draws until then.
+		expect(backend.building).toBe(true);
+		backend.compileStep();
 		expect(backend.building).toBe(false);
 		expect(links()).toBe(before + 1);
 		// New WGSL with a fault, or whose request was lost, leaves the old program, and the frames go
