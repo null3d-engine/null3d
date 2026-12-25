@@ -745,7 +745,7 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
-	it("names the oldest frame building ahead whose programs still link, and counts none of the scene's own", async () => {
+	it("names each preset whose programs built ahead still link, a shared one's too, and counts none of the scene's own", async () => {
 		const programs: object[] = [];
 		const linked = new Set<unknown>();
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
@@ -766,31 +766,55 @@ describe('WebGL2Backend', () => {
 		const shader: ShaderVariants = {
 			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
 		};
-		for (let k = 0; k < 3; k++)
+		for (let k = 0; k < 5; k++)
 			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
 		const create = (id: number, template: number) =>
 			Uint32Array.of(
 				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
 				...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
 			);
-		// Frames 5 and 6 build Medium and High ahead, and frame 7 is the scene's own.
 		// Each list's own programs, so that a test links one list's at a time.
-		const prepared = (list: Uint32Array, ahead: boolean, frame: number) => {
+		const prepared = (list: Uint32Array, ahead: boolean, preset = -1) => {
 			const from = programs.length;
-			backend.prepare(list, 0, list.length, ahead, frame);
+			backend.prepare(list, 0, list.length, ahead, preset);
 			return programs.slice(from);
 		};
-		const medium = prepared(create(5, G.TEMPLATE_CUSTOM_FIRST), true, 5);
-		const high = prepared(create(6, G.TEMPLATE_CUSTOM_FIRST + 1), true, 6);
-		prepared(create(7, G.TEMPLATE_CUSTOM_FIRST + 2), false, 7);
+		const [MEDIUM, HIGH, ULTRA] = [1, 2, 3];
+		// Ultra's frame builds its own pipeline and one that it shares with Medium. Medium's frame,
+		// later, builds its own and draws with the shared one. The scene builds its own content.
+		const ultra = prepared(create(6, G.TEMPLATE_CUSTOM_FIRST + 1), true, ULTRA);
+		const shared = prepared(create(9, G.TEMPLATE_CUSTOM_FIRST + 4), true, ULTRA);
+		const medium = prepared(
+			Uint32Array.of(...create(5, G.TEMPLATE_CUSTOM_FIRST), G.OP_SET_PIPELINE | (2 << 8), 9),
+			true,
+			MEDIUM,
+		);
+		prepared(create(7, G.TEMPLATE_CUSTOM_FIRST + 2), false);
 		// Each read follows a read of `building`, which settles the compiles that ended.
 		const waiting = () => (backend.building, backend.aheadWaiting());
-		expect(waiting()).toBe(5);
+		expect(waiting()).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium waits for the shared pipeline still.
 		for (const program of medium) linked.add(program);
-		expect(waiting()).toBe(6);
-		for (const program of high) linked.add(program);
+		expect(waiting()).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium's pipelines have built while Ultra's own still build.
+		for (const program of shared) linked.add(program);
+		expect(waiting()).toBe(1 << ULTRA);
+		for (const program of ultra) linked.add(program);
 		expect(waiting()).toBe(0);
 		expect(backend.building).toBe(true);
+		// A pipeline that builds ahead and is destroyed while it links keeps no preset waiting.
+		prepared(create(8, G.TEMPLATE_CUSTOM_FIRST + 3), true, HIGH);
+		expect(waiting()).toBe(1 << HIGH);
+		const destroy = Uint32Array.of(G.OP_DESTROY_PIPELINE | (2 << 8), 8);
+		backend.replay(
+			destroy,
+			new Float32Array(destroy.length),
+			0,
+			destroy.length,
+			destroy.buffer,
+			true,
+		);
+		expect(waiting()).toBe(0);
 	});
 
 	it('keeps a held list waiting for the programs of its scene, and for builds ahead only where it draws with them', async () => {

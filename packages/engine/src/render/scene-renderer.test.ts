@@ -36,6 +36,7 @@ function fakeBackend() {
 		replayed: 0,
 		prepared: [] as number[],
 		preparedAhead: [] as boolean[],
+		preparedFor: [] as number[],
 		replayedFrom: [] as number[],
 		drawFlags: [] as boolean[],
 		counts: {
@@ -47,9 +48,10 @@ function fakeBackend() {
 			triangles: 0,
 			instances: 0,
 		},
-		prepare(_words: Uint32Array, start: number, _end: number, ahead = false) {
+		prepare(_words: Uint32Array, start: number, _end: number, ahead = false, preset = -1) {
 			this.prepared.push(start);
 			this.preparedAhead.push(ahead);
+			this.preparedFor.push(preset);
 			return start + 1;
 		},
 		restStart(_words: Uint32Array, start: number) {
@@ -150,14 +152,14 @@ describe('FrameReplay', () => {
 		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(0);
 	});
 
-	it('publishes, as it prepares each frame, the oldest frame building ahead whose pipelines still build', () => {
+	it('publishes, as it prepares each frame, the presets whose pipelines built ahead still build', () => {
 		const control = createControlBuffer(false);
 		const { slots } = controlViews(control);
 		const backend = fakeBackend();
 		const replay = new FrameReplay(backend, new WebAssembly.Memory({ initial: 1 }), control, {});
-		backend.waiting = 5;
+		backend.waiting = 0b110;
 		replay.prepare(1);
-		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(5);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(0b110);
 		backend.waiting = 0;
 		replay.prepare(1);
 		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(0);
@@ -327,6 +329,7 @@ describe('FrameReplay', () => {
 		backend.building = true;
 		Atomics.store(slots, Slot.LoadFrame0, 2);
 		Atomics.store(slots, Slot.BuildAheadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadPreset0, 2);
 		Atomics.store(slots, Slot.PipelineHold, 2);
 		expect(replay.prepare(2)).toBe(true);
 		replay.replay(2, false);
@@ -340,6 +343,8 @@ describe('FrameReplay', () => {
 		// The backend hears which list built ahead, so its builds keep no other frame waiting, and
 		// the builds of every other list keep a held frame waiting.
 		expect(backend.preparedAhead).toEqual([false, true, false, false]);
+		// It hears the preset that the list builds ahead, so it keeps that preset's pipelines apart.
+		expect(backend.preparedFor).toEqual([-1, 2, -1, -1]);
 		// Once a build ahead stalled a frame, the next list holds the builds ahead that remain.
 		expect(backend.holdAhead).toBe(false);
 		Atomics.store(slots, Slot.BuildsAheadStall, 1);

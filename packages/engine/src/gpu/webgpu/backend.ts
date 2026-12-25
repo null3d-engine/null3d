@@ -1102,7 +1102,7 @@ export class WebGPUBackend {
 	 * nothing. `ahead` marks a list that builds another preset's pipelines ahead, whose builds keep
 	 * no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number, ahead = false, frame = 0): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false, preset = -1): number {
 		this.replayWord = -1;
 		this.creatingAhead = ahead;
 		this.listAhead = ahead;
@@ -1126,9 +1126,9 @@ export class WebGPUBackend {
 			this.unbuiltCompute.clear();
 			this.countUnbuilt(words, start, end);
 			if (this.holdAhead) this.aheadUnbuilt = this.unbuiltRender.size + this.unbuiltCompute.size;
-			else {
-				this.aheadRender.note(this.unbuiltRender, frame);
-				this.aheadCompute.note(this.unbuiltCompute, frame);
+			else if (preset >= 0) {
+				this.aheadRender.note(this.unbuiltRender, preset);
+				this.aheadCompute.note(this.unbuiltCompute, preset);
 			}
 		}
 		if (this.listing.active && !(ahead && this.holdAhead)) this.buildAhead(words, i, end);
@@ -1136,8 +1136,10 @@ export class WebGPUBackend {
 	}
 
 	aheadWaiting(): number {
-		const render = this.aheadRender.oldest((id) => this.pendingRender.has(id));
-		return this.aheadCompute.oldest((id) => this.pendingCompute.has(id), render);
+		return (
+			this.aheadRender.waiting((id) => this.pendingRender.has(id)) |
+			this.aheadCompute.waiting((id) => this.pendingCompute.has(id))
+		);
 	}
 
 	/**

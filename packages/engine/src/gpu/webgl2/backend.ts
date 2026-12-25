@@ -882,7 +882,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * first draw waits for its compile. `ahead` marks a list that builds another preset's pipelines
 	 * ahead, whose compiles keep no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number, ahead = false, frame = 0): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false, preset = -1): number {
 		this.replayWord = -1;
 		this.creatingAhead = ahead;
 		let i = start;
@@ -899,14 +899,15 @@ export class WebGL2Backend implements ViewHolder {
 		if (ahead) {
 			this.countUnbuilt(words, start, end);
 			if (this.holdAhead) this.aheadUnbuilt = this.unbuilt.size;
-			else this.aheadWaits.note(this.unbuilt, frame);
+			else if (preset >= 0) this.aheadWaits.note(this.unbuilt, preset);
 		}
 		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
 		return i;
 	}
 
 	aheadWaiting(): number {
-		return this.aheadWaits.oldest((id) => this.pipelines[id] === undefined || this.waits(id));
+		// A pipeline that a list destroyed meanwhile waits for nothing.
+		return this.aheadWaits.waiting((id) => this.waits(id));
 	}
 
 	/** Gathers in `unbuilt` the pipelines that the list creates or draws with that are not built. */

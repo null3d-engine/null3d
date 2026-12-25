@@ -10,7 +10,7 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 96;
+export const SLOT_COUNT = 98;
 /** Int32 values per input event record. */
 export const INPUT_EVENT_INTS = 8;
 /** Input events the ring holds, a power of two; older unread events are overwritten. */
@@ -211,4 +211,10 @@ export function frameLoadsOnly(slots: Int32Array, frame: number): boolean {
  */
 export function frameBuildsAhead(slots: Int32Array, frame: number): boolean {
 	return Atomics.load(slots, Slot.BuildAheadFrame0 + (frame & 1)) === frame;
+}
+
+/** The index of the preset whose pipelines `frame` builds ahead, or -1 where it builds none. */
+export function aheadPresetOf(slots: Int32Array, frame: number): number {
+	if (!frameBuildsAhead(slots, frame)) return -1;
+	return Atomics.load(slots, Slot.BuildAheadPreset0 + (frame & 1));
 }

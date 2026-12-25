@@ -2581,19 +2581,19 @@ export class SketchRunner {
 	}
 
 	/**
-	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record,
-	 * the thread that draws has not taken the last one, or a pipeline that such a frame, or one
-	 * before it, asked for still builds. The scene's own builds do not count.
+	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record, the
+	 * thread that draws has not taken the last one, or a pipeline that the preset's frames building
+	 * ahead created or drew with still builds. The builds of the scene's own content and of the other
+	 * presets do not count, apart from a pipeline that the preset shares with them.
 	 */
 	private buildsAheadOf(preset: QualityPreset): boolean {
 		if (this.probes.some((probe) => probe.preset === preset)) return true;
 		const frame = this.aheadFrames.get(preset);
 		if (frame === undefined) return false;
 		const { slots } = this.sketch.control;
-		const waiting = Atomics.load(slots, Slot.AheadWaiting);
 		return (
 			!frameReached(Atomics.load(slots, Slot.FramesTaken), frame) ||
-			(waiting !== 0 && !frameAfter(waiting, frame))
+			(Atomics.load(slots, Slot.AheadWaiting) & (1 << presetIndex(preset))) !== 0
 		);
 	}
 
@@ -4702,6 +4702,8 @@ export class SketchRunner {
 		if (this.loadFrames || loadsOnly) {
 			Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
 			Atomics.store(slots, Slot.BuildAheadFrame0 + parity, probe ? frame : 0);
+			const preset = probe && this.probePreset ? presetIndex(this.probePreset) : -1;
+			Atomics.store(slots, Slot.BuildAheadPreset0 + parity, preset);
 		}
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
 		// The frame may have made the plan's targets again, which leaves the other parity's list

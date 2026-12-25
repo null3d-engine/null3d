@@ -533,6 +533,8 @@ interface FakeDrawing {
 	gpuDelayMs?: number;
 	/** Takes each frame that the thread takes as one that builds presets ahead. */
 	aheadFrames?: number[];
+	/** Takes the index of the preset that each of those frames builds ahead. */
+	aheadPresets?: number[];
 	/** Takes the first frame taken while a reader wants the GPU timer on every frame, from 0. */
 	timedFrom?: number;
 }
@@ -576,8 +578,10 @@ function drawFrames(
 			Atomics.store(slots, Slot.PipelinesBuilt, published);
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
-		if (Atomics.load(slots, Slot.BuildAheadFrame0 + (published & 1)) === published)
+		if (Atomics.load(slots, Slot.BuildAheadFrame0 + (published & 1)) === published) {
 			drawing.aheadFrames?.push(published);
+			drawing.aheadPresets?.push(Atomics.load(slots, Slot.BuildAheadPreset0 + (published & 1)));
+		}
 		if (drawing.timedFrom === 0 && gpuTimer.timesEveryFrame) drawing.timedFrom = published;
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
 		if (drawing.emptyHz && Atomics.load(slots, Slot.LoadFrame0 + (published & 1)) === published)
@@ -5340,7 +5344,7 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"tells the calibration that a preset builds ahead until the thread that draws took its frame and built that frame's pipelines",
+		"tells the calibration that a preset builds ahead until the thread that draws took its frame and built that preset's pipelines",
 		async () => {
 			const original = calibrationModule.calibratePreset;
 			let host: CheckHost | undefined;
@@ -5371,19 +5375,23 @@ describe('SketchRunner and quality presets', () => {
 			runner.probes = [{ preset: 'medium' }];
 			expect([building('medium'), building('high')]).toEqual([true, false]);
 			runner.probes = [];
-			// Medium's frame is 5: not yet taken, then taken with its pipelines, or an older frame's,
-			// still building, then built, while a later frame's builds hold nothing of Medium.
+			// Medium's frame is 5: not yet taken, then taken while its pipelines build, then built
+			// while High's and Ultra's still build.
 			runner.aheadFrames.set('medium', 5);
-			const at = (taken: number, waiting: number) => {
+			const at = (taken: number, ...presets: number[]) => {
 				Atomics.store(slots, Slot.FramesTaken, taken);
-				Atomics.store(slots, Slot.AheadWaiting, waiting);
+				Atomics.store(
+					slots,
+					Slot.AheadWaiting,
+					presets.reduce((bits, k) => bits | (1 << k), 0),
+				);
 				return building('medium');
 			};
-			expect(at(4, 0)).toBe(true);
-			expect(at(5, 5)).toBe(true);
-			expect(at(5, 3)).toBe(true);
-			expect(at(5, 0)).toBe(false);
-			expect(at(6, 6)).toBe(false);
+			expect(at(4)).toBe(true);
+			expect(at(5, 1)).toBe(true);
+			expect(at(5, 1, 3)).toBe(true);
+			expect(at(5)).toBe(false);
+			expect(at(6, 2, 3)).toBe(false);
 		},
 		scaledBudget(30_000),
 	);
@@ -5474,7 +5482,12 @@ describe('SketchRunner and quality presets', () => {
 			Atomics.store(control.slots, Slot.WebglParallel, 1);
 			// The probe for a build stall before the first frame found a short wait.
 			Atomics.store(control.slots, Slot.StallProbeMs, 42);
-			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, aheadFrames: [] };
+			const drawing: FakeDrawing = {
+				presentedMs: 16,
+				completedMs: 16,
+				aheadFrames: [],
+				aheadPresets: [],
+			};
 			const { context, updates, calls, stopDrawing } = await start(() => ({}), undefined, {
 				quality: FIRST_RUN,
 				drawing,
@@ -5485,6 +5498,8 @@ describe('SketchRunner and quality presets', () => {
 			// The thread that draws hears which frames build ahead, so a held frame waits for no build
 			// of theirs.
 			expect(drawing.aheadFrames?.length).toBeGreaterThanOrEqual(2);
+			// It hears the preset of each, Medium's first, so it keeps each preset's builds apart.
+			expect(drawing.aheadPresets?.slice(0, 2)).toEqual([1, 2]);
 			// The calibration's result gives the probe's wait.
 			expect(updates.at(-1)?.check?.times?.stallProbeMs).toBe(42);
 			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([

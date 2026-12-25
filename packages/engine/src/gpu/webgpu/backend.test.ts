@@ -452,7 +452,7 @@ describe('WebGPUBackend', () => {
 		expect([waits(dispatches(2)), waits(bundle)]).toEqual([false, false]);
 	});
 
-	it("names the oldest frame building ahead whose pipelines still build, and counts none of the scene's own", async () => {
+	it("names each preset whose pipelines built ahead still build, a shared one's too, and counts none of the scene's own", async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 		await settle();
@@ -463,26 +463,42 @@ describe('WebGPUBackend', () => {
 			new Promise((resolve) => ends.push(() => resolve({ getBindGroupLayout: () => ({}) })));
 		device.createComputePipelineAsync = later as unknown as GPUDevice['createComputePipelineAsync'];
 		device.createRenderPipelineAsync = later as unknown as GPUDevice['createRenderPipelineAsync'];
-		// Frames 5 and 6 build Medium's compute pipeline and High's render pipeline ahead, and frame 7
-		// is the scene's own.
-		const medium = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
-		backend.prepare(medium, 0, medium.length, true, 5);
-		const high = drawList([
-			G.OP_CREATE_RENDER_PIPELINE,
-			...[3, G.TEMPLATE_INSTANCED_LIT, 0],
-			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
-		]);
-		backend.prepare(high, 0, high.length, true, 6);
-		const own = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0]);
-		backend.prepare(own, 0, own.length, false, 7);
-		expect(ends).toHaveLength(3);
-		expect(backend.aheadWaiting()).toBe(5);
-		ends[0]?.();
-		await settle();
-		expect(backend.aheadWaiting()).toBe(6);
-		ends[1]?.();
-		await settle();
-		expect(backend.aheadWaiting()).toBe(0);
+		const [MEDIUM, ULTRA] = [1, 3];
+		// Ultra's frame builds a compute pipeline of its own and a render pipeline that it shares with
+		// Medium. Medium's frame, later, builds a compute pipeline and draws with the shared one. The
+		// scene builds its own content.
+		const ultra = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[3, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+		);
+		backend.prepare(ultra, 0, ultra.length, true, ULTRA);
+		const medium = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_CULL, 1],
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		backend.prepare(medium, 0, medium.length, true, MEDIUM);
+		const own = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 6, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(own, 0, own.length, false);
+		// The builds of Ultra's compute, the shared render, Medium's compute and the scene's.
+		expect(ends).toHaveLength(4);
+		const end = async (k: number) => {
+			ends[k]?.();
+			await settle();
+			return backend.aheadWaiting();
+		};
+		expect(backend.aheadWaiting()).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium waits for the shared pipeline still.
+		expect(await end(2)).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium's pipelines have built while Ultra's own still builds.
+		expect(await end(1)).toBe(1 << ULTRA);
+		expect(await end(0)).toBe(0);
 		expect(backend.building).toBe(true);
 	});
 

@@ -11,6 +11,7 @@ import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
 import {
+	aheadPresetOf,
 	controlViews,
 	frameAfter,
 	frameBuildsAhead,
@@ -40,10 +41,10 @@ export const BUILD_WAIT_LIMIT_MS = 300_000;
 interface SceneBackend {
 	/**
 	 * Starts the builds of the pipelines that the list creates at its front, and returns where its
-	 * rest starts. `ahead` marks a list that builds another preset's pipelines ahead, which the
-	 * frame `frame` holds.
+	 * rest starts. `ahead` marks a list that builds another preset's pipelines ahead: that of index
+	 * `preset`.
 	 */
-	prepare(words: Uint32Array, start: number, end: number, ahead?: boolean, frame?: number): number;
+	prepare(words: Uint32Array, start: number, end: number, ahead?: boolean, preset?: number): number;
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
@@ -74,8 +75,9 @@ interface SceneBackend {
 	 */
 	readonly aheadUnbuilt: number;
 	/**
-	 * The oldest frame that builds another preset ahead, outside a stall's hold, with a pipeline
-	 * that still builds, or 0. Read it after `building`, which settles the builds that ended.
+	 * A bit for each preset, by index, with a pipeline that still builds among those that its lists
+	 * building ahead, outside a stall's hold, created or drew with. Read it after `building`, which
+	 * settles the builds that ended.
 	 */
 	aheadWaiting(): number;
 	replay(
@@ -485,7 +487,7 @@ export class FrameReplay {
 				start,
 				this.end,
 				frameBuildsAhead(this.slots, frame),
-				frame,
+				aheadPresetOf(this.slots, frame),
 			);
 			this.prepared = frame;
 		}

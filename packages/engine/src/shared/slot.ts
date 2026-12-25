@@ -354,8 +354,12 @@ export const PipelinesCompiling = 93;
  */
 export const FirstSightHold = 94;
 /**
- * The oldest frame that builds another preset's pipelines ahead, outside a stall's hold, with a
- * pipeline that still builds, or 0: the thread that draws sets it as it prepares each frame. A
- * preset's builds ahead have ended once its frame was taken and this is 0 or a later frame.
+ * A bit for each preset, by index, with a pipeline that still builds among those that the
+ * preset's frames building ahead, outside a stall's hold, created or drew with: the thread that
+ * draws sets it as it prepares each frame. A preset's builds ahead have ended once the thread that
+ * draws took its last such frame and its bit is clear.
  */
 export const AheadWaiting = 95;
+/** The index of the preset whose pipelines the frame in `BuildAheadFrame0` builds ahead. */
+export const BuildAheadPreset0 = 96;
+export const BuildAheadPreset1 = 97;
