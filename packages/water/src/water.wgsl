@@ -1263,13 +1263,13 @@ fn bend_over(depth: f32) -> f32 {
 }
 
 /// The water at one pixel, for the view that it bends: its place from the camera, the bent ray, its
-/// pixel and depth value, and the change of that value from pixel to pixel.
+/// pixel and depth value, the change of that value from pixel to pixel, and the camera's height.
 struct BentView {
     relative: vec3f,
     ray: vec3f,
     own: vec3f,
     slope: vec2f,
-    fall: f32,
+    height: f32,
 }
 
 /// The pixel that the view reaches when it runs `bend` meters along the bent ray.
@@ -1280,10 +1280,11 @@ fn landing(view: BentView, bend: f32) -> vec2f {
 }
 
 /// The depth of the water over what the scene shows at a pixel, below 0 for a thing before the water.
-/// The water's depth value changes evenly over a flat sheet, which gives its distance there.
+/// The water's depth value changes evenly over a flat sheet, which gives its distance there. The view
+/// falls by the camera's height on its way to the water, and at the same rate beyond it.
 fn depth_there(view: BentView, pixel: vec2f) -> f32 {
     let water = distance_of(max(view.own.z + dot(view.slope, pixel - view.own.xy), 0.0));
-    return (sceneDistance(pixel / frame.resolution) - water) * view.fall;
+    return (sceneDistance(pixel / frame.resolution) / max(water, 1e-4) - 1.0) * view.height;
 }
 
 /// The bend of the view in x, and the depth of the water over the place that it shows in y, for a
@@ -1443,17 +1444,21 @@ fn surface(input: SurfaceInput) -> Surface {
     // The bend follows the nearer of the bed and what stands before it, so it ends at every waterline,
     // and it levels off with depth. A long bend would land on stones and boats from far around.
     let fall = abs(input.viewDirection.y);
-    var bent = max(bend_over(min(depth, gap * fall)), 0.02);
-    // The light takes the color of the water over the place that the bent view shows.
-    var shown = depth;
+    let perspective = engine_frame.camera_position.w > 0.5;
+    let sink = select(fall, abs(input.relativePosition.y) / max(distance, 1e-4), perspective);
+    let nearer = min(depth, gap * sink);
+    var bent = max(bend_over(nearer), 0.02);
+    // The light takes the color of the water over what the bent view shows: the bed, or a stone that
+    // stands nearer than the bed that the shape describes.
+    var shown = nearer;
     let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * dpdy(input.fragCoord.y));
     if input.frontFacing && material.bedFromShape < 0.5 && depth > 0.0 {
         let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
-        let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall), depth);
+        let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance), depth);
         bent = fitted.x;
         shown = max(fitted.y, 0.0);
     }
-    let colored = mix(shown, max(gap, shown), material.viewPath * grazing);
+    let colored = mix(shown, shown / max(fall, 1e-3), material.viewPath * grazing);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks

@@ -429,8 +429,8 @@ describe('the water’s color along a low view', () => {
 			wgslFunction(read('water.wgsl'), 'surface')
 				.split('\n')
 				.find((line) => line.startsWith('let colored =')) ?? '';
-		// The depth is that of the place the bent view shows, and the way there is never shorter.
-		expect(way).toContain('mix(shown, max(gap, shown),');
+		// Both the depth and the way belong to the place that the bent view shows.
+		expect(way).toContain('mix(shown, shown / max(fall, 1e-3),');
 		expect(way).toContain('material.viewPath');
 	});
 });

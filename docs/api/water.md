@@ -179,10 +179,11 @@ water, as where a stream breaks over a step in its bed: strands that lie along t
 blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
 high value and the marks downstream of them less, so the white water thins into flecks.
 
-Within a few meters of the camera, solid foam shows its bubbles. Thick white patches ride with the
-current. Toward their edges the bubbles open into a lace of threads, and the threads break into short
-pieces over clear water. Foam piles up on the side of a stone that meets the current. The extra work
-runs only where solid foam lies close to the camera.
+Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
+place where the water breaks, and the bubbles stream through them with the current. Toward their
+edges the bubbles open into a lace of threads, and the threads break into short pieces over clear
+water. Foam piles up on the side of a stone that meets the current. The extra work runs only where
+solid foam lies close to the camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your
 texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
@@ -577,7 +578,8 @@ near the eye and spends its vertices far away.
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
-  colors and the surface reads that instead, for a bed that the scene states rather than draws.
+  colors and the surface reads that instead, for a bed that the scene states rather than draws. A
+  stone that stands nearer than that bed still gives the water over it the color of its own depth.
 - **Tight bends.** A river may turn more tightly than its half width. On the inside of such a bend,
   each row of the mesh ends where the next one would cross it, so the surface does not fold over its
   own back. The rows of the rest of the bend cover the water there. Give a sharp hairpin more than one
