@@ -219,12 +219,12 @@ pub(crate) fn sky_left(shadows: &CloudShadows, clouded: Option<&Atmosphere>, sky
     })
 }
 
-/// The share of the light toward `light`, which casts the shadows, that the clouds of `shadows` leave
-/// on ground `height` kilometres above the sky's own, for the light that the ground sends on. `clouded` is the scene's sky with
-/// the clouds that cast them, unless `shadows` has its own. `scattered` is how much of the light that
-/// the clouds scatter the ground takes from the sky, which counts there and not here. `marched` tells
-/// that the sky's clouds are drawn in depth. Clouds that the scene names for its shadows alone draw as
-/// flat planes everywhere.
+/// The share of the light toward `light`, which casts the shadows, that the clouds of `shadows`
+/// leave on ground `height` kilometres above the sky's own, for the light that the ground sends on.
+/// `clouded` is the scene's sky with the clouds that cast them, unless `shadows` has its own.
+/// `scattered` is how much of the light that the clouds scatter the ground takes from the sky,
+/// which counts there and not here. `marched` tells that the sky's clouds are drawn in depth.
+/// Clouds that the scene names for its shadows alone draw as flat planes everywhere.
 pub(crate) fn sun_left(
     shadows: &CloudShadows,
     clouded: Option<&Atmosphere>,
