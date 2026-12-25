@@ -66,6 +66,10 @@ run('texture-arrays', async () => {
 	if (!measured) throw new Error('the sketch loaded every texture without its last wave');
 	const frames = await measured;
 	progress('measured');
+	// The bounce light's verdict may still move the edges to another anti-aliasing mode, and the
+	// move makes new targets. The steady frames and the capture come once it has answered.
+	while (!engine.quality.antialiasSettled) await new Promise((resolve) => setTimeout(resolve, 50));
+	progress('anti-aliasing settled');
 	// With every image on the GPU, a frame uploads only the scene's own per-frame data: its
 	// uniforms and tables, and on a device that draws directly, each visible object's instance.
 	const steady = await engine.measure(MEASURE_SECONDS);

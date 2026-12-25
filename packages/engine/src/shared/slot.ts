@@ -326,3 +326,10 @@ export const HeldRound = 88;
  * the newest recorded frame, so a measure, which draws with FXAA, is due or runs.
  */
 export const AntialiasOpen = 89;
+/**
+ * The frame that a frame's list counts as drawn with every pipeline built, by frame parity, as the
+ * frame builder read `PipelinesBuilt` for it, or 0 where the list counts every pipeline as built.
+ * The thread that draws lets only a frame with a nonzero count draw before its own builds end.
+ */
+export const FrameBuilt0 = 90;
+export const FrameBuilt1 = 91;

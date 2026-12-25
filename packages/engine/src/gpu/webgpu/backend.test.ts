@@ -672,7 +672,10 @@ describe('WebGPUBackend', () => {
 		expect(textures[scene]?.destroyed).toBe(false);
 	});
 
-	it('makes a bind group again when a texture it names is made again on the same id', () => {
+	it.each([
+		['made again on the same id', false],
+		['destroyed and made again on its id in a later list', true],
+	])('makes a bind group again when a texture it names is %s', (_how, destroyed) => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 		const made: GPUBindGroupDescriptor[] = [];
@@ -692,6 +695,9 @@ describe('WebGPUBackend', () => {
 			),
 		);
 		expect(made).toHaveLength(1);
+		// A target that a plan leaves out goes, and a later plan makes it again on its id, while
+		// the group that names it stays.
+		if (destroyed) replay(backend, drawList([G.OP_DESTROY_TEXTURE, 1]));
 		// The scene grows: a data texture is made again on its id, as its rows grow.
 		replay(
 			backend,
@@ -715,6 +721,8 @@ describe('WebGPUBackend', () => {
 		// The group is made again from its words, with the texture's new view.
 		expect(made).toHaveLength(2);
 		expect(seen).toEqual([groups[1]]);
+		const [, bound] = made.map((descriptor) => [...descriptor.entries][0]?.resource);
+		expect((bound as { of?: { width: number } } | undefined)?.of?.width).toBe(16);
 	});
 
 	it('makes no layout with storage buffers in vertex shaders at the start, which compatibility mode refuses', () => {

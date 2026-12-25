@@ -66,6 +66,7 @@ interface QualityResult {
 	quality: {
 		preset: QualityPreset;
 		antialias: QualitySettings['antialias'];
+		antialiasSettled: boolean;
 		pixelRatio: number;
 		renderScale: number;
 		lowestTier: boolean;
@@ -764,6 +765,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(quality).toEqual({
 			preset: 'low',
 			antialias: 'fxaa',
+			antialiasSettled: true,
 			pixelRatio: 1,
 			renderScale: 0.333,
 			lowestTier: true,

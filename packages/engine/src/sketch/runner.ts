@@ -698,16 +698,17 @@ function lazyCache(
 
 /**
  * Resolves once a control slot holds frame `target` or a later one, or once the engine stops. With
- * `epoch`, it also ends once another GPU device than that one draws. It waits without blocking the
- * thread, and checks the slot on a timer where the control block is not shared memory.
- * A start's steps wait this way, so each wait also checks the slot again after a short time, in case
- * the browser missed the wake.
+ * `epoch`, it also ends once another GPU device than that one draws, and with `stop`, once that
+ * returns true. It waits without blocking the thread, and checks the slot on a timer where the
+ * control block is not shared memory. A start's steps wait this way, so each wait also checks the
+ * slot again after a short time, in case the browser missed the wake.
  */
 async function reached(
 	slots: Int32Array,
 	slot: number,
 	target: number,
 	epoch?: number,
+	stop?: () => boolean,
 ): Promise<void> {
 	const shared =
 		typeof SharedArrayBuffer !== 'undefined' && slots.buffer instanceof SharedArrayBuffer;
@@ -715,6 +716,7 @@ async function reached(
 		const value = Atomics.load(slots, slot);
 		if (frameReached(value, target) || Atomics.load(slots, Slot.Running) === 0) return;
 		if (epoch !== undefined && Atomics.load(slots, Slot.GpuEpoch) !== epoch) return;
+		if (stop?.()) return;
 		if (shared) {
 			const change = slotChangeOrRecheck(slots, slot, value);
 			if (change) await change;
@@ -2063,7 +2065,9 @@ export class SketchRunner {
 		// A frame before the check measures, which stops it once the scene can never settle.
 		const waits = async () => !this.settleFailed && (await drawFrame());
 		if (this.setUp && this.settleFailed) return undefined;
-		await this.warmUp();
+		// Frames draw while later pipelines build, so the warm-up can span the rest of the scene's
+		// load. A failure there ends it, and the check stops at once.
+		await this.settle(false, () => this.settleFailed);
 		const shown = this.setUp ? await waits() : (await drawFrame()) && !this.settleFailed;
 		if (!shown) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
@@ -2625,9 +2629,10 @@ export class SketchRunner {
 
 	/**
 	 * Resolves once the next frame's pipelines are built, as `warmUp` describes, and with `drawn`,
-	 * once the thread that draws has taken that frame too, so the targets it makes exist.
+	 * once the thread that draws has taken that frame too, so the targets it makes exist. It ends
+	 * early once `stop` returns true.
 	 */
-	private async settle(drawn: boolean): Promise<void> {
+	private async settle(drawn: boolean, stop?: () => boolean): Promise<void> {
 		if (this.holdsFrames) return;
 		const { switching } = this;
 		if (switching && !this.switchEnded && (await this.drawSwitch(switching))) return;
@@ -2635,7 +2640,7 @@ export class SketchRunner {
 		const target = this.setUp
 			? nextFrame(this.recorded.frame)
 			: await this.setupFrameBuilt(await this.queueSetupFrame());
-		await reached(slots, Slot.FramePipelinesBuilt, target);
+		await reached(slots, Slot.FramePipelinesBuilt, target, undefined, stop);
 		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
 		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
 		// caster's shadow keys can be asked for then. The warm-up waits through them until a built
@@ -2646,7 +2651,8 @@ export class SketchRunner {
 			let started = Atomics.load(slots, Slot.PipelinesStarted);
 			for (let k = 0; k < WARM_QUIET_FRAMES; k++) {
 				frame = nextFrame(frame);
-				await reached(slots, Slot.FramePipelinesBuilt, frame);
+				await reached(slots, Slot.FramePipelinesBuilt, frame, undefined, stop);
+				if (stop?.()) return;
 				const builds = Atomics.load(slots, Slot.PipelinesStarted);
 				const building = Atomics.load(slots, Slot.PipelinesBuilding) !== 0;
 				if (!building && builds === started) break;
@@ -4324,6 +4330,7 @@ export class SketchRunner {
 		if (this.loadFrames || loadsOnly)
 			Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
+		Atomics.store(slots, Slot.FrameBuilt0 + parity, built);
 		// The frame may have made the plan's targets again, which leaves the other parity's list
 		// naming textures that the new plan replaced.
 		const planEpoch = glue.planEpoch();

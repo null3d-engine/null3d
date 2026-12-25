@@ -191,6 +191,8 @@ export class FrameReplay {
 	private complete = false;
 	/** True once a frame has drawn while the frames waited for builds, since the last hold began. */
 	private drewWaiting = false;
+	/** The newest frame that drew while the frames waited for their pipelines. */
+	private waitedFrame = 0;
 	/** The first frame of the last hold that a prepared frame reached. */
 	private held = 0;
 	/**
@@ -296,12 +298,21 @@ export class FrameReplay {
 		this.backend.compileStep?.();
 		// The frames stop waiting only here, before a frame, once a frame drew while they waited
 		// and the builds that it started have ended. A load-only frame draws nothing, so only a
-		// frame that drew ends the wait. The check comes before this frame starts its own builds:
-		// a frame after the wait builds behind the frames, as the order passes do behind a live
-		// start's first frame, and the frames keep drawing meanwhile.
-		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
+		// frame that drew ends the wait.
+		if (!this.complete && this.drewWaiting && !this.backend.building) {
+			// The frames that drew while they waited skipped no draw, so the frame builder may
+			// count the newest of them as built from here on.
+			if (frameAfter(this.waitedFrame, Atomics.load(this.slots, Slot.PipelinesBuilt)))
+				Atomics.store(this.slots, Slot.PipelinesBuilt, this.waitedFrame);
+			// A frame whose list names such a frame draws again what a later frame skips, so its
+			// own builds go on behind the frames, as the order passes do behind a live start's
+			// first frame. A frame whose list counts every pipeline as built ends the wait only
+			// once its own builds have ended too, below.
+			this.complete = Atomics.load(this.slots, Slot.FrameBuilt0 + (frame & 1)) !== 0;
+		}
 		this.backend.waitForPrograms = !this.complete;
 		this.restOf(frame);
+		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
 		if (this.complete) return true;
 		const building = this.backend.building;
 		if (DEV && building) this.waitingSince ??= performance.now();
@@ -340,7 +351,10 @@ export class FrameReplay {
 		// this, the next frame could end the wait only when no build ran before it, and such a
 		// frame draws every pipeline anyway. The rule stays as a safeguard: the wait ends only after
 		// a frame that drew, whatever a later change lets build between the two frames.
-		if (draws && !this.complete) this.drewWaiting = true;
+		if (draws && !this.complete) {
+			this.drewWaiting = true;
+			this.waitedFrame = frame;
+		}
 		if (this.listing && draws) this.endListing();
 	}
 

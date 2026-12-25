@@ -527,6 +527,8 @@ interface FakeDrawing {
 	emptyHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
 	onPreset?: (preset: string) => void;
+	/** True while pipelines build behind the frames: the frames draw, and none counts as built. */
+	building?: boolean;
 }
 
 /**
@@ -564,7 +566,7 @@ function drawFrames(
 		}
 		// A frame that was recorded for a device that is gone is taken, and reports nothing.
 		const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (published & 1));
-		if (epoch === Atomics.load(slots, Slot.GpuEpoch)) {
+		if (epoch === Atomics.load(slots, Slot.GpuEpoch) && !drawing.building) {
 			Atomics.store(slots, Slot.PipelinesBuilt, published);
 			Atomics.store(slots, Slot.FramePipelinesBuilt, published);
 		}
@@ -5945,13 +5947,17 @@ describe('SketchRunner and quality presets', () => {
 			scaledBudget(10_000),
 		);
 
-	for (const when of ['while it waits for the scene', 'while it measures'] as const)
+	for (const when of [
+		'while it warms up',
+		'while it waits for the scene',
+		'while it measures',
+	] as const)
 		it(
 			`fails the texture and built signals at once for a texture stall during a calibration ${when}, and the settled signal once it has ended`,
 			async () => {
 				const events: string[] = [];
 				const error = spyOn(console, 'error').mockImplementation(() => {});
-				const waits = when === 'while it waits for the scene';
+				const waits = when !== 'while it measures';
 				// Work that keeps the scene from settling, as a later stage that still loads does.
 				const busy = Promise.withResolvers<void>();
 				let failing = false;
@@ -5961,11 +5967,18 @@ describe('SketchRunner and quality presets', () => {
 					{ calibrateOnCall: true },
 					{
 						quality: FIRST_RUN,
-						drawing: { presentedMs: 16, completedMs: 16 },
+						drawing,
 						answers: memoryFull(() => failing),
 						calibrating: (_done, _total, preset, waiting) => {
 							if (!waiting) events.push(`tests ${preset}`);
 						},
+				// Pipelines that keep building behind the frames, as the scene's later loads ask for
+				// them, hold the calibration's warm-up.
+				const drawing: FakeDrawing = {
+					presentedMs: 16,
+					completedMs: 16,
+					building: when === 'while it warms up',
+				};
 						stall: () => events.push(`stall after ${checks()} checks`),
 						settledFailed: () => events.push(`settled fails after ${checks()} checks`),
 					},
