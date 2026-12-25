@@ -226,11 +226,16 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
         if values.discs.z > 0.0 {
             sun = through * (values.sun.w / (PI * sun_radius * sun_radius));
         }
-        if values.discs.w > 0.0 {
+#ifdef STAR_MAP
+        let starlight = -values.discs.w;
+#else
+        let starlight = values.discs.w;
+#endif
+        if starlight > 0.0 {
             // Starlight is too faint for the eye to see the air's tint in it, so the air only
             // dims it.
             let dimmed = dot(through, vec3f(0.2126, 0.7152, 0.0722));
-            color += stars(d, pixel, frame.clock.x) * (values.discs.w * (1.0 - moon.w) * dimmed);
+            color += stars(d, pixel, frame.clock.x) * (starlight * (1.0 - moon.w) * dimmed);
         }
         // The volumetric tier draws its clouds in its own pass, so the flat layer stays out here.
         if d.y > 0.0 && values.clouds.z > 0.0 && values.view.w == 0.0 {

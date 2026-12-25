@@ -347,6 +347,8 @@ The map is a small 3D texture of 393 KB, or 786 KB with a glow, whatever the num
 
 `starMap.destroy()` frees the map. Take it off the sky first.
 
+Where the engine keeps [no copies of textures](textures.md#when-the-browser-takes-the-gpu-away), as on a desktop by default, the sky shows no stars after a lost GPU until you make the map again.
+
 ## Environments
 
 `loadEnvironment` reads two kinds of file:

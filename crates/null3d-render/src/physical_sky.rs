@@ -225,7 +225,8 @@ pub(crate) struct SkyUniform {
     view: [f32; 4],
     sun: [f32; 4],
     moon: [f32; 4],
-    /// The cosines of the sun's and the moon's angular radii, the sun's disc, the stars.
+    /// The cosines of the sun's and the moon's angular radii, the sun's disc, and the stars'
+    /// brightness, below 0 for those of a star map.
     discs: [f32; 4],
     clouds: [f32; 4],
     cloud_place: [f32; 4],
@@ -279,13 +280,11 @@ impl SkyUniform {
 }
 
 impl SkyUniform {
-    /// The block for a sky with the star map `map`, which shows no stars until the map is `drawn`,
-    /// so the scattered stars never show in its place.
-    fn with_star_map(mut self, map: &StarMap, drawn: bool) -> Self {
+    /// The block for a sky with the star map `map`. The stars' brightness goes below 0, so the build
+    /// of the sky that scatters stars shows none while the map is on its way.
+    fn with_star_map(mut self, map: &StarMap) -> Self {
         self.star_turn = map.turn;
-        if !drawn {
-            self.discs[3] = 0.0;
-        }
+        self.discs[3] = -self.discs[3];
         self
     }
 
@@ -407,17 +406,16 @@ pub(crate) fn record_stars(
     settings: &SceneSettings,
     stars_built: bool,
     list: &mut DrawList,
-    arena: &mut UploadArena,
 ) -> Result<(), RecordError> {
-    let Some((sky, _)) = settings.physical_sky() else {
+    if settings.physical_sky().is_none() {
         return Ok(());
-    };
-    let stars = settings.star_map().map(|map| {
-        let texture = settings.textures().held_volume(map.texture);
-        let drawn = texture.filter(|_| stars_built);
-        (drawn.map(|id| (map.texture, id)), sky.stars)
+    }
+    let map = settings.star_map().filter(|_| stars_built);
+    let held = map.and_then(|map| {
+        let texture = settings.textures().held_volume(map.texture)?;
+        Some((map.texture, texture))
     });
-    pass.record_stars(list, arena, stars)
+    pass.record_stars(list, held)
 }
 
 /// The tables' sizes, and the panorama's.
@@ -543,9 +541,8 @@ pub(crate) struct PhysicalSkyPass {
 }
 
 impl PhysicalSkyPass {
-    /// Bytes a frame may copy into its arena: the uniform block, and again when the star map
-    /// comes or goes.
-    pub(crate) const UPLOAD_BYTES: usize = 2 * UNIFORM_BYTES as usize;
+    /// Bytes a frame may copy into its arena: the uniform block.
+    pub(crate) const UPLOAD_BYTES: usize = UNIFORM_BYTES as usize;
 
     pub(crate) fn new(ids: PhysicalSkyIds) -> Self {
         Self {
@@ -662,9 +659,13 @@ impl PhysicalSkyPass {
             camera,
         );
         if let Some(map) = &stars {
-            uniform = uniform.with_star_map(map, self.stars_drawn);
+            uniform = uniform.with_star_map(map);
         }
-        self.write(list, arena, uniform)?;
+        if self.written != Some(uniform) {
+            let (at, bytes) = arena.push(bytes_of(&uniform))?;
+            list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
+            self.written = Some(uniform);
+        }
         if !built(pipeline) {
             return Ok(());
         }
@@ -689,45 +690,21 @@ impl PhysicalSkyPass {
         Ok(())
     }
 
-    /// Records the block `uniform` where the GPU holds another.
-    fn write(
-        &mut self,
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        uniform: SkyUniform,
-    ) -> Result<(), RecordError> {
-        if self.written != Some(uniform) {
-            let (at, bytes) = arena.push(bytes_of(&uniform))?;
-            list.push(Op::WriteBuffer, &[self.ids.buffer, 0, at, bytes])?;
-            self.written = Some(uniform);
-        }
-        Ok(())
-    }
-
-    /// Records the scene's star map, if it has one: `stars` holds the map's texture with its GPU id,
-    /// where the frame can draw it, and the brightness of its stars. The sky's block follows in a
-    /// frame where the texture comes or goes.
+    /// Makes the group of the sky with a star map: `map` is the map's texture with its GPU id, where
+    /// the frame can draw it.
     fn record_stars(
         &mut self,
         list: &mut DrawList,
-        arena: &mut UploadArena,
-        stars: Option<(Option<(Handle, u32)>, f32)>,
+        map: Option<(Handle, u32)>,
     ) -> Result<(), RecordError> {
-        let map = stars
-            .and_then(|(texture, _)| texture)
-            .filter(|_| self.created);
+        let map = map.filter(|_| self.created);
         if let Some((_, texture)) = map
             && self.stars_bound != map
         {
             self.create_group(list, 5, [texture, self.ids.samplers])?;
             self.stars_bound = map;
         }
-        let changed = map.is_some() != self.stars_drawn;
         self.stars_drawn = map.is_some();
-        if changed && let (Some((_, brightness)), Some(mut uniform)) = (stars, self.written) {
-            uniform.discs[3] = if self.stars_drawn { brightness } else { 0.0 };
-            self.write(list, arena, uniform)?;
-        }
         Ok(())
     }
 
@@ -917,6 +894,23 @@ impl PhysicalSkyPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_star_map_hides_the_scattered_stars_and_keeps_a_day_without_stars() {
+        let block = |stars: f32| {
+            let atmosphere = Atmosphere {
+                stars,
+                ..Atmosphere::default()
+            };
+            SkyUniform::of(&atmosphere, BOTTOM_RADIUS, 1.0, 0, [0.0; 3])
+        };
+        let map = StarMap {
+            texture: Handle::NONE,
+            turn: [0.0, 0.0, 0.0, 1.0],
+        };
+        assert_eq!(block(0.7).with_star_map(&map).discs[3], -0.7);
+        assert_eq!(block(0.0).with_star_map(&map), block(0.0));
+    }
 
     /// The `const <name>: vec2f = vec2f(<width>.0, <height>.0);` lines of a WGSL source.
     fn table_sizes(source: &str) -> Vec<(String, (u32, u32))> {
