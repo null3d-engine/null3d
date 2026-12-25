@@ -10,6 +10,7 @@
 // it has, and the shadows come on everywhere else.
 import { expect, test } from '@playwright/test';
 import { PERMUTATION_RECEIVE_SHADOWS } from '../../packages/engine/src/generated/gpu.ts';
+import { test as declared } from '../lib/browser-test.js';
 import { differentShare, SKETCH_SIZE } from '../lib/images.ts';
 import {
 	CHANNEL,
@@ -44,18 +45,23 @@ const box = (picture: Buffer) =>
 		}),
 	);
 
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`the sun's shadows turn on past one box whose shadowed build is missing on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(SWITCH_TEST_LIMIT_MS);
-		const [before, after] = await switchWithBuildsGone(page, tier, {
-			sketch: 'shadow-switch-sketch.ts?coat=first',
-			from: { castShadows: false },
-			to: { castShadows: true },
-			files: /\/shaders-[^/]*coat-sheen[^/]*$/,
-			bit: PERMUTATION_RECEIVE_SHADOWS,
-		});
-		expect(differentShare(after, before, CHANNEL), 'the shadows').toBeGreaterThan(0.02);
-		expect(differentShare(box(after), box(before), CHANNEL), 'the box').toBe(0);
-	});
+// The page says of the build that is gone that it draws without it.
+declared.describe('with one build gone', () => {
+	declared.use({ expectedLostDraws: ['0x40000020'] });
+	for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+		declared(
+			`the sun's shadows turn on past one box whose shadowed build is missing on ${tier}`,
+			async ({ page }) => {
+				declared.setTimeout(SWITCH_TEST_LIMIT_MS);
+				const [before, after] = await switchWithBuildsGone(page, tier, {
+					sketch: 'shadow-switch-sketch.ts?coat=first',
+					from: { castShadows: false },
+					to: { castShadows: true },
+					files: /\/shaders-[^/]*coat-sheen[^/]*$/,
+					bit: PERMUTATION_RECEIVE_SHADOWS,
+				});
+				expect(differentShare(after, before, CHANNEL), 'the shadows').toBeGreaterThan(0.02);
+				expect(differentShare(box(after), box(before), CHANNEL), 'the box').toBe(0);
+			},
+		);
+});
