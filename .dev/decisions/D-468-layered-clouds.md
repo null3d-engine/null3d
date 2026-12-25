@@ -223,9 +223,10 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   frays over the last 20%. Each life brings a new tower to the cell, with its own place, width and
   height, so a dead tower is replaced instead of regrowing in place, and its footprint fades in at
   birth and out at death. Its surface breaks into lobes from the field's billow channel, and the
-  life pulses that carve three times, so the lobes swell and fray over a few seconds. The noise
-  erodes the column, so its sides and top billow. An old storm tower's top spreads into an anvil
-  whose spread stays inside its cell.
+  life pulses that carve three times, so the lobes swell and fray over a few seconds. Heads that
+  are too small for the march to draw add a small, even share to the extinction that a tower's
+  light reads. The noise erodes the column, so its sides and top billow. An old storm tower's top
+  spreads into an anvil whose spread stays inside its cell.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
   quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
