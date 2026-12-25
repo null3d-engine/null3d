@@ -243,11 +243,14 @@ fn small_angle(a: vec3f, b: vec3f) -> f32 {
     return length(a - b);
 }
 
+/// The least radius in pixels that a disc is drawn with.
+const DISC_LEAST: f32 = 1.25;
+
 /// The angular radius that a disc of angular `radius` is drawn with, for a pixel `width` radians
 /// wide. A disc near the size of a pixel or under it is drawn a little over a pixel in radius with
 /// its light spread over that, so its light holds steady while it moves between the pixels.
 fn disc_drawn(radius: f32, width: f32) -> f32 {
-    return max(radius, 1.25 * width);
+    return max(radius, DISC_LEAST * width);
 }
 
 /// The share of a pixel that a disc of angular `radius` covers, for a pixel `width` radians wide
@@ -261,7 +264,7 @@ const DISC_RIM: f32 = 8.0;
 
 /// The radii in pixels between which a disc goes over from its plain share of each pixel to the
 /// soft edge.
-const DISC_SOFT: vec2f = vec2f(2.0, 4.5);
+const DISC_SOFT: vec2f = vec2f(2.0, 2.5);
 
 /// The sky's color `sky` with a disc's `light` over it: the disc's mean light, where `cover` is
 /// its share of the pixel and `angle`, `radius` and `width` are those of [`disc_cover`], with a
@@ -276,7 +279,9 @@ const DISC_SOFT: vec2f = vec2f(2.0, 4.5);
 /// own hue, and the light over that is lost.
 ///
 /// A small disc has too few pixels inside its rim to hold that light. So each pixel takes its plain
-/// share of it, and the soft edge comes in smoothly as the disc grows.
+/// share of it, and the soft edge comes in smoothly as the disc grows. Every pixel that a plain
+/// share touches shows as white, so that disc is drawn half a pixel smaller with all its light, and
+/// shows at its true width.
 fn disc_over(
     sky: vec3f,
     light: vec3f,
@@ -291,9 +296,10 @@ fn disc_over(
         return sky;
     }
     let pixel = width / radius;
-    // A ramp of one pixel on a round edge covers a little more than the disc's own area.
-    let share = held(light * (DISC_SHARE / (1.0 + pixel * pixel / 12.0)), scale);
-    let plain = sky + share * cover;
+    let tight = max(radius - 0.5 * width, DISC_LEAST * width);
+    // The area of the smaller disc, with the little that a ramp of one pixel adds on a round edge.
+    let area = (tight * tight + width * width / 12.0) / (radius * radius);
+    let plain = sky + held(light * (DISC_SHARE / area), scale) * disc_cover(angle, tight, width);
     let soft = smoothstep(DISC_SOFT.x, DISC_SOFT.y, 1.0 / pixel);
     if soft <= 0.0 {
         return plain;
@@ -304,7 +310,7 @@ fn disc_over(
     let under = max(sky, vec3f(1e-9));
     let edge = under * pow(1.0 + rim / under, vec3f(cover));
     let inside = 1.0 - 0.5 * pixel;
-    let fade = min(inside, max(0.05, 0.75 * pixel));
+    let fade = min(inside, max(0.05, 0.3 * pixel));
     let body = 1.0 - smoothstep(inside - fade, inside, angle / radius);
     let middle = inside - 0.5 * fade;
     let part = middle * middle + 0.05 * fade * fade;
