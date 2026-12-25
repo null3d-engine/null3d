@@ -48,6 +48,15 @@ const runs = all
 		: listed;
 const presets = all || chosen ? ['high', 'ultra'] : ['low', 'medium', 'high', 'ultra'];
 
+/**
+ * The least time for one page, in milliseconds. A scene whose manifest entry gives the software GPU
+ * longer has its own time: on SwiftShader the grass at High and Ultra spends about 10 s on each
+ * change of its pipelines, once for HDR color and once for the 8-bit path, and the 4 cores of a CI
+ * runner took over 120 s.
+ */
+const PAGE_MS = 120_000;
+const pageMs = (run: (typeof runs)[number]) => Math.max(PAGE_MS, run.timeoutSeconds * 1000);
+
 /** The page of a run at a preset, with the switch that counts both measures. */
 function countedPath(path: string, preset: string): string {
 	const at = /([?&])preset=[a-z]+/.test(path)
@@ -59,7 +68,7 @@ function countedPath(path: string, preset: string): string {
 test(`the 8-bit path's estimate never finds the bounce light negligible where HDR color's measure finds that it shows`, async ({
 	page,
 }) => {
-	test.setTimeout(runs.length * presets.length * 130_000);
+	test.setTimeout(runs.reduce((sum, run) => sum + pageMs(run) + 10_000, 0) * presets.length);
 	const covered: string[] = [];
 	const missed: string[] = [];
 	const price: string[] = [];
@@ -68,7 +77,7 @@ test(`the 8-bit path's estimate never finds the bounce light negligible where HD
 	for (const run of runs)
 		for (const preset of presets) {
 			const name = `${run.test} at ${preset}`;
-			const result = await loadResult(page, countedPath(run.path, preset), 120_000);
+			const result = await loadResult(page, countedPath(run.path, preset), pageMs(run));
 			if (!result.ok) {
 				failed.push(`${name}: ${failureText(result)}`);
 				continue;
