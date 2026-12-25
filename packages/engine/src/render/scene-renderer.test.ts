@@ -32,6 +32,7 @@ function fakeBackend() {
 			return this.building;
 		},
 		pendingBuilds: 0,
+		replaced: 0,
 		holdBuilds: false,
 		replayed: 0,
 		prepared: [] as number[],
@@ -103,6 +104,17 @@ describe('FrameReplay', () => {
 		places().fill(0);
 		replay.publishBuilds(0);
 		expect(Array.from(places())).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+	});
+
+	it('tells the sketch thread before each frame how many pipelines a new version replaced', () => {
+		const { slots, backend, replay } = setup();
+		replay.prepare(1);
+		replay.replay(1);
+		expect(Atomics.load(slots, Slot.PipelinesReplaced)).toBe(0);
+		// The frames of a view at rest are prepared and never replayed.
+		backend.replaced = 2;
+		replay.prepare(2);
+		expect(Atomics.load(slots, Slot.PipelinesReplaced)).toBe(2);
 	});
 
 	it('says how many builds are left while the first frame waits for them', () => {
@@ -561,6 +573,31 @@ describe('FrameReplay', () => {
 		};
 		replay.replayForCapture(list);
 		expect(waits).toEqual([true]);
+	});
+
+	it('waits before a capture for the new versions of what the frames draw with, which hold no frame', async () => {
+		const { slots, backend, replay, words } = setup();
+		Atomics.store(slots, Slot.DrawListAddress0, 400);
+		Atomics.store(slots, Slot.DrawListWords0, 10);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		words[100] = 0x0104;
+		words[103] = 5;
+		Atomics.store(slots, Slot.FramesTaken, 4);
+		const state = { building: true, replacing: true };
+		Object.defineProperties(backend, {
+			building: { get: () => state.building },
+			holding: { value: false },
+			replacing: { get: () => state.replacing },
+		});
+		let resolved = false;
+		const taken = replay.builtTaken().then((list) => {
+			resolved = true;
+			return list;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(resolved).toBe(false);
+		state.replacing = false;
+		expect((await taken).frame).toBe(4);
 	});
 
 	it('stops a capture that waits for builds when the renderer is destroyed', async () => {

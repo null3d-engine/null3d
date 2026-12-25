@@ -141,6 +141,8 @@ for (const mode of ['in steps', 'in the background'] as const)
 				backend.compileStep();
 				expect([backend.building, backend.pendingBuilds, links()]).toEqual([false, 0, before + 1]);
 			}
+			// The count tells a still view to start again with the new program.
+			expect([backend.replaced, backend.replacing]).toEqual([1, false]);
 		});
 
 		it('keeps the old program when the new WGSL has a fault or fails to load', async () => {
@@ -158,13 +160,14 @@ for (const mode of ['in steps', 'in the background'] as const)
 				expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
 				logged.mockRestore();
 			}
+			expect(backend.replaced).toBe(0);
 		});
 
 		it('replaces a swap still loading with the next edit, and compiles only the last', async () => {
 			const { backend, images, links } = await setup();
 			const before = links();
 			images.setShader(TEMPLATE, shaderOf());
-			expect(backend.building).toBe(true);
+			expect([backend.building, backend.replacing]).toEqual([true, true]);
 			images.setShader(TEMPLATE, shaderOf());
 			expect([backend.building, backend.pendingBuilds]).toEqual([true, 1]);
 			images.addBuilds(TEMPLATE, 0, build);
@@ -174,5 +177,6 @@ for (const mode of ['in steps', 'in the background'] as const)
 				after = backend.building;
 			}
 			expect([after, backend.pendingBuilds, links()]).toEqual([false, 0, before + 1]);
+			expect(backend.replaced).toBe(1);
 		});
 	});

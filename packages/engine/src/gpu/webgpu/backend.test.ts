@@ -531,6 +531,20 @@ describe('WebGPUBackend', () => {
 		}
 	});
 
+	it('counts a pipeline whose build with soft edges took over from its hard one', async () => {
+		const { backend, built, soften } = await receiving();
+		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
+		backend.prepare(words, 0, words.length);
+		await built();
+		expect(backend.replaced).toBe(0);
+		soften();
+		for (let tries = 0; backend.replaced === 0 && tries < 200; tries++) {
+			await built();
+			await Bun.sleep(5);
+		}
+		expect(backend.replaced).toBe(1);
+	});
+
 	it('keeps a pipeline whose build for the soft shadow edges the loaded set lacks', async () => {
 		const missing: number[] = [];
 		receiveMissingVariants((_, word) => missing.push(word));
@@ -551,6 +565,7 @@ describe('WebGPUBackend', () => {
 		await Bun.sleep(50);
 		await built();
 		expect(renderPipelines[1]).toBe(old);
+		expect(backend.replaced).toBe(0);
 		expect([missing, logged.mock.calls]).toEqual([[G.PERMUTATION_RECEIVE_SHADOWS], []]);
 		logged.mockRestore();
 		receiveMissingVariants();
