@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import type { Rollup } from 'vite';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fixture } from '../../../tools/lib/fixture';
 import {
-	emitParagraphTables,
+	planParagraphTable,
 	rewriteCopyFile,
 	rewriteTableImports,
-	type TableModuleFile,
 	tableImportsOfFile,
+	tableNamesOf,
+	tablesOfImports,
 } from './paragraphs';
 
 /** A device module of the fixture, as the shader build writes it: it names its target's table. */
@@ -80,134 +80,83 @@ const hashOf = (source: string) => createHash('sha256').update(source).digest('h
 const tableFile = (kind: string, source: string) =>
 	`shader-paragraphs-${kind}-${hashOf(source)}.js`;
 
-/** A module of a fixture, as the streamed shader step copies it. */
-const copyOf = (path: string, folder = root): TableModuleFile => ({
-	file: join(folder, path),
-	source: join(folder, path),
-	module: path,
-});
+/** The path of a file of the fixture's shader set. */
+const inSet = (name: string) => join(root, 'engine/generated', name);
 
-/** A plugin context that records what the plugin emits, and throws on a build error. */
-function context(emitted: { fileName: string; source: string }[]) {
-	return {
-		emitFile(file: { fileName: string; source: unknown }) {
-			emitted.push({ fileName: file.fileName, source: String(file.source) });
-			return 'reference';
-		},
-		error(message: string): never {
-			throw new Error(message);
-		},
-	} as unknown as Rollup.PluginContext;
-}
+/** The tables that a device module of the fixture imports, by stem, each kept whole. */
+const tablesOf = (name: string, source = inSet(name)) =>
+	tablesOfImports(tableImportsOfFile(inSet(name)), name, source, (path) =>
+		planParagraphTable(path),
+	);
 
-/** Emits the tables of `copies` into the assets folder and gives the files that it emitted. */
-function emit(copies: TableModuleFile[], narrow = false) {
-	const emitted: { fileName: string; source: string }[] = [];
-	const result = emitParagraphTables.call(context(emitted), { copies, folder: 'assets', narrow });
-	return { emitted, ...result };
-}
+/** The final file names of the tables that a device module of the fixture imports. */
+const tableNames = (name: string) => [...tablesOf(name).values()].map((table) => table.name);
 
-describe('emitParagraphTables', () => {
-	it("emits the table at a name that hashes its content, in the copies' folder", () => {
-		const { emitted, plan, tables } = emit([copyOf('engine/generated/shaders-skinning-wgsl.js')]);
-		const table = `assets/${tableFile('wgsl', TABLE)}`;
-		expect(emitted).toEqual([{ fileName: table, source: TABLE }]);
-		expect([...tables.keys()]).toEqual([table]);
-		expect(plan.get(join(root, 'engine/generated/shader-paragraphs-wgsl.js'))?.name).toBe(
-			tableFile('wgsl', TABLE),
-		);
+describe('planParagraphTable', () => {
+	it('keeps a table whole without a list, at a name that hashes its content', () => {
+		const table = planParagraphTable(inSet('shader-paragraphs-wgsl.js'));
+		expect(table.name).toBe(tableFile('wgsl', TABLE));
+		expect(table.source.toString('utf8')).toBe(TABLE);
+		expect(table.exports.size).toBe(800);
 	});
 
-	it('emits every table that a module of a feature family names', () => {
-		const { emitted } = emit([copyOf('engine/generated/shaders-skinning-wgsl-morph.js')]);
-		expect(emitted.map((file) => file.fileName).sort()).toEqual(
+	it('keeps only the paragraphs that a list gives, and names the table by what is left', () => {
+		const table = planParagraphTable(inSet('shader-paragraphs-wgsl.js'), new Set(['SHARED_0']));
+		expect(table.source.toString('utf8')).toBe(shared(0));
+		expect(table.name).toBe(tableFile('wgsl', shared(0)));
+		expect([...table.exports]).toEqual(['SHARED_0']);
+	});
+});
+
+describe('tableNamesOf', () => {
+	it('joins the names that every module takes from each table', () => {
+		const names = tableNamesOf(
 			[
-				`assets/${tableFile('wgsl-morph', MORPH_TABLE)}`,
-				`assets/${tableFile('wgsl', TABLE)}`,
-			].sort(),
+				'shaders-skinning-wgsl.js',
+				'shaders-skinning-wgsl-missing.js',
+				'shaders-skinning-wgsl-morph.js',
+				'shaders-glsl.js',
+			].map(inSet),
 		);
+		expect([...names]).toEqual([
+			['shader-paragraphs-wgsl', new Set(['SHARED_0', 'SHARED_999'])],
+			['shader-paragraphs-wgsl-morph', new Set(['MORPH_SHARED_0'])],
+		]);
+	});
+});
+
+describe('tablesOfImports', () => {
+	it('gives every table that a module of a feature family names', () => {
+		expect(tableNames('shaders-skinning-wgsl-morph.js')).toEqual([
+			tableFile('wgsl', TABLE),
+			tableFile('wgsl-morph', MORPH_TABLE),
+		]);
 	});
 
 	it('reads past a first import too long for the first window', () => {
-		const { emitted } = emit([copyOf('engine/generated/shaders-skinning-wgsl-long.js')]);
-		expect(emitted.map((file) => file.fileName).sort()).toEqual(
-			[
-				`assets/${tableFile('wgsl-morph', MORPH_TABLE)}`,
-				`assets/${tableFile('wgsl', TABLE)}`,
-			].sort(),
-		);
+		expect(tableNames('shaders-skinning-wgsl-long.js')).toEqual([
+			tableFile('wgsl', TABLE),
+			tableFile('wgsl-morph', MORPH_TABLE),
+		]);
 	});
 
 	it('follows a table whose name carries the bits that a device fixes', () => {
-		const { emitted } = emit([copyOf('engine/generated/shaders-skinning-glsl-half.js')]);
-		expect(emitted.map((file) => file.fileName)).toEqual([
-			`assets/${tableFile('glsl-half', TABLE)}`,
-		]);
+		expect(tableNames('shaders-skinning-glsl-half.js')).toEqual([tableFile('glsl-half', TABLE)]);
 	});
 
-	it('emits a table once however many modules name it', () => {
-		const { emitted } = emit([
-			copyOf('engine/generated/shaders-skinning-wgsl.js'),
-			copyOf('engine/generated/shaders-skinning-wgsl-morph.js'),
-		]);
-		expect(emitted.map((file) => file.fileName).sort()).toEqual(
-			[
-				`assets/${tableFile('wgsl-morph', MORPH_TABLE)}`,
-				`assets/${tableFile('wgsl', TABLE)}`,
-			].sort(),
-		);
+	it('gives no table for a module that names none', () => {
+		expect(tableNames('shaders-glsl.js')).toEqual([]);
 	});
 
-	it('emits no table for a module that names none', () => {
-		const { emitted, tables } = emit([copyOf('engine/generated/shaders-glsl.js')]);
-		expect(emitted).toEqual([]);
-		expect(tables.size).toBe(0);
+	it('throws when the engine holds no such table', () => {
+		expect(() =>
+			tablesOf('shaders-skinning-wgsl.js', join(root, 'absent/shaders-skinning-wgsl.js')),
+		).toThrow('shaders-skinning-wgsl.js imports shader-paragraphs-wgsl.js');
 	});
 
-	it('keeps only the paragraphs that the importing modules name, in a narrowed build', () => {
-		const { emitted } = emit([copyOf('engine/generated/shaders-skinning-wgsl.js')], true);
-		expect(emitted).toHaveLength(1);
-		expect(emitted[0]?.source).toBe(shared(0));
-	});
-
-	it('fails the build when the engine holds no such table', () => {
-		const copy: TableModuleFile = {
-			file: join(root, 'engine/generated/shaders-skinning-wgsl.js'),
-			source: join(root, 'absent/shaders-skinning-wgsl.js'),
-			module: 'absent/shaders-skinning-wgsl.js',
-		};
-		expect(() => emit([copy])).toThrow(
-			'absent/shaders-skinning-wgsl.js imports shader-paragraphs-wgsl.js',
-		);
-	});
-
-	it('fails the build when a module imports a name that its table does not export', () => {
-		expect(() => emit([copyOf('engine/generated/shaders-skinning-wgsl-missing.js')])).toThrow(
-			/engine\/generated\/shaders-skinning-wgsl-missing\.js imports SHARED_999 from shader-paragraphs-wgsl\.js/,
-		);
-	});
-
-	it('changes the name of a table whose content changes, and no other name', () => {
-		const changed = fixture({
-			'engine/generated/shaders-skinning-wgsl.js': MODULE,
-			'engine/generated/shaders-skinning-glsl-half.js': HALF_MODULE,
-			'engine/generated/shader-paragraphs-wgsl.js': `${TABLE}export const SHARED_NEW = \`x\`;\n`,
-			'engine/generated/shader-paragraphs-glsl-half.js': TABLE,
-		});
-		const names = (folder: string) =>
-			emit([
-				copyOf('engine/generated/shaders-skinning-wgsl.js', folder),
-				copyOf('engine/generated/shaders-skinning-glsl-half.js', folder),
-			]).emitted.map((file) => file.fileName);
-		const before = names(root);
-		const after = names(changed);
-		const nameOf = (list: string[], stem: string) =>
-			list.find((name) => basename(name).startsWith(stem));
-		expect(nameOf(before, 'shader-paragraphs-wgsl-')).not.toEqual(
-			nameOf(after, 'shader-paragraphs-wgsl-'),
-		);
-		expect(nameOf(before, 'shader-paragraphs-glsl-half-')).toEqual(
-			nameOf(after, 'shader-paragraphs-glsl-half-'),
+	it('throws when a module imports a name that its table does not export', () => {
+		expect(() => tablesOf('shaders-skinning-wgsl-missing.js')).toThrow(
+			'shaders-skinning-wgsl-missing.js imports SHARED_999 from shader-paragraphs-wgsl.js, and that table does not export it.',
 		);
 	});
 });
@@ -244,7 +193,7 @@ ${body}
 		const hash = rewriteCopyFile(
 			source,
 			target,
-			new Map([['shader-paragraphs-wgsl', 'shader-paragraphs-wgsl-1a2b3c4d.js']]),
+			new Map([['shader-paragraphs-wgsl', { name: 'shader-paragraphs-wgsl-1a2b3c4d.js' }]]),
 		);
 		const written = readFileSync(target);
 		expect(written.toString('utf8')).toBe(`// Generated by the shader build.
@@ -254,6 +203,14 @@ ${body}
 `);
 		expect(written.length).toBeGreaterThan(3 * 1024 * 1024);
 		expect(hash).toBe(createHash('sha256').update(written).digest('hex').slice(0, 8));
+	});
+
+	it('throws for a file that names no import', () => {
+		const target = join(root, 'unwritten.js');
+		expect(() => rewriteCopyFile(inSet('shaders-glsl.js'), target, new Map())).toThrow(
+			'imports no table of paragraphs',
+		);
+		expect(existsSync(target)).toBe(false);
 	});
 });
 
@@ -265,8 +222,8 @@ describe('rewriteTableImports', () => {
 			rewriteTableImports(
 				text,
 				new Map([
-					['shader-paragraphs-wgsl', 'shader-paragraphs-wgsl-aaaaaaaa.js'],
-					['shader-paragraphs-wgsl-morph', 'shader-paragraphs-wgsl-morph-bbbbbbbb.js'],
+					['shader-paragraphs-wgsl', { name: 'shader-paragraphs-wgsl-aaaaaaaa.js' }],
+					['shader-paragraphs-wgsl-morph', { name: 'shader-paragraphs-wgsl-morph-bbbbbbbb.js' }],
 				]),
 			),
 		).toBe(

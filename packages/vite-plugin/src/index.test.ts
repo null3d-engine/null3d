@@ -1533,6 +1533,28 @@ export const FILES = {
 			expect(page).toContain(unlisted as string);
 		});
 
+		it("keeps the module without builds in the start's files, whatever feature it stands for", async () => {
+			// One such module stands for the files of many features, so it belongs to none of them.
+			const root = realpathSync(listedProject('0x00000000\n'));
+			const before = process.env[ENGINE_SHADERS_ENV];
+			process.env[ENGINE_SHADERS_ENV] = root;
+			try {
+				await buildListed(root);
+			} finally {
+				if (before === undefined) delete process.env[ENGINE_SHADERS_ENV];
+				else process.env[ENGINE_SHADERS_ENV] = before;
+			}
+			const list = JSON.parse(readFileSync(join(root, 'dist', FILES_LIST), 'utf8')) as {
+				start: string[];
+				features: Record<string, string[]>;
+			};
+			const unlisted = /^assets\/shaders-unlisted-[0-9a-f]{8}\.js$/;
+			expect(list.start.filter((name) => unlisted.test(name))).toHaveLength(1);
+			expect(Object.values(list.features).flat()).not.toContainEqual(
+				expect.stringMatching(unlisted),
+			);
+		});
+
 		it('names the listed words in the module that the engine reads them from', async () => {
 			const { out } = await buildListed(listedProject('0x00000010\n0x00000000\n0x00000004\n'));
 			const page = [...assetsOf(out)]
@@ -1783,6 +1805,221 @@ export const other = () => new URL('./shaders-other.js', import.meta.url);
 		// The other table and the module that imports it keep their names.
 		expect(nameOf(after.names, otherTable)).toBe(nameOf(before.names, otherTable));
 		expect(nameOf(after.names, otherCopy)).toBe(nameOf(before.names, otherCopy));
+	});
+
+	describe('names each script that names a shader copy after the copy', () => {
+		/** A device module in the shader build's form, with the build of one permutation word. */
+		const deviceModule = (word: number) =>
+			`import { SHARED_${word} } from './shader-paragraphs-glsl.js';
+
+export const SHADERS = {
+\tlit: {
+\t\tbuild_${word}: {
+\t\t\tpermutation: ${word},
+\t\t\tglsl: { main: \`\${SHARED_${word}}\` },
+\t\t},
+\t},
+};
+`;
+
+		/**
+		 * A project whose page and two workers load device modules of one set, with `text` in the
+		 * paragraph of word 16. The first worker reaches the module of word 0 alone, and its build
+		 * names its scripts before the page reaches the module of word 16. No list below names
+		 * word 64.
+		 */
+		const project = (text: string) =>
+			fixture({
+				'package.json': '{"name":"demo","private":true}',
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'list.txt': '0x00000000\n0x00000010\n',
+				'shaders-start.ts':
+					"export const start = () => new URL('./shaders-glsl.js', import.meta.url);\n",
+				'shaders-skin.ts':
+					"export const skin = () => new URL('./shaders-skinning-glsl.js', import.meta.url);\n",
+				'shaders-glsl.js': deviceModule(0),
+				'shaders-skinning-glsl.js': deviceModule(16),
+				'shaders-morph-glsl.js': deviceModule(64),
+				'shader-paragraphs-glsl.js': `export const SHARED_0 = \`// stable\`;
+export const SHARED_16 = \`// ${text}\`;
+export const SHARED_64 = \`// unlisted\`;
+`,
+				'shader-permutations.ts':
+					"export const LISTED_PERMUTATIONS: readonly number[] | null = null;\nexport const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = null;\n",
+				'first.ts': "import { start } from './shaders-start.ts';\nconsole.log('first', start());\n",
+				'second.ts': "import { skin } from './shaders-skin.ts';\nconsole.log('second', skin());\n",
+				'main.js': `import { skin } from './shaders-skin.ts';
+new Worker(new URL('./first.ts', import.meta.url), { type: 'module' });
+new Worker(new URL('./second.ts', import.meta.url), { type: 'module' });
+console.log('page', skin());
+`,
+			});
+
+		/** Builds `root` and gives the text of each file in the output's assets folder, by its name. */
+		async function filesOf(root: string, list?: string, sourcemap?: boolean | 'inline') {
+			const plugins = [null3d(list === undefined ? {} : { shaders: { list } })];
+			await build({ root, logLevel: 'silent', configFile: false, build: { sourcemap }, plugins });
+			const folder = join(root, 'dist/assets');
+			return new Map(
+				readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]),
+			);
+		}
+
+		/** The name of the one script that holds `text`. */
+		const scriptWith = (files: Map<string, string>, text: RegExp) => {
+			const names = [...files].flatMap(([name, code]) =>
+				name.endsWith('.js') && text.test(code) ? [name] : [],
+			);
+			expect(names).toHaveLength(1);
+			return names[0] as string;
+		};
+
+		const SCRIPTS = [/log\([`'"]first/, /log\([`'"]second/, /log\([`'"]page/];
+
+		it.each([
+			['without a list', undefined, false],
+			['with a list', 'list.txt', false],
+			['with a list and map files', 'list.txt', true],
+			['with a list and inline maps', 'list.txt', 'inline'],
+		] as const)('%s, when only the text of a table changes', async (_, list, sourcemap) => {
+			const before = await filesOf(project('one'), list, sourcemap);
+			const after = await filesOf(project('two'), list, sourcemap);
+			for (const script of SCRIPTS)
+				expect(scriptWith(after, script)).not.toBe(scriptWith(before, script));
+			// A name that both builds write holds the same bytes in both, so a host may keep it.
+			for (const [name, text] of before) if (after.has(name)) expect(after.get(name)).toBe(text);
+			// Each address in a script leads to a file of its own build.
+			for (const files of [before, after])
+				for (const script of SCRIPTS) {
+					const text = files.get(scriptWith(files, script)) ?? '';
+					const copy = text.match(/shaders-[a-z-]*glsl-[0-9a-f]{8}\.js/)?.[0] as string;
+					expect(files.has(copy)).toBe(true);
+					const table = files.get(copy)?.match(/shader-paragraphs-glsl-[0-9a-f]{8}\.js/)?.[0];
+					expect(files.has(table as string)).toBe(true);
+				}
+		});
+
+		it('gives a listed table the paragraphs of every listed build of its set', async () => {
+			// The worker's build names the table before the page reaches the module of word 16, so
+			// the table's content follows the set and the list, not what the build has reached.
+			const files = await filesOf(project('one'), 'list.txt');
+			const tables = [...files].filter(([name]) => name.startsWith('shader-paragraphs-'));
+			expect(tables).toHaveLength(1);
+			const [name, text] = tables[0] as [string, string];
+			expect(name).toBe(`shader-paragraphs-glsl-${hashOf(text)}.js`);
+			expect(text).toContain('SHARED_0 ');
+			expect(text).toContain('SHARED_16 ');
+			expect(text).not.toContain('SHARED_64');
+			const copies = [...files].filter(([file]) => /^shaders-.*glsl-/.test(file));
+			expect(copies).toHaveLength(2);
+			for (const [file, code] of copies) {
+				expect(file).toContain(`-${hashOf(code)}.js`);
+				expect(code).toContain(`./${name}`);
+			}
+		});
+
+		it('reads past a broken module that no script names', async () => {
+			const root = project('one');
+			writeFileSync(join(root, 'shaders-broken-glsl.js'), 'permutation: 0,\npermutation: 64,\n{{{');
+			const files = await filesOf(root, 'list.txt');
+			expect([...files.keys()].some((name) => name.includes('broken'))).toBe(false);
+		});
+
+		it('gives a script a new name when the assets folder moves', async () => {
+			const scripts = async (assetsDir: string) => {
+				const root = project('one');
+				const output = { entryFileNames: 'js/[name]-[hash].js' };
+				await build({
+					root,
+					logLevel: 'silent',
+					configFile: false,
+					build: { assetsDir, rollupOptions: { output } },
+					worker: { rollupOptions: { output } },
+					plugins: [null3d()],
+				});
+				return new Set(readdirSync(join(root, 'dist/js')));
+			};
+			const before = await scripts('assets');
+			const after = await scripts('files');
+			expect(before.size).toBe(3);
+			expect([...after].filter((name) => before.has(name))).toEqual([]);
+		});
+
+		it.each([undefined, 'list.txt'])(
+			'in a build that watches, whose workers keep their bundles, with the list %p',
+			async (list) => {
+				const root = project('one');
+				// The first worker alone names the module of word 0.
+				const watcher = (await build({
+					root,
+					logLevel: 'silent',
+					configFile: false,
+					build: { watch: {} },
+					plugins: [null3d(list === undefined ? {} : { shaders: { list } })],
+				})) as Rollup.RollupWatcher;
+				let ended = 0;
+				let failure: unknown;
+				watcher.on('event', (event) => {
+					if (event.code === 'ERROR') failure = event.error;
+					if (event.code === 'END') ended++;
+				});
+				/** Waits for a build past the first `count`, then checks each address in each script. */
+				const nextBuild = async (count: number) => {
+					while (ended <= count && failure === undefined) await Bun.sleep(20);
+					expect(failure).toBeUndefined();
+					const folder = join(root, 'dist/assets');
+					const files = new Map(
+						readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]),
+					);
+					for (const script of SCRIPTS) {
+						const text = files.get(scriptWith(files, script)) ?? '';
+						const copy = text.match(/shaders-[a-z-]*glsl-[0-9a-f]{8}\.js/)?.[0] as string;
+						expect([copy, files.has(copy)]).toEqual([copy, true]);
+						const table = files.get(copy)?.match(/shader-paragraphs-glsl-[0-9a-f]{8}\.js/)?.[0];
+						expect(files.has(table as string)).toBe(true);
+					}
+					return files;
+				};
+				/** Writes `text` to the project's file `name`, and gives the files of the next build. */
+				const edited = async (name: string, text: string) => {
+					// The watcher compares times, so an edit comes a moment after the build it follows.
+					await Bun.sleep(100);
+					const count = ended;
+					writeFileSync(join(root, name), text);
+					return nextBuild(count);
+				};
+				try {
+					const first = await nextBuild(0);
+					const main = readFileSync(join(root, 'main.js'), 'utf8');
+					// Neither worker builds again, and the copy that only a worker names stays.
+					const second = await edited('main.js', `${main}console.log('more');\n`);
+					const worker = SCRIPTS[0] as RegExp;
+					expect(scriptWith(second, worker)).toBe(scriptWith(first, worker));
+					const table = readFileSync(join(root, 'shader-paragraphs-glsl.js'), 'utf8');
+					const third = await edited('shader-paragraphs-glsl.js', table.replace('one', 'two'));
+					expect(scriptWith(third, worker)).not.toBe(scriptWith(second, worker));
+					if (list === undefined) return;
+					const fourth = await edited(list, '0x00000000\n0x00000010\n0x00000040\n').catch(
+						(error) => error,
+					);
+					// No module that a script names holds word 64, so the new list fails the build.
+					expect(String(failure)).toContain('names 0x00000040');
+					expect(fourth).toBeInstanceOf(Error);
+				} finally {
+					await watcher.close();
+				}
+			},
+			20_000,
+		);
+
+		it('fails for a listed word whose only build is in a module that no script names', async () => {
+			// The table's plan reads the module of word 64, but the build does not copy it.
+			const root = project('one');
+			writeFileSync(join(root, 'list.txt'), '0x00000000\n0x00000010\n0x00000040\n');
+			await expect(filesOf(root, 'list.txt')).rejects.toThrow(
+				/list\.txt names 0x00000040, which no shader build of this project holds/,
+			);
+		});
 	});
 
 	it('fails the build when a module imports a name that its table does not export', async () => {
