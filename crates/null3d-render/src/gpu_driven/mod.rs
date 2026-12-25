@@ -2278,32 +2278,19 @@ impl GpuDrivenRenderer {
         let skinned_appear =
             self.skinning
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
-        // The lit templates switch to or from their builds that shade area lights.
-        let area_switched = self
-            .settings
-            .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
-        let clouds_switched = self
-            .settings
-            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
-        let shadows_switched = self.settings.object_shading.step(
+        let objects_switched = self.settings.step_objects(
             shadows,
             at_once,
             lost,
             &self.pipelines,
             input.pipelines_built,
         );
-        let parallax_switched = self
-            .settings
-            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let objects_changed = particles_changed
-            || clouds_switched
-            || shadows_switched
-            || parallax_switched
+            || objects_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
             || !self.layout.built
-            || area_switched
             || passes != self.layouts_shadowed
             || outlines != self.layouts_outlined
             || scatters != self.layouts_scattered
@@ -3512,7 +3499,7 @@ impl GpuDrivenRenderer {
             )?;
         }
         self.cascade_frames = [None; MAX_CASCADES];
-        let read = self.settings.object_shading.drawn();
+        let read = self.settings.object_shading.drawn().shadows;
         if shadow.is_none() && self.cascades_held && read {
             // Receivers of point and spot light shadows read the cascades too: none now.
             let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;

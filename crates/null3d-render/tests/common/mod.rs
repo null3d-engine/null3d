@@ -269,7 +269,7 @@ impl<B: FrameBuilder> World<B> {
     }
 
     /// Adds a light of `light_kind`, and returns its object and its row in the light table.
-    fn add_light(&mut self, light_kind: u32, position: [f32; 3], range: f32) -> (Handle, u32) {
+    pub fn add_light(&mut self, light_kind: u32, position: [f32; 3], range: f32) -> (Handle, u32) {
         let object = self.scene.reserve().unwrap();
         self.scene.set_position(object, position).unwrap();
         // A quarter turn back about X points the light's -Z axis straight down.

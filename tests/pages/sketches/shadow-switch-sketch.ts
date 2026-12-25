@@ -1,9 +1,12 @@
 // Boxes on a floor in the sun, for the test that switches the sun's shadows during play.
-// `?casters=none` lets the boxes receive shadows and cast none.
+// `?casters=none` lets the boxes receive shadows and cast none. `?coat=first` gives the first box a
+// clear coat, so that its shader builds come in files of their own.
 import { defineSketch } from '@null3d/engine';
 import { followQuality } from '../lib/follow-quality';
 
-const casts = new URL(import.meta.url).searchParams.get('casters') !== 'none';
+const params = new URL(import.meta.url).searchParams;
+const casts = params.get('casters') !== 'none';
+const coat = params.get('coat') === 'first';
 
 export default defineSketch(({ scene, geometry, materials, page, quality }) => {
 	followQuality({ page, quality, scene }, import.meta.url);
@@ -23,7 +26,7 @@ export default defineSketch(({ scene, geometry, materials, page, quality }) => {
 	for (const [i, color] of ['#b0483a', '#4a7f58', '#3f6390'].entries())
 		scene.createMesh({
 			mesh,
-			material: materials.standard({ color, roughness: 0.7 }),
+			material: materials.standard({ color, roughness: 0.7, clearcoat: coat && i === 0 ? 0.5 : 0 }),
 			position: [(i - 1) * 2.8, 1, 0],
 			castShadows: casts,
 			receiveShadows: true,

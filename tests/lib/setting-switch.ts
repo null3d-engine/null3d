@@ -31,7 +31,7 @@ export interface SettingSwitch {
 const PAGE_LIMIT_MS = 60_000;
 export const SWITCH_TEST_LIMIT_MS = 3 * PAGE_LIMIT_MS;
 /** The most that a channel may differ for two pixels to count as the same. */
-const CHANNEL = 8;
+export const CHANNEL = 8;
 /** The share of pixels that may differ between two pictures of one state. */
 const MAX_DIFFERENT = 0.002;
 
@@ -43,11 +43,15 @@ const addressOf = (tier: string, sketch: string, start: object, changed?: object
 		...(changed && { to: JSON.stringify(changed) }),
 	})}`;
 
-async function drawn(page: Page): Promise<SettingSwitchResult & { drawn: Buffer[] }> {
+/** The page's result, where frames may leave draws out if `skips`. */
+async function drawn(
+	page: Page,
+	skips = false,
+): Promise<SettingSwitchResult & { drawn: Buffer[] }> {
 	const found = await pageResult<SettingSwitchResult>(page, PAGE_LIMIT_MS);
 	expect(found.error).toBeUndefined();
 	expect(found.failures).toEqual([]);
-	expect(found.skippedDraws, 'the draws that frames skipped').toBe(0);
+	if (!skips) expect(found.skippedDraws, 'the draws that frames skipped').toBe(0);
 	return { ...found, drawn: found.pictures.map((pixels) => Buffer.from(pixels, 'base64')) };
 }
 
@@ -105,6 +109,40 @@ export async function switchWithFilesGone(
 	const missed = warnings.slice(before).filter((text) => text.includes('could not download'));
 	expect(missed.length, 'the warnings of the missing files').toBeGreaterThan(0);
 	expect(new Set(missed).size, 'each warning comes once').toBe(missed.length);
+}
+
+/**
+ * Changes the settings on `tier`, where the shader files that `files` names lack every build with
+ * the permutation bit `bit`, as after a build with a shader list that is too short. Returns the
+ * pictures before the change and after it. The console warns of each missing build once.
+ */
+export async function switchWithBuildsGone(
+	page: Page,
+	tier: 'webgpu' | 'compat' | 'webgl2',
+	{ sketch, from, to, files, bit }: Required<Omit<SettingSwitch, 'shows'>> & { bit: number },
+): Promise<[Buffer, Buffer]> {
+	const warnings: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('which the shader list lacks')) warnings.push(message.text());
+	});
+	await routeUntilEnded(page.context(), files, async (route) => {
+		const response = await route.fetch();
+		const body = (await response.text()).replace(/permutation: (\d+)/g, (entry, word) =>
+			Number(word) & bit ? 'permutation: -1' : entry,
+		);
+		await route.fulfill({ response, body });
+	});
+	await page.goto(addressOf(tier, sketch, from, to));
+	await reached(page, 'drawn');
+	expect(warnings, 'the missing builds before the change').toEqual([]);
+	await sendOn(page);
+	await reached(page, 'switched');
+	await sendOn(page);
+	const pictures = (await drawn(page, true)).drawn as [Buffer, Buffer];
+	endRoutes(page);
+	expect(warnings.length, 'the warnings of the missing builds').toBeGreaterThan(0);
+	expect(new Set(warnings).size, 'each warning comes once').toBe(warnings.length);
+	return pictures;
 }
 
 /** Changes the settings on `tier` as `change` says, with the files that it asks for held back. */

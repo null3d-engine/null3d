@@ -503,7 +503,7 @@ The engine lights each pixel with the point and spot lights of its cluster only,
 
 The camera lists up to 1,024 point and spot lights in a frame, the ones nearest to it, and up to 128 in each cluster.
 
-Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs)).
+Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([switches.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/switches.rs)).
 
 - The quality preset's `areaLights` caps how many shade in a frame, the ones that give the camera the most light first. The caps are 4 on Low, 8 on Medium, 16 on High and 32 on Ultra.
 - A light that crosses the cap fades over 8 frames, and while it fades, it shades beside the lights that the cap keeps.
