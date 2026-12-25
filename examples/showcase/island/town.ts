@@ -10,7 +10,6 @@ import {
 	type Material,
 	type MeshGeometry,
 	math,
-	type Object3D,
 	type PointLight,
 	quat,
 	type SketchContext,
@@ -36,6 +35,7 @@ import {
 import { bareness } from './cliff-shape';
 import { CLIFFS_MODEL, loadCliffs, standCliffs } from './cliffs';
 import { dirtMesh } from './dirt';
+import { type BuildArrays, Form, type FormOptions, row, shared } from './forms';
 import { createFountain, STREAMS, stainStreams } from './fountain';
 import { addGardenSoil, type Garden, gardenWalls, houseGardens, type Place } from './gardens';
 import { FOOTPATHS, FOUNTAIN_WATER, footpath, STAIR_HALF, underChurch, WAY_HALF } from './ground';
@@ -2059,25 +2059,6 @@ const COURT_WALK_LIFT = 0.06;
  */
 const COURT_WALK_MITER = 1.6;
 
-/** Writes one row of a batch: its place, its turn, and optionally its color and its size. */
-function row(
-	batch: InstanceBatch,
-	k: number,
-	x: number,
-	y: number,
-	z: number,
-	yaw: number,
-	color?: readonly number[],
-	scale = 1,
-): void {
-	const turn = quat.create();
-	quat.fromEuler(turn, 0, yaw, 0);
-	batch.positions.set([x, y, z], k * 3);
-	batch.rotations.set(turn, k * 4);
-	batch.scales.set([scale, scale, scale], k * 3);
-	if (color) batch.colors?.set(color, k * 4);
-}
-
 /** The meters that one copy of the road's grain and of the turf's grain covers. */
 const ROAD_GRAIN_TILE = 5;
 const TURF_GRAIN_TILE = 9;
@@ -2150,26 +2131,30 @@ function roadGrainMap({ textures }: SketchContext) {
 	});
 }
 
-/** The surfaces that the kit's meshes read: their maps, each as a material. */
+/** How a form of one copy draws, and where it stands. */
+interface OnceOptions extends FormOptions {
+	readonly position?: readonly [number, number, number];
+}
+
+/** The town's kit in the making: the painted surfaces that its forms wear, and the ways to add one. */
 interface Surfaces {
-	plaster: Material;
-	rubble: Material;
-	ashlar: Material;
-	tile: Material;
+	plaster: () => Material;
+	rubble: () => Material;
+	ashlar: () => Material;
+	tile: () => Material;
+	/** Plans a form of the town's kit over `count` copies, whose rows the caller then writes. */
+	readonly stand: (mesh: BuildArrays, count: number, options: FormOptions) => Form;
+	/** Plans a form of one copy, at its place. */
+	readonly once: (mesh: BuildArrays, options: OnceOptions) => Form;
 	/**
-	 * Dresses a code-built mesh in one of the town's scanned surfaces once the scans land.
-	 * Its vertex colors go on setting its tone.
+	 * Dresses a form in one of the town's scanned surfaces once the scans land. Its vertex colors go
+	 * on setting its tone.
 	 */
-	readonly later: (dressed: Dressed, name: ScanName, look?: TownSurface) => void;
+	readonly later: (dressed: Form, name: ScanName, look?: TownSurface) => void;
 }
 
 /** The rubble of the town's field walls, steps and terraces, whose own colors set its tone. */
 const WALL_STONE: TownSurface = { color: '#f0f0f0', hue: 0.6, drift: 0.4, climb: 0.12 };
-
-/** What a scanned surface dresses: a mesh. */
-interface Dressed {
-	setMaterial(material: Material): void;
-}
 
 /**
  * The error at which a house switches to its plain far mesh, which has no shutters or trim: past about
@@ -2209,26 +2194,20 @@ export const HOUSE_LOTS: readonly Lot[] = LOTS.filter((lot) => !WATERFRONT_LOTS.
 
 /** Stands one kind's walls and roofs over the lots given, and returns their two batches. */
 function standKitHouses(
-	ctx: SketchContext,
 	surfaces: Surfaces,
 	kind: (typeof HOUSE_KINDS)[number],
 	lots: readonly Lot[],
-): InstanceBatch[] {
+): Form[] {
 	if (lots.length === 0) return [];
-	const { scene, geometry } = ctx;
-	const mesh = geometry.fromArrays(finish(kind.walls));
-	mesh.setLevels([{ mesh: geometry.fromArrays(finish(kind.farWalls)), error: FAR_HOUSE_ERROR }]);
-	const w = scene.createInstances(mesh, lots.length, {
+	const w = surfaces.stand(() => finish(kind.walls), lots.length, {
+		far: { mesh: () => finish(kind.farWalls), error: FAR_HOUSE_ERROR },
 		material: kind.stone ? surfaces.rubble : surfaces.plaster,
-		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
-	const roofMesh = geometry.fromArrays(finish(kind.roof));
-	roofMesh.setLevels([{ mesh: geometry.fromArrays(finish(kind.farRoof)), error: FAR_HOUSE_ERROR }]);
-	const r = scene.createInstances(roofMesh, lots.length, {
+	const r = surfaces.stand(() => finish(kind.roof), lots.length, {
+		far: { mesh: () => finish(kind.farRoof), error: FAR_HOUSE_ERROR },
 		material: surfaces.tile,
-		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -2238,21 +2217,18 @@ function standKitHouses(
 		row(w, i, lot.x, lot.y, lot.z, lot.yaw, walls[Math.floor(tone) % walls.length]);
 		row(r, i, lot.x, lot.y, lot.z, lot.yaw, ROOFS[Math.floor(tone * 3) % ROOFS.length]);
 	});
-	w.markDirty();
-	r.markDirty();
 	return [w, r];
 }
 
 /** The code-built houses: each kind's batches, and the three harbour-front lots' batches apart. */
 interface KitHouses {
-	readonly byKind: readonly (readonly InstanceBatch[])[];
-	readonly waterfront: readonly InstanceBatch[];
+	readonly byKind: readonly (readonly Form[])[];
+	readonly waterfront: readonly Form[];
 }
 
-function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
-	const { scene, geometry } = ctx;
-	const byKind: InstanceBatch[][] = [];
-	const waterfront: InstanceBatch[] = [];
+function createHouses(surfaces: Surfaces): KitHouses {
+	const byKind: Form[][] = [];
+	const waterfront: Form[] = [];
 	HOUSE_KINDS.forEach((kind, k) => {
 		const lots = LOTS.filter((lot) => lot.kind === k);
 		if (lots.length === 0) {
@@ -2261,7 +2237,6 @@ function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
 		}
 		byKind.push(
 			standKitHouses(
-				ctx,
 				surfaces,
 				kind,
 				lots.filter((lot) => !WATERFRONT_LOTS.includes(lot)),
@@ -2269,7 +2244,6 @@ function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
 		);
 		waterfront.push(
 			...standKitHouses(
-				ctx,
 				surfaces,
 				kind,
 				lots.filter((lot) => WATERFRONT_LOTS.includes(lot)),
@@ -2279,32 +2253,19 @@ function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
 	GARDEN_KINDS.forEach((kind, k) => {
 		const lots = LOTS.filter((lot) => lot.garden === k);
 		if (lots.length === 0) return;
-		const stand = (mesh: Build, material: Material): InstanceBatch => {
-			const batch = scene.createInstances(geometry.fromArrays(finish(mesh)), lots.length, {
-				material,
-				colors: true,
+		const stand = (mesh: Build): Form => {
+			const form = surfaces.stand(() => finish(mesh), lots.length, {
+				material: surfaces.rubble,
 				castShadows: true,
 				receiveShadows: true,
 			});
 			lots.forEach((lot, i) => {
-				row(batch, i, lot.x, lot.y, lot.z, lot.yaw);
+				row(form, i, lot.x, lot.y, lot.z, lot.yaw);
 			});
-			batch.markDirty();
-			return batch;
+			return form;
 		};
-		stand(kind.mesh, surfaces.rubble);
-		// A batch keeps the material that it is made with, so the walls stand again in the scanned stone.
-		let walls = stand(kind.walls, surfaces.rubble);
-		surfaces.later(
-			{
-				setMaterial(material) {
-					walls.destroy();
-					walls = stand(kind.walls, material);
-				},
-			},
-			'rubble',
-			WALL_STONE,
-		);
+		stand(kind.mesh);
+		surfaces.later(stand(kind.walls), 'rubble', WALL_STONE);
 	});
 	return { byKind, waterfront };
 }
@@ -2516,12 +2477,12 @@ function createSquare(
 	ctx: SketchContext,
 	surfaces: Surfaces,
 ): {
-	church: Object3D[];
+	church: Form[];
 	churchY: number;
-	furniture: InstanceBatch[];
+	furniture: Form[];
 	fountain: ReturnType<typeof createFountain>;
 } {
-	const { scene, geometry, materials } = ctx;
+	const { materials } = ctx;
 	const { x, z } = SQUARE;
 	const y = groundHeight(x, z);
 	const top = y + DRAPE;
@@ -2584,17 +2545,19 @@ function createSquare(
 	border(0, cols + 1, rows, -1, 0);
 	border(cols, cols + 1, rows, 1, 0);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays({
+		surfaces.once(
+			() => ({
 				...floor,
 				// White, so the paving shares its shader's builds with the colored parts.
 				colors: floor.positions.map(() => 1),
 				computeNormals: true,
 			}),
-			material: materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
-			castShadows: false,
-			receiveShadows: true,
-		}),
+			{
+				material: () => materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
+				castShadows: false,
+				receiveShadows: true,
+			},
+		),
 		'cobble',
 		{
 			color: '#ae9f88',
@@ -2739,9 +2702,8 @@ function createSquare(
 		[beds, 'soil', { unwrapped: 1, hue: 0.12, drift: 0.6 }],
 	] as const)
 		surfaces.later(
-			scene.createMesh({
-				mesh: geometry.fromArrays(finish(mesh)),
-				material: materials.standard({ vertexColors: true, roughness: 0.85 }),
+			surfaces.once(() => finish(mesh), {
+				material: () => materials.standard({ vertexColors: true, roughness: 0.85 }),
 				receiveShadows: true,
 				castShadows: true,
 			}),
@@ -2751,15 +2713,13 @@ function createSquare(
 	const fountain = createFountain(ctx, top, TURNED_SIDES);
 	const hall = church();
 	const place = [CHURCH_AT.x, y - 0.1, CHURCH_AT.z] as [number, number, number];
-	const hallStone = scene.createMesh({
-		mesh: geometry.fromArrays(finish(hall.stone)),
+	const hallStone = surfaces.once(() => finish(hall.stone), {
 		material: surfaces.ashlar,
 		position: place,
 		castShadows: true,
 		receiveShadows: true,
 	});
-	const hallRoof = scene.createMesh({
-		mesh: geometry.fromArrays(finish(hall.roof)),
+	const hallRoof = surfaces.once(() => finish(hall.roof), {
 		material: surfaces.tile,
 		position: place,
 		castShadows: true,
@@ -2767,10 +2727,10 @@ function createSquare(
 	});
 	// The cafe tables stand along the square's fringes, under canvas in some places and open in others.
 	const places = squarePropPlaces();
-	const put = (arrays: Build, spots: readonly (readonly [number, number])[]): InstanceBatch => {
-		const batch = scene.createInstances(geometry.fromArrays(finish(arrays)), spots.length, {
-			material: materials.standard({ vertexColors: true, roughness: 0.85, doubleSided: true }),
-			colors: true,
+	const put = (arrays: Build, spots: readonly (readonly [number, number])[]): Form => {
+		const batch = surfaces.stand(() => finish(arrays), spots.length, {
+			material: () =>
+				materials.standard({ vertexColors: true, roughness: 0.85, doubleSided: true }),
 			castShadows: true,
 			receiveShadows: true,
 		});
@@ -2778,7 +2738,6 @@ function createSquare(
 			// Each table or pot stands on the paved floor at its own place.
 			row(batch, k, px, squarePavingHeight(px, pz), pz, k * 0.37);
 		});
-		batch.markDirty();
 		return batch;
 	};
 	const furniture = [
@@ -2787,16 +2746,14 @@ function createSquare(
 		put(planter(), places.pots),
 	];
 	// Canvas awnings hang from the fronts of the houses at the square's southern corners.
-	const shades = scene.createInstances(geometry.fromArrays(finish(awning())), 4, {
-		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
-		colors: true,
+	const shades = surfaces.stand(() => finish(awning()), 4, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
 		castShadows: true,
 		receiveShadows: true,
 	});
 	places.awnings.forEach((awning, k) => {
 		row(shades, k, awning.x, top, awning.z, awning.yaw);
 	});
-	shades.markDirty();
 	return { church: [hallStone, hallRoof], churchY: place[1], furniture, fountain };
 }
 
@@ -3603,14 +3560,14 @@ function createHarbour(
 	ctx: SketchContext,
 	surfaces: Surfaces,
 ): {
-	lighthouse: Object3D[];
+	lighthouse: Form[];
 	at: [number, number, number];
-	sailboats: InstanceBatch;
-	skiffs: InstanceBatch;
-	stones: InstanceBatch;
-	rubble: InstanceBatch;
+	sailboats: Form;
+	skiffs: Form;
+	stones: Form;
+	rubble: Form;
 } {
-	const { scene, geometry, materials } = ctx;
+	const { materials } = ctx;
 	const { paving, walls, rubble } = harbourStone();
 	const line = quayLine();
 	const landward = (k: number) => {
@@ -3622,9 +3579,8 @@ function createHarbour(
 		return { x: p.x + nx * 3, y: p.y, z: p.z + nz * 3 };
 	});
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(paving)),
-			material: materials.standard({ vertexColors: true, roughness: 0.9 }),
+		surfaces.once(() => finish(paving), {
+			material: () => materials.standard({ vertexColors: true, roughness: 0.9 }),
 			receiveShadows: true,
 			castShadows: true,
 		}),
@@ -3632,8 +3588,7 @@ function createHarbour(
 		{ courses: 0.62, hue: 0.5, drift: 0.7 },
 	);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(walls)),
+		surfaces.once(() => finish(walls), {
 			material: surfaces.rubble,
 			receiveShadows: true,
 			castShadows: true,
@@ -3644,14 +3599,12 @@ function createHarbour(
 
 	// The breakwater's rocks: angular, in mixed sizes, heaped on both sides of its top.
 	const next = random(907);
-	const rockMesh = geometry.fromArrays(finish(boulder()));
-	const material = wetRock(ctx);
+	const material = shared(() => wetRock(ctx));
 	const rocks = 360;
 	// The rocks cast no shadow: through the clear water theirs read as dark scraps on the harbour's floor.
-	const heap = scene.createInstances(rockMesh, rocks, {
+	const heap = surfaces.stand(() => finish(boulder()), rocks, {
 		material,
 		layers: INTERIOR_LAYER,
-		colors: true,
 		castShadows: false,
 		receiveShadows: true,
 	});
@@ -3672,11 +3625,9 @@ function createHarbour(
 			size,
 		);
 	}
-	heap.markDirty();
-	const footStones = scene.createInstances(rockMesh, rubble.length, {
+	const footStones = surfaces.stand(() => finish(boulder()), rubble.length, {
 		material,
 		layers: INTERIOR_LAYER,
-		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -3688,11 +3639,9 @@ function createHarbour(
 		row(footStones, k, x, y, z, turn, tint, 1);
 		footStones.scales.set(scales, k * 3);
 	});
-	footStones.markDirty();
 	const end = breakwater(1);
-	const light = scene.createMesh({
-		mesh: geometry.fromArrays(finish(lighthouse())),
-		material: materials.standard({ vertexColors: true, roughness: 0.7 }),
+	const light = surfaces.once(() => finish(lighthouse()), {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.7 }),
 		position: [end.x, 1.9, end.z],
 		castShadows: true,
 		receiveShadows: true,
@@ -3700,9 +3649,8 @@ function createHarbour(
 
 	const moorings = mooringSpots();
 	// The boats cast no shadow: through the clear water theirs read as hard dark blobs on the harbour's floor.
-	const yachts = scene.createInstances(geometry.fromArrays(finish(sailboat())), moorings.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.55, doubleSided: true }),
-		colors: true,
+	const yachts = surfaces.stand(() => finish(sailboat()), moorings.length, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.55, doubleSided: true }),
 		castShadows: false,
 		receiveShadows: true,
 	});
@@ -3710,7 +3658,6 @@ function createHarbour(
 	boats.forEach(({ x, z, yaw, size }, k) => {
 		row(yachts, k, x, 0.05, z, yaw, undefined, size);
 	});
-	yachts.markDirty();
 	// The stone that a boat may tie to: the moles' tops, and the quay behind its wall.
 	const stoneAt = (x: number, z: number): number | undefined => {
 		for (const { a, b: to, half } of MOLES) {
@@ -3724,9 +3671,8 @@ function createHarbour(
 	};
 	const ties = build();
 	tieBoats(ties, boats, stoneAt);
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(ties)),
-		material: materials.standard({ vertexColors: true, roughness: 0.75 }),
+	surfaces.once(() => finish(ties), {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.75 }),
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -3736,9 +3682,8 @@ function createHarbour(
 		[0.85, 0.82, 0.74, 1],
 		[0.08, 0.34, 0.26, 1],
 	] as const;
-	const small = scene.createInstances(geometry.fromArrays(finish(fishingBoat())), 18, {
-		material: materials.standard({ vertexColors: true, roughness: 0.7 }),
-		colors: true,
+	const small = surfaces.stand(() => finish(fishingBoat()), 18, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.7 }),
 		castShadows: false,
 		receiveShadows: true,
 	});
@@ -3757,7 +3702,6 @@ function createHarbour(
 			COLORS[k % COLORS.length],
 		);
 	}
-	small.markDirty();
 	// Palms line the promenade, off the roads.
 	const palms = paved.filter(
 		(p, k) =>
@@ -3765,16 +3709,14 @@ function createHarbour(
 			(line[k] as (typeof line)[0]).wide > 8 &&
 			roadEdge(p.x, p.z) >= PALM_ROAD_CLEAR,
 	);
-	const trees = scene.createInstances(geometry.fromArrays(finish(palm())), palms.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
-		colors: true,
+	const trees = surfaces.stand(() => finish(palm()), palms.length, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
 		castShadows: true,
 		receiveShadows: true,
 	});
 	palms.forEach((p, k) => {
 		row(trees, k, p.x, p.y, p.z, next() * 6.3, undefined, 0.8 + next() * 0.35);
 	});
-	trees.markDirty();
 	markPlant(trees);
 	return {
 		lighthouse: [light],
@@ -4001,21 +3943,21 @@ export function beachWalks(spots: readonly ParasolSpot[]): [number, number][][] 
 	return walks;
 }
 
-function createBeach(ctx: SketchContext): InstanceBatch {
+function createBeach(ctx: SketchContext, surfaces: Surfaces): Form {
 	const next = random(421);
 	const { scene, geometry, materials } = ctx;
 	const spots = parasolClubs();
-	const canvas = materials.standard({ vertexColors: true, roughness: 0.8, doubleSided: true });
-	const set = scene.createInstances(geometry.fromArrays(finish(parasol())), spots.length, {
+	const canvas = shared(() =>
+		materials.standard({ vertexColors: true, roughness: 0.8, doubleSided: true }),
+	);
+	const set = surfaces.stand(() => finish(parasol()), spots.length, {
 		material: canvas,
-		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
 	spots.forEach((spot, k) => {
 		row(set, k, spot.x, groundHeight(spot.x, spot.z), spot.z, spot.yaw, spot.color);
 	});
-	set.markDirty();
 	const walks = scene.createMesh({
 		mesh: geometry.fromArrays(finish(trackMesh(beachWalks(spots), drawnGround, walksShow(spots)))),
 		material: footprints(ctx),
@@ -4037,16 +3979,14 @@ function createBeach(ctx: SketchContext): InstanceBatch {
 		if (inland(x, z) > 20 && !inWater(x, z) && roadEdge(x, z) >= PALM_ROAD_CLEAR)
 			palms.push([x, z]);
 	}
-	const trees = scene.createInstances(geometry.fromArrays(finish(palm())), palms.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
-		colors: true,
+	const trees = surfaces.stand(() => finish(palm()), palms.length, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
 		castShadows: true,
 		receiveShadows: true,
 	});
 	palms.forEach(([x, z], k) => {
 		row(trees, k, x, groundHeight(x, z), z, next() * 6.3, undefined, 0.8 + next() * 0.45);
 	});
-	trees.markDirty();
 	markPlant(trees);
 	return set;
 }
@@ -4070,8 +4010,8 @@ export function holeOnTop(stations: readonly (readonly [number, number, number])
  * each fairway winds as a ribbon with crisp edges and mown bands, ending at a round green with its
  * flag. Kidney bunkers with raised grass lips lie along the fairways and around the greens.
  */
-function createGolf(ctx: SketchContext): void {
-	const { scene, geometry, materials } = ctx;
+function createGolf(ctx: SketchContext, surfaces: Surfaces): void {
+	const { materials } = ctx;
 	const b = build();
 	const flags = build();
 	const rough: Color = [0.095, 0.125, 0.05];
@@ -4239,18 +4179,19 @@ function createGolf(ctx: SketchContext): void {
 			[0.75, 0.08, 0.05],
 		);
 	}
-	const material = materials.standard({ vertexColors: true, roughness: 0.95 });
-	const grain = materials.standard({
-		map: grainMap(ctx, 61, 190),
-		vertexColors: true,
-		roughness: 0.95,
-	});
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(onGroundUvs(b, TURF_GRAIN_TILE))),
+	const material = shared(() => materials.standard({ vertexColors: true, roughness: 0.95 }));
+	const grain = shared(() =>
+		materials.standard({
+			map: grainMap(ctx, 61, 190),
+			vertexColors: true,
+			roughness: 0.95,
+		}),
+	);
+	surfaces.once(() => finish(onGroundUvs(b, TURF_GRAIN_TILE)), {
 		material: grain,
 		receiveShadows: true,
 	});
-	scene.createMesh({ mesh: geometry.fromArrays(finish(flags)), material, castShadows: true });
+	surfaces.once(() => finish(flags), { material, castShadows: true });
 }
 
 /** A point of a park's drawn ground: its place and the height that it lies at. */
@@ -4661,11 +4602,11 @@ function lawnColor({ x, z, shape }: Pick<ParkPlan, 'x' | 'z' | 'shape'>, px: num
 }
 
 function createParks(ctx: SketchContext, surfaces: Surfaces, maps?: GroundMaps): void {
-	const { scene, geometry, materials } = ctx;
+	const { materials } = ctx;
 	const b = build();
 	const turf = build();
 	const walls = build();
-	const material = materials.standard({ vertexColors: true, roughness: 0.92 });
+	const material = shared(() => materials.standard({ vertexColors: true, roughness: 0.92 }));
 	const seats: ParkSeat[] = [];
 	const gravel: Color = [0.5, 0.45, 0.34];
 	for (const plan of parkPlans()) {
@@ -4717,8 +4658,7 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, maps?: GroundMaps):
 			[hall.timber, material, 'boards', { tile: 1.2 }],
 		] as const)
 			surfaces.later(
-				scene.createMesh({
-					mesh: geometry.fromArrays(finish(part)),
+				surfaces.once(() => finish(part), {
 					material: plain,
 					position: place,
 					castShadows: true,
@@ -4731,22 +4671,19 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, maps?: GroundMaps):
 		for (const { a, b: c } of plan.wall) wallStretch(walls, a, c, 0.7, [0.9, 0.86, 0.78]);
 	}
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(b)),
+		surfaces.once(() => finish(b), {
 			material,
 			receiveShadows: true,
 		}),
 		'soil',
 		{ crumble: 0.7, loose: 0.28, dust: false, drift: 0.6, hue: 0.12, stones: 0.022, tile: 1.4 },
 	);
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(turf)),
+	surfaces.once(() => finish(turf), {
 		material: (maps && lawnSurface(ctx, maps)) ?? material,
 		receiveShadows: true,
 	});
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(walls)),
+		surfaces.once(() => finish(walls), {
 			material: surfaces.rubble,
 			castShadows: true,
 			receiveShadows: true,
@@ -4757,8 +4694,7 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, maps?: GroundMaps):
 	const benches = build();
 	for (const seat of seats) standIn(benches, bench(), seat);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(benches)),
+		surfaces.once(() => finish(benches), {
 			material,
 			castShadows: true,
 			receiveShadows: true,
@@ -4769,9 +4705,7 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, maps?: GroundMaps):
 }
 
 /** The keeps on the hilltops: each stands on the crest, at the middle of its village. */
-function createKeeps(ctx: SketchContext, surfaces: Surfaces): Object3D[] {
-	const { scene, geometry } = ctx;
-	const mesh = geometry.fromArrays(finish(keep()));
+function createKeeps(surfaces: Surfaces): Form[] {
 	const walk = courtWalkMeshes();
 	for (const [stone, name, castShadows] of [
 		[stairsMesh(), 'flags', false],
@@ -4779,8 +4713,7 @@ function createKeeps(ctx: SketchContext, surfaces: Surfaces): Object3D[] {
 		[walk.face, 'rubble', true],
 	] as const)
 		surfaces.later(
-			scene.createMesh({
-				mesh: geometry.fromArrays(finish(stone)),
+			surfaces.once(() => finish(stone), {
 				material: surfaces.rubble,
 				castShadows,
 				receiveShadows: true,
@@ -4789,8 +4722,7 @@ function createKeeps(ctx: SketchContext, surfaces: Surfaces): Object3D[] {
 			WALL_STONE,
 		);
 	return KEEPS.map(([x, z, y]) =>
-		scene.createMesh({
-			mesh,
+		surfaces.once(() => finish(keep()), {
 			material: surfaces.rubble,
 			position: [x, y, z],
 			castShadows: true,
@@ -4884,21 +4816,15 @@ export function coastRocks(): CoastRock[] {
 }
 
 /** Stands the rocks of the coast, the crowns' knobs and the cuts: angular boulders in one batch. */
-function createRocks(ctx: SketchContext): InstanceBatch {
-	const { scene, geometry } = ctx;
+function createRocks(ctx: SketchContext, surfaces: Surfaces): Form {
 	const rocks = coastRocks();
 	const loose = [...knobPlan().rocks, ...cutStones()];
-	const batch = scene.createInstances(
-		geometry.fromArrays(finish(boulder())),
-		rocks.length + loose.length,
-		{
-			material: wetRock(ctx),
-			layers: INTERIOR_LAYER,
-			colors: true,
-			castShadows: true,
-			receiveShadows: true,
-		},
-	);
+	const batch = surfaces.stand(() => finish(boulder()), rocks.length + loose.length, {
+		material: () => wetRock(ctx),
+		layers: INTERIOR_LAYER,
+		castShadows: true,
+		receiveShadows: true,
+	});
 	rocks.forEach((rock, k) => {
 		row(batch, k, rock.x, Math.max(rock.y, -1.4) + rock.scale * 0.1, rock.z, rock.turn);
 		batch.scales.set(rock.scales, k * 3);
@@ -4911,7 +4837,6 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 			k * 3,
 		);
 	});
-	batch.markDirty();
 	return batch;
 }
 
@@ -5269,8 +5194,6 @@ interface Nightwork {
 	lamp(x: number, y: number, z: number, share: number): void;
 	/** Takes a batch of glowing glass as one of the town's own. */
 	head(batch: InstanceBatch): void;
-	/** Destroys a batch of glowing glass, which another one stands in for. */
-	dropHead(batch: InstanceBatch): void;
 	/** Takes the windows' glass, whose rooms light up with the hour. */
 	windows(glass: WindowGlass): void;
 }
@@ -5350,10 +5273,6 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 		head(batch) {
 			heads.push(batch);
 		},
-		dropHead(batch) {
-			heads.splice(heads.indexOf(batch), 1);
-			batch.destroy();
-		},
 		windows(glass) {
 			panes = glass;
 		},
@@ -5407,9 +5326,8 @@ function standGlow(
 	return heads;
 }
 
-/** Stands the lantern glass of each code-built lamp, and gives its glow and its light to the night. */
-function standHeads(
-	ctx: SketchContext,
+/** Gives the light of each lamp to the night. */
+function lightLamps(
 	night: Nightwork,
 	places: readonly {
 		x: number;
@@ -5418,14 +5336,13 @@ function standHeads(
 		yaw?: number;
 		out?: readonly [number, number];
 	}[],
-): InstanceBatch {
+): void {
 	for (const p of places) {
 		// A lamp on a wall lights it more weakly and from farther out, so the light falls off softly
 		// over the whole front and no burnt spot shows behind the glass.
 		if (p.out) night.lamp(p.x + p.out[0], p.y, p.z + p.out[1], WALL_LAMP_SHARE);
 		else night.lamp(p.x, p.y, p.z, 1);
 	}
-	return standGlow(ctx, night, places, BOX_LANTERN);
 }
 
 /** How far a street lamp stands outside every road's edge, in meters: on its own road's shoulder. */
@@ -5513,19 +5430,18 @@ function houseLanterns() {
 
 function createLamps(
 	ctx: SketchContext,
+	surfaces: Surfaces,
 	night: Nightwork,
-): { posts: InstanceBatch; glow: InstanceBatch } {
-	const { scene, geometry, materials } = ctx;
+): { posts: Form; glow: () => void } {
+	const { materials } = ctx;
 	const places = lampPosts();
-	const lamps = scene.createInstances(geometry.fromArrays(finish(streetLamp())), places.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
-		colors: true,
+	const lamps = surfaces.stand(() => finish(streetLamp()), places.length, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.6 }),
 		castShadows: true,
 	});
 	places.forEach((p, k) => {
 		row(lamps, k, p.x, p.y, p.z, p.yaw);
 	});
-	lamps.markDirty();
 	// One lantern hangs beside the church's door and lights its steps.
 	const church = {
 		x: CHURCH_AT.x + CHURCH_DOOR.x + CHURCH_LANTERN.x,
@@ -5535,17 +5451,17 @@ function createLamps(
 		out: [0, CHURCH_LANTERN.out] as const,
 	};
 	const lanterns = [church, ...houseLanterns()];
-	const iron = scene.createInstances(geometry.fromArrays(finish(wallLantern())), lanterns.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
-		colors: true,
+	const iron = surfaces.stand(() => finish(wallLantern()), lanterns.length, {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.6 }),
 		castShadows: true,
 	});
 	lanterns.forEach((p, k) => {
 		row(iron, k, p.x, p.y, p.z, p.yaw);
 	});
-	iron.markDirty();
-	standHeads(ctx, night, lanterns);
-	return { posts: lamps, glow: standHeads(ctx, night, places) };
+	lightLamps(night, lanterns);
+	lightLamps(night, places);
+	standGlow(ctx, night, lanterns, BOX_LANTERN);
+	return { posts: lamps, glow: () => standGlow(ctx, night, places, BOX_LANTERN) };
 }
 
 /** The town that the plan places, drawn in its code-built kit until its model files land. */
@@ -5626,52 +5542,75 @@ function createWallStones(
 
 /** Draws everything that the town plan places, apart from its trees. */
 export function createTown(ctx: SketchContext, options: TownOptions): Town {
-	const { scene, geometry, materials } = ctx;
+	const { materials } = ctx;
 	const waiting: Parameters<Surfaces['later']>[] = [];
+	const forms: Form[] = [];
+	const stand: Surfaces['stand'] = (mesh, count, options) => {
+		const form = new Form(mesh, count, options);
+		forms.push(form);
+		return form;
+	};
 	const surfaces: Surfaces = {
+		stand,
+		once: (mesh, { position = [0, 0, 0], ...options }) => {
+			const form = stand(mesh, 1, options);
+			form.positions.set(position);
+			return form;
+		},
 		later: (...dressing) => waiting.push(dressing),
-		plaster: materials.standard({
-			map: plasterMap(ctx),
-			vertexColors: true,
-			roughness: 1,
-			specularIntensity: 0.2,
-		}),
-		rubble: materials.standard({
-			map: rubbleMap(ctx),
-			vertexColors: true,
-			roughness: 1,
-			specularIntensity: 0.15,
-			uvTransform: { repeat: [0.6, 0.6] },
-		}),
-		ashlar: materials.standard({
-			map: ashlarMap(ctx),
-			vertexColors: true,
-			roughness: 0.9,
-			uvTransform: { repeat: [0.42, 0.42] },
-		}),
-		tile: materials.standard({
-			map: tileMap(ctx),
-			vertexColors: true,
-			roughness: 0.8,
-			uvTransform: { repeat: [0.5, 0.5] },
-		}),
+		plaster: shared(() =>
+			materials.standard({
+				map: plasterMap(ctx),
+				vertexColors: true,
+				roughness: 1,
+				specularIntensity: 0.2,
+			}),
+		),
+		rubble: shared(() =>
+			materials.standard({
+				map: rubbleMap(ctx),
+				vertexColors: true,
+				roughness: 1,
+				specularIntensity: 0.15,
+				uvTransform: { repeat: [0.6, 0.6] },
+			}),
+		),
+		ashlar: shared(() =>
+			materials.standard({
+				map: ashlarMap(ctx),
+				vertexColors: true,
+				roughness: 0.9,
+				uvTransform: { repeat: [0.42, 0.42] },
+			}),
+		),
+		tile: shared(() =>
+			materials.standard({
+				map: tileMap(ctx),
+				vertexColors: true,
+				roughness: 0.8,
+				uvTransform: { repeat: [0.5, 0.5] },
+			}),
+		),
 	};
 	const roads = roadMesh();
-	const roadGrain = materials.standard({
-		map: roadGrainMap(ctx),
-		vertexColors: true,
-		roughness: 1,
-		specularIntensity: 0.12,
-	});
+	const roadGrain = shared(() =>
+		materials.standard({
+			map: roadGrainMap(ctx),
+			vertexColors: true,
+			roughness: 1,
+			specularIntensity: 0.12,
+		}),
+	);
 	const onGround = { unwrapped: ROAD_GRAIN_TILE } as const;
-	const plainRoad = materials.standard({
-		vertexColors: true,
-		roughness: 1,
-		specularIntensity: 0.12,
-	});
+	const plainRoad = shared(() =>
+		materials.standard({
+			vertexColors: true,
+			roughness: 1,
+			specularIntensity: 0.12,
+		}),
+	);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(roads.tar)),
+		surfaces.once(() => finish(roads.tar), {
 			material: plainRoad,
 			receiveShadows: true,
 			castShadows: false,
@@ -5680,8 +5619,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		{ crumble: 1, drift: 0.5, relief: 0.8 },
 	);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(footpathMesh())),
+		surfaces.once(() => finish(footpathMesh()), {
 			material: plainRoad,
 			receiveShadows: true,
 			castShadows: false,
@@ -5690,8 +5628,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		{ crumble: 0.8, loose: 0.3, dust: false, hue: 0.15, drift: 0.7, relief: 0.8, tile: 1.6 },
 	);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(townDirt())),
+		surfaces.once(() => finish(townDirt()), {
 			material: plainRoad,
 			receiveShadows: true,
 			castShadows: false,
@@ -5704,8 +5641,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		[addBackfill(roads.verges), 'soil', { ...onGround, drift: 0.5, hue: 0.08 }],
 	] as const)
 		surfaces.later(
-			scene.createMesh({
-				mesh: geometry.fromArrays(finish(onGroundUvs(mesh, ROAD_GRAIN_TILE))),
+			surfaces.once(() => finish(onGroundUvs(mesh, ROAD_GRAIN_TILE)), {
 				material: roadGrain,
 				receiveShadows: true,
 				castShadows: false,
@@ -5715,8 +5651,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		);
 	const walls = stoneWalls();
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(buildGardenWalls(walls.mesh))),
+		surfaces.once(() => finish(buildGardenWalls(walls.mesh)), {
 			material: surfaces.rubble,
 			receiveShadows: true,
 			castShadows: true,
@@ -5725,8 +5660,7 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		WALL_STONE,
 	);
 	surfaces.later(
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(quaysideMesh())),
+		surfaces.once(() => finish(quaysideMesh()), {
 			material: plainRoad,
 			receiveShadows: true,
 			castShadows: true,
@@ -5734,28 +5668,28 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 		'limestone',
 		{ courses: 0.62, hue: 0.5, drift: 0.7 },
 	);
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(quayGear(underQuayLamp))),
-		material: materials.standard({ vertexColors: true, roughness: 0.9 }),
+	surfaces.once(() => finish(quayGear(underQuayLamp)), {
+		material: () => materials.standard({ vertexColors: true, roughness: 0.9 }),
 		receiveShadows: true,
 		castShadows: true,
 	});
-	const houses = createHouses(ctx, surfaces);
+	const houses = createHouses(surfaces);
 	const square = createSquare(ctx, surfaces);
 	const harbour = createHarbour(ctx, surfaces);
 	const night = createTownNight(ctx, options.lights ?? POOL_COUNT);
-	const parasols = createBeach(ctx);
-	createGolf(ctx);
+	const parasols = createBeach(ctx, surfaces);
+	createGolf(ctx, surfaces);
 	createParks(ctx, surfaces, options.ground?.maps);
-	const keeps = createKeeps(ctx, surfaces);
-	const coast = createRocks(ctx);
-	const lamps = createLamps(ctx, night);
+	const keeps = createKeeps(surfaces);
+	const coast = createRocks(ctx, surfaces);
+	const lamps = createLamps(ctx, surfaces, night);
 	const kit: KitLandmarks = {
+		forms,
 		wallTops: walls.tops,
 		church: square.church,
 		churchY: square.churchY,
 		furniture: [...square.furniture, lamps.posts],
-		lampGlow: lamps.glow,
+		standLampGlow: lamps.glow,
 		lighthouse: harbour.lighthouse,
 		lighthouseAt: harbour.at,
 		keeps,
@@ -5786,25 +5720,27 @@ export function createTown(ctx: SketchContext, options: TownOptions): Town {
 
 /** What the code-built kit stands for each landmark until the models arrive. */
 interface KitLandmarks {
+	/** Every form of the kit, which stands at the end if no model replaced it. */
+	readonly forms: readonly Form[];
 	/** The tops of the walls, which take their loose stones once the scans land. */
 	readonly wallTops: readonly (readonly WallTop[])[];
-	readonly church: readonly Object3D[];
+	readonly church: readonly Form[];
 	readonly churchY: number;
 	/** The square's tables and pots, and the street lamps, which the scanned objects replace. */
-	readonly furniture: readonly InstanceBatch[];
-	/** The glow of the street lamps' code-built lanterns. */
-	readonly lampGlow: InstanceBatch;
-	readonly lighthouse: readonly Object3D[];
+	readonly furniture: readonly Form[];
+	/** Stands the glow of the street lamps' code-built lanterns. */
+	readonly standLampGlow: () => void;
+	readonly lighthouse: readonly Form[];
 	readonly lighthouseAt: readonly [number, number, number];
-	readonly keeps: readonly Object3D[];
+	readonly keeps: readonly Form[];
 	readonly houses: KitHouses;
 	readonly props: {
-		readonly sailboats: InstanceBatch;
-		readonly skiffs: InstanceBatch;
-		readonly stones: InstanceBatch;
-		readonly rubble: InstanceBatch;
-		readonly parasols: InstanceBatch;
-		readonly coast: InstanceBatch;
+		readonly sailboats: Form;
+		readonly skiffs: Form;
+		readonly stones: Form;
+		readonly rubble: Form;
+		readonly parasols: Form;
+		readonly coast: Form;
 	};
 }
 
@@ -6100,11 +6036,10 @@ async function settleLandmarks(
 		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
 		standGlow(ctx, night, lampPosts(), SCANNED_LANTERN);
-		night.dropHead(kit.lampGlow);
-	}
+	} else kit.standLampGlow();
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
 	if (props) {
-		const swap = (kitBatch: InstanceBatch, standings: readonly ModelStanding[]): void => {
+		const swap = (kitBatch: Form, standings: readonly ModelStanding[]): void => {
 			if (standings.length === 0) return;
 			try {
 				replaceBatch(ctx, kitBatch, standings);
@@ -6153,5 +6088,7 @@ async function settleLandmarks(
 				...loungerModels(props, loungerStands(spots, groundHeight)),
 			]);
 	}
+	// What no model replaced stands now, in its scanned surface where one landed.
+	for (const form of kit.forms) form.stand(ctx);
 	return failure;
 }
