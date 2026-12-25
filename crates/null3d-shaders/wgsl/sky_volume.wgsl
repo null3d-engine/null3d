@@ -15,7 +15,7 @@
 // carries the march's step count.
 #import null3d::cloud_blend::{cloud_over_sky, frame}
 #import null3d::backdrop::{Backdrop, box_corner}
-#import null3d::atmosphere::{clear_sky, second_sun, sky_whole}
+#import null3d::atmosphere::{clear_sky, clear_sky_of, rayleigh_phase, second_sun, sky_whole}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
@@ -40,15 +40,18 @@ fn vs(@builtin(vertex_index) vertex: u32) -> CloudOut {
     return out;
 }
 
-/// How much more of the sky's light a cloud gathers from all round it than from the one direction
-/// that the ray looks in.
-const SKY_GATHERED: f32 = 2.1;
+/// How much more of the light that the air scatters a cloud gathers from all round it than from the
+/// one direction that the ray looks in.
+const AIR_GATHERED: f32 = 2.0;
 
 /// The clouds toward the unit `direction`, as `cloud_march` gives them, for a march of `steps`
 /// that starts at `start` of a step, at a pixel of footprint `footprint`.
 fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> vec4f {
     let whole = sky_whole(backdrop.sun.xyz, backdrop.scattering);
-    let clear = clear_sky(direction, whole, backdrop.scattering.w, 0.0);
+    // The air's light on a cloud is as strong away from the sun as toward it, so the clouds opposite
+    // a low sun stay bright.
+    let air = AIR_GATHERED * rayleigh_phase(dot(direction, whole.sun_direction));
+    let clear = clear_sky_of(direction, whole, air, backdrop.scattering.w, 0.0);
     // The sun's light reaches the clouds dimmed by the air along the view, as the flat layer's
     // light is, and its own brightness scales by how much daylight the sky holds.
     let sun = vec3f(whole.sun.x * 0.0088) * clear.fex * max(whole.sun.z, 0.03);
@@ -57,7 +60,7 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
         sun,
         -whole.sun_direction,
         vec3f(0.0),
-        clear.color * SKY_GATHERED * max(whole.sun.z, 0.03),
+        clear.color * max(whole.sun.z, 0.03),
         CLOUD_OPAQUE,
     );
     let field = CloudField(
