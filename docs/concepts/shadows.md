@@ -220,6 +220,8 @@ export default defineSketch(({ scene }) => {
 
 The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
+A shadow map holds one depth for each texel. So a low thing inside the wide edge of a high thing's shadow, such as a curb below a roof's edge, can show faint light in its own shade. Sizes above 0.02 show it most.
+
 The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
 
 The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. On WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the shaders build one before each frame, and the materials in view change first. A scene without an `angularSize` downloads none of it.
@@ -240,6 +242,8 @@ A surface that casts and receives shadows can shadow itself in stripes, which is
 A surface that faces the light takes little of either. A surface at a steep angle takes more, because its depth changes faster across each texel. The casters draw only the faces that point away from the light. A closed mesh's lit faces then compare with its far side, which keeps acne off most surfaces.
 
 A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne. [`shadowSide: 'both'`](#ground-that-casts-shadows) removes it.
+
+Two sheets back to back in one plane, one facing each way, shade each other. The side in the sun then turns dark or striped. Use one sheet with `doubleSided: true` and `shadowSide: 'both'`, or give the wall a real thickness.
 
 A bias in world units keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 0.02 world units, 2 cm in a scene in meters.
 
