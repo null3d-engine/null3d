@@ -1991,13 +1991,17 @@ export class WebGL2Backend implements ViewHolder {
 			this.replayOp = op;
 			this.replayWord = i;
 			switch (op) {
-				case G.OP_CREATE_BUFFER:
-					// A capture draws the frame again, and the buffers of that frame exist already:
-					// making one again would destroy the buffer that a read waits on.
-					if (this.canvasTarget && this.buffers[words[a] as number]) break;
+				case G.OP_CREATE_BUFFER: {
+					// A capture mostly draws a frame again whose buffers exist already: making one
+					// again would destroy the buffer that a read waits on. It can also draw a frame
+					// that the loop has not drawn yet, whose writes need the longer buffer that the
+					// frame makes.
+					const held = this.buffers[words[a] as number];
+					if (this.canvasTarget && held && held.size >= (words[a + 1] as number)) break;
 					this.counts.objects++;
 					this.createBuffer(words[a] as number, words[a + 1] as number, words[a + 2] as number);
 					break;
+				}
 				case G.OP_WRITE_BUFFER: {
 					const record = this.need(this.buffers, words[a] as number, 'buffer');
 					const offset = words[a + 1] as number;
