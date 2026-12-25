@@ -123,6 +123,7 @@ class WebGPURenderer implements Renderer {
 	}
 
 	readonly building = false;
+	readonly holding = false;
 	/** A renderer without a scene builds no pipeline of its own. */
 	readonly firstFramePipelines = 0;
 
@@ -262,6 +263,10 @@ class WebGPUSceneRenderer implements Renderer {
 
 	get building(): boolean {
 		return this.frames.building;
+	}
+
+	get holding(): boolean {
+		return this.backend.holding;
 	}
 
 	/**

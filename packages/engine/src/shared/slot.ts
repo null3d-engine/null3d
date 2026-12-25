@@ -74,7 +74,8 @@ export const ImagesArrived = 23;
 /**
  * The newest frame whose pipelines are all built, with those of every frame before it, as the
  * thread that draws reports it. It is 0 before the first such frame, and again on each new GPU
- * device. `scene.warmUp` waits for it.
+ * device. The frame builder reads it to draw again what a frame drew while a pipeline still built,
+ * as a cached shadow map, whose skipped draws drew nothing.
  */
 export const PipelinesBuilt = 24;
 /**
@@ -295,22 +296,30 @@ export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
 /**
+ * The newest frame whose own pipelines are built, as the thread that draws reports it, which
+ * `scene.warmUp` waits for. Until the first frame is on screen, it counts only the pipelines that
+ * the frames draw with, so a setup's warm-up waits for what the first frame draws, and not for the
+ * pipelines that build behind it. After that it follows `PipelinesBuilt`. It is 0 before the first
+ * such frame, and again on each new GPU device.
+ */
+export const FramePipelinesBuilt = 85;
+/**
  * The number of the error that stopped the newest frame before it recorded a list, such as 1109, or
  * 0 while the newest frame recorded one.
  */
-export const FrameStopped = 85;
+export const FrameStopped = 86;
 /**
  * The ids of render pipelines that can never be built, as their shader file did not load, as the
  * thread that draws reports them, or 0 for a free place. The sketch thread takes each in the step
  * that sees the frame's pipelines as built, and the core then draws those objects another way.
  */
-export const PipelineLost0 = 86;
-export const PipelineLost1 = 87;
-export const PipelineLost2 = 88;
-export const PipelineLost3 = 89;
-export const PipelineLost4 = 90;
-export const PipelineLost5 = 91;
-export const PipelineLost6 = 92;
-export const PipelineLost7 = 93;
+export const PipelineLost0 = 87;
+export const PipelineLost1 = 88;
+export const PipelineLost2 = 89;
+export const PipelineLost3 = 90;
+export const PipelineLost4 = 91;
+export const PipelineLost5 = 92;
+export const PipelineLost6 = 93;
+export const PipelineLost7 = 94;
 /** How many more such pipelines the thread that draws holds, which found no free place. */
-export const PipelinesLostWaiting = 94;
+export const PipelinesLostWaiting = 95;
