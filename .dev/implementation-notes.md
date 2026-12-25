@@ -1832,24 +1832,25 @@ as flat slabs in the sea.
 
 The grain test compares each view with a slow reference at High. The figures are the mean difference
 in levels out of 255, with a limit of 2, and the fine detail at the soft edges as a multiple of the
-reference's.
+reference's. The automatic exposure stays off in the test. It goes on settling from one picture to the
+next, and that would count as a difference of the clouds.
 
 | View | Difference, WebGPU | Difference, WebGL2 | Detail, WebGPU | Detail, WebGL2 |
 | --- | --- | --- | --- | --- |
-| Far sea and towers | 0.98 | 0.85 | 1.66 | 1.67 |
-| Route's opening | 1.31 | 1.21 | 1.01 | 1.01 |
+| Far sea and towers | 0.98 | 0.83 | 1.69 | 1.60 |
+| Route's opening | 1.27 | 1.13 | 1.04 | 1.04 |
 
-The steps that a pixel takes, on average over the picture at High on WebGPU with the sea alone in it,
-beside the same march with one step length for sea and towers and one price for every step:
+The steps that a cloud pixel takes, on average, at High on WebGPU in a scene without plants, water and
+fog, beside the same march with one step length for sea and towers and one price for every step:
 
 | View | This march | One length, one price |
 | --- | --- | --- |
-| Far sea and towers | 20.0 | 17.7 |
-| Route's opening | 33.9 | 32.0 |
-| East fall's foot | 44.5 | 41.7 |
-| From high above | 17.4 | 16.1 |
+| Far sea and towers | 25.6 | 21.7 |
+| Route's opening | 24.9 | 22.9 |
+| East fall's foot | 25.5 | 24.8 |
+| From high above | 8.3 | 8.3 |
 
-Most of the added steps cross clear air, which costs less than cloud.
+Most of the added steps stand in the far view, where a ray passes close to many towers.
 
 The far view's limit is 1.8. The marks above 1 stand along the outlines of towers hundreds of meters
 away, where one step still spans several pixels of a tower's edge. They do not show at the picture's real
@@ -1864,8 +1865,16 @@ The sea moves as a timelapse apart from the wind: the two billow copies shear ap
 their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far
 towers climb and fade on slow cycles. The measured clock freezes all of it for the grain test. The
 moving-view test compares the fine detail of the moving cloud's soft edges with the held cloud's,
-under the same march. It allows 1.3 times. The figures are 1.08 on WebGPU and 1.05 on WebGL2. Only
+under the same march. It allows 1.3 times. The figures are 1.08 on WebGPU and 1.10 on WebGL2. Only
 edges over bare background count, because the rock's own texture shows through thin mist.
+
+The cliff's foot must sink into the cloud with no outline. Three rules keep it so:
+
+- The rock does not fade into one flat color, because the sea beside it is brighter or darker and the
+  rock's edge then shows. The ray runs on through the lost rock and takes the cloud that lies behind it.
+- The fade reads its height where the ray passes one smooth line before the crags. Read on the rock
+  itself, a deep cleft fades higher up than the crag beside it, and a pale spike stands in the cleft.
+- The thin mist hangs outside the farthest crags, for the same reason.
 
 The measurements run with `NULL3D_CLOUD_COST=1 bun run test:browser -- creek-cloud-grain.spec.ts
 --workers=1` on a quiet machine.
@@ -1891,6 +1900,7 @@ holds only for the demo's own exposures.
 for a line, sharp or soft (`tests/lib/row-lines.ts`). There the sky fades and tall far clouds slope,
 so a plain step between two rows takes a slope for a line. The test compares bands of 1 to 24 rows
 with the bands above and below them, which a straight slope leaves equal. Each band counts by as much
-as most columns of the picture share.
+as most columns of the picture share. A cloud that curves over 12 or more of the 16 columns can count as
+a line.
 `creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
 lies on the sun's side.
