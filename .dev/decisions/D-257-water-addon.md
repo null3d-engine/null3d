@@ -563,6 +563,25 @@ its depth, as over shallow water.
   hull shows the pale line, since its waterline runs askew over the picture's rows. The test draws it
   with a narrow and a wide `softness`.
 
+## The water's place among the blended objects
+
+The engine draws blended objects from far to near by the middles of their bounding spheres. Water is
+one wide object, and it paints over all that drew before it, since only the opaque scene shows
+through it. So a blended object over the water vanished wherever its middle lay further off than the
+water's middle.
+
+The Creek's falls showed it. A fall starts as a thin sheet that lies 2 cm over the river, and its
+middle lies meters below the lip. From the river the fall drew first, and the river hid that sheet.
+Only where a stone stood between the two did the sheet show, as a pale ring round the stone.
+
+- **The water draws first**, at the order -0.5. Its depth then hides what lies behind it, so nothing
+  under the surface shows over it.
+- **Several waters** share that order, so they still draw from far to near.
+- **A page's own order** keeps its relation to the water as long as it is a whole number other than 0.
+- **From under the water** nothing changes above the surface: the surface hides blended objects there,
+  as before. Those between the camera and the surface always show now.
+- `tests/image/water-over.spec.ts` lays panes over and under a lake and the open sea.
+
 ## Caustics seen low across the water
 
 The caustics' ridges are about 7 mm wide at their sharpest, a power of 14 over the ridge noise. A

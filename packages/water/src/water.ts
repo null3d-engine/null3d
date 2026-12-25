@@ -26,6 +26,15 @@ import { bodyMesh, type MeshDetail } from './mesh';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import waterShader from './water.wgsl';
 
+/**
+ * The place of every water among the blended objects: before those that set no order of their own.
+ * The surface paints over all that drew before it, since it shows the opaque scene alone through
+ * itself, so what lies over it has to draw after it. What lies behind it then fails the depth test.
+ * Several waters sort among themselves, far to near. The place lies between two whole numbers, so
+ * an object that a page gives a whole number other than zero keeps its side of the water.
+ */
+export const WATER_ORDER = -0.5;
+
 /** The add-on's names, claimed once as the sketch's module loads. */
 export const NAMESPACE = declareAddonNamespace({
 	name: 'water',
@@ -675,6 +684,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			position: [0, 0, 0],
 			receiveShadows: true,
 		});
+		object.setRenderOrder(WATER_ORDER);
 		return { mesh, object };
 	});
 	// The feature carries the cadence through the sketch's quality: the preset gives the row, and

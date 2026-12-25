@@ -604,6 +604,9 @@ near the eye and spends its vertices far away.
   move their vertices in the shader. The engine plans no levels for them.
 - **Transmission.** The surface lets light through, so the engine copies the scene's colors in the
   frame that the water draws. The water draws both faces.
+- **See-through things over the water.** Water draws before the other blended objects, at the order
+  -0.5, so spray, petals and mist over it show wherever they are. An object with an order of -1 or
+  less draws before the water, which then paints over it.
 - **See-through things behind the water.** That copy holds the opaque scene only. Blended clouds, mist
   and particles are missing from what shows through the water, and the water hides them. A river's
   end that hangs over open air shows as a flat strip against the clouds. Let the bed reach out under
