@@ -39,12 +39,12 @@ use crate::data_texture::{self, DataTexture, TextureRows, write_row_values};
 use crate::debug_view::DebugView;
 use crate::frame::{
     FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
-    SceneSettings, UploadArena, bucket_of, collect_bucket_keys, drawn_rows, floats_as_bytes,
-    grown_size, joined_rows, words_as_bytes,
+    SceneSettings, UPLOAD_BLOCK, UploadArena, bucket_of, collect_bucket_keys, drawn_rows,
+    floats_as_bytes, grown_size, joined_rows, words_as_bytes, write_lent,
 };
 use crate::levels::{
-    BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, KeyLinks, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of, measured_fade_pipelines,
 };
 use crate::materials::feature;
 use crate::meshes::MeshStorage;
@@ -54,6 +54,7 @@ use crate::outline::mask_keys;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
 use crate::subsurface::skin_key;
+use crate::switches::Builds;
 use crate::tone_mask::tone_key;
 
 /// Words of one bucket record in the culling shader: base, material, radius, first draw, draw
@@ -81,8 +82,8 @@ pub const FIXED_LEVEL_SLOTS: u32 = 8192;
 const RANGE_FLOATS: usize = sizes::RANGE_TEXELS as usize * 4;
 
 /// Appends one source's texel to the ranges texture's data.
-fn push_range(ranges: &mut Vec<f32>, start: f32, end: f32, radius: f32) {
-    ranges.extend_from_slice(&[start, end, radius, 0.0]);
+fn range_texel(start: f32, end: f32, radius: f32) -> [f32; RANGE_FLOATS] {
+    [start, end, radius, 0.0]
 }
 
 /// The own radius that a batch's rows carry into the culling shader: an unculled batch's rows take
@@ -113,18 +114,16 @@ fn ranges_rows(first: u32, count: u32) -> TextureRows {
 fn write_own_radius(
     list: &mut DrawList,
     arena: &mut UploadArena,
-    ranges: &mut [f32],
+    ranges: &mut [[f32; RANGE_FLOATS]],
     first: u32,
     count: u32,
     radius: f32,
 ) -> Result<(), RecordError> {
-    let start = first as usize * RANGE_FLOATS;
-    let end = start + count as usize * RANGE_FLOATS;
-    let texels = &mut ranges[start..end];
-    for texel in texels.as_chunks_mut::<RANGE_FLOATS>().0 {
+    let texels = &mut ranges[first as usize..(first + count) as usize];
+    for texel in texels.iter_mut() {
         texel[2] = radius;
     }
-    let (at, _) = arena.push(floats_as_bytes(texels))?;
+    let (at, _) = arena.push(floats_as_bytes(texels.as_flattened()))?;
     data_texture::write_rows(list, ids::INSTANCE_RANGES, ranges_rows(first, count), at)
 }
 
@@ -137,7 +136,7 @@ fn note_unculled(
     batch: &InstanceBatch,
     list: &mut DrawList,
     arena: &mut UploadArena,
-    ranges: &mut [f32],
+    ranges: &mut [[f32; RANGE_FLOATS]],
     owns_sources: bool,
 ) -> Result<bool, RecordError> {
     let unculled = batch.unculled();
@@ -512,6 +511,95 @@ fn sync_cull(cull_buckets: &mut [u32], entries: &[u32], rows: Range<u32>) {
     }
 }
 
+/// The most spans of rows that one rebuild uploads apart. More changes than that widen the last one.
+const CHANGE_SPANS: usize = 32;
+/// Changed rows with fewer rows than this between them upload in one write.
+const CHANGE_GAP: u32 = 256;
+
+/// The rows of a table that the GPU lacks: a few spans in row order, or every row.
+#[derive(Clone, Copy, Debug, Default)]
+struct RowChanges {
+    spans: [(u32, u32); CHANGE_SPANS],
+    count: usize,
+    every_row: bool,
+}
+
+impl RowChanges {
+    /// Notes that the GPU holds no row of the table.
+    fn forget(&mut self) {
+        (self.count, self.every_row) = (0, true);
+    }
+
+    /// Notes a change of `row`, which no earlier row of the same pass follows.
+    fn add(&mut self, row: u32) {
+        let full = self.count == CHANGE_SPANS;
+        if let Some(last) = self.spans[..self.count].last_mut()
+            && (full || row - last.1 < CHANGE_GAP)
+        {
+            last.1 = row + 1;
+            return;
+        }
+        self.spans[self.count] = (row, row + 1);
+        self.count += 1;
+    }
+
+    /// Takes the rows to upload of a table of `rows` rows, after which the GPU holds them all.
+    fn take(&mut self, rows: u32) -> impl Iterator<Item = Range<u32>> + use<> {
+        let mut changes = std::mem::take(self);
+        if changes.every_row {
+            (changes.spans[0], changes.count) = ((0, rows), usize::from(rows > 0));
+        }
+        let spans = changes.spans.into_iter().take(changes.count);
+        spans.map(|(start, end)| start..end)
+    }
+}
+
+/// Writes a table again from its first row on, in place, and notes the rows whose value changed.
+struct TableWriter<'a, T> {
+    table: &'a mut Vec<T>,
+    changes: &'a mut RowChanges,
+    at: usize,
+}
+
+impl<'a, T: PartialEq> TableWriter<'a, T> {
+    fn new(table: &'a mut Vec<T>, changes: &'a mut RowChanges) -> Self {
+        // Changes of an earlier pass that never went up may lie anywhere in the table.
+        if changes.count > 0 {
+            changes.forget();
+        }
+        Self {
+            table,
+            changes,
+            at: 0,
+        }
+    }
+
+    fn push(&mut self, value: T) {
+        match self.table.get_mut(self.at) {
+            Some(row) if *row == value => {}
+            Some(row) => {
+                *row = value;
+                self.changes.add(self.at as u32);
+            }
+            None => {
+                self.table.push(value);
+                self.changes.add(self.at as u32);
+            }
+        }
+        self.at += 1;
+    }
+
+    /// The rows written so far.
+    fn written(&self) -> &[T] {
+        &self.table[..self.at]
+    }
+
+    /// Ends the table after the last row written.
+    fn finish(self) {
+        self.table.truncate(self.at);
+    }
+}
+
 /// A batch's part of the tables as they were last written: its raw id, its bucket, the active row
 /// count its bucket table entries hold, and the mask its rows hold in the layer table.
 #[derive(Clone, Copy, Debug)]
@@ -607,6 +695,17 @@ pub(super) struct Layout {
     pub(super) first_piece_draw: u32,
     /// The entry of every source: its bucket, its occluder bit and its cell, or `HIDDEN`.
     instance_buckets: Vec<u32>,
+    /// The rows of the entries, the layer masks and the ranges that the GPU lacks since a rebuild.
+    entry_changes: RowChanges,
+    layer_changes: RowChanges,
+    range_changes: RowChanges,
+    /// The batches whose rows took another place at the last rebuild, or are new: their places in
+    /// [`Layout::batch_bases`]. The GPU holds the matrices of every other batch.
+    placed: Vec<u32>,
+    /// True when the GPU lacks the matrices of every row.
+    matrices_missing: bool,
+    /// The batches and their first sources before the last rebuild, in slot order.
+    last_bases: Vec<(u32, u32)>,
     /// The shown scene objects whose entries carry the occluder bit, and the batches whose rows
     /// carry it.
     occluders: u32,
@@ -617,7 +716,7 @@ pub(super) struct Layout {
     source_layers: Vec<u32>,
     /// The texel of the ranges texture that every source reads: its start and end distance, its own
     /// local radius, which 0 leaves to its bucket's sphere, then a word that nothing reads.
-    source_ranges: Vec<f32>,
+    source_ranges: Vec<[f32; RANGE_FLOATS]>,
     /// The texel rows of the distance ranges texture, 0 before it exists.
     ranges_rows: u32,
     /// True when any source of the scene draws in a distance band, which every layout of that
@@ -712,6 +811,8 @@ pub(super) struct Layout {
     skin_firsts_rows: u32,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
+    /// The pipelines that the layout's buckets need once a waiting switch of builds draws.
+    coming: Vec<u32>,
     /// Bucket records in the culling shader's layout.
     pub(super) bucket_records: Vec<u32>,
     /// True when a bucket draws without writing depth, so a background drawn after the objects
@@ -737,6 +838,8 @@ impl Layout {
     pub(super) fn account(&self, use_: &mut MemoryUse) {
         for array in [
             vec_bytes(&self.batch_bases),
+            vec_bytes(&self.last_bases),
+            vec_bytes(&self.placed),
             vec_bytes(&self.buckets),
             vec_bytes(&self.draws),
             vec_bytes(&self.draw_order),
@@ -764,6 +867,7 @@ impl Layout {
             vec_bytes(&self.skinned),
             vec_bytes(&self.skin_firsts),
             vec_bytes(&self.waiting),
+            vec_bytes(&self.coming),
             vec_bytes(&self.bucket_records),
         ] {
             use_.add(array);
@@ -1003,6 +1107,11 @@ impl Layout {
         &self.waiting
     }
 
+    /// The pipelines that must be built before a waiting switch of builds draws.
+    pub(super) fn coming(&self) -> &[u32] {
+        &self.coming
+    }
+
     /// Empties the buckets, for a layout that draws nothing until it is built again.
     pub(super) fn clear(&mut self) {
         self.records_dirty = None;
@@ -1022,6 +1131,7 @@ impl Layout {
         self.first_piece_draw = 0;
         self.skinned.clear();
         self.waiting.clear();
+        self.coming.clear();
         self.indirect_template.clear();
         self.bucket_records.clear();
         self.material_views = 0;
@@ -1148,6 +1258,20 @@ impl Layout {
         self.skin_firsts_rows = 0;
         self.ranges_rows = 0;
         self.order_uploaded = false;
+        self.forget_rows();
+    }
+
+    /// Forgets which rows the GPU holds, as after a frame whose writes never reached it, so the next
+    /// layout uploads every row.
+    pub(super) fn forget_rows(&mut self) {
+        for changes in [
+            &mut self.entry_changes,
+            &mut self.layer_changes,
+            &mut self.range_changes,
+        ] {
+            changes.forget();
+        }
+        self.matrices_missing = true;
     }
 
     /// Brings the cell order up to the scene's, which `cells` keeps, and uploads it when it is new
@@ -1271,10 +1395,29 @@ impl Layout {
     ) -> Result<(), RecordError> {
         let scene_rows = scene.capacity() + 1;
         self.codes = self.drawn == Drawn::Scene && settings.debug_view() == DebugView::Levels;
+        // Only the layout that owns the matrices compares the batches' places.
+        let owns_sources = self.drawn == Drawn::Scene;
+        if owns_sources {
+            std::mem::swap(&mut self.batch_bases, &mut self.last_bases);
+            // The two lists change places at each rebuild, so both make room at once.
+            let count = batches.len() as usize;
+            for list in [&mut self.batch_bases, &mut self.last_bases] {
+                list.reserve(count.saturating_sub(list.len()));
+            }
+            self.placed.clear();
+            self.placed.reserve(count);
+        }
         self.batch_bases.clear();
         self.value_sources = 0;
         let mut sources = scene_rows;
-        for (id, batch) in batches.iter() {
+        let mut last = self.last_bases.iter().peekable();
+        for (index, (id, batch)) in batches.iter().enumerate() {
+            // Both lists follow the batches' slots, so one walk pairs them.
+            let slot = |raw: u32| Handle::from_raw(raw).slot();
+            while last.next_if(|(old, _)| slot(*old) < id.slot()).is_some() {}
+            if owns_sources && last.next_if_eq(&&(id.raw(), sources)).is_none() {
+                self.placed.push(index as u32);
+            }
             self.batch_bases.push((id.raw(), sources));
             sources += batch.capacity();
             if batch.has_row_values() {
@@ -1589,15 +1732,22 @@ impl Layout {
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
-        let fades = drawn == Drawn::Scene && settings.levels_fade() && !self.index_instances;
+        let builds = settings.switches().drawn();
+        // The builds of the scene pass alone change: no other pass draws a fade or reads the prepass.
+        let next = settings.switches().next().filter(|_| drawn == Drawn::Scene);
+        let index_instances = self.index_instances;
+        let bands_fade =
+            move |builds: Builds| drawn == Drawn::Scene && builds.bands && !index_instances;
+        let fades = bands_fade(builds);
         // A measured level fades when the governed threshold is high enough that its switch shows.
         // It is a level's own hand-over, so it draws in every layout whose builds can fade, as a
         // hand-set level does.
-        let measured_fades = settings.measured_levels_fade() && !self.index_instances;
+        let measured_fade = move |builds: Builds| builds.measured && !index_instances;
+        let measured_fades = measured_fade(builds);
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
         let mut ranged_keys: Vec<BucketKey> = Vec::new();
-        if fades {
+        if fades || next.is_some_and(bands_fade) {
             for slot in 0..scene_rows as usize {
                 let [start, end] = scene
                     .draw_ranges()
@@ -1616,6 +1766,7 @@ impl Layout {
             ranged_keys.dedup();
         }
         let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let next_keys = next.map(|next| (next, key_counts.clone()));
         let whole = |material| settings.materials().draws_whole_shader(material);
         expand_level_keys(
             key_counts,
@@ -1637,7 +1788,11 @@ impl Layout {
         if key_counts.len() as u32 >= MAX_BUCKETS {
             return Err(RecordError::TooManySources { limit: MAX_BUCKETS });
         }
-        let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
+        let pipelines_in = |pipelines: &mut PipelineCache,
+                            pipeline: DrawKey,
+                            material: u32,
+                            targets: PassTargets,
+                            prepass: Prepass| {
             match drawn {
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 Drawn::Outlined => {
@@ -1657,6 +1812,45 @@ impl Layout {
                 }
             }
         };
+        let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
+            pipelines_in(pipelines, pipeline, material, targets, prepass)
+        };
+        // A bucket that fades with a build that can never draw leaves its levels to switch at once.
+        if pipelines.lacks_any() && !self.codes {
+            drop_lost_fades(key_counts, |key, material| {
+                let (shading, _) = pipelines_of(pipelines, key, material);
+                pipelines.lacks(shading)
+            });
+        }
+        self.coming.clear();
+        if let Some((next, mut keys)) = next_keys {
+            // The skinned objects that still wait for their first builds may appear with the switch.
+            let hidden = (0..scene_rows).filter(|&slot| skinning.hides(slot));
+            keys.extend(hidden.filter_map(|slot| Some((any_key(slot as usize)?, 1))));
+            expand_level_keys(
+                &mut keys,
+                levels,
+                bands_fade(next),
+                measured_fade(next),
+                self.codes,
+                whole,
+                ranged,
+                eligible,
+                &level_bucket,
+            );
+            let targets = next.targets(targets);
+            let prepass = Prepass::DepthTemplate.if_on(next.prepass);
+            for &((pipeline, _, _, _, material, _), _) in &keys {
+                let pipeline = if index_instances && pipeline.reads_index() {
+                    pipeline.by_index()
+                } else {
+                    pipeline
+                };
+                let (first, second) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                self.coming
+                    .extend([first, second].into_iter().filter(|&id| id != 0));
+            }
+        }
         if settings.lists_fades() && !self.index_instances {
             for (pipeline, material) in measured_fade_pipelines(key_counts, levels, whole) {
                 pipelines_of(pipelines, pipeline, material);
@@ -1997,8 +2191,8 @@ impl Layout {
         let bucket_of = |key: Option<BucketKey>| bucket_of(counts, key).unwrap_or(HIDDEN);
         let buckets = &self.buckets;
         let occludes = |bucket: u32| bucket_occludes(buckets, bucket);
-        self.instance_buckets.clear();
         self.home_buckets.clear();
+        let mut entries = TableWriter::new(&mut self.instance_buckets, &mut self.entry_changes);
         let slots = world.radii().iter().zip(scene.cells()).zip(scene.flags());
         for (slot, ((&radius, &cell), &flags)) in slots.take(scene_rows as usize).enumerate() {
             let key = scene_key(slot);
@@ -2008,7 +2202,7 @@ impl Layout {
             }
             self.home_buckets.push(home);
             let gpu_count = settings.feature_instances().id_of(slot as u32).is_some();
-            self.instance_buckets.push(scene_entry(
+            entries.push(scene_entry(
                 home,
                 radius,
                 cell,
@@ -2018,7 +2212,7 @@ impl Layout {
             ));
         }
         self.skinned.sort_unstable();
-        if self.owns_sources() {
+        if owns_sources {
             self.skin_firsts.clear();
             for (slot, joint_base) in skinning.vertex_skinned() {
                 let slot = slot as usize;
@@ -2028,21 +2222,22 @@ impl Layout {
                 self.skin_firsts[slot] = joint_base;
             }
         }
-        self.occluders = occluders_in(&self.instance_buckets);
-        self.source_layers.clear();
-        self.source_ranges.clear();
+        self.occluders = occluders_in(entries.written());
+        let mut source_layers = TableWriter::new(&mut self.source_layers, &mut self.layer_changes);
+        let mut source_ranges = TableWriter::new(&mut self.source_ranges, &mut self.range_changes);
         self.has_ranges = scene.any_draw_range()
             || batches
                 .iter()
                 .any(|(_, batch)| !batch_ranges(batches, batch).is_none());
-        if self.owns_sources() {
-            self.source_layers
-                .extend_from_slice(&scene.layers()[..scene_rows as usize]);
+        if owns_sources {
+            for &layers in &scene.layers()[..scene_rows as usize] {
+                source_layers.push(layers);
+            }
             for range in scene.draw_ranges()[..scene_rows as usize * 2]
                 .as_chunks::<2>()
                 .0
             {
-                push_range(&mut self.source_ranges, range[0], range[1], 0.0);
+                source_ranges.push(range_texel(range[0], range[1], 0.0));
             }
         }
         self.scene_layers_default = scene.common_layers().is_some();
@@ -2050,7 +2245,7 @@ impl Layout {
         for (id, batch) in batches.iter() {
             let bucket = bucket_of(batch_key(batch));
             let (active, layers) = (batch.frame_active_count(parity), batch.layers());
-            let rows_occlude = self.bucket_occludes(bucket);
+            let rows_occlude = occludes(bucket);
             let unculled = batch.unculled();
             self.batch_rows.push(BatchRows {
                 id: id.raw(),
@@ -2062,13 +2257,13 @@ impl Layout {
             if rows_occlude && !batch.not_occluder() {
                 self.occluders += 1;
             }
-            self.instance_buckets.extend(
-                (0..batch.capacity())
-                    .map(|row| row_entry(bucket, batch, row, active, rows_occlude)),
-            );
-            if self.owns_sources() {
-                let rows = self.source_layers.len() + batch.capacity() as usize;
-                self.source_layers.resize(rows, layers);
+            for row in 0..batch.capacity() {
+                entries.push(row_entry(bucket, batch, row, active, rows_occlude));
+            }
+            if owns_sources {
+                for _ in 0..batch.capacity() {
+                    source_layers.push(layers);
+                }
                 // A batch's rows may move away from their origins in its vertex shader, so each
                 // carries the batch's own radius, which the culling shader tests around the row.
                 // An unculled batch's rows carry the unbounded radius, which keeps them wherever
@@ -2077,19 +2272,23 @@ impl Layout {
                 match batch_ranges(batches, batch) {
                     RowRanges::One(range) => {
                         for _ in 0..batch.capacity() {
-                            push_range(&mut self.source_ranges, range.start, range.end, radius);
+                            source_ranges.push(range_texel(range.start, range.end, radius));
                         }
                     }
                     RowRanges::Rows(values) => {
                         let ranges = RowRanges::Rows(values);
                         for row in 0..batch.capacity() as usize {
                             let range = ranges.range(row);
-                            push_range(&mut self.source_ranges, range.start, range.end, radius);
+                            source_ranges.push(range_texel(range.start, range.end, radius));
                         }
                     }
                 }
             }
         }
+
+        entries.finish();
+        source_layers.finish();
+        source_ranges.finish();
 
         self.scene_rows = self.home_buckets.len() as u32;
         // The CPU culling reads each source's bucket without the bits that the culling shader
@@ -2442,24 +2641,21 @@ impl Layout {
                 list.push(Op::CreateBuffer, &[id, *made, flags])?;
                 recreated = true;
                 self.order_uploaded &= id != ids::ORDER;
+                self.matrices_missing |= id == ids::MATRICES;
+                if id == entries {
+                    self.entry_changes.forget();
+                } else if id == ids::SOURCE_LAYERS {
+                    self.layer_changes.forget();
+                }
             }
         }
-        let everything = 0..self.sources;
-        write_rows(
-            list,
-            arena,
-            entries,
-            &self.instance_buckets,
-            everything.clone(),
-        )?;
+        for rows in self.entry_changes.take(self.sources) {
+            write_rows(list, arena, entries, &self.instance_buckets, rows)?;
+        }
         if self.owns_sources() {
-            write_rows(
-                list,
-                arena,
-                ids::SOURCE_LAYERS,
-                &self.source_layers,
-                everything,
-            )?;
+            for rows in self.layer_changes.take(self.sources) {
+                write_rows(list, arena, ids::SOURCE_LAYERS, &self.source_layers, rows)?;
+            }
         }
         if self.owns_sources() {
             recreated |= self.upload_skin_firsts(list, arena)?;
@@ -2504,20 +2700,34 @@ impl Layout {
 
     /// Makes the distance ranges texture big enough for the sources, with room to grow, and at
     /// least one texel, which the culling groups bind while no source has a range, then uploads
-    /// each source's range. Returns true when it made the texture again.
+    /// the ranges that the GPU lacks. Returns true when it made the texture again.
     fn upload_ranges(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<bool, RecordError> {
-        let count = (self.source_ranges.len() / RANGE_FLOATS) as u32;
+        let count = self.source_ranges.len() as u32;
         let needed = count.div_ceil(sizes::RANGES_PER_TEXTURE_ROW);
         let limit = BUDGET[Limit::TextureDimension2D as usize];
         let texture = DataTexture::ranges(ids::INSTANCE_RANGES, 1);
         let made = texture.grow(list, &mut self.ranges_rows, needed, limit)?;
-        if count > 0 {
-            let (at, _) = arena.push(floats_as_bytes(&self.source_ranges))?;
-            data_texture::write_rows(list, ids::INSTANCE_RANGES, ranges_rows(0, count), at)?;
+        if made {
+            self.range_changes.forget();
+        }
+        // Whole texel rows in each piece, so a piece goes up in one write.
+        const PIECE: u32 = (UPLOAD_BLOCK / size_of::<[f32; RANGE_FLOATS]>()) as u32
+            / sizes::RANGES_PER_TEXTURE_ROW
+            * sizes::RANGES_PER_TEXTURE_ROW;
+        for rows in self.range_changes.take(count) {
+            let mut first = rows.start;
+            while first < rows.end {
+                let end = (first / PIECE + 1).saturating_mul(PIECE).min(rows.end);
+                let texels = self.source_ranges[first as usize..end as usize].as_flattened();
+                let (at, _) = arena.push(floats_as_bytes(texels))?;
+                let piece = ranges_rows(first, end - first);
+                data_texture::write_rows(list, ids::INSTANCE_RANGES, piece, at)?;
+                first = end;
+            }
         }
         Ok(made)
     }
@@ -2708,21 +2918,20 @@ impl Layout {
         arena.write_buffer(list, ids::OBJECT_RANGES, 0, self.object_ranges.bytes())
     }
 
-    /// Uploads changed world matrices from a copy of the core's world buffers of this parity in the
-    /// frame's upload arena, or every matrix after the layout changed. The copy islands the bytes
-    /// from the sketch's next update: the page replays the list after the sketch may have moved the
-    /// live world arrays. `draws` says which scene slots some view or shadow map draws. While the
-    /// motion pass draws, `changed` takes the byte ranges of the matrix buffer that the frame
-    /// writes.
-    #[allow(clippy::too_many_arguments)]
+    /// Uploads changed world matrices straight from the core's world buffers of this parity. After
+    /// the layout changed, it also uploads every scene object's and the rows of each batch that is
+    /// new or has another place, and every row when the GPU lacks them all. The core writes these
+    /// buffers again, or frees them, only in the frame after the next one, once the page has
+    /// replayed this frame's list. A changed scene row uploads where this layout or one of `others`
+    /// draws its slot. While the motion pass draws, `changed` takes the byte ranges of the matrix
+    /// buffer that the frame writes.
     pub(super) fn upload_matrices(
-        &self,
+        &mut self,
         list: &mut DrawList,
-        arena: &mut UploadArena,
         input: &FrameInput<'_>,
         parity: usize,
         everything: bool,
-        draws: impl Fn(usize) -> bool,
+        others: [&Layout; 2],
         mut changed: Option<&mut ChangedRanges>,
     ) -> Result<(), RecordError> {
         if (everything || input.snapshot.overflowed())
@@ -2731,38 +2940,53 @@ impl Layout {
             changed.add_everything();
         }
         let mut upload = |base: u32, matrices: &[f32], start: u32, count: u32| {
-            Self::write_matrix_rows(
-                list,
-                arena,
-                base,
-                matrices,
-                start,
-                count,
-                changed.as_deref_mut(),
-            )
+            let first = base + start;
+            if let Some(changed) = changed.as_deref_mut() {
+                changed.add(first * MATRIX_BYTES, count * MATRIX_BYTES);
+            }
+            let floats = start as usize * MATRIX_FLOATS..(start + count) as usize * MATRIX_FLOATS;
+            write_matrix_rows(list, first, &matrices[floats])
         };
-        if everything || input.snapshot.overflowed() {
+        let every_row = std::mem::take(&mut self.matrices_missing) || input.snapshot.overflowed();
+        let everything = everything || every_row;
+        // The batches of a rebuild, which upload whole. The list goes back at the end for its room.
+        let mut placed = std::mem::take(&mut self.placed);
+        if everything {
+            let mut left = placed.iter().peekable();
             // Slots past the highest one ever used, and rows past a batch's active count, draw
             // nothing; they upload when they change.
             let scene = input.scene.world(parity).matrices();
             upload(0, scene, 0, input.scene.slots().high_water())?;
-            for ((_, batch), &(_, base)) in input.batches.iter().zip(&self.batch_bases) {
-                let active = batch.frame_active_count(parity);
-                upload(base, batch.world(parity).matrices(), 0, active)?;
+            for (index, (_, batch)) in input.batches.iter().enumerate() {
+                let new = left.next_if_eq(&&(index as u32)).is_some();
+                if new || every_row {
+                    let active = batch.frame_active_count(parity);
+                    let base = self.batch_bases[index].1;
+                    upload(base, batch.world(parity).matrices(), 0, active)?;
+                }
             }
-            return Ok(());
+            if every_row {
+                placed.clear();
+                self.placed = placed;
+                return Ok(());
+            }
         }
         // Scene rows that changed close together upload in one write, as a span that grows until
         // the next run lies too far from it.
         let scene = input.scene.world(parity).matrices();
+        let draws =
+            |slot: usize| self.draws(slot) || others.iter().any(|layout| layout.draws(slot));
         let mut span: Option<(u32, u32)> = None;
         for range in input.snapshot.uploads() {
             let Some(base) = self.base_of(range.target) else {
                 continue;
             };
             if range.target == SCENE_TARGET {
+                if everything {
+                    continue;
+                }
                 let Some((start, count)) =
-                    drawn_rows(&draws, self.home_buckets.len(), range.start, range.count)
+                    drawn_rows(draws, self.home_buckets.len(), range.start, range.count)
                 else {
                     continue;
                 };
@@ -2775,6 +2999,10 @@ impl Layout {
                         Some((start, count))
                     }
                 };
+                continue;
+            }
+            let whole = placed.binary_search_by_key(&base, |&at| self.batch_bases[at as usize].1);
+            if whole.is_ok() {
                 continue;
             }
             let Ok(batch) = input.batches.get(Handle::from_raw(range.target)) else {
@@ -2790,33 +3018,18 @@ impl Layout {
         if let Some((first, rows)) = span {
             upload(0, scene, first, rows)?;
         }
+        placed.clear();
+        self.placed = placed;
         Ok(())
     }
-    /// Records the write of rows `start..start + count` of `matrices` at `base`, copying them into
-    /// the frame's upload arena first: the page replays the list after the sketch may have moved
-    /// the live world array, so the recorded address must not point at it.
-    #[allow(clippy::too_many_arguments)]
-    fn write_matrix_rows(
-        list: &mut DrawList,
-        arena: &mut UploadArena,
-        base: u32,
-        matrices: &[f32],
-        start: u32,
-        count: u32,
-        changed: Option<&mut ChangedRanges>,
-    ) -> Result<(), RecordError> {
-        let floats =
-            &matrices[start as usize * MATRIX_FLOATS..(start + count) as usize * MATRIX_FLOATS];
-        if let Some(changed) = changed {
-            changed.add((base + start) * MATRIX_BYTES, count * MATRIX_BYTES);
-        }
-        arena.write_buffer(
-            list,
-            ids::MATRICES,
-            (base + start) * MATRIX_BYTES,
-            floats_as_bytes(floats),
-        )
-    }
+}
+
+/// Records the write of world matrices into the matrix buffer from row `first` on. The writes read
+/// `rows` where it lies, in pieces of one upload block at most, so no write takes a long run of the
+/// memory that carries it to the GPU.
+fn write_matrix_rows(list: &mut DrawList, first: u32, rows: &[f32]) -> Result<(), RecordError> {
+    let pieces = floats_as_bytes(rows).chunks(UPLOAD_BLOCK);
+    write_lent(list, ids::MATRICES, (first * MATRIX_BYTES) as usize, pieces)
 }
 
 #[cfg(test)]
@@ -2826,41 +3039,83 @@ mod tests {
     use null3d_gpu::drawlist::format;
 
     use super::*;
+    use crate::frame::address;
     use crate::geometry::box_geometry;
     use crate::gpu_driven::{RendererConfig, scene_settings};
     use crate::materials::Shading;
 
-    /// A matrix write copies its rows into the upload arena: the page reads the bytes the sketch
-    /// had when the frame recorded them, not the live world rows that the sketch rewrites.
+    /// A matrix write reads the rows where they lie, one piece after the other.
     #[test]
-    fn a_matrix_write_reads_the_arena_not_the_live_rows() {
+    fn a_matrix_write_reads_the_rows_in_place() {
+        const FIRST: u32 = 3;
+        let rows = vec![1.0f32; (2 * UPLOAD_BLOCK / 4 + 1).next_multiple_of(MATRIX_FLOATS)];
         let mut list = DrawList::with_capacity(64);
-        let mut arena = UploadArena::default();
-        arena.begin_frame().unwrap();
-        let mut matrices = [0.0f32; MATRIX_FLOATS];
-        matrices[0] = 1.0;
-        matrices[3] = 2.0;
-        Layout::write_matrix_rows(&mut list, &mut arena, 3, &matrices, 0, 1, None).unwrap();
-        let base = arena.bytes().as_ptr() as usize;
-        let op = null3d_gpu::drawlist::decode(list.words())
-            .map(|command| command.unwrap())
-            .find(|command| command.op == Op::WriteBuffer && command.operands[0] == ids::MATRICES)
-            .map(|command| command.operands.to_vec())
-            .expect("the frame writes the matrices");
-        assert_eq!(op[1], 3 * MATRIX_BYTES);
-        let start = (op[2] as u32).wrapping_sub(base as u32) as usize;
-        assert!(
-            start + op[3] as usize <= arena.bytes().len(),
-            "the recorded address lies in the upload arena"
-        );
-        let copied = arena.bytes()[start..start + op[3] as usize].to_vec();
-        // The sketch moves the live rows after the frame recorded them.
-        matrices[0] = 99.0;
-        matrices[3] = 99.0;
-        let copied = |at: usize| f32::from_le_bytes(copied[at..at + 4].try_into().unwrap());
-        assert_eq!(copied(0), 1.0, "the arena holds the rows as recorded");
-        assert_eq!(copied(12), 2.0);
-        assert_eq!(matrices[0], 99.0, "the live rows moved");
+        write_matrix_rows(&mut list, FIRST, &rows).unwrap();
+        let (mut at, mut from) = (FIRST * MATRIX_BYTES, address(floats_as_bytes(&rows)));
+        let mut writes = 0;
+        for command in null3d_gpu::drawlist::decode(list.words()) {
+            let command = command.unwrap();
+            assert_eq!(command.op, Op::WriteBuffer);
+            let [id, offset, address, bytes] = command.operands[..] else {
+                panic!("a buffer write has four operands");
+            };
+            assert_eq!((id, offset, address), (ids::MATRICES, at, from));
+            assert!(bytes as usize <= UPLOAD_BLOCK);
+            (at, from, writes) = (at + bytes, from.wrapping_add(bytes), writes + 1);
+        }
+        assert_eq!(writes, 3);
+        assert_eq!(at, FIRST * MATRIX_BYTES + (rows.len() * 4) as u32);
+    }
+
+    /// A table that a pass writes again uploads the rows whose value changed. The upload leaves the
+    /// GPU with the whole table, however many rows changed and wherever they lie.
+    #[test]
+    fn a_table_written_again_uploads_the_rows_that_changed() {
+        let mut changes = RowChanges::default();
+        let (mut table, mut gpu) = (Vec::new(), Vec::new());
+        let mut upload = |table: &mut Vec<u32>, wanted: &[u32], uploads: bool| {
+            let mut writer = TableWriter::new(table, &mut changes);
+            for &value in wanted {
+                writer.push(value);
+            }
+            assert_eq!(writer.written(), wanted);
+            writer.finish();
+            assert_eq!(table, wanted);
+            if !uploads {
+                return 0;
+            }
+            gpu.resize(wanted.len(), u32::MAX);
+            let mut rows = 0;
+            for range in changes.take(wanted.len() as u32) {
+                let range = range.start as usize..range.end as usize;
+                rows += range.len();
+                gpu[range.clone()].copy_from_slice(&wanted[range]);
+            }
+            assert_eq!(gpu, wanted);
+            rows
+        };
+        let mut wanted: Vec<u32> = (0..20_000).collect();
+        assert_eq!(upload(&mut table, &wanted, true), wanted.len());
+        assert_eq!(upload(&mut table, &wanted, true), 0);
+        // Two changes far apart go up alone, and two that lie close go up with the rows between.
+        (wanted[10], wanted[15_000]) = (1, 1);
+        assert_eq!(upload(&mut table, &wanted, true), 2);
+        (wanted[10], wanted[20]) = (2, 2);
+        assert_eq!(upload(&mut table, &wanted, true), 11);
+        // Rows at the end come and go, and each new one goes up.
+        wanted.truncate(19_000);
+        assert_eq!(upload(&mut table, &wanted, true), 0);
+        wanted.extend(0..500);
+        assert_eq!(upload(&mut table, &wanted, true), 500);
+        // More changes than there are spans still all go up.
+        for row in (0..wanted.len()).step_by(CHANGE_GAP as usize + 1) {
+            wanted[row] += 1;
+        }
+        assert!(upload(&mut table, &wanted, true) < wanted.len());
+        // A pass whose changes never went up leaves them to the next one.
+        wanted[7] += 1;
+        upload(&mut table, &wanted, false);
+        assert_eq!(upload(&mut table, &wanted, true), wanted.len());
     }
 
     /// The ranges texture's texels that a list writes, in the order of its writes.
@@ -2900,6 +3155,71 @@ mod tests {
         let texels = range_writes(&list, &arena);
         assert!(!texels.is_empty(), "the frame writes the ranges texture");
         texels
+    }
+
+    /// A table that no longer fits its buffer or its texture gets a new one, which holds nothing,
+    /// so all of its rows go up again though none of them changed.
+    #[test]
+    fn a_table_whose_buffer_is_made_again_uploads_every_row() {
+        let settings = scene_settings(&RendererConfig::default());
+        let mut scene = SceneStorage::with_capacity(8);
+        scene.apply_commands(&[], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut layout = Layout::default();
+        let targets = PassTargets {
+            color_format: format::CANVAS,
+            depth_format: format::DEPTH32_FLOAT,
+            samples: 4,
+            permutation: 0,
+            mask_format: format::NONE,
+        };
+        layout
+            .rebuild(
+                &settings,
+                &mut PipelineCache::default(),
+                targets,
+                &scene,
+                &BatchTable::with_capacity(1),
+                scene.parity(),
+                u32::MAX,
+                CasterPasses::default(),
+                Prepass::Off,
+                &Skinning::default(),
+                &mut KeyCounts::new(),
+                targets,
+                false,
+                0,
+            )
+            .unwrap();
+        let (entries, _) = layout.table_ids();
+        let rows = layout.sources;
+        // The rows of the entries, the layers and the ranges that one frame uploads.
+        let uploaded = |layout: &mut Layout| {
+            let mut list = DrawList::with_capacity(4096);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            layout.apply(&mut list, &mut arena, u32::MAX).unwrap();
+            let written = |id: u32| {
+                null3d_gpu::drawlist::decode(list.words())
+                    .map(Result::unwrap)
+                    .filter(|c| c.op == Op::WriteBuffer && c.operands[0] == id)
+                    .map(|c| c.operands[3] / 4)
+                    .sum::<u32>()
+            };
+            let ranges = range_writes(&list, &arena).len() as u32;
+            [written(entries), written(ids::SOURCE_LAYERS), ranges]
+        };
+        assert!(rows > 0);
+        assert!(uploaded(&mut layout).iter().all(|&count| count >= rows));
+        assert_eq!(uploaded(&mut layout), [0; 3], "nothing changed");
+        layout.buffer_sizes[1] = 0;
+        assert_eq!(uploaded(&mut layout), [rows, 0, 0], "new entries");
+        layout.buffer_sizes[2] = 0;
+        assert_eq!(uploaded(&mut layout), [0, rows, 0], "new layers");
+        layout.ranges_rows = 0;
+        let [entries, layers, ranges] = uploaded(&mut layout);
+        assert_eq!([entries, layers], [0; 2], "a new ranges texture");
+        assert!(ranges >= rows, "{ranges} of {rows} ranges");
     }
 
     /// The culling shader reads each source's range from the start of one texel of the ranges
@@ -2976,13 +3296,13 @@ mod tests {
     /// source's range in the wrong texel and reads past the block.
     #[test]
     fn every_sources_range_fills_a_whole_texel_of_the_ranges_texture() {
-        let mut ranges = Vec::new();
-        push_range(&mut ranges, 12.0, 30.0, 0.0);
-        push_range(&mut ranges, 0.0, f32::INFINITY, 2600.0);
-        assert_eq!(ranges.len(), 2 * RANGE_FLOATS);
-        assert_eq!(ranges.len() * 4, 2 * 16);
+        let ranges = [
+            range_texel(12.0, 30.0, 0.0),
+            range_texel(0.0, f32::INFINITY, 2600.0),
+        ];
+        assert_eq!(size_of_val(&ranges), 2 * 16);
         assert_eq!(
-            ranges,
+            ranges.as_flattened(),
             [12.0, 30.0, 0.0, 0.0, 0.0, f32::INFINITY, 2600.0, 0.0]
         );
     }
@@ -3195,8 +3515,8 @@ mod tests {
         assert!(changed, "the culling changed");
         // The next full upload reads the new bound from the layout's copy of the texels.
         for row in 0..batch.capacity() as usize {
-            let at = (base as usize + row) * RANGE_FLOATS + 2;
-            assert_eq!(layout.source_ranges[at], UNBOUNDED_RADIUS, "row {row}");
+            let texel = layout.source_ranges[base as usize + row];
+            assert_eq!(texel[2], UNBOUNDED_RADIUS, "row {row}");
         }
         // The frame uploads those rows and only those, with the new bound.
         let written = range_writes(&list, &arena);

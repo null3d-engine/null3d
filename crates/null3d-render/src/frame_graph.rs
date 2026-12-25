@@ -207,6 +207,7 @@ use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
 use crate::single_layer::{self, SingleIds, SingleLayer};
 use crate::ssr::{self, LastView, SsrIds, SsrPass, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame, SubsurfaceIds, SubsurfacePass, SubsurfaceSources};
+use crate::switches::Builds;
 use crate::taa::{self, TaaFrame, TaaIds, TaaPass, TaaSources};
 use crate::transmission::{TransmissionCopy, TransmissionIds};
 use crate::view::{
@@ -221,6 +222,8 @@ type MadeTexture = (PlannedTexture, (u32, u32), bool);
 
 /// The format of the scene's depth targets.
 pub(crate) const DEPTH_FORMAT: u32 = format::DEPTH32_FLOAT;
+/// The format of the bounce light's surface term, which the depth prepass writes.
+pub(crate) const MASK_FORMAT: u32 = format::R8_UNORM;
 
 /// The GPU object ids that a frame builder gives its graph: its textures take ids from
 /// `first_texture` on, and the final pass has its own.
@@ -944,6 +947,8 @@ pub(crate) struct FrameGraph {
     opaque: Vec<(u16, PassId)>,
     /// True when each view has a depth prepass.
     prepass: bool,
+    /// The builds that the objects draw with while a switch to other ones waits.
+    held: Option<Builds>,
     /// How a prepass that a screen step splits from the opaque pass starts the stand-in color it
     /// never draws. WebGPU keeps a clear, which is cheap there.
     prepass_color: PrepassColor,
@@ -1473,6 +1478,7 @@ impl FrameGraph {
             roles: Vec::new(),
             opaque: Vec::new(),
             prepass: false,
+            held: None,
             prepass_color: PrepassColor::default(),
             skinning: false,
             prepasses: Vec::new(),
@@ -1829,10 +1835,33 @@ impl FrameGraph {
         self.occlusion && self.gpu_culling
     }
 
-    /// True when each view has a depth prepass: from the builder's start, or while ambient
-    /// occlusion's steps run or screen-space reflections draw, as they read the prepass's depth.
+    /// True when each view has a depth prepass: while one is wanted, or while the objects still
+    /// draw with the builds of one.
     pub(crate) fn depth_prepass(&self) -> bool {
+        self.held
+            .map_or(self.wants_prepass(), |builds| builds.prepass)
+    }
+
+    /// True when the settings ask for a depth prepass: the prepass's own setting, or ambient
+    /// occlusion's steps or screen-space reflections, as they read the prepass's depth.
+    pub(crate) fn wants_prepass(&self) -> bool {
         self.prepass || self.screen_steps() || self.ssr.is_some()
+    }
+
+    /// True when the settings ask the depth prepass for the surface term that the bounce light's
+    /// gather reads.
+    pub(crate) fn wants_surface_mask(&self) -> bool {
+        self.bounce.is_some()
+    }
+
+    /// Keeps the prepass and its surface term as `builds` has them while the objects wait for the
+    /// pipelines of a switch, or follows the settings with `None`. The screen's steps draw only over
+    /// a prepass that holds what they read. The passes are declared again when it changes.
+    pub(crate) fn hold_builds(&mut self, builds: Option<Builds>) {
+        if builds != self.held {
+            self.held = builds;
+            self.declared = false;
+        }
     }
 
     /// True while ambient occlusion's steps run: while ambient occlusion, contact shadows or
@@ -1922,9 +1951,9 @@ impl FrameGraph {
     }
 
     /// True while screen-space reflections draw: the sketch turned them on, and their pipelines
-    /// are built. Until then the prepass runs, so its pipelines build too.
+    /// are built and the prepass that they read draws.
     pub(crate) fn ssr_draws(&self) -> bool {
-        self.ssr.is_some() && self.ssr_built
+        self.ssr.is_some() && self.ssr_built && self.depth_prepass()
     }
 
     /// Turns screen-space bounce light on with what its steps draw with, or off with `None`, for
@@ -1939,10 +1968,10 @@ impl FrameGraph {
     }
 
     /// True while screen-space bounce light draws: the quality settings asked for it, and its
-    /// pipelines, ambient occlusion's steps' and the color copy's are built. Until then the
-    /// prepass runs, so its pipelines build too.
+    /// pipelines, ambient occlusion's steps' and the color copy's are built, and the prepass writes
+    /// the surface term that it reads.
     pub(crate) fn bounce_draws(&self) -> bool {
-        self.bounce.is_some() && self.bounce_built
+        self.bounce.is_some() && self.bounce_built && self.draws_surface_mask()
     }
 
     /// Screen-space bounce light's steps, made when first asked for.
@@ -2008,10 +2037,10 @@ impl FrameGraph {
     }
 
     /// True while ambient occlusion's steps draw: the sketch turned ambient occlusion or the
-    /// sun's contact shadows on, and the pipelines of the steps that run are built. Until then the
-    /// prepass runs, so its pipelines build too, and the opaque pass reads neither.
+    /// sun's contact shadows on, the pipelines of the steps that run are built, and the prepass that
+    /// they read draws. Until then the opaque pass reads neither.
     pub(crate) fn screen_draws(&self) -> bool {
-        self.screen_steps() && self.ao_built
+        self.screen_steps() && self.ao_built && self.depth_prepass()
     }
 
     /// Sets the directional light's shadow passes for the next frames, or none. A new cascade count
@@ -2110,11 +2139,10 @@ impl FrameGraph {
     /// [`format::NONE`] while no prepass writes one. It draws wherever the bounce light draws, so
     /// the mask matches the depth copy that the gather reads.
     pub(crate) fn surface_mask(&self) -> u32 {
-        if self.bounce.is_some() {
-            format::R8_UNORM
-        } else {
-            format::NONE
-        }
+        let mask = self
+            .held
+            .map_or(self.wants_surface_mask(), |builds| builds.mask);
+        if mask { MASK_FORMAT } else { format::NONE }
     }
 
     /// True while the depth prepass writes the bounce light's surface term.
@@ -6734,7 +6762,7 @@ impl FrameGraph {
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
         let screen = self.screen_draws();
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_built)) {
+        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws())) {
             (true, _) => self.projection,
             (false, Some(frame)) => frame.projection,
             (false, None) => return Ok(()),

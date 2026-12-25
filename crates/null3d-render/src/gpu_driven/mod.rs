@@ -183,7 +183,7 @@ use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
     MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, active_sources,
-    bind_frame_group, floats_as_bytes, unbound_buffer_bytes,
+    bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, TilePasses};
 use crate::fullscreen::FullscreenIds;
@@ -271,13 +271,6 @@ fn light_owner(made: u32, view: ViewId) -> ViewId {
 /// holds one, or the blank one.
 fn probe_array(probes: Option<(u32, u32)>) -> u32 {
     probes.map_or(ids::BLANK_PROBES, |(array, _)| array)
-}
-
-/// The error of a table that memory could not grow for.
-fn out_of_memory(error: std::collections::TryReserveError) -> RecordError {
-    RecordError::OutOfMemory {
-        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
-    }
 }
 
 /// The builder's GPU objects. It owns every id it uses; each view has a range of its own, the
@@ -1140,11 +1133,6 @@ pub struct GpuDrivenRenderer {
     layouts_toned: bool,
     /// True once the tone view's GPU objects exist.
     tone_made: bool,
-    /// True when the scene's layout was built with the depth prepass's pipelines.
-    layout_prepass: bool,
-    /// True when the layout was built while the depth prepass wrote the bounce light's surface
-    /// term, which changes the prepass pipelines' color target.
-    layout_mask: bool,
     /// The views whose depth prepass has its bind group.
     prepass_views: usize,
     /// Grid-cell culling: the scene's still objects in cell order, and each cell's box.
@@ -1479,8 +1467,6 @@ impl GpuDrivenRenderer {
             tone: Layout::new(Drawn::Tone, config.index_instances, fixed),
             layouts_toned: false,
             tone_made: false,
-            layout_prepass: false,
-            layout_mask: false,
             prepass_views: 0,
             cells: CellCulling::new(config.cell_culling, config.direct_draws),
             culling: Culling::new(config.index_instances),
@@ -1535,16 +1521,19 @@ impl GpuDrivenRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
             }),
-            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
-                buffers: ids::CLOUD_SHADOW,
-                view: ids::CLOUD_SHADOW_VIEW,
-                blanks: ids::CLOUD_SHADOW_FIELD,
-                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
-                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
-                groups: ids::CLOUD_SHADOW_GROUP,
-                settings: ids::SHADOWS,
-                offset: sizes::SHADOW_CLOUDS_OFFSET,
-            }),
+            cloud_shadow: CloudShadowPass::new(
+                CloudShadowIds {
+                    buffers: ids::CLOUD_SHADOW,
+                    view: ids::CLOUD_SHADOW_VIEW,
+                    blanks: ids::CLOUD_SHADOW_FIELD,
+                    blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                    noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                    groups: ids::CLOUD_SHADOW_GROUP,
+                    settings: ids::SHADOWS,
+                    offset: sizes::SHADOW_CLOUDS_OFFSET,
+                },
+                false,
+            ),
             cloud_noise_made: false,
             lights: LightGrids::new(config.light_limits, true),
             lights_made: 0,
@@ -1998,6 +1987,22 @@ impl GpuDrivenRenderer {
             .set_ssr(settings.ssr_frame(input.canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
+        // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
+        // builds, and the passes that fit them, until the layouts' new pipelines are built.
+        let coming = self.layout.coming().iter().copied();
+        // The layouts pick other pipelines for the objects whose builds were lost.
+        let lost = self.pipelines.take_lost();
+        let at_once = input.pipelines_built == 0 || !self.layout.built;
+        let builds_switched = self.settings.step_switches(
+            self.graph.wants_prepass(),
+            self.graph.wants_surface_mask(),
+            at_once,
+            input.pipelines_built,
+            || !lost && self.pipelines.all_settled(coming, input.pipelines_built),
+        );
+        let switches = self.settings.switches();
+        self.graph
+            .hold_builds(switches.next().map(|_| switches.drawn()));
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -2018,7 +2023,7 @@ impl GpuDrivenRenderer {
         let parallax_switched = self
             .settings
             .update_parallax(&mut self.pipelines, input.pipelines_built);
-        let upload_everything = particles_changed
+        let objects_changed = particles_changed
             || clouds_switched
             || parallax_switched
             || std::mem::take(&mut self.pieces_switched)
@@ -2030,13 +2035,14 @@ impl GpuDrivenRenderer {
             || scatters != self.layouts_scattered
             || tones != self.layouts_toned
             || motion != self.layouts_moving
-            || self.graph.depth_prepass() != self.layout_prepass
-            || self.graph.draws_surface_mask() != self.layout_mask
+            || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
             || self.settings.feature_instances().readiness() != self.feature_readiness;
+        let upload_everything = objects_changed || builds_switched;
         if upload_everything {
+            self.settings.listed_builds(input.frame, !objects_changed);
             self.feature_readiness = self.settings.feature_instances().readiness();
             let limit = max_sources(self.config.storage_binding_bytes);
             // The direct path runs no cluster pass, so its layouts draw no tree.
@@ -2072,8 +2078,6 @@ impl GpuDrivenRenderer {
                 picking,
                 cluster_binding,
             )?;
-            self.layout_prepass = self.graph.depth_prepass();
-            self.layout_mask = self.graph.draws_surface_mask();
             self.layout_epoch = self.layout_epoch.wrapping_add(1);
             self.occluder_buckets.reset(&self.layout);
             let (skinning, layout) = (&self.skinning, &self.layout);
@@ -2740,9 +2744,12 @@ impl GpuDrivenRenderer {
             dfg::upload(list, arena, ids::CUSTOM_VALUES, MATERIAL_TEXELS)?;
             ao::upload_blank(list, arena, ids::BLANK_AO)?;
         }
-        let pages_remade = self
-            .meshes
-            .upload(list, arena, self.settings.meshes().pages())?;
+        let pages_remade = self.meshes.upload(
+            list,
+            arena,
+            self.settings.meshes_mut().pages_mut(),
+            input.frame,
+        )?;
         let skinned_remade = self.skinning.apply(
             list,
             input.animations,
@@ -3087,7 +3094,7 @@ impl GpuDrivenRenderer {
                     view,
                     layout,
                     meshes,
-                    scene_targets,
+                    scene_targets.prepass(),
                     depth,
                     first_draw,
                     &hidden,
@@ -3193,11 +3200,9 @@ impl GpuDrivenRenderer {
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
         // The scene's layout holds no blended object, which can still cast and take an outline.
-        let drawing = [&self.layout, &self.casters, &self.outlined];
-        let draws = |slot: usize| drawing.iter().any(|layout| layout.draws(slot));
-        let everything = upload_everything;
+        let others = [&self.casters, &self.outlined];
         self.layout
-            .upload_matrices(list, arena, input, parity, everything, draws, changed)?;
+            .upload_matrices(list, input, parity, upload_everything, others, changed)?;
         self.layout
             .upload_row_values(list, input, parity, upload_everything || values_remade)?;
         self.layout.upload_object_ranges(list, arena)?;
@@ -4259,17 +4264,19 @@ impl GpuDrivenRenderer {
         )
     }
 
-    /// True when this frame draws the pick that waits: the resolve pipeline and the pick pipeline
-    /// of every bucket are built. A frame that gives false records no read, so the request stays.
+    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
+    /// resolve's nor one of a bucket. A frame that gives false records no read, so the request stays.
+    /// A lost pipeline never builds, so the pick does not wait for it: the read lands, and a ray
+    /// answers in its place ([`FrameBuilder::pick_covers_scene`]).
     fn pick_ready(&self, input: &FrameInput<'_>, requested: bool) -> bool {
-        if !requested {
+        let Some((resolve, _)) = self.pick.resolve.filter(|_| requested) else {
             return false;
-        }
-        let pipeline = self.pick.resolve.map(|(id, _)| id);
-        pipeline.is_some_and(|id| self.pipelines.built(id, input.pipelines_built))
-            && self.layout.buckets.iter().all(|bucket| {
-                bucket.pick == 0 || self.pipelines.built(bucket.pick, input.pipelines_built)
-            })
+        };
+        let picks = self.layout.buckets.iter().map(|bucket| bucket.pick);
+        self.pipelines.all_settled(
+            picks.filter(|&id| id != 0).chain([resolve]),
+            input.pipelines_built,
+        )
     }
 
     /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
@@ -4676,6 +4683,11 @@ impl FrameBuilder for GpuDrivenRenderer {
         Ok(())
     }
 
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError> {
+        self.lists
+            .record_loads(frame, self.settings.textures_mut(), apart)
+    }
+
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
         self.settings.set_still(self.lists.still());
         let forecast = self.forecast_bound(input);
@@ -4699,7 +4711,8 @@ impl FrameBuilder for GpuDrivenRenderer {
             forecast
         };
         self.pipelines.note_list(input.frame, &list);
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        marks.settled &= !self.meshes.lent();
         self.lists.restore(
             input.frame,
             list,
@@ -4731,6 +4744,10 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.check.time(frame, micros);
     }
 
+    fn pipeline_lost(&mut self, id: u32) {
+        self.pipelines.lose(id);
+    }
+
     fn set_occlusion_read_slot(&mut self, slot: u32) {
         self.count_reads.set_slot(slot);
     }
@@ -4744,9 +4761,13 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn pick_covers_scene(&self) -> bool {
+        let lost = |id| self.pipelines.lacks(id);
+        let drawn = |id| id != 0 && !lost(id);
         // A bucket without a pipeline holds surfaces that only cast shadows, which no query meets.
-        let picks = |bucket: &layout::Bucket| bucket.pick != 0 || bucket.pipeline == 0;
-        self.layout.buckets.iter().all(picks) && self.sorted.is_empty()
+        let picks = |bucket: &layout::Bucket| bucket.pipeline == 0 || drawn(bucket.pick);
+        self.layout.buckets.iter().all(picks)
+            && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
+            && self.sorted.is_empty()
     }
 
     fn pick_target(&self, key: u32) -> Option<(u32, u32)> {
@@ -4847,6 +4868,16 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn skip(&mut self, frame: u32) -> bool {
+        for layout in [
+            &mut self.layout,
+            &mut self.casters,
+            &mut self.outlined,
+            &mut self.scattering,
+            &mut self.moving,
+            &mut self.tone,
+        ] {
+            layout.forget_rows();
+        }
         self.lists.skip(frame)
     }
 

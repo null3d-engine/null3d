@@ -38,9 +38,9 @@ const SLOT_MASK = (1 << C.HANDLE_SLOT_BITS) - 1;
 /**
  * A core with the scene's arrays in a memory of its own. With `largeWorld`, positions hold cells.
  * With `growOnReserve`, the memory grows in each reserve of many objects, as the single-threaded
- * build's can, which detaches every view made before it.
+ * build's can, which detaches every view made before it. With `webgl2`, the scene draws there.
  */
-function fakeCore(largeWorld = false, growOnReserve = false) {
+function fakeCore(largeWorld = false, growOnReserve = false, webgl2 = false) {
 	const rows = CAPACITY + 1;
 	const sizes = { positions: rows * 12, rotations: rows * 16, scales: rows * 12, radii: rows * 4 };
 	type Field =
@@ -234,7 +234,7 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 		lastErrorDetail: (index: number) => failure.details[index] ?? 0,
 	};
 	const core = new CoreMemory(withCallValues(glue, memory) as unknown as CoreGlue, memory);
-	const scene = new Scene(core, { frame: 3 }, false);
+	const scene = new Scene(core, { frame: 3 }, webgl2);
 	const u32 = (address: number, length: number) => new Uint32Array(memory.buffer, address, length);
 	return {
 		core,
@@ -989,6 +989,33 @@ describe('animated prefabs', () => {
 			material: new Material(4, core, 'materials.standard.set'),
 		});
 		expect(() => plain.setMorphWeight(0, 1)).toThrow('which has no morph targets');
+	});
+
+	test('a custom material that draws a morphed mesh warns once on WebGL2, where it rests', () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		let described = '';
+		try {
+			for (const webgl2 of [false, true]) {
+				const { core, scene } = fakeCore(false, false, webgl2);
+				const mesh = new MeshGeometry(9, 0.5, core, 2, ['Smile', 'Blink']);
+				const plain = new MeshGeometry(7, 0.5, core);
+				const standard = new Material(4, core, 'materials.standard.set');
+				const custom = () => new Material(5, core, 'materials.shader.set', C.SHADING_CUSTOM_FIRST);
+				const first = custom();
+				scene.createMesh({ mesh: plain, material: first });
+				const face = scene.createMesh({ mesh, material: standard, name: 'Face' });
+				described = face.describe();
+				expect(warn).not.toHaveBeenCalled();
+				face.setMaterial(first);
+				scene.createMesh({ mesh, material: first });
+				expect(warn).toHaveBeenCalledTimes(webgl2 ? 1 : 0);
+				scene.createMesh({ mesh, material: custom() });
+				expect(warn).toHaveBeenCalledTimes(webgl2 ? 2 : 0);
+			}
+			expect(warn.mock.calls[0]?.[0]).toContain(`null3D: ${described} has morph targets`);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test("a clone of an animated copy animates on its own, and skins the clone's meshes", () => {

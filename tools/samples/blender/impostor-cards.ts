@@ -6,18 +6,24 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodeImage } from '../../../packages/cli/src/assets/images.js';
-import { writePng } from '../../../packages/cli/src/png.js';
+import { encodeSmallPng } from '../../../packages/cli/src/png.js';
 import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
-import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
-import { octahedralAtlas } from '../../../packages/impostors/src/octahedral';
+import { IMPOSTOR_FILE_VERSION } from '../../../packages/impostors/src/atlas-file';
+import {
+	bakeImpostorAtlas,
+	type ImpostorBakeMap,
+	type NormalTrim,
+} from '../../../packages/impostors/src/bake';
+import { type OctahedralAtlas, octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
-/**
- * The views that one plant's atlas holds: a five by five grid, 16 of them level, about the plant.
- * A seven by seven grid at the same atlas size was tried and moved the card's per-height wobble
- * between cameras without lowering it, so the grid stays five by five and keeps the sharper
- * picture: 128 texels a view rather than 91.
- */
+/** The views that a plant's atlas holds unless it needs more: a five by five grid, 16 of them level. */
 export const VIEWS = 25;
+/**
+ * The views of the plants that need more, by kind. A thin trunk under a crown of loose leaves looks
+ * different from each side, so views that lie closer together keep the trunk thin and its foot on
+ * the ground. Each step costs the atlas's memory and download.
+ */
+export const MORE_VIEWS: Readonly<Record<string, number>> = { 'stone-pine': 49, olive: 49 };
 /**
  * The texels on each side of one view's cell. A plant's card stands about 40 pixels tall at its
  * hand-over, so this keeps several texels for each of those pixels.
@@ -30,12 +36,30 @@ export const TEXELS = 128;
  */
 export const SAMPLES = 4;
 /**
- * The strength of the crown's own shading that the bake adds to the colour, from 0 to 1. A flat card
- * carries no inner crown shading, so its middle reads lighter than the mesh's; the bake darkens each
- * texel by the share of the sky above it that the crown blocks, and this strength is how much of
- * that shading the card shows.
+ * How a plant's card takes the light. `occlusion` is the strength of the crown's own shading that the
+ * bake adds to the colour, from 0 to 1: it darkens each texel by the share of the sky above it that
+ * the crown blocks. `normalTrim` takes shares off the stored normals, since one normal stands for
+ * many leaves that face every side and shade each other.
  */
-export const OCCLUSION = 0.7;
+export interface CardLight {
+	readonly occlusion: number;
+	readonly normalTrim: NormalTrim;
+}
+
+/** The light of a plant that sets none of its own. */
+export const CARD_LIGHT: CardLight = { occlusion: 0.7, normalTrim: { viewer: 0.2 } };
+/**
+ * The light of each plant that sets its own, by kind. Each pair brings the card's mean brightness to
+ * its mesh's, at a high and a low sun, from the sun's side and against it. The impostors page of the
+ * docs gives the steps that find the pair for a new plant. The values hold for the Island's own sun
+ * and sky: a scene with less light from its sky needs values of its own.
+ */
+export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
+	olive: { occlusion: 0.65, normalTrim: { viewer: 0.35 } },
+	'stone-pine': { occlusion: 0.95, normalTrim: { viewer: 0.45, up: 0.4 } },
+	cypress: { occlusion: 1, normalTrim: { viewer: 0.4, up: 0.5 } },
+	'holm-oak': { occlusion: 1, normalTrim: { viewer: 0.15, up: 0.2 } },
+};
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
  * within half its radius of the middle, so a longer reach would read the trunk and the far side of
@@ -87,7 +111,8 @@ interface Gltf {
 		doubleSided?: boolean;
 		pbrMetallicRoughness?: { baseColorTexture?: { index: number }; roughnessFactor?: number };
 	}[];
-	textures?: { source?: number }[];
+	textures?: { source?: number; sampler?: number }[];
+	samplers?: { wrapS?: number; wrapT?: number }[];
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
 }
 
@@ -271,13 +296,15 @@ function turned(matrix: Float32Array, normals: Float32Array): Float32Array {
 	return out;
 }
 
-/** The texels of a texture's image, decoded from the PNG it holds. */
-function pictureOf(
-	json: Gltf,
-	bin: Uint8Array,
-	texture: number,
-): { width: number; height: number; data: Uint8Array } | undefined {
-	const source = json.textures?.[texture]?.source;
+/** glTF's clamp-to-edge wrap. */
+const CLAMP_TO_EDGE = 33071;
+
+/**
+ * A texture as a bake's map: its image, decoded from the PNG it holds, and how its sampler reads a
+ * place past the image. A texture without a sampler repeats, as glTF says.
+ */
+function pictureOf(json: Gltf, bin: Uint8Array, texture: number): ImpostorBakeMap | undefined {
+	const { source, sampler } = json.textures?.[texture] ?? {};
 	const image = source === undefined ? undefined : json.images?.[source];
 	if (!image) return undefined;
 	if (image.uri)
@@ -285,11 +312,15 @@ function pictureOf(
 	const view = json.bufferViews?.[image.bufferView ?? -1];
 	if (!view) throw new Error(`image ${source} reads no buffer view`);
 	const bytes = bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-	return decodeImage(bytes, image.mimeType ?? 'image/png');
+	const { width, height, data } = decodeImage(bytes, image.mimeType ?? 'image/png');
+	const { wrapS, wrapT } = json.samplers?.[sampler ?? -1] ?? {};
+	return wrapS === CLAMP_TO_EDGE && wrapT === CLAMP_TO_EDGE
+		? { width, height, data }
+		: { width, height, data, wrap: 'repeat', tiles: 1 };
 }
 
 /** A coverage map whose blue holds the picture's alpha, which the bake reads for a cut-out part. */
-function coverageOf(picture: { width: number; height: number; data: Uint8Array }): ImpostorBakeMap {
+function coverageOf(picture: ImpostorBakeMap): ImpostorBakeMap {
 	const data = new Uint8Array(picture.width * picture.height * 4);
 	for (let i = 0; i < picture.width * picture.height; i++) {
 		const alpha = picture.data[i * 4 + 3] as number;
@@ -298,7 +329,7 @@ function coverageOf(picture: { width: number; height: number; data: Uint8Array }
 		data[i * 4 + 2] = alpha;
 		data[i * 4 + 3] = 255;
 	}
-	return { width: picture.width, height: picture.height, data };
+	return { ...picture, data };
 }
 
 /**
@@ -482,12 +513,12 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 	const { json, bin } = readGlb(new Uint8Array(readFileSync(rawGlb)));
 	const plants = plantsOf(json);
 	const made: BakedCard[] = [];
-	const atlas = octahedralAtlas(VIEWS);
 	const figures: {
-		atlas: { columns: number; rows: number };
+		version: number;
 		species: Record<
 			string,
 			{
+				atlas: OctahedralAtlas;
 				size: [number, number];
 				room: number;
 				depth: number;
@@ -495,7 +526,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 				roughness: number;
 			}
 		>;
-	} = { atlas, species: {} };
+	} = { version: IMPOSTOR_FILE_VERSION, species: {} };
 	for (const [kind, nodes] of plants) {
 		if (nodes.leaves < 0 || nodes.wood < 0) continue;
 		const leaves = partOf(json, bin, nodes.leaves);
@@ -510,6 +541,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		const keep = plan ? keepShare(plan, distance) : 1;
 		const leafMip = mapMip(leaves, distance);
 		const woodMip = mapMip(wood, distance);
+		const atlas = octahedralAtlas(MORE_VIEWS[kind] ?? VIEWS);
 		const started = performance.now();
 		const bake = bakeImpostorAtlas({
 			atlas,
@@ -520,7 +552,7 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 				{ ...wood, mip: woodMip },
 			],
 			keep,
-			occlusion: OCCLUSION,
+			...(CARD_LIGHTS[kind] ?? CARD_LIGHT),
 			occlusionReach: OCCLUSION_REACH,
 			min: bounds.min,
 			max: bounds.max,
@@ -528,10 +560,11 @@ export async function bakeCards(rawGlb: string, out: string, model: string): Pro
 		const seconds = (performance.now() - started) / 1000;
 		const color = join(out, colorName(kind));
 		const surface = join(out, surfaceName(kind));
-		writePng(color, bake.color);
-		writePng(surface, bake.surface);
+		writeFileSync(color, encodeSmallPng(bake.color));
+		writeFileSync(surface, encodeSmallPng(bake.surface));
 		const textureBytes = bake.color.width * bake.color.height * 8;
 		figures.species[kind] = {
+			atlas,
 			size: [...bake.size],
 			room: bake.room,
 			depth: bake.depth,

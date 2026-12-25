@@ -138,14 +138,14 @@ the bed at a point, and the current there.
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
 | `colorAlongView` | A number from 0 to 1 | 0 | The share of the water's color at a low view that reads the whole way the view runs through the water, not its depth. A view from above keeps the depth. A wide sea takes a little, so a low view shows no sharp outline of the bed in the distance |
-| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. The frame-budget governor, where it runs, doubles it while frames take too long |
+| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. The frame-budget governor, where it runs, doubles it while frames take too long. It counts while the camera stands still: a moving camera draws the reflection in every frame |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the water shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws. Leave out what lies on or under the water |
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
 | `mesh` | `{ step, across, cell, reach }` | 2, 16, 2 and 1.36 | The meters between two cross sections along a river, the sections across it, a lake's grid cell, and how far past a river's half width its mesh reaches as a factor |
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
-| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. Without one, the cadence holds whatever the view does |
+| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While the canvas shows this camera and all of the water lies outside its view, the reflection does not draw. Without one, the cadence holds whatever the view does |
 | `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
@@ -251,7 +251,8 @@ While it is off, the surface skips the rings' work.
 
 ## The water object
 
-`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()`.
+`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()` and after the camera moves. A camera
+that jumps to the water later in the frame shows one picture with an old reflection.
 
 It follows the camera, so the reflection draws in every frame while the view moves or turns. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
 
@@ -260,8 +261,9 @@ swimmer floats and drifts with the water under it. Where a river meets a lake, `
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
 A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
 and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
-factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions, so the call allocates
-nothing.
+factor, and the height and the phase of the swell that the wind lifts. An `out` of seven ends with 1
+where a body covers the point, and 0 where none does. The lists carry the fractions, so the call
+allocates nothing.
 
 The height is exact at the mesh's vertices. Between two vertices the surface draws a flat triangle,
 which cuts across the short waves. So a buoy can stand a little above or below the drawn water. A
@@ -296,12 +298,24 @@ The water then reads as an opaque slab
 of its color, with no bed under it. The surface works out its own thickness and transmission, so
 those two values do not apply here.
 
+The bend of the view through the surface follows the depth too, but it levels off at about 0.3 m of
+water, and it ends at every waterline. A longer bend would land on stones and boats from far around,
+and draw their outlines a second time. The color still follows the whole depth.
+
+With `bed: 'scene'`, the bend also follows the depth of the place that it shows, so a round stone
+under the water shows once. Each pixel of water then reads the picture's depth once more, and five
+times more beside a stone.
+
 ## The view from under the water
 
 `createUnderwater(ctx, camera, water, options)` adds an effect while the camera is near or under the
-water's surface, and removes it when the camera rises. The effect reads each pixel's line of sight
+water's surface, and removes it when the camera rises or leaves the water's outline. The effect reads each pixel's line of sight
 from the camera's near plane. A camera half under the water then splits the picture at the
 waterline.
+
+A lake's outline is its `shore`. The surface reaches a few meters past it, to meet the bank. Draw the
+shore where the water really ends: past it the camera counts as dry, also under the surface.
+
 It bends the light with the current's slow wobble, plays caustics over the bed, and swallows the
 light with distance into the water's own color.
 
@@ -506,7 +520,7 @@ export default defineSketch(async (ctx) => {
 | `foam` | A number above 0, in meters | 1.1 | The height at which foam breaks on a crest |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
 | `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, above 0 and 12 by default |
-| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection |
+| `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection. It counts while the camera stands still: a moving camera draws the reflection in every frame |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the sea shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
 | `reflectionScale` | `1`, `0.5` or `0.25` | The quality preset's `reflectionScale`: 0.25 on Low, 0.5 on Medium and High, 1 on Ultra | The reflection's size as a share of the render size each way |
@@ -541,6 +555,9 @@ daylight.
 Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too. A longer
 `distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
 
+The sea bends the view of its bed by about 0.3 m of water at most, since a longer bend would draw a
+boat's outline a second time. Its color still follows the whole depth.
+
 The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
 one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
 leaves that color out and absorbs nothing. The sky and what stands above the sea show through, in
@@ -568,8 +585,8 @@ near the eye and spends its vertices far away.
   river's width apart, or further.
 - **Which depth to use.** Keep `'scene'` where the shape does not know its bed, such as a lake on a
   terrain, or where piers, boats and fish stand in the water. Use `'shape'` where each shape
-  describes its bed, such as a stream with a `bed` function. There, `'scene'` can draw a faint second
-  outline around a sunken stone, and it turns water that hangs over an edge dark.
+  describes its bed, such as a stream with a `bed` function. It reads the picture's depth less often,
+  while `'scene'` turns water that hangs over an edge dark.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
 - **Things over the water.** A bridge or a branch that hangs over the water can leave a little of its color on the water just behind it. In rough water, it can also leave faint streaks far behind it, up to the far shore. Things that stand in the water leave no color just behind them.

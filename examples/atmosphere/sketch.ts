@@ -12,23 +12,17 @@ import {
 	type TimeOfDayOptions,
 	timeOfDay,
 } from '@null3d/engine';
+import { dayClock, followDay } from '../lib/day';
 import { interact } from '../lib/interact';
 import { valley } from './valley';
 
-// Seconds per day, the share of the day at time 0, and how much dawn and dusk slow the clock (0
-// for an even clock). The slower dusk puts time 0 at about 17:15.
-const [DAY, START, LINGER] = [60, 16 / 24, 0.75];
+/** How the day passes: its slower dusk puts the start at about 17:15. */
+const DAY = { seconds: 60, start: 16 / 24, linger: 0.75 };
 /** The sun's path turned about +Y, so that the evening sun lights the ridges from the right. */
 const HEADING = -2.63;
 /** Where the camera stands and looks. */
 const EYE = [0, 230, 5200] as const;
 const TARGET = [0, 300, 0] as const;
-
-/** The hour at a sketch time: the day's share, slowed near 6 and 18 by a sine of twice the day. */
-function clock(seconds: number): number {
-	const share = math.euclideanModulo(START + seconds / DAY, 1);
-	return 24 * (share + (LINGER * Math.sin(4 * Math.PI * share)) / (4 * Math.PI));
-}
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, time } = ctx;
@@ -70,16 +64,14 @@ export default defineSketch(async (ctx) => {
 			live.update();
 			view.update(dt);
 			// The pointer picks an hour from 4:00 at the left to 20:00 at the right.
-			const hour = math.lerp(clock(time.now), 12 + view.point[0] * 1.3e-3, view.steering);
+			const hour = math.lerp(dayClock(time.now, DAY), 12 + view.point[0] * 1.3e-3, view.steering);
 			timeOfDay(hour, dayOptions, day);
 			sky.sunIntensity = day.atmosphere.sunIntensity;
 			sky.moonIntensity = day.atmosphere.moonIntensity;
 			sky.stars = day.atmosphere.stars;
 			sky.time = time.now;
 			scene.setBackground({ atmosphere: sky });
-			sun.setDirection(...day.light.direction);
-			sun.setColor(day.light.color);
-			sun.setIntensity(day.light.intensity);
+			followDay(sun, day);
 			post.set({ exposure: day.exposure });
 		},
 	};

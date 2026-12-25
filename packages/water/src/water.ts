@@ -17,7 +17,9 @@ import {
 	type Texture,
 	type Textures,
 } from '@null3d/engine';
+import { absorption } from './absorption';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
+import { BOX, boxesInView } from './in-view';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
 import { bodyMesh, type MeshDetail } from './mesh';
@@ -37,6 +39,9 @@ const RIPPLE = 1;
 const WAVE_AMPLITUDE = 1;
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
+
+/** The height, in meters, by which the waves of a storm may lift or sink the surface at base height. */
+const WAVE_ROOM = 1.5;
 
 /** The long waves that move the water's vertices: each one's direction, wave number and speed. */
 export const LONG_WAVES = [
@@ -167,7 +172,8 @@ export interface WaterOptions {
 	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's
 	 * own cadence for the presets that it names. The frame-budget governor may still double it while
-	 * frames take too long. It is 2 on Low and Medium and 1 on High and Ultra.
+	 * frames take too long. It is 2 on Low and Medium and 1 on High and Ultra. It counts while the
+	 * `camera` stands still: a moving one draws the reflection in every frame.
 	 */
 	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
 	/**
@@ -203,8 +209,9 @@ export interface WaterOptions {
 	/**
 	 * The camera that the reflection follows. While it moves or turns, the reflection draws in every
 	 * frame, so a moving view never shows a mirror of an older one; a still camera keeps the cadence
-	 * that the preset and the frame-budget governor give. Without one the reflection keeps that
-	 * cadence whether the view moves or not.
+	 * that the preset and the frame-budget governor give. While the canvas shows it and all of the
+	 * water lies outside its view, the reflection does not draw. Without a camera the reflection keeps that cadence whether the
+	 * view moves or not.
 	 */
 	readonly camera?: Camera;
 	/**
@@ -250,6 +257,7 @@ export interface Water {
 	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z. An
 	 * `out` of six also takes what a view needs to work out the surface near the point: the height
 	 * factor of the long waves there, then the height and the phase of the wave that the wind lifts.
+	 * An `out` of seven ends with 1 where a body of water covers the point, and 0 where none does.
 	 * The lists carry the fractions, so a call that the browser does not inline boxes none.
 	 */
 	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
@@ -263,7 +271,7 @@ export interface Water {
 	setCaustics(light: readonly [x: number, y: number, z: number]): void;
 	/** Sets how hard rain falls on the surface, from 0 for none to 1 for a downpour. */
 	setRain(amount: number): void;
-	/** Removes the surface, its reflection pass and its material. */
+	/** Removes the surface with its mesh, its reflection pass and its material. */
 	destroy(): void;
 }
 
@@ -427,6 +435,25 @@ function meshArrayBytes(arrays: MeshArrays): number {
 		arrayBytes(arrays.colors) +
 		arrayBytes(arrays.indices)
 	);
+}
+
+/** The boxes that hold each surface with waves up to `room` meters about its level. */
+function surfaceBoxes(surfaces: readonly MeshArrays[], room: number): Float64Array {
+	const boxes = new Float64Array(surfaces.length * BOX);
+	surfaces.forEach((surface, index) => {
+		const positions = surface.positions as Float32Array;
+		const box = boxes.subarray(index * BOX, (index + 1) * BOX);
+		box.fill(Number.POSITIVE_INFINITY, 0, 3).fill(Number.NEGATIVE_INFINITY, 3);
+		for (let at = 0; at < positions.length; at++) {
+			const axis = at % 3;
+			const value = positions[at] as number;
+			box[axis] = Math.min(box[axis] as number, value);
+			box[axis + 3] = Math.max(box[axis + 3] as number, value);
+		}
+		box[1] = (box[1] as number) - room;
+		box[4] = (box[4] as number) + room;
+	});
+	return boxes;
 }
 
 /** A texture of one black texel, which a water without a foam map samples. */
@@ -595,6 +622,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const held = new Float32Array(READING_TEXELS * 4);
 	if (wind) writeReading(wind.air, held);
 	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
+	const { attenuationColor = '#93b59a', attenuationDistance = 0.9 } = options.material ?? {};
 	const material = materials.shader({
 		color: '#ffffff',
 		roughness: 0.03,
@@ -605,9 +633,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		doubleSided: true,
 		alphaMode: 'blend',
 		thickness: 0.5,
-		attenuationColor: '#93b59a',
-		attenuationDistance: 0.9,
 		...options.material,
+		attenuationColor,
+		attenuationDistance,
 		// The shape's bed rides in the vertex colors, which the material reads there.
 		...(bedFromShape && { vertexColors: true }),
 		wgsl: waterShader,
@@ -632,25 +660,37 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			windLayer: 0,
 			windRipple: options.windRipple ?? 0,
 			rain,
+			absorption: absorption(attenuationColor, attenuationDistance),
 		},
 	});
 	let meshBytes = 0;
-	const meshes = arrays.map((mesh) => {
-		meshBytes += meshArrayBytes(mesh);
-		return scene.createMesh({
-			// The waves move the surface's vertices in the shader, so it takes no levels.
-			mesh: geometry.fromArrays({ ...mesh, levels: false }),
+	const surfaces = arrays.map((shape) => {
+		meshBytes += meshArrayBytes(shape);
+		// The waves move the surface's vertices in the shader, so it takes no levels.
+		const mesh = geometry.fromArrays({ ...shape, levels: false });
+		const object = scene.createMesh({
+			mesh,
 			material,
 			position: [0, 0, 0],
 			receiveShadows: true,
 		});
+		return { mesh, object };
 	});
 	// The feature carries the cadence through the sketch's quality: the preset gives the row, and
 	// the frame-budget governor doubles it while frames take too long. The stats overlay reads the
 	// cadence and the pass's share of a frame from the host's figures.
 	let every = 1;
-	// The reflection draws in every frame while the camera that it follows moves or turns.
-	const cadence = reflectionCadence(options.camera, (next) => render.setPassEvery(pass, next));
+	// The reflection draws in every frame while the camera that it follows moves or turns, and in none
+	// while every body lies outside that camera's view.
+	const { camera } = options;
+	const seen = camera
+		? boxesInView(
+				camera,
+				ctx,
+				surfaceBoxes(arrays, WAVE_ROOM * waveAmplitude * Math.max(1, ripple)),
+			)
+		: undefined;
+	const cadence = reflectionCadence(camera, (next) => render.setPassEvery(pass, next), seen);
 	/** True while the `water-bounds` debug view draws. */
 	let debugBounds = false;
 	const host = new FeatureHost({
@@ -775,6 +815,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		}
 		heightAt(place, out);
 		for (let k = 0; k < 3; k++) out[3 + k] = lift[k] as number;
+		out[6] = owner ? 1 : 0;
 	};
 	return {
 		level,
@@ -844,11 +885,16 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		},
 		destroy() {
 			host.destroy();
-			for (const mesh of meshes) mesh.destroy();
+			for (const { mesh, object } of surfaces) {
+				object.destroy();
+				mesh.destroy();
+			}
 			render.removePass(pass);
 			material.destroy();
 			junctionMap.destroy();
 			if (ownFoam) foamMap.destroy();
+			// The settings of still air belong to every water that no wind moves.
+			if (wind) airSettings.destroy();
 		},
 	};
 }

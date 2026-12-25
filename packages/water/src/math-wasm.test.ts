@@ -170,6 +170,7 @@ describe.skipIf(!built)('the add-on through the loaded water module', () => {
 				);
 				out[1] = 0.2;
 				out[2] = 0.1;
+				out[6] = 1;
 			},
 		};
 		useWaterMath(math);

@@ -123,6 +123,17 @@ The owner asked for the check to cover every demo and showcase scene. What it co
 - An ease of the route's last motion to a halt over about 0.22 s at a takeover. The owner wants no transition at all.
 - A smoothstep between shots. Its speed is zero at both ends, so the camera stops at every shot boundary, ten times a loop, and turns a corner where two straight segments meet.
 - Wide Manual limits that let a user dolly well out and swing below the horizon. The town then shrinks to a patch of land in a plain brown field.
+- A sway of the Auto view, as if a person held the camera. The trial turned the view by two slow waves on each axis, at most 0.09 degrees across, with nothing faster than 0.4 turns a second, and less through a long lens. It ran on Island and Creek at eight places of their routes, each through the scene's own lens and through an 85 mm lens. The measure was the flicker that is left after the picture's own shift between frames is taken out, as a mean over two runs. The limit was the higher of two plain runs plus 5%, or of a slow turn of the same speed where the route stands still. 11 of the 16 cases passed. Five missed the limit by 1% to 4.5%:
+
+  | Case | Sway, in 8-bit levels | Limit |
+  | --- | --- | --- |
+  | Island at 70 s, its own lens | 1.069 | 1.060 |
+  | Island at 0.3 s, 85 mm | 0.236 | 0.226 |
+  | Island at 12 s, 85 mm | 1.023 | 0.995 |
+  | Island at 70 s, 85 mm | 1.201 | 1.150 |
+  | Creek at 60 s, its own lens | 2.306 | 2.217 |
+
+  No scene used the sway, so the shared camera leaves it out. The plain routes keep the leaves and thin lines quieter.
 
 ## Consequences
 

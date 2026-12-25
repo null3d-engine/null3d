@@ -277,6 +277,7 @@ declare const shader: CompiledMaterial<{
 
 // shader, from packages/water/src/water.wgsl.d.ts
 declare const shader: CompiledMaterial<{
+	readonly absorption: 'vec3f';
 	readonly bedFromShape: 'f32';
 	readonly caustics: 'vec3f';
 	readonly foamOpacity: 'f32';
