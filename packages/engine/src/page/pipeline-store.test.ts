@@ -6,6 +6,7 @@ import {
 	isPipelineList,
 	PipelineStore,
 	pipelineConditions,
+	STALL_HOLD_MS,
 } from './pipeline-store';
 
 const SKETCH = 'https://example.com/sketch.js';
@@ -97,15 +98,17 @@ describe('the stored pipeline list', () => {
 });
 
 describe('BuildStallNote', () => {
+	const DAY_MS = 24 * 60 * 60 * 1000;
 	const SAFARI = JSON.stringify(['1.0.0', 'Safari 18']);
 
 	/**
-	 * One visit with the note: `stalls` frames stall while its builds ahead run, and `ended` says
-	 * that a pass of them ended. Returns whether the visit's start was marked to build none ahead.
+	 * One visit with the note at the page's time `now`: `stalls` frames stall while its builds ahead
+	 * run, and `ended` says that a pass of them ended. Returns whether the visit's start was marked
+	 * to build none ahead.
 	 */
-	const visit = (storage: Storage, stalls: number, ended = true, facts = SAFARI) => {
+	const visit = (storage: Storage, stalls: number, ended = true, facts = SAFARI, now = 0) => {
 		const { slots } = controlViews(createControlBuffer(false));
-		const note = new BuildStallNote(SKETCH, facts, storage);
+		const note = new BuildStallNote(SKETCH, facts, storage, () => now);
 		note.start(slots);
 		const skipped = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
 		if (!skipped) {
@@ -166,6 +169,38 @@ describe('BuildStallNote', () => {
 		expect(visit(storage, 0, true, JSON.stringify(['1.0.0', 'Safari 19']))).toBe(false);
 		expect(items.size).toBe(0);
 		expect(visit(storage, 0)).toBe(false);
+	});
+
+	it('tries the builds ahead again in the start after one that built none, and a clean pass clears the note', () => {
+		const { items, storage } = memoryStorage();
+		expect(visit(storage, 2)).toBe(false);
+		expect(visit(storage, 0)).toBe(true);
+		// The browser kept the shaders that the first start compiled, so this pass ends clean.
+		expect(visit(storage, 0)).toBe(false);
+		expect(items.size).toBe(0);
+		expect(visit(storage, 0)).toBe(false);
+	});
+
+	it('holds the note for its whole time once the try stalls too, with no further try', () => {
+		const { storage } = memoryStorage();
+		visit(storage, 2);
+		visit(storage, 0);
+		expect(visit(storage, 1, true, SAFARI, 1000)).toBe(false);
+		for (const day of [0, 1, 15, 29])
+			expect(visit(storage, 0, true, SAFARI, 1000 + day * DAY_MS)).toBe(true);
+		expect(visit(storage, 0, true, SAFARI, 1000 + STALL_HOLD_MS - 1)).toBe(true);
+	});
+
+	it('tries once more after the hold lapses, and holds again where that try stalls', () => {
+		const { items, storage } = memoryStorage();
+		visit(storage, 2);
+		visit(storage, 0);
+		visit(storage, 1);
+		const lapsed = STALL_HOLD_MS + DAY_MS;
+		expect(visit(storage, 1, true, SAFARI, lapsed)).toBe(false);
+		expect(visit(storage, 0, true, SAFARI, lapsed + DAY_MS)).toBe(true);
+		expect(visit(storage, 0, true, SAFARI, lapsed + STALL_HOLD_MS)).toBe(false);
+		expect(items.size).toBe(0);
 	});
 
 	it('counts storage that refuses as holding no note', () => {

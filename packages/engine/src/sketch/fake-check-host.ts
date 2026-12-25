@@ -306,8 +306,9 @@ export function fakeCheckHost(options: HostOptions = {}) {
 				stalledSince = undefined;
 				if (stallsInSwitch.loses) losses++;
 			}
-			if (!built.has(to) && !options.heldAhead)
-				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
+			// Pipelines that frames counted for the switch started when those frames asked for them.
+			if (!built.has(to) && !options.heldAhead && options.switchPipelines?.[to] === undefined)
+				pipelines += PRESET_PIPELINES;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
 			while (clock < builtAt) {
 				clock += FRAME_MS;
