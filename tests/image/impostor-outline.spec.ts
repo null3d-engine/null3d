@@ -22,10 +22,12 @@ const MOST_SHADOW = 0.035;
 /** The highest view, in degrees, that shows the foot of every trunk under its crown. */
 const STANDS = 44;
 /**
- * The most pixels that a card's foot may stand above its mesh's, about a twelfth of the tree. The
- * thin trunk under a flat crown sets it: neighbouring views show that trunk at different places.
+ * The most pixels that a card's foot may stand above its mesh's, about a tenth of the tree. The thin
+ * trunk under a flat crown sets it: neighbouring views show that trunk at different places. The
+ * worst path measures about a twelfth of the tree. The limit adds two pixels to that, so another
+ * GPU's rounding at the edge does not fail the test.
  */
-const MOST_SHORT = 16;
+const MOST_SHORT = 17;
 /** The same limit for that tree with the grid of more views that such a trunk needs. */
 const MOST_SHORT_MORE_VIEWS = 6;
 /** The most pixels of a smooth tree that may stand out from their neighbours, as a share of it. */
