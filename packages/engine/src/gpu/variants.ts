@@ -84,6 +84,11 @@ export function missingVariantWarning(pipeline: string, word: number, joints: bo
 	return `null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`;
 }
 
+/** The page's report of the WebGL2 calls that the context refused, which left no other trace. */
+export function refusedCallsError(errors: string): string {
+	return `null3D: WebGL2 refused calls of the engine or the page's own code (${errors}), and the picture can lack what they draw. The browser's console names each call when the page draws without threads (?threads=off).`;
+}
+
 /** Hears each pipeline or pass whose shader file failed to load, so it can skip. */
 let unavailableSink: ((pipeline: string, reason: string) => void) | undefined;
 
