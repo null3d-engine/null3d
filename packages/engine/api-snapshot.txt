@@ -13,6 +13,7 @@
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
 //   @null3d/engine/ground
+//   @null3d/engine/lamps
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -1396,7 +1397,7 @@ declare class Light extends Object3D {
 export type { Light };
 
 export interface LightImagePixels {
-	data: Uint8Array | Uint8ClampedArray;
+	data: Float32Array | Uint8Array | Uint8ClampedArray;
 	height: number;
 	width: number;
 }
@@ -1488,6 +1489,10 @@ export interface LightOptions extends NodeOptions {
 }
 
 export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
+
+export interface LightPattern extends LightImagePixels {
+	readonly everyDirection: true;
+}
 
 export declare class LightProbeGridData {
 	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean);
@@ -2229,8 +2234,10 @@ declare class PointBatch {
 export type { PointBatch };
 
 declare class PointLight extends Light {
+	destroy(): void;
 	setCastShadows(cast: boolean): void;
 	setDecay(decay: number): void;
+	setMap(map: LightPattern | null): void;
 	setRange(range: number): void;
 	setShadow(shadow: LightShadowOptions): void;
 }
@@ -2240,6 +2247,7 @@ export interface PointLightOptions extends LightOptions {
 	castShadows?: boolean;
 	decay?: number;
 	intensityUnit?: 'lumen';
+	map?: LightPattern;
 	range: number;
 	shadow?: LightShadowOptions;
 }
@@ -2993,7 +3001,7 @@ declare class SpotLight extends Light {
 }
 export type { SpotLight };
 
-export interface SpotLightOptions extends PointLightOptions {
+export interface SpotLightOptions extends Omit<PointLightOptions, 'map'> {
 	angle?: number;
 	castShadows?: boolean;
 	direction?: Vec3;
@@ -3783,6 +3791,17 @@ export interface GroundedMaterialOptions {
 
 export declare function groundPicture({ textures }: Pick<SketchContext, 'textures'>, options: GroundPictureOptions): GroundPicture;
 export declare function groundedMaterial({ materials }: Pick<SketchContext, 'materials'>, options: GroundedMaterialOptions): Material;
+
+// Entry point @null3d/engine/lamps
+
+export interface LampFile {
+	cone(angle: number): LightImagePixels;
+	readonly lumens: number;
+	readonly pattern: LightPattern;
+	readonly peak: number;
+}
+
+export declare function readLampFile(file: ArrayBuffer | Uint8Array | string): LampFile;
 
 // Entry point @null3d/engine/levels-planner
 
@@ -4595,6 +4614,7 @@ declare const ERROR_FIXES: {
 	E1448: string;
 	E1449: string;
 	E1451: string;
+	E1452: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;

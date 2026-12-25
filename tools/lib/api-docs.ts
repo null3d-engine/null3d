@@ -44,6 +44,11 @@ export const API_PACKAGES: readonly ApiPackage[] = [
 		import: '@null3d/engine/ground',
 	},
 	{
+		entry: 'packages/engine/src/lamps/index.ts',
+		source: 'packages/engine/src',
+		import: '@null3d/engine/lamps',
+	},
+	{
 		entry: 'packages/engine/src/math/index.ts',
 		source: 'packages/engine/src',
 		import: '@null3d/engine/math',

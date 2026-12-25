@@ -13,6 +13,7 @@ export const PUBLIC_ENTRIES = new Set([
 	'@null3d/engine/version',
 	'@null3d/engine/stats',
 	'@null3d/engine/ground',
+	'@null3d/engine/lamps',
 	'@null3d/engine/math',
 	'@null3d/engine/math/vec3',
 	'@null3d/engine/math/quat',

@@ -3,6 +3,7 @@
 #import null3d::area_lights::{range_window, rectangle_light, tube_light}
 #import null3d::tables::{AreaTerms, area_terms}
 #endif
+#import null3d::cubemap::{octahedral_point, octahedral_uv}
 #import null3d::lighting::{PbrMaterial, Reflected, distance_attenuation, spot_attenuation}
 #ifdef HALF
 #import null3d::half::{direct_light}
@@ -57,14 +58,15 @@ struct PointLight {
     position_range: vec4f,
     /// The color, and how fast the light fades with distance.
     color_decay: vec4f,
-    /// The direction a spot light's light travels, and the cosine of the angle of its cone's
-    /// edge.
+    /// The direction a spot light's light travels, or the way that a point light's pattern takes as
+    /// straight down, and the cosine of the angle of the cone's edge.
     direction_cone: vec4f,
     /// The cosine of the angle where a spot light's penumbra starts, then the light's kind and row,
     /// which are for the engine, then its first tile in the shadow atlas plus one, or 0 when it
     /// has none.
     penumbra: vec4f,
-    /// The up axis that a spot light's image reads with, or zero for a light without one, then the
+    /// The up axis that a spot light's image reads with, or the way where the horizontal angles of a
+    /// point light's pattern start, or zero for a light without either, then the
     /// image's place in the light tables: its layer plus one in the low bits, and the number of
     /// its size above them (see null3d::tables's image_of), or 0 when the light shows none.
     up_image: vec4f,
@@ -214,14 +216,15 @@ fn cluster_lights(relative: vec3f) -> vec2u {
     return vec2u(word & ((1u << START_BITS) - 1u), word >> START_BITS);
 }
 
-/// The map that a spot light projects over its cone at a surface: the map's color where the cone's
-/// square covers the surface, and white outside the square, where the light shows one color.
-/// `relative` is the surface's position relative to the camera, `normal` its unit normal, `to_view`
-/// the unit direction toward the camera, and `offset` the way from the surface to the light in
-/// meters, whose length sets how large the map's texels lie there. The light's record holds the
-/// map's layer in the light tables plus one, the number of its size above that, and the up axis
-/// that it reads with (see null3d::tables's image_of).
-fn spot_map(
+/// The picture that a light shows at a surface. A spot light projects it over its cone: the
+/// picture's color where the cone's square covers the surface, and white outside the square, where
+/// the light shows one color. A point light throws it in every direction, from an octahedral map
+/// whose middle lies straight below the light. `relative` is the surface's position relative to the
+/// camera, `normal` its unit normal, `to_view` the unit direction toward the camera, and `offset`
+/// the way from the surface to the light in meters, whose length sets how large the picture's
+/// texels lie there. The light's record holds the picture's layer in the light tables plus one, the
+/// number of its size above that, and the axes that it reads with (see null3d::tables's image_of).
+fn light_picture(
     light: PointLight,
     relative: vec3f,
     normal: vec3f,
@@ -234,24 +237,32 @@ fn spot_map(
     let ray = -offset;
     let depth = dot(ray, forward);
     let cone_cos = light.direction_cone.w;
-    // The half extent of the cone's square, where the map's edge lies, over the depth along the
-    // light: the tangent of the cone's half angle.
-    let stretch = sqrt(max(1.0 - cone_cos * cone_cos, 0.0)) / max(cone_cos, 1e-4);
-    let uv = 0.5 + 0.5 * vec2f(dot(ray, right), dot(ray, up)) / (max(depth, 1e-4) * stretch);
-    if (any(abs(uv * 2.0 - 1.0) >= vec2f(1.0))) {
-        return vec3f(1.0);
-    }
-    // The map's texel at the surface covers a share of the cone's square. The level follows the
-    // fragment's footprint on the surface against it: farther from the camera, and at a slant,
-    // the footprint covers more texels, and the map blurs. A larger map has more texels, so its
-    // pictures stay sharp close up.
     let texels = image_of(light.up_image.w).y;
-    let texel = 2.0 * depth * stretch / texels;
-    let eye = frame.camera_position;
-    let camera_distance = mix(1.0, length(eye.xyz - relative), eye.w);
-    let pixel = 2.0 * camera_distance / (frame.projection[0][0] * frame.target_size.x);
-    let footprint = pixel / max(abs(dot(normal, to_view)), 0.1);
-    let level = log2(max(footprint / texel, 1e-6));
+    var uv: vec2f;
+    var level = 0.0;
+    if (cone_cos < -1.0) {
+        // Every direction lies inside a point light's cone. The folds of its pattern meet at the
+        // largest level alone, and a pattern is smooth, so it reads no other level.
+        uv = octahedral_uv(octahedral_point(vec3f(dot(ray, up), depth, dot(ray, right))), texels);
+    } else {
+        // The half extent of the cone's square, where the map's edge lies, over the depth along the
+        // light: the tangent of the cone's half angle.
+        let stretch = sqrt(max(1.0 - cone_cos * cone_cos, 0.0)) / max(cone_cos, 1e-4);
+        uv = 0.5 + 0.5 * vec2f(dot(ray, right), dot(ray, up)) / (max(depth, 1e-4) * stretch);
+        if (any(abs(uv * 2.0 - 1.0) >= vec2f(1.0))) {
+            return vec3f(1.0);
+        }
+        // The map's texel at the surface covers a share of the cone's square. The level follows the
+        // fragment's footprint on the surface against it: farther from the camera, and at a slant,
+        // the footprint covers more texels, and the map blurs. A larger map has more texels, so its
+        // pictures stay sharp close up.
+        let texel = 2.0 * depth * stretch / texels;
+        let eye = frame.camera_position;
+        let camera_distance = mix(1.0, length(eye.xyz - relative), eye.w);
+        let pixel = 2.0 * camera_distance / (frame.projection[0][0] * frame.target_size.x);
+        let footprint = pixel / max(abs(dot(normal, to_view)), 0.1);
+        level = log2(max(footprint / texel, 1e-6));
+    }
     return light_image(light.up_image.w, uv, level);
 }
 
@@ -275,7 +286,7 @@ fn face_light(to_light: vec3f) -> f32 {
 
 /// One point or spot light of a cluster, ready for a surface to shade: the unit direction from the
 /// surface toward the light, and the light's color after its distance and cone attenuation, its
-/// shadow, its spot map and the layers. `relative` is the surface's position relative to the
+/// shadow, its picture and the layers. `relative` is the surface's position relative to the
 /// camera, `normal` its unit normal, `mesh_normal` that normal before a normal map bends it, which
 /// moves a shadow lookup off the surface, `face_normal` the unit normal of the mesh's triangle,
 /// turned toward the camera, which moves the lookup off the triangle where it faces away from the
@@ -328,7 +339,7 @@ fn cluster_sample(
 #endif
     var incoming = light.color_decay.rgb * strength;
     if (light.up_image.w > 0.5) {
-        incoming *= spot_map(light, relative, normal, to_view, offset);
+        incoming *= light_picture(light, relative, normal, to_view, offset);
     }
 #ifdef COAT_SHEEN
     // The layers gather their light first, and the sheen keeps part of it from the base.

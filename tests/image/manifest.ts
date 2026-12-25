@@ -3014,6 +3014,16 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		tolerance: { maxDiffRatio: 0.005 },
 		reference: 'spot-map-probe',
 	},
+	// Point lights that throw the patterns of lamp files on a floor, a wall and a ceiling, one of
+	// them turned, two of them with one pattern, and a spot light with a lamp file's flat picture. A
+	// wrong axis turns or mirrors a pattern, and a wrong edge of its map draws a line through it.
+	{
+		name: 'lamp-pattern',
+		sketch: 'tests/pages/sketches/lamp-pattern-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { maxDiffRatio: 0.005 },
+	},
 	// The hemisphere light as two halves, one turned upside down with its colors swapped, which take
 	// their intensities and colors in every frame. The frame sums them to the single light, so the
 	// test borrows its references.

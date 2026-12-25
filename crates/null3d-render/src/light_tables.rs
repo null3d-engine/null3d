@@ -14,8 +14,9 @@
 //!   ([`null3d_core::lights::LightTable::set_area_ready`]).
 //! - The reflection probes' maps take the layers from [`FIRST_IMAGE_LAYER`] on, one each.
 //! - Each layer after the probes holds a light's image in linear light, in its corner: the
-//!   picture that a rectangle light shows over its area, or the map that a spot light projects
-//!   over its cone. An image keeps the detail of its picture up to [`MAX_IMAGE_SIZE`] texels a
+//!   picture that a rectangle light shows over its area, the map that a spot light projects
+//!   over its cone, or the pattern that a point light throws in every direction. Lights that show
+//!   the same picture share one layer. An image keeps the detail of its picture up to [`MAX_IMAGE_SIZE`] texels a
 //!   side, with every mip level; its record names the size along with its layer. A sketch gives
 //!   the image sRGB pixels, or a texture that the frame copies into the image once the texture's
 //!   texels are on the GPU.
@@ -54,7 +55,7 @@ pub const IMAGE_LEVELS: u32 = 8;
 pub const IMAGE_HALVES: usize = halves(IMAGE_SIZE);
 /// The first layer of the probes' maps, and so of the images that follow them.
 pub const FIRST_IMAGE_LAYER: u32 = 3;
-/// The most lights with images at once.
+/// The most images at once. Lights that share an image count once.
 pub const MAX_IMAGES: usize = 32;
 
 /// The mip levels of an image of `size` texels a side: every level down to one texel.
@@ -121,15 +122,6 @@ pub struct Shape {
     pub levels: u32,
 }
 
-/// Why [`LightTables::copy_image`] could not give a light its copy of another light's image.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageCopyError {
-    /// Every place for an image is taken, or memory cannot grow for another place.
-    Full,
-    /// Memory cannot grow by this many bytes for the copy's texels.
-    OutOfMemory(u64),
-}
-
 /// Where a light's image gets its texels.
 #[derive(Debug)]
 enum ImageSource {
@@ -143,8 +135,8 @@ enum ImageSource {
 /// A light's image in engine memory.
 #[derive(Debug)]
 struct Image {
-    /// The light's row in the light table, or 0 for a free place.
-    light: u32,
+    /// The lights that show the image, or 0 for a free place.
+    users: u32,
     /// The texels across a side of the image's largest level.
     size: u32,
     /// Where the image's texels come from.
@@ -172,6 +164,8 @@ pub struct LightTables {
     area_pending: bool,
     /// The lights' images, by place: an image's layer is the probes' layers, then its place.
     images: Vec<Image>,
+    /// Each light with an image, by its row in the light table, and the image's place.
+    holders: Vec<(u32, usize)>,
     /// The probe layers that the array holds, from the last frame's shape: the images follow them.
     probe_layers: u32,
     /// True once the scene's clouds cast shadows, whose map takes layer 0.
@@ -211,7 +205,7 @@ impl LightTables {
     }
 
     /// The half floats of light `light`'s image of `size` texels a side, for the sketch thread to
-    /// fill: its own place, or a free one. A new size makes the image's memory again. Returns
+    /// fill: its own place, or a free one when it has none or shares it. A new size makes the image's memory again. Returns
     /// `None` when the size is one that no image takes, every place is taken, or memory cannot
     /// grow.
     pub fn image_texels_mut(&mut self, light: u32, size: u32) -> Option<&mut [u16]> {
@@ -253,58 +247,41 @@ impl LightTables {
         true
     }
 
-    /// Gives light `to` an image of its own that holds light `from`'s picture from pixels: a place
-    /// of its own with the same size and a copy of the texels, which the next frame uploads into
-    /// the new place's layer. So a light that `scene.clone` copies shows its picture with no new
-    /// resampling. A picture from a texture is not copied here: the copy's light names the texture
-    /// again, and a frame copies the texture's texels into its image. Returns false, and changes
-    /// nothing, when `from` has no finished picture from pixels.
-    ///
-    /// # Errors
-    ///
-    /// [`ImageCopyError::Full`] when every place is taken, and [`ImageCopyError::OutOfMemory`] when
-    /// memory cannot grow for the texels. Either way `to` keeps no image.
-    pub fn copy_image(&mut self, from: u32, to: u32) -> Result<bool, ImageCopyError> {
-        let Some(place) = self.place_of(from) else {
-            return Ok(false);
-        };
-        let image = &self.images[place];
-        let ImageSource::Pixels(texels) = &image.source else {
-            return Ok(false);
-        };
-        // A picture that the sketch thread is still writing is not whole yet.
-        if image.writing {
-            return Ok(false);
-        }
-        let size = image.size;
-        let mut copy = Vec::new();
-        copy.try_reserve_exact(texels.len())
-            .map_err(|_| ImageCopyError::OutOfMemory(size_of_val(texels.as_slice()) as u64))?;
-        copy.extend_from_slice(texels);
-        let place = self.place_for(to, size).ok_or(ImageCopyError::Full)?;
-        // The copy starts as a finished picture does, so the next frame uploads and names it.
-        let image = &mut self.images[place];
-        image.source = ImageSource::Pixels(copy);
-        image.pending = true;
-        image.shown = true;
-        image.writing = false;
-        image.named = true;
-        Ok(true)
+    /// Lets light `to` show light `from`'s image, in the same place, instead of its own. Returns
+    /// false, and changes nothing, when `from` has no image, or memory cannot grow for the entry.
+    pub fn share_image(&mut self, from: u32, to: u32) -> bool {
+        self.place_of(from)
+            .is_some_and(|place| self.hold(to, place))
     }
 
-    /// The place that light `light`'s image of `size` texels takes, made or found, with its size set.
+    /// Makes light `light` show the image in `place`, and frees the place that it had.
+    fn hold(&mut self, light: u32, place: usize) -> bool {
+        if self.holders.try_reserve(1).is_err() {
+            return false;
+        }
+        self.images[place].users += 1;
+        self.remove_image(light);
+        self.holders.push((light, place));
+        true
+    }
+
+    /// The place that light `light`'s image of `size` texels takes, with its size set: its own, or
+    /// a free one when it has none or shares it with another light, whose image stays.
     fn place_for(&mut self, light: u32, size: u32) -> Option<usize> {
         size_index(size)?;
-        let place = match self.place_of(light) {
+        let own = self
+            .place_of(light)
+            .filter(|&place| self.images[place].users == 1);
+        let place = match own {
             Some(place) => place,
             None => {
-                let free = self.images.iter().position(|image| image.light == 0);
+                let free = self.images.iter().position(|image| image.users == 0);
                 let place = match free {
                     Some(place) => place,
                     None if self.images.len() < MAX_IMAGES => {
                         self.images.try_reserve(1).ok()?;
                         self.images.push(Image {
-                            light: 0,
+                            users: 0,
                             size,
                             source: ImageSource::Pixels(Vec::new()),
                             pending: false,
@@ -316,7 +293,9 @@ impl LightTables {
                     }
                     None => return None,
                 };
-                self.images[place].light = light;
+                if !self.hold(light, place) {
+                    return None;
+                }
                 place
             }
         };
@@ -342,7 +321,7 @@ impl LightTables {
     pub fn image_size(&self) -> u32 {
         self.images
             .iter()
-            .filter(|image| image.light != 0)
+            .filter(|image| image.users != 0)
             .map(|image| image.size)
             .max()
             .unwrap_or(IMAGE_SIZE)
@@ -358,25 +337,23 @@ impl LightTables {
     /// A picture from pixels shows as soon as the sketch finishes it, even after the GPU reset that
     /// a held frame starts with: the frame that names it uploads it before it draws.
     pub fn image_records(&mut self, probe_layers: u32) -> impl Iterator<Item = (u32, f32)> + '_ {
-        self.images
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, image)| image.light != 0)
-            .map(move |(place, image)| {
-                let texture = matches!(image.source, ImageSource::Texture(_));
-                let texture_waits = texture && !image.shown;
-                let record = if image.writing || texture_waits {
-                    0.0
-                } else {
-                    // A copied texture is named now, so a held frame stops drawing the frame
-                    // after its copy.
-                    if texture {
-                        image.named = true;
-                    }
-                    image_record(place, image.size, probe_layers).unwrap_or(0.0)
-                };
-                (image.light, record)
-            })
+        let images = &mut self.images;
+        self.holders.iter().map(move |&(light, place)| {
+            let image = &mut images[place];
+            let texture = matches!(image.source, ImageSource::Texture(_));
+            let texture_waits = texture && !image.shown;
+            let record = if image.writing || texture_waits {
+                0.0
+            } else {
+                // A copied texture is named now, so a held frame stops drawing the frame
+                // after its copy.
+                if texture {
+                    image.named = true;
+                }
+                image_record(place, image.size, probe_layers).unwrap_or(0.0)
+            };
+            (light, record)
+        })
     }
 
     /// True while a light's picture copied from a texture waits for the light record that names
@@ -385,33 +362,39 @@ impl LightTables {
     /// rather than passing on a frame that the copy never reached.
     pub fn texture_images_waiting(&self) -> bool {
         self.images.iter().any(|image| {
-            image.light != 0 && !image.named && matches!(image.source, ImageSource::Texture(_))
+            image.users != 0 && !image.named && matches!(image.source, ImageSource::Texture(_))
         })
     }
 
     /// True when the images moved to another place in the array since the last frame recorded
     /// them, so their lights need the records that [`LightTables::image_records`] gives.
     pub fn image_layers_moved(&self, probe_layers: u32) -> bool {
-        self.probe_layers != probe_layers && self.images.iter().any(|image| image.light != 0)
+        self.probe_layers != probe_layers && !self.holders.is_empty()
     }
 
-    /// Frees light `light`'s image's place for another light. The array keeps its layers.
+    /// Takes light `light`'s image away. The last light that shows an image frees its place for
+    /// another one. The array keeps its layers.
     pub fn remove_image(&mut self, light: u32) {
-        if let Some(place) = self.place_of(light) {
+        if let Some(entry) = self.entry_of(light) {
+            let (_, place) = self.holders.swap_remove(entry);
             let image = &mut self.images[place];
-            image.light = 0;
-            image.source = ImageSource::Pixels(Vec::new());
-            image.pending = false;
-            image.shown = false;
-            image.writing = false;
-            image.named = false;
+            image.users -= 1;
+            if image.users == 0 {
+                image.source = ImageSource::Pixels(Vec::new());
+                image.pending = false;
+                image.shown = false;
+                image.writing = false;
+                image.named = false;
+            }
         }
     }
 
+    fn entry_of(&self, light: u32) -> Option<usize> {
+        self.holders.iter().position(|&(holder, _)| holder == light)
+    }
+
     fn place_of(&self, light: u32) -> Option<usize> {
-        (light != 0)
-            .then(|| self.images.iter().position(|image| image.light == light))
-            .flatten()
+        self.entry_of(light).map(|entry| self.holders[entry].1)
     }
 
     /// The image layers' room: a power of two of at least four once a light has an image, else 0.
@@ -451,7 +434,7 @@ impl LightTables {
     pub fn reset_gpu(&mut self) {
         self.area_pending = self.ready;
         for image in &mut self.images {
-            image.pending = image.light != 0;
+            image.pending = image.users != 0;
             image.shown = false;
             image.named = false;
         }
@@ -473,7 +456,7 @@ impl LightTables {
         // into its new layer.
         if moved {
             for image in &mut self.images {
-                image.pending = image.light != 0;
+                image.pending = image.users != 0;
                 image.shown = false;
                 image.named = false;
             }
@@ -482,7 +465,7 @@ impl LightTables {
             || self
                 .images
                 .iter()
-                .any(|image| image.pending && image.light != 0);
+                .any(|image| image.pending && image.users != 0);
         self.probe_layers = probe_layers;
         if self.area_pending {
             let bytes = halves_as_bytes(&self.area);
@@ -504,7 +487,7 @@ impl LightTables {
             self.area_pending = false;
         }
         for (place, image) in self.images.iter_mut().enumerate() {
-            if !image.pending || image.light == 0 {
+            if !image.pending || image.users == 0 {
                 continue;
             }
             let layer = FIRST_IMAGE_LAYER + probe_layers + place as u32;
@@ -786,72 +769,74 @@ mod tests {
     }
 
     #[test]
-    fn a_copied_picture_takes_a_place_of_its_own_with_the_same_texels() {
+    fn lights_that_share_a_picture_take_one_place_and_the_last_one_frees_it() {
         let mut tables = LightTables::default();
-        let texels = tables.image_texels_mut(3, 256).unwrap();
-        for (k, texel) in texels.iter_mut().enumerate() {
-            *texel = k as u16;
+        assert!(!tables.share_image(3, 8), "no picture to share");
+        tables.image_texels_mut(3, 256).unwrap()[0] = 7;
+        let record = tables.finish_image(3, 0).unwrap();
+        for light in 10..60 {
+            assert!(tables.share_image(3, light));
         }
-        let source = tables.finish_image(3, 0).unwrap();
-        assert_eq!(tables.copy_image(3, 8), Ok(true));
-        let records: Vec<(u32, f32)> = tables.image_records(0).collect();
-        assert_eq!(records.len(), 2);
-        assert_eq!(records[0], (3, source), "the source keeps its own place");
-        let (light, copy) = records[1];
-        assert_eq!(light, 8);
-        assert_eq!((copy as u32) & 63, FIRST_IMAGE_LAYER + 1 + 1);
-        assert_eq!((copy as u32) >> IMAGE_LAYER_BITS, size_index(256).unwrap());
-        // The next frame uploads every level of the copy's texels into its own layer.
+        assert_eq!(tables.images.len(), 1, "more lights than places share one");
+        assert_eq!(tables.image_records(0).count(), 51);
+        assert!(tables.image_records(0).all(|(_, named)| named == record));
+        // One upload serves them all.
         let mut list = DrawList::with_capacity(1 << 16);
         tables.record(&mut list, 7, 0, |_| None).unwrap();
-        let layers: Vec<u32> = null3d_gpu::drawlist::decode(list.words())
-            .filter_map(|command| command.ok())
-            .filter(|command| command.op == Op::WriteTexture)
-            .map(|command| command.operands[4])
-            .collect();
-        let both = levels_of(256) as usize;
-        assert_eq!(layers.len(), 2 * both);
-        assert!(
-            layers[both..]
-                .iter()
-                .all(|&layer| layer == FIRST_IMAGE_LAYER + 1)
+        let writes = null3d_gpu::drawlist::decode(list.words())
+            .filter(|command| command.as_ref().map(|c| c.op) == Ok(Op::WriteTexture))
+            .count();
+        assert_eq!(writes, levels_of(256) as usize);
+        // The picture stays while any light shows it, and its place is free after the last one.
+        for light in (10..60).chain([3]) {
+            assert!(matches!(&tables.images[0].source, ImageSource::Pixels(t) if t[0] == 7));
+            tables.remove_image(light);
+        }
+        assert_eq!(tables.image_records(0).count(), 0);
+        tables.image_texels_mut(70, IMAGE_SIZE).unwrap();
+        assert_eq!(
+            tables.finish_image(70, 0),
+            Some((FIRST_IMAGE_LAYER + 1) as f32)
         );
-        let ImageSource::Pixels(copied) = &tables.images[1].source else {
-            panic!("the copy holds texels")
-        };
-        assert!(
-            copied
-                .iter()
-                .enumerate()
-                .all(|(k, &texel)| texel == k as u16)
-        );
-        // Freeing the source's place leaves the copy's picture as it is.
-        tables.remove_image(3);
-        assert_eq!(tables.image_records(0).collect::<Vec<_>>(), vec![(8, copy)]);
     }
 
     #[test]
-    fn only_a_finished_picture_from_pixels_copies() {
+    fn a_new_picture_leaves_the_lights_that_shared_the_old_one_alone() {
         let mut tables = LightTables::default();
-        assert_eq!(tables.copy_image(3, 8), Ok(false), "no picture to copy");
-        // A picture from a texture stays with its light: the copy names the texture again.
-        assert!(tables.image_texture_mut(4, 256, Handle::from_raw(0x40)));
-        assert_eq!(tables.copy_image(4, 9), Ok(false));
-        // A picture that the sketch thread is still writing is not whole yet.
-        tables.image_texels_mut(5, IMAGE_SIZE).unwrap();
-        assert_eq!(tables.copy_image(5, 10), Ok(false));
-        assert!(
-            tables
-                .image_records(0)
-                .all(|(light, _)| light != 9 && light != 10)
-        );
-        // With every place taken, the copy fails and keeps no image.
-        tables.finish_image(5, 0).unwrap();
-        for light in 20..(20 + MAX_IMAGES as u32 - 2) {
+        tables.image_texels_mut(3, 256).unwrap().fill(5);
+        let old = tables.finish_image(3, 0).unwrap();
+        assert!(tables.share_image(3, 8));
+        tables.image_texels_mut(3, IMAGE_SIZE).unwrap().fill(6);
+        let new = tables.finish_image(3, 0).unwrap();
+        assert_ne!(old, new);
+        let mut records: Vec<_> = tables.image_records(0).collect();
+        records.sort_by_key(|&(light, _)| light);
+        assert_eq!(records, vec![(3, new), (8, old)]);
+        assert!(matches!(&tables.images[0].source, ImageSource::Pixels(t) if t[0] == 5));
+        // A light that turns to another light's picture frees the place that it alone held.
+        assert!(tables.share_image(3, 8));
+        assert_eq!(tables.images[0].users, 0);
+        // Sharing its own picture changes nothing.
+        assert!(tables.share_image(8, 8));
+        assert_eq!(tables.images[1].users, 2);
+        // With every place taken, a light that shares its picture keeps it.
+        for light in 20..(20 + MAX_IMAGES as u32 - 1) {
             assert!(tables.image_texels_mut(light, IMAGE_SIZE).is_some());
         }
-        assert_eq!(tables.copy_image(5, 11), Err(ImageCopyError::Full));
-        assert!(tables.image_records(0).all(|(light, _)| light != 11));
+        assert!(tables.image_texels_mut(8, IMAGE_SIZE).is_none());
+        assert!(tables.image_records(0).any(|entry| entry == (8, new)));
+    }
+
+    #[test]
+    fn lights_share_a_picture_from_a_texture_before_and_after_its_copy() {
+        let mut tables = LightTables::default();
+        assert!(tables.image_texture_mut(4, 256, Handle::from_raw(0x40)));
+        assert!(tables.share_image(4, 9));
+        assert!(tables.image_records(0).all(|(_, record)| record == 0.0));
+        let mut list = DrawList::with_capacity(1024);
+        tables.record(&mut list, 7, 0, |_| Some((9, 3))).unwrap();
+        assert!(tables.image_records(0).all(|(_, record)| record != 0.0));
+        assert!(!tables.texture_images_waiting());
     }
 
     #[test]

@@ -303,8 +303,8 @@ export default defineSketch(({ scene, materials, geometry }) => {
 - The color and intensity tint the picture: a dark part of it gives less light, and a red part gives red light. `setMap(null)` goes back to one color.
 - The map is sRGB pixels, four bytes each with the top row first, or a texture. The engine copies a texture into the light's picture once, when its texels reach the GPU. A later change to the texture does not reach the light, so give a still texture.
 - A video's texture and a render pass's texture change every frame. A 3D or cube texture holds more than one image, and a destroyed texture has no texels. The engine also drops the largest mip levels of a texture when its memory budget is full. Each of these throws [E1112](../errors/E1112.md). Free texture memory by destroying another texture, or pass pixels instead.
-- The engine keeps one shared table for the lights' pictures. Up to 32 lights show pictures at once, and rectangle and spot lights share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
-- A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from a place of its own. A copy past the 32 places keeps its color, and the engine reports [E1501](../errors/E1501.md) at the next frame. A copy of a map from a texture copies the texture again. If that texture was destroyed, the copy keeps its color, and the engine reports [E1112](../errors/E1112.md) at the next frame.
+- The engine keeps one shared table for the lights' pictures. It holds up to 32 pictures at once, and spot lights, rectangle lights and [lamp patterns](#patterns-of-real-lamps) share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
+- A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from the same place, so copies take none of the 32. A new picture on one of them leaves the others as they are.
 - Distance from the light adds no blur, so soften the picture's edges in the image itself for a soft pattern. On a wide cone's far wall, a small picture's texels grow larger than the screen's pixels, and it looks soft. Where its detail is finer than the pixels, as on a surface far from the camera, the picture blurs.
 - The engine keeps each picture's detail up to 512 texels a side, and reduces a larger texture to that. It keeps room for four pictures once a scene has one.
 - Spot light maps light every GPU path in the same way: WebGPU, WebGPU's compatibility mode and WebGL2. They add no texture to the lit shaders, because the pictures share a table that every lit surface already reads.
@@ -323,19 +323,49 @@ const gobo = await assets.loadTexture('/gobo.png');
 light.setMap(gobo);
 ```
 
-Code that draws a picture, such as a canvas or a generated pattern, gives its sRGB pixels instead: `light.setMap({ width, height, data })`, four bytes each with the top row first.
+Code that draws a picture, such as a canvas or a generated pattern, gives its sRGB pixels instead: `light.setMap({ width, height, data })`, four bytes each with the top row first. A `Float32Array` in `data` holds linear numbers in place of the sRGB bytes.
+
+## Patterns of real lamps
+
+A real lamp is not the same in every direction. A wall lamp throws a cone with a ring up the wall, and a street lamp throws most of its light along the road. Lamp makers publish this as a photometric file, with the ending `.ies`. `readLampFile` reads such a file into a pattern for a point light's `map`. It is in an entry point of its own, `@null3d/engine/lamps`, so a page that does not import it downloads none of it. [lamp-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/lamps/lamp-file.ts) is the reader.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+import { readLampFile } from '@null3d/engine/lamps';
+
+export default defineSketch(async ({ scene, materials, geometry }) => {
+  const lamp = readLampFile(await (await fetch('/lamps/street.ies')).text());
+  const ground = materials.standard({ color: '#8b8f96', roughness: 0.9 });
+  scene.createMesh({ mesh: geometry.plane({ width: 60, height: 20 }), material: ground, rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  // Three lamps along the road share one pattern, so they take one place.
+  for (const x of [-20, 0, 20]) {
+    scene.createPointLight({ position: [x, 6, 0], range: 25, color: '#ffd9a8', intensity: lamp.peak, map: lamp.pattern });
+  }
+});
+```
+
+- **Brightness.** The pattern holds the shape alone: it is 1 where the lamp is brightest. `lamp.peak` is the strength there in candela, with the file's factors applied, and `lamp.lumens` is the lamp's whole output. For the real level, give a light in candela `intensity: lamp.peak`. For a bulb of another output, scale it: `lamp.peak * lumens / lamp.lumens`. Leave `intensityUnit: 'lumen'` out, because it counts a light that is the same in every direction.
+- **Direction.** Straight down in the file is the light's own -Y axis, so a light without a rotation hangs as the lamp does. The file's horizontal angle 0 is the light's -Z axis, and the angles run counterclockwise as seen from above. Turn the light about Y to lay a street lamp's wide side along the road. `lookAt` points the angle 0 at a place. A round lamp needs no turn.
+- **Places.** Lights that show the same `pattern` object share one of the 32 places, however many they are. Read each file once, and give its pattern to every such lamp. Do not change the pattern's numbers while a light shows it. A pattern past the 32 places throws [E1501](../errors/E1501.md), as any light picture does.
+- **Spot lights.** `lamp.cone(angle)` makes a flat picture for the `map` of a spot light with that cone angle, up to 1.4 radians. Aim the spot light down for the lamp's own direction. It holds the light inside the cone alone.
+- **Shadows and fog.** A point light with a pattern casts its shadows as before. [Lit fog](../concepts/environment.md) shows no light's picture: it glows by the light's cone alone, and evenly around a point light.
+- **Size.** A pattern is a picture of the whole sphere, 128 pixels a side and about 0.2 MB with its mip levels. One of its pixels covers about 1.4 degrees, so a very narrow beam comes out a little softer and lower at its peak. Its lumens stay those of the file.
+- **GPU paths.** The pattern looks the same on WebGPU, WebGPU's compatibility mode and WebGL2. The lit shaders read it where they read a spot light's map, so it adds no texture read to other lights.
+
+The reader takes every edition of the format, ANSI/IES LM-63, with angles of photometric type C, which nearly all lamps for buildings and streets use. Types A and B, and broken files, throw [E1452](../errors/E1452.md) with the reason. Check a file's license before you publish it with your page.
 
 ## Errors
 
 | Code | Cause |
 | --- | --- |
 | [E1101](../errors/E1101.md) | A call on a light that was destroyed. Development builds throw it. |
-| [E1108](../errors/E1108.md) | A value out of its range, such as a range of 0 or below, an angle past π/2, a penumbra outside 0 to 1, a shadow intensity outside 0 to 1, or a direction of (0, 0, 0). Development builds throw it. |
+| [E1108](../errors/E1108.md) | A value out of its range, such as a range of 0 or below, an angle past π/2, a penumbra outside 0 to 1, a shadow intensity outside 0 to 1, a direction of (0, 0, 0), or a picture that the light cannot show. Development builds throw it. |
 | [E1112](../errors/E1112.md) | A spot light's map from a texture that cannot serve as one. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
 | [E1204](../errors/E1204.md) | A color that the call cannot read. |
 | [E1213](../errors/E1213.md) | An `intensityUnit` that the light does not take. Development builds throw it. |
 | [E1431](../errors/E1431.md) | The area lights' tables or shader builds did not download. |
+| [E1452](../errors/E1452.md) | A lamp file that `readLampFile` cannot read. |
 | [E1501](../errors/E1501.md) | A picture past the 32 places that the lights share. |
 
 ## Related pages

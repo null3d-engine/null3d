@@ -214,7 +214,9 @@ pub struct VisibleLight {
     pub color: [f32; 3],
     /// How fast its light fades with distance.
     pub decay: f32,
-    /// The direction a spot light's light travels, of length 1; zero for a point light.
+    /// The direction a spot light's light travels, of length 1. For a point light with a pattern,
+    /// the light's own -Y axis, which the pattern's straight down lies along, and zero for one
+    /// without.
     pub direction: [f32; 3],
     /// The cosine of a spot light's cone angle, where its light ends ([`POINT_CONE`] for a point
     /// light).
@@ -229,13 +231,15 @@ pub struct VisibleLight {
     /// The light's first tile in the frame builder's shadow atlas plus one, as a float, or 0 when
     /// the light has no tile. The core writes 0, and the frame builder the tile.
     pub shadow: f32,
-    /// The up axis that a spot light's projected map reads with, of length 1, or zero for another
-    /// light: the `+Y` axis of a camera that looks along the light with the world's up as near its
-    /// own as it can be, as three.js turns a spot light's shadow camera.
+    /// The up axis that a light's picture reads with, of length 1, or zero for a light without one.
+    /// For a point light's pattern it is the light's own -Z axis, where the pattern's horizontal
+    /// angles start. For a spot light's projected map it is the `+Y` axis of a camera that looks
+    /// along the light with the world's up as near its own as it can be, as three.js turns a spot
+    /// light's shadow camera.
     pub up: [f32; 3],
     /// The layer of the light's image in the frame builder's light tables plus one, or 0 when the
-    /// light shows none: a spot light projects it over its cone, and a rectangle light shows it
-    /// over its area.
+    /// light shows none: a spot light projects it over its cone, a point light throws it in every
+    /// direction, and a rectangle light shows it over its area.
     pub image: f32,
 }
 
@@ -288,7 +292,7 @@ pub struct LightShadow {
     pub visible: u32,
     /// Where the light stands: its cell, and its position in the cell.
     pub at: CellPosition,
-    /// The direction a spot light's light travels, of length 1; zero for a point light.
+    /// The direction a spot light's light travels, of length 1. A point light's shadows need none.
     pub direction: [f32; 3],
     /// A spot light's cone angle in radians; 0 for a point light.
     pub angle: f32,
@@ -1078,6 +1082,9 @@ impl Placed {
         let (direction, up) = if row.kind == kind::SPOT {
             let direction = forward(scene.world(parity).matrix(slot as usize));
             (direction, map_up(direction))
+        } else if row.values[value::IMAGE as usize] > 0.0 {
+            let matrix = scene.world(parity).matrix(slot as usize);
+            (up(matrix).map(|v| -v), forward(matrix))
         } else {
             ([0.0; 3], [0.0; 3])
         };
@@ -1093,14 +1100,10 @@ impl Placed {
     /// The light's record in a visible list, with colors times `exposure` and no shadow tile.
     fn record(&self, row: &Row, light: u32, exposure: f32) -> VisibleLight {
         let [intensity, range, decay, angle, penumbra, ..] = row.values;
-        let (cone_cos, penumbra_cos, image) = if row.kind == kind::SPOT {
-            (
-                cosine(angle),
-                cosine(angle * (1.0 - penumbra)),
-                row.values[value::IMAGE as usize],
-            )
+        let [cone_cos, penumbra_cos] = if row.kind == kind::SPOT {
+            [cosine(angle), cosine(angle * (1.0 - penumbra))]
         } else {
-            (POINT_CONE[0], POINT_CONE[1], 0.0)
+            POINT_CONE
         };
         VisibleLight {
             position: self.relative,
@@ -1114,7 +1117,7 @@ impl Placed {
             light,
             shadow: 0.0,
             up: self.up,
-            image,
+            image: row.values[value::IMAGE as usize],
         }
     }
 

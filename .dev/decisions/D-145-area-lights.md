@@ -84,9 +84,9 @@ side, in linear light, and makes its mip levels. In Bun on a Mac, at a load of 1
 to 1.4 ms for images up to 512 x 512 pixels, and 4.5 ms at 1,024 x 1,024. Each image takes a layer
 of the light tables' array, so it needs no binding either. The texture grows to the largest image's
 size with every level, with the tables in a corner of their layers. It makes room for 4 images,
-then 8, 16 and 32, and the frame groups bind it again. Up to 32 lights show images at once. A
-rectangle light's picture takes the same resampler and layers as a spot light's map, which
-[D-179](D-179-technique-rulings.md) gives, and a tube light shows no picture, so it pays
+then 8, 16 and 32, and the frame groups bind it again. Up to 32 images show at once, and
+lights can share one. A rectangle light's picture takes the same resampler and layers as a spot
+light's map, which [D-179](D-179-technique-rulings.md) gives. A tube light shows no picture, so it pays
 nothing.
 
 ### Records and culling

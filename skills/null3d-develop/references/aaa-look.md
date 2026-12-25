@@ -44,7 +44,8 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | One finer shadow for the main subject | A statue, a car or a character close to the camera | `sun.setShadow({ hero: mesh })` (`concepts/shadows#a-hero-shadow`) |
 | Many lamps | Streets, towns and halls | `scene.createPointLight` and `scene.createSpotLight` (`api/lights`) |
 | Area lights | Windows, signs and long tubes | `scene.createRectAreaLight` and `scene.createTubeLight` (`api/lights#area-lights`) |
-| A picture in a lamp's light | Window frames, leaves and patterned lamps | `map` on a spot light (`api/lights#spot-light-maps`) |
+| A picture in a lamp's light | Window frames and leaves | `map` on a spot light (`api/lights#spot-light-maps`) |
+| Patterns of real lamps | Every wall lamp and street lamp close to a wall or a road | `readLampFile` and `map` on a point light (`api/lights#patterns-of-real-lamps`) |
 | Ambient occlusion | Every scene | `post.set({ ao: { radius: 0.5 } })` (`api/post#ambient-occlusion`) |
 
 ## 3. Sky and air

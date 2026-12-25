@@ -1,12 +1,13 @@
 // The images of lights: a picture that a rectangle light shows over its area, such as a shop
-// window or a screen, or that a spot light projects over its cone, such as a gobo pattern (decision
-// record D-145). The engine keeps each image as a layer of the light tables' texture, in linear
+// window or a screen, that a spot light projects over its cone, such as a gobo pattern (decision
+// record D-145), or the pattern of a real lamp that a point light throws in every direction. The engine keeps each image as a layer of the light tables' texture, in linear
 // half floats with every mip level, so the shaders read a sharp image in a mirror-like reflection
 // and a blurred one in a rough surface. A picture keeps its detail up to the largest image size,
-// and a smaller one costs less memory. This module turns the sketch's sRGB pixels into those
+// and a smaller one costs less memory. This module turns the sketch's pixels into those
 // texels.
 
 import { toHalfFloat } from './half-float';
+import type { Light, LightPicture } from './scene';
 
 /** The fewest texels along each side of a light's image. */
 export const LIGHT_IMAGE_SIZE = 128;
@@ -39,7 +40,7 @@ export function lightImageHalves(size: number): number {
 
 /**
  * Pixels of a picture that a light shows, for `RectAreaLight.setImage` and `SpotLight.setMap`:
- * rows from the top, four sRGB bytes per pixel. A spot light's map also takes an engine texture.
+ * rows from the top, four numbers per pixel. A spot light's map also takes an engine texture.
  * The engine keeps the picture's detail up to 512 texels a side, and a larger picture is resampled
  * down to that.
  *
@@ -50,8 +51,22 @@ export interface LightImagePixels {
 	width: number;
 	/** The height in pixels. */
 	height: number;
-	/** The pixels' red, green, blue and alpha, in sRGB. Alpha is ignored. */
-	data: Uint8Array | Uint8ClampedArray;
+	/**
+	 * The pixels' red, green, blue and alpha: sRGB bytes, or linear numbers from 0 up in a
+	 * `Float32Array`. Alpha is ignored.
+	 */
+	data: Uint8Array | Uint8ClampedArray | Float32Array;
+}
+
+/**
+ * The pattern that a real lamp throws in every direction, for `PointLight.setMap`. `readLampFile`
+ * of `@null3d/engine/lamps` makes it from a lamp maker's file.
+ *
+ * @category api/lights
+ */
+export interface LightPattern extends LightImagePixels {
+	/** Marks a picture of the whole sphere of directions around a light. */
+	readonly everyDirection: true;
 }
 
 /** The linear value of each sRGB byte, as three.js's `SRGBToLinear`. Kept local, so this module
@@ -72,6 +87,7 @@ export function prepareLightImage(
 	size: number = LIGHT_IMAGE_SIZE,
 ): void {
 	const { width, height, data } = pixels;
+	const linear = data instanceof Float32Array;
 	let level = new Float32Array(size * size * 4);
 	// Each texel averages a grid of points that covers its share of the pixels.
 	const taps = [Math.max(1, Math.ceil(width / size)), Math.max(1, Math.ceil(height / size))];
@@ -89,9 +105,11 @@ export function prepareLightImage(
 						Math.floor(((x + (i + 0.5) / (taps[0] as number)) / size) * width),
 					);
 					const from = (sy * width + sx) * 4;
-					for (let c = 0; c < 3; c++)
+					for (let c = 0; c < 3; c++) {
+						const value = data[from + c] as number;
 						level[at + c] =
-							(level[at + c] as number) + (LINEAR[data[from + c] as number] as number);
+							(level[at + c] as number) + (linear ? value : (LINEAR[value] as number));
+					}
 				}
 			}
 			const share = 1 / ((taps[0] as number) * (taps[1] as number));
@@ -115,4 +133,31 @@ export function prepareLightImage(
 				}
 		level = next;
 	}
+}
+
+/**
+ * Writes `picture` into a place of the light tables for `light`, for the call named `call`, and
+ * marks it as written. A texture's texels come later, when a frame copies them once. A pattern that
+ * another light of the scene shows is not written again: the lights share its place.
+ */
+export function writeLightImage(light: Light, picture: LightPicture, call: string): void {
+	const { scene, id, label } = light;
+	const { core } = scene;
+	light.pendingImage = null;
+	if ('handle' in picture) {
+		if (!picture.live) return;
+		const size = lightImageSize(picture.width, picture.height);
+		core.check(core.glue.setLightMapTexture(id, picture.handle, size), call, label, true);
+		scene.notePattern(light, null);
+		return;
+	}
+	const pattern = 'everyDirection' in picture ? (picture as LightPattern) : null;
+	const holder = pattern && scene.patternLight(pattern);
+	if (!holder || !scene.sharePlace(holder, light)) {
+		const size = lightImageSize(picture.width, picture.height);
+		const at = core.checkGrowth(core.glue.lightImage(id, size), call, label);
+		prepareLightImage(picture, core.view(Uint16Array, at, lightImageHalves(size)), size);
+		core.check(core.glue.finishLightImage(id), call, label, true);
+	}
+	scene.notePattern(light, pattern);
 }
