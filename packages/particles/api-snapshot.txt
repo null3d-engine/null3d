@@ -30,6 +30,80 @@ export type EmitterShape = {
 	type: 'point';
 };
 
+export interface LeafCrown {
+	readonly at: readonly [x: number, y: number, z: number];
+	readonly colors?: readonly ColorInput[];
+	readonly radius: number;
+}
+
+export interface LeafGround {
+	readonly center?: readonly [x: number, z: number];
+	height(x: number, z: number): number;
+	readonly samples?: number;
+	readonly size: number;
+}
+
+export type LeafShape = 'maple' | 'oval';
+
+export interface LeafStone {
+	readonly at: readonly [x: number, y: number, z: number];
+	height?(x: number, z: number): number;
+	readonly radius: number;
+}
+
+export interface LeafWater {
+	readonly bodies: readonly {
+		contains(x: number, z: number): boolean;
+		currentAt(x: number, z: number, out: [x: number, z: number]): void;
+	}[];
+	readonly level: number;
+	readonly ripple?: number;
+	readonly waveAmplitude?: number;
+	readonly windLift?: number;
+}
+
+export interface LeafWind {
+	readonly air: {
+		readonly base: ArrayLike<number>;
+		readonly gust: ArrayLike<number>;
+		readonly sent: ArrayLike<number>;
+		readonly surge: ArrayLike<number>;
+		readonly swirl: ArrayLike<number>;
+	};
+}
+
+export interface Leaves {
+	readonly batches: readonly InstanceBatch[];
+	readonly count: number;
+	destroy(): void;
+	readonly moving: number;
+	update(): void;
+}
+
+export interface LeavesOptions {
+	readonly castShadows?: boolean;
+	readonly colors?: readonly ColorInput[];
+	readonly count?: number;
+	readonly detail?: number;
+	readonly dry?: number;
+	readonly fall?: number;
+	readonly from: readonly LeafCrown[];
+	readonly ground: LeafGround;
+	readonly layers?: number;
+	readonly material?: Material;
+	readonly mesh?: MeshGeometry;
+	readonly moving?: number;
+	readonly rate?: number;
+	readonly rise?: number;
+	readonly seed?: number;
+	readonly shade?: readonly [number, number];
+	readonly shape?: LeafShape;
+	readonly size?: readonly [number, number];
+	readonly stones?: readonly LeafStone[];
+	readonly water?: LeafWater | readonly LeafWater[];
+	readonly wind?: LeafWind;
+}
+
 export interface ParticleBurst {
 	count: number;
 	cycles?: number;
@@ -89,6 +163,7 @@ export interface SubEmitter {
 	system: ParticleSystem;
 }
 
+export declare function createLeaves(ctx: SketchContext, options: LeavesOptions): Promise<Leaves>;
 export declare function createParticles(context: SketchContext, options: ParticleSystemOptions): Promise<ParticleSystem>;
 
 export declare const particleTextures: {

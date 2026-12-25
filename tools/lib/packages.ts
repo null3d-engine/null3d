@@ -160,8 +160,8 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 		compile: true,
 		shaders: false,
 		docs: false,
-		required: ['dist/particles.wasm', 'THIRD-PARTY-NOTICES.txt'],
-		wasm: ['dist/particles.wasm'],
+		required: ['dist/particles.wasm', 'dist/leaves.wasm', 'THIRD-PARTY-NOTICES.txt'],
+		wasm: ['dist/particles.wasm', 'dist/leaves.wasm'],
 	},
 	geometry: {
 		compile: true,
