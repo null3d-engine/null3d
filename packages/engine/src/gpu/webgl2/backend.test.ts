@@ -1950,6 +1950,29 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		warn.mockRestore();
 	});
 
+	it('tells a shader that takes the joints itself apart from one that the list lacks', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const shaders = await loadGlslShaders(0);
+		const images = new ImageTable();
+		const template = G.TEMPLATE_CUSTOM_FIRST;
+		const word = 1 << 20;
+		const variants = { other: { ...Object.values(shaders.final)[0], permutation: word } };
+		const reports: boolean[] = [];
+		receiveMissingVariants((_, __, joints) => reports.push(joints));
+		const reported = (locations: number[], permutation: number) => {
+			images.shaders.set(template, { variants, locations, textures: 0 } as unknown as CustomShader);
+			const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+			const list = pipelineList(template, permutation);
+			backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+			expect(backend.counts.skippedDraws).toBe(1);
+			return reports.splice(0);
+		};
+		expect(reported([0, 1, 6, 7], G.PERMUTATION_SKIN)).toEqual([true]);
+		expect(reported([0, 1], G.PERMUTATION_SKIN)).toEqual([false]);
+		expect(reported([0, 1, 6, 7], 0)).toEqual([false]);
+	});
+
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {
 		const { gl } = fakeContext();
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;

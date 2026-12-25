@@ -1697,7 +1697,6 @@ export class WebGPUBackend {
 				if (!this.unavailable(error, op, operands)) throw error;
 				parked.splice(k, 1);
 				this.builds--;
-				this.counts.pipelines--;
 				continue;
 			}
 			if (!isReady) continue;

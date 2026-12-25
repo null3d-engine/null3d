@@ -53,6 +53,7 @@ import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
 	isNormalized,
+	takesJoints,
 	type VertexAttribute,
 	vertexStride,
 } from '../vertex-format';
@@ -2116,6 +2117,8 @@ export class WebGL2Backend implements ViewHolder {
 				reportMissingVariant(
 					joined ? JOINED_SHADER : pipelineName(template, permutation),
 					error.word,
+					(permutation & G.PERMUTATION_SKIN) !== 0 &&
+						takesJoints(this.images.shaders.get(template)?.locations),
 				);
 				if (joined) this.joins.failed(template, error);
 				this.programs.set(key, program);
