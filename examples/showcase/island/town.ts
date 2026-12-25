@@ -8,6 +8,7 @@ import {
 	type InstanceBatch,
 	type LoadGltfOptions,
 	type Material,
+	type MeshGeometry,
 	math,
 	type Object3D,
 	type PointLight,
@@ -23,6 +24,7 @@ import { Noise, random } from '../../lib/procedural';
 import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
 import {
 	hewnBlock,
+	isCap,
 	mortarBed,
 	STONE_FORMS,
 	type WallStone,
@@ -1265,7 +1267,7 @@ interface RetainingPost {
 
 /** The pale rubble of the walls that hold the banks, and the mortar between their loose stones. */
 const RETAINING_STONE: Color = [0.72, 0.66, 0.56];
-const MORTAR: Color = [0.3, 0.24, 0.17];
+const MORTAR: Color = [0.42, 0.33, 0.22];
 
 /** The dry stone walls: one side of a whole run along each lane, and each terrace of the worked slopes. */
 export function stoneWalls(): {
@@ -3229,6 +3231,8 @@ function placeMoorings(): [number, number, number][] {
 
 /** The height of the moles' paving, in meters. */
 const PIER_TOP = 1.9;
+/** Half the width of the breakwater's paved top, in meters. */
+const CREST_HALF = 3;
 /** The way that a floor's face looks. */
 const UPWARD = [0, 1, 0] as const;
 /** The breakwater's two ends, by x and z, from its root to its tip. */
@@ -3383,7 +3387,43 @@ export function harbourStone(): { paving: Build; walls: Build; rubble: RubbleSto
 	// The breakwater's paved top, with a low wall along its sea side.
 	const crest: { x: number; y: number; z: number }[] = [];
 	for (let t = 0; t <= 1.0001; t += 0.04) crest.push(breakwater(t));
-	strip(b, crest, 3, paving, 0);
+	strip(b, crest, CREST_HALF, paving, 0);
+	// Rubble walls close both of its sides and its two ends, down into the seabed.
+	const rims = crest.map((p, k) => {
+		const [a, c] = [crest[Math.max(0, k - 1)] ?? p, crest[k + 1] ?? p];
+		const length = hypot(c.x - a.x, c.z - a.z);
+		const [nx, nz] = [-(c.z - a.z) / length, (c.x - a.x) / length].map((n) => n * CREST_HALF) as [
+			number,
+			number,
+		];
+		return [-1, 1].map((side) => [p.x + nx * side, p.z + nz * side] as const);
+	}) as [Place, Place][];
+	wallStone.mapped = true;
+	const sideWall = (from: Place, to: Place, front: Place) => {
+		const foot = wallFootOver(from, to);
+		facing(
+			wallStone,
+			[from[0], foot, from[1]],
+			[to[0], foot, to[1]],
+			[to[0], PIER_TOP, to[1]],
+			[from[0], PIER_TOP, from[1]],
+			[front[0], 0, front[1]],
+			edge,
+		);
+	};
+	for (let k = 0; k + 1 < rims.length; k++) {
+		const [[left, right], [nextLeft, nextRight]] = [rims[k], rims[k + 1]] as [
+			[Place, Place],
+			[Place, Place],
+		];
+		const across: Place = [right[0] - left[0], right[1] - left[1]];
+		sideWall(left, nextLeft, [-across[0], -across[1]]);
+		sideWall(right, nextRight, across);
+	}
+	const [root, tip] = [rims[0], rims[rims.length - 1]] as [[Place, Place], [Place, Place]];
+	sideWall(...root, [-1, 0]);
+	sideWall(...tip, [1, 0]);
+	wallStone.mapped = false;
 	/** A corner of the low wall: its place along the crest, its landward or seaward side, and its height. */
 	const corner = (k: number, sea: boolean, y: number) => {
 		const p = crest[k] as (typeof crest)[0];
@@ -3719,12 +3759,14 @@ function createBeach(ctx: SketchContext): InstanceBatch {
 		row(set, k, spot.x, groundHeight(spot.x, spot.z), spot.z, spot.yaw, spot.color);
 	});
 	set.markDirty();
-	scene.createMesh({
+	const walks = scene.createMesh({
 		mesh: geometry.fromArrays(finish(trackMesh(beachWalks(spots), drawnGround))),
 		material: footprints(ctx),
 		castShadows: false,
 		receiveShadows: true,
 	});
+	// The film of the wet sand darkens the footprints that it covers, so they draw before it.
+	walks.setRenderOrder(-2);
 	// Palms stand along the back of the sand, off the coast road that runs behind it.
 	const palms: [number, number][] = [];
 	for (let k = 0; k < 60; k++) {
@@ -5236,7 +5278,7 @@ const STONES_REACH = 130;
 /** How far a stone's plain far form stands off its full one, for a stone a meter long, in meters. */
 const STONE_ERROR = 0.05;
 
-/** Lays the loose stones of the dry stone walls, each in its bed of mortar. */
+/** Lays the loose stones of the dry stone walls, and the mortar under their caps. */
 function createWallStones(
 	{ scene, geometry }: SketchContext,
 	stones: readonly WallStone[],
@@ -5244,18 +5286,8 @@ function createWallStones(
 	bed: Material,
 ): void {
 	const turn = quat.create();
-	const lay = (
-		laid: readonly WallStone[],
-		form: number,
-		tone: Color,
-		material: Material,
-		mortar = false,
-	) => {
+	const lay = (laid: readonly WallStone[], mesh: MeshGeometry, material: Material) => {
 		if (laid.length === 0) return;
-		const mesh = geometry.fromArrays(finish(hewnBlock(4, form, tone, mortar)));
-		mesh.setLevels([
-			{ mesh: geometry.fromArrays(finish(hewnBlock(1, form, tone, mortar))), error: STONE_ERROR },
-		]);
 		const batch = scene.createInstances(mesh, laid.length, {
 			material,
 			castShadows: false,
@@ -5269,14 +5301,21 @@ function createWallStones(
 		batch.markDirty();
 		batch.setDrawRange(0, STONES_REACH);
 	};
-	for (let form = 0; form < STONE_FORMS; form++)
+	for (let form = 0; form < STONE_FORMS; form++) {
+		const hewn = (parts: number) =>
+			geometry.fromArrays(finish(hewnBlock(parts, form, RETAINING_STONE)));
+		const near = hewn(4);
+		near.setLevels([{ mesh: hewn(1), error: STONE_ERROR }]);
 		lay(
 			stones.filter((one) => one.form === form),
-			form,
-			RETAINING_STONE,
+			near,
 			stone,
 		);
-	lay(stones.map(mortarBed), 0, MORTAR, bed, true);
+	}
+	// Mortar lies in plain blocks, whose even faces carry the scan without a smear.
+	const block = build();
+	box(block, -0.5, -0.5, -0.5, 0.5, 0.5, 0.5, MORTAR);
+	lay(stones.filter(isCap).map(mortarBed), geometry.fromArrays(finish(block)), bed);
 }
 
 /** Draws everything that the town plan places, apart from its trees. */
@@ -5469,14 +5508,14 @@ function landmarkSurfaces(
 	houses: HouseLook,
 ): (part: string) => Material | undefined {
 	// The drum, the apse and the lighthouse are round, so their stone lies by the mesh's own
-	// coordinates, whose unit covers a little over a meter.
+	// coordinates, whose unit covers a little over a meter. The church's steps are of it too, and the
+	// ground beside a step is more stone, so no grass or earth climbs it.
 	const dressed = townSurface(ctx, scans, 'limestone', {
 		color: '#cfc4b0',
 		hue: 0.6,
 		drift: 0.5,
 		unwrapped: 1.3,
 		courses: 0.55,
-		climb: FOOT_CLIMB,
 	});
 	const shaft = townSurface(ctx, scans, 'plaster', { unwrapped: 1.6, drift: 0.3 });
 	const walls = townSurface(ctx, scans, 'plaster', {
@@ -5640,7 +5679,7 @@ async function settleLandmarks(
 				climb: 0,
 				unwrapped: SCANS.rubble.tile,
 			}),
-			townSurface(ctx, scans, 'soil', { hue: 0.1, drift: 0.5 }),
+			townSurface(ctx, scans, 'plaster', { hue: 0.3, drift: 0.6 }),
 		);
 	if (scans && cliffs) standCliffs(ctx, cliffs, scans);
 	const dressing = scans && houseLook(ctx, scans);

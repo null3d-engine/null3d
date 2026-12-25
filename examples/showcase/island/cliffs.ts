@@ -148,7 +148,7 @@ export function standCliffs(ctx: SketchContext, model: Prefab, scans: TownScans)
 			position,
 			rotation,
 			scale,
-			castShadows: true,
+			castShadows: false,
 			receiveShadows: true,
 		});
 		tile.setDrawRange(0, REACH);

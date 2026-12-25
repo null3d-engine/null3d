@@ -1360,7 +1360,8 @@ function placeShrubs(): ShrubSpot[] {
 	const spots: ShrubSpot[] = [];
 	const add = (x: number, z: number, scale: number, wild: boolean) => {
 		if (read(edgeGrid, x, z) < 0.8 || inland(x, z) < 5) return;
-		if (inWater(x, z)) return;
+		// The bathers' sand stays bare: the beds stand there, and no bush roots in it.
+		if (inWater(x, z) || sandAt(x, z) > 0.05) return;
 		spots.push({ x, y: groundHeight(x, z) - 0.1, z, scale, wild });
 	};
 	for (const lot of LOTS) {

@@ -188,6 +188,8 @@ const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
 const LIP_STEP: f32 = 0.004;
 /// How wide the lip is, in meters.
 const LIP_WIDE: f32 = 0.018;
+/// How far past the lip a hole must still be open, in meters.
+const LIP_AHEAD: f32 = 0.02;
 /// The share of a board's width between its gaps, and the number of a board with little damage.
 const PLANK_SHARE: f32 = 0.7;
 const PLANK_CLEAN: f32 = 10.0;
@@ -446,8 +448,10 @@ fn surface(input: SurfaceInput) -> Surface {
             let here = gone + 1.0 - material.bare;
             let steep = (vec2f(plasterGone(p + right * LIP_STEP, height), plasterGone(p + top * LIP_STEP, height)) - here) / LIP_STEP;
             let away = -gone / max(length(steep), 1e-3);
-            // Where the plaster thins out gently there is no hole beside it, and so no lip.
-            let lip = (1.0 - smoothstep(LIP_WIDE * 0.4, LIP_WIDE, away)) * (1.0 - open) * smoothstep(0.2, 0.45, length(steep));
+            // Where the plaster only thins out there is no hole just beyond, and so no lip.
+            let beyond = steep / max(length(steep), 1e-3) * (away + LIP_AHEAD);
+            let hole = smoothstep(0.0, 0.006, plasterGone(p + right * beyond.x + top * beyond.y, height) - 1.0 + material.bare);
+            let lip = (1.0 - smoothstep(LIP_WIDE * 0.4, LIP_WIDE, away)) * (1.0 - open) * hole;
             color = mix(color, PLASTER_BREAK, 0.7 * lip);
             occlusion = mix(occlusion, coarse.y * mix(0.55, 1.0, smoothstep(0.0, 0.02, gone)), open);
             bent = mix(bent, cut * 2.0 - 1.0, open);

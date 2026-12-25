@@ -381,6 +381,15 @@ describe('the island props stand on their surfaces', () => {
 		expect(offenders).toEqual([]);
 	});
 
+	it('keeps every shrub off the parasols and the sunbeds', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: groundHeight(spot.x, spot.z) }));
+		const beds = [...spots, ...loungerStands(spots, groundHeight)];
+		const offenders = SHRUBS.filter(({ x, z }) =>
+			beds.some((bed) => hypot(bed.x - x, bed.z - z) < 3),
+		).map(({ x, z }) => `${x.toFixed(1)},${z.toFixed(1)}`);
+		expect(offenders).toEqual([]);
+	});
+
 	it('keeps every parasol canvas clear of every other', () => {
 		const spots = parasolClubs();
 		const offenders: string[] = [];

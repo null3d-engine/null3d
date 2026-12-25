@@ -535,6 +535,6 @@ export function createLand(ctx: SketchContext): Terrain {
 		// The waves soak the sand and the foot of the rocks a little above the still water, and over that
 		// the ground dries within a few steps. It stays rough: under the sea a wet shine would mirror the
 		// moon a second time, from the bed. The beach's own wet film carries the shine at the waterline.
-		wetness: { height: SEA_LEVEL + WET_SAND * 0.32, band: WET_SAND * 0.42, roughness: 0.95 },
+		wetness: { height: SEA_LEVEL + WET_SAND * 0.45, band: WET_SAND * 0.8, roughness: 0.95 },
 	});
 }
