@@ -14,7 +14,8 @@ const PROBE_CHECKS = ['has_probe_grid', 'has_probes'] as const;
  */
 function functionText(source: string, head: string): string | undefined {
 	const at = source.indexOf(head);
-	return at < 0 ? undefined : source.slice(at, source.indexOf('\n}', at) + 2);
+	const end = at < 0 ? -1 : source.indexOf('\n}', at);
+	return end < 0 ? undefined : source.slice(at, end + 2);
 }
 
 describe('leaving lighting out of a shader', () => {
@@ -40,7 +41,7 @@ describe('leaving lighting out of a shader', () => {
 		expect(leaveOut(source, LEFT_OUT_PARTS)).toBe(source);
 	});
 
-	it('returns a value of the declared type from each function of every engine shader', () => {
+	it('returns the value of a frame without that light from each function of every engine shader', () => {
 		const returns: Record<string, string> = {
 			cluster_sample: 'ClusterSample',
 			area_light: 'Reflected',
@@ -57,17 +58,23 @@ describe('leaving lighting out of a shader', () => {
 		// The shader compiler numbers a name that it meets twice, which the edit would not find.
 		const heads = new RegExp(`fn (${NAMES.join('|')})(_\\d*)?\\([^{]*?\\) -> ([^{]+?) \\{`, 'g');
 		const seen = new Set<string>();
+		const cut = new Set<string>();
 		const wrong = new Set<string>();
 		for (const source of wgslModuleTexts()) {
 			for (const { 0: head, 1: name = '', 2: number, 3: type, index } of source.matchAll(heads)) {
 				seen.add(name);
 				if (number !== undefined || type !== returns[name]) wrong.add(head);
-				const body = source.slice(index, source.indexOf('\n}', index));
-				if (name === 'screen_read' && !body.includes('NO_SCREEN_VALUES')) wrong.add(head);
+				// A part that holds its text escaped, or ends inside it, has no whole function to cut.
+				const own = functionText(source.slice(index), `fn ${name}(`);
+				const off = name === 'screen_read' ? screenReadOff(source) : `${type}()`;
+				if (own === undefined || off === undefined) continue;
+				cut.add(name);
+				if (leaveOut(own, LEFT_OUT_PARTS) !== `${head}\n    return ${off};\n}`) wrong.add(head);
 			}
 		}
 		expect([...wrong]).toEqual([]);
 		expect([...seen].sort()).toEqual([...NAMES].sort());
+		expect([...cut].sort()).toEqual([...NAMES].sort());
 	});
 
 	// Apple's shader compiler failed on a lit water build whose probe checks were constants while
@@ -86,3 +93,18 @@ describe('leaving lighting out of a shader', () => {
 		expect([...seen].sort()).toEqual([...PROBE_CHECKS]);
 	});
 });
+
+/**
+ * The screen read of a frame with no screen pass: the mark of no screen values for its first
+ * member and zero for the rest, as the structure in `source` lists them, or undefined where
+ * `source` lacks the structure.
+ */
+function screenReadOff(source: string): string | undefined {
+	// A part can hold the GLSL form of the structure too, whose members name no type after a colon.
+	const members = /struct ScreenRead \{(\s+\w+: [^}]*)\}/.exec(source)?.[1];
+	if (members === undefined) return undefined;
+	const types = [...members.matchAll(/\w+: ([^,\n]+),?/g)].map(
+		({ 1: type }) => `${type?.trim()}()`,
+	);
+	return `ScreenRead(${['NO_SCREEN_VALUES', ...types.slice(1)].join(', ')})`;
+}
