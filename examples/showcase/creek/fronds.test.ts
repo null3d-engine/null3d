@@ -1,7 +1,7 @@
 // The ferns and the hostas that are built in code: each shape is its own, stands on its foot and keeps
 // within the room that the planting gives its kind.
 import { expect, test } from 'bun:test';
-import { clippedShrub, fern, hosta, LEAFY_SHAPES, shrub } from './fronds';
+import { azalea, clippedShrub, fern, hosta, LEAFY_SHAPES, shrub } from './fronds';
 import { SIZES } from './valley';
 
 for (const [kind, build] of [
@@ -35,6 +35,7 @@ for (const [kind, build] of [
 	['hosta', hosta],
 	['low-shrub', shrub],
 	['clipped-shrub', clippedShrub],
+	['azalea', azalea],
 ] as const)
 	test(`each simpler ${kind} holds about half the triangles and keeps the plant's outline`, () => {
 		const reachOf = ({ positions }: { positions?: unknown }) => {

@@ -213,12 +213,20 @@ const OPEN_SKY = { cloud: 0.12, sky: 0.72, afternoon: 0.8 } as const;
 /**
  * How much of its distance from middle gray each dark and each bright place keeps. In the soft hours
  * the shade opens up and the bright foam holds back. Under the open sky the bright places keep all of
- * theirs, so the clouds, the sand and the sunlit stones stand in full sun.
+ * theirs, so the clouds, the sand and the sunlit stones stand in full sun. The shade there opens for
+ * an eye that stands in the garden, among the trees, and stays deep in the view of the whole cliff.
  */
 const LOCAL_EXPOSURE = {
 	soft: { shadows: 0.7, highlights: 0.85 },
-	sunny: { shadows: 0.85, highlights: 1 },
+	sunny: { shadows: 0.6, highlights: 1 },
+	cliff: 0.85,
 } as const;
+/** How far from the garden's middle the shade begins to deepen, and where it is deepest, in meters. */
+const SHADE_REACH = [20, 50] as const;
+/** How far a caster's level of detail may stray from its form, in texels of the shadow map. */
+const SHADOW_STRAY = 2;
+/** The least change of the shade that is worth a write, a step that no eye sees. */
+const SHADE_STEP = 0.004;
 
 /**
  * The share of the sky's own light that shows at night. Night sight lifts a dim blue most of all, so
@@ -451,6 +459,14 @@ export default defineSketch(async (ctx) => {
 				void quality.set(still);
 		});
 	}
+	// Few shadows here have an edge that shows a level's straying by a texel or two. A preset change
+	// gives the setting its preset's value, so the demo sets it again.
+	const coarseShadows = async (): Promise<void> => {
+		if (quality.settings.lodShadowThreshold < SHADOW_STRAY)
+			await quality.set({ lodShadowThreshold: SHADOW_STRAY });
+	};
+	await coarseShadows();
+	quality.onChange(() => void coarseShadows());
 	if (RENDER_SCALE !== undefined)
 		await quality.set({
 			minRenderScale: RENDER_SCALE,
@@ -727,6 +743,9 @@ export default defineSketch(async (ctx) => {
 		);
 	/** The local exposure of the look, kept and written in place. */
 	const local = { shadows: 0, highlights: 0 };
+	const localLook = { localExposure: local };
+	/** How far the open sky's look has come, from 0 to 1. */
+	let openSky = 0;
 	/** The sky's brightness now, as a factor. */
 	let skyNow = 1;
 	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
@@ -741,6 +760,18 @@ export default defineSketch(async (ctx) => {
 		eye.maxEv = -middle + math.lerp(from.closes, to.closes, look.share);
 		eye.compensation = -middle;
 		post.set({ autoExposure: adapts && eye });
+	};
+	/** Opens the shade for the look and for the camera's place. */
+	const showShade = (always: boolean): void => {
+		camera.getPosition(here);
+		const away = Math.hypot(here[0] as number, here[1] as number, here[2] as number);
+		const { soft, sunny, cliff } = LOCAL_EXPOSURE;
+		const clear = math.lerp(sunny.shadows, cliff, math.smoothstep(away, ...SHADE_REACH));
+		const shadows = math.lerp(soft.shadows, clear, openSky);
+		if (!always && Math.abs(shadows - local.shadows) < SHADE_STEP) return;
+		local.shadows = shadows;
+		local.highlights = math.lerp(soft.highlights, sunny.highlights, openSky);
+		post.set(localLook);
 	};
 	/** The net of light that the look lays on the bed, the bed's sky light, and the net laid now. */
 	const bed = { net: 0, sky: 1, laid: -1, under: -1 };
@@ -766,10 +797,8 @@ export default defineSketch(async (ctx) => {
 		if (sky !== skyNow)
 			stage.setWeather({ cloud: math.lerp(STAGE.cloudCoverage, OPEN_SKY.cloud, opened), sky });
 		skyNow = sky;
-		const { soft, sunny } = LOCAL_EXPOSURE;
-		local.shadows = math.lerp(soft.shadows, sunny.shadows, opened);
-		local.highlights = math.lerp(soft.highlights, sunny.highlights, opened);
-		post.set({ localExposure: local });
+		openSky = opened;
+		showShade(true);
 		moodSkies.setLook(look);
 		clouds.setOutdoors(1 - moodShare(look, 'Studio'));
 		lanternFire.setLook(look);
@@ -989,6 +1018,7 @@ export default defineSketch(async (ctx) => {
 			camera.getPosition(here);
 			// The lens focuses on the tour's own point, which may lie behind a camera that the address fixes.
 			closeLens(here, lens === null && film.mode === 'auto' && !VIEW);
+			showShade(false);
 			if (lens) post.set(lens);
 			water?.update();
 			// The grasses' blades are culled by the frame's own view.

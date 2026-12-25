@@ -5,7 +5,7 @@ import type { SketchContext } from '@null3d/engine';
 import { createLeaves, type LeafCrown, type LeafStone, type Leaves } from '@null3d/particles';
 import type { Water } from '@null3d/water';
 import type { WindField } from '@null3d/wind';
-import { MAPLE_TINTS } from './cover';
+import { type LeafColor, MAPLE_TINTS } from './cover';
 import { gardenPlaces } from './garden';
 import { groundHeight, LEAF_LAYER, onTop } from './land';
 import { rockPlaces } from './stones';
@@ -24,6 +24,15 @@ const FALLEN = {
 	rise: 0.02,
 	side: 56,
 } as const;
+/**
+ * The colors that each maple sheds, in linear shares: its crown's own, and leaves that turned
+ * earlier or later, so no two that lie side by side need match.
+ */
+const SHED: Record<LeafColor, readonly (readonly [number, number, number])[]> = {
+	red: [MAPLE_TINTS.red, [0.34, 0.012, 0.014], [0.7, 0.09, 0.02], [0.46, 0.03, 0.02]],
+	orange: [MAPLE_TINTS.orange, [0.62, 0.07, 0.018], [0.85, 0.3, 0.03], [0.4, 0.09, 0.02]],
+	yellow: [MAPLE_TINTS.yellow, [0.82, 0.27, 0.025], [0.7, 0.45, 0.06], [0.5, 0.2, 0.03]],
+};
 /** The middle of a maple's crown, as a share of its height. */
 const CROWN_MIDDLE = 0.62;
 /** How far a stone reaches at the ground, as a share of its size, and how high its top stands. */
@@ -40,7 +49,7 @@ export function leafCrowns(trees: readonly Spot<TreeKind>[]): LeafCrown[] {
 					{
 						at: [x, y + SIZES.maple.height * size * CROWN_MIDDLE, z] as const,
 						radius: SIZES.maple.reach * size,
-						colors: [MAPLE_TINTS[color]],
+						colors: SHED[color],
 					},
 				],
 	);

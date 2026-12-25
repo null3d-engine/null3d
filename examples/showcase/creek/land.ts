@@ -1327,7 +1327,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // Under the water the ripples gather the sun into a moving net, which sinks away with the depth.
     let sunk = material.water - p.y;
     if (material.ripples > 0.0 && sunk > 0.0) {
-        s.baseColor *= ripple_light(p.xz, sunk, max(length(dx), length(dy)), material.ripples, frame.time);
+        s.baseColor *= ripple_light(p, n, sunk, max(length(dx), length(dy)), material.ripples, engine_frame.sun_direction.xyz, frame.time);
     }
     // Seen through water the bed is darker, and it has next to no shine of its own.
     s.baseColor *= mix(1.0, UNDER_WATER * material.bedLight, smoothstep(0.0, 0.25, sunk));

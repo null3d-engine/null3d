@@ -163,10 +163,15 @@ const SHRUB = [
 	{ leaves: 60, long: 0.43, wide: 0.5, sides: 3 },
 ] as const;
 /**
- * The errors of the low shrub's lower levels, in meters: the first draws each leaf as one flat piece, and
+ * The errors of the clipped shrub's lower levels, in meters: the first draws each leaf as one flat piece, and
  * the others hold fewer leaves.
  */
 export const SHRUB_ERRORS = [0.005, ...LEAFY_ERRORS] as const;
+/**
+ * The same for the low shrub. Its lower levels draw each leaf as one bare triangle, so each waits until
+ * that leaf is a few pixels long: nearer, a shrub at the cliff's edge would look cut from paper.
+ */
+export const LOW_SHRUB_ERRORS = [0.005, 0.033, 0.055] as const;
 /** How far a shrub reaches at a size of one, and how high it stands, in meters. */
 const SHRUB_ROOM = { reach: 0.62, height: 0.56 } as const;
 /**
@@ -306,6 +311,18 @@ function layLeaf(
 /** The share of a clipped shrub's leaves that have turned, and their color over the plant's. */
 const TURNED = 0.045;
 const RED: Vec = [2.3, 0.42, 0.7];
+/**
+ * The colors over the plant's that the leaves of a shrub in autumn take by turns: dark and withered,
+ * the plant's own, a paler one, and three on the way from it to ochre and olive.
+ */
+const AUTUMN: readonly Vec[] = [
+	[0.55, 0.5, 0.7],
+	[1, 1, 1],
+	[0.8, 1.15, 0.9],
+	[1.3, 1.25, 1],
+	[1.15, 1.9, 0.9],
+	[0.75, 1.75, 0.95],
+];
 /** A leaf's color over the plant's, from an old one at 0 to a young tip at 1: lighter and yellower. */
 const young = (share: number): Vec => [
 	0.72 + 0.95 * share,
@@ -352,9 +369,10 @@ const ROSETTES = {
 /**
  * One shape of clipped shrub, as a clipped azalea grows: a low, lumpy cushion of small leaves in
  * rosettes, with dark gaps between them, over a dark heart, and a few dropped leaves about its foot. Its
- * colors are shades of gray, which each copy's own color tints.
+ * colors are shades of gray, which each copy's own color tints. With `autumn`, its leaves turn one by
+ * one, each in a color of its own.
  */
-export function clippedShrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
+export function clippedShrub(shape: number, level: LeafyLevel | 3 = 0, autumn = false): MeshArrays {
 	const { leaves: count, long, wide, sides, rings, fallen } = CLIPPED[level];
 	const form = FORMS[shape % FORMS.length] as (typeof FORMS)[number];
 	const leaves = new Leaves();
@@ -432,7 +450,11 @@ export function clippedShrub(shape: number, level: LeafyLevel | 3 = 0): MeshArra
 		const share = 0.97 + ROSETTES.proud * size * (1 - 1.6 * off * off) - (sunk * long) / form.wide;
 		// The leaves at a rosette's middle are the young ones. A few old ones have turned.
 		const age = (k * 0.754878) % 1;
-		const hue: Vec = age < TURNED ? RED : young(0.25 + 0.75 * (1 - off) * age);
+		const hue: Vec = autumn
+			? (AUTUMN[Math.floor(((k * 0.569841) % 1) * AUTUMN.length)] as Vec)
+			: age < TURNED
+				? RED
+				: young(0.25 + 0.75 * (1 - off) * age);
 		layLeaf(leaves, next, {
 			root: surface(out, share),
 			out,
@@ -472,6 +494,10 @@ export function clippedShrub(shape: number, level: LeafyLevel | 3 = 0): MeshArra
 	}
 	return leaves.arrays();
 }
+
+/** One shape of azalea in autumn: a clipped shrub whose leaves turn one by one. */
+export const azalea = (shape: number, level: LeafyLevel | 3 = 0): MeshArrays =>
+	clippedShrub(shape, level, true);
 
 /**
  * One shape of low shrub: clumps of overlapping leaves at uneven heights, each round a dark heart that

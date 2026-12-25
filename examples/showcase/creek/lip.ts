@@ -16,8 +16,9 @@ const { lerp, smoothstep } = math;
  * stone lies; the height of one step and how far the steps swing from the bed; how far back from the
  * edge the rock begins to rise to a sill and where it reaches it, how far under the water the sill
  * lies and how much of that is uneven; the deepest notch in its edge; the least and the most that the
- * face drops to the step under a notch; how far that step stands out past the edge's line; and how
- * far down its foot lies, and how far back.
+ * face drops to the step under a notch; how far that step stands out past the edge's line, and how far
+ * it falls on the way; and how far down its foot lies, and how far back. The step lies high, so a
+ * slanting view through the last of the water meets rock and not the open air past the cliff.
  */
 const LEDGE = {
 	from: 1.25,
@@ -26,10 +27,10 @@ const LEDGE = {
 	under: 0.07,
 	step: 0.07,
 	swing: 0.38,
-	sill: { from: 0.75, to: 0.25, under: 0.065, uneven: 0.02 },
+	sill: { from: 0.75, to: 0.25, under: 0.056, uneven: 0.012 },
 	notch: 0.16,
-	riser: [0.04, 0.2],
-	tread: 0.05,
+	riser: [0.045, 0.075],
+	tread: { out: 0.045, fall: 0.015 },
 	foot: 1.7,
 	back: 1.1,
 } as const;
@@ -120,14 +121,15 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 				y = lipTop - riser * t;
 			} else if (row <= ROWS.top + ROWS.riser + ROWS.tread) {
 				const t = (row - ROWS.top - ROWS.riser) / ROWS.tread;
-				out = lerp(edge, LEDGE.tread + 0.03 * wander, t);
-				y = lipTop - riser - 0.05 * t * (1 + wander);
+				out = lerp(edge, LEDGE.tread.out + 0.01 * wander, t);
+				y = lipTop - riser - LEDGE.tread.fall * t * (1 + wander);
 			} else {
 				const t = (row - last + ROWS.face) / ROWS.face;
 				// The face breaks into blocks that only ever step back from the water.
 				const block = 0.16 * (0.5 + stepped(noise.value2(place * 1.7 + 5, t * 5 + lip), 0.25));
-				out = LEDGE.tread - block * smoothstep(t, 0, 0.3) - LEDGE.back * t ** 2.2;
-				y = lerp(lipTop - riser - 0.05, WATER - LEDGE.foot, t) + 0.05 * wander * (1 - t);
+				out = LEDGE.tread.out - block * smoothstep(t, 0, 0.3) - LEDGE.back * t ** 2.2;
+				y =
+					lerp(lipTop - riser - LEDGE.tread.fall, WATER - LEDGE.foot, t) + 0.05 * wander * (1 - t);
 			}
 			if (row > ROWS.top) y -= LEDGE.buried * (1 - side);
 			const v = (index * columns + column) * 3;
