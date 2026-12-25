@@ -1,7 +1,7 @@
 ---
 id: api/quality
 title: Quality API
-summary: "quality.preset, quality.set, quality.setPreset, the preset check, the frame-budget governor, budgets for a sketch's own systems, quality events."
+summary: "quality.preset, quality.set, quality.setPreset, the calibration, the frame-budget governor, budgets for a sketch's own systems, quality events."
 ---
 
 # Quality API
@@ -26,7 +26,7 @@ export default defineSketch(({ quality, page }) => {
 
 ## Choosing the preset on the page
 
-The page names the preset with the `preset` option of `createEngine`, or leaves the choice to the engine with `auto`, the default. The page reads what the frames draw with now in [`engine.quality`](engine.md#what-the-engine-reports). The engine reports the preset that it runs in `engine.mode.preset`, and what the preset check measured in `engine.mode.presetCheck`. The check measures the first frames of play, so wait for `engine.presetChecked` before you read its choice. The chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), and the check in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts):
+The page names the preset with the `preset` option of `createEngine`, or leaves the choice to the engine with `auto`, the default. The page reads what the frames draw with now in [`engine.quality`](engine.md#what-the-engine-reports). The engine reports the preset that it runs in `engine.mode.preset`, and what the calibration measured in `engine.mode.presetCheck`. A calibration can end after `createEngine` resolves, so wait for `engine.presetChecked` before you read its choice. The chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), and the calibration in [calibration.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/calibration.ts):
 
 ```ts
 const engine = await createEngine({ canvas, sketch, preset: 'auto' });
@@ -37,25 +37,23 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 
 | Option or switch | What it does |
 | --- | --- |
-| `preset: 'auto'` | The engine chooses the preset for the device, then checks it with the sketch's scene and lowers it where the GPU cannot hold the frame rate. |
-| `preset: 'low'` to `'ultra'` | Names the preset. The GPU path still caps it, and a crashed start lowers it. |
-| `presetCheck: 'during-play'`, `'before-play'` or `'first-run'` | When the preset check measures: in the first frames of play, the default, or before play, with `createEngine` waiting for it: [The preset check](../concepts/quality-presets.md#the-preset-check). With `'first-run'`, the game finds its preset once, at its first run: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run). |
-| `calibrationScreen: false` | Turns off the engine's own card during that calibration, for a game that shows its own screen. |
-| `storageKey: 'my-game'` | The name under which the browser keeps the player's pick and the calibration's result. Without it, the page's address is the name with `'first-run'`, and the sketch's address otherwise. |
-| `targetFps: 'display'` or a whole number | The frame rate that the preset check and the governor defend. Without it, the display's refresh rate, at most 60. `'display'` defends the display's full rate, and a number caps the target at that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
+| `preset: 'auto'` | The default, which we recommend. The engine chooses the preset for the device, and the game's first run calibrates it with the sketch's scene: [The calibration](../concepts/quality-presets.md#the-calibration). |
+| `preset: 'low'` to `'ultra'` | Fixes the preset, as your choice: no calibration runs. The GPU path still caps it, and a crashed start lowers it. |
+| `calibrationScreen: false` | Turns off the engine's own card during the calibration, for a game that shows its own screen, or a page's background scene behind a still picture. |
+| `storageKey: 'my-game'` | The name under which the browser keeps the player's pick and the calibration's result. Without it, the page's address is the name, without its query and fragment. |
+| `targetFps: 'display'` or a whole number | The frame rate that the calibration and the governor defend. Without it, the display's refresh rate, at most 60. `'display'` defends the display's full rate, and a number caps the target at that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
 | `maxPixelRatio` | Replaces the preset's pixel ratio cap. |
 | `minPixelRatio` | Stops the render scale at that many device pixels per CSS pixel: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). |
 | `antialias: 'msaa'`, `'fxaa'` or `'none'` | Replaces the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). |
 | `shadowCascades`, `shadowMapSize`, `shadowTiles`, `shadowTileSize`, `heroTileSize`, `pointLightShadows`, `momentTransparency`, `gpuOcclusion`, `morphTargets` | Replace the preset's values of these settings on every preset. `quality.set` does not take them. [Quality presets](../concepts/quality-presets.md#moment-transparency) explains `momentTransparency` and its `?moments=` switch. |
 | `depthPrepass`, `cloudSteps`, `softwareOcclusion`, `textureMemoryMiB` | Replace the preset's values of these settings. A sketch can change them during play. |
 | `memory: { maximumMiB }` | Replaces the preset's memory maximum: [Page API](engine.md#memory). |
-| `?preset=low` to `?preset=ultra` | Fixes the preset for tests. It wins over the option, skips the preset check and starts outside the lowest tier. A crashed start does not lower it. |
+| `?preset=low` to `?preset=ultra` | Fixes the preset for tests. It wins over the option, skips the calibration and starts outside the lowest tier. A crashed start does not lower it. |
 | `?aa=msaa`, `?aa=fxaa` or `?aa=none` | Sets the anti-aliasing mode. It wins over the `antialias` option. |
 | `?min-ratio=1` | Sets `minPixelRatio`, and `?min-ratio=0` takes the floor away. It wins over the option. A `quality.set` in the sketch wins over the switch. |
 | `?tier=lowest` | Starts in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), for tests and weak devices. |
 | `?tier=off` | Keeps the governor out of the lowest quality tier, so a test reads the presets' own settings and looks on a slow machine. |
 | `?target-fps=display` or `?target-fps=90` | Sets the target frame rate. It wins over the `targetFps` option. |
-| `?preset-check=during-play`, `?preset-check=before-play` or `?preset-check=first-run` | Sets when the preset check measures. It wins over the `presetCheck` option. |
 
 ## Settings
 
@@ -95,7 +93,7 @@ page.onMessage(async (name, data) => {
 });
 ```
 
-The preset check is different: when it lowers the preset after the setup, the settings that the setup changed with `set` keep their values.
+The calibration is different: when it changes the preset after the setup, the settings that the setup changed with `set` keep their values.
 
 Every GPU path runs every preset, so a menu offers all four. The [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) switches presets from a menu.
 
@@ -128,7 +126,7 @@ A sketch that first goes below the whole canvas during play still draws the whol
 
 ## The frame-budget governor
 
-The `governor` setting turns the frame-budget governor on. It is on by default on phones and tablets, and off on desktops, at every preset. So a desktop keeps the picture that the [preset check](../concepts/quality-presets.md#the-preset-check) settled on. To run it on every device, call `quality.set({ governor: true })` in the sketch's setup.
+The `governor` setting turns the frame-budget governor on. It is on by default on phones and tablets, and off on desktops, at every preset. So a desktop keeps the picture that the [calibration](../concepts/quality-presets.md#the-calibration) settled on. To run it on every device, call `quality.set({ governor: true })` in the sketch's setup.
 
 When frames take too long, the governor lowers the sketch's budgets and the render scale first, then detail, shadow and effect settings, one step at a time. It raises them again once frames have time to spare. When frames still miss at the lowest render scale, it enters the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier). [Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists every step in order.
 

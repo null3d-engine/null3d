@@ -145,7 +145,8 @@ function post(
 			},
 		},
 		check: (result: number) => result,
-		checkLeftOut: () => {},
+		useLighting: () => {},
+		leftOut: [],
 		holdViews: () => {},
 	} as unknown as CoreMemory;
 	const shaders = { need: (feature: string) => needs.push(feature) } as unknown as ShaderPreloads;

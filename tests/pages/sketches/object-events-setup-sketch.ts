@@ -2,7 +2,7 @@
 // a box. Once that frame is on screen, it says so on a broadcast channel and waits for the page's
 // answer there: the engine's start waits for the setup, so the page cannot message the sketch yet.
 // The test clicks the box during the wait. Then the setup turns its camera away from the box and
-// returns, so play draws more frames there and the preset check may draw many more. The click must
+// returns, so play draws more frames there and the calibration may draw many more. The click must
 // still reach what its own frame showed: the box's click handler writes a line, and the first update
 // writes the object that a ray from `camera.screenToRay` through the click hits. Each message from
 // the page asks for the lines.

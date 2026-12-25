@@ -69,10 +69,11 @@ function viteBuild(root: string, args: readonly string[], env: Record<string, st
  * The test pages that the startup build holds besides the engine test page, each built on its own
  * so the engine test page stays as the startup benchmark loads it: the texture cache page, which
  * times loads of KTX2 files, the staged start page, which times the first draw of a staged model and
- * the bytes before it, and the demo device page, which plays a demo from the production build cold,
- * as a visitor's first load fetches it.
+ * the bytes before it, the calibration page, which times a demo's first-run calibration, and the
+ * demo device page, which plays a demo from the production build cold, as a visitor's first load
+ * fetches it.
  */
-const STARTUP_EXTRA_PAGES = ['texture-cache', 'staged-start', 'demo-device'];
+const STARTUP_EXTRA_PAGES = ['texture-cache', 'staged-start', 'demo-calibration', 'demo-device'];
 
 /**
  * Builds the engine test page for production with relative addresses, into its own folder, so a

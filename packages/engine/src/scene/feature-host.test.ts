@@ -130,6 +130,32 @@ describe('the preset rows of an add-on feature', () => {
 		host.destroy();
 	});
 
+	it('takes a heavier preset’s values while the engine builds it ahead, and its budget stays', () => {
+		const quality = qualityOn('low');
+		const seen: QualityPreset[] = [];
+		const host = hostOn({ quality, tier: 'webgpu' });
+		const feature = host.add(glow({ quality: (preset) => seen.push(preset) }));
+		expect([feature.settings.samples, feature.budgetMs]).toEqual([0, 2]);
+		quality.buildAhead('high');
+		expect([feature.settings.samples, feature.budgetMs]).toEqual([43, 2]);
+		quality.buildAhead(undefined);
+		expect([feature.settings.samples, feature.budgetMs]).toEqual([0, 2]);
+		expect(seen).toEqual(['low', 'high', 'low']);
+		// A host that stopped follows the builds no more.
+		host.destroy();
+		quality.buildAhead('high');
+		expect(seen).toEqual(['low', 'high', 'low']);
+	});
+
+	it('follows each step of the preset check at once, with no frame to tell the handlers', async () => {
+		const quality = qualityOn('low');
+		const host = hostOn({ quality, tier: 'webgpu' });
+		const feature = host.add(glow());
+		await quality.step(undefined, 'medium');
+		expect([feature.settings.samples, feature.budgetMs]).toEqual([22, 4]);
+		host.destroy();
+	});
+
 	it('refuses a row that the engine cannot read', () => {
 		expect(() =>
 			defineFeature({

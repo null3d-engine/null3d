@@ -37,8 +37,8 @@ use crate::frame::{
     UploadArena, bucket_of, collect_bucket_keys, put_u32,
 };
 use crate::levels::{
-    BucketKey, StageWatches, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, FadeListing, StageWatches, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of,
 };
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
@@ -293,6 +293,8 @@ pub(super) struct Layout {
     pub(super) depthless: bool,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
+    /// The pipelines that measured levels fade with, as the last build listed them.
+    pub(super) fades: FadeListing,
     /// Bytes of one ring slot of draw records: the opaque draws' records, then room for the
     /// records of the transparent pass's draws, from [`Layout::sorted_records_at`] on.
     pub(super) draws_slot_bytes: u32,
@@ -323,6 +325,7 @@ impl Layout {
             vec_bytes(&self.cluster_buckets),
             vec_bytes(&self.drawn_slots),
             vec_bytes(&self.waiting),
+            vec_bytes(self.fades.array()),
         ] {
             use_.add(array);
         }
@@ -362,6 +365,7 @@ impl Layout {
         self.cluster_buckets.clear();
         self.batches.clear();
         self.waiting.clear();
+        self.fades.clear();
         self.room = CullRoom::default();
         self.material_views = 0;
         self.pick_views = 0;
@@ -789,11 +793,9 @@ impl Layout {
             Drawn::Casters => shadows.pipelines(pipelines, key),
             _ => pipelines.opaque(key, targets, prepass),
         };
-        if settings.lists_fades() {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels) {
-                pipelines_of(pipelines, pipeline);
-            }
-        }
+        (self.fades).list(settings.lists_fades(), key_counts, levels, |pipeline, _| {
+            pipelines_of(pipelines, pipeline)
+        });
         self.waiting.clear();
         for slot in 0..self.scene_rows as usize {
             if !skins.hides(slot) {

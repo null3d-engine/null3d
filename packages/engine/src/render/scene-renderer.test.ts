@@ -14,21 +14,32 @@ import {
 import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
 
 /**
- * A backend whose pipelines build while `building` is true, and the frames wait for all of them.
+ * A backend whose pipelines build while `building` is true, and the frames wait for all of them,
+ * and whose lists draw with a pipeline that still builds while `drawsWithBuilding` is true as well.
  * Each list it prepares is seen with one pipeline op at its front, and each list it scans holds
  * three, so a list that the sketch records again after a prepare moves its draw section. It lists
- * where each list it prepared starts, and where each replay started.
+ * where each list it prepared starts, whether that list built ahead, and where each replay started.
  */
 function fakeBackend() {
 	return {
 		building: false,
+		drawsWithBuilding: true,
 		get holding(): boolean {
 			return this.building;
 		},
 		pendingBuilds: 0,
 		holdBuilds: false,
+		holdAhead: false,
+		aheadUnbuilt: 0,
+		waiting: 0,
+		aheadWaiting() {
+			return this.waiting;
+		},
+		buildsCompiling: 0,
 		replayed: 0,
 		prepared: [] as number[],
+		preparedAhead: [] as boolean[],
+		preparedFor: [] as number[],
 		replayedFrom: [] as number[],
 		drawFlags: [] as boolean[],
 		counts: {
@@ -40,12 +51,17 @@ function fakeBackend() {
 			triangles: 0,
 			instances: 0,
 		},
-		prepare(_words: Uint32Array, start: number) {
+		prepare(_words: Uint32Array, start: number, _end: number, ahead = false, preset = -1) {
 			this.prepared.push(start);
+			this.preparedAhead.push(ahead);
+			this.preparedFor.push(preset);
 			return start + 1;
 		},
 		restStart(_words: Uint32Array, start: number) {
 			return start + 3;
+		},
+		waitsFor() {
+			return this.building && this.drawsWithBuilding;
 		},
 		replay(
 			_words: Uint32Array,
@@ -119,6 +135,37 @@ describe('FrameReplay', () => {
 		// The frame that draws adds its builds to the total once.
 		replay.publishBuilds(5);
 		expect(published()).toEqual([5, 0, 0]);
+	});
+
+	it('publishes the pipelines that a stall held for the frames building ahead', () => {
+		const { slots, backend, replay } = setup();
+		Object.assign(backend, { aheadUnbuilt: 12 });
+		replay.publishBuilds(0);
+		expect(Atomics.load(slots, Slot.PipelinesHeldAhead)).toBe(12);
+	});
+
+	it('publishes the builds that run now apart from those that wait for a file', () => {
+		const { slots, backend, replay } = setup();
+		Object.assign(backend, { building: true, pendingBuilds: 3, buildsCompiling: 1 });
+		replay.publishBuilds(0);
+		expect(Atomics.load(slots, Slot.PipelinesPending)).toBe(3);
+		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(1);
+		Object.assign(backend, { building: false, pendingBuilds: 0, buildsCompiling: 0 });
+		replay.publishBuilds(0);
+		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(0);
+	});
+
+	it('publishes, as it prepares each frame, the presets whose pipelines built ahead still build', () => {
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		const backend = fakeBackend();
+		const replay = new FrameReplay(backend, new WebAssembly.Memory({ initial: 1 }), control, {});
+		backend.waiting = 0b110;
+		replay.prepare(1);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(0b110);
+		backend.waiting = 0;
+		replay.prepare(1);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(0);
 	});
 
 	it('holds the builds of later frames until the GPU has finished the first one', async () => {
@@ -261,9 +308,9 @@ describe('FrameReplay', () => {
 			// frame. A list that counts every pipeline as built may skip no draw, so it waits.
 			Atomics.store(slots, Slot.FrameBuilt0, named);
 			const prepareList = backend.prepare.bind(backend);
-			backend.prepare = (words: Uint32Array, start: number) => {
+			backend.prepare = (words: Uint32Array, start: number, end: number) => {
 				backend.building = true;
-				return prepareList(words, start);
+				return prepareList(words, start, end);
 			};
 			expect(replay.prepare(2)).toBe(draws);
 			expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
@@ -332,6 +379,84 @@ describe('FrameReplay', () => {
 		expect(replay.prepare(4)).toBe(true);
 		replay.replay(4);
 		expect(waits).toEqual([true, true, false, false]);
+	});
+
+	it('holds a frame only for the pipelines that it draws with, not for builds ahead for another preset', () => {
+		const { slots, backend, replay } = setup();
+		replay.replay(1);
+		// Another preset's pipelines build ahead, and a step of the governor holds frame 2, which
+		// draws with none of them.
+		backend.building = true;
+		backend.drawsWithBuilding = false;
+		Atomics.store(slots, Slot.PipelineHold, 2);
+		expect(replay.prepare(2)).toBe(true);
+		replay.replay(2);
+		expect(replay.prepare(3)).toBe(true);
+		// A frame that draws with a pipeline that still builds waits for it, though it built ahead.
+		Atomics.store(slots, Slot.PipelineHold, 4);
+		backend.drawsWithBuilding = true;
+		expect(replay.prepare(4)).toBe(false);
+		backend.drawsWithBuilding = false;
+		expect(replay.prepare(4)).toBe(true);
+	});
+
+	it('carries the hold of a load-only frame to the next frame that draws', () => {
+		const { slots, backend, replay } = setup();
+		replay.replay(1);
+		// A frame that builds ahead draws nothing, though an effect turned on in it.
+		backend.building = true;
+		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadPreset0, 2);
+		Atomics.store(slots, Slot.PipelineHold, 2);
+		expect(replay.prepare(2)).toBe(true);
+		replay.replay(2, false);
+		expect(replay.prepare(3)).toBe(false);
+		backend.drawsWithBuilding = false;
+		expect(replay.prepare(3)).toBe(true);
+		replay.replay(3);
+		// A load-only frame that paces the setup's texture uploads builds nothing ahead.
+		Atomics.store(slots, Slot.LoadFrame0, 4);
+		expect(replay.prepare(4)).toBe(true);
+		// The backend hears which list built ahead, so its builds keep no other frame waiting, and
+		// the builds of every other list keep a held frame waiting.
+		expect(backend.preparedAhead).toEqual([false, true, false, false]);
+		// It hears the preset that the list builds ahead, so it keeps that preset's pipelines apart.
+		expect(backend.preparedFor).toEqual([-1, 2, -1, -1]);
+		// Once a build ahead stalled a frame, the next list holds the builds ahead that remain.
+		expect(backend.holdAhead).toBe(false);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		expect(replay.prepare(5)).toBe(true);
+		expect(backend.holdAhead).toBe(true);
+		// A frame of odd number reads its preset from its own slot, beside an even frame's.
+		replay.replay(5);
+		Atomics.store(slots, Slot.BuildAheadFrame1, 7);
+		Atomics.store(slots, Slot.BuildAheadPreset1, 3);
+		replay.prepare(7);
+		expect(backend.preparedFor.at(-1)).toBe(3);
+	});
+
+	it("publishes the presets that still build ahead only after it noted the frame's own, so no taken frame reads as built", () => {
+		const { slots, backend, replay } = setup();
+		replay.replay(1);
+		// The backend counts a preset's builds once its list is prepared.
+		const prepare = backend.prepare.bind(backend);
+		backend.prepare = (words, start, end, ahead = false, preset = -1) => {
+			if (ahead) backend.waiting |= 1 << preset;
+			return prepare(words, start, end, ahead, preset);
+		};
+		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadPreset0, 1);
+		replay.prepare(2);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(1 << 1);
+	});
+
+	it('holds the first frame for every build, also those that it draws with none of', () => {
+		const { backend, replay } = setup();
+		backend.building = true;
+		backend.drawsWithBuilding = false;
+		expect(replay.prepare(1)).toBe(false);
 	});
 
 	it('holds again for each new change, and never for the same one twice', () => {

@@ -117,6 +117,14 @@ function queueBackend() {
 		get pendingBuilds(): number {
 			return backend.queued;
 		},
+		get buildsCompiling(): number {
+			return backend.queued;
+		},
+		// Every queued program is the scene's own: none builds ahead for another preset.
+		holdAhead: false,
+		aheadUnbuilt: 0,
+		aheadWaiting: () => 0,
+		waitsFor: () => backend.queued > 0,
 		prepare(_words: Uint32Array, start: number) {
 			// New content's programs join the queue, and the list draws with them.
 			backend.queued += backend.bringOnPrepare;

@@ -264,6 +264,12 @@ A setting with a `governor` needs the feature's `budget`. Its steps happen only 
 
 The `quality` callback runs once when the feature is added, and again whenever the preset, the GPU path's column or the budget's share changes its values. The feature reads its values in each frame from its handle: `splats.settings.budgetSplats`, `splats.budgetScale` and `splats.budgetMs`. The handle keeps the same objects, so a value read in a frame allocates nothing.
 
+On a start that calibrates its preset, the callback also runs during the load. It hears the values of each other preset that the calibration can try: the lighter ones, for a step down, and the heavier ones up to the calibration's ceiling. The frames that follow draw nothing and build the shaders that those values need. So the calibration's switch to that preset finds them built.
+
+During those frames, `preset` names that preset, and the budget stays that of the preset that runs. When the frames end, the callback hears the values of the preset that runs again. These frames run no update. So a feature whose value adds, removes or resizes a pass makes that pass when the callback asks, between frames, such as in a microtask.
+
+A pass that only the add-on's update makes builds its shader at the switch instead. The wind add-on makes its grid pass from the callback. The callback also hears each preset that the calibration tries, even before play.
+
 `features.destroy()` stops the link: it removes the features' budgets and the handler that follows the quality.
 
 ## Stats
