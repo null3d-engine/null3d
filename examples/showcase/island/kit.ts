@@ -7,6 +7,7 @@
 // coordinates in meters. Other parts keep the coordinates of the map's plain corner, so only their
 // color shows. The walls' vertex colors stay white wherever an instance's own color should show.
 import { math } from '@null3d/engine';
+import { hash01 } from '../../lib/compare-scene';
 
 /** A color, as linear values. */
 export type Color = readonly [number, number, number];
@@ -1686,18 +1687,107 @@ export function cypress(sides: number, rows: number): Build {
 	return b;
 }
 
-/** A palm: a leaning ringed trunk and a full crown of drooping fronds with fine leaflets. */
+/** The lengths that a palm's frond bends over, and the pairs of leaflets on each one. */
+const FROND_BENDS = 6;
+const FROND_PAIRS = 20;
+
+/** How a frond grows: its rise and droop in radians, its length in meters and its leaflets' color. */
+interface FrondLook {
+	readonly rise: number;
+	readonly droop: number;
+	readonly length: number;
+	readonly color: Color;
+}
+
+/** The rows of a palm's crown from the heart out: fronds, how steeply they rise, droop and length. */
+const FROND_ROWS = [
+	{ fronds: 11, rise: 1.15, droop: 1.25, length: 2.7, color: [0.074, 0.122, 0.04] },
+	{ fronds: 13, rise: 0.62, droop: 1.35, length: 3.3, color: [0.06, 0.1, 0.035] },
+	{ fronds: 11, rise: 0.02, droop: 1.2, length: 3.1, color: [0.066, 0.094, 0.036] },
+	{ fronds: 6, rise: -0.7, droop: 0.7, length: 2.1, color: [0.13, 0.095, 0.05] },
+] as const;
+
+/** Adds a frond: a rib that arcs out and droops, with narrow leaflets folded up along both sides. */
+function frond(
+	b: Build,
+	heart: readonly number[],
+	way: number,
+	{ rise, droop, length, color }: FrondLook,
+	seed: number,
+): void {
+	const [cos, sin] = [Math.cos(way), Math.sin(way)];
+	const tilt = (t: number) => rise - droop * t ** 1.35;
+	// The rib's points in the frond's own upright plane, by even steps along its bend.
+	const rib: [number, number][] = [[0, 0]];
+	for (let k = 0; k < FROND_BENDS; k++) {
+		const [out, up] = rib[k] as [number, number];
+		const angle = tilt((k + 0.5) / FROND_BENDS);
+		const step = length / FROND_BENDS;
+		rib.push([out + Math.cos(angle) * step, up + Math.sin(angle) * step]);
+	}
+	const at = (out: number, up: number, side: number): [number, number, number] => [
+		(heart[0] as number) + cos * out - sin * side,
+		(heart[1] as number) + up,
+		(heart[2] as number) + sin * out + cos * side,
+	];
+	const stem: Color = [color[0] * 1.9, color[1] * 1.6, color[2] * 1.5];
+	for (let k = 0; k < FROND_BENDS; k++) {
+		const [[o0, u0], [o1, u1]] = [rib[k], rib[k + 1]] as [[number, number], [number, number]];
+		const [w0, w1] = [0.035 * (1 - k / FROND_BENDS), 0.035 * (1 - (k + 1) / FROND_BENDS)];
+		quad(b, at(o0, u0, -w0), at(o0, u0, w0), at(o1, u1, w1), at(o1, u1, -w1), stem);
+	}
+	for (let k = 0; k < FROND_PAIRS; k++) {
+		const own = (channel: number) => hash01(seed * 64 + k, channel, 739);
+		const t = 0.14 + (0.86 * (k + 0.5)) / FROND_PAIRS;
+		const bend = Math.min(FROND_BENDS - 1, Math.floor(t * FROND_BENDS));
+		const [[o0, u0], [o1, u1]] = [rib[bend], rib[bend + 1]] as [[number, number], [number, number]];
+		const part = t * FROND_BENDS - bend;
+		const [out, up] = [o0 + (o1 - o0) * part, u0 + (u1 - u0) * part];
+		const angle = tilt(t);
+		// Leaflets are longest at a third of the rib, and lean toward its tip more the farther out.
+		const long = 0.68 * Math.sin(Math.min(1, t * 1.25 + 0.18) * Math.PI * 0.82) + 0.1;
+		const lean = 0.45 + 0.75 * t;
+		const tone = 0.72 + 0.5 * own(1);
+		const shade: Color = [color[0] * tone, color[1] * tone, color[2] * tone];
+		for (const side of [1, -1]) {
+			const reach = long * (0.85 + 0.3 * own(side + 3));
+			const ahead = Math.sin(lean) * reach;
+			const aside = Math.cos(lean) * reach;
+			// The leaflets stand up from the rib in a shallow trough, and their tips hang.
+			const lift = 0.3 * aside - 0.32 * reach * reach;
+			const wide = 0.075;
+			const root = (off: number) =>
+				at(out + Math.cos(angle) * off, up + Math.sin(angle) * off, side * 0.012);
+			triangle(
+				b,
+				root(-wide),
+				root(wide),
+				at(
+					out + Math.cos(angle) * ahead - Math.sin(angle) * lift,
+					up + Math.sin(angle) * ahead + Math.cos(angle) * lift,
+					side * aside,
+				),
+				shade,
+			);
+		}
+	}
+}
+
+/** A date palm: a leaning trunk ringed with old leaf bases, and a crown of drooping fronds in rows. */
 export function palm(): Build {
 	const b = build();
-	const bark: Color = [0.26, 0.2, 0.14];
-	const leaflet: Color = [0.07, 0.17, 0.05];
-	const rings = 8;
+	const rings = 18;
 	const lean = (y: number) => (y / 8) ** 2 * 0.9;
 	for (let k = 0; k < rings; k++) {
 		const [y0, y1] = [(k / rings) * 8, ((k + 1) / rings) * 8];
-		const [r0, r1] = [0.28 - k * 0.012, 0.24 - k * 0.012];
-		for (let side = 0; side < 6; side++) {
-			const [a0, a1] = [(side / 6) * Math.PI * 2, ((side + 1) / 6) * Math.PI * 2];
+		// Each ring of leaf bases flares out over the one below it, thickest under the crown.
+		const thick = 0.24 - 0.06 * (k / rings) + (k > rings - 4 ? 0.03 * (k - rings + 4) : 0);
+		const [r0, r1] = [thick * 0.9, thick * 1.12];
+		const tone = 0.8 + 0.4 * hash01(k, 1, 743);
+		const bark: Color = [0.17 * tone, 0.135 * tone, 0.1 * tone];
+		for (let side = 0; side < 7; side++) {
+			const turned = side + (k % 2) * 0.5;
+			const [a0, a1] = [(turned / 7) * Math.PI * 2, ((turned + 1) / 7) * Math.PI * 2];
 			quad(
 				b,
 				[lean(y0) + Math.sin(a0) * r0, y0, Math.cos(a0) * r0],
@@ -1708,31 +1798,25 @@ export function palm(): Build {
 			);
 		}
 	}
-	const fronds = 22;
-	for (let k = 0; k < fronds; k++) {
-		const a = (k * 2.399963) % (Math.PI * 2);
-		const [cx, cz] = [Math.cos(a), Math.sin(a)];
-		const [sx, sz] = [-cz, cx];
-		const lift = (k % 4) * 0.28;
-		const reach = 3.2 + (k % 3) * 0.5;
-		const leaflets = 12;
-		// Each frond arcs up and droops, with leaflets in pairs along its rib.
-		for (let s = 1; s <= leaflets; s++) {
-			const t = s / leaflets;
-			const r = t * reach;
-			const y = 8 + lift + 1.1 * Math.sin(t * Math.PI * 0.8) - 1.4 * t * t;
-			const [px, pz] = [0.9 + cx * r, cz * r];
-			const size = 0.8 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.75) + 0.12;
-			for (const side of [1, -1]) {
-				const [tx, tz] = [px + sx * side * size + cx * 0.25, pz + sz * side * size + cz * 0.25];
-				const p0 = [px, y, pz];
-				const p1 = [px + cx * 0.28, y - 0.02, pz + cz * 0.28];
-				const p2 = [tx, y - 0.32, tz];
-				triangle(b, p0, p1, p2, leaflet);
-				triangle(b, p1, p0, p2, leaflet);
-			}
+	let seed = 0;
+	for (const [row, { fronds, ...look }] of FROND_ROWS.entries())
+		for (let k = 0; k < fronds; k++) {
+			const own = (channel: number) => hash01(seed, channel, 751);
+			const way = ((k + 0.5 * (row % 2) + 0.5 * (own(1) - 0.5)) / fronds) * Math.PI * 2;
+			const heart = [lean(8) + 0.12 * Math.cos(way), 8.05 - row * 0.07, 0.12 * Math.sin(way)];
+			frond(
+				b,
+				heart,
+				way,
+				{
+					...look,
+					rise: look.rise + 0.3 * (own(2) - 0.5),
+					length: look.length * (0.88 + 0.24 * own(3)),
+				},
+				seed,
+			);
+			seed++;
 		}
-	}
 	return b;
 }
 

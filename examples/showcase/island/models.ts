@@ -82,10 +82,10 @@ export interface Plants {
 
 /** The figures that the build wrote beside a model's cards: their grid and each plant's card. */
 interface CardFigures {
-	readonly atlas: OctahedralAtlas;
 	readonly species: Record<
 		string,
 		{
+			readonly atlas: OctahedralAtlas;
 			readonly size: [number, number];
 			readonly room: number;
 			readonly depth: number;
@@ -192,7 +192,7 @@ async function cardOf(
 	return {
 		color,
 		surface,
-		atlas: figures.atlas,
+		atlas: at.atlas,
 		size: at.size,
 		room: at.room,
 		depth: at.depth,

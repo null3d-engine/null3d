@@ -1008,6 +1008,19 @@ const TRIMMED: readonly (readonly [x: number, z: number, scale: number])[] = [
 	[80.2, -490.3, 1.22],
 	[246.2, -469.8, 0.88],
 	[429.3, -343, 0.82],
+	[151, -465.6, 1.15],
+	[152.1, -477.9, 1.08],
+	[332.7, -418.5, 1.17],
+	[234.2, -473.7, 0.7],
+	[110.6, -487.8, 0.85],
+	[143.5, -480.5, 1.42],
+	[146.8, -477.8, 0.95],
+	[203.3, -482.9, 1.65],
+	[281.1, -454.6, 1.3],
+	[296.7, -441.7, 0.9],
+	[323.7, -427.1, 1.65],
+	[354.2, -71.6, 0.82],
+	[405.9, -104.2, 0.68],
 	[83.7, 93, 1.2],
 ];
 
@@ -1017,6 +1030,34 @@ function trimmed(x: number, z: number, scale: number): number {
 		if (Math.abs(x - tx) < 0.5 && Math.abs(z - tz) < 0.5) return Math.min(scale, most);
 	return scale;
 }
+
+/** How far from a trunk's middle its root flare reaches for each kind, in meters at a scale of 1. */
+const ROOTS = [0.3, 0.55, 0.45, 0.9] as const;
+/** How far under the ground a tree stands on the flat, and how far the ground may fall away under its foot, in meters. */
+const TREE_SUNK = 0.15;
+const TREE_FALL_MOST = 2.8;
+/** How much deeper a tree stands for each meter that the ground falls away under its foot. */
+const TREE_SLOPE_SUNK = 0.4;
+
+/**
+ * The height at which a tree stands: under the lowest ground around its root flare, so on a slope
+ * the downhill side of the trunk still grows from the soil.
+ */
+export function treeFoot(kind: number, x: number, z: number, scale: number): number {
+	const reach = (ROOTS[kind] ?? ROOTS[OAK]) * scale;
+	const middle = groundHeight(x, z);
+	let least = middle;
+	for (const ring of [0.6 * reach, 1.15 * reach])
+		for (let k = 0; k < 12; k++) {
+			const a = (k / 12) * Math.PI * 2;
+			least = Math.min(least, groundHeight(x + Math.cos(a) * ring, z + Math.sin(a) * ring));
+		}
+	return least - TREE_SUNK - (middle - least) * TREE_SLOPE_SUNK;
+}
+
+/** Whether the ground falls away too steeply under a tree's foot for the tree to stand there. */
+const tooSteep = (x: number, z: number, foot: number): boolean =>
+	groundHeight(x, z) - foot > TREE_FALL_MOST * (1 + TREE_SLOPE_SUNK) + TREE_SUNK;
 
 /** Places the trees, with an olive near each of the terraces' olive places. */
 function placeTrees(terraceOlives: readonly (readonly [number, number])[]): TreeSpot[] {
@@ -1052,14 +1093,11 @@ function placeTrees(terraceOlives: readonly (readonly [number, number])[]): Tree
 		const own = random(
 			Math.imul(Math.round(x * 10), 83492791) ^ Math.imul(Math.round(z * 10), 2654435),
 		);
-		const spot = {
-			kind,
-			x,
-			y: y - 0.15,
-			z,
-			turn: own() * Math.PI * 2,
-			scale: trimmed(x, z, size[0] + (size[1] - size[0]) * own()),
-		};
+		const turn = own() * Math.PI * 2;
+		const scale = trimmed(x, z, size[0] + (size[1] - size[0]) * own());
+		const foot = treeFoot(kind, x, z, scale);
+		if (tooSteep(x, z, foot)) return false;
+		const spot = { kind, x, y: foot, z, turn, scale };
 		spots.push(spot);
 		const key = lookupKey(x, z);
 		const list = near.get(key);
@@ -1088,7 +1126,7 @@ function placeTrees(terraceOlives: readonly (readonly [number, number])[]): Tree
 			spots.push({
 				kind: CYPRESS,
 				x,
-				y: groundHeight(x, z) - 0.1,
+				y: treeFoot(CYPRESS, x, z, 1.1),
 				z,
 				turn: next() * 6.3,
 				scale: 1.1,
@@ -1246,14 +1284,11 @@ function placeFills(): TreeSpot[] {
 			const kind = pick < 0.2 + fold * 0.6 ? CYPRESS : pick > 0.85 + fold ? OLIVE : OAK;
 			if (inParkSightLine(x, z)) continue;
 			const low = inView(x, z);
-			spots.push({
-				kind: low ? OLIVE : kind,
-				x,
-				y: y - 0.15,
-				z,
-				turn,
-				scale: trimmed(x, z, low ? 0.8 : 1 + size * 0.5),
-			});
+			const grown = low ? OLIVE : kind;
+			const scale = trimmed(x, z, low ? 0.8 : 1 + size * 0.5);
+			const foot = treeFoot(grown, x, z, scale);
+			if (tooSteep(x, z, foot)) continue;
+			spots.push({ kind: grown, x, y: foot, z, turn, scale });
 		}
 	return spots;
 }
@@ -1477,7 +1512,7 @@ export const fillSpots = (): readonly TreeSpot[] => growPlan().fills;
 export const shrubSpots = (): readonly ShrubSpot[] => growPlan().shrubs;
 
 /** The fingerprint of the stored plan, which the plan tests and the browser test both hold it to. */
-export const PLAN_FINGERPRINT = 3500208456;
+export const PLAN_FINGERPRINT = 4115295838;
 
 /**
  * A number that changes with any road, house, tree, wall or sample of the ground, to the millimeter. A

@@ -37,7 +37,7 @@ import { CROP_KINDS, crop } from './crops';
 import { gardenPlants, inGardens } from './gardens';
 import { footpath, inCore, underChurch } from './ground';
 import { BAY, beachShare, golfShare, harbourShare, inland, TOWN, townShare } from './island';
-import { type Build, build, type Color, cypress, finish, quad } from './kit';
+import { type Build, build, type Color, cypress, finish, quad, triangle } from './kit';
 import {
 	DAISY_ERRORS,
 	daisies,
@@ -301,6 +301,13 @@ const LITTER_TINTS = [
 	[0.22, 0.2, 0.14],
 ] as const;
 
+/** The tint of a patch of leaves, for a number from 0 to 1. */
+const leafTint = (pick: number): (typeof LITTER_TINTS)[number] =>
+	LITTER_TINTS[Math.floor(pick * LITTER_TINTS.length)] ?? LITTER_TINTS[0];
+
+/** How far to each side of a road's edge its fallen leaves gather, in meters. */
+const ROAD_LEAVES = 0.9;
+
 /**
  * Whether a point lies inside a house's footprint. Each plot's reach is a short radius, so a place
  * looks for its own and its neighbours' plots, which are listed under a coarse grid.
@@ -502,7 +509,19 @@ function placeFloor(): Floor {
 			const pz = z + (next() - 0.5) * FLOOR_CELL * 0.8;
 			const [bush, leaf, size, turn] = [next(), next(), next(), next()];
 			if (inland(px, pz) < 7 || beachShare(px, pz) > 0.12) continue;
-			if (roadEdge(px, pz) < 1.6 || slopeAt(px, pz) > 1.6) continue;
+			const toRoad = roadEdge(px, pz);
+			if (toRoad > -ROAD_LEAVES && toRoad < ROAD_LEAVES && leaf < 0.28 + 0.7 * canopyAt(px, pz)) {
+				// Leaves blow off the asphalt and gather along its edge.
+				litter.push({
+					x: px,
+					y: drawnGround(px, pz) + 0.004,
+					z: pz,
+					turn: turn * 6.3,
+					scale: 0.45 + size * 0.45,
+					tint: leafTint(turn),
+				});
+			}
+			if (toRoad < 1.6 || slopeAt(px, pz) > 1.6) continue;
 			if (inCore(px, pz) || held(px, pz) || inPark(px, pz)) continue;
 			const shade = canopyAt(px, pz);
 			// The golf course's mown turf keeps clear, and its rough and its woods take the floor.
@@ -516,11 +535,7 @@ function placeFloor(): Floor {
 					z: pz,
 					turn: turn * 6.3,
 					scale: 0.7 + size * 0.7,
-					tint: LITTER_TINTS[Math.floor(turn * LITTER_TINTS.length)] as readonly [
-						number,
-						number,
-						number,
-					],
+					tint: leafTint(turn),
 				});
 			// Low scrub grows in the shade of a closed wood, and only a stray clump shows in the open.
 			if (
@@ -625,6 +640,66 @@ function leafLitter(): Build {
 		);
 	}
 	return b;
+}
+
+/** The needles of a patch of pine litter, and the patch's reach in meters. */
+const NEEDLES = 90;
+const NEEDLE_REACH = 0.42;
+
+/** A patch of fallen pine needles: thin straws in pairs that lie across each other. */
+function needleLitter(): Build {
+	const b = build();
+	const next = random(587);
+	for (let k = 0; k < NEEDLES; k++) {
+		const [a, r] = [next() * Math.PI * 2, Math.sqrt(next()) * NEEDLE_REACH];
+		const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+		const [way, long] = [next() * Math.PI * 2, 0.07 + next() * 0.08];
+		const y = 0.032 + next() * 0.022;
+		const tone = 0.55 + next() * 0.75;
+		const color: Color = [tone, tone * 0.96, tone * 0.9];
+		// The two needles of a pair part from one root.
+		for (const part of [way, way + 0.18 + 0.3 * next()]) {
+			const [ux, uz] = [Math.cos(part) * long, Math.sin(part) * long];
+			triangle(
+				b,
+				[x - uz * 0.028, y, z + ux * 0.028],
+				[x + uz * 0.028, y + 0.002, z - ux * 0.028],
+				[x + ux, y + (next() - 0.5) * 0.02, z + uz],
+				color,
+			);
+		}
+	}
+	return b;
+}
+
+/** The patches of needles under a pine's crown at a scale of 1, and the bed's reach in meters. */
+const NEEDLE_PATCHES = 70;
+const NEEDLE_BED = 5.2;
+
+/** Where the pines' needles lie: thick around each trunk, thinner toward the crown's rim. */
+function needleBeds(): FloorSpot[] {
+	const held = onHouse();
+	const planted = plantedGround();
+	const beds: FloorSpot[] = [];
+	for (const pine of treeSpots()) {
+		if (pine.kind !== UMBRELLA) continue;
+		for (let k = 0; k < NEEDLE_PATCHES; k++) {
+			const own = (channel: number) => placeShare(pine.x + k * 0.37, pine.z, 180 + channel);
+			const [way, out] = [k * 2.399963, NEEDLE_BED * pine.scale * own(1) ** 0.75];
+			const [x, z] = [pine.x + Math.cos(way) * out, pine.z + Math.sin(way) * out];
+			if (roadEdge(x, z) < 0.6 || held(x, z) || inWater(x, z) || slopeAt(x, z) > 1.6) continue;
+			const tone = 0.8 + 0.5 * own(2);
+			beds.push({
+				x,
+				y: planted(x, z, groundHeight(x, z)) - 0.02,
+				z,
+				turn: own(3) * 6.3,
+				scale: 0.9 + 0.6 * own(4),
+				tint: [0.27 * tone, 0.155 * tone, 0.075 * tone],
+			});
+		}
+	}
+	return beds;
 }
 
 /** Stands a batch of the floor's spots, at the preset's share and draw reach, with plainer levels. */
@@ -757,15 +832,32 @@ function standTurf(ctx: SketchContext, sway: Sway, reach: number): void {
 /**
  * How far each part's freest tips move in a wind of one meter a second, in meters, how stiff it is
  * near its root, and how far its leaves flutter. The wood and the leaves share the bend, so the
- * leaves stay on their twigs, and the leaves flutter on top.
+ * leaves stay on their twigs, and the leaves flutter on top. The leaves are matte: one card stands
+ * for many leaves that face every way, and a sheen would light it as one large pale leaf.
  */
 const SWAY: Record<PlantKind, SwayLook> = {
-	cypress: { sway: 0.014, stiffness: 2, rustle: 0.018 },
-	'stone-pine': { sway: 0.025, stiffness: 2, rustle: 0.03 },
-	olive: { sway: 0.02, stiffness: 2, rustle: 0.03 },
-	'holm-oak': { sway: 0.016, stiffness: 2, rustle: 0.02 },
+	cypress: { sway: 0.014, stiffness: 2, rustle: 0.018, roughness: 1 },
+	'stone-pine': { sway: 0.025, stiffness: 2, rustle: 0.03, roughness: 1 },
+	olive: { sway: 0.02, stiffness: 2, rustle: 0.03, roughness: 1 },
+	'holm-oak': { sway: 0.016, stiffness: 2, rustle: 0.02, roughness: 1 },
 	oleander: { sway: 0.015, stiffness: 1.5, rustle: 0.02 },
 };
+
+/**
+ * The light that comes through each plant's leaves, so a crown seen against the sky glows yellow-green
+ * rather than standing black: the share that leaves the sunny side, and its linear color. Broad leaves
+ * let the most through, and a cypress's scales and a pine's needles the least.
+ */
+const LEAF_LIGHT: Record<PlantKind, NonNullable<SwayLook['translucency']>> = {
+	cypress: { share: 0.04, color: [0.62, 0.85, 0.25] },
+	'stone-pine': { share: 0.08, color: [0.72, 0.9, 0.34] },
+	olive: { share: 0.08, color: [0.8, 0.95, 0.5] },
+	'holm-oak': { share: 0.1, color: [0.74, 1, 0.28] },
+	// The flowers share the leaves' map, so the light keeps nearly all of its colors.
+	oleander: { share: 0.06, color: [0.95, 1, 0.8] },
+};
+/** How a plant's leaves move, and the light that comes through them. */
+const leafLook = (kind: PlantKind): SwayLook => ({ ...SWAY[kind], translucency: LEAF_LIGHT[kind] });
 
 /** The old trees' size for each unit of the plan's scale, which gives them a square's height. */
 const OLD_TREE_SIZE = 1.28;
@@ -783,7 +875,7 @@ const OLD_TREE = {
 		stiffness: 2.4,
 		rustle: 0.018,
 		perSize: true,
-		translucency: { share: 0.22, color: [0.34, 0.42, 0.16] },
+		translucency: LEAF_LIGHT['holm-oak'],
 	},
 } as const satisfies Record<string, SwayLook>;
 
@@ -1146,7 +1238,7 @@ export async function createTrees(
 		// roughness.
 		const bark = { ...SWAY[kind], rustle: 0, roughness: 1 };
 		const woodMaterial = swayingPart(sway, wood, bark, false);
-		const leavesMaterial = swayingPart(sway, leaves, SWAY[kind], true);
+		const leavesMaterial = swayingPart(sway, leaves, leafLook(kind), true);
 		// The cards stand behind every group, at full coverage before the earliest switch. Each
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
@@ -1277,7 +1369,7 @@ export async function createTrees(
 	if (paleOleander) {
 		const { wood } = species.oleander;
 		const stem = swayingPart(sway, wood, { ...SWAY.oleander, rustle: 0, roughness: 1 }, false);
-		const leaves = swayingPart(sway, paleOleander, SWAY.oleander, true);
+		const leaves = swayingPart(sway, paleOleander, leafLook('oleander'), true);
 		unmirrored(standPart(ctx, wood, hedgeStands(true), stem, true, true));
 		unmirrored(standPart(ctx, paleOleander, hedgeStands(true), leaves, true, true));
 	}
@@ -1286,7 +1378,7 @@ export async function createTrees(
 	for (const [name, sunk, grows] of SCRUB) {
 		const part = species[name].leaves;
 		const stands = low.filter((spot) => grows(placeShare(spot.x, spot.z))).map(cushion(sunk));
-		const leaves = swayingPart(sway, part, SWAY[name], true);
+		const leaves = swayingPart(sway, part, leafLook(name), true);
 		unmirrored(standPart(ctx, part, stands, leaves, false, true)).setDrawRange(
 			0,
 			FLOOR_REACH[preset],
@@ -1301,6 +1393,7 @@ export async function createTrees(
 		false,
 	);
 	const [share, reach] = [FLOOR_SHARE[preset], FLOOR_REACH[preset]];
+	standFloor(ctx, needleLitter(), needleBeds(), share, reach, false);
 	standFloor(ctx, dryTuft(), town.tufts.map(footed), share, reach, true);
 	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
 	standFloor(ctx, fieldStone(), town.stones.map(footed), share, reach, true);

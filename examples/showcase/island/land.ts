@@ -166,7 +166,11 @@ function splat(x: number, z: number, out: number[]): void {
 		cragSlope === 0 || cragHeight === 0
 			? 0
 			: cragSlope * smoothstep(noise.fbm2(x * 0.012 + 40, z * 0.012, 3), -0.05, 0.2) * cragHeight,
-		(1 - beach) * (1 - quay) * (1 - smoothstep(d, 16, 36)),
+		// The coast is rock at the water and on its slopes. Flat land behind it has soil on the rock.
+		(1 - beach) *
+			(1 - quay) *
+			(1 - smoothstep(d, 16, 36)) *
+			Math.max(1 - smoothstep(d, 4, 10), smoothstep(slope, 0.2, 0.45)),
 		stony(x, z, d, slope),
 		// The banks between the quays fall straight to the water, and the waves keep their rock bare.
 		quay * smoothstep(slope, 0.55, 0.95) * (1 - smoothstep(d, 24, 48)) * bankRock(x, z),
@@ -465,18 +469,15 @@ function beachSand(size: number): TerrainLayerMaps {
 	for (let i = 0; i < size * size; i++) {
 		const u = (i % size) / size;
 		const v = Math.floor(i / size) / size;
-		// Many feet leave broad dents that melt into each other, and between them the wind draws low
-		// ripples, which fade in and out over the map. The grains show as color, with no depth.
+		// Many feet leave broad dents that melt into each other. The grains show as color, with no depth.
 		// The dents' places are bent and their sizes mixed, so they stand on no grid.
 		const bend = noise.fbm2(u * 4 + 9, v * 4 + 2, 2, 4);
 		const lean = noise.fbm2(u * 3 + 23, v * 3 + 31, 2, 3);
 		const [du, dv] = [u + 0.16 * bend, v + 0.16 * lean];
 		const dents =
 			0.7 * noise.fbm2(du * 3 + 5, dv * 3, 3, 3) + 0.45 * noise.fbm2(dv * 8, du * 8 + 3, 2, 8);
-		const calm = smoothstep(noise.fbm2(u * 3 + 1, v * 3 + 7, 2, 3), -0.1, 0.25);
-		const ripple = Math.sin((v * 44 + bend * 4.4) * Math.PI * 2) * calm;
 		const fine = noise.fbm2(u * 120, v * 120 + 9, 2, 120);
-		const height = math.clamp(0.5 + 0.75 * dents + 0.033 * ripple + 0.012 * fine, 0, 1);
+		const height = math.clamp(0.5 + 0.75 * dents + 0.012 * fine, 0, 1);
 		const grain = 0.93 + 0.14 * next() + 0.1 * fine;
 		// Damp shows darker in the dents, and one grain in some hundreds is shell or dark stone.
 		const dry = smoothstep(height, 0.15, 0.7);
@@ -521,7 +522,7 @@ export function createLand(ctx: SketchContext): Terrain {
 		layers: [
 			{ tile: 3, farTile: 7.5, contrast: 0.6 },
 			{ tile: 3.5, farTile: 9.5, contrast: 0.6 },
-			{ tile: 8, farTile: 64, contrast: 0.6, porosity: 0.6 },
+			{ tile: 5.5, farTile: 55, contrast: 0.6, porosity: 0.6 },
 			{ tile: 5.6, farTile: 34, contrast: 0.6, variation: 0.8, porosity: 1 },
 		],
 		splat,

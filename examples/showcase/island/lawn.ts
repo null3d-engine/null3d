@@ -91,22 +91,22 @@ export const TURF_HEIGHT = 0.065;
 
 /** A pad's levels: its blades, how much wider they stand, and the error it draws with, in meters. */
 const TURF_LEVELS = [
-	{ blades: 460, wider: 1, error: 0 },
-	{ blades: 170, wider: 1.9, error: 0.008 },
-	{ blades: 60, wider: 3.6, error: 0.02 },
+	{ blades: 640, wider: 1, error: 0 },
+	{ blades: 260, wider: 1.7, error: 0.006 },
+	{ blades: 100, wider: 3, error: 0.016 },
 ] as const;
 export const TURF_ERRORS = TURF_LEVELS.map(({ error }) => error);
 
 /** Blades as shares of the ground's color: fresh, deep, pale and dry. */
 const BLADES: readonly Color[] = [
-	[1.25, 1.42, 1.1],
-	[0.95, 1.18, 0.9],
-	[1.6, 1.62, 1.25],
-	[1.1, 1.3, 0.8],
-	[2.3, 1.75, 1.7],
+	[1.2, 1.34, 1.15],
+	[0.95, 1.12, 0.95],
+	[1.45, 1.48, 1.3],
+	[1.08, 1.22, 0.95],
+	[2, 1.6, 1.6],
 ];
 /** The share of the blades that the summer dried. */
-const DRY_BLADES = 0.12;
+const DRY_BLADES = 0.07;
 
 const tone = ([r, g, b]: Color, by: number): Color => [r * by, g * by, b * by];
 
@@ -122,7 +122,7 @@ export function turf(level: number): Build {
 		const x = Math.cos(round) * out + (own(1) - 0.5) * 0.05;
 		const z = Math.sin(round) * out + (own(2) - 0.5) * 0.05;
 		const high = TURF_HEIGHT * (0.5 + 0.5 * own(3));
-		const wide = (0.0028 + 0.0022 * own(4)) * wider;
+		const wide = (0.0042 + 0.0034 * own(4)) * wider;
 		const way = own(5) * Math.PI * 2;
 		const [cos, sin] = [Math.cos(way), Math.sin(way)];
 		const reach = high * (0.35 + 0.75 * own(6));

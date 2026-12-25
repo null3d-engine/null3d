@@ -59,10 +59,11 @@ const SUN_TURN = { Midday: -1.5, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3, Nig
 
 /**
  * Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with
- * length. Dusk's has just set, so the sky still glows over the place where it went down. The
+ * length. Dawn's and Golden's stand a little over the hills, so they warm the walls and still reach the beach.
+ * Dusk's has just set, so the sky still glows over the place where it went down. The
  * night's moon is still low over the open bay, so its path lies on the water in front of the harbor.
  */
-const SUN_HOUR = { Midday: 10, Dusk: 18.1, Night: 20 } as const;
+const SUN_HOUR = { Dawn: 6.7, Midday: 10, Golden: 17.4, Dusk: 18.1, Night: 20 } as const;
 
 /** The hour that the scene starts at. */
 const MORNING = 10;
@@ -301,6 +302,8 @@ export const SHOTS: readonly Shot[] = [
  * glow so nothing reads as black.
  */
 const AMBIENT_DAY = { sky: '#8fa3bf', ground: '#c2965c', intensity: 0.2 } as const;
+/** The sky's own light in the shade just after sunrise, before the sun warms the air. */
+const AMBIENT_DAWN = { sky: '#6a92dc', ground: '#9a8f8c', intensity: 0.34 } as const;
 const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.14 } as const;
 
 /**
@@ -353,24 +356,36 @@ export const SUPPORTED = {
 	post: ['bloom', 'dof', 'exposure', 'vignette'],
 } as const;
 
-/** The light between the day's and the night's, by the share of a town's lamps that are lit. */
-function ambientAt(night: number): {
+/** How much of an hour is dawn: 1 at the mood's own hour, and 0 from an hour before and after it. */
+const dawnShare = (hours: number): number => Math.max(0, 1 - Math.abs(hours - HOURS.Dawn));
+/** The share of their light that the town's lamps keep at dawn, so the first of the day still finds them lit. */
+const LAMPS_AT_DAWN = 0.8;
+
+/**
+ * The light between the day's and the night's, by the share of a town's lamps that are lit, and how
+ * much of the hour is dawn.
+ */
+function ambientAt(
+	night: number,
+	dawn: number,
+): {
 	sky: [number, number, number];
 	ground: [number, number, number];
 	intensity: number;
 } {
-	const mix = (day: string, dark: string): [number, number, number] => {
-		const [a, b] = [hexOf(day), hexOf(dark)];
-		return [
-			a[0] + (b[0] - a[0]) * night,
-			a[1] + (b[1] - a[1]) * night,
-			a[2] + (b[2] - a[2]) * night,
-		];
+	const mix = (day: string, dark: string, early: string): [number, number, number] => {
+		const [a, b, c] = [hexOf(day), hexOf(dark), hexOf(early)];
+		const at = (k: 0 | 1 | 2): number => {
+			const usual = a[k] + (b[k] - a[k]) * night;
+			return usual + (c[k] - usual) * dawn;
+		};
+		return [at(0), at(1), at(2)];
 	};
+	const usual = AMBIENT_DAY.intensity + (AMBIENT_NIGHT.intensity - AMBIENT_DAY.intensity) * night;
 	return {
-		sky: mix(AMBIENT_DAY.sky, AMBIENT_NIGHT.sky),
-		ground: mix(AMBIENT_DAY.ground, AMBIENT_NIGHT.ground),
-		intensity: AMBIENT_DAY.intensity + (AMBIENT_NIGHT.intensity - AMBIENT_DAY.intensity) * night,
+		sky: mix(AMBIENT_DAY.sky, AMBIENT_NIGHT.sky, AMBIENT_DAWN.sky),
+		ground: mix(AMBIENT_DAY.ground, AMBIENT_NIGHT.ground, AMBIENT_DAWN.ground),
+		intensity: usual + (AMBIENT_DAWN.intensity - usual) * dawn,
 	};
 }
 
@@ -588,7 +603,7 @@ export default defineSketch(
 			fogHeight: { height: 0, falloff: 0.0005 },
 			// The studio's own haze would hide the island from an opening view hundreds of meters out.
 			studioFog: 0.00006,
-			backgroundFog: Number(params.get('background-fog') ?? 1),
+			backgroundFog: Number(params.get('background-fog') ?? 0.1),
 			exposureScale: 4.4,
 			environmentScale: 0.75,
 			sunScale: 1.2,
@@ -599,7 +614,7 @@ export default defineSketch(
 			// The eye sees little color by moonlight, and the lamps keep their own.
 			nightEye: 0.8,
 			exposureAt: {
-				Dawn: 2,
+				Dawn: 1.15,
 				Golden: 2,
 				Dusk: 4.2,
 				Night: 0.8,
@@ -610,11 +625,12 @@ export default defineSketch(
 			sunAt: { Night: 0.5 },
 			// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
 			// the sea.
-			sunTintAt: { Dawn: [0.78, 1, 1.7], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
-			environmentAt: { Dawn: 1.3, Dusk: 2.2, Night: 1.8 },
-			// The haze is gray at dusk, and would cover the last light over the sea.
+			sunTintAt: { Dawn: [0.72, 1, 1.85], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
+			environmentAt: { Dawn: 1.5, Dusk: 2.2, Night: 1.8 },
+			// A morning haze pales the hills with distance and leaves the near walls clear. It is gray at
+			// dusk, and would cover the last light over the sea.
 			// At noon it would gray the blue sky and the clouds that stand in it.
-			haze: { Dawn: 0.1, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
+			haze: { Dawn: 5, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
@@ -760,6 +776,7 @@ export default defineSketch(
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
 			...(grownFirst ? {} : { load: LATER }),
 			ground: land.ground(),
+			wind,
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.
 		const settleTown = async (): Promise<unknown> => {
@@ -904,7 +921,8 @@ export default defineSketch(
 				if (shaded) updateCloudShade();
 				bounce?.update();
 				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
-				const ambientNow = ambientAt(stage.lamps);
+				const dawn = dawnShare(stage.hours);
+				const ambientNow = ambientAt(stage.lamps, dawn);
 				ambient.setColor(ambientNow.sky);
 				ambient.setGroundColor(ambientNow.ground);
 				ambient.setIntensity(ambientNow.intensity);
@@ -917,7 +935,7 @@ export default defineSketch(
 				// The shared field follows the camera and its gusts fade, so it steps before every reader:
 				// the trees sway with it and the pools' ripples and surface take it next.
 				wind.update();
-				night?.update(eye, stage.lamps, stage.hours);
+				night?.update(eye, Math.max(stage.lamps, LAMPS_AT_DAWN * dawn), stage.hours);
 				land.update(eye);
 				town.update(t);
 				sea.update();

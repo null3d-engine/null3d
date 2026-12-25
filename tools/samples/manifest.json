@@ -5822,7 +5822,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/island.py",
 			"fetched": "2026-12-23",
-			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/island.py in the engine repository, with the leaves and the cypress's bark painted by the script. The bark of the stone pine, the olive and the holm oak comes from Poly Haven's CC0 sets: Pine Bark (https://polyhaven.com/a/pine_bark) by Dimitrios Savva, Bark Brown 01 (https://polyhaven.com/a/bark_brown_01) by Rob Tuytel, Bark Willow 02 (https://polyhaven.com/a/bark_willow_02) by Charlotte Baglioni. The trunks have root flares, and their limbs grow out of them. Each plant carries its sway in its second texture coordinates: the bend weight from its root to its tips, and a phase for each branch. The cypress joined the trees file as a short trunk under a tall, dense dark-green spire, its foliage and bark painted by the script. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into each file, by tools/samples/blender/island.ts. The far cards are no longer part of the models: island.ts bakes each plant's colour and surface atlases with the engine's own bakeImpostorAtlas, a five by five octahedral grid of 128-texel views, so the cards blend the views nearest the eye and light from stored normals. One card for each plant is baked at the share of the leaf cards and the texture level that the mesh shows where the plant stands 40 pixels tall, so one set serves every screen and quality preset. The figures that stand the cards are in <model>-cards.json.",
+			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/island.py in the engine repository, with the leaves and the cypress's bark painted by the script. The bark of the stone pine, the olive and the holm oak comes from Poly Haven's CC0 sets: Pine Bark (https://polyhaven.com/a/pine_bark) by Dimitrios Savva, Bark Brown 01 (https://polyhaven.com/a/bark_brown_01) by Rob Tuytel, Bark Willow 02 (https://polyhaven.com/a/bark_willow_02) by Charlotte Baglioni. The trunks have root flares, and their limbs grow out of them. Each plant carries its sway in its second texture coordinates: the bend weight from its root to its tips, and a phase for each branch. The cypress is a narrow dark-green column of short plumes on a short trunk, the stone pine carries flat pads of separate needles, and the leaf pictures keep a full body with a thin fringe so the crowns stay closed at every distance. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into each file, by tools/samples/blender/island.ts. The far cards are no longer part of the models: island.ts bakes each plant's colour and surface atlases with the engine's own bakeImpostorAtlas, a five by five octahedral grid of 128-texel views, so the cards blend the views nearest the eye and light from stored normals. One card for each plant is baked at the share of the leaf cards and the texture level that the mesh shows where the plant stands 40 pixels tall, so one set serves every screen and quality preset. The figures that stand the cards are in <model>-cards.json.",
 			"dir": "sources/showcase/island",
 			"origin": {
 				"kind": "blender",
@@ -5831,73 +5831,73 @@
 			"files": [
 				{
 					"path": "sources/showcase/island/cypress-card-color.png",
-					"bytes": 238255,
-					"sha256": "423541868ccbdc7174a72a8bf41ca6ad33c3b4bd6c26bfabd6e894ef19c10f8f"
+					"bytes": 222580,
+					"sha256": "4bbb9e71394a03012487f2acabe308ea19da3707abf1243ad25f6b512eee0362"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-surface.png",
-					"bytes": 508069,
-					"sha256": "1c72ad057165560233d58dd0d5380e407961e87b39bb812660fe681457690677"
+					"bytes": 449631,
+					"sha256": "dd5662edc1d4bd1e30a51a3b0f4507d2afabdece699b67e2f4df1ed6e1f65c53"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color.png",
-					"bytes": 165821,
-					"sha256": "64b2f1971bf860eef59d7e228df779fc33272cc3d2f99f1ed2baebffcc100465"
+					"bytes": 168207,
+					"sha256": "f7295f5211433a40902069cbdc6e2e0c69f906fa7e677a1ce08100032a609612"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-surface.png",
-					"bytes": 329720,
-					"sha256": "904ebc713d938409afbed5cfdd477362d9bcb6619cc9f8295341d0ce269a3e6d"
+					"bytes": 313013,
+					"sha256": "ed6e8e6ad3c45192615cd600b61d016b0ff9ecae6aca8413874acf98f01702f3"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-color.png",
-					"bytes": 315324,
-					"sha256": "01bc4a736073a2a26386452c7a9656987071ca9845f0c77e696e0e3e5d622399"
+					"bytes": 190368,
+					"sha256": "8495e050f211f6e8b551677d4dc39dd6559049dc6668f9bbf43adb0d958e262b"
 				},
 				{
 					"path": "sources/showcase/island/oleander-card-surface.png",
-					"bytes": 400476,
-					"sha256": "96a8373afa77640d6fa013e262a855ebe0660300b3a10a47fcfad924089d4257"
+					"bytes": 279690,
+					"sha256": "afa2ecdb211765acacaca5b541964f3fcbad350da96b4732fbb9703ba3ff711b"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-color.png",
-					"bytes": 202751,
-					"sha256": "af92881a823796ed08c8c4e932d3845d88360389da090424a55a9e214d1c0a36"
+					"bytes": 378240,
+					"sha256": "b42bbf4c2382d49e0bc353376c33b6a6337e4e9ed1a25e138f158c9152ab622f"
 				},
 				{
 					"path": "sources/showcase/island/olive-card-surface.png",
-					"bytes": 273038,
-					"sha256": "236ac573748e375b82424b4779b108070beac0c4d02982c4271bc3f57c64d7e2"
+					"bytes": 602485,
+					"sha256": "947d928e41ba4f9129f85dae7ce2a600b42ba3a151672836b7d72b47648b0d19"
 				},
 				{
 					"path": "sources/showcase/island/shrubs-cards.json",
-					"bytes": 345,
-					"sha256": "f4ba569d2f3e3b5b54fdad4524308305f6193ea105a07746a869ba41defe151d"
+					"bytes": 367,
+					"sha256": "5a384905cf97d77bdd32ec16e42489441feb89493ec43b066e85537b71d69dfd"
 				},
 				{
 					"path": "sources/showcase/island/shrubs.glb",
-					"bytes": 301964,
-					"sha256": "3a7cf3c40d0f2ceadb347ce7dde6253923edf7ce168c8c9d6d006a0f0adc5c9c"
+					"bytes": 420088,
+					"sha256": "14bb55bd2518d8890b94244129d5bc42a105614935145d9422d371c869d2186b"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color.png",
-					"bytes": 112026,
-					"sha256": "8f9014d95ceb805e343a40efd75ce0af88064e210e87202c8427559c2da67aba"
+					"bytes": 259706,
+					"sha256": "8781352fd98c1315bc7d20f93f41e64bb66efef252a7b86a207e16cbf8883926"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-surface.png",
-					"bytes": 195851,
-					"sha256": "d1f42ef5a6e84e9675fe0bc03325bfc27f1783e89baed8f09948d5981f0f106d"
+					"bytes": 452800,
+					"sha256": "ce362d4c3ba020cfcb9ede8f7058e83508a370e66b02fdea2b4e76c28a73fcdb"
 				},
 				{
 					"path": "sources/showcase/island/trees-cards.json",
-					"bytes": 1169,
-					"sha256": "f2a97b5f34c0e9d7ecf55e387b1a767e0f4b904125dd465bb21f8fe75a787616"
+					"bytes": 1349,
+					"sha256": "b1bae985eee3f89576738a070e9690e2d2a2286a1bb4d1e4982243077cc6a8de"
 				},
 				{
 					"path": "sources/showcase/island/trees.glb",
-					"bytes": 3052220,
-					"sha256": "0bad64cf1deefa3652177a13cbc2e9513d0d40b7d348b4b6fec83f8239fe5785"
+					"bytes": 3208976,
+					"sha256": "219cb2268033d85c1c830c3fed976e4710f14d221e25ce724536be8bcb09323a"
 				}
 			]
 		},
@@ -7260,7 +7260,7 @@
 		{
 			"id": "showcase/island-props",
 			"title": "Island harbour and beach props",
-			"purpose": "The harbour and beach props of the engine's island showcase scene: a sailing yacht with a coachroof, mast, boom and furled sail, an open fishing boat with thwarts and an outboard, five boulders and broken stones, a canvas parasol, a timber sun lounger and a harbour bench, with painted gelcoat, teak, canvas, metal, glazing and stone textures",
+			"purpose": "The harbour and beach props of the engine's island showcase scene: a sailing yacht with a coachroof, mast, boom and furled sail, an open fishing boat with thwarts and an outboard, five boulders and broken stones, canvas parasols, timber sun loungers with cushions and towels, and a harbour bench, with painted gelcoat, teak, canvas, metal, glazing and stone textures",
 			"authors": [
 				{
 					"name": "null3D contributors"
@@ -7280,8 +7280,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/island-props/props.glb",
-					"bytes": 502404,
-					"sha256": "e2b56a77835ccacc7c3d10fc3a8919e8cf110f0884aa1557482f54802895b1be"
+					"bytes": 768064,
+					"sha256": "9bab2ed529b7a5c816600e2d380e3bafd1118d34e4cbfaa972589c9ec3132148"
 				}
 			]
 		},

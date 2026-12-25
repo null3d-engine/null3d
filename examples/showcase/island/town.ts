@@ -18,9 +18,11 @@ import {
 } from '@null3d/engine';
 import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engine/ground';
 import type { TerrainGround } from '@null3d/terrain';
+import type { Wind } from '@null3d/wind';
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
+import { createSway, type Sway } from '../../lib/sway';
 import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
 import {
 	hewnBlock,
@@ -115,6 +117,7 @@ import {
 	facedGround,
 	faceHeight,
 	faceSpan,
+	fillSpots,
 	groundHeight,
 	HOLES,
 	inPlot,
@@ -138,16 +141,22 @@ import {
 	slopeAt,
 	stairTreads,
 	type TerraceWall,
+	type TreeSpot,
 	terraceWalls,
+	treeSpots,
 	VERGE_DROP,
 	WALL_EDGE,
 	wayOf,
 } from './plan';
 import {
 	loadProps,
+	loungerModels,
 	loungerStands,
 	type ModelStanding,
 	PROPS_MODEL,
+	parasolCloth,
+	parasolModels,
+	parasolStands,
 	replaceBatch,
 	replaceWithForms,
 	standsOf,
@@ -2439,6 +2448,12 @@ const SQUARE_BEDS = [
 	[14, 11],
 ] as const;
 const BED_RADIUS = 2.6;
+/** The fountain's round steps, each one's radius and its height over the paving, and the basin wall's radius. */
+const FOUNTAIN_STEPS = [
+	[6.4, 0.22],
+	[5.4, 0.44],
+] as const;
+const FOUNTAIN_WALL = 4.2;
 
 function createSquare(
 	ctx: SketchContext,
@@ -2499,11 +2514,8 @@ function createSquare(
 	const stone: Color = [0.62, 0.54, 0.42];
 	const masonry = build();
 	const { basin, bowl, basinAbove } = FOUNTAIN_WATER;
-	const steps = [
-		[6.4, 0.22],
-		[5.4, 0.44],
-	] as const;
-	const wall = 4.2;
+	const steps = FOUNTAIN_STEPS;
+	const wall = FOUNTAIN_WALL;
 	for (const [k, [radius, height]] of steps.entries()) {
 		const foot = k === 0 ? -0.1 : (steps[k - 1] as readonly [number, number])[1];
 		const inner = steps[k + 1]?.[0] ?? wall;
@@ -4342,7 +4354,10 @@ export function parkLawns() {
 				if (inside < LAWN_EDGE_FADE && edgeHash(px, pz) > inside / LAWN_EDGE_FADE) return false;
 				if (hypot(px - (x + 3), pz - (z + 2)) < GAZEBO_CLEAR) return false;
 				// The points along a walk stand about 2 m apart, so this also covers the walk between them.
-				return !paths.some((p) => hypot(px - p.x, pz - p.z) < p.clear);
+				// Tufts creep over the gravel in places and stand back in others, so the edge is ragged.
+				const creep =
+					WALK_CREEP * (noise.fbm2(px * 0.9 + 19, pz * 0.9, 2) + 0.9 * edgeHash(px, pz) - 0.2);
+				return !paths.some((p) => hypot(px - p.x, pz - p.z) < p.clear - creep);
 			},
 		};
 	});
@@ -4374,14 +4389,16 @@ function standIn(into: Build, from: Build, { x, y, z, yaw }: ParkSeat): void {
 
 /** How far the lawn's blades stand over the edge of a walk, and how far they keep from a gazebo, in meters. */
 const BLADES_OVER_WALK = 0.15;
+/** How far the grass creeps over a walk's gravel where it grows best, in meters. */
+const WALK_CREEP = 0.55;
 const GAZEBO_CLEAR = 5.1;
 /** The last stretch of a lawn, in meters, over which its cover and its colour fade into the ground. */
 const LAWN_EDGE_FADE = 0.5;
 
 /** The colors of a lawn's grass, of the parts that the summer dried, and of the apron past it. */
-const LAWN: Color = [0.078, 0.112, 0.036];
-const LAWN_STRAW: Color = [0.2, 0.17, 0.075];
-const LAWN_APRON: Color = [0.07, 0.095, 0.034];
+const LAWN: Color = [0.07, 0.101, 0.044];
+const LAWN_STRAW: Color = [0.155, 0.142, 0.072];
+const LAWN_APRON: Color = [0.064, 0.088, 0.039];
 
 /** The color of a park's lawn at a place, which fades into the apron at the lawn's rim. */
 function lawnColor({ x, z, shape }: Pick<ParkPlan, 'x' | 'z' | 'shape'>, px: number, pz: number) {
@@ -4537,12 +4554,46 @@ function createKeeps(ctx: SketchContext, surfaces: Surfaces): Object3D[] {
 	);
 }
 
-/** The rocks of the coast: angular boulders in several sizes, tumbled below the cliffs and offshore. */
-function createRocks(ctx: SketchContext): InstanceBatch {
-	const { scene, geometry } = ctx;
+/** How far a boulder reaches from its middle at a scale of 1, in meters. */
+const BOULDER_REACH = 1.5;
+/** The soil that a boulder leaves free around a trunk, in meters. */
+const TRUNK_SOIL = 0.6;
+
+/** Tells whether a tree's trunk stands within a distance of a place, so that no tree grows out of a rock. */
+export function nearTrunk(): (x: number, z: number, reach: number) => boolean {
+	const side = 8;
+	const cells = new Map<string, TreeSpot[]>();
+	for (const spot of [...treeSpots(), ...fillSpots()]) {
+		const key = `${Math.floor(spot.x / side)},${Math.floor(spot.z / side)}`;
+		const list = cells.get(key);
+		if (list) list.push(spot);
+		else cells.set(key, [spot]);
+	}
+	return (x, z, reach) => {
+		const room = reach + TRUNK_SOIL;
+		for (let i = Math.floor((x - room) / side); i <= Math.floor((x + room) / side); i++)
+			for (let j = Math.floor((z - room) / side); j <= Math.floor((z + room) / side); j++)
+				for (const spot of cells.get(`${i},${j}`) ?? [])
+					if (hypot(x - spot.x, z - spot.z) < room) return true;
+		return false;
+	};
+}
+
+/** One boulder of the coast: its place on the ground, its turn and its scale along each axis. */
+interface CoastRock {
+	readonly x: number;
+	readonly y: number;
+	readonly z: number;
+	readonly scale: number;
+	readonly turn: number;
+	readonly scales: readonly [number, number, number];
+}
+
+/** The places of the coast's boulders, in several sizes, tumbled below the cliffs and offshore. */
+export function coastRocks(): CoastRock[] {
 	const next = random(1009);
-	const rocks: { x: number; y: number; z: number; scale: number }[] = [];
-	for (let k = 0; k < 260000 && rocks.length < 6000; k++) {
+	const heaps: { x: number; y: number; z: number; scale: number }[] = [];
+	for (let k = 0; k < 260000 && heaps.length < 6000; k++) {
 		const x = (next() * 2 - 1) * 800;
 		const z = (next() * 2 - 1) * 560;
 		const d = inland(x, z);
@@ -4558,7 +4609,7 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 		const heap = noise.fbm2(x * 0.03 + 8, z * 0.03, 2) > -0.04;
 		if (!heap && next() > 0.3) continue;
 		const size = next();
-		rocks.push({
+		heaps.push({
 			x,
 			y: groundHeight(x, z),
 			z,
@@ -4571,6 +4622,26 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 				: 0.4 + size * 0.7,
 		});
 	}
+	// Each rock is flattened and stretched its own way, so the coast shows ledges and not beads.
+	const shaped = heaps.map((rock) => ({
+		...rock,
+		turn: next() * 6.3,
+		scales: [
+			rock.scale * (0.9 + next() * 0.9),
+			rock.scale * (0.45 + next() * 0.5),
+			rock.scale * (0.8 + next() * 0.7),
+		] as const,
+	}));
+	const rooted = nearTrunk();
+	return shaped.filter(
+		({ x, z, scales }) => !rooted(x, z, Math.max(scales[0], scales[2]) * BOULDER_REACH),
+	);
+}
+
+/** Stands the rocks of the coast, the crowns' knobs and the cuts: angular boulders in one batch. */
+function createRocks(ctx: SketchContext): InstanceBatch {
+	const { scene, geometry } = ctx;
+	const rocks = coastRocks();
 	const loose = [...knobPlan().rocks, ...cutStones()];
 	const batch = scene.createInstances(
 		geometry.fromArrays(finish(boulder())),
@@ -4583,25 +4654,8 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 		},
 	);
 	rocks.forEach((rock, k) => {
-		row(
-			batch,
-			k,
-			rock.x,
-			Math.max(rock.y, -1.4) + rock.scale * 0.1,
-			rock.z,
-			next() * 6.3,
-			undefined,
-			rock.scale,
-		);
-		// Each rock is flattened and stretched its own way, so the coast shows ledges and not beads.
-		batch.scales.set(
-			[
-				rock.scale * (0.9 + next() * 0.9),
-				rock.scale * (0.45 + next() * 0.5),
-				rock.scale * (0.8 + next() * 0.7),
-			],
-			k * 3,
-		);
+		row(batch, k, rock.x, Math.max(rock.y, -1.4) + rock.scale * 0.1, rock.z, rock.turn);
+		batch.scales.set(rock.scales, k * 3);
 	});
 	loose.forEach((stone, n) => {
 		const k = rocks.length + n;
@@ -4989,6 +5043,8 @@ export interface TownOptions {
 	readonly load?: LoadGltfOptions;
 	/** The ground, whose grass and earth climb the foot of the town's walls. */
 	readonly ground?: TerrainGround;
+	/** The island's wind, which moves the parasols' cloth. */
+	readonly wind: Wind;
 }
 
 /** The meters round the town's middle that the picture of its ground covers, and its samples. */
@@ -5253,7 +5309,7 @@ export interface Town {
 	 * answers the same promise.
 	 */
 	settle(): Promise<SettledTown>;
-	/** Moves the fountain's water to a time in seconds. */
+	/** Moves the fountain's water and the parasols' cloth to a time in seconds. */
 	update(time: number): void;
 }
 
@@ -5320,7 +5376,7 @@ function createWallStones(
 }
 
 /** Draws everything that the town plan places, apart from its trees. */
-export function createTown(ctx: SketchContext, options: TownOptions = {}): Town {
+export function createTown(ctx: SketchContext, options: TownOptions): Town {
 	const { scene, geometry, materials } = ctx;
 	const waiting: Parameters<Surfaces['later']>[] = [];
 	const surfaces: Surfaces = {
@@ -5464,11 +5520,15 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			coast,
 		},
 	};
+	const sway = createSway(ctx, { wind: options.wind });
 	let settled: Promise<SettledTown> | undefined;
 	return {
-		update: square.fountain.update,
+		update(time) {
+			square.fountain.update(time);
+			sway.update();
+		},
 		settle: () =>
-			(settled ??= settleLandmarks(ctx, kit, night, waiting, options).then((failure) => ({
+			(settled ??= settleLandmarks(ctx, kit, night, waiting, sway, options).then((failure) => ({
 				night,
 				failure,
 			}))),
@@ -5638,6 +5698,7 @@ async function settleLandmarks(
 	kit: KitLandmarks,
 	night: Nightwork,
 	waiting: readonly Parameters<Surfaces['later']>[],
+	sway: Sway,
 	{ load, ground }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
@@ -5837,12 +5898,10 @@ async function settleLandmarks(
 		const spots = standsOf(kit.props.parasols);
 		if (props.parasol && props.lounger)
 			swap(kit.props.parasols, [
-				{ model: props.parasol, options: { castShadows: true, tint: ['canvas'] } },
-				{
-					model: props.lounger,
-					stands: loungerStands(spots, groundHeight),
-					options: { castShadows: true },
-				},
+				...parasolModels(props, parasolStands(spots), (part, glow) =>
+					parasolCloth(sway, part, glow),
+				),
+				...loungerModels(props, loungerStands(spots, groundHeight)),
 			]);
 	}
 	return failure;

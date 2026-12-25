@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
 	LEVELED_FORMS,
 	LOUNGER_OFFSETS,
+	loungerSets,
 	loungerStands,
 	PROP_FORMS,
 	PROPS_MODEL,
@@ -49,12 +50,13 @@ describe('the island prop models', () => {
 			expect(row.parts).toEqual([...PROP_FORMS[row.form as PropForm]]);
 	});
 
-	it('levels the boats and the boulders, and leaves the small props whole', () => {
+	it('levels the boats, the boulders and the parasols, and leaves the other props whole', () => {
 		const leveled = scriptRows()
 			.filter((row) => row.leveled)
 			.map((row) => row.form);
 		expect(leveled).toEqual([...LEVELED_FORMS]);
-		for (const form of LEVELED_FORMS) expect(form).toMatch(/^(yacht|skiff|rock-)/);
+		for (const form of LEVELED_FORMS)
+			expect(form).toMatch(/^(yacht|skiff|rock-|parasol|lounger|towel)/);
 	});
 
 	it('carries the three boulder forms', () => {
@@ -76,20 +78,34 @@ describe('the island prop models', () => {
 		const stands = loungerStands(spots);
 		expect(stands.length).toBe(spots.length * LOUNGER_OFFSETS.length);
 		const [near, far] = stands as [(typeof stands)[number], (typeof stands)[number]];
-		expect(near).toEqual({ x: 9.1, y: 0.5, z: 19, yaw: 0, size: 1 });
-		expect(far.z).toBeCloseTo(20.45, 6);
+		expect(near).toEqual({ x: 9.32, y: 0.5, z: 20.12, yaw: 0, size: 1 });
+		expect(far.x).toBeCloseTo(10.68, 6);
 		const [turned, turnedBack] = stands.slice(2) as [
 			(typeof stands)[number],
 			(typeof stands)[number],
 		];
-		expect(turned.x).toBeCloseTo(-5, 6);
-		expect(turned.z).toBeCloseTo(8.9, 6);
-		expect(turnedBack.x).toBeCloseTo(-3.55, 6);
-		expect(turnedBack.z).toBeCloseTo(8.9, 6);
+		expect(turned.x).toBeCloseTo(-3.88, 6);
+		expect(turned.z).toBeCloseTo(8.68, 6);
+		expect(turnedBack.x).toBeCloseTo(-3.88, 6);
+		expect(turnedBack.z).toBeCloseTo(7.32, 6);
 		expect(stands[0]?.yaw).toBe(0);
 		expect(stands[1]?.yaw).toBe(0);
 		expect(stands[2]?.yaw).toBeCloseTo(Math.PI / 2, 6);
 		expect(stands[3]?.yaw).toBeCloseTo(Math.PI / 2, 6);
+	});
+
+	it('stands every lounger once, and lays cushions and towels only on loungers', () => {
+		const spots = Array.from({ length: 200 }, (_, k) => ({ x: k * 3.3, y: 0, z: k * 1.7, yaw: 0 }));
+		const stands = loungerStands(spots);
+		const sets = loungerSets(stands);
+		expect(sets.raised.length + sets.flat.length).toBe(stands.length);
+		const cushions = sets.raisedCushions.length + sets.flatCushions.length;
+		expect(cushions).toBeGreaterThan(stands.length * 0.75);
+		expect(cushions).toBeLessThan(stands.length);
+		const at = ({ x, z }: { x: number; z: number }) => `${x},${z}`;
+		const cushioned = new Set([...sets.raisedCushions, ...sets.flatCushions].map(at));
+		expect(sets.towels.length).toBeGreaterThan(0);
+		for (const towel of sets.towels) expect(cushioned.has(at(towel))).toBe(true);
 	});
 
 	it('reads a code-built batch as stands, with its turn, scale and tint', () => {

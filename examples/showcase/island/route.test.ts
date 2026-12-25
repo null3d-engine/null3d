@@ -101,7 +101,7 @@ function measureRound(
  * crown's foot and top, and its trunk's radius.
  */
 const TREES: Record<number, readonly [crown: number, foot: number, top: number, trunk: number]> = {
-	[CYPRESS]: [2.2, 0, 13.3, 0.5],
+	[CYPRESS]: [1.25, 0, 13.6, 0.5],
 	[UMBRELLA]: [7.1, 7, 13.9, 0.6],
 	[OLIVE]: [4.6, 2.4, 7, 0.6],
 	[OAK]: [5.1, 3.4, 10.4, 0.6],

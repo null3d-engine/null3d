@@ -92,6 +92,36 @@ def canvas_texture(size, rng):
     return np.clip(colour, 0, 1)
 
 
+def awning_texture(size, rng):
+    """
+    A parasol's cloth over two of its panels: across them runs u, and v runs from the hub to the hem.
+    A doubled seam with its stitches lies along each rib and over the hem. The sun has bleached the
+    panels' open middles, and rain, sand and hands have left stains, the most near the hem.
+    Returns the color and the height.
+    """
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    panel = (xx * 2) % 1.0
+    # The distance to the nearest rib, in meters on a panel that is wide at the hem and ends at the hub.
+    rib = np.minimum(panel, 1 - panel) * 1.12 * np.maximum(yy, 0.05)
+    seam = smoothstep(0.017, 0.012, rib) + (smoothstep(0.012, 0.007, np.abs(yy - AWNING_HEM)))
+    seam = np.clip(seam + smoothstep(0.975, 0.985, yy), 0, 1)
+    stitch = smoothstep(0.0035, 0.001, np.abs(rib - 0.0105)) * (np.sin(yy * size * 1.05) > -0.2)
+    thread = np.repeat(rng.random((size, 1)), size, 1) + np.repeat(rng.random((1, size)), size, 0) - 1
+    weave = np.sin(xx * size * math.pi / 2) * np.sin(yy * size * math.pi / 2)
+    fold = fbm(size, size, 3, 14, rng, 4) - 0.5
+    open_ = smoothstep(0.0, 0.3, rib) * smoothstep(0.05, 0.4, yy) * (1 - 0.6 * smoothstep(0.8, 1.0, yy))
+    blotch = fbm(size, size, 3, 3, rng, 3)
+    # A dried puddle is a little darker, the most toward its edge.
+    ring = smoothstep(0.6, 0.64, blotch) * (1 - 0.6 * smoothstep(0.64, 0.74, blotch))
+    grime = smoothstep(0.35, 0.75, fbm(size, size, 9, 5, rng, 4)) * smoothstep(0.62, 1.0, yy)
+    dirt = np.clip(0.32 * ring + grime + 0.5 * smoothstep(0.14, 0.02, yy), 0, 1)
+    tone = 0.84 + 0.11 * open_ + 0.05 * thread + 0.02 * weave + 0.06 * fold - 0.09 * seam - 0.12 * stitch
+    color = np.array([1.0, 0.99, 0.96])[None, None] * tone[..., None]
+    color = color * (1 - 0.22 * dirt[..., None] * np.array([0.8, 1.0, 1.35])[None, None])
+    height = 0.5 + 0.3 * fold + 0.05 * weave + 0.05 * thread + 0.12 * seam - 0.08 * stitch
+    return np.clip(color, 0, 1), np.clip(height, 0, 1)
+
+
 def metal_texture(size, rng):
     """Brushed aluminium: a cool grey with fine streaks along v and slight clouding."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
@@ -138,8 +168,9 @@ def stone_texture(size, rng):
 
 
 def make_materials(rng):
-    """The six materials that the props share, each with the maps it needs."""
+    """The materials that the props share, each with the maps it needs."""
     stone_colour, stone_height, stone_rough = stone_texture(512, rng)
+    awning, awning_height = awning_texture(512, rng)
     return {
         'gelcoat': material(
             'props-gelcoat', image('props-gelcoat', gelcoat_texture(256, rng)), roughness=1.0
@@ -147,6 +178,10 @@ def make_materials(rng):
         'teak': material('props-teak', image('props-teak', teak_texture(256, rng)), roughness=1.0),
         'canvas': material(
             'props-canvas', image('props-canvas', canvas_texture(256, rng)), roughness=0.92
+        ),
+        'awning': material(
+            'props-awning', image('props-awning', awning),
+            image('props-awning-normal', half(normal_map(awning_height, 1.6)), 'Non-Color'), roughness=0.92
         ),
         'metal': material(
             'props-metal', image('props-metal', metal_texture(256, rng)), roughness=0.42
@@ -170,6 +205,8 @@ def make_materials(rng):
 # ---------------------------------------------------------------------------------------------
 
 WHITE = (1.0, 1.0, 1.0)
+# How far down a parasol's cloth picture its hem starts, as a share of the picture.
+AWNING_HEM = 0.9
 DECK = (0.92, 0.9, 0.86)
 INTERIOR = (0.62, 0.6, 0.56)
 NAVY = (0.05, 0.11, 0.24)
@@ -205,15 +242,16 @@ def _average(points):
 class Geo:
     """Faces of one material, in the scene's coordinates, drawn into a Builder in Blender's axes."""
 
-    def __init__(self):
-        self.builder = Builder(sway=False)
+    def __init__(self, sway=False):
+        """`sway` true gives each vertex a weight and a phase, for a cloth that the wind moves."""
+        self.builder = Builder(sway=sway)
 
-    def vertex(self, p, uv, color, normal):
+    def vertex(self, p, uv, color, normal, sway=(0.0, 0.0)):
         return self.builder.vertex(
-            (p[0], -p[2], p[1]), uv, color, (normal[0], -normal[2], normal[1])
+            (p[0], -p[2], p[1]), uv, color, (normal[0], -normal[2], normal[1]), sway
         )
 
-    def face(self, points, color, tile=1.0, normal=None, uvs=None, normals=None, shade=1.0):
+    def face(self, points, color, tile=1.0, normal=None, uvs=None, normals=None, shade=1.0, sways=None):
         """
         A face, counter-clockwise seen from outside. A given `normal` also turns the points' order
         right, so a caller may name them in any order, and the normals with them. Its texture
@@ -224,7 +262,9 @@ class Geo:
         turned = _cross(_sub(points[1], points[0]), _sub(points[2], points[0]))
         if normal is not None and _dot(turned, normal) < 0:
             points = tuple(reversed(points))
+            uvs = None if uvs is None else list(reversed(uvs))
             normals = None if normals is None else list(reversed(normals))
+            sways = None if sways is None else list(reversed(sways))
         n = normal or (_average(normals) if normals else _unit(turned))
         n = _unit(n)
         if abs(n[0]) >= abs(n[1]) and abs(n[0]) >= abs(n[2]):
@@ -237,7 +277,7 @@ class Geo:
         for k, p in enumerate(points):
             uv = uvs[k] if uvs is not None else (_dot(p, u_axis) / tile, _dot(p, v_axis) / tile)
             corner = tuple(c * shade for c in color)
-            ids.append(self.vertex(p, uv, corner, normals[k] if normals else n))
+            ids.append(self.vertex(p, uv, corner, normals[k] if normals else n, sways[k] if sways else (0.0, 0.0)))
         self.builder.face(*ids)
         return n
 
@@ -746,48 +786,282 @@ def rock_e(model, detail):
 # ---------------------------------------------------------------------------------------------
 
 
-def parasol(model, detail):
-    """A canvas beach parasol on a timber pole, its rim scalloped as real canvas sags."""
+def parasol(model, detail, striped=False):
+    """
+    A canvas beach parasol on a timber pole: the canvas hangs between eight ribs, over a hem that is
+    cut in scallops, and a stretcher props each rib. The wind moves the hem most halfway between two
+    ribs, and the ribs hold it still. `striped` puts every second panel in a part of its own, for a
+    cloth of two colors.
+    """
     pole = model.shape('pole', 'teak')
-    canvas = model.shape('canvas', 'canvas')
-    sides = 12
+    canvas = model.shape('canvas', 'awning', True)
+    other = model.shape('panel', 'awning', True) if striped else canvas
+    ribs = 8
+    steps = (6, 3, 1)[detail]
+    across = ribs * steps
     hub = Vector((0, 2.60, 0))
-    mid_ring, rim_ring = [], []
-    for k in range(sides):
-        a = TAU * k / sides
-        mid_ring.append(Vector((math.sin(a) * 0.56, 2.30, math.cos(a) * 0.56)))
-        scallop = 0.0 if k % 2 else 1.0
-        rim_ring.append(Vector((math.sin(a) * (1.40 + 0.04 * scallop),
-                                2.02 + 0.06 * scallop, math.cos(a) * (1.40 + 0.04 * scallop))))
-    top_centre = (0.0, 2.05, 0.0)
 
-    def panel(points, shade):
-        n = face_out(canvas, points, top_centre, WHITE, 0.45, shade)
-        # The underside shows from below, so it draws its own darker face the other way.
-        canvas.face(list(reversed(points)), WHITE, 0.45, normal=(-n[0], -n[1], -n[2]),
-                    shade=shade * 0.72)
+    def slack(k):
+        # Tight at a rib, and loosest halfway to the next one.
+        return math.sin(math.pi * (k % steps) / steps)
 
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        panel([hub, mid_ring[k], mid_ring[k2]], 1.0)
-        panel([mid_ring[k], rim_ring[k], rim_ring[k2], mid_ring[k2]], 1.0)
-    tube(pole, [(0, 0, 0), (0, 2.58, 0)], [0.034, 0.030], 6, WHITE, 0.8)
-    tube(pole, [(0, 2.58, 0), (0, 2.74, 0)], [0.030, 0.018], 5, WHITE, 0.5, caps=(False, True))
+    def at(k, share, drop=0.0):
+        a = TAU * (k % across) / across
+        r = 1.46 * share * (1 - 0.075 * slack(k))
+        y = 2.60 - 0.55 * share ** 1.15 - 0.045 * slack(k) * share - drop
+        return Vector((math.sin(a) * r, y, math.cos(a) * r))
+
+    def hem(k):
+        return 0.06 + 0.075 * slack(k)
+
+    def hem_normal_at(k):
+        # The hem hangs, so it faces out, and bows a little between its ribs.
+        middle = (math.floor(k / steps) + 0.5) * steps
+        a = TAU * (k + (0 if steps == 1 else 0.6 * (k - middle) / steps * steps / 3)) / across
+        return _unit((math.sin(a), 0.12, math.cos(a)))
+
+    def normal_at(k, share):
+        # The slope of the cloth along and across it, so the light runs smoothly over a panel's sag.
+        # Each panel keeps its own slope at its ribs, where the cloth bends over the wood.
+        step = 0.25
+        inner, outer = at(k, max(share - 0.1, 0.02)), at(k, share)
+        a = TAU * k / across
+        n = Vector((math.sin(a) * 0.38, 0.92, math.cos(a) * 0.38))
+        run = outer - inner
+        if run.length > 1e-6:
+            side = Vector((math.cos(a), 0, -math.sin(a)))
+            n = Vector(_unit(_cross(tuple(run), tuple(side))))
+            n = n if n.y > 0 else -n
+        middle = (math.floor(k / steps) + 0.5) * steps
+        lean = 0.0 if steps == 1 else step * (k - middle) / steps * share
+        return _unit(tuple(n - Vector((math.cos(a), 0, -math.sin(a))) * lean))
+
+    def sheet(geo, k, shares, shade):
+        """One step of a panel between two distances from the hub. It draws from both sides, and the sun shines through."""
+        # The two edges of a panel are its ribs, so its picture starts at one and ends at the next.
+        near, far = shares
+        points, uvs, normals, sways = [], [], [], []
+        first = k // steps
+        for i, share, drop in ((k, near, 0), (k + 1, near, 0), (k + 1, far, 0), (k, far, 0)) if far <= 1 else (
+            (k, 1, 0), (k + 1, 1, 0), (k + 1, 1, 1), (k, 1, 1)
+        ):
+            if share == 0 and i != k:
+                continue
+            u = 0.5 * ((first % 2) + (i - first * steps) / steps)
+            loose = 0.0 if i % steps == 0 else slack(i)
+            points.append(at(i, share, hem(i) if drop else 0.0) if share else hub)
+            uvs.append((u if share else u + 0.25 / steps, 0.99 if drop else AWNING_HEM * share))
+            # Within a panel the slope is read a little inside its edges.
+            inside = min(max(i, first * steps + 0.001), (first + 1) * steps - 0.001)
+            normals.append(hem_normal_at(inside) if far > 1 else normal_at(inside, max(share, 0.1)))
+            sways.append((loose * (1.0 if drop else 0.3 * share ** 3), (first * 0.37) % 1.0))
+        geo.face(points, WHITE, 1.0, _unit(_average(normals)), uvs, normals, shade, sways)
+
+    for k in range(across):
+        # Every second panel is cut from cloth a shade paler, so the ribs read from afar.
+        odd = (k // steps) % 2 == 1
+        geo, tone = (other, 1.0) if odd else (canvas, 1.0 if striped else 0.9)
+        sheet(geo, k, (0, 0.5), tone)
+        sheet(geo, k, (0.5, 1), tone)
+        if detail < 2:
+            sheet(geo, k, (1, 2), tone * 0.94)
+    if detail == 0:
+        for rib in range(ribs):
+            k = rib * steps
+            tube(pole, [(0, 2.555, 0), tuple(at(k, 0.5, 0.022)), tuple(at(k, 0.99, 0.018))],
+                 [0.011, 0.010, 0.007], 3, WHITE, 0.8, caps=(False, False))
+            tube(pole, [(0, 1.98, 0), tuple(at(k, 0.52, 0.03))], [0.009, 0.008], 3, WHITE, 0.8,
+                 caps=(False, False))
+        tube(pole, [(0, 1.93, 0), (0, 2.03, 0)], [0.05, 0.05], 6, WHITE, 0.6)
+    tube(pole, [(0, -0.3, 0), (0, 2.58, 0)], [0.034, 0.030], (6, 5, 3)[detail], WHITE, 0.8)
+    tube(pole, [(0, 2.58, 0), (0, 2.74, 0)], [0.030, 0.018], (5, 4, 3)[detail], WHITE, 0.5,
+         caps=(False, True))
+
+
+def parasol_striped(model, detail):
+    """A parasol whose every second panel is of another cloth."""
+    parasol(model, detail, True)
+
+
+# A lounger's measures in meters: half its width, its ends along z, the hinge of its back, the height
+# of its rails' top, and the length and the slope of a raised back.
+LOUNGER_HALF = 0.34
+LOUNGER_FOOT, LOUNGER_HEAD, LOUNGER_HINGE = -0.94, 0.94, 0.26
+LOUNGER_TOP = 0.31
+LOUNGER_BACK, LOUNGER_SLOPE = 0.70, math.radians(41)
+
+
+def beam(geo, a, b, wide, high, color, tile=0.7, shade=1.0):
+    """A straight timber from `a` to `b`, `wide` across and `high` deep, with its top face up."""
+    a, b = Vector(a), Vector(b)
+    way = (b - a).normalized()
+    across = Vector((0, 1, 0)).cross(way)
+    across = across.normalized() if across.length > 1e-3 else Vector((1, 0, 0))
+    up = way.cross(across).normalized()
+    ends = [[p + across * u * wide / 2 + up * v * high / 2 for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for p in (a, b)]
+    centre = tuple((a + b) / 2)
+    for k in range(4):
+        j = (k + 1) % 4
+        # The grain runs along the timber, whichever way the timber lies.
+        turn = (across * (1 if k % 2 == 0 else 0) + up * (k % 2))
+        points = (ends[0][k], ends[0][j], ends[1][j], ends[1][k])
+        normal = (_average([tuple(p - Vector(centre)) for p in points]))
+        out = Vector(normal) - way * Vector(normal).dot(way)
+        geo.face([tuple(p) for p in points], color, tile, normal=tuple(out.normalized()),
+                 uvs=[(p.dot(turn) / tile, p.dot(way) / tile) for p in points], shade=shade)
+    for end in ends:
+        face_out(geo, [tuple(p) for p in end], centre, color, tile, shade)
+
+
+def lounger_frame(model, detail, slope):
+    """
+    A lounger's timber: two rails on four legs, slats across them, and a back of its own two rails and
+    slats that turns on the hinge by `slope` and rests on a strut when it is raised.
+    """
+    frame = model.shape('frame', 'teak')
+    top, half = LOUNGER_TOP, LOUNGER_HALF
+    lift = Vector((0, math.sin(slope), math.cos(slope)))
+    hinge = Vector((0, top, LOUNGER_HINGE))
+    for side in (-1, 1):
+        x = side * (half - 0.022)
+        beam(frame, (x, top - 0.035, LOUNGER_FOOT), (x, top - 0.035, LOUNGER_HEAD), 0.044, 0.07, WHITE)
+        for z in (LOUNGER_FOOT + 0.14, LOUNGER_HEAD - 0.16):
+            frame.box(x - 0.024, -0.04, z - 0.03, x + 0.024, top - 0.07, z + 0.03, WHITE, 0.6, top=False)
+        inner = Vector((side * (half - 0.075), 0, 0))
+        if slope > 0.05:
+            beam(frame, tuple(hinge + inner), tuple(hinge + inner + lift * LOUNGER_BACK), 0.036, 0.034, WHITE)
+            if detail == 0:
+                beam(frame, tuple(hinge + inner + lift * 0.44), (inner.x, top - 0.05, LOUNGER_HINGE + 0.56), 0.026, 0.026, WHITE)
+    if detail == 2:
+        slab(frame, [(-half + 0.04, top, LOUNGER_FOOT), (half - 0.04, top, LOUNGER_FOOT),
+                     (half - 0.04, top, LOUNGER_HINGE), (-half + 0.04, top, LOUNGER_HINGE)], 0.02, WHITE, 0.7)
+        ends = [hinge, hinge + lift * LOUNGER_BACK]
+        slab(frame, [tuple(ends[0] + Vector((-half + 0.06, 0, 0))), tuple(ends[0] + Vector((half - 0.06, 0, 0))),
+                     tuple(ends[1] + Vector((half - 0.06, 0, 0))), tuple(ends[1] + Vector((-half + 0.06, 0, 0)))], 0.02, WHITE, 0.7)
+        return
+    # The slats lie apart, so an empty lounger shows the sand between them.
+    seats, backs = (12, 7) if detail == 0 else (6, 4)
+    for k in range(seats):
+        z = LOUNGER_FOOT + 0.05 + (LOUNGER_HINGE - LOUNGER_FOOT - 0.08) * k / (seats - 1)
+        beam(frame, (-half + 0.03, top + 0.004, z), (half - 0.03, top + 0.004, z), 0.062 if detail == 0 else 0.1, 0.018, WHITE, 0.7, 0.94 + 0.06 * (k % 2))
+    for k in range(backs):
+        middle = hinge + lift * (0.05 + (LOUNGER_BACK - 0.08) * k / (backs - 1)) + Vector((0, math.cos(slope), -math.sin(slope))) * 0.021
+        beam(frame, tuple(middle + Vector((-half + 0.05, 0, 0))), tuple(middle + Vector((half - 0.05, 0, 0))), 0.062 if detail == 0 else 0.1, 0.018, WHITE, 0.7, 0.94 + 0.06 * (k % 2))
+
+
+def pillow(geo, start, way, length, half, thick, detail, dent):
+    """
+    A cushion on a slanted bed: from `start` along `way`, `length` long, `half` to each side and
+    `thick` high, with round edges, a seam corded with piping around its waist, and a soft hollow
+    where people lie, `dent` deep.
+    """
+    start, way = Vector(start), Vector(way).normalized()
+    side = Vector((1, 0, 0))
+    up = way.cross(side).normalized()
+    if up.y < 0:
+        up = -up
+    across, along = ((8, 9), (4, 4), (1, 1))[detail]
+    # A row's places crowd toward the cushion's edges, where it curves.
+    ease = (lambda t: 0.5 - 0.5 * math.cos(math.pi * t)) if detail < 2 else (lambda t: t)
+
+    def at(u, v, face):
+        x, z = 2 * u - 1, 2 * v - 1
+        full = max(0.0, (1 - abs(x) ** 9) * (1 - abs(z) ** 14)) ** 0.3 if detail < 2 else 1.0
+        hollow = dent * math.exp(-(x / 0.55) ** 2 - ((z + 0.15) / 0.6) ** 2) * face
+        # Two tufted lines cross the cushion, where its filling is stitched down.
+        stitch = 0.012 * sum(math.exp(-((v - line) / 0.035) ** 2) for line in (0.34, 0.67)) if face > 0 and detail == 0 else 0.0
+        height = thick * (0.5 + 0.5 * face * full) - (hollow + stitch) * full
+        round_x, round_z = 1 - 0.03 * abs(z) ** 8, 1 - 0.012 * abs(x) ** 8
+        return start + side * (half * x * round_x) + way * (length * (0.5 + 0.5 * z * round_z)) + up * height
+
+    for face in (1, -1) if detail < 2 else (1,):
+        rows = [[at(ease(i / across), ease(j / along), face) for i in range(across + 1)] for j in range(along + 1)]
+        normals = []
+        for j in range(along + 1):
+            row = []
+            for i in range(across + 1):
+                du = rows[j][min(i + 1, across)] - rows[j][max(i - 1, 0)]
+                dv = rows[min(j + 1, along)][i] - rows[max(j - 1, 0)][i]
+                n = dv.cross(du)
+                n = n.normalized() if n.length > 1e-9 else up * face
+                row.append(tuple(n if n.dot(up) * face > 0 else -n))
+            normals.append(row)
+        for j in range(along):
+            for i in range(across):
+                cells = ((j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i))
+                points = [tuple(rows[r][c]) for r, c in cells]
+                uvs = [(rows[r][c].x / 0.45, (rows[r][c] - start).dot(way) / 0.45) for r, c in cells]
+                geo.face(points, WHITE, 0.45, normal=tuple(up * face), uvs=uvs, normals=[normals[r][c] for r, c in cells])
+    if detail == 2:
+        corners = [at(u, v, 1) for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        for k in range(4):
+            p, q = corners[k], corners[(k + 1) % 4]
+            face_out(geo, [tuple(p), tuple(q), tuple(q - up * thick), tuple(p - up * thick)],
+                     tuple(start + way * length / 2 + up * thick / 2), WHITE, 0.45, 0.92)
+    if detail == 0:
+        ring = [at(u, v, 0) for u, v in (
+            (0.02, 0.03), (0.0, 0.2), (0.0, 0.5), (0.0, 0.8), (0.02, 0.97), (0.3, 1.0), (0.7, 1.0), (0.98, 0.97),
+            (1.0, 0.8), (1.0, 0.5), (1.0, 0.2), (0.98, 0.03), (0.7, 0.0), (0.3, 0.0), (0.02, 0.03))]
+        tube(geo, [tuple(p) for p in ring], [0.0075] * len(ring), 4, (0.72, 0.72, 0.72), 0.3, caps=(False, False))
+
+
+def lounger_cushions(model, detail, slope):
+    """The seat's and the back's cushions, which meet at the hinge."""
+    fabric = model.shape('fabric', 'canvas')
+    half, rest = LOUNGER_HALF - 0.035, LOUNGER_TOP + 0.016
+    pillow(fabric, (0, rest, LOUNGER_FOOT + 0.03), (0, 0, 1), LOUNGER_HINGE - LOUNGER_FOOT - 0.05, half, 0.075, detail, 0.016)
+    way = Vector((0, math.sin(slope), math.cos(slope)))
+    up = Vector((0, math.cos(slope), -math.sin(slope)))
+    foot = Vector((0, LOUNGER_TOP, LOUNGER_HINGE)) + up * 0.033 + way * 0.03
+    pillow(fabric, tuple(foot), tuple(way), LOUNGER_BACK - 0.02, half, 0.07, detail, 0.012)
 
 
 def lounger(model, detail):
-    """A timber sun lounger with a canvas sling and a raised back."""
-    frame = model.shape('frame', 'teak')
-    fabric = model.shape('fabric', 'canvas')
-    for x in (-0.36, 0.30):
-        frame.box(x, 0.24, -0.92, x + 0.06, 0.30, 0.40, WHITE, 0.7)
-        frame.box(x, 0.10, 0.40, x + 0.06, 0.66, 0.46, WHITE, 0.7)
-    for x, z in ((-0.34, -0.80), (-0.34, 0.26), (0.32, -0.80), (0.32, 0.26)):
-        frame.box(x, 0, z, x + 0.05, 0.26, z + 0.05, WHITE, 0.6, top=False)
-    frame.box(-0.36, 0.20, -0.92, 0.36, 0.25, -0.86, WHITE, 0.6)
-    fabric.box(-0.31, 0.30, -0.90, 0.31, 0.335, 0.40, WHITE, 0.7)
-    slab(fabric, [(-0.31, 0.335, 0.40), (0.31, 0.335, 0.40),
-                  (0.31, 0.64, 0.88), (-0.31, 0.64, 0.88)], 0.035, WHITE, 0.7)
+    """A timber sun lounger with a raised back and two soft cushions."""
+    lounger_frame(model, detail, LOUNGER_SLOPE)
+    lounger_cushions(model, detail, LOUNGER_SLOPE)
+
+
+def lounger_flat(model, detail):
+    """The same lounger with its back let down."""
+    lounger_frame(model, detail, 0.0)
+    lounger_cushions(model, detail, 0.0)
+
+
+def towel(model, detail):
+    """
+    A beach towel laid askew over a lounger's foot end: it follows the cushion, falls over one side in
+    loose folds, and ends in a border of a darker stripe.
+    """
+    cloth = model.shape('fabric', 'canvas')
+    wide, long = ((12, 8), (6, 4), (4, 1))[detail]
+    top = LOUNGER_TOP + 0.016 + 0.079
+    edge = LOUNGER_HALF - 0.02
+
+    def at(i, j):
+        u, v = i / wide, j / long
+        # Along the towel's length: from the far edge of the cushion, over it and down the near side.
+        run = -0.2 + 1.02 * u
+        z = -0.78 + 0.62 * v + 0.1 * (u - 0.5)
+        ripple = 0.006 * math.sin(9 * v * math.pi / 2 + 3 * u) * (1 if detail < 2 else 0)
+        bend = 0.05
+        if run < edge - bend:
+            x, y = run, top + 0.003 + abs(ripple) - 0.017 * math.exp(-(run / 0.17) ** 2) * math.exp(-((z + 0.46) / 0.36) ** 2)
+        elif run < edge + bend * 0.57:
+            a = (run - edge + bend) / bend
+            x, y = edge - bend + math.sin(a) * bend, top - bend + math.cos(a) * bend + 0.004
+        else:
+            down = run - edge - bend * 0.57
+            fold = 0.022 * math.sin(v * math.pi * 5 + 0.6) * min(1.0, down / 0.2) if detail < 2 else 0.0
+            x, y = edge + 0.006 + 0.02 * min(1.0, down / 0.1) + fold, top - bend - down
+        return Vector((x, y, z + 0.02 * math.sin(4 * u)))
+
+    rows = [[at(i, j) for i in range(wide + 1)] for j in range(long + 1)]
+    for i in range(wide):
+        shade = 0.62 if i in (wide - 2,) and detail < 2 else 1.0
+        for j in range(long):
+            points = [rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]]
+            face_out(cloth, [tuple(p) for p in points], (-0.1, 0.1, -0.5), WHITE, 0.3, shade)
 
 
 def bench(model, detail):
@@ -821,8 +1095,11 @@ FORMS = (
     ('rock-c', rock_c, ('stone',), True),
     ('rock-d', rock_d, ('stone',), True),
     ('rock-e', rock_e, ('stone',), True),
-    ('parasol', parasol, ('canvas', 'pole'), False),
-    ('lounger', lounger, ('frame', 'fabric'), False),
+    ('parasol', parasol, ('canvas', 'pole'), True),
+    ('parasol-striped', parasol_striped, ('canvas', 'panel', 'pole'), True),
+    ('lounger', lounger, ('frame', 'fabric'), True),
+    ('lounger-flat', lounger_flat, ('frame', 'fabric'), True),
+    ('towel', towel, ('fabric',), True),
     ('bench', bench, ('timber', 'iron'), False),
 )
 
@@ -835,9 +1112,9 @@ class Model:
         self.parts = {}
         self.material_of = {}
 
-    def shape(self, part, material_name):
+    def shape(self, part, material_name, sway=False):
         self.material_of.setdefault(part, material_name)
-        return self.parts.setdefault(part, Geo())
+        return self.parts.setdefault(part, Geo(sway))
 
     def objects(self, name, level=None):
         suffix = '' if level is None else f'-{level}'
