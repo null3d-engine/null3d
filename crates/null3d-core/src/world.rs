@@ -258,6 +258,20 @@ impl WorldArrays {
     }
 }
 
+/// Frees the world output that waits in `retired` for the frame `frame`, each beside the frame that
+/// frees it. No reader holds a frame two before the one that begins.
+pub(crate) fn free_retired(retired: &mut Vec<(u32, [WorldArrays; 2])>, frame: u32) {
+    retired.retain_mut(|(free_at, buffers)| {
+        let keep = crate::frames::frame_after(*free_at, frame);
+        if !keep {
+            // A reader that still held these rows would now draw nothing, which the object growth
+            // and instance churn browser tests see, instead of rows that look right.
+            buffers.iter_mut().for_each(WorldArrays::hide_all);
+        }
+        keep
+    });
+}
+
 /// Read-only access to one frame parity's world arrays from another thread, such as the render
 /// worker. Reading is `unsafe`: the frame handoff in [`crate::snapshot`] decides when this
 /// parity is safe to read.

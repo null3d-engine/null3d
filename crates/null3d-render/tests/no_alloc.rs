@@ -726,7 +726,8 @@ fn sorted_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
 /// Records frames of a world spread over grid cells whose camera turns and moves, so each frame
 /// sees other cells. Every eighth frame a still object and a still row move into another cell and
 /// back, which builds the cell order again. The camera's path repeats every 24 frames, so the
-/// warm-up sees every view that later frames see. Returns what the frames after it allocated.
+/// warm-up sees every view that later frames see, and it outlasts the wait after which the arenas
+/// give back the room of the first frame's uploads. Returns what the frames after it allocated.
 fn spread_allocations<B: FrameBuilder>(renderer: B) -> u64 {
     let mut world = World::build_sized(renderer, 216);
     let batch = world.spread(200, 3000, 5);
@@ -750,7 +751,7 @@ fn spread_allocations<B: FrameBuilder>(renderer: B) -> u64 {
         }
         world.record(false);
     };
-    while world.frame < 60 {
+    while world.frame < 72 {
         step(&mut world);
     }
     CountingAllocator::arm();
