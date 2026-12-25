@@ -244,13 +244,14 @@ describe('the render loop', () => {
 		builds.left = 10;
 		Atomics.store(slots, Slot.FramesPublished, 1);
 		refresh(DISPLAY_HZ, 3);
-		// The report came within the line once the callbacks' work is left out.
+		// The report came within the line once the callbacks' work is left out. The timing starts
+		// within the first callback, after its copy, so the two callbacks after it count.
 		report(PROBE_STALL_MS + 100);
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
 		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
-		expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 80);
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 20);
 	});
 
 	it('draws nothing at a callback that finds no new frame', () => {
@@ -1085,12 +1086,21 @@ describe('BuildStallProbe', () => {
 			timings++;
 			return Promise.resolve(ms);
 		});
+		// The thread's own work, as a frame callback of `spent` ms on the page's clock.
+		let clock = 0;
+		const now = spyOn(performance, 'now').mockImplementation(() => clock);
+		const callback = (spent: number) => {
+			stall.beginWork();
+			clock += spent;
+			stall.endWork();
+		};
 		// Work before the timing is no part of it.
-		stall.worked(PROBE_STALL_MS);
+		callback(PROBE_STALL_MS);
 		stall.step();
 		// One timing runs at a time.
 		stall.step();
-		stall.worked(ownMs);
+		callback(ownMs);
+		now.mockRestore();
 		await Promise.resolve();
 		await Promise.resolve();
 		return [

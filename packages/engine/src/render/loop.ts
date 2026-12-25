@@ -139,6 +139,8 @@ export class BuildStallProbe {
 	private timing = false;
 	/** The ms of the thread's own work since the timing started. */
 	private own = 0;
+	/** When the frame callback that runs began, or the timing began within it, in ms. */
+	private began = 0;
 
 	/**
 	 * `time` submits work that asks the GPU for nothing, and resolves with the ms to its report.
@@ -150,11 +152,20 @@ export class BuildStallProbe {
 	) {}
 
 	/**
-	 * Counts `ms` of the thread's own work, such as a frame callback that copies a texture. That
-	 * time holds the report's callback back too, so it is no wait of the GPU's queue.
+	 * Marks the start of a frame callback. Every callback asks, so outside a timing it only reads a
+	 * flag, and within one it keeps the time in a field: neither allocates.
 	 */
-	worked(ms: number): void {
-		if (this.timing) this.own += ms;
+	beginWork(): void {
+		if (this.timing) this.began = performance.now();
+	}
+
+	/**
+	 * Counts the frame callback since its start as the thread's own work, such as a callback that
+	 * copies a texture. That time holds the report's callback back too, so it is no wait of the
+	 * GPU's queue. Outside a timing it only reads a flag.
+	 */
+	endWork(): void {
+		if (this.timing) this.own += performance.now() - this.began;
 	}
 
 	/**
@@ -172,6 +183,7 @@ export class BuildStallProbe {
 			return;
 		this.timing = true;
 		this.own = 0;
+		this.began = performance.now();
 		this.time().then(
 			(ms) => {
 				this.timing = false;
@@ -625,9 +637,14 @@ export class Presenter {
 		);
 	}
 
-	/** Counts a frame callback that began at `began` as the thread's own work for the stall probe. */
-	worked(began: number): void {
-		this.probe.worked(performance.now() - began);
+	/** Marks the start of a frame callback for the stall probe, which counts it only as it times. */
+	beginWork(): void {
+		this.probe.beginWork();
+	}
+
+	/** Counts the frame callback since its start as the thread's own work for the stall probe. */
+	worked(): void {
+		this.probe.endWork();
 	}
 
 	/**
@@ -770,7 +787,7 @@ export class HoldLoop implements RenderLoop {
 				clockMs,
 			);
 			const attempt = (timestamp: number) => {
-				const began = performance.now();
+				this.presenter.beginWork();
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
 				const frame = drawn > 0 ? drawn + 1 : from > 0 && from <= published ? from : published;
@@ -787,14 +804,14 @@ export class HoldLoop implements RenderLoop {
 						// device is skipped, and the work that only it records is lost with it.
 						const stale = this.presenter.deviceStale(frame);
 						if (!this.presenter.ready(frame, stale)) {
-							this.presenter.worked(began);
+							this.presenter.worked();
 							requestAnimationFrame(attempt);
 							return;
 						}
 						this.presenter.applyResize();
 						Atomics.store(this.slots, Slot.FramesTaken, frame);
 						this.presenter.draw(frame, timestamp, stale);
-						this.presenter.worked(began);
+						this.presenter.worked();
 						drawn = frame;
 						if (frame < published) requestAnimationFrame(attempt);
 						else {
@@ -837,7 +854,7 @@ export function runRenderLoop(
 		(timestamp) => {
 			browserCalls++;
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
-			const began = performance.now();
+			presenter.beginWork();
 			presenter.tick(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
@@ -855,7 +872,7 @@ export function runRenderLoop(
 					presenter.draw(taken, timestamp, stale);
 				}
 			}
-			presenter.worked(began);
+			presenter.worked();
 			requestAnimationFrame(frame);
 		},
 		fault,
