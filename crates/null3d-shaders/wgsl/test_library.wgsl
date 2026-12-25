@@ -48,6 +48,9 @@
 #ifdef SDF
 #import null3d::sdf
 #endif
+#ifdef SKY_SCATTERING
+#import null3d::sky_scattering
+#endif
 #ifdef TEMPORAL
 #import null3d::temporal
 #endif
@@ -489,6 +492,31 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 154u: { return pair(null3d::relief::relief_across(f[0].xyz, f[1].xyz, f[2].xyz, f[0].w)); }
         case 155u: { return scalar(null3d::relief::relief_shade(f[0].x, f[0].y, f[0].z)); }
         case 156u: { return scalar(null3d::relief::relief_foot(f[0].x, f[0].y)); }
+#endif
+#ifdef SKY_SCATTERING
+        case 157u: {
+            // The light that every pixel near a disc adds to the sky, as a share of the disc's own.
+            let radius = f[0].x;
+            let width = f[0].y;
+            let whole = null3d::sky_scattering::PI * radius * radius;
+            let reach = i32(ceil(radius / width)) + 2;
+            var sum = 0.0;
+            for (var y = -reach; y <= reach; y++) {
+                for (var x = -reach; x <= reach; x++) {
+                    let angle = length(vec2f(f32(x), f32(y)) - f[0].zw) * width;
+                    let cover = null3d::sky_scattering::disc_cover(angle, radius, width);
+                    var light = vec3f(f[1].x);
+                    if f[1].w > 0.0 {
+                        light = null3d::sky_scattering::sun_light_at(angle, radius, f[1].x * whole, vec3f(1.0));
+                    }
+                    let drawn = null3d::sky_scattering::disc_over(
+                        vec3f(f[1].y), light, cover, angle, radius, width, f[1].z, f[1].w,
+                    );
+                    sum += drawn.y - f[1].y;
+                }
+            }
+            return scalar(sum * width * width / (whole * f[1].x));
+        }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.

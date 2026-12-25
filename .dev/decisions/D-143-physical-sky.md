@@ -63,6 +63,10 @@ The moon is a second light of the air, as in the analytic sky's second sky (D-11
 
 The background draws the moon's disc lit from the sun's side, so it shows its phase. Stars come from a hash of the direction, faded by the air toward the horizon. They add their light to the sky's, so they show only where the sky is dark enough.
 
+The edge of each disc fades over one pixel, whose width comes from the change of the view's direction across it. The sun is thousands of times white. An edge that fades that light in even parts turns white in the first pixel it touches, so a small sun looks like a square with its corners cut. The edge therefore fades from the sky to a rim just past white in even ratios, which the eye sees as even steps. The light that the rim gives up goes to the middle of the disc, so the disc's whole light stays within 2% at any size from 9 pixels across. The horizon still cuts a low disc at once. At 1600x900 with a 50 degree view, no pixel of the sun is more than 0.13 off a round disc's share. The disc is 9.2 pixels wide, and its true width is 9.0. An edge that fades the light in even parts is up to 0.43 off for the sun and 0.57 for the moon, in the test's 9.6 pixel disc, against 0.13 and 0.22. The shader library test holds the light, and `tests/image/sun-edge.spec.ts` holds the outline.
+
+Rejected: more samples in each pixel. Each sample is still white where it meets the sun, so the edge keeps its steps after the tone curve.
+
 ### Phones
 
 The coordinator asked that the Low preset keep the analytic sky. The quality setting `physicalSky` is off on Low. There, a physical sky's settings draw the analytic sky: the same sun, moon, air and clouds. The core matches its brightness to the physical sky's mean light, from both CPU models, so the scene's exposure fits either sky. The aerial perspective stays on, since it costs what fog costs.

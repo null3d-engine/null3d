@@ -9,7 +9,7 @@
 #import null3d::tonemap
 #import null3d::backdrop::{box_corner}
 #import null3d::atmosphere::{cloud_noise}
-#import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, ground_hit, sun_disc, PI}
+#import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, ground_hit, disc_radius, small_angle, disc_cover, disc_over, sun_light_at, PI}
 #import null3d::sky_clouds::{clouds}
 #import null3d::sky_cloud_planes::{cloud_planes}
 
@@ -105,29 +105,27 @@ fn stars(d: vec3f, pixel: f32, time: f32) -> vec3f {
 }
 
 /// The moon's light in the unit direction `d`, and its coverage there in `w`: its disc lit from
-/// the sun's side, with darker seas, and a faint glow on its dark side from the earth.
-fn moon_disc(d: vec3f, through: vec3f) -> vec4f {
+/// the sun's side, with darker seas, and a faint glow on its dark side from the earth. `width` is
+/// the pixel's in radians.
+fn moon_disc(d: vec3f, through: vec3f, width: f32) -> vec4f {
     let moon = values.moon.xyz;
-    let cos_radius = values.discs.y;
-    let c = dot(d, moon);
-    if values.moon.w <= 0.0 || c < cos_radius {
+    let radius = disc_radius(values.discs.y);
+    let coverage = disc_cover(small_angle(d, moon), radius, width);
+    if values.moon.w <= 0.0 || coverage <= 0.0 {
         return vec4f(0.0);
     }
-    let sin_radius = sqrt(max(1.0 - cos_radius * cos_radius, 1e-12));
     let reference = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(moon.y) > 0.99);
     let t = normalize(cross(moon, reference));
     let b = cross(t, moon);
-    let offset = d - moon * c;
-    let xy = vec2f(dot(offset, t), dot(offset, b)) / sin_radius;
+    let offset = d - moon;
+    let xy = vec2f(dot(offset, t), dot(offset, b)) / radius;
     let rr = dot(xy, xy);
-    let coverage = 1.0 - smoothstep(0.85, 1.0, rr);
     let z = sqrt(max(1.0 - rr, 0.0));
     let normal = t * xy.x + b * xy.y - moon * z;
     let lit = max(dot(normal, values.sun.xyz), 0.0);
     let seas = smoothstep(0.05, 0.45, cloud_noise(xy * 2.3 + 7.0) * 0.5 + 0.5);
     let albedo = 1.0 - 0.35 * seas;
-    let solid_angle = 2.0 * PI * (1.0 - cos_radius);
-    let light = values.moon.w / solid_angle * (1.5 * lit + 0.01) * albedo;
+    let light = values.moon.w / (PI * radius * radius) * (1.5 * lit + 0.01) * albedo;
     return vec4f(through * light, coverage);
 }
 
@@ -136,22 +134,45 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     let d = normalize(in.direction);
     // The pixel's width in radians, found before any branch.
     let pixel = length(fwidth(d));
+    // The pixel's longer side in radians, for the discs, whose edges fade over one pixel.
+    let width = max(length(dpdx(d)), length(dpdy(d)));
+    let scale = values.view.z * frame.output.exposure;
     let r = values.view.x;
     let air = sky_view(d);
     var color = air;
     let below = ground_hit(vec3f(0.0, r, 0.0), d, values.air.ground.w) >= 0.0;
     if !below {
         let through = through_air(d.y);
-        let moon = moon_disc(d, through);
+        let moon = moon_disc(d, through, width);
         if values.discs.w > 0.0 {
             // Starlight is too faint for the eye to see the air's tint in it, so the air only
             // dims it.
             let dimmed = dot(through, vec3f(0.2126, 0.7152, 0.0722));
             color += stars(d, pixel, frame.clock.x) * (values.discs.w * (1.0 - moon.w) * dimmed);
         }
-        color += moon.rgb * moon.w;
+        color = disc_over(
+            color,
+            moon.rgb,
+            moon.w,
+            small_angle(d, values.moon.xyz),
+            disc_radius(values.discs.y),
+            width,
+            scale,
+            0.0,
+        );
         if values.discs.z > 0.0 {
-            color += sun_disc(d, values.sun.xyz, values.sun.w, values.discs.x, through);
+            let angle = small_angle(d, values.sun.xyz);
+            let radius = disc_radius(values.discs.x);
+            color = disc_over(
+                color,
+                sun_light_at(angle, radius, values.sun.w, through),
+                disc_cover(angle, radius, width),
+                angle,
+                radius,
+                width,
+                scale,
+                1.0,
+            );
         }
         // The volumetric tier draws its clouds in its own pass, so the flat layer stays out here.
         if d.y > 0.0 && values.clouds.z > 0.0 && values.view.w == 0.0 {
@@ -201,7 +222,6 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             1.0,
         );
     }
-    let scale = values.view.z * frame.output.exposure;
     // The sky takes the same fog as a surface at the camera's far plane, so the haze over the land
     // continues over the sky it meets.
     let fogged = null3d::fog::fogged_background(

@@ -695,6 +695,10 @@ function wrapAround(p: V3, center: V3, half: V3): V3 {
 	return [0, 1, 2].map((k) => center[k]! + relative[k]!) as V3;
 }
 
+/** The angular radius of the sun's disc in radians, and the share of a disc's light that is drawn. */
+const DISC_RADIUS = 0.00467;
+const DISC_SHARE = 0.935;
+
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
 	// null3d::math
@@ -2604,6 +2608,26 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		name: 'relief::relief_foot',
 		cases: samples((r) => new Inputs().setF(0, [r(), r()])),
 		expected: (i) => scalar(Math.max(i.f(0)[0], i.f(0)[1])),
+	},
+	// null3d::sky_scattering: the light of all the pixels of a sun and of a moon, whose rims are dimmed
+	// to fade in even steps, stays that of the whole disc at any size and any place between the pixels.
+	{
+		name: 'sky_scattering::disc_over',
+		cases: (random) =>
+			[4.5, 7, 12].flatMap((pixels) =>
+				[
+					[20_000, 0.2, 1],
+					[20_000, 2, 1],
+					[2500, 0.01, 0],
+					[30, 0.01, 0],
+				].map(([light, sky, limb]) =>
+					new Inputs()
+						.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
+						.setF(1, [light as number, sky as number, 1, limb as number]),
+				),
+			),
+		expected: () => scalar(DISC_SHARE),
+		tolerance: 0.02 * DISC_SHARE,
 	},
 ];
 
