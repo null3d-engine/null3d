@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'bun:test';
+import { crownBalls } from './crowns';
+import type { Spot, TreeKind } from './valley';
+
+const maple: Spot<TreeKind> = { kind: 'maple', x: 3, y: 1, z: -2, yaw: 0, size: 1, color: 'red' };
+
+/** The share of straight rays from below that pass between the balls, over the middle of a crown. */
+function openShare(tree: Spot<TreeKind>, reach: number): number {
+	const balls = crownBalls([tree]);
+	const steps = 60;
+	let open = 0;
+	for (let i = 0; i < steps; i++)
+		for (let k = 0; k < steps; k++) {
+			const x = tree.x + reach * ((2 * (i + 0.5)) / steps - 1);
+			const z = tree.z + reach * ((2 * (k + 0.5)) / steps - 1);
+			if (balls.every(({ at, radius }) => Math.hypot(at[0] - x, at[2] - z) > radius)) open++;
+		}
+	return open / steps ** 2;
+}
+
+describe('crownBalls', () => {
+	it('leaves as little of the sky open under a maple as its leaves do', () => {
+		expect(openShare(maple, 2)).toBeLessThan(0.15);
+	});
+
+	it('leaves more of the sky open under a pine than under a maple', () => {
+		const pine: Spot<TreeKind> = { ...maple, kind: 'pine-tall', color: undefined };
+		expect(openShare(pine, 1.5)).toBeGreaterThan(0.15);
+	});
+
+	it('gives a bare maple no crown', () => {
+		expect(crownBalls([{ ...maple, color: 'bare' }])).toEqual([]);
+	});
+
+	it('grows and moves with its tree', () => {
+		const small = crownBalls([maple]);
+		const large = crownBalls([{ ...maple, x: 10, size: 2 }]);
+		expect(large.length).toBe(small.length);
+		for (const [k, { at, radius }] of large.entries()) {
+			const from = small[k] as (typeof small)[number];
+			expect(radius).toBeCloseTo(2 * from.radius);
+			expect(at[0] - 10).toBeCloseTo(2 * (from.at[0] - 3));
+			expect(at[1] - 1).toBeCloseTo(2 * (from.at[1] - 1));
+		}
+	});
+
+	it('sends on a warm light that keeps the leaves of a red maple apart from those of a yellow one', () => {
+		const [red] = crownBalls([maple]);
+		const [yellow] = crownBalls([{ ...maple, color: 'yellow' }]);
+		const warmth = (color: readonly number[]) => (color[0] as number) / (color[1] as number);
+		expect(warmth(red?.color ?? [])).toBeGreaterThan(warmth(yellow?.color ?? []));
+		expect(warmth(yellow?.color ?? [])).toBeGreaterThan(1);
+	});
+});

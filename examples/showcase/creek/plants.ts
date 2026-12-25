@@ -126,7 +126,7 @@ const COLOR_SHARE = 0.5;
 const PINE_TINT = [0.62, 0.66, 0.5] as const;
 
 /** How a plant stands: turned by its yaw, then leaned out over the cliff where it hangs over the rim. */
-function standing({ x, z, yaw, lean }: Spot): QuatLike {
+export function standing({ x, z, yaw, lean }: Spot): QuatLike {
 	const turn = quat.fromEuler(quat.create(), 0, yaw, 0);
 	if (!lean) return turn;
 	const reach = Math.hypot(x, z) || 1;

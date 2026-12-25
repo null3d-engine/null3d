@@ -944,8 +944,11 @@ export default defineSketch(async (ctx) => {
 	const closeLens = createCloseLens(ctx, target, WATER);
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
-	// The shade takes the light that the sunlit ground and rock beside it send back. The plants stay
-	// out of the bake, since a ray would meet their leaf cards as solid walls.
+	// The shade takes the light that the sunlit ground and rock beside it send back, and that of the
+	// crowns over it, which stand in for their leaf cards in a bake. Only a bake loads their code.
+	const crowns = params.has('bake-grid')
+		? (await import('./crowns')).standCrowns(ctx, placeValley().trees)
+		: undefined;
 	const bounce = WITHOUT.has('bounce')
 		? undefined
 		: bounceGrid(ctx, params, {
@@ -954,8 +957,9 @@ export default defineSketch(async (ctx) => {
 				spacing: BOUNCE.spacing,
 				samples: BOUNCE.samples,
 				layers: 1,
-				albedo: (object, _instance, normal) => {
+				albedo: (object, instance, normal) => {
 					const up = normal[1] as number;
+					if (crowns && object === crowns.body) return crowns.colorOf(instance, up);
 					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
 					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
 				},
