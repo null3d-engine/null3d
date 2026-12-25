@@ -24,6 +24,7 @@ import type { GlTimingMode } from '../page/switches';
 import type { ImageTable } from '../shared/images';
 import { DrawingSteps, type FrameRecorder } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
+import type { CapturedFrame } from '../workers/protocol';
 import { contextLoss, contextRestored, type GpuErrorReport } from './loss';
 import { freshSalt, saltShaders } from './shader-salt';
 
@@ -76,12 +77,7 @@ export interface Renderer extends CanvasHolder {
 	 * frame taken last again once they are built, since frames go on during the wait and `input` falls
 	 * behind; the returned frame names the list that drew the pixels, not `input`'s frame.
 	 */
-	capture(input: FrameInput): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}>;
+	capture(input: FrameInput): Promise<CapturedFrame>;
 	/** Resolves with the browser's reason if it takes the GPU away; destroying the renderer does not. */
 	readonly lost: Promise<string>;
 	/**

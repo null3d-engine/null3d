@@ -17,6 +17,7 @@ import {
 	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
+	refusedCallsError,
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
@@ -4802,16 +4803,17 @@ async function startEngine(
 		};
 		/** Draws a frame offscreen on the thread that draws, and reads it back. */
 		const capture = async (): Promise<CapturedFrame> => {
-			if (localDrawing && draw) return draw.captureFrame(localDrawing, slots).catch(failCapture);
-			const reply = await rendererHost?.capture(false);
-			if (reply?.type === 'captured')
-				return {
-					width: reply.width,
-					height: reply.height,
-					pixels: reply.pixels,
-					frame: reply.frame,
-				};
-			return captureFailure(reply);
+			let taken: CapturedFrame;
+			if (localDrawing && draw)
+				taken = await draw.captureFrame(localDrawing, slots).catch(failCapture);
+			else {
+				const reply = await rendererHost?.capture(false);
+				if (reply?.type !== 'captured') return captureFailure(reply);
+				taken = reply;
+			}
+			const { width, height, pixels, frame, refused } = taken;
+			if (DEV && refused) console.error(refusedCallsError(refused));
+			return { width, height, pixels, frame };
 		};
 		/**
 		 * Draws a frame offscreen on the thread that draws, which encodes it as a PNG file. Hold

@@ -61,6 +61,8 @@ export interface CapturedFrame {
 	 * rather than the latest one it saw.
 	 */
 	frame: number;
+	/** In a development build, the errors of the calls that WebGL2 refused since the last capture. */
+	refused?: string;
 }
 
 /** What the thread that draws needs: its canvas, the GPU path and how it paces its frames. */
