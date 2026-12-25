@@ -204,24 +204,27 @@ So the first step bends the light instead, in its own hue. It takes the brightes
 
 It takes the brightest channel because luminance weighs blue at 0.07. A bend on luminance would let a pure blue light keep 14 times as much in its blue channel.
 
-That hold is for small lights. A light that covers a few reads can reach each texel with more or less of them as it moves, and the strongest reads then decide the glow. A wide bright area, such as the sky around the sun behind thin cloud, has no such fault: its mean does not depend on where the grid falls. Held back like a lamp, it would keep 62% of its light at 60 times white and 32% at 128.
+That hold is for small lights. A light that covers a few reads can reach each texel with more or less of them as it moves, and the strongest reads then decide the glow. A wide bright area, such as the sky around the sun behind thin cloud, has no such fault: its mean does not depend on where the grid falls. Held back like a lamp, it would keep 62% of its light at 60 times white.
 
-So the first step also measures how even the reads of each base texel are: the square of their mean brightness over the mean of its square. The measure is 1 for even reads, and on black it is the share of the reads that a light covers. Up to 0.1 the hold acts in full. From there to 0.9 the step goes smoothly to the light itself, up to a ceiling of 128 times the threshold's upper edge or white. The measure needs no more texture reads.
+So the first step also measures how even the reads of each base texel are: the square of their mean brightness over the mean of its square. The measure is 1 for even reads, and on black it is the share of the reads that a light covers. Up to 0.1 the hold acts in full. From there to 0.9 the step goes smoothly to the light itself. An even area gives at most the light of 64 times the threshold's upper edge or white, or what the hold leaves of it where that is more. The measure needs no more texture reads.
+
+The ceiling matters for a small lamp far past white. The texels inside it are even and those on its rim are not, so a high ceiling makes its glow uneven as the lamp moves over the grid. In a model of a lamp 1,000 times white, 0.8 pixels in radius and with four samples per pixel, the glow lies from 0.63 to 1.37 times its mean at a ceiling of 128, and from 0.75 to 1.31 at 64. With the hold alone it lies from 0.79 to 1.29. The price is that a wide area brighter than 64 times white glows up to half as much as at 128.
 
 The change is this wide because an evenness moves too: a lower render scale lays coarser texels over the same lamp. With a change from 0.5 to 1, a lone soft lamp 60 times white lost 7.4% of its light as the scale went from 1 to 0.5. With 0.1 to 0.9 it loses 4.5%, and the figures below are better as well.
 
 | Light, at 1024 or 1080 rows | Glow |
 | --- | --- |
 | A disc 60 times white, against its glow with no hold | 70% at a radius of 1 pixel, 88% at 2.3, 93% at 5, 97% from 10 to 30 and 98% at 40. It never falls as the disc grows |
-| A patch 40 pixels wide, from 30 to 100 times white, at 36 places | Within 1.2% of its mean. Before the hold it was within 3.5% |
-| A lamp far past the bend, 2.4 pixels in radius, for each pixel it lights | 0.975 to 1.025 of its mean |
-| The same lamp, 1.2 pixels in radius | 0.932 to 1.066 |
+| A patch 40 pixels wide with a fine texture, up to 60 times white, at 36 places | Within 0.9% of its mean |
+| The same patch, up to 100 times white | Within 5.9% of its mean. The ceiling limits each read by itself, so the glow follows how sharp the pixels draw the texture at each place |
+| A lamp from 300 to 100,000 times white, 2.4 pixels in radius, for each pixel it lights | 0.978 to 1.025 of its mean |
+| The same lamp, 1.2 pixels in radius | 0.935 to 1.054 |
 
 The gentle power is there because the first step no longer loses light. Without it, a small lamp's glow would be stronger than the average glow of the 13 taps.
 
 With 2 x 2 blocks, on Low and at 2160 rows, a lamp far past the bend and less than 2 pixels in radius still changes its glow as it moves. In a model with one sample per pixel it gives from 0.5 to 1.8 times its mean. A block's four pixels mix before the hold, so a block that such a lamp fills glows little more than one that it touches. A lamp 20 times white does not show it.
 
-`tests/image/hdr-limit.spec.ts` guards the bend. Within 20 pixels of a sphere that gives off 100,000, at most 300 pixels may draw white. The glow at that distance must reach 85% of what the engine draws on a Mac: 68 of 255 on WebGPU and WebGL2, with four samples per pixel, and 54 in compatibility mode, with one. With one sample per pixel, a light smaller than a few pixels glows less, because the hold counts each pixel apart and fewer pixels hold the light.
+`tests/image/hdr-limit.spec.ts` guards the bend. Within 20 pixels of a sphere that gives off 100,000, at most 300 pixels may draw white. The glow at that distance must reach 85% of what the engine draws on a Mac: 48 of 255 on WebGPU and WebGL2, with four samples per pixel, and 39 in compatibility mode, with one. With one sample per pixel, a light smaller than a few pixels glows less, because the hold counts each pixel apart and fewer pixels hold the light.
 
 ### Low's smooth read
 
@@ -378,7 +381,7 @@ The same views were drawn with the 13 taps and with every pixel, at 900 and 1440
 ## Decision
 
 1. Bloom draws a mip chain, and it is the only bloom in the core. The first step down limits the scene color to 65,472 and keeps what passes the threshold and its soft knee. It reads every pixel, or every block of 2 x 2 where a base texel spans 4 pixels or more, under a tent. Later steps take the 13-tap filter. Each step up blends a 3 x 3 tent of the level below into its own level by a mix, through premultiplied blending. The final pass reads the base once, with a cubic B-spline in four taps on Low's coarse base, and mixes, adds or screens it in.
-   - The first step holds back the light it keeps, in its own hue, by its brightest channel over the larger of white and the threshold's upper edge, in exposed color. The power is -0.08 above 1, and a further -0.8 above 50. Where a texel's reads are even, it takes their whole light instead, up to 128.
+   - The first step holds back the light it keeps, in its own hue, by its brightest channel over the larger of white and the threshold's upper edge, in exposed color. The power is -0.08 above 1, and a further -0.8 above 50. Where a texel's reads are even, it takes their whole light instead, up to 64 or what the hold leaves, whichever is more.
    - Public settings: `intensity` (0.15), `threshold` (0), `knee` (0.1), `blend` (`'mix'`, energy-conserving), and `weights`, each of 10 reference levels' share of the glow. The default weights are the shares of Bevy's natural preset over 8 levels. A weight goes to the two drawn levels around its reference level's size. The mixes of the steps up come from those shares, so no extra uniform layout or binding is needed.
    - The levels have the canvas's shape and a fixed number of texels on its shorter side, at most half of the drawn image's. The quality setting `bloomSize` sets the base: 64 on Low, 512 on Medium, High and Ultra. Low's 64 is the owner's decision, with the Pixel 11 as a known exception to the cost rule. The governor's step halves a larger base once, by corners, with no GPU object. On Low it has no bloom step.
    - The levels are always `rgba16float`.
@@ -414,7 +417,7 @@ The same views were drawn with the 13 taps and with every pixel, at 900 and 1440
 - A limit on the brightness of the sky's discs alone, in the sky shaders. It fixes only the sky: an emissive or a sun's highlight far past white still draws a block. Reflections of the moon on water would dim, and the analytic sky's sun would need its own limit.
 - A bend in fixed units, with no regard for the threshold. A threshold above the bend would then hold back every light, and the brightest first.
 - A weight of 1 / (1 + brightness) for each read, divided by the sum of the weights, in place of the hold. A wide area keeps its light, but in a model a lamp of 2.4 pixels' radius glows from 0.48 to 2.97 times its mean as it moves, against 0.98 to 1.02 with the built rule. A lamp of one pixel, 20 times white, loses 93% of its glow.
-- A hard ceiling, at 32, 64, 128 or 256 times the threshold's upper edge. At 32 and 64 the moon's glow shrinks to a few pixels, and at 256 a square core shows. At 128 the moon's glow is soft, but a small sun's glow has corners.
+- A hard ceiling, at 32, 64, 128 or 256 times the threshold's upper edge. At 32 and 64 the moon's glow shrinks to a few pixels, and at 256 a square core shows. At 128 the moon's glow is soft, but a small sun's glow has corners. The built ceiling of 64 acts only where the reads are even, and the hold sets the glow's shape.
 - A stronger hold on Low. Only a limit near 2 softens Low's square, and with the default threshold that limits Low's lights at 2 times white, so lanterns and neon would lose most of their glow on phones.
 - A finer base on Low, which would round the glow by itself. It would undo the owner's ruling on Low's cost on the phones.
 - The B-spline read on every base. A base of 512 has texels of 2 to 4 pixels, which show no square, so the extra taps would buy nothing on Medium and up.

@@ -11,6 +11,7 @@
 // areas keep, and what a custom effect reads of the chain. None needs a reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import {
+	BRIGHT_LIGHTS,
 	coveredBy,
 	DISC_LIGHT,
 	DISC_ROWS,
@@ -20,8 +21,10 @@ import {
 	dotPlaces,
 	lightOf,
 	PATCH_HALF,
+	PATCH_LIGHTS,
 	REACHES,
 	type Spread,
+	SUN_LIGHT,
 	spreadOf,
 } from '../lib/bloom-dots.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -47,8 +50,12 @@ const EDGE_LIGHT_OFF = 0.08;
 const EDGE_SPREAD_OFF = 0.03;
 /** The most that a lamp's glow in one corner may be over its glow in another. */
 const CORNER_OFF = 1.1;
-/** The most that the glow of a bright patch may differ from the mean of its places. */
-const PATCH_OFF = 0.04;
+/**
+ * The most that the glow of a bright patch may differ from the mean of its places. The ceiling of an
+ * even area limits each pixel by itself. Where a patch's texture lies on both sides of it, the glow
+ * also follows how sharp the pixels draw that texture at each place.
+ */
+const PATCH_OFF = { 60: 0.04, 100: 0.08 } as const;
 /** The longest that one page may take to draw its image. */
 const PAGE_MS = 180_000;
 
@@ -111,13 +118,15 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 // lights rather than their light. With one sample per pixel, a lamp a few pixels wide lights a few
 // pixels more or fewer as it moves by parts of a pixel. Its glow may change by that share alone.
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	for (const radius of [2.4, 1.2])
-		test(`a very bright lamp of ${radius} pixels glows by the pixels it lights on ${gpu}`, async ({
+	for (const [radius, light] of [2.4, 1.2].flatMap((r) =>
+		BRIGHT_LIGHTS.map((l) => [r, l] as const),
+	))
+		test(`a lamp of ${radius} pixels and ${light} times white glows by the pixels it lights on ${gpu}`, async ({
 			page,
 		}) => {
 			test.setTimeout(PAGE_MS + 60_000);
-			const light = await viewLight(page, gpu, 1080, `bright=${radius}`);
-			const found = glows(light, 1080, Math.ceil(radius) + 2);
+			const picture = await viewLight(page, gpu, 1080, `bright=${radius}&light=${light}`);
+			const found = glows(picture, 1080, Math.ceil(radius) + 2);
 			const range = (values: number[]) => {
 				const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
 				return { mean, least: Math.min(...values) / mean, most: Math.max(...values) / mean };
@@ -125,7 +134,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 			const glow = range(found);
 			const each = range(found.map((sum, k) => sum / coveredBy(k, radius)));
 			console.log(
-				`BLOOMSTEADY ${gpu} bright ${radius}: mean ${glow.mean.toFixed(1)}, from ${glow.least.toFixed(3)} to ${glow.most.toFixed(3)} of it, for each lit pixel from ${each.least.toFixed(3)} to ${each.most.toFixed(3)}`,
+				`BLOOMSTEADY ${gpu} bright ${radius} at ${light}: mean ${glow.mean.toFixed(1)}, from ${glow.least.toFixed(3)} to ${glow.most.toFixed(3)} of it, for each lit pixel from ${each.least.toFixed(3)} to ${each.most.toFixed(3)}`,
 			);
 			expect.soft(glow.mean, 'the lamps glow').toBeGreaterThan(5);
 			expect.soft(each.least, 'the weakest glow of a lit pixel').toBeGreaterThan(1 - OFF);
@@ -253,7 +262,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`a growing bright disc keeps more of its light, up to all of it, on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(2 * PAGE_MS + 60_000);
+		test.setTimeout(3 * PAGE_MS + 60_000);
 		const halo = async (light: number) => {
 			const picture = await viewLight(page, gpu, DISC_ROWS, `discs=${light}`);
 			const half = Math.floor(DISC_ROWS / DOTS / 2) - 8;
@@ -269,7 +278,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				}),
 			);
 		};
-		const bright = await halo(DISC_LIGHT);
+		const [bright, sun] = [await halo(DISC_LIGHT), await halo(SUN_LIGHT)];
 		const white = await halo(1);
 		const kept = bright.map(([sum], k) => sum! / white[k]![0]!);
 		const rises = kept.slice(1).map((share, k) => share - kept[k]!);
@@ -277,17 +286,28 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		console.log(
 			`BLOOMDISC ${gpu}: keeps ${kept.map((share) => share.toFixed(2)).join(' ')}; a step adds ${Math.min(...rises).toFixed(3)} to ${Math.max(...rises).toFixed(3)}, and its glow grows by ${Math.min(...glows).toFixed(3)} at least`,
 		);
+		const suns = sun.slice(1).map(([sum], k) => sum! / sun[k]![1]!);
+		const [first, ...rest] = sun.map(([sum], k) => sum! / white[k]![0]!);
+		console.log(
+			`BLOOMDISC ${gpu} like the sun: gives ${rest.map((light) => (light / first!).toFixed(2)).join(' ')} times the smallest one's light for its size, and its glow grows by ${Math.min(...suns).toFixed(3)} at least`,
+		);
 		expect.soft(Math.min(...glows), 'the glow of a larger disc').toBeGreaterThan(0.99);
+		expect.soft(Math.min(...suns), 'the glow of a larger sun').toBeGreaterThan(0.99);
 		expect.soft(Math.min(...rises), 'the kept share does not fall').toBeGreaterThan(-0.03);
 		expect.soft(Math.max(...rises), 'the kept share does not jump').toBeLessThan(0.1);
 		expect.soft(kept.at(-1), 'the widest disc keeps its light').toBeGreaterThan(0.9);
 		expect.soft(kept.at(-1), 'the widest disc adds no light').toBeLessThan(1.05);
 	});
 
-for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	test(`a bright patch with texture glows the same at every place on ${gpu}`, async ({ page }) => {
+for (const [gpu, patch] of ['webgpu', 'compat', 'webgl2'].flatMap((g) =>
+	PATCH_LIGHTS.map((l) => [g, l] as const),
+))
+	test(`a patch with texture up to ${patch} times white glows the same at every place on ${gpu}`, async ({
+		page,
+	}) => {
 		test.setTimeout(PAGE_MS + 60_000);
-		const picture = await viewLight(page, gpu, 1080, 'patches');
+		const off = PATCH_OFF[patch];
+		const picture = await viewLight(page, gpu, 1080, `patches=${patch}`);
 		const half = 1080 / DOTS / 2 - 8;
 		const found = dotPlaces(1080).map(([x, y]) => {
 			let sum = 0;
@@ -300,11 +320,11 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		const mean = found.reduce((sum, glow) => sum + glow, 0) / found.length;
 		const [least, most] = [Math.min(...found) / mean, Math.max(...found) / mean];
 		console.log(
-			`BLOOMPATCH ${gpu}: mean ${mean.toFixed(1)}, from ${least.toFixed(4)} to ${most.toFixed(4)} of it`,
+			`BLOOMPATCH ${gpu} at ${patch}: mean ${mean.toFixed(1)}, from ${least.toFixed(4)} to ${most.toFixed(4)} of it`,
 		);
 		expect.soft(mean, 'the patches glow').toBeGreaterThan(5);
-		expect.soft(least, 'the weakest glow').toBeGreaterThan(1 - PATCH_OFF);
-		expect.soft(most, 'the strongest glow').toBeLessThan(1 + PATCH_OFF);
+		expect.soft(least, 'the weakest glow').toBeGreaterThan(1 - off);
+		expect.soft(most, 'the strongest glow').toBeLessThan(1 + off);
 	});
 
 // A custom effect reads a level of the chain by its width on the screen, whatever the sizes that the
