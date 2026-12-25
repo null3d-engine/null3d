@@ -539,7 +539,11 @@ impl Layout {
                     } else {
                         material
                     };
-                    return Some((skin(caster, skinned), textures, page, mesh, material, group));
+                    let caster = match skinned {
+                        Some(slot) => skins.caster_key(slot, caster, pipeline),
+                        None => caster,
+                    };
+                    return Some((caster, textures, page, mesh, material, group));
                 }
                 Drawn::Outlined => {
                     let (every, _) = mask_keys(skin(pipeline, skinned));

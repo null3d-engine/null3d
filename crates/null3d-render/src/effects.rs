@@ -40,7 +40,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 
 /// The most effects that run at once.
 pub const MAX_EFFECTS: usize = 8;
@@ -245,10 +245,10 @@ pub(crate) struct EffectPass {
     /// True when the scene's depth is multisampled and the shaders read it as such: on WebGPU
     /// with MSAA.
     multisampled_depth: bool,
-    /// Each effect's pipeline, with the template and depth read it was asked for.
-    pipelines: [Option<(u32, bool, u32)>; MAX_EFFECTS],
-    /// The pipeline of the group that starts at each place, with its template and depth read.
-    group_pipelines: [Option<(u32, bool, u32)>; MAX_EFFECTS],
+    /// Each effect's pipeline.
+    pipelines: [KeptPipeline; MAX_EFFECTS],
+    /// The pipeline of the group that starts at each place.
+    group_pipelines: [KeptPipeline; MAX_EFFECTS],
     created: bool,
     /// The block that each effect's part of the buffer holds, or `None` before its upload.
     uploaded: [Option<Block>; MAX_EFFECTS],
@@ -285,11 +285,11 @@ impl EffectPass {
     }
 
     /// Asks `pipelines` for each effect's pipeline, and for each group's once every effect of the
-    /// group draws alone, by `pipelines_built`, when its template or its depth read changed. A
-    /// frame that adds an effect during play waits for every pipeline that builds, so a group that
-    /// asked in that frame would hold it for the group's build too. Asked later, the group builds
-    /// while its effects draw alone. Before the first frame, which waits for every pipeline anyway,
-    /// a group asks at once, so the first frame draws it.
+    /// group draws alone, by `pipelines_built`. A frame that adds an effect during play waits for
+    /// every pipeline that builds, so a group that asked in that frame would hold it for the group's
+    /// build too. Asked later, the group builds while its effects draw alone. Before the first
+    /// frame, which waits for every pipeline anyway, a group asks at once, so the first frame draws
+    /// it.
     pub(crate) fn request_pipelines(
         &mut self,
         pipelines: &mut PipelineCache,
@@ -297,36 +297,23 @@ impl EffectPass {
         joins: &EffectJoins,
         pipelines_built: u32,
     ) {
-        let ask = |slot: &mut Option<(u32, bool, u32)>,
-                   pipelines: &mut PipelineCache,
-                   template: u32,
-                   multisampled: bool| {
-            if !matches!(*slot, Some((t, ms, _)) if t == template && ms == multisampled) {
-                let id = pipelines.id(pipeline(template, multisampled));
-                *slot = Some((template, multisampled, id));
-            }
-        };
         for (place, effect) in effects.iter().enumerate() {
             let multisampled = self.reads_multisampled(std::slice::from_ref(effect));
-            ask(
+            pipelines.keep(
                 &mut self.pipelines[place],
-                pipelines,
-                effect.template,
-                multisampled,
+                pipeline(effect.template, multisampled),
             );
         }
         for place in 0..effects.len() {
             let Some((len, template)) = joins.group_at(place, effects.len()) else {
                 continue;
             };
-            if self.alone_built(place..place + len, pipelines, pipelines_built) {
-                let multisampled = self.reads_multisampled(&effects[place..place + len]);
-                ask(
-                    &mut self.group_pipelines[place],
-                    pipelines,
-                    template,
-                    multisampled,
-                );
+            let places = place..place + len;
+            let key = pipeline(template, self.reads_multisampled(&effects[places.clone()]));
+            if self.alone_built(places, pipelines, pipelines_built) {
+                pipelines.keep(&mut self.group_pipelines[place], key);
+            } else {
+                pipelines.drop_other(&mut self.group_pipelines[place], key);
             }
         }
     }
@@ -341,12 +328,12 @@ impl EffectPass {
     ) -> bool {
         self.pipelines[places]
             .iter()
-            .all(|slot| slot.is_some_and(|(_, _, id)| pipelines.built(id, pipelines_built)))
+            .all(|slot| slot.is_some_and(|(_, id)| pipelines.built(id, pipelines_built)))
     }
 
     /// The pipeline of the group that starts at `place`, once a frame asked for it.
     pub(crate) fn group_pipeline(&self, place: usize) -> Option<u32> {
-        self.group_pipelines[place].map(|(_, _, id)| id)
+        self.group_pipelines[place].map(|(_, id)| id)
     }
 
     /// Makes the buffer, the sampler and the blank depth when the GPU lacks them, uploads each
@@ -468,7 +455,7 @@ impl EffectPass {
         } else {
             self.group_pipelines[first]
         };
-        let (_, _, pipeline) = slot.expect("each unit asks for its pipeline before it records");
+        let (_, pipeline) = slot.expect("each unit asks for its pipeline before it records");
         list.push(Op::SetPipeline, &[pipeline])?;
         list.push(
             Op::SetBindGroup,

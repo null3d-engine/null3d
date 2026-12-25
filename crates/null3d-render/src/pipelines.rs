@@ -81,6 +81,30 @@ impl PipelineKey {
         }
     }
 
+    /// The key that draws the same objects with their parallax `on`, or off, for a pipeline whose
+    /// displaced material can draw both ways. Every other pipeline gives none.
+    pub fn with_parallax(self, on: bool) -> Option<Self> {
+        let parallax = permutation::PARALLAX;
+        if on {
+            let unfit = state_flags::BLEND | state_flags::LINE_LIST;
+            (self.template == template::INSTANCED_STANDARD_MAPS
+                && self.permutation & (permutation::DISPLACEMENT | parallax)
+                    == permutation::DISPLACEMENT
+                && self.state & unfit == 0
+                && permutation::buildable(self.permutation | parallax))
+            .then_some(Self {
+                permutation: self.permutation | parallax,
+                ..self
+            })
+        } else {
+            (self.template == template::INSTANCED_STANDARD_MAPS && self.permutation & parallax != 0)
+                .then_some(Self {
+                    permutation: self.permutation & !parallax,
+                    ..self
+                })
+        }
+    }
+
     /// The operands of `CreateRenderPipeline` that create this key's pipeline under `id`.
     pub const fn operands(&self, id: u32) -> [u32; 10] {
         [
@@ -569,6 +593,9 @@ pub struct PipelineCache {
     newest: Option<u32>,
 }
 
+/// A pipeline that its owner keeps, with the key that it asked for.
+pub(crate) type KeptPipeline = Option<(PipelineKey, u32)>;
+
 /// The template of a released key, which no pipeline has, so no key asks for it again.
 const RELEASED: u32 = u32::MAX;
 
@@ -584,6 +611,23 @@ impl PipelineCache {
             }
         };
         index as u32 + 1
+    }
+
+    /// The id of a key's pipeline, which `slot` keeps, so an owner that asks for the same key in
+    /// every frame compares no other key. A slot asks again when its key changed, or when
+    /// [`PipelineCache::release`] took its pipeline.
+    pub(crate) fn keep(&mut self, slot: &mut KeptPipeline, key: PipelineKey) -> u32 {
+        self.drop_other(slot, key);
+        slot.get_or_insert_with(|| (key, self.id(key))).1
+    }
+
+    /// Empties `slot` unless it keeps the pipeline of `key` and the cache still holds that one. An
+    /// owner that cannot ask for its pipeline yet calls it, so nothing draws with one that is gone
+    /// or that belonged to another key.
+    pub(crate) fn drop_other(&self, slot: &mut KeptPipeline, key: PipelineKey) {
+        if slot.is_some_and(|(asked, id)| asked != key || self.keys[id as usize - 1] != key) {
+            *slot = None;
+        }
     }
 
     /// Records the creation of every pipeline that the GPU does not have yet, in id order, in the
