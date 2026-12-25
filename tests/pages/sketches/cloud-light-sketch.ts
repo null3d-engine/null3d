@@ -1,20 +1,32 @@
-// A layer of clouds whose light a rough march gets wrong, seen from the ground. `?scene=deck` looks
+// Layers of clouds whose light a rough march gets wrong, seen from the ground. `?scene=deck` looks
 // up at a dense low deck at noon, whose base is an even gray, and `?scene=horizon` at clouds that a
-// sun on the horizon lights from below.
+// sun on the horizon lights from below. `?scene=low-first` and `?scene=high-first` hold the same two
+// layers, which overlap, in both orders. `?scene=third` puts a high layer over the two of
+// `?scene=pair`.
 import { type CloudLayer, defineSketch, timeOfDay } from '@null3d/engine';
 
 interface View {
 	hour: number;
 	/** How far over the horizon the camera looks, in degrees. */
 	pitch: number;
-	layer: CloudLayer;
+	layers: CloudLayer[];
 }
 
+const LOW: CloudLayer = { kind: 'stratus', coverage: 0.8, thickness: 1000, density: 0.2 };
+const HIGH: CloudLayer = { kind: 'cumulus', coverage: 0.8, towers: 0, thickness: 2500 };
+const PAIR: CloudLayer[] = [
+	{ kind: 'stratus', coverage: 0.6 },
+	{ kind: 'cumulus', coverage: 0.4, towers: 0 },
+];
 const VIEWS: Record<string, View> = {
-	deck: { hour: 12, pitch: 20, layer: { kind: 'stratocumulus', coverage: 0.8, density: 2 } },
-	horizon: { hour: 18, pitch: 15, layer: { kind: 'cumulus', coverage: 0.55, towers: 0 } },
+	deck: { hour: 12, pitch: 20, layers: [{ kind: 'stratocumulus', coverage: 0.8, density: 2 }] },
+	horizon: { hour: 18, pitch: 15, layers: [{ kind: 'cumulus', coverage: 0.55, towers: 0 }] },
+	'low-first': { hour: 12, pitch: 20, layers: [LOW, HIGH] },
+	'high-first': { hour: 12, pitch: 20, layers: [HIGH, LOW] },
+	pair: { hour: 12, pitch: 20, layers: PAIR },
+	third: { hour: 12, pitch: 20, layers: [...PAIR, { kind: 'altocumulus', coverage: 0.8 }] },
 };
-const { hour, pitch, layer } = VIEWS[
+const { hour, pitch, layers } = VIEWS[
 	new URL(import.meta.url).searchParams.get('scene') ?? 'deck'
 ] as View;
 
@@ -38,7 +50,7 @@ export default defineSketch(({ scene, post, quality }) => {
 		atmosphere: {
 			...atmosphere,
 			stars: 0,
-			clouds: { layers: [layer], wind: 0, boil: 0, growth: 0, seed: 0 },
+			clouds: { layers, wind: 0, boil: 0, growth: 0, seed: 0 },
 		},
 	});
 });
