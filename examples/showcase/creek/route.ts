@@ -18,7 +18,7 @@ import { streamHalf, streamZ } from './land';
  */
 export const WIDE: readonly [number, number, number] = [21.4, 17.2, 44];
 /** The point that the opening shot looks at, over the creek in front of the garden's middle. */
-export const WIDE_LOOK: readonly [number, number, number] = [5.4, 0.8, 12];
+export const WIDE_LOOK: readonly [number, number, number] = [5.4, 1.25, 12];
 
 /**
  * A point over the creek at x, at a height, and across it by a share of its half width: 0 on its

@@ -83,7 +83,7 @@ export const POOL = { x: -2, length: 2.8, widening: 1.2, depth: 0.45 } as const;
  * reach, and its height over the water. A ridge runs down from it toward the creek, which the steps
  * climb.
  */
-export const TERRACE = { x: 9, z: -16, top: 5.4, slope: 8, height: 4.6 } as const;
+export const TERRACE = { x: 9, z: -16, top: 5.2, slope: 7.8, height: 6.1 } as const;
 /** The ridge's foot near the creek's far bank, and its half width at the foot, in meters. */
 const RIDGE = { x: 10.3, z: 9, half: 3.5 } as const;
 
@@ -195,7 +195,7 @@ export const streamHalf = (x: number) =>
  * over how many meters. The west fall, seen in profile from the opening view, keeps more of its
  * width than the east one, which faces the camera.
  */
-const LIP_NARROW = { west: 0.16, east: 0.28, from: 0.6, to: 5.5 } as const;
+const LIP_NARROW = { west: 0.19, east: 0.32, from: 0.6, to: 5.5 } as const;
 
 /** The share of the creek's width that it has lost at x, by its nearness to either lip. */
 function lipNarrowing(x: number): number {
@@ -352,7 +352,7 @@ const smoothMax = (a: number, b: number, k: number) => {
  * The hill's broken slope: the heights over which it grows in, and how far it steps up and down, in
  * meters. It stays soft, since the sunk boulders on it make its rock.
  */
-const CRAGS = { from: [0.9, 2], step: 0.7 } as const;
+const CRAGS = { from: [0.9, 2], step: 1.1 } as const;
 
 /**
  * The hill that rises to the terrace, with rocky shoulders on its slopes, and the ridge that runs
@@ -827,7 +827,7 @@ const MOSS_BROWN = [0.09, 0.068, 0.021];
 const MOSS_LIGHT = [0.285, 0.21, 0.04];
 /** The bright olive moss in the band beside each flight of steps, between the slabs and the walls. */
 const MOSS_BRIGHT = [0.1, 0.113, 0.03];
-const BED = [0.53, 0.49, 0.4];
+const BED = [0.39, 0.46, 0.4];
 /** The bed in the pool and along the creek's deep middle: gravel under a blue-green film of algae. */
 const BED_DEEP = [0.17, 0.27, 0.255];
 const MUD = [0.06, 0.05, 0.035];

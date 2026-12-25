@@ -25,9 +25,12 @@ import {
 	TERRACE,
 	WATER,
 } from './land';
+import { TREES, TRUNK } from './pines';
 import { SHOTS, WIDE } from './route';
 import { onSteps } from './steps';
 import { ROCK_REACH, rockPlaces } from './stones';
+
+export { TREES, TRUNK };
 
 /** The seed that places the garden. */
 export const SEED = 7;
@@ -69,9 +72,6 @@ export const SIZES: Record<TreeKind | PlantKind, { height: number; reach: number
 		hosta: { height: 0.52, reach: 0.6, depth: 0.6 },
 		'low-shrub': { height: 0.6, reach: 0.66, depth: 0.66 },
 	};
-
-/** How far a pine's trunk reaches about its foot at scale 1, in meters, the widest of the three. */
-export const TRUNK = 0.66;
 
 /**
  * The scale table of the placed pines: each one's height, in meters, from the least to the most,
@@ -285,43 +285,6 @@ export function groundTriangles(
 }
 
 /**
- * The trees, by hand where the concept has them, from the references helper's planting map: each
- * one's label on the map, its place, its kind, its size and its turn about y away from showing its
- * broad side to the opening camera. The map's points come from the concept's pixels moved onto this
- * land by landmarks, then onto the ground through the opening camera. P1 is the tall pine beyond
- * the gravel's west end, P2 the tall narrow pine on the hill's top left, P3 leans over the front
- * lantern, P4 stands at the lower flight's foot with the gate's right lantern above it, its crown
- * over the steps' edge as the concept's is, and P6 at the hill's left foot. P5 stands close behind
- * the statue in the tall pine's flat-topped form, a little larger than the other tall pines and a
- * little left of the head from the opening camera, so its upper pads stand beside the head on both
- * sides and none above it. P7 and P8 are small on the right hillside, a little inside the rim, P7
- * in the tall pine's form, wider than tall; and P10 and P11 are the clipped tiny pines on the
- * gravel's moss islands.
- * A seventh number, where given, narrows the tree across its broad side to that share of its
- * model's width, its height kept: P1 stands a quarter narrower than its form, as the concept's.
- */
-export const TREES: readonly (readonly [
-	string,
-	number,
-	number,
-	TreeKind,
-	number,
-	number,
-	number?,
-])[] = [
-	['P1', -16.2, 0, 'pine-tall', 1.065, 0.2, 0.75],
-	['P2', -5.8, -16.6, 'pine-narrow', 1.03, -0.15],
-	['P3', 1.6, 22.2, 'pine-low', 0.86, 0.3],
-	['P4', 13.7, 8.6, 'pine-low', 0.96, -0.2],
-	['P5', 8.1, -24.5, 'pine-tall', 1.12, 0.1],
-	['P6', -0.2, -7.6, 'pine-low', 1, -0.25],
-	['P7', 18.3, -15.3, 'pine-tall', 0.64, 0.25],
-	['P8', 25.4, -1.9, 'pine-narrow', 0.43, -0.3],
-	['P10', 2, 5.3, 'pine-low', 0.35, 0.4],
-	['P11', 6.1, 7.1, 'pine-low', 0.19, -0.4],
-];
-
-/**
  * The turn about y that shows a model's broad side, along its own x, across the opening camera's
  * line of sight to a point.
  */
@@ -378,7 +341,7 @@ export const MAPLE_SPOTS: readonly (readonly [string, number, number, MapleColor
  */
 const WOOD = {
 	front: -5.5,
-	hill: 1.3,
+	hill: 1.7,
 	rim: 5.5,
 	edge: 1.3,
 	spacing: 1.5,
@@ -494,7 +457,7 @@ const RULES: readonly Rule[] = [
 		scale: [0.65, 1.7],
 		clump: [2, 1.5],
 		tolerances: [
-			['height', 1.4, 2.2, 9, 10],
+			['height', 1.9, 2.9, 11, 12],
 			['patch', 0.3, 0.45, 1, 1.01],
 		],
 	},
@@ -504,7 +467,7 @@ const RULES: readonly Rule[] = [
 		scale: [0.7, 1.6],
 		clump: [2, 1.3],
 		tolerances: [
-			['height', 1.2, 2, 9, 10],
+			['height', 1.7, 2.7, 11, 12],
 			['patch', 0, 0.1, 0.55, 0.65],
 		],
 	},
@@ -557,6 +520,23 @@ const RULES: readonly Rule[] = [
 			['water', 0.3, 0.8, 40, 41],
 			['patch', 0.42, 0.55, 1, 1.01],
 		],
+	},
+	{
+		kind: 'clipped-shrub',
+		spacing: 2.6,
+		scale: [0.6, 1.2],
+		clump: [2, 1.3],
+		tolerances: [
+			['front', -41, -40, -7, -5.5],
+			['patch', 0.2, 0.35, 1, 1.01],
+		],
+	},
+	{
+		kind: 'low-shrub',
+		spacing: 1.55,
+		scale: [0.7, 1.5],
+		clump: [3, 0.9],
+		tolerances: [['front', -41, -40, -7, -5.5]],
 	},
 	{
 		kind: 'hosta',
@@ -1109,7 +1089,7 @@ const LOW_AND_WIDE: ReadonlySet<PlantKind> = new Set(['autumn-clump', 'azalea'])
  * meters; and the shares of its room that it keeps from its neighbours there: the second where the
  * first leaves it no place, so it joins a drift.
  */
-const SLOPE = { deepest: 0.25, bed: 0.02, within: 4, rooms: [0.7, 0.4] } as const;
+const SLOPE = { deepest: 0.25, bed: 0.03, within: 4, rooms: [0.7, 0.4] } as const;
 
 /**
  * How deep a plant's foot sinks, in meters, so no side of it hangs: a low, wide one to the lowest

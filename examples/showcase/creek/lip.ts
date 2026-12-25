@@ -90,7 +90,7 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 		const side = smoothstep(wide - Math.abs(place), 0, LEDGE.sides * half);
 		const cut = Math.max(
 			0,
-			noise.value2(place * 1.9 + lip, 11) + 0.6 * noise.value2(place * 5.7, 23),
+			noise.value2(place * 1.9 + lip, 13) + 0.6 * noise.value2(place * 5.7, 23),
 		);
 		// The water has cut the notches, so the banks above it have none, and their outline stays round.
 		const dry = smoothstep(

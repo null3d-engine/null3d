@@ -20,7 +20,7 @@ import { mossyRock, type Scans, standRock } from './surfaces';
  */
 const SLAB = {
 	overlap: 0.08,
-	sink: 0.35,
+	sink: 0.42,
 	lift: 0.03,
 	width: 0.12,
 	edge: 0.06,
