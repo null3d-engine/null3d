@@ -1,6 +1,6 @@
 # D-462: Ambient occlusion's denoise at the shapes' edges
 
-Status: decided and built: the denoise of ambient occlusion reads the 5 x 5 texels around each texel, and keeps its taps on a surface within 1% of the surface's distance from the camera. Found by the look review of the AO test scene.
+Status: decided and built: the denoise of ambient occlusion reads the 5 x 5 texels around each texel, and keeps its taps on a surface within 1% of the surface's distance from the camera. Found by the look review of the AO test scene. A texel that stands alone, such as a thin blade of grass, takes the occlusion of the surfaces around it.
 
 Summary: The denoise left a comb of dark dots on the wall beside the AO test scene's blue bar, and a dotted line above the boxes' tops. Its disk turned by three.js's matrix, which is no rotation and squeezes the disk toward a line, and it took taps up to 2 world units from a surface's plane, so a box's front took the wall's occlusion. A dense 5 x 5 blur, which holds each of the horizon step's 25 turns once, and a tolerance of 1% of the distance remove both: 14 dots to 0, and the bar's front 2.9 levels darker at its sides to none. It keeps the contact shadows' strength, and matches three.js as closely as before.
 
@@ -62,8 +62,31 @@ A second fresh reviewer judged the 5 x 5 blur against the base in every picture 
 - Rejected: the true rotation of three.js's disk, which removes the dots but blurs the contact shadows wider and weaker, and moves further from three.js; the tolerance alone, which leaves the comb.
 - The prototype page's copy of three.js's denoise (`proto_s3_ao.wgsl`) keeps three.js's disk and tolerance. It reproduces three.js's technique for the figures of D-280.
 
+## Texels that stand alone
+
+The horizon step rebuilds each texel's normal from the depth beside it. A blade of grass narrower than a texel has no neighbor on its own surface, so its normal comes out false and steep. The blade then hides itself, and a dark dot stands on open ground. True normals on such texels remove 86% of the darkness in a model of the steps on the CPU, which matches the GPU's picture at a correlation of 0.87.
+
+- **The rule.** A texel stands alone when, along the screen's x or y, no neighbor continues its surface within 0.2% of its distance. The horizon step marks it with a negative occlusion. The denoise gives it the mean occlusion of the unmarked taps within 3% of its distance. Where none lies that near, it keeps its own.
+- **No new pass, target, texture read or setting.** The mark travels in the sign of a value that the target already holds.
+
+The test draws thin blades on flat ground, in the ground's own color, and a thick field of long blades (`tests/pages/sketches/ao-blades-sketch.ts`, 1600 x 900, on a Mac with an Apple GPU, `apple metal-3`). A dot is a pixel more than 5 levels darker than the same picture without occlusion. The figures read WebGPU, compat, WebGL2.
+
+| | Dots under thin blades | Thick field's shade |
+| --- | --- | --- |
+| Every texel keeps its own occlusion | 35,321, 33,438, 32,715 | 0.430, 0.433, 0.433 |
+| A texel that stands alone takes its neighbors' | 2,600, 2,349, 2,495 | 0.430, 0.434, 0.434 |
+
+A camera that moves 8 mm a frame over the thin blades for 30 frames changes the picture by a mean of 0.72 levels a frame on WebGPU with the first rule, and 0.18 with the second. On WebGL2 the figures are 0.67 and 0.17.
+
+Rejected:
+
+- Such a texel stays open, with no occlusion. The thick field then loses nearly all its shade, since most of its texels stand alone.
+- Such a texel faces the camera. More dots show than with the false normal.
+
+The GPU time of the mark and the mean has no measurement yet.
+
 ## Consequences
 
 - `crates/null3d-shaders/wgsl/ao.wgsl`: the 5 x 5 blur and the shared plane weight. `crates/null3d-render/src/ao.rs`: the denoise's settings hold the luma and normal tolerances.
-- `tests/image/ao-shade.spec.ts` checks the dots and the spread on every tier. The base shader fails it on all three, and the fix passes. The pictures with ambient occlusion are drawn again.
+- `tests/image/ao-shade.spec.ts` checks the dots and the spread on every tier. The base shader fails it on all three, and the fix passes. It checks the thin blades and the thick field there too. The pictures with ambient occlusion are drawn again.
 - `docs/concepts/post-processing.md` says how the blur keeps to a surface, and `.dev/image-tests.md` holds the parity figures.
