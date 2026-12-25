@@ -1,13 +1,15 @@
 // A round rock that stands out of calm water, in front of a bed whose green rises evenly with the
 // distance. The water bends the view of that bed. It is a river that runs toward the camera.
 // `?water=ocean` makes it the open sea, and `?water=lake` a lake whose shape describes the bed.
-// `?rock=off` leaves the rock out.
+// `?rock=off` leaves the rock out. `?pale` draws a black rock over an even and pale bed, in water that
+// takes most of the bed's light.
 import { defineSketch } from '@null3d/engine';
 import { createOcean, createWater } from '@null3d/water';
 
 const params = new URL(import.meta.url).searchParams;
 const kind = params.get('water');
 const lake = kind === 'lake';
+const pale = params.has('pale');
 /** The bed's depth, and the near and the far end of its ramp of green, in meters. */
 const BED = 1.5;
 const [NEAR, FAR] = [-2, -6];
@@ -41,18 +43,18 @@ export default defineSketch((ctx) => {
 			colors: colors as number[],
 			indices: indices as number[],
 		}),
-		material: materials.unlit({ vertexColors: true }),
+		material: materials.unlit(pale ? { color: '#ffffff' } : { vertexColors: true }),
 	});
 	if (params.get('rock') !== 'off')
 		scene.createMesh({
 			mesh: geometry.sphere({ radius: 1, widthSegments: 64, heightSegments: 32 }),
-			material: materials.unlit({ color: '#ff0000' }),
+			material: materials.unlit({ color: pale ? '#000000' : '#ff0000' }),
 			position: [0, 0, 1],
 			scale: [1.6, 0.6, 0.8],
 		});
 	const clear = {
-		attenuationColor: '#ffffff',
-		attenuationDistance: Number.POSITIVE_INFINITY,
+		attenuationColor: pale ? '#202020' : '#ffffff',
+		attenuationDistance: pale ? 1 : Number.POSITIVE_INFINITY,
 	} as const;
 	const water =
 		kind === 'ocean'

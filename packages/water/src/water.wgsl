@@ -1556,7 +1556,10 @@ fn surface(input: SurfaceInput) -> Surface {
         if beside < bent {
             bent = max(beside, 0.02);
             if material.bedFromShape < 0.5 {
-                shown = max(depth_there(view, landing(view, bent)), 0.0);
+                // On the last pixel beside a thing even the short view can land on the thing. The
+                // pixel's own ground then gives the depth, or the thing's edge would shine as if dry.
+                let there = depth_there(view, landing(view, bent));
+                shown = select(there, nearer, there < 0.0);
             }
         } else if material.bedFromShape < 0.5 {
             let fitted = fitted_bend(view, depth);
