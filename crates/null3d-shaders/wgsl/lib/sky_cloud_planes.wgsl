@@ -10,8 +10,8 @@
 // from below, and its top is lit from above. The air between the camera and a plane hazes it
 // toward the sky behind it.
 #import null3d::noise::{pcg3d, to_unit}
-#import null3d::atmosphere::{cloud_body, cloud_disc_opacity, cloud_glow, cloud_slant}
-#import null3d::atmosphere::{cloud_octave_share, CLOUD_NOISE_VARIANCE}
+#import null3d::atmosphere::{cloud_body, cloud_closed, cloud_closing, cloud_disc_opacity, cloud_glow}
+#import null3d::atmosphere::{cloud_octave_share, cloud_slant, CLOUD_NOISE_VARIANCE}
 #import null3d::sky_scattering::{Air, CloudLayerValues, medium_at, ray_sphere, PI}
 #import null3d::sky_clouds::{silver_lining}
 
@@ -129,7 +129,8 @@ fn cloud_plane(layer: CloudLayerValues, height: f32, bottom: f32, d: vec3f, pixe
         0.0,
         1.0,
     );
-    let excess = density - (1.0 - cover);
+    let open = density - (1.0 - cover);
+    let excess = open + cloud_closed(open, cloud_closing(heights.w));
     let lost = shape.y * 0.49 + 0.1225 * (1.0 - weather_share * weather_share) * CLOUD_NOISE_VARIANCE;
     let body = cloud_body(excess, lost);
     if body <= 0.0 {

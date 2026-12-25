@@ -239,7 +239,7 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `kind` | `'stratus'`, `'stratocumulus'`, `'cumulus'`, `'cumulonimbus'`, `'altocumulus'`, `'cirrus'` | `'cumulus'` | The shape of the layer's clouds, their towers and their life. Cirrus is a thin sheet |
 | `base` | 0 to 15,000 m | Stratus 400, stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000 | The height of the layer's base above the ground |
 | `thickness` | 0 to 3,000 m | Stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus 600, cirrus 0 | The depth of the layer's body. 0 makes a sheet |
-| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. At 1 a few small gaps stay, and a second layer covers most of them |
+| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. 1 closes the sky |
 | `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
 | `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, whose surface breaks into lobes |
@@ -367,7 +367,7 @@ The [volumetric fog](#fog) takes the same mean shade as land past the distance, 
 
 ### The sky's light under clouds
 
-The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, at any cover: about a quarter of it under a half-covered sky.
+The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, in step with the part of the ground in shade. Under small, scattered clouds it loses almost nothing, and under a half-covered sky about a fifth.
 
 The sky's light on level ground under a cumulus layer with a `density` of 0.4, in the units of a light's intensity:
 

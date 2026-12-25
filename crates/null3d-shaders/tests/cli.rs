@@ -12,8 +12,9 @@ use null3d_shaders::{MANIFEST_PATH, OUTPUT_DIR, OUTPUT_PATH, SHADER_DIR};
 use subset::repository_subset;
 
 /// The shaders in each copy: one that loads by device with draw index builds, one without a GLSL
-/// target, one without permutation bits, and one that stays in the main module.
-const SHADERS: [&str; 4] = ["outline_mask", "cull", "mipmap", "test_mesh"];
+/// target, one without permutation bits, one that loads on first use, and one that stays in the main
+/// module.
+const SHADERS: [&str; 5] = ["outline_mask", "cull", "mipmap", "test_mesh", "timer_mark"];
 
 /// The shaders of the cache tests: `test_mesh` imports the `null3d::math` library module, and the
 /// other two import none.
@@ -184,7 +185,7 @@ fn the_build_writes_the_modules_and_replaces_a_hand_edit() {
     );
     let fresh = fs::read_to_string(&output).unwrap();
 
-    let edited = fresh.replacen("#version 300 es", "#version 310 es", 1);
+    let edited = fresh.replacen("@compute", "@vertex", 1);
     assert_ne!(edited, fresh);
     fs::write(&output, &edited).unwrap();
     let rewritten = scratch.run();
@@ -438,7 +439,7 @@ fn the_build_writes_a_module_for_each_target_and_value_of_the_bits_a_device_fixe
     assert!(main.contains(
         "\t1: () => importShaders(new URL('./shaders-glsl-draw-index.js', import.meta.url)),"
     ));
-    assert!(!main.contains("OUTLINE_MASK_SHADER") && main.contains("TEST_MESH_SHADER"));
+    assert!(!main.contains("OUTLINE_MASK_SHADER") && main.contains("TIMER_MARK_SHADER"));
 }
 
 #[test]

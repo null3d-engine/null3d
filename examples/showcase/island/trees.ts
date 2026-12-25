@@ -1101,6 +1101,7 @@ export async function createTrees(
 				area: { x: lawn.x, z: lawn.z, size: lawn.size },
 				count: GRASS_TUFTS,
 				seed: 41 + k,
+				clump: 0,
 				blades: 9,
 				segments: 2,
 				shapes: 2,
