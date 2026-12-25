@@ -155,7 +155,8 @@ fn area_light(
     to_view: vec3f,
 ) -> Reflected {
     let toward = light.position_range.xyz - relative;
-    let color = light.color_decay.rgb * range_window(length(toward), light.position_range.w);
+    let gap = length(toward);
+    let color = light.color_decay.rgb * (range_window(gap, light.position_range.w) * m.openness);
     let along = light.direction_cone.xyz;
     let across = area_across(light);
     if kind == KIND_TUBE {

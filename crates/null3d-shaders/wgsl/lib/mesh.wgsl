@@ -562,6 +562,15 @@ fn material_light_map_bake_scale(id: u32) -> f32 {
 #endif
 }
 
+/// How much material `id`'s occlusion map also shades direct light, from 0 to 1.
+fn material_occlusion_direct(id: u32) -> f32 {
+#ifdef WEBGL2
+    return textureLoad(materials, vec2u(19u, id), 0).y;
+#else
+    return materials[id].light_map_bake.y;
+#endif
+}
+
 /// The texel of a material's row where the transforms of the maps of the row slots from the second
 /// up start, two texels for each.
 const MATERIAL_MAP_UV_TEXEL: u32 = 20u;

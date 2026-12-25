@@ -105,6 +105,7 @@ fn surface(input: SurfaceInput) -> Surface {
     if (has(OWN_SURFACE)) {
         s.roughness *= detail.b;
         s.occlusion = detail.a;
+        s.occlusionDirect = 1.0;
     }
 
     // How high the place stands above the ground.
@@ -197,6 +198,7 @@ fn surface(input: SurfaceInput) -> Surface {
             s.roughness = mix(s.roughness, rough * part * mix(1.0, tint.a, turn), share);
             s.metalness *= 1.0 - share;
             s.occlusion = mix(s.occlusion, open * part, share);
+            s.occlusionDirect = mix(s.occlusionDirect, 1.0, share);
             normal = normalize(mix(normal, grown, share));
         }
     }

@@ -252,11 +252,13 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 vec4f(m.base_color, m.specular_grazing),
                 vec4f(m.diffuse, m.roughness),
                 vec4f(m.specular, m.metalness),
-                vec4f(m.specular_blended, 0.0),
+                vec4f(m.specular_blended, m.openness),
             );
         }
         case 57u: {
-            let r = null3d::lighting::direct_light(material(f), f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[6].xyz);
+            var m = material(f);
+            m.openness = f[6].w;
+            let r = null3d::lighting::direct_light(m, f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[6].xyz);
             return triples(r.diffuse, r.specular);
         }
         case 58u: { return triple(null3d::lighting::indirect_diffuse(material(f), f[2].xyz, f[3].xy)); }
@@ -333,7 +335,7 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 vec4f(m.base_color, m.specular_grazing),
                 vec4f(m.diffuse, m.roughness),
                 vec4f(m.specular, m.metalness),
-                vec4f(m.specular_blended, 0.0),
+                vec4f(m.specular_blended, m.openness),
             );
         }
 #endif
@@ -491,20 +493,23 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 155u: { return scalar(null3d::relief::relief_shade(f[0].x, f[0].y, f[0].z)); }
         case 156u: { return scalar(null3d::relief::relief_foot(f[0].x, f[0].y)); }
 #endif
+#ifdef LIGHTING
+        case 157u: { return scalar(null3d::lighting::crack_light(f[0].x)); }
+#endif
 #ifdef FOG
-        case 157u: {
+        case 158u: {
             // The mirror's place fills the last texel, so the sun's light is gray: one spare value.
             return triple(null3d::fog::fogged_picture(
                 test_fog(u, f), f[5].yzw, f[4].xyz, f[5].x, f[6].xyz, vec3f(f[3].w)));
         }
-        case 158u: { return triple(null3d::fog::way_start(f[7], f[4].xyz)); }
-        case 159u: { return scalar(null3d::fog::fog_path(test_fog(u, f), f[4].xyz, f[5].x)); }
-        case 160u: { return scalar(null3d::fog::fog_behind(test_fog(u, f), f[5].x, f[5].y)); }
-        case 161u: {
+        case 159u: { return triple(null3d::fog::way_start(f[7], f[4].xyz)); }
+        case 160u: { return scalar(null3d::fog::fog_path(test_fog(u, f), f[4].xyz, f[5].x)); }
+        case 161u: { return scalar(null3d::fog::fog_behind(test_fog(u, f), f[5].x, f[5].y)); }
+        case 162u: {
             return triple(null3d::fog::fog_color_along(
                 test_fog(u, f), f[4].xyz, f[6].xyz, vec3f(f[3].w)));
         }
-        case 162u: {
+        case 163u: {
             return triple(null3d::fog::background_place(test_fog(u, f), f[4].xyz, f[5].x));
         }
 #endif

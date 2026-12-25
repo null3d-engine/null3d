@@ -18,8 +18,28 @@ const BEHIND = [350, 216, 620, 262] as const;
 const ROUND = [250, 200, 700, 400] as const;
 /** How much brighter than the open sea a pixel is that shows a thing, or bare bed, of 255. */
 const PALE = 30;
-/** The rope and the sand bar close under the water: each one's middle row and its half length in pixels. */
-const THIN = { rope: { row: 332, half: 140 }, 'sand bar': { row: 422, half: 180 } } as const;
+/**
+ * The rope and the sand bar close under the water, from a boat's height and from a swimmer's: the
+ * middle row of each, half the rows that it covers, and half its length in pixels.
+ */
+const THIN = {
+	'a boat': {
+		query: '',
+		pale: PALE,
+		things: {
+			rope: { row: 332, around: 30, half: 140 },
+			'sand bar': { row: 422, around: 30, half: 180 },
+		},
+	},
+	'a swimmer': {
+		query: '&low',
+		pale: 12,
+		things: {
+			rope: { row: 290, around: 6, half: 160 },
+			'sand bar': { row: 306, around: 7, half: 180 },
+		},
+	},
+} as const;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Uint8Array> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
@@ -76,26 +96,29 @@ for (const soft of ['0.12', '2.5'])
 			expect(pale).toBeLessThan(4);
 		});
 
-for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
-	test(`a rope and a sand bar close under the water stay in sight, on ${tier}`, async ({
-		page,
-	}) => {
-		test.setTimeout(240_000);
-		const thin = await draw(page, tier, '?hull=off&thin=on');
-		const open = await draw(page, tier, '?hull=off');
-		for (const [name, { row, half }] of Object.entries(THIN)) {
-			let seen = 0;
-			for (let x = WIDTH / 2 - half; x < WIDTH / 2 + half; x++) {
-				let most = 0;
-				for (let y = row - 30; y < row + 30; y++) {
-					const at = (y * WIDTH + x) * 4;
-					for (const c of [0, 1, 2])
-						most = Math.max(most, (thin[at + c] as number) - (open[at + c] as number));
+for (const [eye, { query, pale, things }] of Object.entries(THIN))
+	for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
+		test(`a rope and a sand bar close under the water stay in sight of ${eye}, on ${tier}`, async ({
+			page,
+		}) => {
+			test.setTimeout(240_000);
+			const thin = await draw(page, tier, `?hull=off&thin=on${query}`);
+			const open = await draw(page, tier, `?hull=off${query}`);
+			for (const [name, { row, around, half }] of Object.entries(things)) {
+				let seen = 0;
+				for (let x = WIDTH / 2 - half; x < WIDTH / 2 + half; x++) {
+					let most = 0;
+					for (let y = row - around; y < row + around; y++) {
+						const at = (y * WIDTH + x) * 4;
+						for (const c of [0, 1, 2])
+							most = Math.max(most, (thin[at + c] as number) - (open[at + c] as number));
+					}
+					if (most > pale) seen++;
 				}
-				if (most > PALE) seen++;
+				const share = seen / (2 * half);
+				console.log(
+					`${tier}, ${eye}: the ${name} shows in ${(share * 100).toFixed(1)}% of its length`,
+				);
+				expect(share).toBeGreaterThan(0.95);
 			}
-			const share = seen / (2 * half);
-			console.log(`${tier}: the ${name} shows in ${(share * 100).toFixed(1)}% of its length`);
-			expect(share).toBeGreaterThan(0.95);
-		}
-	});
+		});

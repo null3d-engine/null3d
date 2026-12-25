@@ -11,6 +11,13 @@
 /// The lowest perceptual roughness of a surface, as Filament has it. Even a
 /// mirror shows a highlight of this width, and reads a prefiltered level of the environment.
 const ROUGHNESS_FLOOR: f32 = 0.045;
+/// The openness of a gap about one and a half times as deep as it is wide. Its floor hardly ever sees
+/// the sun's disc.
+const CRACK_HIDDEN: f32 = 0.3;
+/// The openness of a gap a little under half as deep as it is wide. Its floor sees the whole disc.
+const CRACK_OPEN: f32 = 0.75;
+/// The share of the light that reaches a hidden floor by one bounce off the gap's walls.
+const CRACK_BOUNCE: f32 = 0.3;
 /// How much the change of the normal across a pixel widens the highlight, Filament's variance of
 /// its specular anti-aliasing kernel.
 const SPECULAR_AA_VARIANCE: f32 = 0.15;
@@ -329,6 +336,9 @@ struct PbrMaterial {
     roughness: f32,
     /// The metalness, from 0 to 1.
     metalness: f32,
+    /// The share of direct light that gets into cracks and joints too small for a shadow map, from
+    /// `crack_light`: 1 for a surface without them.
+    openness: f32,
 #ifdef COAT_SHEEN
     /// How much a thin film above the surface tints the specular reflection, from 0 to 1: 0 for a
     /// surface without iridescence.
@@ -368,6 +378,7 @@ fn pbr_material(base_color: vec3f, metalness: f32, roughness: f32, kernel: f32) 
     let filtered = sqrt(sqrt(saturate(alpha * alpha + kernel)));
     m.roughness = clamp(filtered, ROUGHNESS_FLOOR, 1.0);
     m.metalness = metalness;
+    m.openness = 1.0;
     return m;
 }
 
@@ -392,6 +403,22 @@ struct Reflected {
     specular: vec3f,
 }
 
+/// The share of direct light that a surface takes where its shade map has small cracks and joints.
+/// `openness` is that map's value: the share of the sky that the point sees, from 0 to 1.
+///
+/// Read the value as a long gap. A gap half as deep as it is wide sees about seven tenths of the
+/// sky from its floor, and one nearly as deep as it is wide sees half. The floor of a shallower gap
+/// sees the sun's whole disc for most of the day, and its sides already turn from the sun by their
+/// normals, so it takes no shade here. A deeper gap hides the disc for more of the day, and the ramp
+/// is wide because the map gives a depth and no edge: a steep one cuts broad shade into patches.
+/// What still arrives in the deepest gap has bounced once off its lit upper walls, so the share ends
+/// at about the part that stone or mortar sends back, and not at zero. The map says nothing of the
+/// gap's direction, so the light's own angle plays no part: a rule by that angle takes a low sun
+/// from open, flat stone.
+fn crack_light(openness: f32) -> f32 {
+    return mix(CRACK_BOUNCE, 1.0, smoothstep(CRACK_HIDDEN, CRACK_OPEN, openness));
+}
+
 /// The light that a PBR surface reflects from one direct light. `light` is the light's color after
 /// attenuation and shadows. `compensation` comes from `multiscatter_compensation`. The diffuse
 /// part leaves out the light that the specular layer reflects.
@@ -403,7 +430,8 @@ fn direct_light(
     light: vec3f,
     compensation: vec3f,
 ) -> Reflected {
-    let irradiance = saturate(dot(normal, to_light)) * light;
+    let n_dot_l = saturate(dot(normal, to_light));
+    let irradiance = n_dot_l * m.openness * light;
     let brdf = brdf_ggx_physical(m, normal, to_view, to_light);
     let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_light, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);

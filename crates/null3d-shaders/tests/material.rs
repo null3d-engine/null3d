@@ -2269,6 +2269,35 @@ const BAKED_SHADE: &str = "fn surface(input: SurfaceInput) -> Surface {
 }
 ";
 
+/// A surface whose occlusion also shades direct light, by a share of its own.
+const CRACKED: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+";
+
+#[test]
+fn the_share_of_occlusion_in_direct_light_reaches_only_the_builds_that_name_it() {
+    let words = shading_words();
+    let named = compile_with(CRACKED, None, &words).expect("the cracked surface builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert!(source.contains("crack_light"), "{name}");
+    }
+    // The field is a def, not a permutation bit, so it adds no build. A material that sets its
+    // occlusion alone has no trace of the shade.
+    let dark = CRACKED.replace("    s.occlusionDirect = 1.0;\n", "");
+    let plain = compile_with(&dark, None, &words).expect("the dark surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in &shading_sources(&plain) {
+        assert!(!source.contains("crack_light"), "{name}");
+        assert!(!source.contains("occlusionDirect"), "{name}");
+    }
+}
+
 /// Every source of a material's shading builds, which light a surface: each WGSL module and each
 /// GLSL program's fragment stage, beside the build's name. Shadow caster, motion and pick builds
 /// light nothing.
@@ -2317,6 +2346,7 @@ fn the_ambient_normal_reaches_only_the_builds_that_name_it() {
     for (name, source) in &sources {
         assert!(source.contains("ambient_normal"), "{name}");
         assert!(!source.contains("dot(diffuse_normal, to_sun)"), "{name}");
+        assert!(!source.contains("dot(ambient_normal, to_sun)"), "{name}");
     }
     // The WGSL lights the ambient light and the light around the surface by the field.
     let webgpu = &named.variants["webgpu"].wgsl.as_ref().expect("WGSL").source;

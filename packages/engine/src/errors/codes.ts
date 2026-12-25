@@ -679,7 +679,7 @@ const DOCS = {
 	E1449: {
 		title: 'Left-out lighting used',
 		cause:
-			"The sketch uses a kind of lighting that `createEngine()`'s `leaveOut` option names, so the materials' shaders hold no code for it. The message names the call and the kind. Only development builds throw this error. Other builds draw the scene without that lighting.",
+			"The sketch uses a kind of lighting that `createEngine()`'s `leaveOut` option names, so the materials' shaders hold no code for it. The message names the call and the kind. Development builds throw this error. Other builds report it once as a console error and draw the scene without that lighting.",
 		example:
 			"E1449: scene.setEnvironment() needs the lighting 'environment', which createEngine()'s leaveOut names.",
 		see: ['api/engine', 'guides/start-time'],

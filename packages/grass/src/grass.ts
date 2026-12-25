@@ -4,6 +4,7 @@
 // terrain through the blades' own colours, and the per-preset share thins the field.
 import {
 	defineFeature,
+	EngineError,
 	type InstanceBatch,
 	type PerspectiveCamera,
 	type QualityPreset,
@@ -206,6 +207,11 @@ export interface Grass {
 	 * the frame draws.
 	 */
 	setWindLayer(field: WindField): void;
+	/**
+	 * Removes the grass with its draws, its blade lists, its meshes and its materials. Any call on
+	 * the grass after it throws E1101.
+	 */
+	destroy(): void;
 }
 
 /**
@@ -635,6 +641,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
+	/** What the grass made and frees, in the order that the engine frees it: a draw before its parts. */
+	const own: { destroy(): void }[] = [];
 	const compute = options.compute !== false && ctx.engine.capabilities.tier !== 'webgl2';
 	// The camera's basis and lens, which a shape's blade list culls and thins by. The world matrix is
 	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
@@ -753,21 +761,19 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				}),
 			});
 			draws.push({ material: draw.material });
+			own.push(draw, texture);
 		} else {
 			const material = ctx.materials.shader({ ...materialOptions(), wgsl: grassShader });
-			const batch = ctx.scene.createInstances(
-				// The wind bends the blades in the shader, and the field thins by distance itself.
-				ctx.geometry.fromArrays({
-					...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
-					levels: false,
-				}),
-				rows.length,
-				{
-					material,
-					castShadows: true,
-					receiveShadows: true,
-				},
-			);
+			// The wind bends the blades in the shader, and the field thins by distance itself.
+			const mesh = ctx.geometry.fromArrays({
+				...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
+				levels: false,
+			});
+			const batch = ctx.scene.createInstances(mesh, rows.length, {
+				material,
+				castShadows: true,
+				receiveShadows: true,
+			});
 			const positions = batch.positions;
 			const rotations = batch.rotations;
 			const scales = batch.scales;
@@ -778,10 +784,21 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			});
 			batch.markDirty();
 			draws.push({ batch, material });
+			own.push(batch, material, mesh);
 		}
 		shares.push(shapeHigh);
 	}
+	let destroyed = false;
+	/** Throws E1101 for a call that reaches the grass after its destroy. */
+	const live = (call: string) => {
+		if (destroyed)
+			throw new EngineError(
+				'E1101',
+				`${call}() was called on grass that was destroyed. Make new grass with createGrass().`,
+			);
+	};
 	const fit = (preset: QualityPreset) => {
+		live('grass.fit');
 		const share = PRESET_SHARE[preset];
 		draws.forEach((entry, index) => {
 			const active = Math.min(
@@ -798,12 +815,14 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	};
 	fit(ctx.quality.preset);
 	const setWindLayer = (field: WindField) => {
+		live('grass.setWindLayer');
 		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);
 	};
 	const setSwayDistance = (distance: number) => {
+		live('grass.setSwayDistance');
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);
 	};
 	return {
@@ -812,6 +831,15 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		fit,
 		setSwayDistance,
 		setWindLayer,
+		destroy() {
+			live('grass.destroy');
+			destroyed = true;
+			// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
+			for (const { pass } of passes) ctx.render.removePass(pass);
+			for (const part of own) part.destroy();
+			// The settings of still air belong to every grass that no wind moves.
+			if (held) airSettings.destroy();
+		},
 	};
 }
 

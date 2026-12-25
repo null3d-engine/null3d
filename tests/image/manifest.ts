@@ -1647,6 +1647,44 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=0'],
 		timeoutSeconds: 120,
 	},
+	// The shape and the light of cloud towers that stand near the camera.
+	{
+		name: 'clouds-near-tower',
+		sketch: 'tests/pages/sketches/clouds-near-tower-sketch.ts',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
+	// water under a still sky, then with the clouds adrift, and while the camera turns too.
+	{
+		name: 'mirror-clouds',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-water',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-drift',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water&drift',
+		hold: 1,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-turn',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?turn=6',
+		hold: 1,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
 	// the horizon, in a live engine whose cloud history settles before the capture
 	// (tests/pages/cloud-grain.ts). ?target-fps=1 keeps the preset at the references' one.
@@ -4380,6 +4418,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			// page to pass. Both take the 8-bit path that the demo's own start takes.
 			...(demo.hdr === false ? ['hdr=off'] : []),
 			...(demo.momentTransparency ? ['moments=on'] : []),
+			...(demo.leaveOut ? [`leave-out=${demo.leaveOut.join(',')}`] : []),
 		];
 		return {
 			name: `demo-${demo.name}`,
