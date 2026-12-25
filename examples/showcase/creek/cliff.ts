@@ -268,6 +268,11 @@ export function relief(
 /** Linear colors of the rock: near-black faces, a grey-green on the lighter ones. */
 const CHARCOAL = [0.055, 0.053, 0.048];
 const GREY_BROWN = [0.15, 0.138, 0.118];
+/**
+ * The share of the rock's color that its deepest cracks keep. The scene's own shade and bounced light
+ * darken a hollow further, so a crack never turns into a black patch.
+ */
+const CRACK_TONE = 0.37;
 /** Linear color of the soil and roots that hang under the turf at the rim: dark earth. */
 const SOIL_TONE = [0.07, 0.052, 0.032];
 
@@ -354,9 +359,10 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const light = 0.55 * tone + 0.45 * lighter;
 			// The hollows between the pillars see less of the sky, and what stands proud weathers pale.
 			const proud = smoothstep(offset, -0.55, 0.5);
-			const dark =
+			const open =
 				Math.max(0, 1 - 1.5 * crack * grow * (1 - 0.6 * clear)) *
 				(1 + grow * (0.55 + 0.7 * proud - 1));
+			const dark = CRACK_TONE + (1 - CRACK_TONE) * open;
 			// Under the turf the rock's top reads as the soil and roots that the edge overhangs.
 			const soil = (1 - smoothstep(depth, 0, SOIL.depth)) * 0.7;
 			for (let c = 0; c < 3; c++) {

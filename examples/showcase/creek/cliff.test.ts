@@ -240,6 +240,21 @@ test('the shrubs in the wall take less light the deeper they root, since the wal
 	expect(light(-9, -2.5)).toBeLessThan(light(-1.5, 9) - 0.1);
 });
 
+test("the wall's deepest cracks keep a share of the rock's color, so none reads as a black patch or as moss", () => {
+	const { rim } = landArrays(QUADS);
+	const colors = wallArrays(rim).colors as Float32Array;
+	let darkest = 1;
+	let greenest = 1;
+	for (let v = 0; v < colors.length; v += 3) {
+		const [r, g, b] = [colors[v] as number, colors[v + 1] as number, colors[v + 2] as number];
+		darkest = Math.min(darkest, g);
+		// Below the soil's hanging edge the rock's own colors hold blue, which keeps the moss away.
+		if (v > colors.length / 4) greenest = Math.min(greenest, b / Math.max(r, g));
+	}
+	expect(darkest).toBeGreaterThan(0.017);
+	expect(greenest).toBeGreaterThan(0.7);
+});
+
 test("the cliff's outline is no saw: no vertex of the wall jumps out alone past the rows beside it", () => {
 	const { rim } = landArrays(QUADS);
 	const positions = wallArrays(rim).positions as Float32Array;
