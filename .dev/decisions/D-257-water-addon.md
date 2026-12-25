@@ -484,6 +484,8 @@ dotted fringe there.
 
 - The search ran for 5% to 22% of the water's pixels in the Water demo, and for 11% to 16% in the
   Terrain demo. That is 1.3 and 1.6 more reads for each pixel of water on average.
+- Where the bed looks turned from the sun, the light on it takes 4 more, as the sun's side of a stone
+  tells below.
 - No timing on a phone exists yet. A quiet run must time both demos before and after.
 - `tests/image/water-stones.spec.ts` draws round balls under the water, seen from high and from low
   over it. Each band of their color must show once, and no column of a ball may break into parts.
@@ -612,7 +614,11 @@ the seen point. The light also falls with the angle between that ray and the gro
 the change of the ground's place between pixels. The wall now takes 0.3 levels, and the bed the same
 as before. `tests/image/water-caustics-wall.spec.ts` holds the wall under two fifths of the bed.
 
-- It reads no more textures.
+- The change between two pixels also reads as a steep side where one thing ends in front of another,
+  which drew a thin dark line round tiles and stones. So where the bed looks turned from the sun, the
+  shader reads the depth at the four neighbors, and takes the shorter step each way. To leave the light
+  whole there was tried first, and it drew a light line round a ball instead.
+- Elsewhere it reads no more textures.
 - With `bed: 'shape'` the surface does not know what stands on the bed, so only the place moves.
 
 ## Patterns that ride the current
@@ -702,10 +708,15 @@ surface's, at most about 14 degrees. Closed foam also
 leaves its bubbles out of the normal. Steep bubbles turned from a low sun, and their folds showed as
 dark blue steps in white foam. `tests/image/water-foam-default.spec.ts` checks the river and the lake.
 
-**A slow stream shows some of both.** Between the two speeds the shader draws the flecks and the white
-water in full and mixes them by the speed. It first scaled the marks themselves by the speed. A weak
-mark draws almost no white water, yet it already cleared the flecks, so a stone near 0.2 m/s lost
-its foam. The same test holds the foam's light at six speeds.
+**A slow stream has the same foam, only less of it.** Any current draws white water, and its marks
+thin out toward a standstill, where half of them are left. So the cells stay crisp and break up into
+islands. Flecks held up to 0.12 m/s first, and gave way to white water up to 0.35 m/s. The blurred
+blots then lay beside crisp cells, and a slow stream looked foamier than a fast one. The flecks broken
+up by a net of lace read as curls. The same test holds the foam's light at six speeds.
+
+**The foam's border wanders.** The map's own shape showed as a straight side along a row of stones. So
+the current pushes the place where the shader reads the map from side to side, by up to 12 cm, on a
+slow noise. Still water keeps the map's own shape.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
@@ -796,12 +807,11 @@ earlier build used three sheets at different angles. From the side they fanned o
 at the lip into thin ribs, and the backdrop showed between them. The material thins the column
 wherever the view grazes it, torn by froth and by lobes that ride with the water. So the outline is
 soft from every side, and no sheet edge or cut end shows. An apron runs
-up the river's surface before the lip, a meter unless the fall gives its own `apron`. It fades in
-at uneven distances across, and froth piles on it toward the brink. It covers the river's square
-end, so the river's own mesh ends at the lip with no seam and no straight edge. The apron and the
+up the river's surface before the lip, 40 cm unless the fall gives its own `apron`. The river's own
+mesh ends at the lip. The apron and the
 first meter of the fall skip the fade near a wall behind them: they lie on the river and its brink
-by design, and that fade drew the lip as a ruler line where the water left the surface. The brink
-itself is uneven: each place across turns down up to 0.35 m past the lip's line, front and back
+by design, and that fade drew the lip as a ruler line where the water left the surface. Over its first
+half meter the water swings out unevenly, up to 0.35 m past the lip's line, front and back
 alike, so the column keeps its depth. Below the lip the water draws in to about a quarter of its
 width over the first meters, and each side wanders in and out on its own, before the spread widens
 it again: little while it still falls as a stream, and at its full rate below about 4 m, so it
@@ -848,6 +858,28 @@ brighter puffs read as separate balls of cotton against the cloud. The mist and 
 after the column, over its lower part, so the water dissolves into them. A scene whose own cloud
 draws the mist at the fall's foot, as the Creek's does, passes `mist: 0`: the fall's puffs take
 the scene's spray light, not the cloud's, and drew a gray patch over the cloud's brighter mist.
+
+**The river runs on to the edge.** The fall's first water once covered the river: it wore the fall's
+own clear color, and coarse froth lay on it. From above that drew two faults, gray smears and an even
+teal that hid the bed. The parts were switched off one at a time in the Creek, and both faults were the
+fall's. So the fall now draws nothing over the river but about the last 30 cm, where its clear water
+thickens from nothing. The river's own bed, color and foam show up to the edge. Past the edge a film with the
+river's sheen gains body as the water bends down. Four kinds of foam threads before the edge were drawn
+first: marbled streaks, two nets of lace and straight hairs. Each read as a pattern laid on the water, and
+smooth water that slips over the sill looked right.
+
+**One line for both meshes.** The fall used to leave from an uneven line of its own, up to 35 cm past
+the lip, while the river ended on a straight one. Between the two lay a film with nothing under it. A
+`lipForm` now gives the line to both, as points across the water. Each mesh has a vertex at every
+point and at the lip's two ends, so the edges agree between the vertices too. The fall still swings out
+to its old uneven line over its first half meter, so it keeps its distance from the rock below.
+
+A lip may point aside from the river's end. The river's points are then placed by how far across the lip
+they lie, not across the river. A straight row of vertices lies behind the notches, along the lip, and the last
+strip runs from it. Without that row, a steep notch in a slanted lip folded the strip over itself.
+
+- A function would let each mesh sample at places of its own, and the edges would part between them.
+- A cut in the river's shader would need the line in a texture or in uniforms, on each pixel.
 
 **The threads under a stone.** A stone on the lip leaves a notch in the fall. The first build drew
 each notch as two smooth white bands that met in a point. From 10 m away the Creek's fall then

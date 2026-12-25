@@ -482,13 +482,28 @@ fn faces_sun(bed: vec3f, across: vec3f, down: vec3f, ray: vec3f) -> f32 {
     return saturate(dot(normal, ray) / ray.y);
 }
 
+/// The shorter of the two steps from a point of the bed to its neighbors on either side, which stays on
+/// the point's own surface where the depth jumps on the other side.
+fn bed_step(bed: vec3f, before: vec3f, after: vec3f) -> vec3f {
+    let back = bed - before;
+    let on = after - bed;
+    return select(on, back, dot(back, back) < dot(on, on));
+}
+
 /// The mean brightness of the caustics over a wide area, at any ridge once it is evened: the ridges'
 /// mean, 0.114 at a power of 14, times the mean of the patches that brighten and dim them.
 const CAUSTIC_MEAN: f32 = 0.077;
 
+/// The share of its marks that white water keeps in the slowest stream, and grows from as the current
+/// runs.
+const FOAM_CALM: f32 = 0.5;
+/// The speed of the current, in meters a second, from which its white water keeps its whole marks.
+const FOAM_FULL: f32 = 0.5;
+/// How far a current's sideways push spreads the foam's border, from one side to the other, in meters.
+const FOAM_SWAY: f32 = 0.24;
 /// The speeds of the current, in meters a second, between which a stone starts to break it into white
 /// water by itself.
-const FOAM_RUNS: vec2f = vec2f(0.12, 0.35);
+const FOAM_RUNS: vec2f = vec2f(0.0, 0.05);
 /// How far the strands of white water stand over the surface, in meters.
 const WHITE_HEIGHT: f32 = 0.06;
 /// The bubbles of white water close to the camera, to the meter: the wide holes of its lace, the
@@ -1444,12 +1459,27 @@ fn surface(input: SurfaceInput) -> Surface {
     let bedAcross = dpdx(bedPoint);
     let bedDown = dpdy(bedPoint);
     let sunRay = ray_of_sun();
-    let faced = mix(faces_sun(bedPoint, bedAcross, bedDown, sunRay), 1.0, material.bedFromShape);
+    var faced = mix(faces_sun(bedPoint, bedAcross, bedDown, sunRay), 1.0, material.bedFromShape);
+    // The change between two pixels also reads as a steep side where one thing ends in front of
+    // another. So where the bed looks turned from the sun, both neighbors say which way it faces.
+    let seenAcross = dpdx(input.relativePosition);
+    let rows = dpdy(input.fragCoord.y);
+    let seenDown = dpdy(input.relativePosition) * rows;
+    let farAcross = dpdx(distance);
+    let farDown = dpdy(distance) * rows;
+    if faced < 0.95 {
+        let pixel = vec2f(1.0) / frame.resolution;
+        let left = (input.relativePosition - seenAcross) * (sceneDistance(place - vec2f(pixel.x, 0.0)) / max(distance - farAcross, 1e-4));
+        let right = (input.relativePosition + seenAcross) * (sceneDistance(place + vec2f(pixel.x, 0.0)) / max(distance + farAcross, 1e-4));
+        let over = (input.relativePosition - seenDown) * (sceneDistance(place - vec2f(0.0, pixel.y)) / max(distance - farDown, 1e-4));
+        let under = (input.relativePosition + seenDown) * (sceneDistance(place + vec2f(0.0, pixel.y)) / max(distance + farDown, 1e-4));
+        faced = faces_sun(bedPoint, bed_step(bedPoint, left, right), bed_step(bedPoint, over, under), sunRay);
+    }
     let shore = to_shore(
         rise,
         input.relativePosition.y - w.x - bedPoint.y,
         bedAcross,
-        bedDown * dpdy(input.fragCoord.y),
+        bedDown * rows,
         normalize(input.relativePosition.xz + vec2f(1e-6, 0.0)),
         stillness(current.z * share, s.roughness),
     );
@@ -1481,7 +1511,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The light takes the color of the water over what the bent view shows: the bed, or a stone that
     // stands nearer than the bed that the shape describes.
     var shown = nearer;
-    let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * dpdy(input.fragCoord.y));
+    let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * rows);
     if input.frontFacing && material.bedFromShape < 0.5 && depth > 0.0 {
         let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
         let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance), depth);
@@ -1493,7 +1523,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
     // behind the stones and thins to scattered flecks further off.
-    let foamUv = (p - material.foamOrigin) / material.foamSize;
+    // A current pushes the foam's sides in and out, so a wake along a row of stones has no straight edge.
+    let sways = (value2(p * 2.1 + vec2f(0.11, 0.07) * frame.time) - 0.5) * FOAM_SWAY * min(1.0, 4.0 * current.z * share);
+    let foamUv = (p + vec2f(-current.y, current.x) * sways - material.foamOrigin) / material.foamSize;
     let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rgb;
     let near = marks.r;
     var flecks = foam_flecks(p, current.xy * current.z, frame.time, footprint);
@@ -1525,8 +1557,8 @@ fn surface(input: SurfaceInput) -> Surface {
     var milk = 0.0;
     var matte = 0.0;
     var foamTilt = vec2f(0.0);
-    // One share of white water holds in any water. The other comes as far as the current runs, and
-    // the flecks leave as fast, so a slow stream shows some of both.
+    // One share of white water holds in any water. The other holds in any stream, thinner in a slow one,
+    // where little water breaks. Still water has flecks in its place.
     // White water takes the whole wake from the flecks, so its thin end breaks into threads and never
     // into a haze of both.
     var marked = 0.0;
@@ -1534,8 +1566,9 @@ fn surface(input: SurfaceInput) -> Surface {
     var comes = 0.0;
     if material.foamSolid > 0.0 {
         let runs = smoothstep(FOAM_RUNS.x, FOAM_RUNS.y, current.z * share);
-        marked = max(marks.g, marks.b);
-        taken = max(marks.g, min(marks.r, 4.0 * marks.b));
+        let breaks = marks.b * mix(FOAM_CALM, 1.0, smoothstep(0.0, FOAM_FULL, current.z * share));
+        marked = max(marks.g, breaks);
+        taken = max(marks.g, min(marks.r, 4.0 * breaks));
         comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));
     }
     if marked * comes > 0.0 {
