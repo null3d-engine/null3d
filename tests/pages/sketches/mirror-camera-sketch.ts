@@ -4,6 +4,7 @@
 // and the floor, whose two sides take other light. ?from=mirror draws the floor, and ?from=under
 // leaves it out and puts the camera at its own mirror image. That camera sees the true reflection,
 // upside down. ?from=lamp also leaves it out, and looks at the lit wall from the lamp's own place.
+// ?ortho gives the camera no perspective, and turns it toward the floor's middle.
 import { createCloth } from '@null3d/cloth';
 import { type Camera, defineSketch, type SketchContext } from '@null3d/engine';
 import { createParticles } from '@null3d/particles';
@@ -11,6 +12,8 @@ import { createParticles } from '@null3d/particles';
 /** The camera's height over the floor, and its distance from the things it looks at, in meters. */
 const HEIGHT = 1.5;
 const AWAY = 3;
+/** The height of the camera without perspective: every ray of its picture starts over the floor. */
+const HIGH = 4;
 /** The points of the helix, and its turns. */
 const POINTS = 90;
 const TURNS = 2;
@@ -115,11 +118,17 @@ export default defineSketch(async (ctx) => {
 	const from = params.get('from');
 	const height = from === 'under' ? -HEIGHT : HEIGHT;
 	scene.setBackground('#000000');
-	const camera = scene.createPerspectiveCamera({
-		fov: 120,
-		position: from === 'lamp' ? LAMP : [0, height, AWAY],
-		target: from === 'lamp' ? [0, LAMP[1], LAMP[2]] : [0, height, 0],
-	});
+	const camera = params.has('ortho')
+		? scene.createOrthographicCamera({
+				height: 8,
+				position: [0, from === 'under' ? -HIGH : HIGH, AWAY],
+				target: [0, 0, 0],
+			})
+		: scene.createPerspectiveCamera({
+				fov: 120,
+				position: from === 'lamp' ? LAMP : [0, height, AWAY],
+				target: from === 'lamp' ? [0, LAMP[1], LAMP[2]] : [0, height, 0],
+			});
 	scene.setActiveCamera(camera);
 	if (from === 'mirror') {
 		const pass = render.addPass({
