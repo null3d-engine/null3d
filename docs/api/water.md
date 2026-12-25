@@ -454,7 +454,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |
 | `layers` | A 32-bit mask | Layer 0 | The layers that the sheet and the spray draw on |
 | `wind` | A wind field, such as `createWind`'s `field` | None | The air that carries the mist |
-| `material` | The standard material values | None | The sheet's material, such as the color of its white water |
+| `material` | The standard material values | None | The sheet's material, such as the color of its white water. Leave `forceSinglePass` off: in one draw the sheet's back and front take turns on top, and squares show |
 | `mesh` | `{ across, down }` | 24 and 40 | The sections round the column, and its rows from the lip to the foot |
 
 `createWaterfall` returns a promise of a waterfall object, since the particle code downloads on

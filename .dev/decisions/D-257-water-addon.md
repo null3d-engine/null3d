@@ -673,10 +673,27 @@ the lip and then drops almost straight, as a real fall does. A fall of any heigh
 the eye can follow. `fall.ts` holds the path and the mesh. Its tests hold the column to the lip's
 height and width, to the path, to nearly parallel sides, and to a column that never rises.
 
-**The order of the two sides.** A page may draw the column's back and front in one pass, as the Creek
-does. The order of the triangles then tells which side lies on top. In rows across, the two sides
-took turns wherever a pixel showed a row of each, and the fall showed a ladder of squares. So the
-mesh now draws the back first and the front after it, each in strips down the fall.
+**The two sides.** The engine draws the column's back faces first and its front faces after them, so
+the near side covers the far side in any view. A material with `forceSinglePass` draws both in one
+draw, in the order of the triangles. The two sides then take turns on top, row by row, and the fall
+shows a ladder of squares.
+
+An order with the back before the front hides the squares, and saves one draw and about 6,000
+triangles a fall. It still falls short of two draws. The table counts the pixels that differ from two
+draws by more than the given steps of 255, and the largest difference. So the mesh keeps its plain
+rows, and the material leaves that switch off.
+
+| The view | One draw, plain rows | One draw, back before front |
+|---|---|---|
+| The Creek, front at noon | 156,955 over 2, at most 72 | 747 over 2, at most 21 |
+| The Creek, side at noon | 199,234 over 2, at most 75 | 170 over 2, at most 17 |
+| The Creek, side in the evening | 213,682 over 2, at most 61 | 341 over 2, at most 40 |
+| The Creek, over the lip at noon | 202,878 over 2, at most 64 | 4 over 2, at most 16 |
+| The test page, near | About 11,700 over 6 | 1,968 over 6, at most 51: a dotted line on the fold |
+| The test page, from behind the water | About 50 over 6 | 8,283 over 6, at most 32: the far side on top |
+
+The Creek's pictures hold 1,440,000 pixels and the test page's 518,400. Two draws give the same
+picture with either order.
 
 **The light on the threads.** The grids of the water's noise lined up in rows, which showed squares
 too, so each layer's grid now leans by its own amount. In a low sun the light also broke each thread
