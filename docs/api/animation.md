@@ -573,7 +573,7 @@ The first morphed mesh that a WebGL2 page draws loads the morph shaders, about 2
 
 </details>
 
-A morphed object culls with a sphere that its weights grow: each target's longest move times the size of its weight. On WebGL2, a custom material draws a morphed mesh in its shape at rest.
+A morphed object culls with a sphere that its weights grow: each target's longest move times the size of its weight. On WebGL2, a custom material draws a morphed mesh in its shape at rest: neither a surface function nor a full shader can read the weights there. The console says so in development.
 
 ## Speed compared with three.js
 
