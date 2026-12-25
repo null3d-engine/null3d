@@ -2896,6 +2896,17 @@ impl SceneSettings {
             .is_some_and(|id| self.materials.only_casts(id))
     }
 
+    /// True when a mesh with the material, both by engine id, only casts shadows at every level.
+    pub fn only_casts_at_every_level(&self, mesh: u32, material: u32) -> bool {
+        self.only_casts(material)
+            && self.levels().of(mesh).is_none_or(|set| {
+                (1..set.len()).all(|level| {
+                    let own = set.material(level);
+                    own == 0 || self.only_casts(own)
+                })
+            })
+    }
+
     /// True when the material, by engine id, keeps its color as the display shows it.
     pub fn keeps_display_color(&self, material: u32) -> bool {
         material

@@ -458,6 +458,39 @@ fn each_object_draws_the_level_that_its_distance_picks_on_the_job_workers() {
 }
 
 #[test]
+fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set_on_the_job_workers() {
+    // The index counts that the camera draws of the ball 20 m away, which picks its coarsest level,
+    // where the base mesh or the coarsest level only casts shadows.
+    let drawn = |only_casts_first: bool| {
+        let mut world = cpu_world();
+        let settings = world.renderer.settings_mut();
+        let table = settings.materials_mut();
+        let casts = table.create(Shading::Unlit, feature::ONLY_CASTS, [1.0; 4]);
+        let shows = table.create(Shading::Unlit, 0, [1.0; 4]);
+        let (casts, shows) = (casts.unwrap() + 1, shows.unwrap() + 1);
+        let (first, last) = if only_casts_first {
+            (casts, shows)
+        } else {
+            (shows, casts)
+        };
+        let meshes = [base_sphere(0.5, [6, 4]), base_sphere(0.5, [4, 3])]
+            .map(|level| settings.meshes_mut().add(&level).unwrap() + 1);
+        let switches = [Switch::Error; 2];
+        settings
+            .set_mesh_levels(BALL, &meshes, &[0.01, 0.05], &switches, &[0, last], 0)
+            .unwrap();
+        let commands = [Command::set_material(world.objects[2], first)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        let set = [BALL, meshes[0], meshes[1]].map(|mesh| indices_of(&world, mesh));
+        let drawn = draws(&world);
+        set.map(|indices| drawn.contains(&(indices, 1)))
+    };
+    assert_eq!(drawn(true), [false, false, true]);
+    assert_eq!(drawn(false), [false; 3]);
+}
+
+#[test]
 fn a_biased_ball_draws_the_level_that_half_its_distance_switch_picks() {
     // The world's ball has a local radius of 0.9, and the rule measures an error to its center
     // less half that radius. A bias of 2 halves the first switch, which is 0.05 times 311.8 over

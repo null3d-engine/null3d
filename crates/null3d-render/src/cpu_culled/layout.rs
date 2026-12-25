@@ -529,10 +529,6 @@ impl Layout {
             if pipeline.decal() {
                 return None;
             }
-            // A surface that only casts shadows costs a camera's passes nothing.
-            if drawn.overrides() && settings.only_casts(material) {
-                return None;
-            }
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             match drawn {
                 Drawn::Casters => {
@@ -596,6 +592,7 @@ impl Layout {
                 Drawn::Scene => false,
                 Drawn::Casters => !shadows.any() || object & flags::CAST_SHADOWS == 0,
                 Drawn::Outlined => object & flags::OUTLINED == 0,
+                Drawn::Subsurface | Drawn::Tone if settings.only_casts(material) => true,
                 Drawn::Subsurface => !settings.scatters(material),
                 Drawn::Tone => !settings.keeps_display_color(material),
             };
@@ -837,8 +834,12 @@ impl Layout {
                 .mesh_of_key(mesh)
                 .expect("level keys name known levels");
             let slot = meshes.mesh(mesh - 1).expect("keys name known meshes");
+            // A surface that only casts shadows changes no pixel of a camera's passes, so its buckets
+            // get no draw. The buckets stay, because the shadow maps read the rows, the levels and
+            // the trees that they keep up to date.
+            let unseen = drawn == Drawn::Scene && settings.only_casts(material);
             let motion_key = motion
-                .filter(|_| drawn == Drawn::Scene)
+                .filter(|_| drawn == Drawn::Scene && !unseen)
                 .and_then(|targets| Some((settings.motion_of(pipeline, material)?, targets)));
             let (motion_pipeline, motion_textures) = motion_key
                 .map_or((0, 0), |((key, group), targets)| {
@@ -851,7 +852,7 @@ impl Layout {
             // GPU picking draws this key's parts with the pick template, or with a custom
             // material's pick builds, which repeat its vertex offset.
             let (pick, pick_textures) = match (picking, drawn) {
-                (true, Drawn::Scene) => {
+                (true, Drawn::Scene) if !unseen => {
                     match crate::pick::key_of(pipeline, settings.sways(material), true) {
                         Some((key, maps)) => (
                             pipelines.id(key.in_pass(pick_targets)),
@@ -862,7 +863,11 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = pipelines_of(pipelines, pipeline);
+            let (first, prepass) = if unseen {
+                (0, 0)
+            } else {
+                pipelines_of(pipelines, pipeline)
+            };
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(
@@ -906,6 +911,7 @@ impl Layout {
             let pieces = meshes.pieces(mesh - 1);
             // A mesh of leaf cards grows its cards past the bounds of its pieces, so it draws whole.
             let pieced = drawn == Drawn::Scene
+                && !unseen
                 && pipeline.permutation & permutation::CARDS == 0
                 && (2..=crate::pieces::MAX_PIECES).contains(&pieces.len())
                 && cluster_object.is_none()
@@ -1000,7 +1006,9 @@ impl Layout {
                 }
                 // A tree's one draw stands for every part, since its patches cover the whole mesh.
                 let parts = meshes.parts(slot, lines);
-                let parts = if cluster.is_some() {
+                let parts = if unseen {
+                    &[]
+                } else if cluster.is_some() {
                     &parts[..parts.len().min(1)]
                 } else {
                     parts

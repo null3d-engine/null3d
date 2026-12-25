@@ -4740,7 +4740,9 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn pick_covers_scene(&self) -> bool {
-        self.layout.buckets.iter().all(|bucket| bucket.pick != 0) && self.sorted.is_empty()
+        // A bucket without a pipeline holds surfaces that only cast shadows, which no query meets.
+        let picks = |bucket: &layout::Bucket| bucket.pick != 0 || bucket.pipeline == 0;
+        self.layout.buckets.iter().all(picks) && self.sorted.is_empty()
     }
 
     fn pick_target(&self, key: u32) -> Option<(u32, u32)> {
