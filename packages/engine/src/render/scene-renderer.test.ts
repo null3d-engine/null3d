@@ -171,11 +171,8 @@ describe('FrameReplay', () => {
 			const wait = Promise.withResolvers<boolean>();
 			const replay = new FrameReplay(backend, memory, control, {}, () => wait.promise);
 			replay.prepare(1);
-			// A frame that only loads draws nothing, so nothing of it waits for the screen, and a frame
-			// that draws hidden is not the first frame that shows.
+			// A frame that only loads draws nothing, so nothing of it waits for the screen.
 			replay.replay(1, false);
-			expect(backend.holdBuilds).toBe(false);
-			replay.replay(1, true, true);
 			expect(backend.holdBuilds).toBe(false);
 			replay.replay(2);
 			expect(backend.holdBuilds).toBe(true);

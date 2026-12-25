@@ -2401,8 +2401,6 @@ export class SketchRunner {
 		if (stalls && !this.loadersWarmed) this.warmLoaders();
 		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
 		if (stalls && !this.transcoderWarmed) this.warmTranscoder();
-		// The thread that draws draws the hidden frame only while builds stall under the hold.
-		Atomics.compareExchange(slots, Slot.SightWarm, 0, 1);
 		const now = this.clock.ms;
 		if (now - this.sightReachedAt < FIRST_SIGHT_LIMIT_MS) {
 			if (this.sightHolds > 0 || Atomics.load(slots, Slot.PipelinesBuilding) !== 0) {

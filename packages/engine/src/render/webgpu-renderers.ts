@@ -291,7 +291,7 @@ class WebGPUSceneRenderer implements Renderer {
 	 * Draws a frame, and records what the backend did since the last draw: the frame's work, and
 	 * the pipelines that started to build for it.
 	 */
-	drawFrame(input: FrameInput, record: FrameRecorder, hidden = false): void {
+	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
 		const { backend } = this;
 		backend.timer?.beginFrame(input.frame);
@@ -304,9 +304,7 @@ class WebGPUSceneRenderer implements Renderer {
 		// The device's first pass still draws. A load-only frame creates and uploads its resources
 		// but runs none of its draws, dispatches or bundles.
 		this.firstPass.draw();
-		const loadsOnly = frameLoadsOnly(this.slots, input.frame);
-		if (hidden && loadsOnly) this.replayHidden(input.frame);
-		else this.frames.replay(input.frame, !loadsOnly);
+		this.frames.replay(input.frame, !frameLoadsOnly(this.slots, input.frame));
 		this.completions?.afterSubmit(input.frame);
 		record.addPhase(Phase.Replay, performance.now() - start);
 		const culled = backend.culled;
@@ -320,26 +318,6 @@ class WebGPUSceneRenderer implements Renderer {
 		}
 		record.count(Counter.UncountedFigures, uncounted ? 1 : 0);
 		recordCounts(record, backend, this.frames);
-	}
-
-	/**
-	 * Replays a load-only frame with its draws into an offscreen stand-in for the canvas, of the
-	 * canvas's size and format, which goes once the GPU has the frame's work.
-	 */
-	private replayHidden(frame: number): void {
-		const { width, height } = this.canvas;
-		const texture = this.device.createTexture({
-			size: [width, height],
-			format: this.format,
-			usage: GPUTextureUsage.RENDER_ATTACHMENT,
-		});
-		this.backend.canvasTarget = texture;
-		try {
-			this.frames.replay(frame, true, true);
-		} finally {
-			this.backend.endCapture();
-			texture.destroy();
-		}
 	}
 
 	private loadCulledCounts(): void {
@@ -366,7 +344,6 @@ class WebGPUSceneRenderer implements Renderer {
 		const { width, height } = this.canvas;
 		const pixels = await captureWebGPU(this.device, width, height, this.format, (texture) => {
 			this.backend.canvasTarget = texture;
-			this.backend.redraws = true;
 			try {
 				this.frames.replayForCapture(list);
 			} finally {

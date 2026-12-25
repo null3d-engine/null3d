@@ -329,11 +329,9 @@ export class FrameReplay {
 	/**
 	 * Replays a frame's list, apart from the pipelines it creates, which are building already. With
 	 * `draws` false, a load-only frame, the backend runs every resource command but no draw,
-	 * dispatch or bundle, so its uploads and creations reach the GPU without drawing. A `hidden`
-	 * frame draws into the backend's stand-in for the canvas, so it is not the first frame that
-	 * drew, and the list of the first frame's pipelines goes on.
+	 * dispatch or bundle, so its uploads and creations reach the GPU without drawing.
 	 */
-	replay(frame: number, draws = true, hidden = false): void {
+	replay(frame: number, draws = true): void {
 		const delay = Atomics.load(this.slots, Slot.ReplayDelayMs);
 		if (delay > 0) {
 			// The test switch's wait: the sketch thread steps the next frame meanwhile.
@@ -344,7 +342,7 @@ export class FrameReplay {
 		const words = this.views.heap(Uint32Array);
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
 		if (!this.backend.building) this.complete = true;
-		if (this.listing && draws && !hidden) this.endListing();
+		if (this.listing && draws) this.endListing();
 	}
 
 	/**

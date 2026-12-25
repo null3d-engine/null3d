@@ -385,8 +385,6 @@ interface NamedWorkResult {
 interface HeldWorkResult {
 	listAsked: boolean;
 	listBeforeFirstFrame: boolean;
-	/** The hidden frame's control slot, where the page can read the control block. */
-	hiddenFrame?: number;
 	frames: number;
 	error?: string;
 }
@@ -464,9 +462,6 @@ for (const mode of ENGINE_MODES) {
 		// sketch downloads it once while the hold stands.
 		expect(asked).toEqual(['/tests/pages/held-start-materials.json']);
 		expect(result.listBeforeFirstFrame).toBe(true);
-		// One frame drew hidden under the hold. The page reads the control block where the sketch
-		// runs in a worker, from the message that starts it.
-		if (mode.sketchThread === 'worker') expect(result.hiddenFrame).toBe(2);
 		expect(result.frames).toBeGreaterThan(0);
 		expect(errors).toEqual([]);
 	});

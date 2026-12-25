@@ -7,7 +7,6 @@ import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
-import { CLOUD_FIELD_WORD, LIGHT_BUFFER_WORD } from '../environment-words';
 import { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
@@ -1307,75 +1306,6 @@ describe('WebGPUBackend', () => {
 			expect(needsOwnArguments(userAgent), userAgent).toBe(false);
 	});
 
-	it("runs a frame's buffer remakes, reads and light capture in a stand-in for the canvas, unless a capture draws it again", () => {
-		for (const redraws of [false, true]) {
-			const { device, log, buffers } = fakeDevice();
-			const images = new ImageTable();
-			const staged: [unknown, unknown][] = [];
-			const skyStage = (...args: unknown[]) => staged.push([args[9], args[11]]);
-			const ready = () => Promise.resolve();
-			Object.assign(images, {
-				generatorCode: { environment: { skyStage, prepare: ready }, probes: { prepare: ready } },
-			});
-			(images as unknown as { generators: Map<number, unknown> }).generators.set(7, {});
-			const backend = new WebGPUBackend(
-				device,
-				undefined,
-				'rgba8unorm',
-				SHADERS,
-				undefined,
-				images,
-			);
-			const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
-			const reads = G.BUFFER_USAGE_MAP_READ | G.BUFFER_USAGE_COPY_DST;
-			const copies = G.BUFFER_USAGE_STORAGE | G.BUFFER_USAGE_COPY_SRC;
-			replay(
-				backend,
-				drawList(
-					[G.OP_CREATE_TEXTURE, 1, 8, 8, 1, G.FORMAT_RGBA8_UNORM, usage, 1, 1, G.VIEW_2D],
-					[G.OP_CREATE_BUFFER, 2, 64, reads],
-					[G.OP_CREATE_BUFFER, 3, 256, copies],
-					[G.OP_CREATE_BUFFER, 4, 256, reads],
-					[G.OP_CREATE_BUFFER, 5, 64, copies],
-				),
-			);
-			const [light, source, read] = [4, 3, 2].map((back) => buffers.at(-back));
-			const made = buffers.length;
-			const sky = new Array<number>(CLOUD_FIELD_WORD + 1).fill(0);
-			sky[0] = 1;
-			sky[1] = 7;
-			sky[LIGHT_BUFFER_WORD] = 2;
-			// The frame grows a buffer, steps the sky map with its light capture, and reads a copy.
-			const frame = drawList(
-				[G.OP_CREATE_BUFFER, 5, 128, copies],
-				[G.OP_SKY_MAP_STEP, ...sky],
-				[G.OP_COPY_BUFFER_TO_BUFFER, 3, 0, 4, 0, 16],
-				[G.OP_READ_BUFFER, 4, 0, 16, 64, 5],
-			);
-			log.length = 0;
-			backend.canvasTarget = device.createTexture({ size: [8, 8], format: 'rgba8unorm', usage: 0 });
-			backend.redraws = redraws;
-			replay(backend, frame);
-			backend.endCapture();
-			const name = (buffer: unknown) => `buffer ${buffers.indexOf(buffer as never)}`;
-			if (redraws) {
-				// A capture's frame ran once already: its buffers exist, and its reads ran.
-				expect(buffers).toHaveLength(made);
-				expect(staged).toEqual([[undefined, true]]);
-				expect(log.filter((entry) => entry.startsWith('copy') || entry.startsWith('map'))).toEqual(
-					[],
-				);
-			} else {
-				// A frame drawn first into the stand-in, such as the hidden one, runs all of its work.
-				expect(buffers).toHaveLength(made + 1);
-				expect(buffers.at(-1)?.size).toBe(128);
-				expect(staged).toEqual([[light, false]]);
-				expect(log).toContain(`copy ${name(source)} at 0 to ${name(read)}`);
-				expect(log).toContain(`map ${name(read)} at 0, 16 bytes`);
-			}
-		}
-	});
-
 	it("leaves a capture's copies into a buffer that a read maps out, and keeps its other copies", () => {
 		const { device, log, buffers } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
@@ -1406,7 +1336,6 @@ describe('WebGPUBackend', () => {
 		// A capture draws the frame again while that map may still be under way.
 		log.length = 0;
 		backend.canvasTarget = device.createTexture({ size: [8, 8], format: 'rgba8unorm', usage: 0 });
-		backend.redraws = true;
 		replay(backend, frame);
 		backend.endCapture();
 		expect(log).toEqual([`copy ${source} at 0 to ${kept}`, 'submit']);
@@ -1459,7 +1388,6 @@ describe('WebGPUBackend', () => {
 		// A capture replays the frame that the loop drew already: its copy and read do not run again.
 		log.length = 0;
 		backend.canvasTarget = device.createTexture({ size: [8, 8], format: 'rgba8unorm', usage: 0 });
-		backend.redraws = true;
 		replay(backend, frame);
 		backend.endCapture();
 		await settle();

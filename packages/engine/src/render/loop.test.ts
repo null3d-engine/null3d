@@ -54,7 +54,6 @@ function setup(shared = false) {
 	const control = createControlBuffer(shared);
 	const metrics = createMetricsBuffer(false, 0);
 	const drawn: number[] = [];
-	const hidden: number[] = [];
 	const prepared: number[] = [];
 	const builds = { left: 0, drawn: false };
 	const { slots } = controlViews(control);
@@ -68,9 +67,8 @@ function setup(shared = false) {
 		get building() {
 			return builds.left > 0;
 		},
-		drawFrame: (input: FrameInput, _record: unknown, drawsHidden?: boolean) => {
+		drawFrame: (input: FrameInput) => {
 			drawn.push(input.frame);
-			if (drawsHidden) hidden.push(input.frame);
 			if (builds.left === 0) builds.drawn = true;
 		},
 		get firstFramePipelines() {
@@ -86,7 +84,6 @@ function setup(shared = false) {
 		metrics,
 		slots,
 		drawn,
-		hidden,
 		prepared,
 		builds,
 		renderer,
@@ -329,45 +326,6 @@ describe('the render loop', () => {
 		});
 		expect(Atomics.load(slots, Slot.FramePresented)).toBe(3);
 		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(1);
-	});
-
-	it('draws one load-only frame hidden once asked while the first sight is held, and shows none of it', () => {
-		for (const start of ['held', 'unstalled', 'loads only'] as const) {
-			const { control, metrics, slots, hidden, builds, renderer, reader } = setup();
-			builds.left = 0;
-			Atomics.store(slots, Slot.FirstSightHold, start === 'loads only' ? 0 : 1);
-			Atomics.store(slots, Slot.BuildsAheadStall, start === 'unstalled' ? 0 : 1);
-			/** Publishes `frame`, which the sketch marks as one that only loads in the last start. */
-			const publish = (frame: number) => {
-				if (start === 'loads only') Atomics.store(slots, Slot.LoadFrame0 + (frame & 1), frame);
-				Atomics.store(slots, Slot.FramesPublished, frame);
-			};
-			loop = runRenderLoop(renderer, control, metrics, {});
-			refresh(DISPLAY_HZ, 2, (call) => {
-				if (call === 0) publish(1);
-			});
-			// Nothing asked for it yet, so no frame draws hidden.
-			expect(hidden).toEqual([]);
-			Atomics.store(slots, Slot.SightWarm, 1);
-			refresh(DISPLAY_HZ, 6, (call) => {
-				if (call === 0) publish(2);
-				if (call === 2) publish(3);
-			});
-			if (start === 'held') {
-				// One frame draws hidden, and it neither shows nor counts as the first frame.
-				expect(hidden).toEqual([2]);
-				expect(Atomics.load(slots, Slot.SightWarm)).toBe(2);
-				expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(3);
-				expect(Atomics.load(slots, Slot.FramePresented)).toBe(0);
-				expect(reader.firstFrameTime).toBe(0);
-			} else {
-				// Without the hold, where builds do not stall, or for a frame that only loads its first
-				// view's textures, no frame draws hidden.
-				expect(hidden).toEqual([]);
-				expect(Atomics.load(slots, Slot.SightWarm)).toBe(1);
-			}
-			loop.stop();
-		}
 	});
 
 	it('takes and shows the first frame once its pipelines are built where no stall shows, held or not', () => {

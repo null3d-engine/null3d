@@ -623,16 +623,6 @@ export class Presenter {
 		);
 	}
 
-	/**
-	 * True once for the load-only frame that draws hidden while the first sight is held: the sketch
-	 * thread asked for it (`SightWarm`) once the first frame's own pipelines were built.
-	 */
-	private warmsHidden(): boolean {
-		return (
-			this.holdsFirstSight() && Atomics.compareExchange(this.slots, Slot.SightWarm, 1, 2) === 1
-		);
-	}
-
 	/** Counts a frame callback that began at `began` as the thread's own work for the stall probe. */
 	worked(began: number): void {
 		this.probe.worked(performance.now() - began);
@@ -689,8 +679,7 @@ export class Presenter {
 		const loadsOnly = frameLoadsOnly(this.slots, frame);
 		this.drew = !loadsOnly;
 		this.record.begin(frame);
-		const hidden = loadsOnly && this.warmsHidden();
-		this.renderer.drawFrame(emptySceneInput(frame, this.input), this.record, hidden);
+		this.renderer.drawFrame(emptySceneInput(frame, this.input), this.record);
 		// A load-only frame creates and uploads its resources but draws nothing: nothing reaches the
 		// screen, so it neither presents a frame nor resolves the first-frame signal. Like a rest,
 		// it also makes the next drawn frame record no interval over the uploads.

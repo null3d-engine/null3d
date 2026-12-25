@@ -545,11 +545,6 @@ export class WebGPUBackend {
 
 	/** The texture the canvas shows this frame, or an offscreen target standing in for it. */
 	canvasTarget: GPUTexture | undefined;
-	/**
-	 * True while a capture draws again a frame that the loop replayed already: that frame's buffers,
-	 * reads and light capture exist or ran, so the replay makes and reads none of them again.
-	 */
-	redraws = false;
 
 	/**
 	 * The color targets that resolved into the canvas, by id, and while a capture draws into a
@@ -564,7 +559,6 @@ export class WebGPUBackend {
 	/** Ends a capture: the frames draw into the canvas again, and the capture's own targets go. */
 	endCapture(): void {
 		this.canvasTarget = undefined;
-		this.redraws = false;
 		for (const [id, texture] of this.resolveStandIns) {
 			texture.destroy();
 			this.gpuMemory.addTextures(-(this.textureSizes[id] as number));
@@ -956,7 +950,7 @@ export class WebGPUBackend {
 			// the frame that it draws again: a second draw would write a buffer whose read is still
 			// mapping it, which the device refuses.
 			const readback =
-				capture === 0 || this.redraws ? undefined : this.need(this.buffers, capture, 'buffer');
+				capture === 0 || this.canvasTarget ? undefined : this.need(this.buffers, capture, 'buffer');
 			const encoder = this.commandEncoder();
 			code.skyStage(
 				this.device,
@@ -970,7 +964,7 @@ export class WebGPUBackend {
 				layer,
 				readback,
 				noise,
-				this.redraws,
+				this.canvasTarget !== undefined,
 			);
 		} else code.run(this.device, texture, this.images.generator(id)[0]);
 	}
@@ -2146,7 +2140,7 @@ export class WebGPUBackend {
 					// A capture draws the frame again, and the buffers of that frame exist already:
 					// making one again would destroy the buffer that a read is still mapping it from,
 					// and the read would fail with the buffer gone.
-					if (this.redraws && this.buffers[words[a] as number] !== undefined) break;
+					if (this.canvasTarget && this.buffers[words[a] as number] !== undefined) break;
 					this.counts.objects++;
 					this.releaseBuffer(words[a] as number);
 					// A buffer of indirect draws is also a source of copies: of each draw's arguments
@@ -2295,7 +2289,7 @@ export class WebGPUBackend {
 					break;
 				// A capture replays a frame that the loop replayed already, whose reads would land twice.
 				case G.OP_COPY_TEXTURE_TO_BUFFER: {
-					if (this.redraws) break;
+					if (this.canvasTarget) break;
 					const copy = this.copy;
 					const source = this.need(this.textures, words[a] as number, 'texture');
 					const buffer = this.need(this.buffers, words[a + 5] as number, 'buffer');
@@ -2476,7 +2470,7 @@ export class WebGPUBackend {
 					// A capture replays a frame that the loop replayed already, and skips its reads. A
 					// copy into a buffer that a read maps would reach it while the first replay's map
 					// may still be under way, which the device refuses.
-					if (this.redraws && (target.usage & GPUBufferUsage.MAP_READ) !== 0) break;
+					if (this.canvasTarget && (target.usage & GPUBufferUsage.MAP_READ) !== 0) break;
 					this.commandEncoder().copyBufferToBuffer(
 						this.need(this.buffers, words[a] as number, 'buffer'),
 						words[a + 1] as number,
@@ -2487,7 +2481,7 @@ export class WebGPUBackend {
 					break;
 				}
 				case G.OP_READ_BUFFER:
-					if (this.redraws) break;
+					if (this.canvasTarget) break;
 					this.reads.add(
 						this.need(this.buffers, words[a] as number, 'buffer'),
 						words[a + 1] as number,

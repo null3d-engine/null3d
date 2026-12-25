@@ -292,14 +292,12 @@ class WebGL2SceneRenderer implements Renderer {
 	 * the pipelines that started to build for it. A frame during which the context is lost draws
 	 * nothing more, and the loss's recovery follows.
 	 */
-	drawFrame(input: FrameInput, record: FrameRecorder, hidden = false): void {
+	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
 		try {
 			this.timer?.beginFrame(input.frame);
 			// A load-only frame creates and uploads its resources but runs none of its draws.
-			const loadsOnly = frameLoadsOnly(this.slots, input.frame);
-			if (hidden && loadsOnly) this.replayHidden(input.frame);
-			else this.frames.replay(input.frame, !loadsOnly);
+			this.frames.replay(input.frame, !frameLoadsOnly(this.slots, input.frame));
 			this.timer?.endFrame();
 		} catch (error) {
 			this.lostDuring(error);
@@ -307,43 +305,6 @@ class WebGL2SceneRenderer implements Renderer {
 		this.completions?.afterSubmit(input.frame);
 		record.addPhase(Phase.Replay, performance.now() - start);
 		recordCounts(record, this.backend, this.frames);
-	}
-
-	/**
-	 * Makes an offscreen stand-in for the canvas, of the canvas's format and `width` by `height`,
-	 * and has the backend draw into it in the canvas's place until the caller sets the canvas again.
-	 */
-	private canvasStandIn(
-		width: number,
-		height: number,
-	): { framebuffer: WebGLFramebuffer; color: WebGLRenderbuffer } {
-		const gl = this.gl;
-		const framebuffer = gl.createFramebuffer();
-		const color = gl.createRenderbuffer();
-		if (!framebuffer || !color) throw new Error('WebGL2 could not make a stand-in for the canvas');
-		gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-		gl.renderbufferStorage(gl.RENDERBUFFER, this.canvasFormat, width, height);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-		this.backend.canvasTarget = { framebuffer, width, height };
-		return { framebuffer, color };
-	}
-
-	/**
-	 * Replays a load-only frame with its draws into an offscreen stand-in for the canvas, which goes
-	 * once the frame is replayed.
-	 */
-	private replayHidden(frame: number): void {
-		const gl = this.gl;
-		const { framebuffer, color } = this.canvasStandIn(this.canvas.width, this.canvas.height);
-		try {
-			this.frames.replay(frame, true, true);
-		} finally {
-			this.backend.canvasTarget = undefined;
-			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-			gl.deleteFramebuffer(framebuffer);
-			gl.deleteRenderbuffer(color);
-		}
 	}
 
 	/**
@@ -359,8 +320,14 @@ class WebGL2SceneRenderer implements Renderer {
 		const list = await this.frames.builtTaken();
 		const gl = this.gl;
 		const { width, height } = this.canvas;
-		const { framebuffer, color } = this.canvasStandIn(width, height);
-		this.backend.redraws = true;
+		const framebuffer = gl.createFramebuffer();
+		const color = gl.createRenderbuffer();
+		if (!framebuffer || !color) throw new Error('WebGL2 could not make a capture target');
+		gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+		gl.renderbufferStorage(gl.RENDERBUFFER, this.canvasFormat, width, height);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+		this.backend.canvasTarget = { framebuffer, width, height };
 		try {
 			this.frames.replayForCapture(list);
 		} catch (error) {
@@ -368,7 +335,6 @@ class WebGL2SceneRenderer implements Renderer {
 			throw new Error('the browser took the WebGL2 context away during the capture');
 		} finally {
 			this.backend.canvasTarget = undefined;
-			this.backend.redraws = false;
 			this.backend.resetCounts();
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);

@@ -14,7 +14,6 @@ import { MemoryViews } from '../../shared/memory-views';
 import type { FrameRecorder } from '../../shared/metrics';
 import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
-import { CLOUD_FIELD_WORD, LIGHT_BUFFER_WORD } from '../environment-words';
 import { ReadSink } from '../readback';
 import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
@@ -997,68 +996,6 @@ describe('WebGL2Backend', () => {
 		expect(links()).toBe(before + 1);
 	});
 
-	it("runs a frame's buffer remakes, reads and light capture in a stand-in for the canvas, unless a capture draws it again", async () => {
-		const shaders = await loadGlslShaders(0);
-		for (const redraws of [false, true]) {
-			const { gl, log } = fakeContext(false, (name) => (name === 'fenceSync' ? {} : undefined));
-			const images = new ImageTable();
-			const staged: [unknown, unknown][] = [];
-			const skyStage = (...args: unknown[]) => staged.push([args[10], args[12]]);
-			const ready = () => Promise.resolve();
-			Object.assign(images, {
-				generatorCode: { environment: { skyStage, prepare: ready }, probes: { prepare: ready } },
-			});
-			(images as unknown as { generators: Map<number, unknown> }).generators.set(7, {});
-			const canvas = { width: 4, height: 4 } as OffscreenCanvas;
-			const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
-			backend.readSink = new ReadSink(
-				new MemoryViews(new WebAssembly.Memory({ initial: 1 })),
-				new Int32Array(8),
-			);
-			const replay = (...commands: [number, ...number[]][]) => {
-				const words: number[] = [];
-				for (const [op, ...operands] of commands)
-					words.push(op | ((operands.length + 1) << 8), ...operands);
-				const list = new Uint32Array(words);
-				backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
-			};
-			const ids = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_COPY_SRC;
-			const reads = G.BUFFER_USAGE_MAP_READ | G.BUFFER_USAGE_COPY_DST;
-			const copies = G.BUFFER_USAGE_STORAGE | G.BUFFER_USAGE_COPY_SRC;
-			replay(
-				[G.OP_CREATE_TEXTURE, 1, 8, 8, 1, G.FORMAT_RGBA32_UINT, ids, 1, 1, G.VIEW_2D],
-				[G.OP_CREATE_BUFFER, 2, 64, reads],
-				[G.OP_CREATE_BUFFER, 4, 1024, reads],
-				[G.OP_CREATE_BUFFER, 5, 64, copies],
-			);
-			const sky = new Array<number>(CLOUD_FIELD_WORD + 1).fill(0);
-			sky[0] = 1;
-			sky[1] = 7;
-			sky[LIGHT_BUFFER_WORD] = 2;
-			log.length = 0;
-			backend.canvasTarget = { framebuffer: {} as WebGLFramebuffer, width: 4, height: 4 };
-			backend.redraws = redraws;
-			// The frame grows a buffer, steps the sky map with its light capture, and reads a copy.
-			replay(
-				[G.OP_CREATE_BUFFER, 5, 128, copies],
-				[G.OP_SKY_MAP_STEP, ...sky],
-				[G.OP_COPY_TEXTURE_TO_BUFFER, 1, 0, 0, 0, 0, 4, 0, 256, 1, 1, 1],
-				[G.OP_READ_BUFFER, 4, 0, 16, 64, 5],
-			);
-			backend.canvasTarget = undefined;
-			backend.redraws = false;
-			const named = (name: string) => log.filter(([call]) => call === name);
-			// A capture's frame ran once already: its buffers exist, and its reads ran. A frame drawn
-			// first into the stand-in, such as the hidden one, runs all of its work.
-			expect(named('createBuffer')).toHaveLength(redraws ? 0 : 1);
-			expect(staged).toHaveLength(1);
-			expect(staged[0]?.[0] === undefined).toBe(redraws);
-			expect(staged[0]?.[1]).toBe(redraws);
-			expect(named('readPixels')).toHaveLength(redraws ? 0 : 1);
-			expect(named('fenceSync')).toHaveLength(redraws ? 0 : 1);
-		}
-	});
-
 	it("reads a copied box into engine memory with WebGPU's row spacing once its fence signals, and raises its slot once", async () => {
 		let signalled = false;
 		const { gl, calls, log } = fakeContext(false, (name, args) => {
@@ -1130,10 +1067,8 @@ describe('WebGL2Backend', () => {
 		// A capture replays the frame that the loop drew already: its copy and read do not run again.
 		log.length = 0;
 		backend.canvasTarget = { framebuffer: {} as WebGLFramebuffer, width: 4, height: 4 };
-		backend.redraws = true;
 		replay(copy, read);
 		backend.canvasTarget = undefined;
-		backend.redraws = false;
 		expect(named('readPixels')).toEqual([]);
 		expect(named('fenceSync')).toEqual([]);
 
@@ -1535,7 +1470,7 @@ describe('the WebGL2 scene renderer', () => {
 		expect(await timing(false)).toBeUndefined();
 	});
 
-	it('replays a load-only frame without its draws, a hidden one with them into a stand-in, and every other frame with them', async () => {
+	it('replays a load-only frame without its draws, and every other frame with them', async () => {
 		const { gl } = fakeContext();
 		const canvas = {
 			width: 4,
@@ -1574,24 +1509,7 @@ describe('the WebGL2 scene renderer', () => {
 			count() {},
 			publishGpuMemory() {},
 		} as unknown as FrameRecorder;
-		const backend = (renderer as unknown as { backend: WebGL2Backend }).backend;
-		/** Where each replay drew, and whether it drew a frame that the loop replayed already. */
-		const drawnInto: [boolean, boolean][] = [];
-		const seen = () => drawnInto.push([backend.canvasTarget !== undefined, backend.redraws]);
-		const { replay: original } = FrameReplay.prototype;
-		const replay = spyOn(FrameReplay.prototype, 'replay').mockImplementation(function (
-			this: FrameReplay,
-			...args
-		) {
-			seen();
-			original.apply(this, args);
-		});
-		const capture = spyOn(FrameReplay.prototype, 'replayForCapture').mockImplementation(seen);
-		const taken = spyOn(FrameReplay.prototype, 'builtTaken').mockResolvedValue({
-			frame: 2,
-			from: 0,
-			end: 0,
-		} as never);
+		const replay = spyOn(FrameReplay.prototype, 'replay');
 		try {
 			Atomics.store(slots, Slot.LoadFrame0 + 1, 1);
 			renderer.drawFrame({ frame: 1, background: [0, 0, 0] } as never, record);
@@ -1599,24 +1517,8 @@ describe('the WebGL2 scene renderer', () => {
 			Atomics.store(slots, Slot.LoadFrame0 + 1, 0);
 			renderer.drawFrame({ frame: 2, background: [0, 0, 0] } as never, record);
 			expect(replay).toHaveBeenLastCalledWith(2, true);
-			// A load-only frame asked to draw hidden draws into a stand-in, as a first draw.
-			Atomics.store(slots, Slot.LoadFrame0 + 1, 3);
-			renderer.drawFrame({ frame: 3, background: [0, 0, 0] } as never, record, true);
-			expect(replay).toHaveBeenLastCalledWith(3, true, true);
-			expect(backend.canvasTarget).toBeUndefined();
-			// A capture draws again the frame that the loop drew already.
-			await renderer.capture({ frame: 2 } as never);
-			expect(drawnInto).toEqual([
-				[false, false],
-				[false, false],
-				[true, false],
-				[true, true],
-			]);
-			expect([backend.canvasTarget, backend.redraws]).toEqual([undefined, false]);
 		} finally {
 			replay.mockRestore();
-			capture.mockRestore();
-			taken.mockRestore();
 		}
 	});
 });

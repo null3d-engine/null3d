@@ -354,16 +354,8 @@ export const PipelinesCompiling = 93;
  */
 export const FirstSightHold = 94;
 /**
- * 1 once the first frame's own pipelines are built while the first sight is held where builds
- * stall: the thread that draws then draws the objects that one load-only frame holds into an
- * offscreen stand-in for the canvas, so the GPU's first use of them falls behind the page's loading
- * screen and beside the marked work, and none of it reaches the screen. 2 once that frame drew. The
- * sketch thread sets it once, and the thread that draws ends it.
- */
-export const SightWarm = 95;
-/**
  * The oldest frame that builds another preset's pipelines ahead, outside a stall's hold, with a
  * pipeline that still builds, or 0: the thread that draws sets it as it prepares each frame. A
  * preset's builds ahead have ended once its frame was taken and this is 0 or a later frame.
  */
-export const AheadWaiting = 96;
+export const AheadWaiting = 95;
