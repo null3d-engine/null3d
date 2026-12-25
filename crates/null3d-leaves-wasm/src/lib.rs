@@ -46,11 +46,11 @@ pub extern "C" fn leaves_begin() {
     ROOM.with_borrow_mut(|room| motion::begin(&mut room.block));
 }
 
-/// Runs the steps up to `last`, and returns the leaves that move then.
+/// Runs the steps up to `last`, counted from the sketch's start, and returns the leaves that move then.
 #[unsafe(no_mangle)]
 pub extern "C" fn leaves_run(last: f64) -> u32 {
     ROOM.with_borrow_mut(|room| {
-        while f64::from(room.block[H_STEP]) < last {
+        while motion::steps(&room.block, room.block[H_STEP]) < last {
             motion::step(&mut room.block);
         }
         room.block[H_ACTIVE] as u32

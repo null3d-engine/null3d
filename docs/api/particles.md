@@ -270,17 +270,19 @@ The leaves take the scene's lights and shadows, and cast shadows. They look the 
 - Call `wind.update()` before `leaves.update()`, once in each frame.
 - The promise resolves when the leaves lie as the wind would leave them. A worker prepares them, so call `createLeaves` early in the setup and wait for it last.
 - When no leaf is free to fall, one that lies under others shrinks into the ground, and after those the oldest one. The choice never reads the camera.
-- The leaves heap up in hollows, at the foot of stones and along the water's edge, and lie over each other there. On the water they collect behind stones and in pools that the current does not reach.
+- The leaves heap up in hollows, at the foot of stones and along the water's edge, and lie over each other there, up to seven deep. A leaf that finds no room goes on beside the heap, or shrinks into it. On the water they collect behind stones and in pools that the current does not reach.
 - Light shines through the leaves, in a bright mean of `colors`. To load the shaders for it before the first frame, list `'translucency'` in `createEngine`'s `preload` option. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces).
-- Leaves stay down in the ordinary wind, long gusts included, and only a few of them stir. `wind.gust` and a wind that grows stronger later lift more: a gust of strength 14 lifts about one leaf in ten near it. The leaves do not feel `wind.push`.
+- Leaves stay down in the ordinary wind, long gusts included, and only a few of them stir. `wind.gust` and a wind that grows stronger later lift more: a gust of strength 14 lifts about one leaf in ten near it. When a stronger wind stays, the leaves that settle in it hold against it. The leaves do not feel `wind.push`.
+- A leaf slides down a slope that is steeper than about 40 degrees, and comes to rest at its foot or in a crease.
+- Call `createLeaves` again for leaves of another kind. Each set has its own `count` and `moving`.
 - The leaves gather by a map of the ground. A step or a gap that is narrower than the map's samples does not hold them.
 - `leaves.batches` gives the instance batches, and `leaves.destroy()` removes them.
 
 ### What the leaves cost
 
-A leaf at rest costs almost no processor time and no upload, only its triangles. A leaf in motion costs both, so `moving` sets the price of a frame. Each preset draws the leaves out to a distance of its own: 30, 45, 70 and 100 m from Low to Ultra. The `leaves` feature's `drawDistance` setting holds it. Leaves in motion cast shadows out to 5, 7, 10 and 14 m, as its `shadowDistance` setting says. Leaves at rest cast them out to 2, 2.5, 3 and 4 m, its `restingShadowDistance`: such a shadow lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
+A leaf at rest costs almost no processor time and no upload, only its triangles. A leaf in motion costs both, so `moving` sets the price of a frame. Each preset draws the leaves out to a distance of its own: 30, 45, 70 and 100 m from Low to Ultra. Leaves in motion cast shadows out to 4, 5, 7 and 10 m. Leaves at rest cast them out to 2, 2.5, 3 and 4 m: such a shadow lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
 
-A maple leaf has 17 triangles from close by, 5 from about five meters away, and 2 from about fourteen. A shadow map draws the full outline close to the camera, and 2 triangles where its texels are too wide to show the lobes. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
+A maple leaf has 17 triangles from close by, 5 from about five meters away, and 2 from about fourteen. A shadow map always draws the 2 triangles, because the shadow lies half hidden under its leaf. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
 
 ## Limits and errors
 

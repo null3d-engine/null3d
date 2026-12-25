@@ -9,7 +9,8 @@ use crate::ground::Land;
 use crate::layout::*;
 use crate::math::*;
 use crate::motion::{
-    Air, FLOAT, FREE, LYING, Leaf, RATE, SETTLE, curl, drawn_size, leaf_at, quat, read, rest, v3,
+    Air, FLOAT, FREE, LYING, Leaf, RATE, SETTLE, curl, drawn_size, leaf_at, quat, read, rest,
+    steps, v3,
 };
 
 /// The numbers of a row: its place, its turn, its size along each axis and its color with alpha. The rows
@@ -34,10 +35,20 @@ pub struct Rows {
     drawn: bool,
 }
 
+/// Where a row without a leaf stands: out of reach of every view and light. At a place in the scene
+/// it would still cost its triangles in each of them, whatever its size.
+const NOWHERE: V3 = [0.0, -1.0e5, 0.0];
+
 impl Rows {
     /// Sets a row's size. A leaf that curls more is taller.
     fn resize(&mut self, row: usize, size: f32, curl: f32) {
         self.rows[self.total * 7 + row * 3..][..3].copy_from_slice(&[size, size * curl, size]);
+    }
+
+    /// Hides a row that no leaf has.
+    fn clear(&mut self, row: usize) {
+        self.rows[row * 3..][..3].copy_from_slice(&NOWHERE);
+        self.resize(row, 0.0, 0.0);
     }
 
     fn put(&mut self, row: usize, place: V3, turn: Quat, size: f32, l: &Leaf) {
@@ -75,13 +86,16 @@ impl Rows {
             holder: vec![0; moving],
             drawn: false,
         };
+        for row in 0..self.total {
+            self.clear(row);
+        }
     }
 
     fn release(&mut self, leaf: usize) {
         let slot = std::mem::take(&mut self.slot[leaf]) as usize;
         if slot > 0 {
             self.holder[slot - 1] = 0;
-            self.resize(slot - 1, 0.0, 0.0);
+            self.clear(slot - 1);
         }
     }
 
@@ -89,7 +103,7 @@ impl Rows {
     fn hide(&mut self, leaf: usize) {
         if !self.shown[leaf].is_nan() {
             self.shown[leaf] = f32::NAN;
-            self.resize(self.holder.len() + leaf, 0.0, 0.0);
+            self.clear(self.holder.len() + leaf);
             self.changed.push(leaf as u32);
         }
     }
@@ -98,8 +112,9 @@ impl Rows {
     pub fn draw(&mut self, block: &[f32], time: f64) {
         self.changed.clear();
         let moving = self.holder.len();
+        // Counted from the start of the round, as the leaves count their steps.
+        let at = time * RATE - steps(block, 0.0);
         let last = f64::from(block[H_STEP]) - 1.0;
-        let at = time * RATE;
         let share = (at - last).clamp(0.0, 1.0) as f32;
         let air = Air::drawn(block, time);
         let mut free = 0;

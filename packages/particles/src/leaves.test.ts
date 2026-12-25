@@ -3,8 +3,9 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { SketchContext } from '@null3d/engine';
 import { leafMesh } from './leaf-mesh';
-import { type LeavesOptions, leavesBlock, writeLeafAir } from './leaves';
+import { createLeaves, type LeavesOptions, leavesBlock, showLeaves, writeLeafAir } from './leaves';
 import * as L from './leaves-layout';
 import { type LeavesExports, run } from './leaves-task';
 
@@ -48,7 +49,7 @@ describe('the leaves’ block', () => {
 				Number(at),
 			]),
 		);
-		const here = Object.entries(L).filter(([name]) => name !== 'RATE' && !name.startsWith('ROW_'));
+		const here = Object.entries(L).filter(([name]) => !/^(RATE|ROUND|ROW_\w+)$/.test(name));
 		expect(here.length).toBeGreaterThan(30);
 		for (const [name, at] of here) expect([name, there.get(name)]).toEqual([name, at]);
 	});
@@ -79,6 +80,22 @@ describe('the leaves’ block', () => {
 		expect(at(L.H_COLOR_AT, 3 * L.COLOR)).toBe(Math.fround(0.6));
 		expect(block.length).toBe((block[L.H_ACTIVE_AT] as number) + 400);
 	});
+});
+
+describe('the options of createLeaves', () => {
+	const refused = (bad: Partial<LeavesOptions>) =>
+		expect(createLeaves({} as SketchContext, { ...options, ...bad })).rejects;
+	const { ground, from } = options;
+
+	it('refuses a crown with an empty list of colors', () =>
+		refused({ from: [{ at: [0, 5, 0], radius: 3, colors: [] }, ...from] }).toThrow(/E2700.*color/));
+
+	it('refuses a middle of the ground that is not two numbers', async () => {
+		await refused({ ground: { ...ground, center: [Number.NaN, 0] } }).toThrow(/E2700.*center/);
+		await refused({ ground: { ...ground, center: [0] as never } }).toThrow(/E2700.*center/);
+	});
+
+	it('refuses leaves that never come down', () => refused({ fall: 0 }).toThrow(/E2700.*fall 0/));
 });
 
 describe('the leaves’ shapes', () => {
@@ -119,9 +136,10 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 	};
 
 	it('gives leaves that lie at the first step that the page asks for', () => {
-		for (const first of [0, 900]) {
+		// The last one is past the whole numbers that a 32-bit float holds.
+		for (const first of [0, 900, 2 ** 24 + 1]) {
 			const block = start(first);
-			expect(block[L.H_STEP]).toBe(first);
+			expect((block[L.H_PAST] as number) * L.ROUND + (block[L.H_STEP] as number)).toBe(first);
 			const leaves = block[L.H_LEAF_AT] as number;
 			const states = Array.from({ length: 400 }, (_, k) => block[leaves + k * L.LEAF + 17]);
 			expect(states.filter((state) => state === 1).length).toBeGreaterThan(250);
@@ -157,5 +175,68 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 		const steady = show([60]);
 		expect(steady.first).toBeGreaterThan(250);
 		expect(show([24, 144, 7]).resting).toEqual(steady.resting);
+	});
+
+	/** A sketch that makes at most `most` batches, with the things in use that it made. */
+	const sketch = (most = Number.POSITIVE_INFINITY) => {
+		const used = new Set<object>();
+		const make = (extra: object = {}) => {
+			const thing = { ...extra, destroy: () => used.delete(thing) };
+			used.add(thing);
+			return thing;
+		};
+		let batches = 0;
+		const ctx = {
+			time: { now: 0 },
+			quality: { preset: 'high', settings: {}, onChange: () => () => {} },
+			engine: { capabilities: { tier: 'webgpu' } },
+			page: { post() {}, on() {} },
+			geometry: { fromArrays: () => make({ setLevels() {} }) },
+			materials: { unlit: () => make(), standard: () => make() },
+			scene: {
+				createInstances(_mesh: object, rows: number, { colors }: { colors?: boolean }) {
+					if (++batches > most) throw new Error('no room for a batch');
+					return make({
+						positions: new Float32Array(rows * 3),
+						rotations: new Float32Array(rows * 4),
+						scales: new Float32Array(rows * 3),
+						colors: colors ? new Float32Array(rows * 4) : undefined,
+						setActiveCount() {},
+						setDrawRange() {},
+						markDirty() {},
+					});
+				},
+			},
+		} as unknown as SketchContext;
+		return { ctx, used };
+	};
+	const show = (ctx: SketchContext, own: { destroy(): void }[] = []) => {
+		const block = start();
+		const leaves = new WebAssembly.Instance(module as WebAssembly.Module)
+			.exports as unknown as LeavesExports;
+		return showLeaves(ctx, options, block, leaves, own);
+	};
+
+	it('keeps two sets of leaves in one sketch, and lets either go first', () => {
+		const { ctx, used } = sketch();
+		const [one, two] = [show(ctx), show(ctx)];
+		one.destroy();
+		two.update();
+		const three = show(ctx);
+		two.destroy();
+		three.update();
+		three.destroy();
+		expect(used.size).toBe(0);
+		// Another sketch of the thread registers the leaves' distances again.
+		show(sketch().ctx).destroy();
+	});
+
+	it('lists what it made when a batch fails, so that nothing stays in the scene', () => {
+		const { ctx, used } = sketch(2);
+		const own: { destroy(): void }[] = [];
+		expect(() => show(ctx, own)).toThrow('no room for a batch');
+		expect(own.length).toBe(used.size);
+		for (const thing of own) thing.destroy();
+		expect(used.size).toBe(0);
 	});
 });

@@ -4,7 +4,7 @@
 //
 // The task also hands its compiled module back, so the sketch's own thread fetches no second copy.
 import type { Task } from '@null3d/engine';
-import { H_FIRST, H_STEP } from './leaves-layout';
+import { H_FIRST, H_PAST, H_STEP, ROUND } from './leaves-layout';
 
 /** The task that `createLeaves` runs. */
 export const LEAVES_TASK: Task = {
@@ -50,11 +50,12 @@ export function run(
 	const at = leaves.leaves_block(block.length);
 	new Float32Array(leaves.memory.buffer, at, block.length).set(block);
 	leaves.leaves_begin();
+	const past = (block[H_PAST] as number) * ROUND;
 	const first = block[H_FIRST] as number;
 	// The module may grow its memory, so each read takes a view of its own.
 	const now = () => new Float32Array(leaves.memory.buffer, at, block.length);
 	while ((now()[H_STEP] as number) < first)
-		leaves.leaves_run(Math.min(first, (now()[H_STEP] as number) + STEPS_PER_CALL));
+		leaves.leaves_run(past + Math.min(first, (now()[H_STEP] as number) + STEPS_PER_CALL));
 	block.set(now());
 	return { output: { block, module }, transfer: [block.buffer as ArrayBuffer] };
 }

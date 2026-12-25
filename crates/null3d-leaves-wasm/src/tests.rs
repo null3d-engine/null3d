@@ -507,7 +507,9 @@ fn a_leaf_under_others_makes_room_before_the_oldest_one() {
         l[L_SINCE] = leaf as f32;
         lay_down(&mut b, leaf, &mut l);
         write(&mut b, leaf, &l);
-        assert_eq!(l[L_LAYER], if piled { (leaf - 40) as f32 } else { 0.0 });
+        // Past the deepest pile, every leaf has the height over its top.
+        let height = if piled { (leaf - 40).min(7) } else { 0 };
+        assert_eq!(l[L_LAYER], height as f32);
     }
     b[H_STEP] = 100.0;
     b[H_RATE] = 0.01;
@@ -633,6 +635,30 @@ fn a_row_stands_at_its_new_place_for_a_frame_before_it_shows() {
 }
 
 #[test]
+fn a_row_without_a_leaf_stands_out_of_reach_of_every_view() {
+    let mut b = start(&grove());
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let count = b[H_COUNT] as usize + b[H_MOVING] as usize;
+    for step in 1..=900 {
+        motion::step(&mut b);
+        rows.draw(&b, f64::from(step) / RATE);
+        // A hidden row stands in the scene only where a leaf is about to take it: a loose leaf's
+        // row for one frame, and the row at rest of a leaf that settles.
+        let near = (0..count)
+            .map(|row| rows.row(row))
+            .filter(|&(place, _, size)| size == 0.0 && place[1] > -1.0e4)
+            .count();
+        let settle = with_state(&b, SETTLE).len();
+        let started = if step == 1 { count } else { 40 };
+        assert!(
+            near <= settle + started,
+            "step {step}: {near} hidden rows, {settle} settle"
+        );
+    }
+}
+
+#[test]
 fn leaves_lie_on_the_tops_of_stones_that_have_a_map() {
     let page = Page {
         stones: vec![[1.0, 0.0, 0.8, 0.7], [-1.0, 0.5, 0.6, 0.5]],
@@ -664,4 +690,171 @@ fn leaves_lie_on_the_tops_of_stones_that_have_a_map() {
         }
     }
     assert!(on_top >= 4, "{on_top} leaves lie on the stones");
+}
+
+/// The leaves in the list of a place's cell, the last one to lie down first. It stops after as many
+/// leaves as the block holds, so a list that runs in a circle ends too.
+fn listed(b: &[f32], x: f32, z: f32) -> Vec<usize> {
+    let sample = crate::ground::Land::new(b).sample(x, z).unwrap();
+    let after = |at: usize| (b[at] > 0.0).then(|| b[at] as usize - 1);
+    let first = after(b[H_HEAD_AT] as usize + sample);
+    std::iter::successors(first, |&leaf| after(leaf_at(b, leaf) + L_NEXT))
+        .take(b[H_COUNT] as usize)
+        .collect()
+}
+
+#[test]
+fn a_leaf_lies_down_in_the_lowest_height_that_is_free() {
+    let mut b = lay(&flat());
+    let mut pile = |leaf: usize| {
+        let mut l = born(&b, leaf, 0.0);
+        l[L_PLACE..L_PLACE + 3].copy_from_slice(&[0.0, 0.005, 0.0]);
+        l[L_STATE] = LYING;
+        lay_down(&mut b, leaf, &mut l);
+        write(&mut b, leaf, &l);
+        l[L_LAYER]
+    };
+    assert_eq!([0, 1, 2].map(&mut pile), [0.0, 1.0, 2.0]);
+    let lowest = read(&b, 0);
+    take_up(&mut b, 0, &lowest);
+    assert_eq!(
+        listed(&b, 0.0, 0.0),
+        [2, 1],
+        "the leaf left the spot's list"
+    );
+    let mut l = born(&b, 3, 0.0);
+    l[L_PLACE..L_PLACE + 3].copy_from_slice(&[0.0, 0.005, 0.0]);
+    lay_down(&mut b, 3, &mut l);
+    assert_eq!(
+        l[L_LAYER], 0.0,
+        "the leaf takes the place of the one that left"
+    );
+}
+
+/// The leaves that lie, and the greatest height in a pile that one of them lies in.
+fn piles(b: &[f32]) -> (usize, f32) {
+    let lying = with_state(b, LYING);
+    let top = lying.iter().map(|l| l[L_LAYER]).fold(0.0, f32::max);
+    (lying.len(), top)
+}
+
+#[test]
+fn leaves_come_to_rest_in_a_crease_between_two_steep_sides() {
+    for wind in [0.0, 1.5] {
+        let mut b = start(&Page {
+            height: |x, _| x.abs(),
+            wind,
+            ..flat()
+        });
+        for _ in 0..1800 {
+            motion::step(&mut b);
+        }
+        let (lying, top) = piles(&b);
+        assert!(lying > 80, "{lying} leaves lie in a wind of {wind}");
+        assert!(top <= DEEPEST, "a leaf lies {top} leaves high");
+        let slides = with_state(&b, SLIDE);
+        assert!(slides.len() < 40, "{} leaves still slide", slides.len());
+        for l in with_state(&b, LYING) {
+            assert!(l[L_PLACE].abs() < 0.5, "a leaf lies on the steep side");
+        }
+    }
+}
+
+#[test]
+fn piles_stay_as_deep_as_they_are_drawn_at_the_foot_of_a_slope() {
+    let mut b = start(&Page {
+        height: |x, _| (0.9 * x).clamp(-3.0, 3.0),
+        wind: 1.0,
+        ..grove()
+    });
+    for _ in 0..9000 {
+        motion::step(&mut b);
+        let (_, top) = piles(&b);
+        assert!(top <= DEEPEST, "a leaf lies {top} leaves high");
+    }
+    let (lying, _) = piles(&b);
+    assert!(lying > 1000, "{lying} leaves lie");
+    // The counts that the piles and the spots are read from still agree with the leaves.
+    let at = b[H_FILL_AT] as usize;
+    let filled: f32 = b[at..at + 101 * 101].iter().sum();
+    let held = [LYING, SETTLE, FLOAT, SINK].map(|s| with_state(&b, s).len());
+    assert_eq!(filled, held.iter().sum::<usize>() as f32, "{held:?}");
+}
+
+#[test]
+fn litter_settles_in_a_wind_that_grows_and_stays() {
+    let mut grown = start(&grove());
+    let lies_after = |b: &mut [f32], steps: u32| {
+        for _ in 0..steps {
+            motion::step(b);
+        }
+        with_state(b, LYING).len()
+    };
+    let before = lies_after(&mut grown, 1800);
+    grown[H_AIR] = 6.0;
+    let (first, later) = (lies_after(&mut grown, 3600), lies_after(&mut grown, 5400));
+    assert!(
+        first * 10 > before * 7 && first.abs_diff(later) * 50 < first,
+        "{before} leaves lie before the wind grows, {first} soon after, and {later} later"
+    );
+    let share = lifted(&mut grown, 900);
+    assert!(share < 0.2, "the wind still lifts {share} of the leaves");
+}
+
+#[test]
+fn the_steps_go_on_past_every_round() {
+    let mut b = start(&grove());
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    // The leaves stand two steps before the end of a round, days into the sketch.
+    let ahead = ROUND - 2.0;
+    b[H_PAST] = 40.0;
+    b[H_STEP] += ahead;
+    b[H_FIRST] += ahead;
+    for leaf in 0..b[H_COUNT] as usize {
+        let at = leaf_at(&b, leaf);
+        b[at + L_SINCE] += ahead;
+        b[at + L_BIRTH] += ahead;
+    }
+    let from = steps(&b, b[H_STEP]);
+    rows.draw(&b, from / RATE);
+    let lay = with_state(&b, LYING).len();
+    for n in 1..=300 {
+        motion::step(&mut b);
+        assert_eq!(steps(&b, b[H_STEP]), from + f64::from(n));
+        rows.draw(&b, (from + f64::from(n) - 0.5) / RATE);
+        for l in leaves(&b).filter(|l| l[L_STATE] != FREE) {
+            let far = (0..3).map(|c| (l[L_PLACE + c] - l[L_LAST_PLACE + c]).abs());
+            assert!(far.fold(0.0, f32::max) < 0.6, "a leaf jumped");
+            assert!(l[L_SINCE] <= b[H_STEP] && l[L_BIRTH] <= b[H_STEP]);
+        }
+    }
+    assert_eq!(b[H_PAST], 41.0);
+    let lies = with_state(&b, LYING).len();
+    assert!(lies * 20 > lay * 19, "{lay} leaves lay, and {lies} lie");
+}
+
+#[test]
+fn a_leaf_on_a_full_spot_goes_on_to_the_next_one() {
+    let page = Page {
+        wind: 0.0,
+        ..flat()
+    };
+    let mut b = only(&page, [0.0, 0.6, 0.0]);
+    while read(&b, 0)[L_STATE] != SLIDE {
+        motion::step(&mut b);
+    }
+    let spot = |b: &[f32]| {
+        let l = read(b, 0);
+        let land = crate::ground::Land::new(b);
+        land.sample(l[L_PLACE], l[L_PLACE + 2]).unwrap()
+    };
+    let full = spot(&b);
+    let fill = b[H_FILL_AT] as usize + full;
+    b[fill] = 1000.0;
+    for _ in 0..150 {
+        motion::step(&mut b);
+    }
+    assert_eq!(read(&b, 0)[L_STATE], LYING);
+    assert_ne!(spot(&b), full, "the leaf lies in the full spot");
 }

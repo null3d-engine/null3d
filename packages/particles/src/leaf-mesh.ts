@@ -74,17 +74,9 @@ const FAR_SHADE = (MIDDLE_SHADE + 2) / 3;
 
 /**
  * How far each simpler level strays from the finest one, as a share of the leaf's length. A leaf of
- * six centimeters takes them from about five and about fourteen meters away on a common screen,
- * and at once in the shadow maps, whose texels show no more.
+ * six centimeters takes them from about five and about fourteen meters away on a common screen.
  */
 export const LEVEL_ERRORS = [0.064, 0.16] as const;
-
-/**
- * How far the last level's outline strays from the finest one, as a share of the leaf's length: the
- * depth of the cuts between the lobes. A shadow map draws the finest shape while its texels are
- * smaller than that.
- */
-export const SHADOW_ERROR = 0.25;
 
 /** The end of the blade at the stem, for the levels that have a point there. */
 const TAILS: Record<LeafShape, readonly (number | undefined)[]> = {
