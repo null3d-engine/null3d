@@ -245,7 +245,8 @@ fn spot_map(
     // pictures stay sharp close up.
     let texels = image_of(light.up_image.w).y;
     let texel = 2.0 * depth * stretch / texels;
-    let camera_distance = mix(1.0, length(relative), frame.camera_position.w);
+    let eye = frame.camera_position;
+    let camera_distance = mix(1.0, length(eye.xyz - relative), eye.w);
     let pixel = 2.0 * camera_distance / (frame.projection[0][0] * frame.target_size.x);
     let footprint = pixel / max(abs(dot(normal, to_view)), 0.1);
     let level = log2(max(footprint / texel, 1e-6));

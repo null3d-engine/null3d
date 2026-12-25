@@ -752,7 +752,8 @@ fn vs(
     // Particles fade as they near the camera, so one never fills the view at once.
     let fade_near = params.ground.z;
     if fade_near > 0.0 {
-        color.a *= clamp(length(center) / fade_near - 0.25, 0.0, 1.0);
+        let eye = frame.camera_position;
+        color.a *= clamp(length(center - eye.xyz * eye.w) / fade_near - 0.25, 0.0, 1.0);
     }
     out.color = color;
 
