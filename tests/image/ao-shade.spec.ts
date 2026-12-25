@@ -17,6 +17,12 @@
 // - In a picture one or two pixels wide or high, whose occlusion steps are one texel across, so a
 //   texel has no neighbor across one axis. Without a guard the normal's cross product has no
 //   direction and the picture darkened by up to 177 levels on every tier.
+// - On open ground under thin blades of grass. A blade narrower than a texel has no neighbor on its
+//   own surface, so the normal rebuilt there is false: the blade hid itself and left a dark dot on
+//   the ground. A thick field, where the blades do hide the sky, must keep its shade. Through a long
+//   lens, one dark tap must not spread over the blades around it.
+// - In narrow gaps between tiles. The floor of a gap a texel or two wide has no neighbor on its own
+//   surface either, but it lies behind its neighbors, and the tiles do hide the sky from it.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -72,6 +78,34 @@ const CONTACT: Record<string, [number, number]> = {
 /** The low pictures' sizes, one or two pixels wide or high, and the most that occlusion may darken any pixel of them. */
 const LOW_SIZES = ['160x1', '160x2', '1x160', '2x160', '1x1', '2x2'];
 const LOW_MOST = 24;
+
+/** Thin blades in the ground's own color, by the size of their picture. */
+const BLADES = 'tests/pages/sketches/ao-blades-sketch.ts';
+const BLADES_SIZE = [1600, 900] as const;
+/** The first row below which the field fills the picture. */
+const FIELD_TOP = 400;
+/** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
+const BLADE_DOT = 5;
+/**
+ * The most pixels of the field that may be dots: a tenth of those that show where each blade hides
+ * itself.
+ */
+const MOST_BLADE_DOTS = 3400;
+/** The share of its light that occlusion takes from the thick field, and how far it may stray. */
+const THICK_SHADE = 0.43;
+const THICK_STRAY = 0.05;
+/** How much darker a pixel is where a dark tap spread over blades, in levels, and the most of them. */
+const BLOT = 60;
+const MOST_BLOTS = 100;
+
+/** Tiles with narrow gaps between them, and the width of each gap in pixels, from the left. */
+const GAPS = 'tests/pages/sketches/ao-gaps-sketch.ts';
+const GAP_WIDTHS = [3, 4, 5, 6];
+/** The width of a tile in pixels, and the first and last row whose gaps the test reads. */
+const TILE_WIDTH = 124.7;
+const GAP_ROWS = [350, 550] as const;
+/** The least share of its light that occlusion takes from the floor of each gap. */
+const GAP_LEAST = 0.18;
 
 interface Frame {
 	error?: string;
@@ -237,7 +271,79 @@ function barFrontSpread(plain: Image, occluded: Image): number {
 	return (edges - middles) / rows;
 }
 
+/** A pixel's light as a share of white, from the mean of its channels. */
+function linearLight(image: Image, x: number, y: number): number {
+	const c = light(image, x, y) / 255;
+	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/** The pixels of an area that occlusion darkens by more than `levels`. */
+function darkened(plain: Image, occluded: Image, area: Area, levels: number): number {
+	let count = 0;
+	for (let y = area.y0; y <= area.y1; y++)
+		for (let x = area.x0; x <= area.x1; x++)
+			if (light(plain, x, y) - light(occluded, x, y) > levels) count++;
+	return count;
+}
+
+/** The mean share of its light that occlusion takes from an area. */
+function meanShade(plain: Image, occluded: Image, area: Area): number {
+	let sum = 0;
+	for (let y = area.y0; y <= area.y1; y++)
+		for (let x = area.x0; x <= area.x1; x++)
+			sum += 1 - linearLight(occluded, x, y) / Math.max(linearLight(plain, x, y), 1e-6);
+	return sum / ((area.x1 - area.x0 + 1) * (area.y1 - area.y0 + 1));
+}
+
+const sketchPath = (sketch: string, tier: string, query: string): string =>
+	`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&size=${BLADES_SIZE.join('x')}&sketch=${encodeURIComponent(`/${sketch}?${query}`)}`;
+
 for (const tier of TIERS) {
+	test(`ambient occlusion draws no dots on open ground under thin blades on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(240_000);
+		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
+		const plain = await imageOf(page, sketchPath(BLADES, tier, ''));
+		const occluded = await imageOf(page, sketchPath(BLADES, tier, 'ao'));
+		const dots = darkened(plain, occluded, field, BLADE_DOT);
+		const thick = await imageOf(page, sketchPath(BLADES, tier, 'tall'));
+		const shaded = await imageOf(page, sketchPath(BLADES, tier, 'tall&ao'));
+		const shade = meanShade(thick, shaded, field);
+		const near = await imageOf(page, sketchPath(BLADES, tier, 'zoom'));
+		const blots = darkened(
+			near,
+			await imageOf(page, sketchPath(BLADES, tier, 'zoom&ao')),
+			{ ...field, y0: 0 },
+			BLOT,
+		);
+		console.log(
+			`BLADES ${tier}: ${dots} dots, thick field's shade ${shade.toFixed(4)}, ${blots} blots`,
+		);
+		expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
+		expect
+			.soft(Math.abs(shade / THICK_SHADE - 1), "how far the thick field's shade strays")
+			.toBeLessThanOrEqual(THICK_STRAY);
+		expect.soft(blots, 'blots through a long lens').toBeLessThanOrEqual(MOST_BLOTS);
+	});
+
+	test(`ambient occlusion shades the narrow gaps between tiles on ${tier}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		const plain = await imageOf(page, sketchPath(GAPS, tier, ''));
+		const occluded = await imageOf(page, sketchPath(GAPS, tier, 'ao'));
+		let left = BLADES_SIZE[0] / 2 - 1.5 * TILE_WIDTH;
+		for (const wide of GAP_WIDTHS) {
+			const x0 = Math.round(left);
+			const gap = { x0, y0: GAP_ROWS[0], x1: x0 + wide - 1, y1: GAP_ROWS[1] };
+			const taken = Number(meanShade(plain, occluded, gap).toFixed(4));
+			console.log(`GAP ${tier}: ${wide} pixels wide, shade ${taken}`);
+			expect
+				.soft(taken, `the shade of a gap ${wide} pixels wide`)
+				.toBeGreaterThanOrEqual(GAP_LEAST);
+			left += wide + TILE_WIDTH;
+		}
+	});
+
 	test(`ambient occlusion draws no dark dots at the image's edges on ${tier}`, async ({ page }) => {
 		test.setTimeout(180_000);
 		const plain = await imageOf(page, pathOf(PLAIN, tier));

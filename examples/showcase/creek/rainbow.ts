@@ -128,7 +128,13 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let start = max(max(near.x, max(near.y, near.z)), 0.0);
     let ahead = -(camera.view * vec4f(dir, 0.0)).z;
     let solid = sceneDistance(input.fragCoord.xy / frame.resolution) / max(ahead, 0.05);
-    let end = min(min(far.x, min(far.y, far.z)), solid);
+    var end = min(min(far.x, min(far.y, far.z)), solid);
+    // The creek's surface runs up to the lip and hides the spray below it from an eye above.
+    let level = material.levels.x - material.middle.y;
+    let sinks = (level - at.y) / along.y;
+    if (sinks > 0.0 && at.y > level && at.x + sinks * along.x < material.column.x) {
+        end = min(end, sinks);
+    }
     if (end <= start) {
         return vec4f(0.0);
     }

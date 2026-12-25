@@ -430,6 +430,159 @@ One surface color cannot do this. The engine tints the light that passes through
 - The water takes its depth from the ray's fall, which is exact in the middle of the view and a little short toward the edges.
 - `tests/image/ocean-body.spec.ts` checks every depth from 1 to 40 m over an even slope, on the three GPU paths. It also limits how hard each color bends on the screen from sand to deep blue. Over 0.2 and 0.5 m of water, it holds every pixel of a foaming sea between the clear water and thick foam.
 
+### No mirror for water out of view
+
+A garden pool costs a second draw of the scene, also when no pool shows. On Island's tour the pools
+lie outside the view for 22 of 27 seconds. So `createWater` tests the box of each body against the
+view of its `camera` in every frame, and gives the mirror no frame while every box lies outside.
+
+- The room round the view grows with the camera's last turn and move, and the frame that brings the
+  water back draws the mirror at once. No picture shows an old mirror.
+- A camera with no perspective, with a shifted lens or under a parent keeps the mirror drawing.
+- The sea has no such test. Its box was in view in each of 492 frames of the tour. A test for a sea
+  hidden behind houses would need an answer from the GPU, and that comes some frames late.
+
+### The bend of the view levels off
+
+The surface bends the view of the bed. The engine reads a copy of the solid scene where the bent
+line of sight ends, and that copy holds only what the camera sees. The bend took the whole depth.
+Over a deep bed the line then landed on a stone from far around. The engine puts back the straight
+view at such a pixel, so the stone's outline showed a second time, and a round stone looked torn.
+
+The bend `b` now levels off with the depth `d`: `b = 0.3 * (1 - exp(-d / 0.3))`, in meters. The light
+still takes the color of the whole depth. In a river `d` is the smaller of the bed's depth and the
+gap to what stands before the bed. So the bend ends at every waterline, with no read of its own.
+
+| Option for a river | Verdict |
+| --- | --- |
+| Stop the ray where it meets the scene | Rejected: the edges of stones repeat behind them |
+| Choose the straight or the bent view pixel by pixel | Rejected: round boulders tear |
+| Fade from one to the other by the gap where the ray lands | Rejected: no visible gain over the limit |
+| A smooth limit on the bend | Chosen: it holds no hard choice |
+
+#### A round stone in a bed from the scene
+
+With `bed: 'shape'` the bed's depth changes slowly from pixel to pixel. With the default
+`bed: 'scene'` it jumps at a stone's outline. Beside a round stone the bed then asked for a long
+bend, which landed on the stone, and the stone's own top asked for a short one. So the stone showed
+twice. The straight view that the engine puts back does not help, since nothing there lies before
+the water.
+
+The surface now checks that the bend fits the depth of the place where it lands. Where it does not
+fit, four steps look for the bend that does. The light takes the color of the water over that same
+place.
+
+Where the depth jumps, no bend fits, and the view ends two pixels before the stone's rim. The
+picture is read smoothly, so a view that ended at the rim mixed in some of the stone. That drew a
+dotted fringe there.
+
+| Water | More reads of the depth for a pixel |
+| --- | --- |
+| `bed: 'shape'`, as in the Creek and Island demos | 0 |
+| `bed: 'scene'`, over even ground | 1 |
+| `bed: 'scene'`, beside a stone | 5 |
+
+- The search ran for 5% to 22% of the water's pixels in the Water demo, and for 11% to 16% in the
+  Terrain demo. That is 1.3 and 1.6 more reads for each pixel of water on average.
+- No timing on a phone exists yet. A quiet run must time both demos before and after.
+- `tests/image/water-stones.spec.ts` draws round balls under the water, seen from high and from low
+  over it. Each band of their color must show once, and no column of a ball may break into parts.
+
+#### The color belongs to what the view shows
+
+With `bed: 'shape'` the color followed the described bed alone. A boulder close under the surface of a
+deep pool then took the color of the pool's full depth, and looked as deep as the bed. The color now
+follows the nearer of the described bed and what the scene shows there. Water that hangs over an edge
+keeps its color, since the scene lies farther there than the described bed.
+
+With `bed: 'scene'` two measures belonged to the wrong pixel. The depth at the place that the view
+shows used the slope of the view at the pixel itself, so plain water from low over it came out up to
+14 of 255 too light. That depth now follows from the camera's height and the two distances at the
+place. With `colorAlongView` the way through the water was the pixel's own, so a round stone kept a
+second, darker cap. The way is now the depth shown over the view's slope. Neither cure takes a read.
+
+#### What stays
+
+- A very faint line stays near a tall stone, where the bend still lands on it. The bend moved the
+  view up to 70 pixels in the test scene, and now moves it 16.
+- `tests/image/water-stones.spec.ts` draws two striped boxes in a river. Each stripe must show once,
+  in order, between its straight and its bent place.
+
+### The sea behind and under a boat
+
+The sea bends the view of its bed by the same rule as the river. A drawn hull over 4 m of water
+changed this share of the water behind it, against the same view without the hull:
+
+| The most that the bend reaches | Water behind the hull that changes |
+| --- | --- |
+| The whole depth | 29.2% to 29.6% |
+| 0.8 m | 3.5% to 4.0% |
+| 0.5 m | 0.85% to 1.26% |
+| 0.3 m, chosen | At most 0.02% |
+
+The sea's color then has to belong to the ground that the bent view shows. Three cases differ from
+the ground behind the pixel itself:
+
+- **Beside a hull**, the view lands on the bed, meters under the hull. So the sea reads the depth at
+  the place where the view lands.
+- **On the outline of a thing that stands out of the water**, the copy of the depth may hold the
+  thing alone. The sea takes the farthest of the depths at that pixel and the four beside it.
+- **On the last pixel of a hull under the water**, the ground beyond the pixel falls away by more than
+  2 m. The sea takes the far ground's depth there, for its color and for its fade at the shore.
+
+The last case came from a pale line along a boat in a harbor. The picture's color blends the whole
+pixel, and its depth comes from one sample. WebGPU keeps the sample near a pixel's top, and WebGL2
+the one near its bottom. So on WebGPU the line's pixels held the hull's depth, 0.2 m to 0.4 m behind
+the surface, and the color of sand 14 m behind it.
+
+Two parts of the sea trusted that depth. The color drew almost no water before the sand, and the
+`softness` of 2.5 m drew the sea itself almost clear. With only the first part corrected, 76 pale
+pixels stayed at that boat. With both corrected, none stayed on WebGPU, WebGL2 or compatibility
+mode.
+
+A thing no wider than two pixels keeps its own depth, such as a rope or a sand bar. The sea would
+swallow it otherwise.
+
+The bent view can also land on such a thing while the pixel's own ray runs past it into deep water.
+That is common from low over the sea, where the thing covers few rows. The sea then colored the thing
+by the deep water, and a swimmer's view lost a rope 0.3 m down. So over deep water the sea takes one
+look at the place where the view lands. Ground closer to the surface than 2 m there gives the color
+its depth, as over shallow water.
+
+| Water | Reads of the depth for a pixel |
+| --- | --- |
+| Deeper than 2 m, with deep water where the view lands | 2 |
+| Deeper than 2 m, with a thing close under the surface there | 7 to 15 |
+| 1 m to 2 m | 7 |
+| Shallower than 1 m | 6 |
+| Even ground close under the surface, as on a beach | 6 |
+| The outline of a thing | 9 to 19 |
+
+- In a harbor 18% of the sea's pixels lay over less than 2 m, and on a beach 78% to 100%.
+- `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar, the
+  last two from a boat's height and from a swimmer's. Only the round
+  hull shows the pale line, since its waterline runs askew over the picture's rows. The test draws it
+  with a narrow and a wide `softness`.
+
+## The water's place among the blended objects
+
+The engine draws blended objects from far to near by the middles of their bounding spheres. Water is
+one wide object, and it paints over all that drew before it, since only the opaque scene shows
+through it. So a blended object over the water vanished wherever its middle lay further off than the
+water's middle.
+
+The Creek's falls showed it. A fall starts as a thin sheet that lies 2 cm over the river, and its
+middle lies meters below the lip. From the river the fall drew first, and the river hid that sheet.
+Only where a stone stood between the two did the sheet show, as a pale ring round the stone.
+
+- **The water draws first**, at the order -0.5. Its depth then hides what lies behind it, so nothing
+  under the surface shows over it.
+- **Several waters** share that order, so they still draw from far to near.
+- **A page's own order** keeps its relation to the water as long as it is a whole number other than 0.
+- **From under the water** nothing changes above the surface: the surface hides blended objects there,
+  as before. Those between the camera and the surface always show now.
+- `tests/image/water-over.spec.ts` lays panes over and under a lake and the open sea.
+
 ## Caustics seen low across the water
 
 The caustics' ridges are about 7 mm wide at their sharpest, a power of 14 over the ridge noise. A
@@ -447,6 +600,20 @@ Where a pixel covers 6 to 15 cm, the caustics give way to that mean. With the ch
 0.64 far off and 0.98 mid-way, and the near ridges still drew sharp. The view from under the water
 keeps the sharp ridges. Both copies of the caustics take the power as an argument, so the test
 that holds them equal still holds.
+
+### The sun's side of a stone
+
+The surface draws the caustics, and it took their pattern at the place straight over it. Down an
+upright wall that place stays the same, so the pattern drew upright stripes. A wall also took more
+light than the bed: 15.6 levels of 255 against 8.4 in the test scene.
+
+The pattern now belongs to the place on the surface where the sun's bent ray came in on its way to
+the seen point. The light also falls with the angle between that ray and the ground, which comes from
+the change of the ground's place between pixels. The wall now takes 0.3 levels, and the bed the same
+as before. `tests/image/water-caustics-wall.spec.ts` holds the wall under two fifths of the bed.
+
+- It reads no more textures.
+- With `bed: 'shape'` the surface does not know what stands on the bed, so only the place moves.
 
 ## Patterns that ride the current
 
@@ -476,9 +643,69 @@ reads pale, as the concept's does.
 
 **White water from close by.** Solid foam drawn from its far pattern alone reads as smooth paint a
 few meters from the camera. So a near layer fades in where a pixel covers less than about 5 cm of
-water. It holds four things: wide patches that ride with the current, lace and crumbs that eat their
-edges, a milky green tint of fine bubbles, and a matte relief. The tint also reads as deep water, so
-no stone on the bed draws its outline through it.
+water. It holds three things: wide patches that hang behind what breaks the water, bubbles of three
+sizes, and a matte relief.
+
+The bubbles are about 18, 60 and 130 to the meter. A cell pattern gives each bubble a wall, and the
+walls' width follows how thick the foam lies. In thick foam they close up. In thin foam they draw out
+to a lace of threads, and at the edge the threads part into short pieces. The holes show clear water.
+
+An older layer cut round holes in a white sheet and filled them with a milky tint. It read as paint,
+and its relief ran on under the clear water, which drew cracks between the clumps. The relief now
+ends with the foam, and the milky tint is a fifth as strong. The new layer reads the foam map no
+more often than the old one.
+
+The wide patches used to drift into the lee of a stone at random, one or two at a time, so the amount
+of white water there swung like a pulse. Both copies of the patches now draw one pattern, held near
+its place as an eddy holds foam, while the bubbles stream through it.
+
+| White water in the lee of a stone in the Creek | Before | After |
+| --- | --- | --- |
+| Moments within a quarter of the mean | 3 of 9 | 29 of 32 |
+| Least and greatest share of the lee | 28% and 62% | 20% and 42% |
+
+The moments lie half a second apart, over 4 s before and 16 s after. The rest of the swing comes from
+the froth that tears the patches' edges.
+This table was measured before the near foam took the far foam's share, below, which raises its white.
+
+The near and the far foam must cover the same share of the water, or white water thins out as the
+camera moves in. A strip with ten strengths of white water, seen from above, gave the share of each
+layer at each strength. The near layer's threshold follows from the two curves. It is high where the
+map marks little white water and low where it marks much. It also falls as a pixel covers more water,
+since the foam's softer edges take from its share there.
+
+| Share of white over all strengths | 3 m | 5 m | 8 m | 14 m | 40 m |
+| --- | --- | --- | --- | --- | --- |
+| The near layer with the far layer's share | 59% | 53% | 55% | 61% | 63% |
+
+One threshold for every strength showed less than half of the far share close by.
+`tests/image/water-foam-amount.spec.ts` holds the four near shares within 20% of each other and of
+the far one, on the three GPU paths.
+
+Where the foam closes, its walls meet and the sheet would read as flat paint. There each bubble keeps
+a small dome with a darker line round it, and the foam is brightest where it lies thickest. The domes
+change only the color, so the share stays.
+
+**White water by itself where a current breaks.** A stone without a `solid` share gets half white water
+where the current runs, and flecks where the water stands. Pictures of the water demo, the add-on's
+page and three test waters decided it, from 3 and 9 m, at shares of 0, 0.5 and 0.7. In a current the
+flecks read as blurred white blots, and white water reads as foam. In a lake, white water is wrong:
+nothing breaks there. The default is a half at the stone's sides and right behind it. In front of the
+stone, and from about a stone's width downstream, it falls to about half of that. An even share closed
+the whole wake into one mat, and real white water tears open there. The
+map holds this share in a third channel, and the shader scales it by the current's own speed, so a
+river's slow edge needs no choice either.
+
+The flecks end wherever this share counts, however thin the white water is there. Faded by the amount
+instead, the end of the wake was a gray haze of both. The near foam's normal leans little from the
+surface's, at most about 14 degrees. Closed foam also
+leaves its bubbles out of the normal. Steep bubbles turned from a low sun, and their folds showed as
+dark blue steps in white foam. `tests/image/water-foam-default.spec.ts` checks the river and the lake.
+
+**A slow stream shows some of both.** Between the two speeds the shader draws the flecks and the white
+water in full and mixes them by the speed. It first scaled the marks themselves by the speed. A weak
+mark draws almost no white water, yet it already cleared the flecks, so a stone near 0.2 m/s lost
+its foam. The same test holds the foam's light at six speeds.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
@@ -486,9 +713,9 @@ the noise's exact slope, since the difference between two pixels drew bands. The
 texture. It runs behind the `solid` switch and the distance, so gray foam maps and far water do none
 of its work.
 
-The near foam's edges come from thresholds on fine patterns. A pattern can cross its whole threshold
-within one pixel, which draws the edge as square steps. So each threshold is at least as wide as the
-pattern's change over one pixel, round the same middle. The amount of foam then stays the same.
+A bubble's wall can be finer than a pixel, which would draw square steps. So each wall's edge is at
+least three pixels wide in the pattern. A size of bubble that no pixel can show gives way to the
+share of water that its walls cover, and costs nothing.
 
 ## Rain on the surface
 
@@ -527,6 +754,34 @@ tangent, and the motion away from the lip decays with the same drag time. So the
 the lip and then drops almost straight, as a real fall does. A fall of any height keeps streaks that
 the eye can follow. `fall.ts` holds the path and the mesh. Its tests hold the column to the lip's
 height and width, to the path, to nearly parallel sides, and to a column that never rises.
+
+**The two sides.** The engine draws the column's back faces first and its front faces after them, so
+the near side covers the far side in any view. A material with `forceSinglePass` draws both in one
+draw, in the order of the triangles. The two sides then take turns on top, row by row, and the fall
+shows a ladder of squares.
+
+An order with the back before the front hides the squares, and saves one draw and about 6,000
+triangles a fall. It still falls short of two draws. The table counts the pixels that differ from two
+draws by more than the given steps of 255, and the largest difference. So the mesh keeps its plain
+rows, and the material leaves that switch off.
+
+| The view | One draw, plain rows | One draw, back before front |
+|---|---|---|
+| The Creek, front at noon | 156,955 over 2, at most 72 | 747 over 2, at most 21 |
+| The Creek, side at noon | 199,234 over 2, at most 75 | 170 over 2, at most 17 |
+| The Creek, side in the evening | 213,682 over 2, at most 61 | 341 over 2, at most 40 |
+| The Creek, over the lip at noon | 202,878 over 2, at most 64 | 4 over 2, at most 16 |
+| The test page, near | About 11,700 over 6 | 1,968 over 6, at most 51: a dotted line on the fold |
+| The test page, from behind the water | About 50 over 6 | 8,283 over 6, at most 32: the far side on top |
+
+The Creek's pictures hold 1,440,000 pixels and the test page's 518,400. Two draws give the same
+picture with either order.
+
+**The light on the threads.** The grids of the water's noise lined up in rows, which showed squares
+too, so each layer's grid now leans by its own amount. In a low sun the light also broke each thread
+into dashes, since the slopes of the finest bumps change from pixel to pixel. Those bumps now lose
+their light with distance, and the long threads keep it. A steep view down the fall also tore the
+sheet close under the lip, where the water is still whole, so the outline now starts to tear lower.
 
 **The column.** One closed tube gives the fall its body. Its section is an oval as wide as the
 water. The back of the oval follows the path, so no water lies behind the lip's line. The front

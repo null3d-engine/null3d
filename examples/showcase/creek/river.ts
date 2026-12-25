@@ -45,14 +45,26 @@ export function creekSheet(columns: number): WaterShape {
 	const atLip = (x: number) => 1 - smoothstep(Math.min(x - LIPS.west, LIPS.east - x), 0.5, 2.5);
 	/** Half of what the sheet draws in on its north side at `x`, in half widths. */
 	const tuck = (x: number) => (x > POOL.x ? 0.5 * LIP_TUCK * atLip(x) : 0);
+	// The middle moves over as one side draws in, square to the creek, so the other side stays.
+	const middle = xs.map((x): [number, number] => {
+		const slope = streamSlope(x);
+		const over = (tuck(x) * streamHalf(x)) / Math.hypot(1, slope);
+		return [x - slope * over, streamZ(x) + over];
+	});
+	// The sheet's end lies square to its last stretch, so that stretch runs straight out over the lip.
+	// The end then lies on the edge of the rock, where the fall takes the water.
+	for (const [end, before, way] of [
+		[0, 1, 1],
+		[columns, columns - 1, -1],
+	] as const) {
+		const [x, z] = middle[end] as [number, number];
+		const slope = streamSlope(xs[end] as number);
+		const back = Math.abs((middle[before] as [number, number])[0] - x);
+		middle[before] = [x + way * back, z + way * back * slope];
+	}
 	return {
 		kind: 'river',
-		// The middle moves over as one side draws in, square to the creek, so the other side stays.
-		middle: xs.map((x) => {
-			const slope = streamSlope(x);
-			const over = (tuck(x) * streamHalf(x)) / Math.hypot(1, slope);
-			return [x - slope * over, streamZ(x) + over] as const;
-		}),
+		middle,
 		// Near each lip the sheet narrows to the water that shows, so it never runs on past the rim.
 		halfWidth: xs.map((x) => {
 			const reach = WATER_REACH + (WATER_AT_LIP - WATER_REACH) * atLip(x);

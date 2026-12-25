@@ -181,6 +181,16 @@ for (const lip of [LIPS.west, LIPS.east]) {
 		}
 	});
 
+	test(`the ${name} end of the water lies on the lip's own line, where the fall takes it`, () => {
+		for (const columns of [160, 360]) {
+			const shape = creekSheet(columns);
+			const mesh = bodyMesh(shape, { waves: [] } as never, WATER, shape.mesh ?? {});
+			const all = mesh.positions as Float32Array;
+			const end = aboutLip(lip, lip < 0 ? all.slice(0, across) : all.slice(-across));
+			for (const { out } of end) expect(Math.abs(out)).toBeLessThan(0.01);
+		}
+	});
+
 	test(`the ${name} end of the water runs into both banks, and not on past them`, () => {
 		for (const corner of [row[0], row[row.length - 1]] as Place[]) {
 			const { out, along } = corner;

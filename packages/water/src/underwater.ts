@@ -78,7 +78,7 @@ export interface UnderwaterOptions {
 export interface Underwater {
 	/**
 	 * Turns the effect on while the camera is under the water's surface at the sketch's time, and
-	 * fits it to the frame's light.
+	 * fits it to the frame's light. A camera that no body of water covers stands in air at any height.
 	 */
 	update(
 		air: readonly [red: number, green: number, blue: number],
@@ -133,10 +133,10 @@ export function createUnderwater(
 	const caustics: [number, number, number] = [0, 0, 0];
 	const current: [number, number] = [0, 0];
 	const waves: [number, number, number] = [0, 0, 0];
-	// The point that the surface is asked about, and its height, current and waves, in lists, since a call
-	// that the browser does not inline boxes each fraction that it passes.
+	// The point that the surface is asked about, and its height, current and waves and whether water
+	// covers it, in lists, since a call that the browser does not inline boxes each fraction that it passes.
 	const place = new Float64Array(3);
-	const sample = new Float64Array(6);
+	const sample = new Float64Array(7);
 	// Where the middle of a shifted view lies, in the view's half sizes.
 	const shift: [number, number] = [0, 0];
 	let effect: Effect | null = null;
@@ -151,7 +151,8 @@ export function createUnderwater(
 			place[2] = time.now;
 			water.sampleAt(place, sample);
 			const above = (eye[1] as number) - (sample[0] as number);
-			if (above > (effect ? release : ready)) {
+			// A camera lower than the water but beside it, as one next to a fall, stands in air.
+			if (sample[6] === 0 || above > (effect ? release : ready)) {
 				if (effect) post.removeEffect(effect);
 				effect = null;
 				return;

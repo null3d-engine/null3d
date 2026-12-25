@@ -108,6 +108,8 @@ interface SceneBackend {
 	readonly gpuMemory: GpuMemory;
 	/** The backend's builds of joined effects' shaders. */
 	readonly joins: JoinedBuilds;
+	/** The render pipelines that can never be built, by id, which the frame replay takes out. */
+	readonly lostBuilds: number[];
 	/** Where the bytes of the draw lists' reads land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
 	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
@@ -260,15 +262,20 @@ export class FrameReplay {
 		return this.builtFirst;
 	}
 
-	/**
-	 * Gives the sketch thread each joined shader that failed, in a free place of its own. Those that
-	 * find no free place wait for a later frame.
-	 */
+	/** Gives the sketch thread each joined shader that failed. */
 	private reportFailedJoins(): void {
-		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
-			const template = this.failedJoins[0];
-			if (template === undefined) return;
-			if (Atomics.compareExchange(this.slots, place, 0, template) === 0) this.failedJoins.shift();
+		this.report(this.failedJoins, Slot.JoinFailed0, Slot.JoinFailed7);
+	}
+
+	/**
+	 * Gives the sketch thread each of `numbers`, in a free place of its own from `first` to `last`.
+	 * Those that find no free place wait for a later frame.
+	 */
+	private report(numbers: number[], first: number, last: number): void {
+		for (let place = first; place <= last; place++) {
+			const number = numbers[0];
+			if (number === undefined) return;
+			if (Atomics.compareExchange(this.slots, place, 0, number) === 0) numbers.shift();
 		}
 	}
 
@@ -286,6 +293,18 @@ export class FrameReplay {
 		// Once the builds end, so that a warning counts them all.
 		if (DEV && !building)
 			for (const warning of this.backend.versionWarnings?.() ?? NO_WARNINGS) console.warn(warning);
+	}
+
+	/**
+	 * True while a pipeline is building. It first gives the sketch thread each pipeline that can
+	 * never be built, and how many of them still wait for a free place, so the sketch thread hears
+	 * of them no later than of the frame that has every pipeline built.
+	 */
+	get building(): boolean {
+		const { building, lostBuilds } = this.backend;
+		this.report(lostBuilds, Slot.PipelineLost0, Slot.PipelineLost7);
+		Atomics.store(this.slots, Slot.PipelinesLostWaiting, lostBuilds.length);
+		return building;
 	}
 
 	private publishState(building: boolean, started: number): void {

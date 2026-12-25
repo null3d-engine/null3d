@@ -31,6 +31,11 @@ const MODULES = [
 		out: 'packages/particles/dist/particles.wasm',
 	},
 	{
+		crate: 'null3d-leaves-wasm',
+		built: 'null3d_leaves_wasm.wasm',
+		out: 'packages/particles/dist/leaves.wasm',
+	},
+	{
 		crate: 'null3d-cloth-wasm',
 		built: 'null3d_cloth_wasm.wasm',
 		out: 'packages/cloth/dist/cloth.wasm',

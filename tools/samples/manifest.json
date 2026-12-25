@@ -5351,6 +5351,35 @@
 			]
 		},
 		{
+			"id": "materials/creek-bark",
+			"title": "Creek maple bark",
+			"purpose": "One tiled picture of smooth, flaking bark, which the Creek showcase scene's maples wear close to the camera",
+			"authors": [
+				{
+					"name": "Charlotte Baglioni"
+				}
+			],
+			"license": [
+				"CC0-1.0"
+			],
+			"source": "https://polyhaven.com/a/japanese_sycamore",
+			"fetched": "2026-12-25",
+			"changes": "Converted from Poly Haven's Japanese Sycamore, from its 1K JPG maps, by tools/samples/surfaces/maple-bark.ts in the engine repository. One KTX2 texture of 512 x 1024 texels holds the bark's colour with its height in alpha, in ETC1S.",
+			"dir": "sources/materials/creek-bark",
+			"origin": {
+				"kind": "converted",
+				"script": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/surfaces/maple-bark.ts",
+				"from": "https://polyhaven.com: Japanese Sycamore, 1K-JPG"
+			},
+			"files": [
+				{
+					"path": "sources/materials/creek-bark/maple-bark.ktx2",
+					"bytes": 188792,
+					"sha256": "61572ad0fced49172d1c03f5eded3c1a64b83715aef886a3067a93f2db819c7c"
+				}
+			]
+		},
+		{
 			"id": "materials/creek-ground",
 			"title": "Creek ground surfaces",
 			"purpose": "Moss, leaf-strewn soil, mossy rock and gravel in two texture arrays, which the Creek showcase scene's ground, stones and cliff share",

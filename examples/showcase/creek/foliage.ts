@@ -392,10 +392,29 @@ const picture = (textures: SketchContext['textures'], data: Uint8Array, colors: 
 		anisotropy: 8,
 	});
 
-/** The leaves' picture and relief, as the plants' material reads them. */
-export function leafMaps({ textures }: SketchContext): { map: Texture; normalMap: Texture } {
+/** The share of the leaves' roughness that the palest parts of their picture lose: young leaves shine. */
+const SHINE = 0.45;
+
+/** The leaves' roughness, as a map's green: the pale veins and the young leaves shine, the worn ones are dull. */
+export function leafRoughness(color: Uint8Array): Uint8Array {
+	const data = new Uint8Array(color.length).fill(255);
+	for (let k = 0; k < color.length; k += 4)
+		data[k + 1] = 255 - SHINE * Math.max(color[k] as number, color[k + 1] as number);
+	return data;
+}
+
+/** The leaves' picture, relief and roughness, as the plants' material reads them. */
+export function leafMaps({ textures }: SketchContext): {
+	map: Texture;
+	normalMap: Texture;
+	ormMap: Texture;
+} {
 	const { color, relief } = leafTexels();
-	return { map: picture(textures, color, true), normalMap: picture(textures, relief, false) };
+	return {
+		map: picture(textures, color, true),
+		normalMap: picture(textures, relief, false),
+		ormMap: picture(textures, leafRoughness(color), false),
+	};
 }
 
 /** The conifer's needles, for its cards. */

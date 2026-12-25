@@ -1154,7 +1154,8 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
-	it('compiles no preloaded build of a shader of the scene’s objects but that of particles with a map, and every build of a sprite and of a pass', async () => {
+	/** A backend whose preloaded `module` adds its shaders, and how many programs of each compiled. */
+	const preloading = async (background: boolean) => {
 		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
 		const builds = (name: string, count: number): ShaderVariants =>
 			Object.fromEntries(
@@ -1172,13 +1173,19 @@ describe('WebGL2Backend', () => {
 			unlit: builds('unlit', 2),
 			shadow_cutout: builds('cutout', 4),
 			sprite: builds('sprite', 2),
-			moment_smaa_edges: builds('pass', 3),
+			line: builds('line', 1),
+			background: builds('background', 2),
+			sky: builds('sky', 1),
+			sky_physical: builds('physical sky', 1),
+			sky_tables: builds('sky table', 1),
+			decal: builds('decal', 2),
+			bloom: builds('pass', 3),
 			particle: builds('plain particle', 1),
 			particle_map: builds('mapped particle', 1),
 		};
 		const loaded = await loadGlslShaders(0);
 		const { gl, log } = fakeContext(false, (name, args) =>
-			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+			background && name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
 				? { COMPLETION_STATUS_KHR: 0x91b1 }
 				: undefined,
 		);
@@ -1188,16 +1195,69 @@ describe('WebGL2Backend', () => {
 		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
 		log.length = 0;
 		backend.precompile(['bump'], module as unknown as FirstUseShaders);
-		const compiled = (name: string) =>
-			log.filter(([call, , text]) => call === 'shaderSource' && String(text).startsWith(name))
-				.length;
-		expect(compiled('maps')).toBe(0);
-		expect(compiled('unlit')).toBe(0);
-		expect(compiled('cutout')).toBe(0);
-		expect(compiled('sprite')).toBe(4);
-		expect(compiled('pass')).toBe(6);
-		expect(compiled('plain particle')).toBe(0);
-		expect(compiled('mapped particle')).toBe(2);
+		// Each program compiles a vertex and a fragment shader.
+		const compiled = () =>
+			Object.fromEntries(
+				Object.values(module)
+					.map((shader) => shader.build0?.glsl?.main?.vertex.source as string)
+					.map((name): [string, number] => [
+						name,
+						log.filter(([call, , text]) => call === 'shaderSource' && text === name).length / 2,
+					])
+					.filter(([, count]) => count > 0),
+			);
+		return { backend, compiled };
+	};
+
+	/** The list of a frame that creates a pipeline of `template`'s build `permutation`. */
+	const creates = (template: number, permutation: number, id: number) => {
+		const target = [G.FORMAT_CANVAS, G.FORMAT_NONE, 1, 0, 1, 0, 0];
+		const words = [id, template, permutation, ...target];
+		return new Uint32Array([G.OP_CREATE_RENDER_PIPELINE | ((words.length + 1) << 8), ...words]);
+	};
+
+	it('compiles for the first frame only the preloaded builds that its pipelines ask for, and particles with a map', async () => {
+		const { backend, compiled } = await preloading(true);
+		expect(compiled()).toEqual({ 'mapped particle': 1 });
+		// The frame plan blooms with one of the three builds that the file brought.
+		const list = creates(G.TEMPLATE_BLOOM, 1, 4);
+		backend.prepare(list, 0, list.length);
+		expect(compiled()).toEqual({ 'mapped particle': 1, pass: 1 });
+		backend.destroy();
+	});
+
+	it('compiles preloaded sprites, lines, backgrounds and decals behind the first frame, so one that comes later draws at once', async () => {
+		const { backend, compiled } = await preloading(true);
+		// The renderer holds the builds back while the GPU still draws the first frame.
+		backend.holdBuilds = true;
+		backend.takeListing();
+		void backend.building;
+		expect(compiled()).toEqual({ 'mapped particle': 1 });
+		backend.holdBuilds = false;
+		void backend.building;
+		const ready = {
+			'mapped particle': 1,
+			sprite: 2,
+			line: 1,
+			background: 2,
+			sky: 1,
+			'physical sky': 1,
+			'sky table': 1,
+			decal: 2,
+		};
+		expect(compiled()).toEqual(ready);
+		const list = creates(G.TEMPLATE_LINE, 0, 5);
+		backend.prepare(list, 0, list.length);
+		expect(compiled()).toEqual(ready);
+		backend.destroy();
+	});
+
+	it('compiles none of those ahead where a compile would hold a frame', async () => {
+		const { backend, compiled } = await preloading(false);
+		backend.takeListing();
+		void backend.building;
+		expect(compiled()).toEqual({ 'mapped particle': 1 });
+		backend.destroy();
 	});
 
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
@@ -1988,6 +2048,7 @@ describe('WebGL2Backend, when the driver refuses to link a program', () => {
 		// The second frame links nothing more, and its draw draws nothing too.
 		expect(links() - before).toBe(2);
 		expect(backend.counts.skippedDraws).toBe(2);
+		expect(backend.lostBuilds).toEqual([1]);
 		expect(reports).toEqual([
 			['engine template 1', 'a WebGL2 program failed to link: L0001 link failed'],
 		]);
@@ -2121,6 +2182,7 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(reports).toEqual([['engine template 7, its pick build', G.PERMUTATION_BLOOM]]);
+		expect(backend.lostBuilds).toEqual([1]);
 	});
 
 	it('draws without a pipeline whose shader file failed to load, and reports the failure', async () => {
@@ -2138,6 +2200,7 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(backend.building).toBe(false);
+		expect(backend.lostBuilds).toEqual([1]);
 		expect(reports).toEqual([
 			[
 				'engine template 1',
@@ -2387,4 +2450,111 @@ describe('the WebGL2 scene renderer', () => {
 		presenter.ready(1);
 		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(1);
 	});
+});
+
+describe('WebGL2Backend, with pipelines that no draw asks for or that never build', () => {
+	const objects = G.TEMPLATE_CUSTOM_FIRST;
+	const hidden = 6;
+
+	/** A backend with one template of the scene's objects, whose files `ready` answers for. */
+	async function objectsBackend(background: boolean, waits: boolean, ready: () => boolean) {
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) =>
+			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile' ? parallel : undefined,
+		);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(
+			...([gl, canvas, shaders, true, 'reversed', undefined, background] as const),
+		);
+		expect(backend.parallelCompile).toBe(background);
+		const glsl = { main: { vertex: stage(''), fragment: stage('') } };
+		for (let k = 0; k < hidden; k++) {
+			const shader: ShaderVariants = { table: { permutation: 0, wgsl: null, glsl } };
+			backend.defineTemplate(objects + k, { shader, pipeline: 'main', objects: true });
+		}
+		backend.moreShaders = { ready } as unknown as DeviceShaderSet;
+		backend.waitForPrograms = waits;
+		return backend;
+	}
+
+	/**
+	 * Replays a frame that creates `count` pipelines, after another command where `among`, and draws
+	 * with the first where `draws`.
+	 */
+	function firstFrame(backend: WebGL2Backend, count: number, draws: boolean, among = false): void {
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		const create = () => {
+			for (let k = 0; k < count; k++)
+				push(G.OP_CREATE_RENDER_PIPELINE, [
+					...[1 + k, objects + k, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+					...[0, 0],
+				]);
+		};
+		if (!among) create();
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		if (among) create();
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		if (draws) {
+			push(G.OP_SET_PIPELINE, [1]);
+			push(G.OP_DRAW, [3, 1, 0, 0]);
+		}
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const from = backend.prepare(list, 0, list.length);
+		void backend.building;
+		backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+	}
+
+	/**
+	 * Steps the queue as the loop does while no frame is replayed, a fifth of a second apart, until
+	 * nothing builds, at most `most` times.
+	 */
+	function settles(backend: WebGL2Backend, most: number): boolean {
+		let now = performance.now();
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			for (let step = 0; step < most; step++) {
+				now += 200;
+				backend.compileStep();
+				if (!backend.building) return true;
+			}
+			return false;
+		} finally {
+			clock.mockRestore();
+		}
+	}
+
+	for (const background of [true, false])
+		for (const waits of [true, false]) {
+			const how = `${background ? 'with' : 'without'} background compiles, ${waits ? 'while the frames wait' : 'in play'}`;
+
+			for (const among of [false, true])
+				it(`holds nothing for a pipeline${among ? ' among the draws' : ''} whose file never loads, ${how}`, async () => {
+					let failed = false;
+					const backend = await objectsBackend(background, waits, () => {
+						if (failed) throw loadFailure();
+						return false;
+					});
+					firstFrame(backend, 1, true, among);
+					expect(backend.holding).toBe(true);
+					failed = true;
+					expect(settles(backend, 1)).toBe(true);
+					expect(backend.holding).toBe(false);
+					expect(backend.pendingBuilds).toBe(0);
+					expect(backend.lostBuilds).toEqual([1]);
+				});
+
+			it(`ends the builds of objects that no frame draws, ${how}`, async () => {
+				const backend = await objectsBackend(background, waits, () => true);
+				firstFrame(backend, hidden, false);
+				expect(settles(backend, hidden + 1)).toBe(true);
+				expect(backend.holding).toBe(false);
+				expect(backend.pendingBuilds).toBe(0);
+				expect(backend.lostBuilds).toEqual([]);
+			});
+		}
 });

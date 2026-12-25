@@ -22,6 +22,7 @@ var wind: texture_2d_array<f32>;
 var airSettings: texture_2d<f32>;
 var normalMap: texture_2d<f32>;
 var ormMap: texture_2d<f32>;
+var barkMap: texture_2d<f32>;
 
 /// The alpha under which a blended leaf that writes its depth leaves the pixel to what lies behind.
 const SOLID_ALPHA: f32 = 0.35;
@@ -30,6 +31,18 @@ const SHARP_LEVEL: f32 = 2.0;
 /// The map levels past the sharp ones over which a thickening leaf grows. A crown that kept on
 /// growing would close into one solid mass far off.
 const GROWING_LEVELS: f32 = 1.5;
+
+/// The distances from the camera, in meters, over which the bark's own picture fades out. Past them
+/// the color map carries the bark alone.
+const BARK_FADE: vec2f = vec2f(14.0, 24.0);
+/// The sway weights over which the bark's picture leaves a limb toward its tip.
+const BARK_TIPS: vec2f = vec2f(0.55, 0.8);
+/// The width and the height of the bark's picture on the wood, in meters.
+const BARK_TILE: vec2f = vec2f(0.55, 1.1);
+/// How strongly the picture's marks stand out, where 1 keeps their own strength.
+const BARK_CONTRAST: f32 = 1.3;
+/// How deep the bark's relief is, in meters.
+const BARK_DEPTH: f32 = 0.012;
 
 struct Uniforms {
     // The field's box across the ground, in meters, and 0 without a field.
@@ -69,6 +82,8 @@ struct Uniforms {
     // How much a cut-out's alpha grows with each map level past the sharp ones, so fine leaves keep
     // their cover as they shrink on the screen. 0 keeps the map's own alpha.
     thicken: f32,
+    // 1 lays the bark's own picture on wood close to the camera, and 0 a part without one.
+    grain: f32,
 }
 
 // <wind-steady>
@@ -486,6 +501,16 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     return vec3f(dot(ax, world) / dot(ax, ax), dot(ay, world) / dot(ay, ay), dot(az, world) / dot(az, az));
 }
 
+/// The bark's picture at a place on the wood, laid from three sides so that no fork stretches it, with
+/// its streaks upright. 'side' holds the share of each side, and 'dx' and 'dy' how the place changes
+/// across the screen.
+fn bark_picture(p: vec3f, side: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+    let x = textureSampleGrad(barkMap, barkMapSampler, p.zy / BARK_TILE, dx.zy / BARK_TILE, dy.zy / BARK_TILE);
+    let y = textureSampleGrad(barkMap, barkMapSampler, p.xz / BARK_TILE + 0.37, dx.xz / BARK_TILE, dy.xz / BARK_TILE);
+    let z = textureSampleGrad(barkMap, barkMapSampler, p.xy / BARK_TILE + 0.71, dx.xy / BARK_TILE, dy.xy / BARK_TILE);
+    return x * side.x + y * side.y + z * side.z;
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let texel = textureSample(colorMap, colorMapSampler, input.uv);
@@ -535,6 +560,41 @@ fn surface(input: SurfaceInput) -> Surface {
         s.normal = mapped;
         s.diffuseNormal = mapped;
         s.ambientNormal = mapped;
+    }
+    // Bark close by, from a picture of its own. The thin tips, which the wind moves the most, keep the
+    // color map alone. The relief's slope comes from how its height changes across the screen, outside
+    // the branch.
+    let near = length(input.relativePosition);
+    let barked = material.grain
+        * (1.0 - smoothstep(BARK_FADE.x, BARK_FADE.y, near))
+        * (1.0 - smoothstep(BARK_TIPS.x, BARK_TIPS.y, input.uv1.x));
+    var height = 0.0;
+    if (barked > 0.0) {
+        var side = input.normal * input.normal;
+        side *= side;
+        side /= side.x + side.y + side.z;
+        let picture = bark_picture(input.worldPosition, side, dp1, dp2);
+        // The picture over its own average, so the wood keeps its color and takes the picture's marks.
+        let average = textureSampleLevel(barkMap, barkMapSampler, vec2f(0.5), 16.0).rgb;
+        let marks = max(mix(vec3f(1.0), picture.rgb / average, BARK_CONTRAST), vec3f(0.2));
+        let gray = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
+        let bark = mix(s.baseColor, gray * vec3f(1.12, 1.0, 0.86), 0.55) * marks;
+        s.baseColor = mix(s.baseColor, bark, barked);
+        s.roughness = mix(s.roughness, 0.95, barked);
+        // Where one texel covers several pixels, the height changes in steps, so the relief fades out.
+        let texels = max(length(dp1), length(dp2)) * f32(textureDimensions(barkMap).x) / BARK_TILE.x;
+        height = BARK_DEPTH * (picture.a + 0.25 * marks.g) * smoothstep(0.4, 1.0, texels);
+    }
+    let rise = vec2f(dpdx(height), dpdy(height));
+    if (barked > 0.0) {
+        let n = s.normal;
+        let across = cross(dp2, n);
+        let area = dot(dp1, across);
+        let slope = (across * rise.x + cross(n, dp1) * rise.y) * (sign(area) * barked);
+        let rough = normalize(n * max(abs(area), 1e-12) - slope);
+        s.normal = rough;
+        s.diffuseNormal = rough;
+        s.ambientNormal = rough;
     }
     if (material.ormMapOn > 0.5) {
         s.occlusion *= orm.r;
@@ -614,6 +674,12 @@ export interface SwayMaterialOptions {
 	 * so far off they close into ragged tufts. The default is 0, which keeps the map's own alpha.
 	 */
 	readonly thicken?: number;
+	/**
+	 * A tiled picture of bark in color, with its height in alpha, which shows on the wood close to the
+	 * camera, where its color map has no more to give. The wood keeps its own color. The material lays
+	 * the picture by the place in the world, so it needs no texture coordinates.
+	 */
+	readonly bark?: Texture;
 	/** False draws a mesh without vertex colors. */
 	readonly vertexColors?: boolean;
 	/** The surface's roughness, which an occlusion map's green channel scales. */
@@ -684,6 +750,7 @@ export function createSway(
 				colorMap: settings.map ?? white,
 				normalMap: settings.normalMap ?? white,
 				ormMap: settings.ormMap ?? white,
+				barkMap: settings.bark ?? white,
 				wind: wind.field.texture,
 				airSettings,
 			},
@@ -704,6 +771,7 @@ export function createSway(
 				ormMapOn: settings.ormMap ? 1 : 0,
 				spring: settings.spring ?? 0.45,
 				thicken: settings.thicken ?? 0,
+				grain: settings.bark ? 1 : 0,
 			},
 		});
 	};

@@ -64,6 +64,21 @@ export const GARDEN_FILES = {
 	boulder3: sampleUrl('sources/showcase/creek-garden/boulder-3/boulder-3.glb'),
 } as const;
 
+/**
+ * How much of its measured error a boulder's lower level counts for. The level strays most over moss and
+ * broken rock, whose grain hides it, so a boulder may take it nearer the camera than a model may.
+ */
+const BOULDER_STRAY = 2 / 3;
+
+/** One boulder's part, whose lower levels take over nearer the camera. */
+function coarser(part: Part): Part {
+	const { mesh } = part;
+	mesh.setLevels(
+		mesh.levels.map((level) => ({ ...level, error: (level.error ?? 0) * BOULDER_STRAY })),
+	);
+	return part;
+}
+
 /** Loads every model at once, with the load options that `options` gives, such as a residency group. */
 export async function loadGarden(
 	{ assets }: SketchContext,
@@ -90,9 +105,9 @@ export async function loadGarden(
 		gate: partsOf(gate)('gate'),
 		dragon: partsOf(dragon)('dragon'),
 		boulders: [
-			partsOf(first)('boulder-1'),
-			partsOf(second)('boulder-2'),
-			partsOf(third)('boulder-3'),
+			coarser(partsOf(first)('boulder-1')),
+			coarser(partsOf(second)('boulder-2')),
+			coarser(partsOf(third)('boulder-3')),
 		],
 	};
 }

@@ -64,3 +64,17 @@ export function* wgslModuleTexts(): Generator<string> {
 		if (name === 'shaders.ts' || isWgslModule(name) || /^shader-paragraphs-wgsl.*\.js$/.test(name))
 			yield readFileSync(join(MODULE_DIR, name), 'utf8');
 }
+
+/**
+ * Each GLSL paragraph that the device modules share, one table of them at a time: the paragraphs
+ * hold every function of the WebGL2 builds, at 46 MB in all against 3.7 GB for the modules that
+ * name them.
+ */
+export function* glslParagraphs(): Generator<string> {
+	for (const name of readdirSync(MODULE_DIR).sort()) {
+		if (!/^shader-paragraphs-glsl.*\.js$/.test(name)) continue;
+		const text = readFileSync(join(MODULE_DIR, name), 'utf8');
+		for (const { 1: paragraph = '' } of text.matchAll(/^export const \w+ = `([^`]*)`;$/gm))
+			yield paragraph;
+	}
+}

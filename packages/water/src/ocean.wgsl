@@ -259,6 +259,72 @@ fn fall_of(climb: f32, drop: f32) -> f32 {
     return max(abs(climb), LEAST_FALL * (1.0 - smoothstep(0.25, 0.75, drop)));
 }
 
+/// The gap along the view between the water and the scene behind it at `spot`, a place in the picture
+/// in pixels, below 0 for a thing before the water.
+///
+/// `own` is the water's place and depth value in the pixel that asks, and `slope` the change of that
+/// value from pixel to pixel. The value changes evenly over a flat sheet, so it gives the water's own
+/// distance at each place.
+fn gap_at(spot: vec2f, own: vec3f, slope: vec2f) -> f32 {
+    let water = distance_of(max(own.z + dot(slope, spot - own.xy), 0.0));
+    return sceneDistance(spot / frame.resolution) - water;
+}
+
+/// The gap between the water and the scene behind it at `spot` in y, with the least gap in x and the
+/// greatest in z of the five at that place and at the four pixels beside it. Where a thing stands out
+/// of the water at one of the five, y holds the greatest gap: a pixel on that thing's outline holds
+/// some of the ground behind it. A thin thing under the water keeps its own gap, so it stays in sight.
+fn ground_gap(spot: vec2f, own: vec3f, slope: vec2f) -> vec3f {
+    var least = 1e9;
+    var most = -1e9;
+    var here = 0.0;
+    for (var tap = 0; tap < 5; tap++) {
+        let side = select(-1.0, 1.0, (tap & 1) == 1) * select(0.0, 1.0, tap > 0);
+        let gap = gap_at(spot + select(vec2f(0.0, side), vec2f(side, 0.0), tap < 3), own, slope);
+        here = select(here, gap, tap == 0);
+        least = min(least, gap);
+        most = max(most, gap);
+    }
+    return vec3f(least, select(here, most, least < 0.0), most);
+}
+
+/// The gap that belongs to the picture's color at `spot`, where `gaps` are the gaps around it and
+/// `onward` is the way on screen in which the water bends the view.
+///
+/// The picture's color blends all of a pixel, and its depth comes from one point in it. So on the
+/// last pixel of a hull under the water, the color can be the bed's far behind while the depth is the
+/// hull's, and the bed would shine there as if hardly any water lay over it. Where the ground falls
+/// away on the far side of the place, this takes the far ground's gap. A thing no wider than two
+/// pixels keeps its own, or it would vanish.
+fn lit_gap(spot: vec2f, gaps: vec3f, onward: vec2f, own: vec3f, slope: vec2f) -> f32 {
+    let far = gaps.y + GROUND_FALL;
+    if gaps.z < far {
+        return gaps.y;
+    }
+    let beyond = gap_at(spot + onward, own, slope);
+    let before = max(gap_at(spot - onward, own, slope), gap_at(spot - 2.0 * onward, own, slope));
+    return select(gaps.y, beyond, beyond > far && before < far);
+}
+
+/// The place in the picture, in pixels, that the view reaches from the water at `relative` after it
+/// runs `way`, both in meters from the camera's axes.
+fn seen_place(relative: vec3f, way: vec3f) -> vec2f {
+    let end = camera.viewProjection * vec4f(relative + way, 1.0);
+    return (vec2f(0.5) + vec2f(0.5, -0.5) * end.xy / end.w) * frame.resolution;
+}
+
+/// The depth of water, in meters, that the bend of the view nears as the bed falls away.
+const BEND_DEPTH: f32 = 0.3;
+/// How much air and water bend light where they meet: the speed of light in water over that in air.
+const INTO_WATER: f32 = 0.75;
+/// The depth of water, in meters, under which the water's color takes its depth from the place that
+/// the bent view shows. Deeper water takes its own, unless the view lands on a thing closer to the
+/// surface than this.
+const CLOSE_GROUND: f32 = 2.0;
+/// The change of the gap behind the water from one pixel to the next, in meters, that marks the edge
+/// of a thing before far ground.
+const GROUND_FALL: f32 = 2.0;
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
@@ -277,10 +343,51 @@ fn surface(input: SurfaceInput) -> Surface {
     s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, mirrorUv, 0.0).rgb, seen_at.z);
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth.
-    let gap = max(sceneDistance(place) - distance, 0.0);
-    let depth = gap * fall_of(input.viewDirection.y, -input.relativePosition.y);
+    // On the outline of a thing that stands out of the water, a pixel holds some of the thing and some
+    // of the water, and the copy of the depth may keep the thing's alone: its side over the water, or
+    // the part close under it, where the water would fade as at a shore.
+    let slope = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * dpdy(input.fragCoord.y));
+    let own = vec3f(input.fragCoord.xy, input.fragCoord.z);
+    var gap = sceneDistance(place) - distance;
+    // Over even ground close under the surface the view barely bends, so the water's color takes the
+    // same depth, and needs no look at the place where the view lands.
+    var even = false;
+    let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
+    let aside = seen_place(input.relativePosition, ray * BEND_DEPTH) - own.xy;
+    let onward = aside / max(length(aside), 1e-4);
+    if gap < material.softness {
+        let gaps = ground_gap(own.xy, own, slope);
+        even = gaps.x >= 0.0 && gaps.z < gaps.y + GROUND_FALL;
+        gap = max(lit_gap(own.xy, gaps, onward, own, slope), 0.0);
+    }
+    let fall = fall_of(input.viewDirection.y, -input.relativePosition.y);
+    let depth = gap * fall;
     // Seen from below, what lies behind the surface is air, which takes no light away.
-    s.thickness = select(0.0, max(depth, 0.02), input.frontFacing);
+    // The bend levels off with depth. A boat stands meters over the bed, and a bend by the whole depth
+    // would land on it from far around, and draw its outline and the bed behind it a second time.
+    let bend = BEND_DEPTH * (1.0 - exp(-depth / BEND_DEPTH));
+    s.thickness = select(0.0, max(bend, 0.02), input.frontFacing);
+    // The water's color belongs to the place whose light the bent view shows: where it lands, or the
+    // pixel itself where it lands beside a thing before the water. The picture there blends with the
+    // pixels beside it, so along a hull the bed's light reaches pixels whose own depth is the hull's.
+    var colored = depth;
+    let landing = seen_place(input.relativePosition, ray * s.thickness);
+    // How far the color belongs to the pixel's own depth: only where the water is deep there and where
+    // the view lands. One look at the landing place finds a rope or a fish close under the surface.
+    var deep = smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, depth);
+    if input.frontFacing && !even && deep > 0.0 {
+        deep = min(deep, smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, gap_at(landing, own, slope) * fall));
+    }
+    if input.frontFacing && !even && deep < 1.0 {
+        let gaps = ground_gap(landing, own, slope);
+        var light = 0.0;
+        if gaps.x < 0.0 {
+            light = ground_gap(own.xy, own, slope).y;
+        } else {
+            light = lit_gap(landing, gaps, onward, own, slope);
+        }
+        colored = mix(max(light, 0.0) * fall, depth, deep);
+    }
     // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
     let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
@@ -288,6 +395,10 @@ fn surface(input: SurfaceInput) -> Surface {
     let foam = crest * smoothstep(0.35, 0.75, flecks);
     // The tint colors the light that passes through the water, and foam covers it.
     s.transmissionColor = mix(s.baseColor, vec3f(0.82), foam);
+    if input.frontFacing {
+        // The light still takes the color of the whole depth, past the part that bends the view.
+        s.transmissionColor *= exp(-material.absorption * max(colored - s.thickness, 0.0));
+    }
     // Water scatters light back as it deepens, so the deep hides its bed behind a color of its own,
     // which the scene's lights light as they light any other surface. The two colors stay apart, so
     // half-clear water shows its own dark color over the bed's light. Seen from below, the surface
@@ -297,11 +408,11 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = mix(s.baseColor, vec3f(0.82), foam);
     if material.body.w > 0.0 && input.frontFacing {
         // The shallows stay clear and the deep closes over, faster than an even haze would.
-        let clear = exp(-pow(depth / material.body.w, 1.5));
+        let clear = exp(-pow(colored / material.body.w, 1.5));
         // The water's own light replaces the bed's in each color by itself, as fast as the water takes
         // that color away. Red leaves first, and the deep's red is there by then, so no band of depth
         // holds less red than the deep.
-        let passes = clear * exp(-material.absorption * depth);
+        let passes = clear * exp(-material.absorption * colored);
         // Foam covers its share of that light with its own. The engine lights the base color by the
         // share that does not pass, so the sum of both is divided by that share, once. Thin foam
         // over the shallows then lies between the water and thick foam, in brightness and in tint.

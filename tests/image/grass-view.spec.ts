@@ -2,7 +2,8 @@
 // blades draw the same tufts, to the picture's sides. The field covers its share of the ground, near
 // and far. The blade list leaves out the tufts behind its camera, and the page draws on when that
 // camera is gone. A blade keeps its color at a smoothed outline, and its fold and ribs close to the
-// camera.
+// camera. Two meadows, and the shapes of tuft in one meadow, stand each at their own places, which
+// `grass-meadows-sketch.ts` draws.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns, TIERS, type Tier } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -53,24 +54,30 @@ const DETAIL = 0.53;
 /** The step of brightness between neighbors that counts as such a change. */
 const STEP = 6;
 
+/** The fewest pixels of grass that a meadow shows alone. */
+const MEADOW = 2000;
+/** The most that a meadow's cover may change when another meadow comes or goes, as a share. */
+const SAME_COVER = 0.02;
+
 /** A picture's pixels, four bytes each, and its width. */
 interface Picture {
 	readonly pixels: Uint8Array;
 	readonly width: number;
 }
 
-/** Draws one picture of the field. */
+/** Draws one picture of the field, or of another sketch's grass. */
 async function draw(
 	page: Page,
 	tier: Tier,
 	query: string,
 	switches: readonly string[] = [],
 	size: readonly [number, number] = [960, 540],
+	sketch = 'grass-view',
 ): Promise<Picture> {
 	const [run] = imageRuns([
 		{
-			name: `grass-view-${query.replaceAll(/[=&]/g, '-')}`,
-			sketch: `tests/pages/sketches/grass-view-sketch.ts?${query}`,
+			name: `${sketch}-${query.replaceAll(/[=&]/g, '-')}`,
+			sketch: `tests/pages/sketches/${sketch}-sketch.ts?${query}`,
 			// The view that culls the blade list is the frame before's, so some frames pass first.
 			hold: 0.2,
 			tiers: [tier],
@@ -243,4 +250,47 @@ for (const tier of TIERS)
 		expect(blades, 'the picture shows blades').toBeGreaterThan(20_000);
 		const share = sharp / blades;
 		expect(share, `the light changes at once in ${share.toFixed(3)}`).toBeGreaterThan(DETAIL);
+	});
+
+for (const tier of TIERS)
+	test(`two meadows of one size each stand on their own ground on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		/** The pixels of grass in the left and the right half of the picture. */
+		const halves = async (show: string) => {
+			const { pixels, width } = await draw(
+				page,
+				tier,
+				`show=${show}`,
+				[],
+				undefined,
+				'grass-meadows',
+			);
+			const grass = [0, 0];
+			for (let at = 0; at < pixels.length / 4; at++) {
+				const half = at % width < width / 2 ? 0 : 1;
+				if ((pixels[at * 4 + 1] ?? 0) > 24) grass[half] = (grass[half] ?? 0) + 1;
+			}
+			return grass as [number, number];
+		};
+		const [first] = await halves('first');
+		const [bare, second] = await halves('second');
+		expect(Math.min(first, second), 'each meadow shows').toBeGreaterThan(MEADOW);
+		expect(bare).toBe(0);
+		const both = await halves('both');
+		expect(Math.abs(both[0] / first - 1), 'the first meadow').toBeLessThan(SAME_COVER);
+		expect(Math.abs(both[1] / second - 1), 'the second meadow').toBeLessThan(SAME_COVER);
+		// The meadow that stays keeps its own ground once the other one is destroyed.
+		const left = await halves('destroyed');
+		expect(left[0]).toBe(0);
+		expect(Math.abs(left[1] / second - 1), 'the meadow that stays').toBeLessThan(SAME_COVER);
+	});
+
+// WebGL2 has no compute pass, so an instance batch always draws its shapes.
+for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
+	test(`each shape of tuft stands at its own places on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const list = await draw(page, tier, 'show=shapes', [], undefined, 'grass-meadows');
+		const batch = await draw(page, tier, 'show=shapes&cull=views', [], undefined, 'grass-meadows');
+		const only = lone(list, batch) + lone(batch, list);
+		expect(only, `${only} pixels hold grass in one picture`).toBeLessThan(LONE);
 	});

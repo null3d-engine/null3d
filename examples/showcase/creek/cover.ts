@@ -22,7 +22,7 @@ import {
 	streamZ,
 } from './land';
 import { type LooseStone, ROCK_REACH, rockPlaces } from './stones';
-import { mossyRock, type Scans, whitened } from './surfaces';
+import { mossyRock, pebble, type Scans, whitened } from './surfaces';
 import {
 	anchorsOf,
 	bare,
@@ -184,13 +184,13 @@ export async function createGrasses(
 
 /**
  * The fallen leaves: the side of one scatter in meters, how deep its box reaches through the
- * ground's slope, the crown's ground that each scatter serves in square meters, how far past the
+ * ground, flat enough that the plants over it stay clean, the crown's ground that each scatter serves in square meters, how far past the
  * crown leaves blow as a share of its reach, the steepest ground that holds them, in meters of
  * height per meter, and the texels and leaves of the scatter's image.
  */
 const LITTER = {
 	size: 2.6,
-	depth: 1.4,
+	depth: 0.45,
 	area: 7.5,
 	blown: 1.45,
 	steepest: 0.6,
@@ -245,7 +245,8 @@ const FALLS_AGAIN = 12;
 
 /**
  * Lays scatters on the ground under a crown that reaches `reach` meters from its trunk, and hands
- * each to `lay`: denser near the trunk, and none in the creek or past the rim.
+ * each to `lay`: denser near the trunk, and none in the creek or past the rim. The scatter at a trunk
+ * on a steep bank lies level, so its leaves stay on the level ground beside the bank.
  */
 function scatterUnder(
 	x: number,
@@ -270,8 +271,10 @@ function scatterUnder(
 		if (!onTop(px * (1 + half / 26), pz * (1 + half / 26))) continue;
 		// The slope over the scatter's own middle half, so a bump in the ground does not tip it.
 		const step = half / 2;
-		const slope = groundSlope(px, pz, step);
-		if (landed && Math.hypot(slope[0], slope[1]) > LITTER.steepest) continue;
+		const [sx, sz] = groundSlope(px, pz, step);
+		const steep = Math.hypot(sx, sz) / LITTER.steepest;
+		if (landed && steep > 1) continue;
+		const slope = steep > 1 ? ([0, 0] as const) : ([sx, sz] as const);
 		landed = true;
 		const y = groundHeight(px, pz);
 		lay({ x: px, y, z: pz, turn: spin, slope, size: side, shade });
@@ -346,10 +349,13 @@ export function scatterTexels(): Uint8Array {
 	return data;
 }
 
-/** The needles in one scatter's image, and their length in meters. */
-const NEEDLES = { count: 2600, length: [0.06, 0.13] } as const;
+/**
+ * The needles in one scatter's image, their length in meters, and how much of a texel one covers, of
+ * 255: a needle is thinner than a texel.
+ */
+const NEEDLES = { count: 3100, length: [0.05, 0.1], cover: 120 } as const;
 /** The dry needles' color over their pale image, in linear shares. */
-const NEEDLE_TINT = [0.33, 0.165, 0.062] as const;
+const NEEDLE_TINT = [0.2, 0.112, 0.056] as const;
 
 /** The image of one scatter of dry needles: thin strokes at every turn, thick in the middle. */
 export function needleTexels(): Uint8Array {
@@ -372,7 +378,7 @@ export function needleTexels(): Uint8Array {
 			py += Math.sin(angle);
 			const k = (Math.floor(py) * n + Math.floor(px)) * 4;
 			if (k < 0 || k >= data.length) continue;
-			data.set([light, light * 0.95, light * 0.88, 235], k);
+			data.set([light, light * 0.95, light * 0.88, NEEDLES.cover], k);
 		}
 	}
 	return data;
@@ -399,7 +405,7 @@ function layScatters<T extends Omit<Scatter, 'color'>>(
 			roughness: 0.8,
 			specularIntensity: 0.4,
 			// They lie on what faces up, and end before a steep side would pull them long.
-			angleFade: [0.6, 0.95],
+			angleFade: [0.45, 0.75],
 		}),
 		colors: true,
 	});
@@ -530,7 +536,10 @@ export function createGroundStones(
 		})),
 	);
 	kinds.forEach(({ tone, detail, foot, mine }, shape) => {
-		const mesh = geometry.fromArrays(whitened(rock(610 + shape, detail, [1, 0.6, 0.78])));
+		const mesh =
+			detail === 0
+				? geometry.fromArrays(whitened(rock(610 + shape, detail, [1, 0.6, 0.78])))
+				: pebble(geometry, 610 + shape, [1, 0.6, 0.78]);
 		const batch = scene.createInstances(mesh, mine.length, {
 			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot }),
 			receiveShadows: true,
