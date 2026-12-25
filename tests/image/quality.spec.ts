@@ -83,6 +83,8 @@ interface QualityResult {
 	refused?: string;
 	/** What the sketch reported after it changed the preset. */
 	picked?: SketchReport & { preset: QualityPreset; choice: string };
+	/** With ?glass, the mode that the frames drew with before a box that lets light through, and after. */
+	glass?: { before: string; after: string };
 	/** The reports of a first run's calibration. */
 	calibration: { done: number; total: number; preset?: QualityPreset }[];
 	/** How many of them came before the sketch asked for the calibration. */
@@ -303,6 +305,21 @@ test.describe('on a phone', () => {
 		expect([asked.sketch.settings.antialias, asked.quality.antialias]).toEqual(['fxaa', 'fxaa']);
 		const webgl2 = await openQuality(page, 'gpu=webgl2&preset=low');
 		expect(webgl2.quality.antialias).toBe('fxaa');
+	});
+
+	test('Low leaves MSAA for FXAA once a frame copies its scene, where the engine chose MSAA', async ({
+		page,
+	}) => {
+		const chosen = await openQuality(page, 'gpu=webgpu&preset=low&glass');
+		test.skip(!chosen.transientAttachments, 'this GPU keeps no samples in tile memory');
+		expect(chosen.glass).toEqual({ before: 'msaa', after: 'fxaa' });
+		// Glass, scene-depth and decal materials that no object takes make no frame copy its scene.
+		const unused = await openQuality(page, 'gpu=webgpu&preset=low&glass=unused');
+		expect(unused.glass).toEqual({ before: 'msaa', after: 'msaa' });
+		const asked = await openQuality(page, 'gpu=webgpu&preset=low&aa=msaa&glass');
+		expect(asked.glass).toEqual({ before: 'msaa', after: 'msaa' });
+		const medium = await openQuality(page, 'gpu=webgpu&preset=medium&glass');
+		expect(medium.glass).toEqual({ before: 'msaa', after: 'msaa' });
 	});
 
 	for (const [gpu, highest] of [
