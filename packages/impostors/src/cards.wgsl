@@ -278,10 +278,10 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     var wanted = frame.right * (input.position.x * scaleX)
         + frame.up * ((input.position.y - 0.5) * scaleY * material.picture.x)
         + pictureMiddle(scaleX, scaleY);
-    // The camera sits at the origin of the object's matrix, so a corner's own place is its ray. The
-    // move keeps the corner in front of the camera.
+    // The corner moves along its ray from the eye, which in a mirror's view stands away from the
+    // origin of the object's matrix. The move keeps the corner in front of the eye.
     if (material.cells.w > 0.0 && fromCamera()) {
-        let ray = m[3].xyz + wanted;
+        let ray = m[3].xyz + wanted - engine_frame.camera_position.xyz;
         let far = max(length(ray), 1e-6);
         wanted -= ray * (min(reliefAt(input.uv, eye, scaleY), 0.5 * far) / far);
     }

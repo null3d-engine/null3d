@@ -5,15 +5,31 @@
 // the half picture off its middle. `?ao=on` draws ambient occlusion, which needs the depth pass.
 // `?lamp=spot` and `?lamp=point` light the crowns by a lamp that casts shadows on them and on a
 // floor, and `?cast=off` leaves the crowns' casts out. `?alone=on` stands the near crown alone.
+// `?mirror=on` lays a mirror under the crowns and looks at it, so the lower half of the picture shows
+// them in the mirror alone.
 import { defineSketch } from '@null3d/engine';
 import { bakeImpostorAtlas, createImpostors, octahedralAtlas } from '@null3d/impostors';
 
 /** The height of a crown's middle and its radius, in meters. */
 const MIDDLE = 6;
 const RADIUS = 3;
+/** The height of the mirror, and how far the view with a mirror reaches from its middle. */
+const MIRROR = 2;
+const MIRROR_REACH = 9;
 /** The rings and the sides of a crown's mesh. */
 const RINGS = 24;
 const SIDES = 48;
+
+const mirrorWgsl = /* wgsl */ `
+#import null3d::reflection::{reflection_uv}
+
+var mirror: texture_2d<f32>;
+
+fn unlit(input: SurfaceInput) -> vec4f {
+    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
+    return vec4f(textureSampleLevel(mirror, mirrorSampler, reflection_uv(clip, vec2f(0.0)), 0.0).rgb, 1.0);
+}
+`;
 
 /** A round crown whose foot stands `MIDDLE - RADIUS` meters over its origin. */
 function crown() {
@@ -36,10 +52,12 @@ function crown() {
 }
 
 export default defineSketch((ctx) => {
-	const { scene, materials, geometry, textures, post } = ctx;
+	const { scene, materials, geometry, textures, post, render } = ctx;
 	const params = new URL(import.meta.url).searchParams;
 	const number = (name: string, or: number) => Number(params.get(name) ?? or);
 	const lamp = params.get('lamp');
+	const mirrored = params.get('mirror') === 'on';
+	const middle = mirrored ? MIRROR : MIDDLE;
 	const casts = lamp !== null && params.get('cast') !== 'off';
 	const up = (number('el', 10) * Math.PI) / 180;
 	const around = (number('az', 20) * Math.PI) / 180;
@@ -52,11 +70,11 @@ export default defineSketch((ctx) => {
 	const right = [Math.cos(around), 0, -Math.sin(around)] as const;
 	scene.setBackground('#000000');
 	post.set({ toneMapping: 'none', ao: params.get('ao') === 'on' ? { radius: 0.5 } : false });
-	const half = Math.atan(7 / far);
+	const half = Math.atan((mirrored ? MIRROR_REACH : 7) / far);
 	const fov = (half * 360) / Math.PI;
 	// The camera turns about the world's up, away from the crowns.
 	const turn = Math.atan(number('pan', 0) * Math.tan(half));
-	const eye = [toward[0] * far, MIDDLE + toward[1] * far, toward[2] * far] as const;
+	const eye = [toward[0] * far, middle + toward[1] * far, toward[2] * far] as const;
 	const aim = [-toward[0] * far, -toward[2] * far] as const;
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
@@ -66,7 +84,7 @@ export default defineSketch((ctx) => {
 			position: [eye[0], eye[1], eye[2]],
 			target: [
 				eye[0] + aim[0] * Math.cos(turn) - aim[1] * Math.sin(turn),
-				MIDDLE,
+				middle,
 				eye[2] + aim[0] * Math.sin(turn) + aim[1] * Math.cos(turn) + 1e-3,
 			],
 		}),
@@ -87,6 +105,23 @@ export default defineSketch((ctx) => {
 			position: [0, 0, 0],
 			receiveShadows: true,
 		});
+	}
+	if (mirrored) {
+		const pass = render.addPass({
+			kind: 'reflection',
+			writes: 'mirror',
+			scale: 1,
+			plane: { point: [0, MIRROR, 0] },
+		});
+		const floor = scene.createMesh({
+			mesh: geometry.plane({ width: 200, height: 200 }),
+			material: materials.shader({
+				wgsl: mirrorWgsl,
+				textures: { mirror: textures.fromPass(pass) },
+			}),
+			position: [0, MIRROR, 0],
+		});
+		floor.setRotationEuler(-Math.PI / 2, 0, 0);
 	}
 	const shape = crown();
 	// The near crown stands to the right of the far one and toward the camera on the level.
