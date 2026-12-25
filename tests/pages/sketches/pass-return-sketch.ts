@@ -3,8 +3,9 @@
 // after another that stays, which the engine joins with it in a group before bloom, or in its last
 // pass. A material goes with each, since the engine frees the shader programs that nothing draws
 // with when a material is destroyed. After each change the sketch posts what the picture shows, and
-// waits for the page to look at it.
-import { defineSketch } from '@null3d/engine';
+// waits for the page to look at it. The kind `layer` keeps a sky layer and destroys only a material.
+import { defineFeature, defineSketch } from '@null3d/engine';
+import veil from './sky-layer-scene-pass.wgsl';
 
 const KIND = new URL(import.meta.url).searchParams.get('kind');
 
@@ -14,9 +15,9 @@ const ROUNDS = 3;
 const JOINS = KIND === 'group' || KIND === 'fold';
 /**
  * Frames that a change draws before the page may look, so that its programs are built. Joined
- * effects build one after the other.
+ * effects build one after the other, and a sky layer fills the sky's map in steps.
  */
-const FRAMES = JOINS ? 60 : 12;
+const FRAMES = JOINS || KIND === 'layer' ? 60 : 12;
 
 /** Red over the top half of the pass's texture, and green over the other. */
 const paint = /* wgsl */ `
@@ -38,6 +39,15 @@ fn effect(input: EffectInput) -> vec4f {
     return input.color.bgra;
 }
 `;
+
+/** The description of the sky layer. */
+const LAYER = defineFeature({
+	name: 'veil',
+	frame: 'background',
+	kind: 'draw',
+	provides: ['sky'],
+	views: ['main', 'scenePass', 'reflection'],
+});
 
 export default defineSketch(({ scene, geometry, materials, textures, render, post, page }) => {
 	scene.setBackground('#203050');
@@ -89,7 +99,20 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pos
 			page.post('look', shows);
 		});
 	};
+	const keepLayer = async () => {
+		scene.setBackground({ sky: {} });
+		scene.setSkyLayer(LAYER, { wgsl: veil, refresh: 0 });
+		const material = materials.unlit({ color: '#ffffff' });
+		await look('layer');
+		material.destroy();
+		await look('layer');
+	};
 	(async () => {
+		if (KIND === 'layer') {
+			await keepLayer();
+			page.post('done', null);
+			return;
+		}
 		await look('without');
 		for (let round = 0; round < ROUNDS; round++) {
 			const remove = add();
