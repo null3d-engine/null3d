@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { unitAt } from '@null3d/grass/hash';
 import { storeOutline } from './bake';
 import { matchCover } from './cover';
 import { octahedralAtlas } from './octahedral';
@@ -30,10 +31,8 @@ function atlasOf(covers: (view: number, x: number, y: number) => boolean): Uint8
 
 const inCrown = (x: number, y: number) => Math.hypot(x - 31.5, y - 31.5) < 24;
 /** Leaves of two by two texels at places that differ from view to view, over a quarter of a crown. */
-const leaves = (view: number, x: number, y: number) => {
-	const seed = Math.sin((x >> 1) * 12.9898 + (y >> 1) * 78.233 + view * 37.719) * 43758.5453;
-	return inCrown(x, y) && seed - Math.floor(seed) < 0.25;
-};
+const leaves = (view: number, x: number, y: number) =>
+	inCrown(x, y) && unitAt(view, x >> 1, y >> 1) < 0.25;
 
 /** The share of a card's points inside the blended outline of three views at equal weights. */
 function blended(surface: Uint8Array, views: readonly number[]): number {

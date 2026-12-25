@@ -4,7 +4,8 @@
 // sides, with bare ground between the tufts, so that a missing one shows. ?look=cover looks down a
 // little at a field that shows much of its ground. ?turn= picks the way that both look, in quarter
 // turns. ?look=light is the view of `cover` without a tone curve, so the light of two pictures adds
-// up.
+// up. ?clump=0 plants it as a lawn, and ?color=white plants white blades, so
+// that the picture shows the tint alone.
 //
 // ?cull=tiles lets the compute pass build the blade list and drop the tiles out of view, and
 // ?cull=views leaves every tuft to an instance batch, which tests each one against the view.
@@ -72,6 +73,8 @@ export default defineSketch(async (ctx) => {
 		area: { x: 0, z: 0, size: NEAR ? 0.3 : ABOVE ? 34 : COVER ? 30 : 18 },
 		count: NEAR ? 12 : COVER ? 2500 : ABOVE ? 6000 : 2000,
 		seed: 5,
+		...(params.has('clump') ? { clump: Number(params.get('clump')) } : {}),
+		...(params.get('color') === 'white' ? { color: '#ffffff' } : {}),
 		camera,
 		compute: params.get('cull') !== 'views',
 	});

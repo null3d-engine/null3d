@@ -1,6 +1,6 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
 // ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?depth=, ?compile=wait, ?shaders=fresh,
-// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression= and
+// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression=, ?leave-out= and
 // ?load-frames=on or off. Twelve more
 // set what the benchmarks vary: ?fps= for a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
@@ -44,6 +44,7 @@ import {
 	type QualitySettings,
 } from '../quality/presets';
 import { DEV } from '../shared/dev';
+import { LEFT_OUT_PARTS, type LeftOutPart } from '../shared/left-out';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
 /**
@@ -159,6 +160,12 @@ export interface Switches {
 	 * for every family the device has.
 	 */
 	compression: readonly CompressionFamily[] | undefined;
+	/**
+	 * The lighting that ?leave-out= leaves out of the materials' shaders in place of
+	 * `createEngine`'s `leaveOut`: a list such as ?leave-out=local_lights,probes. Undefined
+	 * without the switch.
+	 */
+	leaveOut: readonly LeftOutPart[] | undefined;
 	/**
 	 * False when ?compile=wait makes the WebGL2 path compile its programs one at a time between
 	 * frames, the drawn ones first, as it does in a browser without `KHR_parallel_shader_compile`.
@@ -653,6 +660,10 @@ function readSwitches(params: SwitchValues): Switches {
 			.get('compression')
 			?.split(',')
 			.flatMap((name) => oneOf(name, COMPRESSION_FAMILIES) ?? []),
+		leaveOut: params
+			.get('leave-out')
+			?.split(',')
+			.flatMap((name) => oneOf(name, LEFT_OUT_PARTS) ?? []),
 		parallelCompile: params.get('compile') !== 'wait',
 		freshShaders: params.get('shaders') === 'fresh',
 		freshCheck: params.get('check') === 'fresh',

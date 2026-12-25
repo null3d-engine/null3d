@@ -162,7 +162,7 @@ Check this table before you write a generator, control, effect or loader.
 | Orbit, map, fly or first-person cameras, and drag, rotate or scale handles | `@null3d/controls` | `api/controls` |
 | Torus knots, polyhedra, lathes, extrusions and tubes | `@null3d/geometry` | `api/geometry` |
 | Far objects as camera-facing cards, or one mesh per far grid cell | `@null3d/impostors` | `api/impostors` |
-| Fire, smoke, sparks, rain, particles | `@null3d/particles` | `api/particles` |
+| Fire, smoke, sparks, rain, leaves | `@null3d/particles` | `api/particles` |
 | Gaussian splats from SPZ or `KHR_gaussian_splatting` files | `@null3d/splats` | `api/splats` |
 | Ground from a height field | `@null3d/terrain` | `api/terrain` |
 | Grass in the wind | `@null3d/grass` | `api/grass` |

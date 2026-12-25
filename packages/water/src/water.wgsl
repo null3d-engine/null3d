@@ -24,9 +24,10 @@ struct Uniforms {
     // The world point and the size in meters that the foam map covers.
     foamOrigin: vec2f,
     foamSize: vec2f,
-    // How much of the water a full fleck of foam covers, from 0 to 1.
+    // How much of the water a full fleck of foam or white water covers, from 0 to 1.
     foamOpacity: f32,
-    // 1 when the foam map's second value closes the flecks, and 0 when the map holds one value alone.
+    // 1 when the foam map's other values turn the flecks into white water, and 0 when the map holds one
+    // value alone.
     foamSolid: f32,
     // The world point and the size in meters that the junction map covers, and no size without one.
     junctionOrigin: vec2f,
@@ -44,11 +45,14 @@ struct Uniforms {
     windRipple: f32,
     // How hard rain falls on the surface, from 0 for none to 1 for a downpour.
     rain: f32,
+    // The rate for each meter at which the water takes each color out of the light.
+    absorption: vec3f,
 }
 
 // The mirrored view of the scene above the water, which the reflection pass draws.
 var mirror: texture_2d<f32>;
-// How near each point lies to something that breaks the surface, in its red channel.
+// How near each point lies to something that breaks the surface, in its red channel, and how far the
+// foam there is white water: in green for any water, and in blue for water that a current moves.
 var foamMap: texture_2d<f32>;
 // Where two bodies meet: the body that draws each texel, counted from 1, or 0 where each mesh draws
 // its part, in red; the share of the river's waves in green; and 0 in alpha, which a texture still
@@ -461,39 +465,62 @@ fn rain_rings(p: vec2f, t: f32, flow: vec2f, rain: f32, footprint: f32) -> vec2f
     return tilt * RING_TILT * resolved;
 }
 
+/// The way of the sun's light under the water, as a unit vector: bent at the surface, and straight down
+/// where the sun stands at the horizon or under it.
+fn ray_of_sun() -> vec3f {
+    let sun = engine_frame.sun_direction.xyz;
+    let down = vec3f(0.0, -1.0, 0.0);
+    return select(down, refract(sun, -down, INTO_WATER), sun.y < -0.05);
+}
+
+/// How much of the sun's light a part of the bed takes under the water, from 0 where the ray grazes it
+/// to 1 where it takes as much as level ground. `bed` is its place from the camera, with its change
+/// from pixel to pixel, which gives the way that it faces.
+fn faces_sun(bed: vec3f, across: vec3f, down: vec3f, ray: vec3f) -> f32 {
+    let side = cross(across, down);
+    let normal = side * (-sign(dot(side, bed)) / max(length(side), 1e-12));
+    return saturate(dot(normal, ray) / ray.y);
+}
+
 /// The mean brightness of the caustics over a wide area, at any ridge once it is evened: the ridges'
 /// mean, 0.114 at a power of 14, times the mean of the patches that brighten and dim them.
 const CAUSTIC_MEAN: f32 = 0.077;
 
+/// The speeds of the current, in meters a second, between which a stone starts to break it into white
+/// water by itself.
+const FOAM_RUNS: vec2f = vec2f(0.12, 0.35);
 /// How far the strands of white water stand over the surface, in meters.
 const WHITE_HEIGHT: f32 = 0.06;
-/// The holes in the lace of white water close to the camera, to the meter: the wide ones, then the
-/// small.
-const HOLES: vec2f = vec2f(10.0, 43.0);
+/// The bubbles of white water close to the camera, to the meter: the wide holes of its lace, the
+/// bubbles in the lace's walls, and the finest.
+const BUBBLES: vec3f = vec3f(18.0, 60.0, 130.0);
 /// How far to each side the map is read for the side of a stone that a point lies on, in meters.
 const FOAM_REACH: f32 = 0.2;
-/// The finest bubbles of foam close to the camera, to the meter.
-const BUBBLES: f32 = 130.0;
-/// How far a hole reaches, from the middle of one cell of its grid, as the inverse of its radius.
-const HOLE_SIZE: f32 = 1.9;
 /// How many times longer than wide a hole is in slow water and in fast water.
-const HOLE_DRAWN: vec2f = vec2f(1.2, 4.0);
-/// How far the lumps of thick foam and the rims of its lace stand over the water, in meters.
-const FOAM_HEIGHT: vec2f = vec2f(0.045, 0.006);
+const HOLE_DRAWN: vec2f = vec2f(1.2, 2.4);
+/// How far the lumps of thick foam stand over the water, and the walls of each size of bubble, in
+/// meters.
+const FOAM_HEIGHT: vec4f = vec4f(0.05, 0.004, 0.0015, 0.0005);
 /// The colors of white water close to the camera: its thin edge, its middle, and the water beside it
 /// that the finest bubbles cloud.
-const FOAM_THIN: vec3f = vec3f(0.36, 0.48, 0.48);
-const FOAM_THICK: vec3f = vec3f(0.74, 0.77, 0.78);
+const FOAM_THIN: vec3f = vec3f(0.36, 0.48, 0.54);
+const FOAM_THICK: vec3f = vec3f(0.78, 0.8, 0.8);
 const FOAM_MILK: vec3f = vec3f(0.24, 0.5, 0.41);
-/// How much clear water lies between the patches of foam close to the camera: the map's value at which
-/// about half of the water is foam.
-const FOAM_CLEAR: f32 = 0.92;
-/// How much the near foam changes over a meter at its steep places: its lace, how thick it lies, and
-/// the froth that tears it. Each edge of the foam is at least as wide as that change over one pixel.
-const FOAM_STEEP: vec3f = vec3f(110.0, 20.0, 40.0);
+/// How much clear water lies between the patches of foam close to the camera, so that they cover the
+/// same share of the water as the strands far off: the map's value at which about half of the water is
+/// foam, where the map marks little white water and where it marks much, and how far that value falls
+/// for each meter that a pixel covers. The foam's softer edges at a distance would take from its share.
+const FOAM_CLEAR: vec3f = vec3f(0.86, 0.36, 8.0);
+/// The meters under a pixel past which the foam's share needs no more help.
+const FOAM_CLEAR_FAR: f32 = 0.02;
+/// How much the thickness of the near foam changes over a meter at its steep places. The foam's edge is
+/// at least as wide as that change over one pixel.
+const FOAM_STEEP: f32 = 20.0;
 /// How many patches of foam lie side by side in a meter, and how long the current draws each.
 const PATCHES: f32 = 1.5;
 const PATCH_LENGTH: f32 = 2.2;
+/// How fast the patches change their places on their own, in meters a second.
+const PATCH_DRIFT: f32 = 0.02;
 /// How far downstream of a patch the water stays milky, in meters.
 const PATCH_WAKE: f32 = 0.45;
 /// The depth of water that light passes in milky water, whatever lies below it, in meters.
@@ -584,9 +611,9 @@ fn white_froth(p: vec2f, flow: vec2f, t: f32, footprint: f32) -> vec3f {
     return vec3f(clamp(0.5 + froth.x, 0.0, 1.0), froth.yz);
 }
 
-/// A slope held to `most`, so no part of the foam turns away from the camera.
+/// A slope that eases toward `most` and never passes it, so no part of the foam turns away from the camera.
 fn held(slope: vec2f, most: f32) -> vec2f {
-    return slope * min(1.0, most / max(length(slope), 1e-4));
+    return slope * (most * inverseSqrt(most * most + dot(slope, slope)));
 }
 
 /// How far eddies push the strands of white water aside at a point: a slow turn of two sizes, which
@@ -604,95 +631,106 @@ fn foam_patches(p: vec2f, flow: vec2f, t: f32) -> vec2f {
     let copies = carried(t * 0.25);
     let along = select(vec2f(0.0), normalize(flow), length(flow) > 1e-4);
     let back = along * PATCH_WAKE;
-    let qa = p - flow * copies.x + vec2f(cycle_seed(t * 0.25, 0.0) * 37.0, 0.0);
-    let qb = p - flow * copies.y + vec2f(0.0, cycle_seed(t * 0.25, 0.5) * 41.0 + 11.0);
+    // Both copies draw one pattern, each at rest in the middle of its turn. So the eddies hold the
+    // patches near their places while the bubbles stream through them, and the amount of white water
+    // behind a stone stays about the same.
+    let place = p + vec2f(0.0, PATCH_DRIFT * t);
+    let qa = place - flow * (copies.x - 0.5 * CARRY_CYCLE);
+    let qb = place - flow * (copies.y - 0.5 * CARRY_CYCLE);
     let here = white_strands(qa, along, PATCHES, PATCH_LENGTH).x * copies.z
         + white_strands(qb, along, PATCHES, PATCH_LENGTH).x * copies.w;
     let above = white_strands(qa - back, along, PATCHES, PATCH_LENGTH).x * copies.z
         + white_strands(qb - back, along, PATCHES, PATCH_LENGTH).x * copies.w;
-    let spread = inverseSqrt(copies.z * copies.z + copies.w * copies.w);
-    return vec2f(0.5) + (vec2f(here, above) - vec2f(0.5)) * spread;
+    return vec2f(here, above);
 }
 
-/// The holes of foam's lace at a point: 0 in the middle of a hole and 1 on the strands between them,
-/// in x, and the slope of that along the ground in y and z. A hole is round in still water and an oval
-/// along the current in fast water, `drawn` times longer than wide. Each has a place and a size of
-/// its own and reaches across the grid that places it, so no grid shows.
-fn foam_holes(q: vec2f, along: vec2f, drawn: f32, salt: i32) -> vec3f {
+/// The wall between bubbles at a point: 0 in the middle of the wall and more toward the middle of a
+/// bubble, in x, and the slope of that along the ground in y and z. A bubble is round in still water
+/// and an oval along the current in fast water, `drawn` times longer than wide. Each has a place and
+/// a size of its own and reaches across the grid that places it, so no grid shows.
+fn bubble_wall(q: vec2f, along: vec2f, drawn: f32, salt: i32) -> vec3f {
     let cell = vec2i(floor(q));
     let f = fract(q);
     let across = vec2f(-along.y, along.x);
-    var least = 9.0;
-    var away = vec2f(0.0);
+    let long = sqrt(drawn);
+    var first = vec3f(9.0, 0.0, 0.0);
+    var second = first;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let seed = lattice(vec3i(cell + vec2i(x, y), salt));
             let off = f - vec2f(f32(x), f32(y)) - vec2f(to_unit(seed.x), to_unit(seed.y));
-            let size = HOLE_SIZE * mix(0.95, 3.6, sqrt(to_unit(seed.z)));
-            let long = dot(off, along) * size * size / drawn;
-            let wide = dot(off, across) * size * size * drawn;
-            let far = long * dot(off, along) + wide * dot(off, across);
-            if far < least {
-                least = far;
-                away = along * long + across * wide;
+            let few = to_unit(seed.z);
+            let size = mix(0.75, 1.9, few * few);
+            let way = vec2f(dot(off, along) / long, dot(off, across) * long) * size;
+            let far = length(way);
+            let outward = (along * (way.x / long) + across * (way.y * long)) * (size / max(far, 1e-3));
+            let here = vec3f(far, outward);
+            if far < first.x {
+                second = first;
+                first = here;
+            } else if far < second.x {
+                second = here;
             }
         }
     }
-    let far = sqrt(least);
-    return vec3f(min(far, 1.0), select(vec2f(0.0), away / max(far, 1e-3), far < 1.0));
+    return second - first;
 }
 
-/// An edge from `low` to `high` that is never narrower than `least`, widened evenly round its middle.
-fn wide_edge(low: f32, high: f32, least: f32, x: f32) -> f32 {
-    let middle = 0.5 * (low + high);
-    let half = 0.5 * max(high - low, least);
-    return smoothstep(middle - half, middle + half, x);
+/// How much of a wall between bubbles a point covers, from 0 to 1 in x, and how fast that falls with
+/// `edge`, the wall's distance, in y. `half` is half the wall's width, and `soft` the least width of
+/// its edge. A bubble finer than a pixel gives way to the share that its walls cover: `resolved`
+/// falls to 0 there.
+fn wall_cover(edge: f32, half: f32, soft: f32, resolved: f32) -> vec2f {
+    let width = 0.75 * half + 0.05 + soft;
+    let x = saturate((half + 0.5 * width - edge) / width);
+    let cover = x * x * (3.0 - 2.0 * x);
+    return vec2f(mix(smoothstep(0.0, 1.0, half), cover, resolved), -6.0 * x * (1.0 - x) / width * resolved);
 }
 
 /// White water's foam close to the camera.
 struct NearFoam {
-    /// The lace, from 0 in its holes to 1 on its strands.
-    lace: f32,
-    /// The lace's slope along the ground, for each meter.
-    laceSlope: vec2f,
-    /// The slope of the soft lumps that thick foam lies in, for each meter.
-    lumpSlope: vec2f,
-    /// The lumps, about 0.
+    /// The lumps that thick foam lies in, about 0.
     lump: f32,
-    /// The small holes, from 0 to 1 in their middle.
-    specks: f32,
-    /// The dark between the finest bubbles, from 0 to 1.
-    pits: f32,
+    /// The slope of the lumps, for each meter.
+    lumpSlope: vec2f,
     /// Fine streaks along the current, about 0.
     streak: f32,
+    /// How a thread's width changes along it, about 0.
+    uneven: f32,
+    /// How far the point lies from the walls between the bubbles of each size.
+    walls: vec3f,
+    /// The slopes of those distances along the ground, for each meter.
+    wideSlope: vec2f,
+    smallSlope: vec2f,
+    fineSlope: vec2f,
 }
 
-/// One copy of the foam at a place that the current has carried. Each part fades to its mean as it
-/// grows finer than a pixel.
-fn foam_copy(q: vec2f, along: vec2f, drawn: f32, footprint: f32) -> NearFoam {
+/// One copy of the foam at a place that the current has carried. `resolved` tells for each size of
+/// bubble from 0 to 1 how well a pixel shows it, and a size that no pixel shows costs nothing.
+fn foam_copy(q: vec2f, along: vec2f, drawn: f32, resolved: vec3f) -> NearFoam {
     let broad = noise_slope(q * 5.0 + vec2f(5.1, 2.7));
     let lump = noise_slope(q * 13.0 + vec2f(1.9, 8.3));
+    let crumb = noise_slope(q * 36.0 + vec2f(3.1, 9.2)).x;
     let bend = vec2f(lump.x, broad.x);
-    let wide = 1.0 - smoothstep(0.3, 0.9, footprint * HOLES.x * 2.0);
-    let small = 1.0 - smoothstep(0.3, 0.9, footprint * HOLES.y * 3.0);
-    let a = foam_holes((q + bend * 0.12) * HOLES.x, along, drawn, 7);
     var foam: NearFoam;
     foam.lump = broad.x + 0.4 * lump.x;
     foam.lumpSlope = broad.yz * 5.0 + lump.yz * (0.4 * 13.0);
-    foam.lace = mix(0.7, a.x, wide);
-    foam.laceSlope = a.yz * (0.7 * HOLES.x * wide);
-    let b = foam_holes((q + bend * 0.04) * HOLES.y, along, sqrt(drawn), 19);
-    foam.specks = small * (1.0 - b.x);
-    // Crumbs of two sizes fray the edges.
-    foam.lace += small * (0.55 * noise_slope(q * 36.0 + vec2f(3.1, 9.2)).x + 0.4 * noise_slope(q * 83.0 + vec2f(6.4, 1.7)).x);
-    // Fine strands join neighboring holes and part others.
-    foam.streak = (white_strands(q, along, 27.0, 0.3).x - 0.5) * wide;
-    foam.lace += 0.7 * foam.streak;
-    let finest = 1.0 - smoothstep(0.3, 0.8, footprint * BUBBLES);
-    if finest > 0.0 {
-        let c = foam_holes(q * BUBBLES, along, 1.0, 31);
-        foam.pits = finest * (1.0 - c.x);
-        foam.laceSlope += c.yz * (0.05 * BUBBLES * finest);
+    foam.uneven = crumb;
+    foam.streak = (white_strands(q, along, 27.0, 0.3).x - 0.5) * resolved.x;
+    if resolved.x > 0.0 {
+        let wide = bubble_wall((q + bend * 0.07) * BUBBLES.x, along, drawn, 7);
+        foam.walls.x = wide.x;
+        foam.wideSlope = wide.yz * BUBBLES.x;
+    }
+    if resolved.y > 0.0 {
+        let small = bubble_wall((q + bend * 0.012 + crumb * 0.008) * BUBBLES.y, along, sqrt(drawn), 19);
+        foam.walls.y = small.x;
+        foam.smallSlope = small.yz * BUBBLES.y;
+    }
+    if resolved.z > 0.0 {
+        let fine = bubble_wall((q + crumb * 0.004) * BUBBLES.z, along, 1.0, 31);
+        foam.walls.z = fine.x;
+        foam.fineSlope = fine.yz * BUBBLES.z;
     }
     return foam;
 }
@@ -700,28 +738,29 @@ fn foam_copy(q: vec2f, along: vec2f, drawn: f32, footprint: f32) -> NearFoam {
 /// The foam close to the camera, which the current carries. Two copies take turns, and each place
 /// shows one of them, or both for a moment while one dissolves into the other. A copy is at rest in
 /// the middle of its turn, so it shows only while the current has hardly stretched it.
-fn foam_near(p: vec2f, flow: vec2f, t: f32, footprint: f32) -> NearFoam {
+fn foam_near(p: vec2f, flow: vec2f, t: f32, resolved: vec3f) -> NearFoam {
     let copies = carried(t);
     let half = 0.5 * CARRY_CYCLE;
     let speed = length(flow);
     let along = select(vec2f(1.0, 0.0), flow / max(speed, 1e-4), speed > 1e-4);
     let drawn = mix(HOLE_DRAWN.x, HOLE_DRAWN.y, smoothstep(0.05, 0.5, speed));
-    let turn = smoothstep(0.38, 0.62, copies.z + 0.3 * (value2(p * 9.0) - 0.5));
+    let turn = smoothstep(0.45, 0.55, copies.z + 0.3 * (value2(p * 9.0) - 0.5));
     var foam: NearFoam;
     if turn > 0.0 {
-        let a = foam_copy(p - flow * (copies.x - half) + vec2f(cycle_seed(t, 0.0) * 37.0, 0.0), along, drawn, footprint);
-        foam = NearFoam(a.lace * turn, a.laceSlope * turn, a.lumpSlope * turn, a.lump * turn, a.specks * turn, a.pits * turn, a.streak * turn);
+        let a = foam_copy(p - flow * (copies.x - half) + vec2f(cycle_seed(t, 0.0) * 37.0, 0.0), along, drawn, resolved);
+        foam = NearFoam(a.lump * turn, a.lumpSlope * turn, a.streak * turn, a.uneven * turn, a.walls * turn, a.wideSlope * turn, a.smallSlope * turn, a.fineSlope * turn);
     }
     if turn < 1.0 {
         let rest = 1.0 - turn;
-        let b = foam_copy(p - flow * (copies.y - half) + vec2f(0.0, cycle_seed(t, 0.5) * 41.0 + 11.0), along, drawn, footprint);
-        foam.lace += b.lace * rest;
-        foam.laceSlope += b.laceSlope * rest;
-        foam.lumpSlope += b.lumpSlope * rest;
+        let b = foam_copy(p - flow * (copies.y - half) + vec2f(0.0, cycle_seed(t, 0.5) * 41.0 + 11.0), along, drawn, resolved);
         foam.lump += b.lump * rest;
-        foam.specks += b.specks * rest;
-        foam.pits += b.pits * rest;
+        foam.lumpSlope += b.lumpSlope * rest;
         foam.streak += b.streak * rest;
+        foam.uneven += b.uneven * rest;
+        foam.walls += b.walls * rest;
+        foam.wideSlope += b.wideSlope * rest;
+        foam.smallSlope += b.smallSlope * rest;
+        foam.fineSlope += b.fineSlope * rest;
     }
     return foam;
 }
@@ -1231,6 +1270,98 @@ fn edge_foam(depth: f32, lift: f32, speed: f32, flecks: f32, change: f32, span: 
     return (1.0 - smoothstep(0.0, EDGE_FOAM_DEPTH, depth)) * max(washed, rubbed) * min(pixels, 1.0);
 }
 
+/// The depth of water, in meters, that the bend of the view nears as the bed falls away.
+const BEND_DEPTH: f32 = 0.3;
+/// How much slower light runs in water than in air, as a share of its speed in air.
+const INTO_WATER: f32 = 0.75;
+/// The steps of the search for a bend that fits the place where it lands, how far a bend may miss
+/// before that search starts, and how far the bend that ends on a thing's rim may miss.
+const BEND_STEPS: i32 = 4;
+const BEND_MISS: f32 = 0.02;
+const RIM_MISS: f32 = 0.05;
+/// How many pixels before a thing's rim a bend ends that fits nowhere. The picture is read smoothly,
+/// so a view that ends closer would mix in some of the thing, as a dotted fringe along its rim.
+const RIM_BLUR: f32 = 2.0;
+
+/// The bend of the view over water of a depth, which levels off as the depth grows.
+fn bend_over(depth: f32) -> f32 {
+    return BEND_DEPTH * (1.0 - exp(-max(depth, 0.0) / BEND_DEPTH));
+}
+
+/// The water at one pixel, for the view that it bends: its place from the camera, the bent ray, its
+/// pixel and depth value, the change of that value from pixel to pixel, and the camera's height.
+struct BentView {
+    relative: vec3f,
+    ray: vec3f,
+    own: vec3f,
+    slope: vec2f,
+    height: f32,
+}
+
+/// The pixel that the view reaches when it runs `bend` meters along the bent ray.
+fn landing(view: BentView, bend: f32) -> vec2f {
+    let end = camera.viewProjection * vec4f(view.relative + view.ray * bend, 1.0);
+    let place = vec2f(0.5) + vec2f(0.5, -0.5) * end.xy / end.w;
+    return clamp(place, vec2f(0.0), vec2f(1.0)) * frame.resolution;
+}
+
+/// The depth of the water over what the scene shows at a pixel, below 0 for a thing before the water.
+/// The water's depth value changes evenly over a flat sheet, which gives its distance there. The view
+/// falls by the camera's height on its way to the water, and at the same rate beyond it.
+fn depth_there(view: BentView, pixel: vec2f) -> f32 {
+    let water = distance_of(max(view.own.z + dot(view.slope, pixel - view.own.xy), 0.0));
+    return (sceneDistance(pixel / frame.resolution) / max(water, 1e-4) - 1.0) * view.height;
+}
+
+/// The bend of the view in x, and the depth of the water over the place that it shows in y, for a
+/// pixel whose own bed lies `depth` under the water.
+///
+/// Beside a stone the bed asks for a long bend, which lands on the stone, and the stone's top asks
+/// for a short one. Taking either draws the stone a second time. So where the first bend does not fit
+/// its landing place, a search finds the one that does. It keeps a bend that is too short and one
+/// that is too long, and tries a third between them. Where the depth jumps between the two, no bend
+/// fits: the view then ends on the stone's rim, or a little before it.
+fn fitted_bend(view: BentView, depth: f32) -> vec2f {
+    let bend = bend_over(depth);
+    let moved = distance(landing(view, bend), view.own.xy);
+    if moved < 1.0 {
+        return vec2f(bend, depth);
+    }
+    // The first look reaches a little past the landing place, so it finds a rim that lies close by.
+    let blur = RIM_BLUR * bend / moved;
+    var long = bend + blur;
+    var longDepth = depth_there(view, landing(view, long));
+    var longMiss = bend_over(longDepth) - long;
+    if longMiss + blur > -BEND_MISS {
+        return vec2f(bend, longDepth);
+    }
+    var short = 0.0;
+    var shortDepth = depth;
+    var shortMiss = bend;
+    for (var step = 0; step < BEND_STEPS; step++) {
+        let middle = mix(short, long, clamp(shortMiss / (shortMiss - longMiss), 0.2, 0.8));
+        let found = depth_there(view, landing(view, middle));
+        let miss = bend_over(found) - middle;
+        if miss >= 0.0 {
+            short = middle;
+            shortDepth = found;
+            shortMiss = miss;
+        } else {
+            long = middle;
+            longDepth = found;
+            longMiss = miss;
+        }
+    }
+    var share = shortMiss / max(shortMiss - longMiss, 1e-6);
+    if abs(shortDepth - longDepth) > BEND_DEPTH + 2.0 * (long - short) {
+        if longMiss <= -RIM_MISS {
+            return vec2f(max(short - blur, 0.0), shortDepth);
+        }
+        share = 1.0;
+    }
+    return vec2f(mix(short, long, share), mix(shortDepth, longDepth, share));
+}
+
 /// The meters that a pixel covers where thin foam's lace has given way to its mean.
 const LACE_FAR: f32 = 0.06;
 
@@ -1310,11 +1441,15 @@ fn surface(input: SurfaceInput) -> Surface {
     // The point of the bed behind the pixel, from the camera. The waves do not move it. The rows of the
     // picture may run against the direction in which the GPU takes a change.
     let bedPoint = input.relativePosition * (ground / max(distance, 1e-4));
+    let bedAcross = dpdx(bedPoint);
+    let bedDown = dpdy(bedPoint);
+    let sunRay = ray_of_sun();
+    let faced = mix(faces_sun(bedPoint, bedAcross, bedDown, sunRay), 1.0, material.bedFromShape);
     let shore = to_shore(
         rise,
         input.relativePosition.y - w.x - bedPoint.y,
-        dpdx(bedPoint),
-        dpdy(bedPoint) * dpdy(input.fragCoord.y),
+        bedAcross,
+        bedDown * dpdy(input.fragCoord.y),
         normalize(input.relativePosition.xz + vec2f(1e-6, 0.0)),
         stillness(current.z * share, s.roughness),
     );
@@ -1336,13 +1471,30 @@ fn surface(input: SurfaceInput) -> Surface {
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
-    s.thickness = max(mix(depth, gap, material.viewPath * grazing), 0.02);
+    // The bend follows the nearer of the bed and what stands before it, so it ends at every waterline,
+    // and it levels off with depth. A long bend would land on stones and boats from far around.
+    let fall = abs(input.viewDirection.y);
+    let perspective = engine_frame.camera_position.w > 0.5;
+    let sink = select(fall, abs(input.relativePosition.y) / max(distance, 1e-4), perspective);
+    let nearer = min(depth, gap * sink);
+    var bent = max(bend_over(nearer), 0.02);
+    // The light takes the color of the water over what the bent view shows: the bed, or a stone that
+    // stands nearer than the bed that the shape describes.
+    var shown = nearer;
+    let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * dpdy(input.fragCoord.y));
+    if input.frontFacing && material.bedFromShape < 0.5 && depth > 0.0 {
+        let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
+        let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance), depth);
+        bent = fitted.x;
+        shown = max(fitted.y, 0.0);
+    }
+    let colored = mix(shown, shown / max(fall, 1e-3), material.viewPath * grazing);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
     // behind the stones and thins to scattered flecks further off.
     let foamUv = (p - material.foamOrigin) / material.foamSize;
-    let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rg;
+    let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rgb;
     let near = marks.r;
     var flecks = foam_flecks(p, current.xy * current.z, frame.time, footprint);
     if share < 1.0 {
@@ -1373,7 +1525,20 @@ fn surface(input: SurfaceInput) -> Surface {
     var milk = 0.0;
     var matte = 0.0;
     var foamTilt = vec2f(0.0);
-    if material.foamSolid > 0.0 && marks.g > 0.0 {
+    // One share of white water holds in any water. The other comes as far as the current runs, and
+    // the flecks leave as fast, so a slow stream shows some of both.
+    // White water takes the whole wake from the flecks, so its thin end breaks into threads and never
+    // into a haze of both.
+    var marked = 0.0;
+    var taken = 0.0;
+    var comes = 0.0;
+    if material.foamSolid > 0.0 {
+        let runs = smoothstep(FOAM_RUNS.x, FOAM_RUNS.y, current.z * share);
+        marked = max(marks.g, marks.b);
+        taken = max(marks.g, min(marks.r, 4.0 * marks.b));
+        comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));
+    }
+    if marked * comes > 0.0 {
         let flow = current.xy * current.z;
         let close = 1.0 - smoothstep(0.012, 0.05, footprint);
         // Eddies curl the strands, most behind a stone. Far off the strands stay as the current lays them.
@@ -1382,13 +1547,12 @@ fn surface(input: SurfaceInput) -> Surface {
             laid += foam_eddy(p, frame.time) * (close * mix(0.02, 0.075, marks.r));
         }
         let strands = white_froth(laid, flow, frame.time, footprint);
-        let steep = FOAM_STEEP * footprint;
         let froth = strands.x;
         // Solid foam takes over from the plain foam beside it as its mark grows, so no edge shows
         // where the two meet.
-        let torn = smoothstep(0.0, 0.25, marks.g);
-        let solid = close * torn;
-        let body = 1.1 * marks.g + 1.2 * (froth - 0.5) * torn;
+        let torn = smoothstep(0.0, 0.25, taken);
+        let solid = close * torn * comes;
+        let body = 1.1 * marked + 1.2 * (froth - 0.5) * torn;
         let cover = smoothstep(0.3, 0.85, body);
         let lit = smoothstep(0.2, 0.75, 0.8 * froth + 0.3 * cover);
         white = mix(vec3f(1.0), mix(vec3f(0.42, 0.53, 0.58), vec3f(1.0), lit), cover);
@@ -1414,41 +1578,78 @@ fn surface(input: SurfaceInput) -> Surface {
             let ahead = smoothstep(0.35, 0.9, facing);
             let shoulder = smoothstep(-0.2, -0.45, facing) * smoothstep(-0.95, -0.7, facing);
             let kept = mix(1.0, saturate(ahead + 0.6 * shoulder), beside);
-            foam = max(min(edgeFoam * material.foamOpacity, 1.0), foam * mix(1.0, kept * wide_edge(0.3, 0.6, steep.z, froth), solid));
+            foam = max(min(edgeFoam * material.foamOpacity, 1.0), foam * (1.0 - solid));
             // Wide patches along the current say where foam lies, the strands tear their edges, and the
             // water beside and downstream of each patch stays milky.
             let patches = foam_patches(laid, flow, frame.time);
             let wake = max(patches.x, patches.y);
             let piled = 0.25 * beside * (ahead - 1.3 * (1.0 - kept));
-            let lies = 1.1 * marks.g - FOAM_CLEAR + torn * (1.1 * (froth - 0.5) + piled);
+            let clear = mix(FOAM_CLEAR.x, FOAM_CLEAR.y, smoothstep(0.0, 0.5, marked))
+                - FOAM_CLEAR.z * min(footprint, FOAM_CLEAR_FAR);
+            let lies = 1.1 * marked - clear + torn * (1.1 * (froth - 0.5) + piled);
             let laying = lies + torn * (patches.x - 0.5);
             let cloud = lies + torn * (wake - 0.5);
-            let near = foam_near(laid, flow, frame.time, footprint);
+            let resolved = vec3f(1.0) - smoothstep(vec3f(0.3), vec3f(0.9), footprint * BUBBLES * 2.0);
+            let near = foam_near(laid, flow, frame.time, resolved);
             // Foam never quite meets a stone: a wet line of clear water lies between them.
             let contact = smoothstep(0.005, 0.05, depth);
-            // How thick the foam lies: closed and smooth past the middle, and open lace under it.
-            let dense = smoothstep(-0.47, 0.47, laying + 0.3 * near.lump + 0.35 * near.streak) * contact;
-            // The crests end crisply, and the thin foam between them fades.
-            let soft = mix(0.5, 0.3, smoothstep(0.35, 0.7, froth));
-            // Thick foam closes over its holes, the small ones first.
-            let lace = mix(near.lace, 1.0, smoothstep(0.42, 0.75, dense)) - 0.55 * near.specks * (1.0 - smoothstep(0.3, 0.6, dense));
-            let film = wide_edge(0.0, soft, steep.x, 1.25 * dense + lace - 0.95) * smoothstep(0.0, 0.15 + steep.y, dense);
-            let deep = smoothstep(0.0, 1.15, 0.7 * dense + 1.2 * (froth - 0.5) + 0.8 * near.lump + 0.8 * near.streak);
-            white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep) * (1.0 - 0.12 * near.pits), solid);
-            thick = mix(thick, film * mix(0.7, 1.0, deep), close);
-            milk = solid * smoothstep(-0.75, 0.2, cloud);
+            // How thick the foam lies, from 1 where the water breaks to 0 where the last threads end.
+            let heap = (laying + 0.45 * near.lump + 0.35 * near.streak + 0.5) / 1.25;
+            let dense = saturate(heap) * contact;
+            // The walls between the bubbles close up in thick foam and draw out to threads in thin
+            // foam, the wide ones last. A thread is thick here and thin there, and at the foam's edge it
+            // parts where it is thin, into short pieces.
+            let half = mix(
+                vec3f(0.07, 0.1, 0.12) * (1.0 + 1.2 * near.uneven),
+                vec3f(1.1, 0.8, 0.5),
+                smoothstep(vec3f(0.15, 0.25, 0.3), vec3f(0.85, 1.1, 1.2), vec3f(dense)),
+            );
+            let blur = 3.0 * footprint * BUBBLES;
+            let wide = wall_cover(near.walls.x, half.x, blur.x, resolved.x);
+            let small = wall_cover(near.walls.y, half.y, blur.y, resolved.y);
+            let fine = wall_cover(near.walls.z, half.z, blur.z, resolved.z);
+            let web = wide.x * small.x * mix(0.6, 1.0, fine.x);
+            // Small bubbles hang on in the wide holes as a thin film.
+            let film = 0.3 * smoothstep(0.35, 0.9, dense) * small.x * mix(0.4, 1.0, fine.x);
+            // Threads part where they are thin, and hold together where the foam lies thicker.
+            let whole = smoothstep(0.0, 0.12, near.uneven + 1.5 * dense - 0.15);
+            let covered = max(web * whole * mix(0.35, 0.95, smoothstep(0.05, 0.75, dense)), film)
+                * smoothstep(0.02, 0.22 + FOAM_STEEP * footprint, dense);
+            // Between its clusters the foam is thinner, so it is darker and bluer there.
+            let deep = smoothstep(0.1, 0.9, 0.6 * dense + 0.6 * near.lump + 0.35 * wide.x * small.x + 0.1 * fine.x);
+            // Where the foam closes, each bubble stays a small dome, darker along the walls round it, and
+            // the foam is brightest where it lies thickest.
+            let closed = smoothstep(0.55, 1.0, dense);
+            let domes = mix(vec3f(0.5), saturate(near.walls * 2.2), resolved);
+            let shade = 0.65 * (1.0 - dot(domes, vec3f(0.45, 0.35, 0.2))) + 0.3 * (1.0 - smoothstep(0.8, 1.7, heap));
+            white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep * (1.0 - closed * shade)), solid);
+            thick = mix(thick, covered, close);
+            milk = 0.2 * solid * smoothstep(-0.35, 0.15, cloud + 0.5 * near.lump + 0.3 * near.streak);
+            // The lumps and the walls stand up, so each has a side in the sun and one in the shade. Clear
+            // water holds none of them, so the relief ends with the foam. Closed foam keeps its lumps
+            // alone: its bubbles meet at sharp folds, which would show as steps of light and shade.
+            let stands = vec3f(wide.y, small.y, fine.y) * (1.0 - closed);
             foamTilt += held((strands.yz * (0.33 * WHITE_HEIGHT * smoothstep(0.1, 0.6, dense))
-                + near.lumpSlope * (FOAM_HEIGHT.x * dense)
-                + near.laceSlope * (FOAM_HEIGHT.y * (1.0 - smoothstep(0.3, 0.7, dense)))) * (close * film), 0.5);
+                + near.lumpSlope * (FOAM_HEIGHT.x * smoothstep(0.2, 0.8, dense))
+                + near.wideSlope * (FOAM_HEIGHT.y * stands.x)
+                + near.smallSlope * (FOAM_HEIGHT.z * stands.y)
+                + near.fineSlope * (FOAM_HEIGHT.w * stands.z)) * (close * covered), 0.25);
         }
-        foam = max(foam, thick);
+        // A page that asks for thin foam gets thin white water too.
+        let drawn = comes * material.foamOpacity;
+        foam = max(foam, thick * drawn);
+        milk *= material.foamOpacity;
+        foamTilt *= drawn;
         matte = solid * foam;
     }
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.
     s.baseColor = mix(s.baseColor, white, foam);
     s.baseColor = mix(s.baseColor, FOAM_MILK, 0.7 * milk * (1.0 - foam));
     // Milky water lets no light through from far down, so a stone on the bed draws no outline in it.
-    s.thickness = mix(s.thickness, MILK_DEPTH, milk);
+    let through = mix(colored, MILK_DEPTH, milk);
+    s.thickness = min(bent, max(through, 0.02));
+    // The light takes the color of its whole way, past the part that bends the view.
+    s.transmissionColor = s.baseColor * exp(-material.absorption * max(through - s.thickness, 0.0));
     milk *= 0.4;
     // Foam scatters what falls on it, so no mirror and no glint shows on it close to the camera.
     s.roughness = mix(s.roughness, mix(0.6, 1.0, matte), foam);
@@ -1468,12 +1669,17 @@ fn surface(input: SurfaceInput) -> Surface {
         s.thickness = 0.05;
         s.transmission = mix(0.8, 1.0, window) * (1.0 - 0.9 * foam);
         s.baseColor = mix(vec3f(0.08, 0.16, 0.15), s.baseColor, window);
+        s.transmissionColor = s.baseColor;
         s.alpha = 1.0;
         return s;
     }
-    // The caustics show on the bed, under clear water that is not too deep, and not under foam.
-    let bed = p + w.yz * depth * 0.6;
-    let reach = smoothstep(0.02, 0.15, depth) * exp(-depth * 1.4) * (1.0 - foam);
+    // The caustics show on the bed, under clear water that is not too deep, and not under foam. The
+    // view and the sun both bend into the water: the pattern belongs to the place on the surface where
+    // the sun's ray to the seen point came in, so it lies across a steep stone and draws no upright
+    // stripes down its side. A side that the ray only grazes takes little of the light.
+    let sight = refract(-input.viewDirection, vec3f(0.0, 1.0, 0.0), INTO_WATER);
+    let bed = p + (sight.xz / sight.y - sunRay.xz / sunRay.y) * -shown + w.yz * depth * 0.6;
+    let reach = smoothstep(0.02, 0.15, depth) * exp(-depth * 1.4) * (1.0 - foam) * faced;
     // The ridges are about 7 mm wide close up. Where a pixel covers more than a ridge, as a low view
     // along the water does a little way off, they would alias into even lines across the view.
     // So they broaden with the pixel, at nearly the same mean brightness, each ridge kept a few

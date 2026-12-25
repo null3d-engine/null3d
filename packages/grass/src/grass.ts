@@ -4,6 +4,7 @@
 // terrain through the blades' own colours, and the per-preset share thins the field.
 import {
 	defineFeature,
+	EngineError,
 	type InstanceBatch,
 	type PerspectiveCamera,
 	type QualityPreset,
@@ -45,19 +46,30 @@ const SINK = 0.05;
 /**
  * The two ways that a tuft grows. `tall` is the share of its triangles that build the tall blades of
  * several segments, and the rest build short blades of one triangle, which hide the soil between
- * them. `width` holds the narrowest and the widest blade, in meters.
+ * them. `width` holds the narrowest and the widest blade, in meters. `dead` is the share of the
+ * blades that stand among the green ones as straw, and `straw` the most that a green blade has
+ * turned to it: a lawn is watered and mown, so it stays green.
  */
-const WILD = { tall: 0.5, width: [0.01, 0.02], short: [0.1, 0.28] } as const;
-const LAWN = { tall: 0.1, width: [0.007, 0.012], short: [0.12, 0.3] } as const;
-/** The share of a tuft's blades that are dead, and stand among the green ones as straw. */
-const DEAD = 0.12;
+const WILD = {
+	tall: 0.5,
+	width: [0.01, 0.02],
+	short: [0.1, 0.28],
+	dead: 0.12,
+	straw: 0.35,
+} as const;
+const LAWN = {
+	tall: 0.1,
+	width: [0.007, 0.012],
+	short: [0.12, 0.3],
+	dead: 0.01,
+	straw: 0.05,
+} as const;
 /** The share of the tufts in clumps that raise their seed stem. */
 const STEM_TUFTS = 0.35;
 /** How far a blade without a shape folds along its middle, as each half's slope. */
 const FOLD = 0.45;
-/** How far a seed stem has turned to straw, and the most that a green blade has. */
+/** How far a seed stem has turned to straw. */
 const STEM_STRAW = 0.43;
-const GREEN_STRAW = 0.35;
 /** The steps to a meter that a tuft's place moves in. */
 const PLACE_STEPS = 2048;
 /**
@@ -134,7 +146,7 @@ export interface GrassOptions {
 	/**
 	 * The distance between the middles of two clumps, in meters. The tufts of one clump draw toward
 	 * its middle and share its height, its lean and its color, as wild grass grows. The default is
-	 * 0.5. A mown lawn grows no clumps, so give it 0.
+	 * 0.5. A mown lawn grows no clumps, so give it 0. It then keeps its color, with no dry tips.
 	 */
 	readonly clump?: number;
 	/** The steepest ground that a tuft grows on, as rise over run. The default is 0.6. */
@@ -195,6 +207,11 @@ export interface Grass {
 	 * the frame draws.
 	 */
 	setWindLayer(field: WindField): void;
+	/**
+	 * Removes the grass with its draws, its blade lists, its meshes and its materials. Any call on
+	 * the grass after it throws E1101.
+	 */
+	destroy(): void;
 }
 
 /**
@@ -406,7 +423,7 @@ export interface TuftMesh {
 	/**
 	 * In u, how far the blade has turned to straw, from 0 for a green blade to 1 for a dead one. One
 	 * blade holds one value, so a sample past the blade's edge, as at a smoothed outline, reads the
-	 * blade's own. V is 0.
+	 * blade's own. V is 1 for a lawn, whose green the shader leaves alone, and 0 for wild grass.
 	 */
 	readonly uvs1: Float32Array;
 	readonly indices: number[];
@@ -414,12 +431,12 @@ export interface TuftMesh {
 
 /**
  * One tuft's mesh: blades that start close together, fan out and curve over. The outer blades are
- * shorter and droop more. Each blade's own height, width and bend differ, its root is dry, and its
- * lower end stands under the ground. A few blades are dead. One is a thin seed stem that stands
- * clear above the rest, and the shader raises it in some tufts. Short blades of one triangle fill
- * the space between them. A lawn has narrower blades, and nearly all of them are short. Each blade
- * is a strip whose normal leans up so it lights like the ground. A blade narrows to a point, or
- * takes the width and the keel that a blade shape gives it.
+ * shorter and droop more. Each blade's own height, width and bend differ, and its lower end stands
+ * under the ground. A few blades are dead. One is a thin seed stem that stands clear above the
+ * rest, and the shader raises it in some tufts. Short blades of one triangle fill the space between
+ * them. A lawn has narrower blades, nearly all of them short and green. Each blade is a strip whose
+ * normal leans up so it lights like the ground. A blade narrows to a point, or takes the width and
+ * the keel that a blade shape gives it.
  *
  * @category api/grass
  */
@@ -436,6 +453,7 @@ export function tuftMesh(
 	// of its cross-section holds a vertex at the midrib between the two sides.
 	const across = blade && blade.fold > 0 ? 3 : 2;
 	const growth = lawn ? LAWN : WILD;
+	const mown = lawn ? 1 : 0;
 	// A blade of one segment takes one triangle for the two of each further segment.
 	const cost = 2 * segments - 1;
 	const tall = segments > 1 ? Math.max(1, Math.round(blades * growth.tall)) : blades;
@@ -456,7 +474,7 @@ export function tuftMesh(
 		const outer = next();
 		const root = 0.008 + 0.07 * outer;
 		const stem = b > 0 && b === tall - 1;
-		const dead = !stem && next() < DEAD;
+		const dead = !stem && next() < growth.dead;
 		const height = stem
 			? 0.42 + 0.06 * next()
 			: short
@@ -468,7 +486,7 @@ export function tuftMesh(
 		const width =
 			(blade ? 0.75 + 0.35 * next() : between(growth.width, next())) * (stem ? 0.55 : 1);
 		// Each green blade is yellow in its own measure.
-		const straw = dead ? 1 : stem ? STEM_STRAW : GREEN_STRAW * next() ** 2;
+		const straw = dead ? 1 : stem ? STEM_STRAW * (1 - mown) : growth.straw * next() ** 2;
 		const twist = angle + Math.PI / 2 + (next() - 0.5) * 0.8;
 		const [sx, sz] = [Math.cos(twist), Math.sin(twist)];
 		// The face's normal, across the strip, leaned up by two thirds.
@@ -500,7 +518,7 @@ export function tuftMesh(
 				normals.set([nx, ny, nz], v * 3);
 				colors.set([0.5, 0.5, stem ? 1 : 0], v * 3);
 				uvs.set([0.5, t], v * 2);
-				uvs1.set([straw, 0], v * 2);
+				uvs1.set([straw, mown], v * 2);
 				continue;
 			}
 			for (let s = 0; s < across; s++) {
@@ -519,7 +537,7 @@ export function tuftMesh(
 				normals.set([tx / turn, ty / turn, tz / turn], v * 3);
 				colors.set([0.5 + sx * half * side, 0.5 + sz * half * side, stem ? 1 : 0], v * 3);
 				uvs.set([s / (across - 1), t], v * 2);
-				uvs1.set([straw, 0], v * 2);
+				uvs1.set([straw, mown], v * 2);
 			}
 		}
 		for (let j = 0; j < rows - 1; j++) {
@@ -623,6 +641,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
+	/** What the grass made and frees, in the order that the engine frees it: a draw before its parts. */
+	const own: { destroy(): void }[] = [];
 	const compute = options.compute !== false && ctx.engine.capabilities.tier !== 'webgl2';
 	// The camera's basis and lens, which a shape's blade list culls and thins by. The world matrix is
 	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
@@ -741,21 +761,19 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				}),
 			});
 			draws.push({ material: draw.material });
+			own.push(draw, texture);
 		} else {
 			const material = ctx.materials.shader({ ...materialOptions(), wgsl: grassShader });
-			const batch = ctx.scene.createInstances(
-				// The wind bends the blades in the shader, and the field thins by distance itself.
-				ctx.geometry.fromArrays({
-					...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
-					levels: false,
-				}),
-				rows.length,
-				{
-					material,
-					castShadows: true,
-					receiveShadows: true,
-				},
-			);
+			// The wind bends the blades in the shader, and the field thins by distance itself.
+			const mesh = ctx.geometry.fromArrays({
+				...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
+				levels: false,
+			});
+			const batch = ctx.scene.createInstances(mesh, rows.length, {
+				material,
+				castShadows: true,
+				receiveShadows: true,
+			});
 			const positions = batch.positions;
 			const rotations = batch.rotations;
 			const scales = batch.scales;
@@ -766,10 +784,21 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			});
 			batch.markDirty();
 			draws.push({ batch, material });
+			own.push(batch, material, mesh);
 		}
 		shares.push(shapeHigh);
 	}
+	let destroyed = false;
+	/** Throws E1101 for a call that reaches the grass after its destroy. */
+	const live = (call: string) => {
+		if (destroyed)
+			throw new EngineError(
+				'E1101',
+				`${call}() was called on grass that was destroyed. Make new grass with createGrass().`,
+			);
+	};
 	const fit = (preset: QualityPreset) => {
+		live('grass.fit');
 		const share = PRESET_SHARE[preset];
 		draws.forEach((entry, index) => {
 			const active = Math.min(
@@ -786,12 +815,14 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	};
 	fit(ctx.quality.preset);
 	const setWindLayer = (field: WindField) => {
+		live('grass.setWindLayer');
 		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
 		// The base wind, the long gusts and a sent gust travel through the steady field, which the
 		// settings carry. They go up when any changes, so a page's controls reach the blades at once.
 		if (held && writeReading(field.air, held)) airSettings.update(held);
 	};
 	const setSwayDistance = (distance: number) => {
+		live('grass.setSwayDistance');
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);
 	};
 	return {
@@ -800,6 +831,15 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		fit,
 		setSwayDistance,
 		setWindLayer,
+		destroy() {
+			live('grass.destroy');
+			destroyed = true;
+			// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
+			for (const { pass } of passes) ctx.render.removePass(pass);
+			for (const part of own) part.destroy();
+			// The settings of still air belong to every grass that no wind moves.
+			if (held) airSettings.destroy();
+		},
 	};
 }
 

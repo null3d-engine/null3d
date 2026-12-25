@@ -1,0 +1,18 @@
+[package]
+name = "null3d-leaves-wasm"
+description = "The settling leaves of the particles add-on as a WebAssembly module: their fall, their rest, their way down the water, and the rows that draw them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+null3d-wave = { path = "../null3d-wave" }
+null3d-wind = { path = "../null3d-wind" }
+
+[lints]
+workspace = true

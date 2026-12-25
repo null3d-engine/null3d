@@ -97,8 +97,9 @@ A port of an app or a game also needs its browser tests. They start the real pag
 
 | Scene content | Suggested tolerance | Why |
 | --- | --- | --- |
-| Geometry, unlit and standard materials, lights, fog, tone mapping, no shadows or post effects | Under 0.1% of pixels differ by more than the 0.1 threshold | null3D's own parity scenes stay under it on every GPU tier |
+| Geometry, unlit and smooth standard materials, ambient light, fog, tone mapping, no shadows or post effects | Under 0.1% of pixels differ by more than the 0.1 threshold | Most of null3D's own parity scenes stay under it on every GPU tier |
 | The same with directional shadows | Under 0.5% of pixels | Shadow edges differ: three.js's `PCFShadowMap` takes five rotated taps of one map. null3D blends a square of 3 or 5 texels on each side of a cascade, as the `shadowFilter` quality setting gives |
+| Rough surfaces in direct light | Review the diff image with the user | null3D lights them more naturally, so whole faces differ a little in brightness |
 | Lambert, Phong or Toon materials ported by approximation | Review the diff image with the user | Differences are expected by design |
 | Bloom, ambient occlusion, other effects | Review with the user | Effects are implemented differently |
 | Text, HTML labels | Compare in the browser, not in images | Labels are HTML on the page |

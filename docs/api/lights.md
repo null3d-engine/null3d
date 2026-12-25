@@ -305,13 +305,14 @@ export default defineSketch(({ scene, materials, geometry }) => {
 - A video's texture and a render pass's texture change every frame. A 3D or cube texture holds more than one image, and a destroyed texture has no texels. The engine also drops the largest mip levels of a texture when its memory budget is full. Each of these throws [E1112](../errors/E1112.md). Free texture memory by destroying another texture, or pass pixels instead.
 - The engine keeps one shared table for the lights' pictures. Up to 32 lights show pictures at once, and rectangle and spot lights share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
 - A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from a place of its own. A copy past the 32 places keeps its color, and the engine reports [E1501](../errors/E1501.md) at the next frame. A copy of a map from a texture copies the texture again. If that texture was destroyed, the copy keeps its color, and the engine reports [E1112](../errors/E1112.md) at the next frame.
+- Distance from the light adds no blur, so soften the picture's edges in the image itself for a soft pattern. On a wide cone's far wall, a small picture's texels grow larger than the screen's pixels, and it looks soft. Where its detail is finer than the pixels, as on a surface far from the camera, the picture blurs.
 - The engine keeps each picture's detail up to 512 texels a side, and reduces a larger texture to that. It keeps room for four pictures once a scene has one.
 - Spot light maps light every GPU path in the same way: WebGPU, WebGPU's compatibility mode and WebGL2. They add no texture to the lit shaders, because the pictures share a table that every lit surface already reads.
 
 <details>
 <summary>Technical details: picture size and memory</summary>
 
-A small gobo therefore costs less memory than a detailed photograph of the same light. A surface far from the light shows the picture blurred and a surface near the light shows it sharp. A picture of 128 x 128 texels a side takes about 0.2 MB with its mip levels. One of 512 x 512 takes about 2.8 MB. A scene with one detailed picture therefore takes about 11 MB.
+A small gobo therefore costs less memory than a detailed photograph of the same light. A picture of 128 x 128 texels a side takes about 0.2 MB with its mip levels. One of 512 x 512 takes about 2.8 MB. A scene with one detailed picture therefore takes about 11 MB.
 
 </details>
 

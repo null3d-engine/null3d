@@ -130,16 +130,22 @@ fn main(@builtin(local_invocation_index) lane: u32) {
     let capacity = u32(block.u4.x);
     let material = u32(block.u4.y);
     let columns = u32(block.u4.z);
+    // Textures of one size share a texture array, so the tuft data can lie in any layer of it. The
+    // engine writes that layer in the block's last value, and -1 while the data is not on the GPU.
+    let layer = i32(block.u7.w);
     if (lane == 0u) {
         atomicStore(&counts, 0u);
     }
     workgroupBarrier();
+    if (layer < 0) {
+        return;
+    }
     for (var k = lane; k < capacity; k += WORKGROUP) {
         // The first texel holds the place rounded to whole meters and the turn; the second holds
         // the rest of the place, which keeps a half float under a millimetre, and the size.
         let first = k * TUFT_TEXELS;
-        let coarse = textureLoad(tufts, tuft_texel(first, columns), 0, 0);
-        let fine = textureLoad(tufts, tuft_texel(first + 1u, columns), 0, 0);
+        let coarse = textureLoad(tufts, tuft_texel(first, columns), layer, 0);
+        let fine = textureLoad(tufts, tuft_texel(first + 1u, columns), layer, 0);
         let x = coarse.x + fine.x;
         let y = coarse.y + fine.y;
         let z = coarse.z + fine.z;
@@ -156,7 +162,7 @@ fn main(@builtin(local_invocation_index) lane: u32) {
         let s = sin(turn) * size;
         // The third texel holds the clump's height and lean. The lean turns the tuft's up
         // direction to the one that it names, by the shortest way.
-        let clump = textureLoad(tufts, tuft_texel(first + 2u, columns), 0, 0);
+        let clump = textureLoad(tufts, tuft_texel(first + 2u, columns), layer, 0);
         let tall = size * clump.x;
         let lean = clump.yz;
         let up_y = sqrt(1.0 - dot(lean, lean));

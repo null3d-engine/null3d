@@ -121,6 +121,7 @@ import {
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
 import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
@@ -128,6 +129,7 @@ import { PARTICLE_RECORDS } from '../particle-records';
 import { cloudsOnly, type SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
+import { leaveOutGlsl } from './leave-out';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -241,17 +243,22 @@ export interface GlslTemplate {
 	readonly meshPrepass?: boolean;
 	/**
 	 * True for a template that draws the scene's objects, whose builds vary with each material's
-	 * features, so a scene draws with a few of the builds that a shader's files hold. Sprites have a
-	 * build or two in a file, so theirs compile ahead and the first sprites draw at once.
+	 * features, so a scene draws with a few of the builds that a shader's files hold.
 	 */
 	readonly objects?: boolean;
 	/**
-	 * True for a template of the scene's objects whose one build compiles once its file arrives, as
-	 * sprites' do. A particle system with a map draws nothing until its map is live, and then draws
-	 * with the map's template: often after the first frame's other programs compiled together, so
-	 * its first draw would wait for a compile of its own.
+	 * For a template whose builds compile ahead of the pipelines that take them, once a preload has
+	 * brought their file: when they start.
+	 *
+	 * - `'start'`: once the file arrives. A particle system with a map draws nothing until its map is
+	 *   live, and then draws with the map's template: often after the first frame's other programs
+	 *   compiled together, so its first draw would wait for a compile of its own.
+	 * - `'play'`: once the first frame is on the screen. Sprites, lines, decals and the backgrounds
+	 *   have a few builds in a file, so the first ones that a sketch adds during play draw at once.
+	 *   A background replaces the one before it, so a frame that waited for its program would show
+	 *   neither.
 	 */
-	readonly early?: boolean;
+	readonly early?: 'start' | 'play';
 }
 
 /**
@@ -421,11 +428,17 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_PICK_RESOLVE] = { shader: shaders.pick_resolve, pipeline: 'main' };
 	// Sprites turn their quads to face the camera, so their prepass draws with their own vertex
 	// shader too.
-	templates[TEMPLATE_SPRITE] = { shader: shaders.sprite, pipeline: 'main', meshPrepass: true };
+	templates[TEMPLATE_SPRITE] = {
+		shader: shaders.sprite,
+		pipeline: 'main',
+		meshPrepass: true,
+		early: 'play',
+	};
 	templates[TEMPLATE_SPRITE_MAP] = {
 		shader: shaders.sprite_map,
 		pipeline: 'main',
 		meshPrepass: true,
+		early: 'play',
 	};
 	// Particles read their system's records, one for each instance.
 	templates[TEMPLATE_PARTICLE] = {
@@ -439,16 +452,28 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,
-		early: true,
+		early: 'start',
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
-	templates[TEMPLATE_LINE] = { shader: shaders.line, pipeline: 'main' };
-	templates[TEMPLATE_LINE_LIT] = { shader: shaders.line_lit, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND] = { shader: shaders.background, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND_CUBE] = { shader: shaders.background_cube, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND_SKY] = { shader: shaders.sky, pipeline: 'main' };
-	templates[TEMPLATE_BACKGROUND_ATMOSPHERE] = { shader: shaders.sky_physical, pipeline: 'main' };
+	templates[TEMPLATE_LINE] = { shader: shaders.line, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_LINE_LIT] = { shader: shaders.line_lit, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_BACKGROUND] = {
+		shader: shaders.background,
+		pipeline: 'main',
+		early: 'play',
+	};
+	templates[TEMPLATE_BACKGROUND_CUBE] = {
+		shader: shaders.background_cube,
+		pipeline: 'main',
+		early: 'play',
+	};
+	templates[TEMPLATE_BACKGROUND_SKY] = { shader: shaders.sky, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_BACKGROUND_ATMOSPHERE] = {
+		shader: shaders.sky_physical,
+		pipeline: 'main',
+		early: 'play',
+	};
 	templates[TEMPLATE_BACKGROUND_CLOUDS] = { shader: shaders.sky_volume, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE] = {
 		shader: shaders.sky_volume_physical,
@@ -482,7 +507,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'composite',
 	};
 	templates[TEMPLATE_CLOUD_SHADOW_LAYERS] = { shader: shaders.cloud_shadow, pipeline: 'main' };
-	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main' };
+	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main', early: 'play' };
 	// WebGL2's depth step always reads one sample: the backend keeps a copy of one sample of a
 	// multisampled depth target that a shader reads.
 	templates[TEMPLATE_AO_DEPTH] = { shader: shaders.ao, pipeline: 'depth' };
@@ -541,8 +566,12 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_MOMENT_SPRITE] = { shader: shaders.moment_sprite, pipeline: 'main' };
 	templates[TEMPLATE_MOMENT_SPRITE_MAP] = { shader: shaders.moment_sprite_map, pipeline: 'main' };
 	// Decals draw in a pass of their own, never in the depth prepass.
-	templates[TEMPLATE_DECAL] = { shader: shaders.decal, pipeline: 'main' };
-	templates[TEMPLATE_DECAL_MAPS] = { shader: shaders.decal_maps, pipeline: 'main' };
+	templates[TEMPLATE_DECAL] = { shader: shaders.decal, pipeline: 'main', early: 'play' };
+	templates[TEMPLATE_DECAL_MAPS] = {
+		shader: shaders.decal_maps,
+		pipeline: 'main',
+		early: 'play',
+	};
 	// The automatic exposure meters with its downsample on WebGL2, which has no compute shaders.
 	templates[TEMPLATE_EXPOSURE_LUMINANCE] = { shader: shaders.exposure, pipeline: 'downsample' };
 	templates[TEMPLATE_EXPOSURE_ADAPT] = { shader: shaders.exposure, pipeline: 'adapt' };
@@ -583,10 +612,19 @@ export function mipmapTemplate(
 	return { shader: shaders.mipmap, pipeline };
 }
 
+/** The lighting that each context's page left out of its shaders (`createEngine`'s `leaveOut`). */
+const leftOut = new WeakMap<WebGL2RenderingContext, readonly LeftOutPart[]>();
+
+/** Makes the programs of `gl` compile without the code of `parts`, from the next program on. */
+export function leaveOutOf(gl: WebGL2RenderingContext, parts: readonly LeftOutPart[]): void {
+	leftOut.set(gl, parts);
+}
+
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
 	const shader = gl.createShader(type);
 	if (!shader) throw new Error('WebGL2 could not create a shader');
-	gl.shaderSource(shader, source);
+	const parts = leftOut.get(gl);
+	gl.shaderSource(shader, parts?.length ? leaveOutGlsl(source, parts) : source);
 	gl.compileShader(shader);
 	return shader;
 }
