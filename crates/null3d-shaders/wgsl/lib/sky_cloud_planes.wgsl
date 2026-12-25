@@ -10,7 +10,8 @@
 // from below, and its top is lit from above. The air between the camera and a plane hazes it
 // toward the sky behind it.
 #import null3d::noise::{pcg3d, to_unit}
-#import null3d::atmosphere::{cloud_body, cloud_closed, cloud_closing, cloud_octave_share, CLOUD_NOISE_VARIANCE}
+#import null3d::atmosphere::{cloud_body, cloud_closed, cloud_closing, cloud_disc_opacity, cloud_glow}
+#import null3d::atmosphere::{cloud_octave_share, cloud_slant, CLOUD_NOISE_VARIANCE}
 #import null3d::sky_scattering::{Air, CloudLayerValues, medium_at, ray_sphere, PI}
 #import null3d::sky_clouds::{silver_lining}
 
@@ -145,16 +146,19 @@ fn cloud_plane(layer: CloudLayerValues, height: f32, bottom: f32, d: vec3f, pixe
     return vec4f(t, body * solid * fade, thickness, 0.0);
 }
 
-/// The sky's light `sky` in the unit direction `d` with the layered clouds' planes over it, for a
-/// pixel `pixel` radians wide. `zenith` is the sky's light straight up, `sun_light` and
+/// The light `sky` in the unit direction `d` with the layered clouds' planes over it, for a pixel
+/// `pixel` radians wide. `sky` holds the discs and the stars, and `haze` is the sky's light alone,
+/// which hazes a cloud. `zenith` is the sky's light straight up, `sun_light` and
 /// `moon_light` the lights at the camera, `sun_toward` and `moon_toward` the unit directions toward
 /// them, and `air` the air. `layered`, `motion` and the four layers `l0` to `l3` are the physical
 /// sky's block's values of the layered clouds. A shader passes each layer from the block on its
 /// own: a copy of the whole block would copy its array, and WebGL2's variables hold no array of
-/// structures.
+/// structures. `glow` is 1 for a view, whose clouds glow where a light stands behind them, and 0
+/// for a map of the sky.
 fn cloud_planes(
     d: vec3f,
     sky: vec3f,
+    haze: vec3f,
     zenith: vec3f,
     sun_light: vec3f,
     moon_light: vec3f,
@@ -168,6 +172,7 @@ fn cloud_planes(
     l2: CloudLayerValues,
     l3: CloudLayerValues,
     pixel: f32,
+    glow: f32,
 ) -> vec3f {
     let height = layered.z;
     let bottom = air.ground.w;
@@ -182,6 +187,11 @@ fn cloud_planes(
     // The planes blend from the farthest to the nearest.
     var color = sky;
     var drawn = 1e9;
+    // The share of the light behind that every plane leaves, and the share of each light that the
+    // planes send to the camera.
+    var left = 1.0;
+    var sent = vec2f(0.0);
+    let cosines = vec2f(dot(d, sun_toward), dot(d, moon_toward));
     for (var k = 0u; k < 4u; k++) {
         var far = -1.0;
         var pick = 0u;
@@ -202,14 +212,20 @@ fn cloud_planes(
         // A thick base stands in its own shade, while a top seen from above takes the light.
         let shade = select(mix(1.0, 0.4, plane.z), mix(0.85, 1.0, plane.z), above);
         let edge = (1.0 - plane.z) * 0.8;
-        let sun = sun_light * ((0.55 * shade + 0.35 * silver_lining(dot(d, sun_toward)) * edge) / PI);
-        let moon = moon_light * ((0.55 * shade + 0.35 * silver_lining(dot(d, moon_toward)) * edge) / PI);
-        let cloud = zenith * mix(0.8, 1.4, shade) + sun + moon;
+        let lining = vec2f(silver_lining(cosines.x), silver_lining(cosines.y));
+        let share = (vec2f(0.55 * shade) + 0.35 * lining * edge) / PI;
+        let cloud = zenith * mix(0.8, 1.4, shade) + sun_light * share.x + moon_light * share.y;
+        sent = mix(sent, share, plane.y);
+        left *= 1.0 - plane.y;
         // The air between hides the cloud as it hides the sky behind it.
         let medium = medium_at(air, (height + layer.x) * 0.5);
         let through = exp(-medium.extinction * (plane.x * motion.z));
         let seen = dot(through, vec3f(0.2126, 0.7152, 0.0722));
-        color = mix(color, mix(sky, cloud, seen), plane.y);
+        let disc = cloud_disc_opacity(max(cosines.x, cosines.y), plane.y);
+        let hidden = mix(plane.y, disc, glow);
+        color = mix(color, mix(haze, cloud, seen), hidden);
     }
-    return color;
+    let through_cloud = sun_light * cloud_glow(cosines.x, 1.0 - left, sent.x, cloud_slant(d.y, sun_toward.y))
+        + moon_light * cloud_glow(cosines.y, 1.0 - left, sent.y, cloud_slant(d.y, moon_toward.y));
+    return color + through_cloud * glow;
 }
