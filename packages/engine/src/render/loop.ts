@@ -479,7 +479,11 @@ export class Presenter {
 			waits &&= this.renderer.holding;
 			if (!frameLoadsOnly(this.slots, frame)) this.record.markWarmUp(waits);
 		}
-		if (!building && frameAfter(frame, this.builtFrame)) {
+		// A frame that only loads never comes first: the frame builder reads the first number as a drawn
+		// frame, and from then on no frame waits for new pipelines.
+		const first = Atomics.load(this.slots, Slot.PipelinesBuilt) === 0;
+		const counts = !first || !frameLoadsOnly(this.slots, frame);
+		if (!building && counts && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
 			Atomics.store(this.slots, Slot.PipelinesBuilt, frame);
 			notifySlot(this.slots, Slot.PipelinesBuilt, this.wake);

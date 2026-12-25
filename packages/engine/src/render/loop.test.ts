@@ -247,6 +247,27 @@ describe('the render loop', () => {
 		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(3);
 	});
 
+	it('reports no pipelines built for frames that only load, until a frame of the device has drawn', () => {
+		const { control, metrics, slots, drawn, renderer } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		const show = (frame: number, loadsOnly: boolean) => {
+			Atomics.store(slots, Slot.LoadFrame0 + (frame & 1), loadsOnly ? frame : 0);
+			refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, frame));
+			return [Slot.PipelinesBuilt, Slot.FramePipelinesBuilt].map((slot) =>
+				Atomics.load(slots, slot),
+			);
+		};
+		expect(show(1, true)).toEqual([0, 1]);
+		expect(show(2, true)).toEqual([0, 2]);
+		expect(show(3, false)).toEqual([3, 3]);
+		expect(show(4, true)).toEqual([4, 4]);
+		// A new GPU device starts both counts again.
+		Atomics.store(slots, Slot.PipelinesBuilt, 0);
+		expect(show(5, true)).toEqual([0, 5]);
+		expect(show(6, false)).toEqual([6, 6]);
+		expect(drawn).toEqual([1, 2, 3, 4, 5, 6]);
+	});
+
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {
 		const { control, metrics, slots, drawn, builds, renderer } = setup();
 		loop = runRenderLoop(renderer, control, metrics, {});
