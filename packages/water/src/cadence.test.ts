@@ -97,6 +97,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 				return {
 					destroy: () => held.set(mesh, (held.get(mesh) as number) - 1),
 					setPosition() {},
+					setRenderOrder() {},
 					setVisible() {},
 				};
 			},

@@ -60,9 +60,20 @@ describe('the foam map', () => {
 		expect(foamMap(ctx, [{ ...stone, solid: 0.5 }], options).solid).toBe(true);
 		expect(Math.max(...green())).toBe(128);
 		// Flecks alone leave the channel empty, and the map does not ask the water to read it.
-		expect(foamMap(ctx, [stone], options).solid).toBe(false);
+		expect(foamMap(ctx, [{ ...stone, solid: 0 }], options).solid).toBe(false);
 		expect(Math.max(...green())).toBe(0);
 		expect(() => foamMap(ctx, [{ ...stone, solid: 2 }], options)).toThrow('solid foam share');
+	});
+
+	it('marks white water that needs a current for a stone that gives no share', () => {
+		const { ctx, texels } = fakeContext();
+		const most = (channel: number) =>
+			Math.max(...texels().data.filter((_, k) => k % 4 === channel));
+		expect(foamMap(ctx, [stone], options).solid).toBe(true);
+		expect([most(1), most(2)]).toEqual([0, 128]);
+		// A share that the stone gives holds in any water, so it leaves the other channel empty.
+		foamMap(ctx, [{ ...stone, solid: 0.5 }], options);
+		expect([most(1), most(2)]).toEqual([128, 0]);
 	});
 
 	it('scales a mark’s foam by its strength, and refuses one outside 0 to 1', () => {

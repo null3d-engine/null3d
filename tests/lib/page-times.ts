@@ -37,7 +37,9 @@ export interface RunReading {
 	times: ShardTimes[];
 }
 
-/** The reading of a CI run that `text` holds, or undefined when it holds no page times or a cut one. */
+/**
+ * The reading of a CI run that `text` holds, or undefined when it is cut or lacks a shard's times.
+ */
 export function wholeReading(text: string): RunReading | undefined {
 	let reading: Partial<RunReading> | null;
 	try {
@@ -49,7 +51,7 @@ export function wholeReading(text: string): RunReading | undefined {
 	const whole =
 		shards > 0 &&
 		Array.isArray(times) &&
-		times.length > 0 &&
+		times.length >= shards &&
 		times.every(
 			({ browser, pages }) =>
 				browser &&
