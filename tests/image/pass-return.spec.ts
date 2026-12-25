@@ -1,4 +1,5 @@
-// A full-screen pass and a custom effect go and come back with the same shader, on each GPU path.
+// A full-screen pass and a custom effect go and come back with the same shader, on each GPU path. So
+// does an effect that the engine joins with another one, in a group or in its last pass.
 // The engine frees the shader program of one that goes, so one that comes back needs a new program.
 // Each time that it shows, the picture must be the same as the first time.
 import { expect, test } from '@playwright/test';
@@ -12,7 +13,7 @@ interface ReturnResult {
 }
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
-	for (const kind of ['pass', 'effect'] as const)
+	for (const kind of ['pass', 'effect', 'group', 'fold'] as const)
 		test(`the ${kind} that comes back draws as it did before, on ${gpu}`, async ({ page }) => {
 			await page.goto(`pass-return.html?gpu=${gpu}&kind=${kind}`);
 			const result = await pageResult<ReturnResult>(page, 60_000);

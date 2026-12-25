@@ -767,3 +767,111 @@ fn a_pass_or_an_effect_that_comes_back_gets_a_new_pipeline() {
         passes_that_come_back_get_new_pipelines(webgl2);
     }
 }
+
+/// How the effects of a check draw as one: in a group of their own, or folded into the final pass.
+#[derive(Clone, Copy)]
+enum Joined {
+    Group,
+    Fold,
+}
+
+/// Two effects that join, of which the second goes and comes back, with a material whose end lets
+/// the engine free the joined pipeline and the second effect's. Another effect then takes the second
+/// one's place, with a joined shader of its own, while the first joined pipeline still lives. The
+/// effects draw alone until the joined pipeline of the present ones is built.
+fn joined_effects_draw_with_their_own_pipeline<B: FrameBuilder>(mut world: World<B>, how: Joined) {
+    const FIRST: u32 = PASS_TEMPLATE + 1;
+    const SECOND: u32 = PASS_TEMPLATE + 2;
+    const JOINED: u32 = PASS_TEMPLATE + 3;
+    const THIRD: u32 = PASS_TEMPLATE + 4;
+    const OTHER_JOINED: u32 = PASS_TEMPLATE + 5;
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    let mut templates = std::collections::HashMap::new();
+    // Records and replays a frame, and returns the effects' templates that it draws with.
+    let mut frame = |world: &mut World<B>| {
+        world.record(true);
+        let commands = world.commands();
+        mock.replay(world.renderer.list(world.frame).words())
+            .unwrap();
+        world.frame += 1;
+        let mut drawn: Vec<u32> = Vec::new();
+        for (op, o) in &commands {
+            match op {
+                Op::CreateRenderPipeline => {
+                    templates.insert(o[0], o[1]);
+                }
+                Op::SetPipeline => drawn.extend(templates.get(&o[0]).filter(|&&t| t >= FIRST)),
+                _ => {}
+            }
+        }
+        drawn
+    };
+    let effect = |template| Effect {
+        template,
+        depth: false,
+        bloom: None,
+        values: [0.0; EFFECT_FLOATS],
+        maps: EffectMaps::NONE,
+    };
+    let join = |world: &mut World<B>, template| {
+        let settings = world.renderer.settings_mut();
+        match how {
+            Joined::Group => settings.set_effect_group(0, 2, template),
+            Joined::Fold => settings.set_effect_fold(0, template),
+        }
+    };
+    // Runs frames until the effects draw with `template`, which `alone` draw before.
+    let mut settle = |world: &mut World<B>, alone: [u32; 2], template: u32| {
+        let mut waited = 0;
+        loop {
+            let drawn = frame(world);
+            if drawn == [template] {
+                break;
+            }
+            assert_eq!(drawn, alone, "the effects draw alone before they join");
+            waited += 1;
+            assert!(waited < 10, "the effects never joined");
+        }
+        waited
+    };
+    world.pipelines_built = 0;
+    let settings = world.renderer.settings_mut();
+    settings.set_effect(0, Some(effect(FIRST)));
+    settings.set_effect(1, Some(effect(SECOND)));
+    join(&mut world, JOINED);
+    settle(&mut world, [FIRST, SECOND], JOINED);
+    world.pipelines_built = u32::MAX;
+    for _ in 0..3 {
+        let materials = world.renderer.settings_mut().materials_mut();
+        let material = materials.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
+        settle(&mut world, [FIRST, SECOND], JOINED);
+        let settings = world.renderer.settings_mut();
+        settings.set_effect(1, None);
+        settings.materials_mut().destroy(material).unwrap();
+        join(&mut world, 0);
+        settle(&mut world, [FIRST, FIRST], FIRST);
+        let settings = world.renderer.settings_mut();
+        settings.set_effect(1, Some(effect(SECOND)));
+        join(&mut world, JOINED);
+        let waited = settle(&mut world, [FIRST, SECOND], JOINED);
+        assert!(waited > 0, "the second effect builds before the two join");
+    }
+    world
+        .renderer
+        .settings_mut()
+        .set_effect(1, Some(effect(THIRD)));
+    join(&mut world, OTHER_JOINED);
+    let waited = settle(&mut world, [FIRST, THIRD], OTHER_JOINED);
+    assert!(waited > 0, "the third effect builds before the two join");
+}
+
+#[test]
+fn joined_effects_never_draw_with_a_pipeline_that_is_gone_or_of_other_effects() {
+    for how in [Joined::Group, Joined::Fold] {
+        for antialias in [Antialias::None, Antialias::Msaa] {
+            let (webgpu, webgl2) = worlds(antialias);
+            joined_effects_draw_with_their_own_pipeline(webgpu, how);
+            joined_effects_draw_with_their_own_pipeline(webgl2, how);
+        }
+    }
+}
