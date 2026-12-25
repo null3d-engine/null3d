@@ -116,9 +116,8 @@ that darkens itself.
    place of the sprite batch that picked one frame. The color atlas is sRGB, and its alpha holds
    the coverage. The surface atlas is linear. Red and green hold the normal's octahedral code. Blue
    holds the point's depth from the view's front to its back. Alpha holds the distance from the
-   view's outline (decision 16). Mip levels
-   stay off. A mip level mixes the cells beside it, and the cards draw past the range where a cell's
-   detail matters. No texel holds a roughness. The bake gives the cards one roughness: the parts'
+   view's outline (decision 16). Both carry mip levels, and decision 20 sets how far down a card
+   reads them. No texel holds a roughness. The bake gives the cards one roughness: the parts'
    roughness, each weighted by the share of the views that it covers. A crown of glossy leaves then
    keeps the share of the sun that its highlights take, where a fully matte card is darker in the
    sun than its mesh.

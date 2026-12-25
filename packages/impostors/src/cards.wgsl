@@ -99,14 +99,15 @@ fn cellDirection(cell: vec2f, cells: vec2f) -> vec3f {
     return normalize(vec3f(x, max(y, 0.0), z));
 }
 
-/// The fewest pixels a side that a cell may have at the atlas level that a read takes. A far card reads
-/// a smaller level, so a leaf that catches the sun does not show as a lone bright pixel. A smaller
-/// cell thins the crown's outline and mixes with the cells beside it.
+/// The fewest pixels a side that a cell may have at the atlas level that a read takes. A far card
+/// reads a smaller level, so a leaf that catches the sun does not show as a lone bright pixel. A
+/// smaller cell thins the crown's outline.
 const SMALLEST_CELL: f32 = 32.0;
 
 /// Where a cell's picture holds the card's point in the atlas, the point's steps across the screen
-/// there, no longer than `SMALLEST_CELL` allows, which the reads take as their gradients, 1 where the picture holds the point at all, or 0
-/// past its edge, and the direction that the picture was drawn from.
+/// there, short enough to stay off the levels that thin the outline, which the reads take as their
+/// gradients, 1 where the picture holds the point at all, or 0 past its edge, and the direction that
+/// the picture was drawn from.
 struct Read {
     at: vec2f,
     gx: vec2f,
