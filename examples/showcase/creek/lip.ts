@@ -43,7 +43,7 @@ const LEVELS = [
 /** How far the far mesh strays from the near one, in meters, which sets where it takes over. */
 const FAR_ERROR = 0.015;
 /** Linear colors of the lip's rock: wet and near black in the hollows, a dark warm grey on the ribs. */
-const WET = { deep: [0.03, 0.03, 0.027], proud: [0.105, 0.1, 0.086] } as const;
+const WET = { deep: [0.02, 0.02, 0.0185], proud: [0.062, 0.06, 0.053] } as const;
 
 const noise = new Noise(97);
 /** Rounds a height to steps, with a short slope between two of them, so their edges look worn. */

@@ -1,20 +1,13 @@
 // The garden's finest cover: short sedge in tufts along the creek's banks, where the camera runs
 // low, and the leaves that the maples have dropped, in loose carpets on the ground under their
-// crowns, with the pines' dry needles, low grass and small stones between them. The sedge is the grass add-on's,
-// in the garden's own wind. The leaves and the needles are decals: one scatter of each, made in code,
+// crowns, with the pines' dry needles, low grass and small stones between them. Both grasses are the
+// grass add-on's, in the garden's own wind. The leaves and the needles are decals: one scatter of each, made in code,
 // which each maple lays down in its own color.
-import {
-	type Material,
-	math,
-	type PerspectiveCamera,
-	type Quat,
-	type SketchContext,
-} from '@null3d/engine';
-import { createGrass, swayDistanceFor } from '@null3d/grass';
+import { math, type PerspectiveCamera, type Quat, type SketchContext } from '@null3d/engine';
+import { createGrass, type GrassOptions, swayDistanceFor } from '@null3d/grass';
 import type { Wind } from '@null3d/wind';
 import { markPlant } from '../../lib/layers';
 import { Noise, random, rock } from '../../lib/procedural';
-import { grassTuft } from './fronds';
 import { gardenPlaces } from './garden';
 import {
 	GRAVEL,
@@ -32,8 +25,6 @@ import {
 	anchorsOf,
 	bare,
 	type MapleColor,
-	type PartLevels,
-	partTriangles,
 	SEED,
 	SIZES,
 	type Spot,
@@ -83,40 +74,99 @@ export function sedgeGrows(x: number, z: number): boolean {
 	return onTop(x, z) && !bare(x, z);
 }
 
-/** The sedge, and what a frame changes on it. */
-export interface Sedge {
+/**
+ * The low grass: the tufts at High, their color, the size of a tuft in blades, the segments of each
+ * blade, the meters between two clumps, how far from a trunk, a rock or a shrub it stays thick, how
+ * large its patches in the open are, and how large the gaps between its clumps are, all in meters.
+ */
+const LOW_GRASS = {
+	tufts: 3200,
+	color: '#4f6426',
+	blades: 9,
+	segments: 2,
+	clump: 0.32,
+	near: 1.5,
+	patch: 3.4,
+	gap: 0.55,
+} as const;
+/** The square that holds the whole garden. */
+const GARDEN = { x: 0, z: 0, size: 56 } as const;
+
+/**
+ * Says where the low grass grows: thick about the trunks, the rocks and the shrubs, and in thin
+ * patches between, on open ground.
+ */
+export function lowGrassGrows({ trees, plants }: Valley): (x: number, z: number) => boolean {
+	const anchors = anchorsOf(trees, plants);
+	return (x, z) => {
+		if (!onTop(x, z) || bare(x, z)) return false;
+		let close = 0;
+		for (const anchor of anchors) {
+			const gap = Math.hypot(x - anchor.x, z - anchor.z) - anchor.r;
+			if (gap < 0) return false;
+			close = Math.max(close, 1 - gap / LOW_GRASS.near);
+		}
+		const patch = math.smoothstep(
+			patches.value2(x / LOW_GRASS.patch + 9, z / LOW_GRASS.patch),
+			0.1,
+			0.6,
+		);
+		const share = 0.8 * close * (0.4 + 0.6 * patch) + 0.22 * patch;
+		return 0.5 + 0.9 * patches.value2(x / LOW_GRASS.gap, z / LOW_GRASS.gap + 31) < share;
+	};
+}
+
+/** The garden's grasses, and what a frame changes on them. */
+export interface Grasses {
 	/** Gives the blades the wind's newest state, once the camera stands. */
 	update(): void;
 	/** Draws the quality preset's share. */
 	fit(): void;
 }
 
-/** Grows the sedge on the creek's banks. */
-export async function createSedge(
+/** Grows the sedge on the creek's banks and the low grass in the garden. */
+export async function createGrasses(
 	ctx: SketchContext,
+	valley: Valley,
 	wind: Wind,
 	camera: PerspectiveCamera,
-): Promise<Sedge> {
-	const beds = await Promise.all(
-		SEDGE_SQUARES.map((area, k) =>
-			createGrass(ctx, {
-				height: groundHeight,
+): Promise<Grasses> {
+	const swayDistance = () => swayDistanceFor(ctx.quality.preset);
+	const grow = (
+		bed: Pick<GrassOptions, 'area' | 'count' | 'seed' | 'color' | 'mask'> & Partial<GrassOptions>,
+	) =>
+		createGrass(ctx, {
+			height: groundHeight,
+			// A sedge's blade keeps its width over most of its length, then tapers to a point.
+			blade: { widthAt: (t) => 0.011 * Math.sqrt(1 - t ** 3), fold: 20 },
+			wind: wind.field,
+			sway: SEDGE.sway,
+			swayDistance: swayDistance(),
+			camera,
+			...bed,
+		});
+	const beds = await Promise.all([
+		...SEDGE_SQUARES.map((area, k) =>
+			grow({
 				area,
 				count: SEDGE.tufts,
 				seed: 61 + k,
 				blades: 11,
-				segments: 3,
 				mask: sedgeGrows,
-				// A sedge's blade keeps its width over most of its length, then tapers to a point.
-				blade: { widthAt: (t) => 0.011 * Math.sqrt(1 - t ** 3), fold: 20 },
 				color: SEDGE.color,
-				wind: wind.field,
-				sway: SEDGE.sway,
-				swayDistance: swayDistanceFor(ctx.quality.preset),
-				camera,
 			}),
 		),
-	);
+		grow({
+			area: GARDEN,
+			count: LOW_GRASS.tufts,
+			seed: SEED + 29,
+			blades: LOW_GRASS.blades,
+			segments: LOW_GRASS.segments,
+			clump: LOW_GRASS.clump,
+			mask: lowGrassGrows(valley),
+			color: LOW_GRASS.color,
+		}),
+	]);
 	return {
 		update() {
 			for (const bed of beds) bed.setWindLayer(wind.field);
@@ -124,7 +174,7 @@ export async function createSedge(
 		fit() {
 			for (const bed of beds) {
 				bed.fit(ctx.quality.preset);
-				bed.setSwayDistance(swayDistanceFor(ctx.quality.preset));
+				bed.setSwayDistance(swayDistance());
 			}
 		},
 	};
@@ -414,111 +464,6 @@ export function groundStones(): { x: number; z: number; size: number; turn: numb
 		}
 	}
 	return stones;
-}
-
-/**
- * The low grass: the side of the grid's cell that holds one tuft in meters, how far from a trunk, a
- * rock or a shrub it stays thick, how large its patches in the open are, how high a tuft stands in
- * meters, the shapes that it comes in, and how far the simple tuft strays from the full one.
- */
-const LOW_GRASS = {
-	spacing: 0.3,
-	near: 1.5,
-	patch: 3.4,
-	height: [0.1, 0.3],
-	shapes: 3,
-	error: 0.02,
-} as const;
-
-/** One tuft of low grass: its place, its turn about up and its height. */
-export interface Tuft {
-	readonly x: number;
-	readonly y: number;
-	readonly z: number;
-	readonly turn: number;
-	readonly height: number;
-}
-
-/** Places the low grass: thick about the trunks, the rocks and the shrubs, and in thin patches between. */
-export function lowGrass({ trees, plants }: Valley): Tuft[] {
-	const next = random(SEED + 29);
-	const anchors = anchorsOf(trees, plants);
-	const tufts: Tuft[] = [];
-	const [least, most] = LOW_GRASS.height;
-	for (let gx = -28; gx < 28; gx += LOW_GRASS.spacing)
-		for (let gz = -28; gz < 28; gz += LOW_GRASS.spacing) {
-			const x = gx + next() * LOW_GRASS.spacing;
-			const z = gz + next() * LOW_GRASS.spacing;
-			const [chance, turn, tall] = [next(), next() * Math.PI * 2, next()];
-			if (!onTop(x, z) || bare(x, z)) continue;
-			let close = 0;
-			for (const anchor of anchors) {
-				const gap = Math.hypot(x - anchor.x, z - anchor.z) - anchor.r;
-				if (gap < 0) close = -1;
-				if (close < 0) break;
-				close = Math.max(close, 1 - gap / LOW_GRASS.near);
-			}
-			if (close < 0) continue;
-			const patch = math.smoothstep(
-				patches.value2(x / LOW_GRASS.patch + 9, z / LOW_GRASS.patch),
-				0.1,
-				0.6,
-			);
-			if (chance > 0.75 * close * (0.4 + 0.6 * patch) + 0.25 * patch) continue;
-			const height = least + (most - least) * (0.55 * tall + 0.45 * Math.max(close, 0));
-			tufts.push({ x, y: groundHeight(x, z), z, turn, height });
-		}
-	return tufts;
-}
-
-/** A tuft's levels, at a height of one meter, as the ground cover's triangle budget reads them. */
-export const TUFT_LEVELS: PartLevels = {
-	triangles: [85, 6],
-	errors: [LOW_GRASS.error],
-	nodeScale: 1,
-	offset: [0, 0.4, 0],
-	radius: 0.9,
-};
-
-/** The triangles that the low grass draws from the opening camera, at its levels. */
-export const grassTriangles = (tufts: readonly Tuft[]): number =>
-	tufts.reduce(
-		(sum, { x, y, z, turn, height }) =>
-			sum + partTriangles(TUFT_LEVELS, { x, y, z, yaw: turn, size: height }),
-		0,
-	);
-
-/** Grows the low grass in the garden's wind material. */
-export function createLowGrass(ctx: SketchContext, valley: Valley, material: Material): void {
-	const next = random(SEED + 31);
-	const tufts = lowGrass(valley);
-	for (let shape = 0; shape < LOW_GRASS.shapes; shape++) {
-		const mine = tufts.filter((_, k) => k % LOW_GRASS.shapes === shape);
-		const mesh = ctx.geometry.fromArrays({ ...grassTuft(shape), levels: false });
-		// The level switches at once: a shared band would dot a tuft while the camera rests in it.
-		mesh.setLevels(
-			[
-				{
-					mesh: ctx.geometry.fromArrays({ ...grassTuft(shape, 1), levels: false }),
-					error: LOW_GRASS.error,
-				},
-			],
-			{ fade: false },
-		);
-		const batch = ctx.scene.createInstances(mesh, mine.length, {
-			material,
-			receiveShadows: true,
-			colors: true,
-		});
-		mine.forEach(({ x, y, z, turn, height }, row) => {
-			const shade = 0.75 + 0.5 * next();
-			batch.positions.set([x, y - 0.01, z], row * 3);
-			batch.rotations.set([0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], row * 4);
-			batch.scales.set([height, height, height], row * 3);
-			batch.colors?.set([shade * (0.9 + 0.3 * next()), shade, shade * 0.9, 1], row * 4);
-		});
-		markPlant(batch).markDirty();
-	}
 }
 
 /**

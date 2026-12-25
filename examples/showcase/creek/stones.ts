@@ -139,12 +139,12 @@ export interface MossTones {
 }
 
 /** Linear colors of the stones: dark, wet volcanic rock, and the yellow-olive moss that caps them. */
-const STONE_TONES: MossTones = { stone: [0.09, 0.084, 0.074], moss: [0.09, 0.1, 0.022] };
+const STONE_TONES: MossTones = { stone: [0.06, 0.057, 0.051], moss: [0.07, 0.086, 0.021] };
 /**
  * The linear color of moss on a mesh that wears the rock texture, which darkens and warms it: it
  * stands lighter and greener than it draws, so it draws as light as the ground's moss.
  */
-export const TEXTURED_MOSS = [0.135, 0.125, 0.04] as const;
+export const TEXTURED_MOSS = [0.086, 0.1, 0.03] as const;
 
 /**
  * Gives a rock's vertices colors: flecked stone, and moss where the rock faces up, in the creek's

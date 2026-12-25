@@ -3,7 +3,6 @@
 // the statue. The ground cover is held to each mask through that mask's own function, not through
 // the rule that places it, so a mask dropped from the rule fails here; and to its budget.
 import { expect, test } from 'bun:test';
-import { grassTriangles, lowGrass } from './cover';
 import { gardenPlaces, terraceStones } from './garden';
 import {
 	alongFlight,
@@ -61,7 +60,8 @@ const models = (() => {
 
 test('each tree stands at its scale, on growing ground, seated, clear of the rocks, its trunk off the steps', () => {
 	// Every pine of the list stands: none is dropped for the camera's route.
-	expect(valley.trees.filter((tree) => tree.kind !== 'maple').length).toBe(TREES.length);
+	const pines = valley.trees.slice(0, TREES.length);
+	expect(pines.map(({ kind }) => kind)).toEqual(TREES.map(([, , , kind]) => kind));
 	TREES.forEach(([label, , , kind, size], k) => {
 		const tree = valley.trees[k] as Spot;
 		const at = `${label}, the ${kind} at ${tree.x}, ${tree.z}`;
@@ -169,8 +169,7 @@ test('no tree or plant stands in the opening view of the statue, read along samp
 });
 
 test('every maple stands near its mapped place, at about its mapped width, seated and clear', () => {
-	const maples = valley.trees.filter((tree) => tree.kind === 'maple');
-	expect(maples).toHaveLength(MAPLE_SPOTS.length);
+	const maples = valley.trees.slice(TREES.length, TREES.length + MAPLE_SPOTS.length);
 	MAPLE_SPOTS.forEach(([label, x, z, color, width], k) => {
 		const maple = maples[k] as Spot;
 		const at = `${label}, the ${color} maple at ${maple.x.toFixed(1)}, ${maple.z.toFixed(1)}`;
@@ -190,6 +189,33 @@ test('every maple stands near its mapped place, at about its mapped width, seate
 			).toBeGreaterThan(model.reach + TRUNK * maple.size);
 		expect(onSteps(maple.x, maple.z), `${at}: its trunk on the steps`).toBe(false);
 	});
+});
+
+test('a wood of three sizes closes in behind the creek, rooted clear of the models and the steps', () => {
+	const mapped = valley.trees.slice(0, TREES.length + MAPLE_SPOTS.length);
+	const wood = valley.trees.slice(mapped.length);
+	expect(wood.length, 'the trees of the wood').toBeGreaterThanOrEqual(mapped.length * 0.8);
+	const widths = wood.map(({ kind, size }) => SIZES[kind].reach * 2 * size);
+	for (const [from, to] of [
+		[0, 3.2],
+		[3.2, 4.7],
+		[4.7, 7],
+	] as const)
+		expect(
+			widths.filter((width) => width > from && width <= to).length,
+			`the crowns from ${from} to ${to} m wide`,
+		).toBeGreaterThanOrEqual(5);
+	for (const { kind, x, y, z, size } of wood) {
+		const at = `the wood's ${kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`;
+		expect(z, `${at}: behind the creek`).toBeLessThan(streamZ(x));
+		expect(y - groundHeight(x, z), `${at} over the ground`).toBeLessThan(0);
+		for (const model of models)
+			expect(
+				Math.hypot(x - model.x, z - model.z),
+				`${at}: its trunk into ${model.kind}`,
+			).toBeGreaterThan(model.reach + TRUNK * size);
+		expect(onSteps(x, z), `${at}: its trunk on the steps`).toBe(false);
+	}
 });
 
 /** How far a plant's leaves rest on the ground about its middle, as a share of its whole reach. */
@@ -255,15 +281,14 @@ test("the ground cover holds the planting map's kinds within its triangle budget
 	expect(counts['autumn-clump']).toBeGreaterThanOrEqual(35);
 	expect(counts['moss-cushion']).toBeGreaterThanOrEqual(30);
 	const { full, drawn } = groundTriangles(valley.plants);
-	const tufts = lowGrass(valley);
 	const picture = groundTriangles(valley.plants, undefined, 752);
 	console.log(
 		`the ground cover: ${full} triangles at its finest level; drawn at ${LEVEL_RULER} pixels ` +
-			`high, High's 1 pixel: ${drawn}, and ${grassTriangles(tufts)} in ${tufts.length} tufts; at the pictures' 752: ${picture.drawn}`,
+			`high, High's 1 pixel: ${drawn}; at the pictures' 752: ${picture.drawn}`,
 	);
 	expect(
-		drawn + grassTriangles(tufts),
-		`the ground cover and the low grass drawn at ${LEVEL_RULER} pixels high, High's 1 pixel`,
+		drawn,
+		`the ground cover drawn at ${LEVEL_RULER} pixels high, High's 1 pixel`,
 	).toBeLessThanOrEqual(GROUND_BUDGET);
 	expect(drawn).toBeLessThan(full);
 });

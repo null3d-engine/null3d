@@ -80,7 +80,7 @@ const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
 const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
 /// A boulder's bare stone.
-const BOULDER_TONE: vec3f = vec3f(0.109, 0.102, 0.089);
+const BOULDER_TONE: vec3f = vec3f(0.068, 0.0645, 0.0575);
 /// The moss on a boulder, as green as the ground's round it.
 const GREENER: vec3f = vec3f(0.098, 0.118, 0.03);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);

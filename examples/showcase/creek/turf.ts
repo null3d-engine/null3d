@@ -33,8 +33,8 @@ const ROOTS = { perMeter: 3.2, length: [0.25, 1.1], width: 0.012 } as const;
 /** Linear colors of the hanging grass, from fresh to straw, and of the roots. */
 const GRASS = [
 	[0.075, 0.09, 0.02],
-	[0.12, 0.115, 0.034],
-	[0.2, 0.155, 0.065],
+	[0.082, 0.096, 0.028],
+	[0.15, 0.13, 0.05],
 ] as const;
 const ROOT = [0.07, 0.048, 0.03] as const;
 
