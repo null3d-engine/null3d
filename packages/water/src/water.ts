@@ -250,6 +250,7 @@ export interface Water {
 	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z. An
 	 * `out` of six also takes what a view needs to work out the surface near the point: the height
 	 * factor of the long waves there, then the height and the phase of the wave that the wind lifts.
+	 * An `out` of seven ends with 1 where a body of water covers the point, and 0 where none does.
 	 * The lists carry the fractions, so a call that the browser does not inline boxes none.
 	 */
 	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
@@ -775,6 +776,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		}
 		heightAt(place, out);
 		for (let k = 0; k < 3; k++) out[3 + k] = lift[k] as number;
+		out[6] = owner ? 1 : 0;
 	};
 	return {
 		level,

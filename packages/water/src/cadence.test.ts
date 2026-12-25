@@ -697,6 +697,25 @@ describe('the water at a point', () => {
 		water.destroy();
 	});
 
+	it('says whether a body of water covers the point', () => {
+		const water = waterOn(fakeContext('medium'), {
+			shapes: {
+				kind: 'river',
+				middle: [
+					[0, 0],
+					[10, 0],
+				],
+				halfWidth: 2,
+			},
+		});
+		const sample = new Float64Array(7);
+		water.sampleAt([5, 0.5, 0], sample);
+		expect(sample[6]).toBe(1);
+		water.sampleAt([5, 30, 0], sample);
+		expect(sample[6]).toBe(0);
+		water.destroy();
+	});
+
 	it('reads a shape’s own current from its list form, with no tuple', () => {
 		const context = fakeContext('medium');
 		let calls = 0;

@@ -260,8 +260,9 @@ swimmer floats and drifts with the water under it. Where a river meets a lake, `
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
 A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
 and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
-factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions, so the call allocates
-nothing.
+factor, and the height and the phase of the swell that the wind lifts. An `out` of seven ends with 1
+where a body covers the point, and 0 where none does. The lists carry the fractions, so the call
+allocates nothing.
 
 The height is exact at the mesh's vertices. Between two vertices the surface draws a flat triangle,
 which cuts across the short waves. So a buoy can stand a little above or below the drawn water. A
@@ -299,7 +300,7 @@ those two values do not apply here.
 ## The view from under the water
 
 `createUnderwater(ctx, camera, water, options)` adds an effect while the camera is near or under the
-water's surface, and removes it when the camera rises. The effect reads each pixel's line of sight
+water's surface, and removes it when the camera rises or leaves the water's outline. The effect reads each pixel's line of sight
 from the camera's near plane. A camera half under the water then splits the picture at the
 waterline.
 It bends the light with the current's slow wobble, plays caustics over the bed, and swallows the
