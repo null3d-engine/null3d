@@ -3,6 +3,7 @@
 // They all copy the garden's boulder models. The pebbles are made in code; they are small and lie
 // under the water, so they cast none.
 import {
+	type InstanceBatch,
 	type Material,
 	type MeshArrays,
 	math,
@@ -12,7 +13,7 @@ import {
 	type SketchContext,
 } from '@null3d/engine';
 import { type Part, placedTurned } from '../../lib/blender-models';
-import { Noise, random, within } from '../../lib/procedural';
+import { Noise, random, rock, within } from '../../lib/procedural';
 import {
 	bearingOf,
 	fromStream,
@@ -29,6 +30,7 @@ import {
 	WATER,
 } from './land';
 import {
+	bankRock,
 	boulderCaster,
 	boulderRock,
 	castInside,
@@ -182,6 +184,127 @@ export function mossy(
 	return withColors(arrays, colors);
 }
 
+/** The linear color of a broken stone's rock: near black, as the concept's cliff and banks are. */
+const BROKEN_TONE = [0.042, 0.0385, 0.0345] as const;
+/**
+ * A broken stone: how many flat faces cut it, how near its middle they lie, how far a corner may stand
+ * out, how rough its faces are, and how high it stands for its width.
+ */
+const BROKEN = { faces: 15, cut: [0.6, 0.95], corner: 1.2, rough: 0.09, high: 0.72 } as const;
+
+/** The noise that roughens a broken stone's faces. */
+const roughness = new Noise(53);
+
+/** The arrays of a broken stone: a ball that flat faces have cut at every slant, with sharp corners. */
+export function brokenStone(seed: number): MeshArrays {
+	const next = random(seed);
+	const cuts = Array.from({ length: BROKEN.faces }, () => {
+		const up = 2 * next() - 1;
+		const turn = next() * Math.PI * 2;
+		const level = Math.sqrt(1 - up * up);
+		const away = math.lerp(...BROKEN.cut, next());
+		return [level * Math.cos(turn), up, level * Math.sin(turn), away] as const;
+	});
+	const ball = rock(seed, 4, [1, 1, 1], 0);
+	const positions = ball.positions as Float32Array;
+	for (let v = 0; v < positions.length; v += 3) {
+		const [px, py, pz] = [
+			positions[v] as number,
+			positions[v + 1] as number,
+			positions[v + 2] as number,
+		];
+		const size = Math.hypot(px, py, pz);
+		const [x, y, z] = [px / size, py / size, pz / size];
+		let reach: number = BROKEN.corner;
+		for (const [nx, ny, nz, away] of cuts) {
+			const toward = x * nx + y * ny + z * nz;
+			if (toward > 0) reach = Math.min(reach, away / toward);
+		}
+		reach *= 1 + BROKEN.rough * roughness.fbm3(x * 3 + seed, y * 3, z * 3, 4);
+		positions.set([x * reach, y * reach * BROKEN.high, z * reach], v);
+	}
+	return ball;
+}
+
+/** The ground's height under a stone, halfway to the lowest that its foot reaches, so none shows air below it. */
+function lowGround(x: number, z: number, size: number): number {
+	const foot = 0.7 * size;
+	const lowest = Math.min(
+		groundHeight(x - foot, z),
+		groundHeight(x + foot, z),
+		groundHeight(x, z - foot),
+		groundHeight(x, z + foot),
+	);
+	return (groundHeight(x, z) + lowest) / 2;
+}
+
+/** Where a broken stone stands: its middle, its turn about the vertical in radians, and its size. */
+export interface BrokenPlace {
+	readonly x: number;
+	readonly y: number;
+	readonly z: number;
+	readonly turn: number;
+	readonly size: number;
+}
+
+/**
+ * Stands broken stones that wear moss as copies of a few shapes, by turns. Each is turned, leant and stretched
+ * on its own, so no two show the same side.
+ */
+export function standBroken(
+	{ scene, geometry }: Pick<SketchContext, 'scene' | 'geometry'>,
+	places: readonly BrokenPlace[],
+	material: Material,
+	{
+		seed,
+		shapes,
+		cover,
+		sides,
+		lean,
+		next,
+	}: {
+		/** The seed of the first shape, and how many shapes there are. */
+		readonly seed: number;
+		readonly shapes: number;
+		/** How far down the moss covers a stone, from 0 to 1. */
+		readonly cover: number;
+		/** The least and the most that each side is stretched, and the most that a stone leans. */
+		readonly sides: readonly [number, number];
+		readonly lean: number;
+		readonly next: () => number;
+	},
+): void {
+	if (places.length < shapes) return;
+	const batches = Array.from({ length: shapes }, (_, shape) =>
+		scene.createInstances(
+			geometry.fromArrays(
+				mossy(brokenStone(seed + shape), seed + shape + 1, cover, {
+					stone: BROKEN_TONE,
+					moss: TEXTURED_MOSS,
+				}),
+			),
+			places.filter((_, k) => k % shapes === shape).length,
+			{ material, castShadows: true, receiveShadows: true },
+		),
+	);
+	const side = () => math.lerp(sides[0], sides[1], next());
+	places.forEach(({ x, y, z, turn, size }, k) => {
+		const batch = batches[k % shapes] as InstanceBatch;
+		const row = Math.floor(k / shapes);
+		batch.positions.set([x, y, z], row * 3);
+		// The turn about the vertical, then a lean about a level axis.
+		const tip = lean * (next() - 0.5);
+		const [turned, straight] = [Math.sin(turn / 2), Math.cos(turn / 2)];
+		const [tipped, upright] = [Math.sin(tip), Math.cos(tip)];
+		batch.rotations.set(
+			[tipped * straight, upright * turned, -tipped * turned, upright * straight],
+			row * 4,
+		);
+		batch.scales.set([size * side(), size * side(), size * side()], row * 3);
+	});
+	for (const batch of batches) batch.markDirty();
+}
+
 /** How far from each lip the rocks stop, in meters, so the lips stay clear for the falls. */
 const LIP_CLEAR = 1.2;
 /**
@@ -229,7 +352,7 @@ export function lipStones(lip: number): LipStone[] {
 			along,
 			size,
 			top,
-			foot: WATER + top - size * (BANK.modelTop[0] + LIP_STONES.foot),
+			foot: WATER + top - size * (MODELS.top[0] + LIP_STONES.foot),
 		};
 	});
 }
@@ -286,24 +409,42 @@ const BOULDERS = {
 /** The stretch of the creek where the route's dip glides under the water, along its north half. */
 const DIP_REACH = [2.5, 19] as const;
 /**
- * The bank stones' smallest and largest size, and how close they stand, as a share of their size,
- * so each overlaps the last; how far each sinks into the bank, as a share of its size, from least
- * to most, so their tops stand uneven; how far each tips, in radians at the most; the half width
- * of each finished rock model at its own size, largest boulder first, which sets its scale; and
- * each model's height as a share of that half width; the shares of the row that the largest and the
- * middle boulder take, the rest being bank stones; and the size of the near bank's row beside the far
- * one's.
+ * The finished boulder models that the rocks in the current copy, largest first: the half width of
+ * each at its own size, which sets its scale, and its height as a share of that half width.
+ */
+const MODELS = { half: [2.7, 1.8, 0.9], top: [1.44, 1.28, 0.96] } as const;
+/**
+ * The rows of cut stones along both banks: the smallest and largest size, and the power that makes
+ * small ones the most common; how close they stand, as a share of their size; the share of stones that
+ * a gap follows, where the moss runs down to the water, and the gap's width in meters; how far
+ * across the bank a stone may stand, in half widths of the creek; the size of the near bank's row
+ * beside the far one's; how far a stone's middle stands over the ground, as a share of its size, from the
+ * most to the least; how many shapes they take, by turns; how far each side may be stretched; and how far
+ * one leans, in radians.
  */
 const BANK = {
-	size: [0.32, 0.95],
-	spacing: 1.3,
-	sink: [0.12, 0.4],
-	tilt: 0.35,
-	modelHalf: [2.7, 1.8, 0.9],
-	modelTop: [1.44, 1.28, 0.96],
-	mix: [0.08, 0.2],
-	near: 0.65,
+	size: [0.3, 1.2],
+	small: 2.4,
+	spacing: 1.35,
+	gap: { share: 0.2, width: [0.5, 1.5] },
+	across: [1.02, 1.2],
+	near: 0.7,
+	stands: [0.13, -0.16],
+	shapes: 3,
+	sides: [0.75, 1.3],
+	lean: 0.7,
 } as const;
+/** The cut stones on the gravel's moss islands and beside the garden's large boulder: x, z and size. */
+const ISLAND_STONES: readonly (readonly [number, number, number])[] = [
+	[-7, 4.6, 0.62],
+	[-6.5, 5.3, 0.3],
+	[-11.9, 4, 0.5],
+	[-3.9, 5.8, 0.6],
+	[-3.2, 6.4, 0.3],
+	[1.1, 4.9, 0.72],
+	[1.5, 5.8, 0.36],
+	[7.2, 7.4, 0.42],
+];
 /**
  * The riffles, where rocks stand across the current and break it into foam: the x of each, how far
  * along the creek its rocks spread, how many stand in it, and the share of the creek's width they
@@ -346,7 +487,7 @@ const EAST_BANK: readonly (readonly [number, number, number])[] = [
 export const insideRim = (x: number, z: number, margin: number) =>
 	Math.hypot(x, z) < rimRadius(bearingOf(x, z)) - margin;
 
-/** What a stone is: one of the rounded row along a bank, or a broken one in or by the current. */
+/** What a stone is: a cut one on a bank or in the garden, or a rounder one in or by the current. */
 export type StoneKind = 'bank' | 'broken';
 
 /** One stone: its place, its size and its kind. */
@@ -364,8 +505,8 @@ export interface StonePlace {
 let rockList: readonly StonePlace[] | undefined;
 
 /**
- * Where rocks stand, found once: a continuous row of rounded stones along each bank, touching each other; broken
- * stones in the current and across the riffles; and at each lip, rock shoulders either
+ * Where rocks stand, found once: runs of cut stones along each bank and on the gravel's islands; rounder
+ * ones in the current and across the riffles; and at each lip, rock shoulders either
  * side of the narrowed creek, with stones in it where the water piles up white before it drops.
  * Every rock stands wholly inside the rim, but for the few that part the water on the lips' edges.
  */
@@ -375,7 +516,8 @@ export function rockPlaces(): readonly StonePlace[] {
 }
 
 function placeRocks(): StonePlace[] {
-	const next = random(41);
+	const next = random(3136449491);
+	const bank = random(97);
 	const places: StonePlace[] = [];
 	const add = (x: number, across: number, size: number, kind: StoneKind, wake = 1) => {
 		const z = streamZ(x) + across * streamHalf(x);
@@ -383,17 +525,19 @@ function placeRocks(): StonePlace[] {
 	};
 	const from = LIPS.west + LIP_CLEAR;
 	const to = LIPS.east - LIP_CLEAR;
-	// The rows along both banks, at the water's edge, each stone beside the last.
+	// The rows along both banks, at the water's edge: broken stones of every size, in runs with gaps.
 	for (const side of [-1, 1]) {
-		let x = from + next() * 0.3;
+		let x = from + bank() * 0.3;
 		while (x < to) {
-			const size = BANK.size[0] + (BANK.size[1] - BANK.size[0]) * next();
+			const size = math.lerp(BANK.size[0], BANK.size[1], bank() ** BANK.small);
 			// The near row is lower, so the opening view sees the water over it.
 			const low = side > 0 ? BANK.near : 1;
-			add(x, side * (1.06 + 0.12 * (next() - 0.5)), size * low, 'bank');
+			add(x, side * math.lerp(BANK.across[0], BANK.across[1], bank()), size * low, 'bank');
 			x += size * BANK.spacing;
+			if (bank() < BANK.gap.share) x += math.lerp(BANK.gap.width[0], BANK.gap.width[1], bank());
 		}
 	}
+	for (const [x, z, size] of ISLAND_STONES) places.push({ x, z, size, kind: 'bank', wake: 0 });
 	for (let k = 0; k < IN_CURRENT; k++) {
 		const x = from + (to - from) * next();
 		// Where the camera's dip glides along the creek's north half, the stones keep to the south.
@@ -779,7 +923,7 @@ export function createStones(
 					part,
 					[x, y, z],
 					turn,
-					size / (BANK.modelHalf[model] as number),
+					size / (MODELS.half[model] as number),
 				);
 				batch.positions.set(position, row * 3);
 				batch.rotations.set(rotation, row * 4);
@@ -795,10 +939,8 @@ export function createStones(
 		return pick < mix[0] ? 0 : pick < mix[1] ? 1 : 2;
 	};
 
-	// The rocks in the current and at the lips, and the bank row, which is mostly the bank stone, with now and then a small copy
-	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
-	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned rock and moss of
-	// the stream's stones, so both read as one stone.
+	// The rocks in the current and at the lips are copies of the boulders, each as wide as the stone it
+	// stands for and tipped a little.
 	const stone = boulderRock(materials, scans);
 	/** The ripples' light on the stones, written in place, so a change of hour allocates nothing. */
 	const light = { ripples: 0 };
@@ -808,23 +950,27 @@ export function createStones(
 			const ground = groundHeight(place.x, place.z);
 			// A large rock lies deeper, so the water meets it above the hollows of its foot.
 			const deeper = model === 0 ? math.clamp(place.over - ROCKS.proud, 0, ROCKS.deeper) : 0;
-			const y = ground - deeper + place.size * (place.crown - (BANK.modelTop[model] as number));
+			const y = ground - deeper + place.size * (place.crown - (MODELS.top[model] as number));
 			return { ...place, model, y, tilt: ROCKS.tilt };
 		});
 		standCopies(models, broken, stone);
-		const bank = places
-			.filter((place) => place.kind === 'bank')
-			.map((place) => {
-				const sink = math.lerp(BANK.sink[0], BANK.sink[1], next());
-				return {
-					...place,
-					model: pickModel(BANK.mix),
-					y: groundHeight(place.x, place.z) - place.size * sink,
-					tilt: BANK.tilt,
-				};
-			});
-		standCopies(models, bank, stone);
 	};
+	// The banks' and the islands' stones are cut, dark and half sunk in the moss.
+	const cut = bankRock(materials, scans);
+	standBroken(
+		{ scene, geometry },
+		places
+			.filter(({ kind }) => kind === 'bank')
+			.map(({ x, z, size }) => ({
+				x,
+				y: lowGround(x, z, size) + size * math.lerp(BANK.stands[0], BANK.stands[1], next()),
+				z,
+				size,
+				turn: next() * Math.PI * 2,
+			})),
+		cut,
+		{ seed: 101, cover: 0.42, next, ...BANK },
+	);
 	// A failed load is the caller's to report, through the same models it handed over.
 	if ('then' in bankModels) void bankModels.then(standModels, () => {});
 	else standModels(bankModels);
@@ -866,6 +1012,7 @@ export function createStones(
 			if (ripples === light.ripples) return;
 			light.ripples = ripples;
 			stone.set(light);
+			cut.set(light);
 		},
 		fit(preset) {
 			for (const batch of pebbleBatches) batch.setActiveCount(Math.ceil(PEBBLES[preset] / 6));

@@ -37,6 +37,6 @@ export const TREES: readonly (readonly [
 	['P6', -0.2, -7.6, 'pine-low', 1, -0.25],
 	['P7', 18.3, -15.3, 'pine-tall', 0.64, 0.25],
 	['P8', 25.4, -1.9, 'pine-narrow', 0.43, -0.3],
-	['P10', 2, 5.3, 'pine-low', 0.35, 0.4],
+	['P10', 2.3, 5.1, 'pine-low', 0.35, 0.4],
 	['P11', 6.1, 7.1, 'pine-low', 0.19, -0.4],
 ];

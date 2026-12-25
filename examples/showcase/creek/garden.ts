@@ -199,12 +199,12 @@ interface RockPlace {
  * the terrace and on the banks' far side.
  */
 const BOULDERS: readonly RockPlace[] = [
-	{ model: 0, x: -9.3, z: 3.6, yaw: 0.6, size: 0.6, sink: 0.3 },
+	{ model: 0, x: -9.5, z: 3.4, yaw: 0.6, size: 1.08, sink: 0.22 },
 	{ model: 1, x: -17.6, z: 9.4, yaw: 2.1, size: 0.5, sink: 0.06 },
 	{ model: 1, x: 17.4, z: 6.2, yaw: 4.4, size: 0.5, sink: 0.06 },
 	{ model: 1, x: 4.2, z: -11.5, yaw: 1.2, size: 0.55, sink: 0.06 },
 	{ model: 0, x: 15.2, z: -12.5, yaw: 3.3, size: 0.45, sink: 0.06 },
-	{ model: 1, x: 6.4, z: 5.8, yaw: 5.1, size: 0.4, sink: 0.06 },
+	{ model: 1, x: 6, z: 5.6, yaw: 5.1, size: 0.8, sink: 0.12 },
 	// The steep back of the statue's hill, which the camera sees from outside the rim.
 	{ model: 0, x: 5.4, z: -22.6, yaw: 0.9, size: 0.62, sink: 0.35 },
 	{ model: 1, x: 11.2, z: -23.4, yaw: 2.6, size: 0.7, sink: 0.35 },
