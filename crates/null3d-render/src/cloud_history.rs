@@ -314,7 +314,10 @@ impl CloudView {
             }
             let then = [d[0] + drift[0] * d[1], d[1], d[2] + drift[1] * d[1]];
             match (pixel(d), pixel(then)) {
-                (Some(now), Some(then)) => (now[0] - then[0]).hypot(now[1] - then[1]),
+                // A distance too large to square is infinite, which counts as too far, as it is.
+                (Some(now), Some(then)) => {
+                    ((now[0] - then[0]).powi(2) + (now[1] - then[1]).powi(2)).sqrt()
+                }
                 _ => f32::INFINITY,
             }
         };

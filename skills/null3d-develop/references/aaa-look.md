@@ -57,7 +57,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })`. Do not also dim the sun by hand (`api/environment#shadows-of-the-clouds`) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` (`api/environment#time-of-day`) |
-| Haze and height fog | Every outdoor scene, for distance and scale | `scene.setFog` (`api/environment#fog`) |
+| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` (`api/environment#fog`) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog (`api/environment#volumetric-fog`) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. Copy `examples/addons/aurora` for an aurora |
 
@@ -110,6 +110,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` (`api/post#screen-space-reflections`) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
+| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` (`api/particles#leaves-that-settle`) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Places and objects captured from photographs | `api/splats` |
 
@@ -121,7 +122,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table (`api/post#color-grading`) |
 | Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | Make a table with `assets.lutFromData` that takes red and color from dim display colors and leaves those above about 45%, and the dim orange of lamplight, as they are. Raise `lutIntensity` from 0 as the sun goes from 4 to 14 degrees under the horizon, and set `lut: false` by day (`api/assets#tables-from-numbers`) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` (`api/post#automatic-exposure`) |
-| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` (`api/post#local-exposure`) |
+| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` (`api/post#local-exposure`) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` (`api/post#bloom`) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA (`concepts/quality-presets#anti-aliasing`) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` (`api/post#temporal-anti-aliasing`) |
@@ -166,4 +167,6 @@ These techniques are missing. Some have a substitute.
 - Shade shows detail and color. Each object meets the ground with a contact shadow and a believable join.
 - Stone, wood, metal and water differ by how they reflect light. No repeat shows.
 - Nobody notices the lens effects. Leaves, water and shiny edges stay calm when the camera moves.
+- At noon, sunlit white measures about 200 to 225 of 255, and the 99th percentile lies above 200. If not, raise `exposure` first, then `localExposure.highlights` toward 1. At its default of 0.85, it takes 11 to 13 levels from sunlit white.
+- The sky overhead stays blue. Under a physical sky, fog with `background` above 0 grays it. Keep 0, or use `heightFalloff` with it.
 - Check `preset: 'low'` too: the subject, the light and the mood are the same.

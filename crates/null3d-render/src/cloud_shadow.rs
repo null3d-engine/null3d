@@ -176,7 +176,8 @@ type Values = (MapUniform, SkyUniform);
 /// overhead.
 fn across(sun: [f32; 3]) -> [[f64; 3]; 2] {
     let [x, y, z] = sun.map(f64::from);
-    let length = y.hypot(z).max(1e-9);
+    // The sides are at most 1 long, so the squares cannot overflow.
+    let length = (y * y + z * z).sqrt().max(1e-9);
     [
         [length, -x * y / length, -x * z / length],
         [0.0, -z / length, y / length],

@@ -3,13 +3,14 @@
 //!
 //! The sky draws its clouds as bright from below as a thin cloud is, whatever their depth and the
 //! sun's height, and the sky's diffuse light takes that brightness as it is. So the shade under a
-//! closed sky would be brighter than the open field. While the clouds cast shadows, this module works
-//! out the light that would come down through them, and gives its ratio to the light that the drawn
-//! sky holds. The ratio takes the clouds that the sky's light already holds into account, so clouds
-//! that a scene names for its shadows alone dim the light of a clear sky, and the clouds of the sky
-//! never dim it twice.
+//! closed sky would be brighter than the open field. While the clouds cast shadows, this module
+//! works out the light that would come down through them, and gives its ratio to the light that the
+//! drawn sky holds. The ratio takes the clouds that the sky's light already holds into account, so
+//! clouds that a scene names for its shadows alone dim the light of a clear sky, and the clouds of
+//! the sky never dim it twice.
 //!
-//! Each ratio is one value for the whole view, worked out from the mean cover and depth of the clouds.
+//! Each ratio is one value for the whole view, worked out from the mean cover and depth of the
+//! clouds.
 
 use core::f32::consts::PI;
 
@@ -40,7 +41,8 @@ const GROUND: f32 = 0.3;
 const CLOSES: [f32; 2] = [0.1, 0.9];
 /// The optical depth, at a density of 1, of a whole cloud without a height as the sky draws it.
 const PLAIN_DEPTH: f32 = 12.0;
-/// The share of the light that a droplet scatters does not keep its way, as in the shadow map's shader.
+/// The share of the light that a droplet scatters does not keep its way, as in the shadow map's
+/// shader.
 const TURNED_BACK: f32 = 0.135;
 /// The mean of a tower's radius over the width of its cell, of its height over the most that it may
 /// have, of the share of its life in which it stands, and of the part of its footprint that its
@@ -118,8 +120,8 @@ impl Ceiling {
 }
 
 /// The part of the ground that the towers of `layer` shade, over a camera `height` kilometres above
-/// the ground, under a sun whose height has the sine `up`. Towers stand high over the layer's body, so
-/// a sun from the side draws a long shadow of each.
+/// the ground, under a sun whose height has the sine `up`. Towers stand high over the layer's body,
+/// so a sun from the side draws a long shadow of each.
 fn towers_of(layer: &CloudLayer, height: f32, up: f32) -> Ceiling {
     let body = (layer.base + layer.thickness) * 1e-3;
     let tall = (layer.top * 1e-3 - body).max(0.0) * TOWER_RISE;
@@ -148,10 +150,10 @@ fn full_depth(layer: &CloudLayer) -> f32 {
     }
 }
 
-/// The part of the ground that a layer of the cover `coverage` shades, with the sky's clouds drawn in
-/// depth or, without `marched`, as flat planes. A little cover leaves clouds too small and thin to
-/// shade much, and the edges of clouds drawn in depth close their gaps before the cover is full. Both
-/// curves follow drawn shadow maps.
+/// The part of the ground that a layer of the cover `coverage` shades, with the sky's clouds drawn
+/// in depth or, without `marched`, as flat planes. A little cover leaves clouds too small and thin
+/// to shade much, and the edges of clouds drawn in depth close their gaps before the cover is full.
+/// Both curves follow drawn shadow maps.
 fn ground_shaded(coverage: f32, marched: bool) -> f32 {
     let cover = coverage.clamp(0.0, 1.0);
     if marched {
@@ -201,8 +203,8 @@ pub(crate) fn sky_left(shadows: &CloudShadows, clouded: Option<&Atmosphere>, sky
         (None, Some(_)) => drawn,
         (None, None) => Ceiling::default(),
     };
-    // Frames change the light of a physical sky's map as its sun moves, but its clouds stay those of
-    // the map until it fills again.
+    // Frames change the light of a physical sky's map as its sun moves, but its clouds stay those
+    // of the map until it fills again.
     let sun_of = |held: &Atmosphere| clouded.unwrap_or(held).sun_position;
     let (brightness, sun) = match sky {
         MapSky::Physical { atmosphere: a, .. } if a.clouds.on => (DRAWN_LAYERED, sun_of(a)),
@@ -270,14 +272,14 @@ pub(crate) fn scattered_in(sky: &MapSky, height: f32) -> f32 {
     }
 }
 
-/// The part of the light, from a height whose sine is `up`, that keeps its way through a cloud of the
-/// optical depth `depth` straight up.
+/// The part of the light, from a height whose sine is `up`, that keeps its way through a cloud of
+/// the optical depth `depth` straight up.
 fn sun_through(depth: f32, up: f32) -> f32 {
     (-depth * TURNED_BACK * (2.0 - TURNED_BACK) / up).exp()
 }
 
-/// The part of the light, from a height whose sine is `up`, that a cloud of the optical depth `depth`
-/// straight up passes on, as the shadow map's shader works it out.
+/// The part of the light, from a height whose sine is `up`, that a cloud of the optical depth
+/// `depth` straight up passes on, as the shadow map's shader works it out.
 fn cloud_passes(depth: f32, up: f32) -> f32 {
     let passed = DIFFUSE_UP + up + (DIFFUSE_UP - up) * sun_through(depth, up);
     passed / (2.0 * DIFFUSE_UP + TURNED_BACK * depth)
@@ -545,7 +547,8 @@ mod tests {
                     true,
                 )
             };
-            // The ground takes that light from the sky, so it counts here only without the sky's light.
+            // The ground takes that light from the sky, so it counts here only without the sky's
+            // light.
             assert!(
                 (0.1..0.4).contains(&share(0.0)),
                 "{degrees}: {}",
@@ -559,7 +562,8 @@ mod tests {
 
     #[test]
     fn broken_clouds_shade_the_part_of_the_ground_that_their_drawn_shadows_do() {
-        // The part in shade in drawn pictures of one layer without towers, for each tenth of cover from the first.
+        // The part in shade in drawn pictures of one layer without towers, for each tenth of cover
+        // from the first.
         const MARCHED: [f32; 10] = [
             0.0, 0.0, 0.025, 0.115, 0.338, 0.664, 0.876, 0.961, 0.99, 1.0,
         ];

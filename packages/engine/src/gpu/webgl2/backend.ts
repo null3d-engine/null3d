@@ -636,6 +636,8 @@ export class WebGL2Backend implements ViewHolder {
 	private readonly drawnLater = new Set<string>();
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
+	/** The pipelines that can never be built, by id, until the frame replay reports them. */
+	readonly lostBuilds: number[] = [];
 	/** The soft edges of the sun's shadow, which the shaders of lit programs take when a light asks. */
 	private readonly sunJoin: SunJoin;
 	/** True once a frame has drawn: a new program then waits for no code of the soft edges. */
@@ -1693,6 +1695,8 @@ export class WebGL2Backend implements ViewHolder {
 			vertices: this.templates[template]?.vertices,
 		};
 		this.counts.pipelines++;
+		if (program.objects?.refused && !this.joins.joined(template))
+			this.lostBuilds.push(words[a] as number);
 	}
 
 	/**
@@ -2123,6 +2127,9 @@ export class WebGL2Backend implements ViewHolder {
 		} catch (error) {
 			if (!linkRefused(this.gl, error)) throw error;
 			objects.refused = true;
+			this.pipelines.forEach((pipeline, id) => {
+				if (pipeline?.program === program) this.lostBuilds.push(id);
+			});
 			this.refused?.(pipelineName(objects.template, objects.permutation), error.message);
 			return false;
 		}
