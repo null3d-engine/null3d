@@ -2,6 +2,7 @@
 // rim, where it would float in the air beside the walls.
 import { expect, test } from 'bun:test';
 import { random } from '../../lib/procedural';
+import { groundStones } from './cover';
 import {
 	bearingOf,
 	groundHeight,
@@ -112,4 +113,24 @@ test('a wake runs in strands with clear water between them, so it holds no wide 
 		if (around.every(([dx, dz]) => white(x + (dx as number), z + (dz as number)))) patches++;
 	expect(marks.length).toBeGreaterThan(0);
 	expect(patches / marks.length, 'the marks inside a solid patch').toBeLessThan(0.01);
+});
+
+test('no loose stone sticks out of a steep bank or shows air under its edge', () => {
+	for (const { x, z, size, rest } of [...pebblePlaces(6000), ...groundStones()]) {
+		const [qx, qy, qz, qw] = rest as [number, number, number, number];
+		/** A point of the stone's middle plane, at its place in the garden. */
+		const turned = (a: number, b: number) => [
+			x + (1 - 2 * (qy * qy + qz * qz)) * a + 2 * (qx * qz + qy * qw) * b,
+			groundHeight(x, z) + 2 * (qx * qy + qz * qw) * a + 2 * (qy * qz - qx * qw) * b,
+			z + 2 * (qx * qz - qy * qw) * a + (1 - 2 * (qx * qx + qy * qy)) * b,
+		];
+		for (let k = 0; k < 8; k++) {
+			const angle = (k / 8) * Math.PI * 2;
+			const [px, py, pz] = turned(Math.cos(angle) * size * 0.7, Math.sin(angle) * size * 0.7);
+			expect(
+				(py as number) - groundHeight(px as number, pz as number),
+				`the air under the stone at ${x.toFixed(2)}, ${z.toFixed(2)}, in meters`,
+			).toBeLessThan(0.01 + 0.25 * size);
+		}
+	}
 });

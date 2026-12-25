@@ -5,7 +5,7 @@
 // patches, between shelves of bare rock, with darker moss in the hollows and gold lichen on the rock.
 // Everything that stands on the ground asks this module for its height, so the stones, the water
 // and the walls meet the ground where it is.
-import { type Mesh, type MeshArrays, math, type SketchContext } from '@null3d/engine';
+import { type Mesh, type MeshArrays, math, type Quat, type SketchContext } from '@null3d/engine';
 import { Noise, terrain, terrainEdge } from '../../lib/procedural';
 import type { Scans } from './surfaces';
 
@@ -717,12 +717,14 @@ const LIP_BED = { under: 0.2, uneven: 0.35, reach: 1.4 } as const;
 
 /**
  * The seat that the ground's mesh leaves for the finer rock at each lip: how deep it lies, how far up
- * the creek it is whole and where it ends, in meters, and how wide it is, in half widths.
+ * the creek it is whole and where it ends, in meters, how wide it is, in half widths, and the heights
+ * over the water between which it ends on the banks, in meters: the finer rock covers the wet ground
+ * alone, so a seat in the dry bank would show as a notch in the cliff's edge.
  */
-export const LIP_SEAT = { deep: 0.62, whole: 0.5, ends: 1.1, wide: 1.3 } as const;
+export const LIP_SEAT = { deep: 0.62, whole: 0.5, ends: 1.1, wide: 1.3, dry: [0.02, 0.3] } as const;
 
-/** How far the ground's mesh lies under the ground at a point, to seat the rock at a lip, in meters. */
-function lipSeat(x: number, z: number): number {
+/** How far the ground's mesh lies under the ground at a point of height `y`, to seat the rock at a lip, in meters. */
+function lipSeat(x: number, y: number, z: number): number {
 	const lip = x < 0 ? LIPS.west : LIPS.east;
 	const slope = streamSlope(lip);
 	const length = Math.hypot(1, slope);
@@ -732,7 +734,8 @@ function lipSeat(x: number, z: number): number {
 	return (
 		LIP_SEAT.deep *
 		(1 - smoothstep(back, LIP_SEAT.whole, LIP_SEAT.ends)) *
-		(1 - smoothstep(across, LIP_SEAT.wide - 0.2, LIP_SEAT.wide - 0.05))
+		(1 - smoothstep(across, LIP_SEAT.wide - 0.2, LIP_SEAT.wide - 0.05)) *
+		(1 - smoothstep(y, WATER + LIP_SEAT.dry[0], WATER + LIP_SEAT.dry[1]))
 	);
 }
 
@@ -915,6 +918,33 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 		const crusted = matted + ((MOSS_LIGHT[c] as number) - matted) * crust;
 		out[c] = crusted * shade * (1 - 0.1 * high);
 	}
+}
+
+/** The ground's slope over `step` meters each way about a point, in meters of height per meter along x and z. */
+export const groundSlope = (x: number, z: number, step: number): readonly [number, number] => [
+	(groundHeight(x + step, z) - groundHeight(x - step, z)) / (2 * step),
+	(groundHeight(x, z + step) - groundHeight(x, z - step)) / (2 * step),
+];
+
+/**
+ * The steepest ground that a loose stone rests on, in meters of height per meter, and the least
+ * distance over which a small stone's slope is measured, in meters.
+ */
+const REST = { steepest: 0.55, step: 0.08 } as const;
+
+/**
+ * How a loose stone rests on the ground: turned about its own height by `turn`, and leaning with the
+ * slope under it, so no side of it hangs in the air. Undefined where the ground is too steep to hold it.
+ */
+export function restOn(x: number, z: number, size: number, turn: number): Quat | undefined {
+	const [sx, sz] = groundSlope(x, z, Math.max(size, REST.step));
+	if (Math.hypot(sx, sz) > REST.steepest) return undefined;
+	const [c, s] = [Math.cos(turn / 2), Math.sin(turn / 2)];
+	// The shortest turn from up to the ground's normal, after the stone's own turn.
+	const steep = Math.hypot(1, sx, sz);
+	const length = Math.sqrt(2 * steep * (steep + 1));
+	const [tx, tz, tw] = [-sz / length, sx / length, (steep + 1) / length];
+	return [tx * c - tz * s, tw * s, tx * s + tz * c, tw * c];
 }
 
 /** The raked gravel's linear color. */
@@ -1149,8 +1179,10 @@ fn surface(input: SurfaceInput) -> Surface {
     let creep = open * smoothstep(0.3, 0.46, drift) * smoothstep(0.6, 0.85, n.y);
     // The rock shows through the earth in a few broad places, and small stones lie in patches on it.
     let shown = (open - creep) * smoothstep(0.6, 0.74, value3(p * 0.7 + 23.0) + 0.3 * fine);
-    let gritty = (open - creep - shown) * smoothstep(0.66, 0.78, value3(p * 1.9 + 5.0) + 0.3 * fine);
-    let earth = open - creep - shown - gritty;
+    // Earth lies on what faces up. It slides off a steep side, which stays bare rock.
+    let holds = smoothstep(0.7, 0.88, n.y + 0.22 * fine);
+    let gritty = holds * (open - creep - shown) * smoothstep(0.66, 0.78, value3(p * 1.9 + 5.0) + 0.3 * fine);
+    let earth = (open - creep - shown - gritty) * holds;
     let pebbled = gritty + 0.4 * shown;
     let bed = shore + pebbled;
     let stony = open - creep - earth - pebbled;
@@ -1353,7 +1385,11 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 	const positions = arrays.positions as Float32Array;
 	splitAlongGround(positions, arrays.indices as Uint32Array);
 	for (let v = 0; v < positions.length; v += 3)
-		(positions[v + 1] as number) -= lipSeat(positions[v] as number, positions[v + 2] as number);
+		(positions[v + 1] as number) -= lipSeat(
+			positions[v] as number,
+			positions[v + 1] as number,
+			positions[v + 2] as number,
+		);
 	const edge = terrainEdge(quads);
 	const rim = new Float32Array(edge.length * 3);
 	edge.forEach((v, k) => {

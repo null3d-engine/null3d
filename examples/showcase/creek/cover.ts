@@ -14,12 +14,14 @@ import {
 	gravelLine,
 	gravelPlace,
 	groundHeight,
+	groundSlope,
 	islandDistance,
 	onTop,
+	restOn,
 	streamHalf,
 	streamZ,
 } from './land';
-import { ROCK_REACH, rockPlaces } from './stones';
+import { type LooseStone, ROCK_REACH, rockPlaces } from './stones';
 import { mossyRock, type Scans, whitened } from './surfaces';
 import {
 	anchorsOf,
@@ -268,10 +270,7 @@ function scatterUnder(
 		if (!onTop(px * (1 + half / 26), pz * (1 + half / 26))) continue;
 		// The slope over the scatter's own middle half, so a bump in the ground does not tip it.
 		const step = half / 2;
-		const slope = [
-			(groundHeight(px + step, pz) - groundHeight(px - step, pz)) / (2 * step),
-			(groundHeight(px, pz + step) - groundHeight(px, pz - step)) / (2 * step),
-		] as const;
+		const slope = groundSlope(px, pz, step);
 		if (landed && Math.hypot(slope[0], slope[1]) > LITTER.steepest) continue;
 		landed = true;
 		const y = groundHeight(px, pz);
@@ -441,9 +440,9 @@ const GROUND_STONES = { groups: 150, most: 12, spread: 0.9, size: [0.025, 0.19] 
 const STONE_TONES = ['#7c766a', '#5f5a50'] as const;
 
 /** Places the small stones, in loose groups about a larger one each, where plants could grow. */
-export function groundStones(): { x: number; z: number; size: number; turn: number }[] {
+export function groundStones(): LooseStone[] {
 	const next = random(SEED + 23);
-	const stones: { x: number; z: number; size: number; turn: number }[] = [];
+	const stones: LooseStone[] = [];
 	const [least, most] = GROUND_STONES.size;
 	const rocks = rockPlaces();
 	for (let group = 0; group < GROUND_STONES.groups; group++) {
@@ -460,7 +459,8 @@ export function groundStones(): { x: number; z: number; size: number; turn: numb
 			const away = k === 0 ? 0 : GROUND_STONES.spread * next();
 			const [x, z] = [gx + Math.cos(turn) * away, gz + Math.sin(turn) * away];
 			const size = least + (most - least) * next() ** (k === 0 ? 0.6 : 3);
-			if (onTop(x, z) && !bare(x, z)) stones.push({ x, z, size, turn });
+			const rest = restOn(x, z, size, turn);
+			if (rest && onTop(x, z) && !bare(x, z)) stones.push({ x, z, size, rest });
 		}
 	}
 	return stones;
@@ -484,9 +484,9 @@ const STRAYS = {
  * Places the stray gravel in a loose, thinning fringe outside the raked garden's edge, and against
  * the feet of the boulders that stand in it.
  */
-export function strayGravel(): { x: number; z: number; size: number; turn: number }[] {
+export function strayGravel(): LooseStone[] {
 	const next = random(SEED + 31);
-	const stones: { x: number; z: number; size: number; turn: number }[] = [];
+	const stones: LooseStone[] = [];
 	const [least, most] = STRAYS.size;
 	for (let tries = 0; stones.length < STRAYS.count && tries < STRAYS.count * 200; tries++) {
 		const x = GRAVEL.from - 3 + (GRAVEL.to - GRAVEL.from + 6) * next();
@@ -495,7 +495,8 @@ export function strayGravel(): { x: number; z: number; size: number; turn: numbe
 		const out = Math.max(gravelPlace(x, z).edge, -islandDistance(x, z));
 		if (out < -0.02 || next() > 0.5 ** (out / STRAYS.out)) continue;
 		const size = least + (most - least) * next() ** 2;
-		stones.push({ x, z, size, turn: next() * Math.PI * 2 });
+		const rest = restOn(x, z, size, next() * Math.PI * 2);
+		if (rest) stones.push({ x, z, size, rest });
 	}
 	const { rocks, ring } = gardenPlaces();
 	for (const rock of [...rocks, ...ring]) {
@@ -505,7 +506,8 @@ export function strayGravel(): { x: number; z: number; size: number; turn: numbe
 			const [side, away] = [next() * Math.PI * 2, rock.reach * (0.7 + 0.4 * next())];
 			const [x, z] = [rock.x + Math.cos(side) * away, rock.z + Math.sin(side) * away];
 			const size = least + (most - least) * next();
-			stones.push({ x, z, size, turn: next() * Math.PI * 2 });
+			const rest = restOn(x, z, size, next() * Math.PI * 2);
+			if (rest) stones.push({ x, z, size, rest });
 		}
 	}
 	return stones;
@@ -533,9 +535,9 @@ export function createGroundStones(
 			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot }),
 			receiveShadows: true,
 		});
-		mine.forEach(({ x, z, size, turn }, row) => {
-			batch.positions.set([x, groundHeight(x, z) + size * 0.12, z], row * 3);
-			batch.rotations.set([0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], row * 4);
+		mine.forEach(({ x, z, size, rest }, row) => {
+			batch.positions.set([x, groundHeight(x, z), z], row * 3);
+			batch.rotations.set(rest, row * 4);
 			batch.scales.set([size, size, size], row * 3);
 		});
 		markPlant(batch).markDirty();

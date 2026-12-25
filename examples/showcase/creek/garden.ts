@@ -206,7 +206,7 @@ const BOULDERS: readonly RockPlace[] = [
  * middle, in meters.
  */
 const HILL = {
-	groups: 34,
+	groups: 52,
 	group: [3, 5],
 	spread: 1.5,
 	reach: [TERRACE.top + 0.2, TERRACE.top + TERRACE.slope * 0.85],
