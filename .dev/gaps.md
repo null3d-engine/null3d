@@ -33,6 +33,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Wind: layered and volume grids; High and Ultra use the flat 128 and 256 grids. docs/api/wind.md.
 - Anisotropy in a surface function (needs the tangent frame). docs/shaders/surface-functions.md.
 - A view's `screenToRay` uses the view camera of the last frame that ran, not the frame on screen at the pointer event. A click during a fast turn of a view's camera can land up to one frame of motion away. docs/guides/multiple-views.md.
+- An impostor card shades its crown by one baked value, not leaf by leaf. With the sun ahead of the viewer, a loose crown 80 pixels tall can show pale patches low down, where the mesh's own leaves shade it. The Island's olive then draws up to 37% too bright from one side. docs/api/impostors.md. Keep the mesh for longer, or accept it at that size.
 - `assets impostor` reads base color factors, PNG and JPEG base color textures, the alpha mode and cutoff, and double-sidedness. A part that needs more, such as a leaf atlas's cells, bakes in the sketch. docs/api/impostors.md, docs/cli/null3d.md.
 - A glTF light on a node that a clip moves is left out of the copy. docs/concepts/lighting.md. Keep the light on a node that no clip moves.
 - The canvas is 8-bit sRGB, with no Display P3 or HDR display output. docs/concepts/color-management.md. No workaround.
