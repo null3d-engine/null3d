@@ -11,6 +11,7 @@ import {
 	type QuatLike,
 	quat,
 	type SketchContext,
+	type Texture,
 	vec3,
 } from '@null3d/engine';
 import type { Sway } from './sway';
@@ -163,6 +164,8 @@ export interface SwayLook {
 	readonly spring?: number;
 	/** How much a fine cut-out thickens as it shrinks on the screen, as `SwayMaterialOptions` says. */
 	readonly thicken?: number;
+	/** A tiled picture of bark for wood close to the camera, as `SwayMaterialOptions` says. */
+	readonly bark?: Texture;
 	/** True scales the bend by each copy's own size, so a large tree bends farther than a small one. */
 	readonly perSize?: boolean;
 	/** The light that passes through the part's leaves from behind: its share and its linear color. */
