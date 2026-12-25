@@ -11,13 +11,21 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PAGE_TIMES_FILE, type PageTimes, pageTimesOf } from '../tests/lib/page-times.ts';
+import {
+	PAGE_TIMES_FILE,
+	type PageTimes,
+	pageTimesOf,
+	type RunReading,
+	type ShardTimes,
+	wholeReading,
+} from '../tests/lib/page-times.ts';
 import { gh, ghBytes } from './lib/gh.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -45,17 +53,18 @@ function filesNamed(folder: string, name: string): string[] {
 		.filter((file) => file.endsWith(`/${name}`) && statSync(file).isFile());
 }
 
-/** One shard's page times, by its browser. */
-interface ShardTimes {
-	browser: string;
-	pages: { id: string; seconds: number }[];
-}
-
 /**
  * The page times of CI run `id`, one entry for each file that a shard kept. The artifacts' names
  * give the browser, such as real-browser-runs-Safari-3 and real-browser-runs-Safari-prebuilt.
+ * Throws for a run that still goes on, whose later shards it would miss.
  */
-function runTimes(id: string): ShardTimes[] {
+function runTimes(id: string): RunReading {
+	const status = gh(
+		['api', `repos/{owner}/{repo}/actions/runs/${id}`, '--jq', '.status'],
+		root,
+	).trim();
+	if (status !== 'completed')
+		throw new Error(`CI run ${id} is ${status}: read it after it ends, when it holds every shard`);
 	const times: ShardTimes[] = [];
 	// A run keeps more artifacts than one page of the list holds.
 	const artifacts = gh(
@@ -94,7 +103,7 @@ function runTimes(id: string): ShardTimes[] {
 		rmSync(work, { recursive: true, force: true });
 	}
 	console.log(`CI run ${id}: ${artifacts.length} real-browser shards`);
-	return times;
+	return { shards: artifacts.length, times };
 }
 
 /** Each run's times stay in a file of their own, so a reading that stops early keeps them. */
@@ -102,15 +111,22 @@ const kept = join(root, 'target/real-browser-times');
 mkdirSync(kept, { recursive: true });
 const times = runs.flatMap((id) => {
 	const file = join(kept, `${id}.json`);
-	if (!existsSync(file)) writeFileSync(file, JSON.stringify(runTimes(id)));
-	return JSON.parse(readFileSync(file, 'utf8')) as ShardTimes[];
+	if (!existsSync(file)) {
+		// The file takes its name once it is whole.
+		writeFileSync(`${file}.part`, JSON.stringify(runTimes(id)));
+		renameSync(`${file}.part`, file);
+	}
+	const reading = wholeReading(readFileSync(file, 'utf8'));
+	if (!reading)
+		throw new Error(
+			`${file} holds no whole reading of CI run ${id}: delete it, and read the run again`,
+		);
+	return reading.times;
 });
 
 const table: PageTimes = { runs: runs.map(Number), browsers: pageTimesOf(times) };
 writeFileSync(join(root, PAGE_TIMES_FILE), `${JSON.stringify(table, null, '\t')}\n`);
 // The repository's formatter keeps short lists on one line, as the check of each commit asks.
 run(['bunx', 'biome', 'format', '--write', PAGE_TIMES_FILE]);
-for (const [browser, { fallback, pages }] of Object.entries(table.browsers))
-	console.log(
-		`${browser}: ${Object.keys(pages).length} pages of ${PAGE_TIMES_FILE}, ${fallback} s for each other page`,
-	);
+for (const [browser, pages] of Object.entries(table.browsers))
+	console.log(`${browser}: ${Object.keys(pages).length} pages in ${PAGE_TIMES_FILE}`);
