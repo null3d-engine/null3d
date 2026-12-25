@@ -114,6 +114,22 @@ describe('the water’s waves', () => {
 		expect(two).toBeCloseTo(one * 2, 10);
 	});
 
+	it('gives clear water none of the near foam’s relief, so its glints stay round', () => {
+		const surface = wgslFunction(read('water.wgsl'), 'surface');
+		// The lumps and the bubbles' walls tilt the surface by the share that the foam covers there.
+		const near = surface.slice(surface.indexOf('foamTilt += held('));
+		const relief = near.slice(0, near.indexOf(';'));
+		for (const part of [
+			'strands.yz',
+			'near.lumpSlope',
+			'near.wideSlope',
+			'near.smallSlope',
+			'near.fineSlope',
+		])
+			expect(relief).toContain(part);
+		expect(relief).toMatch(/\) \* \(close \* covered\), [\d.]+\)$/);
+	});
+
 	it('reads the foam map’s second channel only where the map says that it holds solid foam', () => {
 		// A gray picture carries the same value in each channel, so its green must not close the foam.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
