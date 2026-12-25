@@ -386,6 +386,38 @@ that darkens itself.
     brighter than its plant. Leaves deep in the crown then face the sun with nothing to shade them,
     and the olive shows a few bright texels low in its crown in the Afternoon.
 
+20. Both atlases carry mip levels, and a card reads no level where a cell is under 32 pixels. Without
+    levels, a card 20 pixels tall read one texel in six from a cell of 128, so single leaves that
+    catch a low sun drew as bright dots. The shader shortens the reads' gradients to keep the limit.
+    It takes no more reads and no new value, and an atlas with no levels draws as before.
+
+    The bake stores the outline as a distance, so an averaged level keeps its place. A calculation
+    with the Island's plants gives the change of the area inside the outline at each level, the mean
+    over the views:
+
+    | Cell | Holm oak | Cypress | Olive | Stone pine |
+    |---|---|---|---|---|
+    | 64 pixels | +2.7% | +1.1% | +4.3% | +8.3% |
+    | 32 pixels (the limit) | +0.4% | -2.0% | +0.5% | +3.0% |
+    | 16 pixels | -8.3% | -8.6% | -10.4% | -20.2% |
+    | 8 pixels | -27.9% | -18.4% | -31.4% | -53.8% |
+
+    A browser test drew the Island at the Golden hour with the sun ahead, once with every tree as its
+    mesh and once with every tree as its card. A dot is a pixel of a tree more than 25 levels above
+    the middle value of the 5 by 5 pixels around it. The grain is the spread of a pixel from the mean
+    around it, with the sun behind the viewer from a low camera:
+
+    | Trees | Bright dots | Grain |
+    |---|---|---|
+    | Meshes | 3,512 | 9.0 |
+    | Cards with no levels | 5,070 | 10.3 |
+    | Cards, down to 32 pixels a cell | 3,291 | 8.5 |
+    | Cards, every level | 3,108 | 8.2 |
+
+    Filling every empty texel with its nearest covered one changes the dots by under 1%, so the bake
+    stays as it is. The levels take a third more memory: 7 MB for the Island's five plants. The GPU
+    makes them as the textures load, so no file changes and the download stays the same.
+
 ## Ruled out
 
 - The stored depth in the shader, to move each view's points to the eye's angle. It takes three more
@@ -403,7 +435,7 @@ that darkens itself.
   coverage, and every card would need a new bake.
 - One texture for both atlases. The color needs sRGB and the surface needs linear, and the surface
   needs four channels. Packing them loses a color space or a channel.
-- Mip levels on either atlas. A mip level mixes adjacent cells.
+- Mip levels below 32 pixels a cell. Decision 20 gives the figures.
 - A normal that the card lights in the cell's view without turning it back. It is off by up to half
   a cell's angle, and it cannot follow a copy's turn.
 - A single view for each card. It hops, and the owner ruled the blend in.
