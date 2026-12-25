@@ -5500,8 +5500,9 @@ class ShaderMaterial extends Material<ShaderValues> {
 
 /**
  * Material factories. The standard material follows glTF's metallic-roughness model and shades
- * with Lambert diffuse light and a GGX highlight. The unlit material shows its color whatever the
- * lights. The shadow-catcher material shows only the main directional light's shadows.
+ * with a GGX highlight and diffuse light that turns flat and dry as the roughness rises. The unlit
+ * material shows its color whatever the lights. The shadow-catcher material shows only the main
+ * directional light's shadows.
  *
  * @category api/materials
  */

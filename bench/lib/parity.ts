@@ -137,6 +137,19 @@ export const SPECULAR_AA_LIMITS = {
 } as const;
 
 /**
+ * The limits of the scenes whose rough surfaces stand in direct light, in percent of the pixels.
+ * null3D spreads that light as a surface of small facets does (D-516), and three.js by Lambert's
+ * law, so whole faces differ a little in brightness while every edge falls in the same place. Each
+ * limit sits just above the scene's largest share, which `.dev/image-tests.md` records.
+ */
+export const ROUGH_LIGHT_LIMITS: Readonly<Partial<Record<string, number>>> = {
+	's1-static': 2.5,
+	s5: 0.5,
+	'fog-linear': 0.35,
+	'ortho-camera': 4,
+};
+
+/**
  * The compatibility tier's share for the environment scenes whose 8-bit path smooths edges with
  * FXAA and averages its samples after encoding them, so they differ from three.js there alone.
  * Measured on a Mac and under SwiftShader: the room 0.51% and 0.50%, and the room with a
@@ -671,7 +684,11 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	},
 	// Rectangle lights against three.js's RectAreaLight, with the same fitted tables and formulas.
 	{ test: 'lights-rect', twin: `${TWINS}/lights.html?scene=rect`, sketchSwitches: NO_TONE },
-	{ test: 'fog-linear', twin: `${TWINS}/fog.html?fog=linear` },
+	{
+		test: 'fog-linear',
+		twin: `${TWINS}/fog.html?fog=linear`,
+		limit: ROUGH_LIGHT_LIMITS['fog-linear'],
+	},
 	{ test: 'fog-exp2', twin: `${TWINS}/fog.html?fog=exp2` },
 	...TONE_MAPPINGS.flatMap((tone) =>
 		STOPS.map(
@@ -683,7 +700,11 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 			}),
 		),
 	),
-	{ test: 'ortho-camera', twin: `${TWINS}/ortho-camera.html` },
+	{
+		test: 'ortho-camera',
+		twin: `${TWINS}/ortho-camera.html`,
+		limit: ROUGH_LIGHT_LIMITS['ortho-camera'],
+	},
 	...MODEL_NAMES.map(
 		(model): FeatureScene => ({
 			test: `gltf-${model}`,
