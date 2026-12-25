@@ -3065,6 +3065,28 @@ describe('SketchRunner', () => {
 			expect(runner.step(0)).toBe(4);
 		});
 
+		it('sends the textures of a swapped scene during its setup too', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const { control, runner, stopDrawing } = await start(textures(4), undefined, {
+				drawing,
+				answers,
+			});
+			try {
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(0));
+				Atomics.notify(control.slots, Slot.FramesPublished);
+				state.waiting = 0;
+				state.loads = [];
+				await runner.swap(defineSketch(textures(4)), 'http://localhost/swapped.ts', undefined, {
+					stage: () => {},
+				});
+				expect(state.loads).toHaveLength(3);
+				expect(state.waiting).toBe(TEXTURE);
+			} finally {
+				stopDrawing();
+			}
+		});
+
 		it('sends nothing for a scene of less than one budget, or once a frame failed', async () => {
 			const drawing = { presentedMs: 16, completedMs: 16 };
 			const small = textureCore();

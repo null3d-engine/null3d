@@ -1882,7 +1882,10 @@ export class SketchRunner {
 			this.record.markSetupStart();
 			const growing = performance.now();
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
+			this.sending = false;
+			this.textures.landed = this.sendTexels;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
+			this.textures.landed = undefined;
 			if (DEV) this.watchesLoads = false;
 			await this.checkSetupLighting(lighting);
 			this.setupEndedAt = performance.now();
@@ -1891,6 +1894,7 @@ export class SketchRunner {
 			this.setUp = true;
 			this.reportWorkFailure();
 		} finally {
+			this.textures.landed = undefined;
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
 			this.residency.endSetup();
