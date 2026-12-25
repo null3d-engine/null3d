@@ -5150,7 +5150,7 @@ pub fn stage_frames(mesh: u32) -> u32 {
 /// threshold before the governor's raise, 0 for none.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
-/// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
+/// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
@@ -5162,9 +5162,7 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
             distance_bands: bands,
             governed,
         };
-        if e.renderer.settings_mut().set_level_quality(quality) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_level_quality(quality);
         0
     })
 }
@@ -6046,6 +6044,16 @@ pub fn set_software_occlusion(on: bool) -> u32 {
 pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     with_engine(|e| {
         e.renderer.gpu_frame_time(frame, micros);
+        0
+    })
+}
+
+/// Notes that the thread that draws can never build the render pipeline `id`, as its shader file did
+/// not load. The objects that need it then draw another way, where they can.
+#[wasm_bindgen(js_name = pipelineLost)]
+pub fn pipeline_lost(id: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.pipeline_lost(id);
         0
     })
 }
