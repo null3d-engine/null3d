@@ -3072,7 +3072,7 @@ impl GpuDrivenRenderer {
             } else {
                 0
             };
-            // A view leaves out the objects whose maps show a target that it does not read.
+            // A view leaves out the objects whose maps show a target that is not ready for it.
             let hidden_targets = self.settings.hidden_targets(view);
             let textures = self.settings.textures();
             let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;
