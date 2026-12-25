@@ -168,7 +168,7 @@ const SHRUB = [
  */
 export const SHRUB_ERRORS = [0.005, ...LEAFY_ERRORS] as const;
 /**
- * The same for the low shrub. Its lower levels draw each leaf as one bare triangle, so each waits until
+ * The same for the low shrub and the plant that hangs on the wall. Its lower levels draw each leaf as one bare triangle, so each waits until
  * that leaf is a few pixels long: nearer, a shrub at the cliff's edge would look cut from paper.
  */
 export const LOW_SHRUB_ERRORS = [0.005, 0.033, 0.055] as const;
@@ -562,6 +562,111 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0, autumn = false):
 				k,
 				level,
 				...(autumn && { hue: turned(k) }),
+			});
+		}
+	}
+	return leaves.arrays();
+}
+
+/**
+ * The forms of the plant that hangs on the wall, one to a shape: its shoots, how wide apart they root,
+ * how far they turn to each side, how far out they reach, how far they first rise and how deep they
+ * hang, in meters and radians. The first trails long shoots, the second is a loose tuft, and the third
+ * hangs as a thin curtain.
+ */
+const HANGERS = [
+	{ shoots: 9, across: 0.1, turn: 0.9, out: [0.16, 0.42], rise: 0.12, hang: [0.35, 1.25] },
+	{ shoots: 13, across: 0.12, turn: 1.35, out: [0.25, 0.55], rise: 0.3, hang: [0.05, 0.42] },
+	{ shoots: 10, across: 0.42, turn: 0.4, out: [0.08, 0.24], rise: 0.05, hang: [0.2, 0.85] },
+] as const;
+/**
+ * The hanging plant at each level: the leaves to a meter of shoot, how long each is in meters, how wide
+ * for its length, and the pieces that a shoot's stem is drawn in, none where it is too thin to see.
+ */
+const HANGING = [
+	{ leaves: 34, long: 0.105, wide: 0.4, stem: 5 },
+	{ leaves: 34, long: 0.105, wide: 0.4, stem: 3 },
+	{ leaves: 16, long: 0.15, wide: 0.44, stem: 0 },
+	{ leaves: 7, long: 0.23, wide: 0.52, stem: 0 },
+] as const;
+
+/**
+ * One shape of the plant that hangs on the cliff's wall. It roots at its own origin and grows toward +z:
+ * loose shoots that reach out from the rock and bow down under their own weight, each with leaves down
+ * both sides that grow smaller and yellower toward its tip. Its colors are shades of gray, which each
+ * copy's own color tints.
+ */
+export function hanger(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
+	const form = HANGERS[shape % HANGERS.length] as (typeof HANGERS)[number];
+	const { leaves: dense, long, wide, stem } = HANGING[level];
+	const leaves = new Leaves();
+	const place = random(9100 + shape);
+	const between = ([least, most]: readonly [number, number], share: number) =>
+		least + (most - least) * share;
+	let k = 0;
+	for (let shoot = 0; shoot < form.shoots; shoot++) {
+		const side = ((shoot + 0.5) / form.shoots) * 2 - 1;
+		const turn = Math.PI / 2 - form.turn * (0.75 * side + 0.5 * (place() - 0.5));
+		const out = between(form.out, place());
+		const hang = between(form.hang, place() ** 1.4);
+		const rise = form.rise * (0.4 + place());
+		const foot = form.across * side;
+		const sway = 0.1 * (place() - 0.5);
+		const lit = 0.75 + 0.5 * place();
+		const next = random(9300 + shape * 100 + shoot);
+		/** The shoot's place at a share of its length: out and up at first, then ever steeper down. */
+		const at = (t: number): Vec => {
+			const reach = out * (1 - (1 - t) ** 2.2);
+			const drift = sway * Math.sin(t * 4);
+			return [
+				foot + Math.cos(turn) * reach - Math.sin(turn) * drift,
+				rise * 4 * t * (1 - t) * (1 - t) - hang * t ** 1.7,
+				Math.sin(turn) * reach + Math.cos(turn) * drift,
+			];
+		};
+		if (stem > 0) {
+			const rows = Array.from({ length: stem + 1 }, (_, row) => {
+				const t = row / stem;
+				const half = 0.005 * (1 - 0.7 * t);
+				const [x, y, z] = at(t);
+				const face: Vec = [Math.cos(turn), 0.3, Math.sin(turn)];
+				return [-1, 1].map((w) =>
+					leaves.add(
+						[x - Math.sin(turn) * half * w, y, z + Math.cos(turn) * half * w],
+						face,
+						gray(0.22 * lit),
+					),
+				);
+			});
+			for (let row = 1; row < rows.length; row++) {
+				const [a, b, c, d] = [...(rows[row - 1] as number[]), ...(rows[row] as number[])];
+				leaves.face(a as number, b as number, c as number);
+				leaves.face(b as number, d as number, c as number);
+			}
+		}
+		const count = Math.max(3, Math.round((out + hang) * dense));
+		for (let leaf = 0; leaf < count; leaf++, k++) {
+			const t = 0.08 + 0.92 * ((leaf + 0.5) / count);
+			const hand = leaf % 2 === 0 ? 1 : -1;
+			// Near the root a leaf faces the sky, and down the hanging part it faces out from the rock.
+			const up = 0.75 - 0.5 * t + 0.25 * (next() - 0.5);
+			const flat = Math.sqrt(1 - up * up);
+			const faces = turn + 0.7 * (next() - 0.5);
+			layLeaf(leaves, next, {
+				root: at(t),
+				out: [Math.cos(faces) * flat, up, Math.sin(faces) * flat],
+				turn: faces,
+				up,
+				flat,
+				length: long * (1.15 - 0.55 * t),
+				wide,
+				inner: leaf % 7 === 6,
+				k,
+				level,
+				swing: hand * (0.95 - 0.35 * t + 0.5 * (next() - 0.5)),
+				lean: 0.1 + 0.35 * next(),
+				lit: lit * (0.8 + 0.5 * t),
+				hue: young(0.25 + 0.5 * t + 0.2 * (next() - 0.5)),
 			});
 		}
 	}

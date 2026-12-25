@@ -15,21 +15,21 @@ const noise = new Noise(97);
  * ground, how far its lip stands out past the rim and how deep it hangs, each from its least to its
  * most, and how far past the creek's half width it stays.
  */
-const SOD = { step: 0.14, back: 0.55, out: [0.08, 0.24], hang: [0.1, 0.42], keep: 1.5 } as const;
+const SOD = { step: 0.14, back: 0.55, out: [0.08, 0.24], hang: [0.12, 0.6], keep: 1.5 } as const;
 /**
  * Where the turf has broken away and the rock's own edge shows: the size of the noise that places the
  * gaps, in cells to a meter, and the levels between which the sod thins from whole to gone.
  */
 const BREAKS = { scale: 0.42, gone: -0.27, whole: 0 } as const;
 /** Where the turf has slumped and hangs in long tufts: the noise's cells to a meter, and how much longer. */
-const SLUMPS = { scale: 0.6, longer: 0.8 } as const;
+const SLUMPS = { scale: 0.6, longer: 1.6 } as const;
 /** Linear color of the soil under the sod. */
 const SOIL = [0.05, 0.039, 0.035] as const;
 
 /** The grass that hangs from the lip: the blades to a meter, their length and their width. */
 const HANGING = { perMeter: 46, length: [0.14, 0.5], width: 0.011 } as const;
 /** The roots that hang from the soil: how many to a meter, their length and their width. */
-const ROOTS = { perMeter: 3.2, length: [0.25, 1.1], width: 0.012 } as const;
+const ROOTS = { perMeter: 4.5, length: [0.25, 1.5], width: 0.022 } as const;
 /** Linear colors of the hanging grass, from fresh to straw, and of the roots. */
 const GRASS = [
 	[0.075, 0.09, 0.02],
@@ -98,7 +98,7 @@ export function sodLip(rim: Float32Array): Lip[] {
 				outX: x / reach,
 				outZ: z / reach,
 				out: (SOD.out[0] + (SOD.out[1] - SOD.out[0]) * (0.7 * lobe + 0.3 * ragged)) * grown,
-				hang: (SOD.hang[0] + (SOD.hang[1] - SOD.hang[0]) * share ** 1.5) * grown * long ** 0.6,
+				hang: (SOD.hang[0] + (SOD.hang[1] - SOD.hang[0]) * share ** 1.5) * grown * long ** 1.2,
 				grown,
 				long,
 			});

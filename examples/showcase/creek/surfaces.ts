@@ -228,7 +228,7 @@ fn surface(input: SurfaceInput) -> Surface {
         var muted = mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.35);
         // Old growth lies in darker, browner patches through the fresh, and barely browns in a damp crack.
         let old = smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)) * (1.0 - 0.75 * material.crevices);
-        muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), old);
+        muted *= mix(vec3f(0.97, 0.9, 0.7), vec3f(0.72, 0.46, 0.55), old);
         // The hollows between the cushions of moss lie in shade.
         muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
         // On a boulder young tufts stand yellow among the old.
@@ -336,7 +336,7 @@ fn surface(input: SurfaceInput) -> Surface {
     if (material.damp > 0.0) {
         let height = p.y + 5.0 * (value3(vec3f(p.x * 0.45, p.y * 0.1, p.z * 0.45) + 17.0) - 0.5) + 1.2 * (fine - 0.5);
         let soaked = material.damp * (1.0 - smoothstep(material.dampTo, material.dampFrom, height));
-        s.baseColor *= mix(vec3f(1.0), vec3f(0.3, 0.34, 0.38), soaked);
+        s.baseColor *= mix(vec3f(1.0), vec3f(0.34, 0.34, 0.34), soaked);
     }
     // Dry rock is rough. A boulder's wet band shines above the water alone, and a wall's damp
     // streaks have only a dull sheen.

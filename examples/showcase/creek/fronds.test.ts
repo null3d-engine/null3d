@@ -1,7 +1,7 @@
 // The ferns and the hostas that are built in code: each shape is its own, stands on its foot and keeps
 // within the room that the planting gives its kind.
 import { expect, test } from 'bun:test';
-import { azalea, clippedShrub, fern, hosta, LEAFY_SHAPES, shrub } from './fronds';
+import { azalea, clippedShrub, fern, hanger, hosta, LEAFY_SHAPES, shrub } from './fronds';
 import { SIZES } from './valley';
 
 for (const [kind, build] of [
@@ -36,6 +36,7 @@ for (const [kind, build] of [
 	['low-shrub', shrub],
 	['clipped-shrub', clippedShrub],
 	['azalea', azalea],
+	['hanger', hanger],
 ] as const)
 	test(`each simpler ${kind} holds about half the triangles and keeps the plant's outline`, () => {
 		const reachOf = ({ positions }: { positions?: unknown }) => {
@@ -56,3 +57,20 @@ for (const [kind, build] of [
 				).toBeLessThan(0.12);
 		}
 	});
+
+test('the plant on the wall grows out from the rock and hangs below its root, each shape its own way', () => {
+	const hangs: number[] = [];
+	for (let shape = 0; shape < LEAFY_SHAPES; shape++) {
+		const at = hanger(shape).positions as Float32Array;
+		let [out, back, down] = [0, 0, 0];
+		for (let v = 0; v < at.length; v += 3) {
+			out = Math.max(out, at[v + 2] as number);
+			back = Math.min(back, at[v + 2] as number);
+			down = Math.min(down, at[v + 1] as number);
+		}
+		expect(out, 'its reach out from the rock').toBeGreaterThan(-back);
+		hangs.push(-down);
+	}
+	expect(Math.max(...hangs)).toBeGreaterThan(0.8);
+	expect(Math.min(...hangs)).toBeLessThan(0.6 * Math.max(...hangs));
+});

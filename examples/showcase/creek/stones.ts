@@ -146,7 +146,7 @@ const STONE_TONES: MossTones = { stone: [0.06, 0.057, 0.051], moss: [0.07, 0.086
  * The linear color of moss on a mesh that wears the rock texture, which darkens and warms it: it
  * stands lighter and greener than it draws, so it draws as light as the ground's moss.
  */
-export const TEXTURED_MOSS = [0.086, 0.1, 0.03] as const;
+export const TEXTURED_MOSS = [0.102, 0.097, 0.026] as const;
 
 /**
  * Gives a rock's vertices colors: flecked stone, and moss where the rock faces up, in the creek's
