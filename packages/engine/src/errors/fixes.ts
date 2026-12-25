@@ -167,7 +167,7 @@ export const ERROR_FIXES = {
 	E1449:
 		"Take the name out of createEngine()'s leaveOut list, or remove the call that the message names.",
 	E1451:
-		'Check that the development server still runs and that the page can reach it, then set the view again. Reload the page if the debug lines are missing.',
+		'Check that the development server still runs and that the page can reach it, then set the view again. Reload the page if the view still does not arrive, or if the debug lines are missing.',
 	E1501:
 		'Share meshes, materials and textures between objects instead of creating them per object. Draw many copies of one mesh with an instance batch, and size each batch for the rows it uses. For a large crowd of skinned characters on WebGPU, use models with fewer vertices or fewer copies. The crowd draws again once it fits.',
 	E1502:
