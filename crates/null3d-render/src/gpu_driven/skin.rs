@@ -439,7 +439,7 @@ impl Skinning {
         let pass_built = !self.dispatches()
             || (self.has_pipelines() && built_by(self.pipeline_frame, pipelines_built));
         self.gate.open_when_built(skinned, pipelines_built, || {
-            pass_built && pipelines.all_built(waiting, pipelines_built)
+            pass_built && pipelines.all_settled(waiting, pipelines_built)
         })
     }
 
