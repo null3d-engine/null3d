@@ -28,7 +28,7 @@ import {
 	heightAt as sampleHeight,
 	spectrum,
 } from './spectrum';
-import { NAMESPACE } from './water';
+import { NAMESPACE, WATER_ORDER } from './water';
 
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
@@ -377,6 +377,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		position: [0, level, 0],
 		receiveShadows: true,
 	});
+	mesh.setRenderOrder(WATER_ORDER);
 
 	// The feature carries the cadence through the sketch's quality, as the river and lake water does.
 	let every = 1;
