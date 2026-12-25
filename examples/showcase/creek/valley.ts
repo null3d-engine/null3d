@@ -369,7 +369,7 @@ export const MAPLE_SPOTS: readonly (readonly [string, number, number, MapleColor
 
 /**
  * The wood that closes in behind the creek, as the concept's hill and far rim are packed with trees.
- * It stands copies in three sizes, the widest first, between the trees of the map: how far back from
+ * It stands copies in four sizes, the widest first, between the trees of the map: how far back from
  * the creek it starts; how high the ground lies where it covers the hill; how far in from the rim it
  * runs round the lower ground, and how near the rim a trunk may stand; the side of the grid's cell that holds one candidate; the crowns'
  * widths and how many of each size stand at most; the share of two crowns' reaches that two trunks
@@ -385,10 +385,11 @@ const WOOD = {
 	crowns: [
 		{ width: 6.4, most: 9 },
 		{ width: 4.6, most: 14 },
-		{ width: 3.1, most: 18 },
+		{ width: 3.1, most: 22 },
+		{ width: 2.1, most: 24 },
 	],
-	apart: 0.56,
-	pines: 0.26,
+	apart: 0.5,
+	pines: 0.34,
 	colors: ['orange', 'orange', 'red', 'orange', 'yellow'],
 } as const;
 
@@ -485,6 +486,26 @@ const RULES: readonly Rule[] = [
 		tolerances: [
 			['front', 2.6, 3.4, 40, 41],
 			['patch', 0.25, 0.4, 1, 1.01],
+		],
+	},
+	{
+		kind: 'rim-conifer',
+		spacing: 2.3,
+		scale: [0.65, 1.7],
+		clump: [2, 1.5],
+		tolerances: [
+			['height', 1.4, 2.2, 9, 10],
+			['patch', 0.3, 0.45, 1, 1.01],
+		],
+	},
+	{
+		kind: 'clipped-shrub',
+		spacing: 2,
+		scale: [0.7, 1.6],
+		clump: [2, 1.3],
+		tolerances: [
+			['height', 1.2, 2, 9, 10],
+			['patch', 0, 0.1, 0.55, 0.65],
 		],
 	},
 	{
@@ -1096,9 +1117,9 @@ const SLOPE = { deepest: 0.25, bed: 0.02, within: 4, rooms: [0.7, 0.4] } as cons
  */
 const sinkOf = ({ kind, x, z, size }: Spot<PlantKind>): number => {
 	const reach = footOf({ kind, size });
-	return LOW_AND_WIDE.has(kind)
-		? groundHeight(x, z) - lowestGround(x, z, reach) + SLOPE.bed
-		: rimFall(x, z, reach);
+	if (LOW_AND_WIDE.has(kind)) return groundHeight(x, z) - lowestGround(x, z, reach) + SLOPE.bed;
+	const fall = rimFall(x, z, reach);
+	return fall > 0 ? fall + SLOPE.bed : 0;
 };
 /** True where a plant stands without sinking too deep. */
 const seated = (plant: Spot<PlantKind>): boolean =>

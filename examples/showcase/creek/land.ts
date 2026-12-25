@@ -52,12 +52,12 @@ export const LIPS = { west: -20.3, east: 20 } as const;
  */
 export const FALL = {
 	drop: 21,
-	spread: 0.05,
-	narrow: 0.12,
+	spread: 0.015,
+	narrow: 0.26,
 	width: 0.98,
 	apron: 2.5,
 	speed: 0.3,
-	melt: 4.5,
+	melt: 2.4,
 	clear: 0.95,
 	color: [0.12, 0.2, 0.2],
 } as const;
@@ -195,7 +195,7 @@ export const streamHalf = (x: number) =>
  * over how many meters. The west fall, seen in profile from the opening view, keeps more of its
  * width than the east one, which faces the camera.
  */
-const LIP_NARROW = { west: 0.14, east: 0.18, from: 0.6, to: 4.5 } as const;
+const LIP_NARROW = { west: 0.16, east: 0.28, from: 0.6, to: 5.5 } as const;
 
 /** The share of the creek's width that it has lost at x, by its nearness to either lip. */
 function lipNarrowing(x: number): number {
@@ -828,7 +828,8 @@ const MOSS_LIGHT = [0.285, 0.21, 0.04];
 /** The bright olive moss in the band beside each flight of steps, between the slabs and the walls. */
 const MOSS_BRIGHT = [0.1, 0.113, 0.03];
 const BED = [0.53, 0.49, 0.4];
-const BED_POOL = [0.18, 0.165, 0.13];
+/** The bed in the pool and along the creek's deep middle: gravel under a blue-green film of algae. */
+const BED_DEEP = [0.17, 0.27, 0.255];
 const MUD = [0.06, 0.05, 0.035];
 const STONE = [0.056, 0.055, 0.051];
 /** The pale grey of the rock shelves that lie open between the moss. */
@@ -894,6 +895,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	// The bed's cobbles: soft pale and dark shapes that show through the clear water, with no edge
 	// sharp enough to read as a line.
 	const pool = poolShare(x);
+	const deep = Math.max(pool, 0.75 * (1 - smoothstep(fromStream(x, z), 0.15, 0.8)));
 	const cobble =
 		0.78 +
 		(0.3 + 0.5 * pool) * noise.fbm2(x * 2.1 + 41, z * 2.1, 2) -
@@ -904,7 +906,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.22;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
-		const gravel = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;
+		const gravel = (BED[c] as number) + ((BED_DEEP[c] as number) - (BED[c] as number)) * deep;
 		const ground = shore + (gravel * cobble - shore) * under;
 		const rockyHigh = Math.max(rocky, high * 0.25);
 		const stone = ground + ((STONE[c] as number) - ground) * rockyHigh;

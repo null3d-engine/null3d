@@ -111,7 +111,7 @@ export function lowGrassGrows({ trees, plants }: Valley): (x: number, z: number)
 			0.1,
 			0.6,
 		);
-		const share = 0.8 * close * (0.4 + 0.6 * patch) + 0.22 * patch;
+		const share = 0.85 * close * (0.4 + 0.6 * patch) + 0.2 * patch;
 		return 0.5 + 0.9 * patches.value2(x / LOW_GRASS.gap, z / LOW_GRASS.gap + 31) < share;
 	};
 }

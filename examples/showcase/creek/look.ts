@@ -76,16 +76,16 @@ export const STAGE: StageOptions = {
 	exposureAt: {
 		Dawn: 1.35,
 		Morning: 0.86,
-		Midday: 1.07,
-		Afternoon: 1.2,
+		Midday: 0.55,
+		Afternoon: 0.65,
 		Golden: 1.45,
 		Dusk: 1.45,
 		Night: 1.33,
 	},
 	environmentScale: 1.3,
 	// A thick sea of clouds gives back most of the sun, so it lights the cliff and the shade from below.
-	groundAlbedo: 0.7,
-	sunAt: { Morning: 1.45, Night: 0.75 },
+	groundAlbedo: 0.5,
+	sunAt: { Morning: 1.45, Night: 1.1 },
 	environmentAt: { Morning: 0.86, Midday: 1.35, Afternoon: 1.2, Night: 0.75 },
 	// By night the eye loses color and sees blue best, so the moonlit garden turns cool and pale.
 	nightEye: 0.8,

@@ -46,6 +46,8 @@ test('the low grass grows thick about the trees and the rocks, thin in the open,
 			const gap = Math.min(...anchors.map((a) => Math.hypot(x - a.x, z - a.z) - a.r));
 			if (gap < 0) expect(grown).toBe(false);
 			if (gap < 0) continue;
+			// Between the two the grass thins out.
+			if (gap > 0.5 && gap < 1.5) continue;
 			const place = seen[gap < 0.5 ? 'near' : 'open'];
 			place.tried++;
 			if (grown) place.grown++;

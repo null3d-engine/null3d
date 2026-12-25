@@ -34,11 +34,13 @@ function rowDepth(row: number, height: number): number {
 	return shown + (height - shown) * ((at - share) / (1 - share));
 }
 /** The narrowest and widest pillar, in meters along the rim. */
-const PILLAR = [3.6, 9] as const;
+const PILLAR = [2.6, 6.2] as const;
 /** How deep the cracks between the pillars cut into the rock, in meters. */
-const CRACK = [1.4, 2.8] as const;
-/** The share of the crack's side of a pillar that its cut spans: a narrow notch. */
-const CRACK_SPAN = 0.13;
+const CRACK = [2.2, 3.8] as const;
+/** The share of each side of a pillar that its gap spans: a cleft with room for moss on its sides. */
+const CRACK_SPAN = 0.3;
+/** How far a pillar's middle rounds out past its sides, as a share of its width. */
+const ROUND = 0.16;
 /** The share of pillars that stand out as buttresses, and how far, in meters. */
 const BUTTRESS = { share: 0.26, out: [0.8, 1.7] as const } as const;
 /** The shortest and tallest block that a pillar steps by, in meters. */
@@ -72,7 +74,7 @@ const SOIL = { depth: 0.75 } as const;
  */
 const LIP_RECESS = {
 	margin: 0.4,
-	clear: 3,
+	clear: 2.6,
 	proud: 0.15,
 	fold: 0.6,
 	deep: 1.1,
@@ -196,8 +198,9 @@ export function relief(
 	}
 	const pillar = list[low] as Pillar;
 	const t = (at - pillar.start) / pillar.width;
-	// A narrow notch at each side of the pillar: black cracks between angular faces.
-	const crack = smoothstep(Math.abs(t * 2 - 1), 1 - CRACK_SPAN, 1);
+	// A cleft at each side of the pillar, steep toward its back: black gaps between the columns.
+	const side = Math.abs(t * 2 - 1);
+	const crack = smoothstep(side, 1 - CRACK_SPAN, 1) ** 1.5;
 	// The blocks end along uneven lines, so no foot cuts the cliff's outline off level.
 	const level = Math.max(
 		0,
@@ -241,10 +244,7 @@ export function relief(
 		Math.max(0, 1 - 2.2 * Math.abs(aroundNoise(along, length, 2.4, depth * 2.4 + 17, 2))) ** 4;
 	const fissure =
 		1 - smoothstep(Math.abs(aroundNoise(along, length, 1.6, depth * 1.1 + 23, 2)), 0, 0.045);
-	const tone =
-		(above ? above.tone + (block.tone - above.tone) * into : block.tone) *
-		(1 - crack) *
-		(1 - 0.35 * chimney);
+	const tone = above ? above.tone + (block.tone - above.tone) * into : block.tone;
 	// The lowest wall's fine relief fades, so its columns meet the cloud as broad blocks, not as a
 	// fringe of narrow spikes. The pillars and their blocks still stand.
 	const deep = 1 - 0.5 * smoothstep(depth, 8, 14);
@@ -253,6 +253,7 @@ export function relief(
 		fine,
 		offset:
 			pillar.out +
+			ROUND * pillar.width * (0.5 - side ** 2) +
 			step +
 			fine +
 			bulge +
@@ -275,6 +276,9 @@ const GREY_BROWN = [0.072, 0.067, 0.059];
 const CRACK_TONE = 0.37;
 /** Linear color of the soil and roots that hang under the turf at the rim: dark earth. */
 const SOIL_TONE = [0.07, 0.052, 0.032];
+
+/** Linear color of the moss that runs down the sides of the gaps between the pillars. */
+const GAP_MOSS = [0.05, 0.062, 0.013];
 
 /** Builds the wall's arrays from the rim's vertices, in order up the bearings. */
 export function wallArrays(rim: Float32Array): MeshArrays {
@@ -356,20 +360,34 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			shifts[v / 3] = out;
 			positions[v + 1] = y;
 			const lighter = smoothstep(aroundNoise(run, length, 0.08, depth * 0.05 + 5, 3), -0.1, 0.3);
-			const light = 0.55 * tone + 0.45 * lighter;
+			// Where the cracks and the blocks close up beside a fall, only the fissures that the rock has
+			// there are dark, and no block's own tone marks an edge that the rock lacks.
+			const cracked = crack + (fissure * (1 - hug) - crack) * clear;
+			const toned = tone + (0.5 - tone) * clear;
+			const light = 0.55 * toned * (1 - cracked) + 0.45 * lighter;
 			// The hollows between the pillars see less of the sky, and what stands proud weathers pale.
-			const proud = smoothstep(offset, -0.55, 0.5);
+			const proud = smoothstep(offset + (shaped - offset) * clear, -0.55, 0.5);
 			const open =
-				Math.max(0, 1 - 1.5 * crack * grow * (1 - 0.6 * clear)) *
+				Math.max(0, 1 - 1.5 * cracked * grow * (1 - 0.6 * clear)) *
 				(1 + grow * (0.55 + 0.7 * proud - 1));
 			const dark = CRACK_TONE + (1 - CRACK_TONE) * open;
 			// Under the turf the rock's top reads as the soil and roots that the edge overhangs.
 			const soil = (1 - smoothstep(depth, 0, SOIL.depth)) * 0.7;
+			// Moss runs down the sides of the gaps in broken tongues, where the water seeps, and leaves
+			// their backs black. It thins out toward the cloud.
+			const flank = smoothstep(cracked, 0.04, 0.3) * (1 - smoothstep(cracked, 0.6, 0.95));
+			const tongue = smoothstep(
+				aroundNoise(run, length, 0.5, depth * 0.12 + 53, 3) + 0.25 - 0.045 * depth,
+				-0.05,
+				0.2,
+			);
+			const mossed = flank * tongue * (1 - hug);
 			for (let c = 0; c < 3; c++) {
 				const shade =
 					(CHARCOAL[c] as number) + ((GREY_BROWN[c] as number) - (CHARCOAL[c] as number)) * light;
 				const rock = shade * dark;
-				colors[v + c] = rock + ((SOIL_TONE[c] as number) * dark - rock) * soil;
+				const grown = rock + ((GAP_MOSS[c] as number) - rock) * mossed;
+				colors[v + c] = grown + ((SOIL_TONE[c] as number) * dark - grown) * soil;
 			}
 		}
 	}
