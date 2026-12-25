@@ -74,6 +74,30 @@ A level can also switch by a distance in meters or by a share of the screen's he
 | A stateless rule: each frame, each view picks from the distance alone | Chosen. Both paths and every view pick the same level for the same source. The fade band below does what hysteresis would |
 | Hysteresis of about 10%, from a per-source record of the last level | Rejected. It needs a per-source word that the GPU writes and a per-view history, and the paths could then disagree after a camera cut. three.js's `LOD` has no hysteresis by default either |
 
+### Each view counts its own pixels
+
+`SceneSettings::level_view` gives the rule to both culling paths, and each view takes the height of the picture that it draws. The render scale moves it with the render size.
+
+| View | Lens and distance | Height |
+| --- | --- | --- |
+| The camera's view, the outline pass, a reflection probe's capture | The camera's | The render height |
+| A scene pass, a view in a rectangle of the canvas | Its own camera's | Its own target's |
+| A reflection pass | The camera's | Its own target's, never more than the render height |
+| A shadow map | The light's | The map's texels |
+
+A mirror keeps the camera's distances, because its positions are relative to the camera. An eye and an object on the same side of a mirror are never farther apart than the mirrored eye and the object. So the camera's distance errs only toward more detail. A mirror at the render size draws the camera's levels.
+
+A probe's capture does not count its own pixels. Its faces are 64 to 256 pixels wide, and they gather light, so what matters is the area that a lamp covers. The coarsest level of a small ball is smaller than the ball. A test drew a ring of lamps 8 cm across around a probe with faces of 64 pixels, and read the light of a white floor from it, less the sky's.
+
+| Distance of the lamps | Camera's measure | The face's own measure, with no small bound hidden |
+| --- | --- | --- |
+| 1.5 m | 0.443 | 0.264 |
+| 2 m | 0.242 | 0.135 |
+| 3 m | 0.104 | 0.064 |
+| 8 m | 0.020 | 0.014 |
+
+The light of a floor under a crown of leaf cards was the same both ways. A capture is drawn once in most scenes, so the triangles that it would save are worth little.
+
 ### An object's level bias
 
 Godot gives each geometry instance a `lod_bias`, which moves the levels of that object alone: a hero object keeps its detail while its neighbors turn coarse. null3D has the same, as `object.setLevelBias(bias)`.
