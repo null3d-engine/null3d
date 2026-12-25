@@ -304,6 +304,7 @@ impl Culling {
     /// first frame, so that frame never waits for their builds, and orders no copy until they are
     /// built. `fixed` frames, which hold mode or a replay draws, create them with the
     /// first frame, which then waits for them, so every frame that they draw is ordered.
+    #[optimize(size)]
     pub(super) fn request_order(
         &mut self,
         list: &mut DrawList,

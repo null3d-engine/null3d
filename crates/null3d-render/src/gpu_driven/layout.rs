@@ -64,7 +64,7 @@ pub(super) const BUCKET_WORDS: u32 = sizes::BUCKET_WORDS;
 const BUCKET_BYTES: u32 = BUCKET_WORDS * 4;
 /// The copies that one workgroup of the order pass puts in order in place, and the sources that
 /// one block of a large bucket's table stands for, as the culling shader's `ORDER_TILE` holds.
-pub(super) const ORDER_TILE: u32 = 1024;
+pub(super) const ORDER_TILE: u32 = 256;
 /// Words of one block of a large bucket's table: its count of copies, then a word per source.
 const ORDER_BLOCK_WORDS: u32 = ORDER_TILE + 1;
 /// Bytes of one world matrix: three rows of four floats.
@@ -2523,6 +2523,7 @@ impl Layout {
     /// workgroup of the order pass puts in order in place. Its table holds a word for each source
     /// that the layout may place in it: those whose home is a bucket of its level set, or of the
     /// set whose pieces it draws.
+    #[optimize(size)]
     pub(super) fn place_tables(&mut self) {
         let count = self.buckets.len();
         let mut ranges = std::mem::take(&mut self.order_ranges);
@@ -2949,6 +2950,19 @@ mod tests {
     use crate::gpu_driven::{RendererConfig, scene_settings};
     use crate::materials::Shading;
 
+    /// The layout's tile, which decides the buckets that take a table, is the one that the culling
+    /// shader's order pass sorts in place and its tables' blocks hold.
+    #[test]
+    fn the_order_tile_is_the_culling_shaders() {
+        let source = include_str!("../../../null3d-shaders/wgsl/cull.wgsl");
+        let tile = source
+            .lines()
+            .find_map(|line| line.strip_prefix("const ORDER_TILE: u32 = "))
+            .and_then(|value| value.strip_suffix("u;"))
+            .and_then(|value| value.parse::<u32>().ok());
+        assert_eq!(tile, Some(ORDER_TILE));
+    }
+
     /// A bucket whose slice may hold more copies than one workgroup orders gets a table of the
     /// sources that the layout may place in it: its own sources, and for a coarser level, those of
     /// its level set's base. A small bucket, a bucket that draws pieces in its place and a large
@@ -2990,7 +3004,7 @@ mod tests {
         list.extend([4, 6000, blocks(1500), third]);
         assert_eq!(layout.order_list, list);
         assert_eq!(layout.order_words, third + blocks(1500) * ORDER_BLOCK_WORDS);
-        assert_eq!(layout.large_blocks(), 3);
+        assert_eq!(layout.large_blocks(), blocks(3000));
 
         // With every slice small again, the layout keeps no list.
         for bucket in &mut layout.buckets {

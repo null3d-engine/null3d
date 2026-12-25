@@ -2358,6 +2358,7 @@ impl SceneSettings {
     /// What the bounce light's measure counts with in a frame, while the page readies it: the
     /// brightest diffuse light that the bounce light may take the place of is the environment's,
     /// or unbounded while a reflection probe may light a surface.
+    #[optimize(size)]
     pub(crate) fn bounce_measure_frame(&self) -> Option<bounce::MeasureFrame> {
         let (run, slot) = self.bounce_measure?;
         let brightest = if self.probes.any() {

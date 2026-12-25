@@ -1418,6 +1418,7 @@ impl FrameGraph {
     /// passes draw color in the format of the canvas output's scene color, and the scene's color
     /// and depth targets have the samples of its anti-aliasing mode. Targets that live within one
     /// render pass are transient when `transient_attachments` says the device has them.
+    #[optimize(size)]
     pub(crate) fn new(
         gpu_culling: bool,
         canvas: CanvasOutput,
@@ -3588,6 +3589,7 @@ impl FrameGraph {
     /// cascade's and each shadow tile's culling and shadow passes, each view's depth prepass with
     /// the prepass and its opaque pass, the debug lines pass, which is off, each view's
     /// transparent pass, then the resolve pass and the final pass, of which one runs.
+    #[optimize(size)]
     fn declare(&mut self, views: &[View], names: &[ViewNames]) {
         self.graph.clear();
         self.roles.clear();
@@ -4786,6 +4788,7 @@ impl FrameGraph {
     /// depth copy takes the scene depth as the opaque pass left it, and the horizon step its
     /// normals. The estimate takes the trace's place, and the denoise writes the estimate's own
     /// target, which only the measure reads.
+    #[optimize(size)]
     fn declare_estimate(&mut self) {
         let no_clear = !self.gpu_culling;
         let step = |name: &'static str, target: &'static str, format: u32| {
@@ -7392,7 +7395,7 @@ impl FrameGraph {
                     if self.estimate_draws()
                         && passes
                             .iter()
-                            .any(|&pass| self.roles[pass.index()] == Role::Bounce(1))
+                            .any(|&pass| matches!(self.roles[pass.index()], Role::Bounce(1)))
                         && let Some(measure) = self.measure_frame
                     {
                         self.bounce_measure.record(list, measure.slot)?;

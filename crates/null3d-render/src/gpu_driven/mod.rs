@@ -1277,6 +1277,7 @@ fn scene_settings(config: &RendererConfig) -> SceneSettings {
 }
 
 impl GpuDrivenRenderer {
+    #[optimize(size)]
     pub fn new(config: RendererConfig) -> Self {
         let mut config = config;
         if config.direct_draws {

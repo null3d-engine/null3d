@@ -601,6 +601,7 @@ impl BounceMeasure {
 
     /// Records the count that [`Self::prepare`] chose, outside any render pass: the grid's render
     /// pass, the copy of its texels and their read into engine memory, which raises `slot`.
+    #[optimize(size)]
     pub(crate) fn record(&self, list: &mut DrawList, slot: u32) -> Result<(), RecordError> {
         if self.records.is_none() {
             return Ok(());
@@ -791,6 +792,7 @@ impl ViewMark {
     /// True when the drawn objects in `view`, of `scene` and `batches`, changed as a whole since the
     /// mark, which then moves to the view as it stands. With `mark` the mark moves either way. The
     /// first check marks the view and finds no change.
+    #[optimize(size)]
     pub fn check(
         &mut self,
         scene: &SceneStorage,

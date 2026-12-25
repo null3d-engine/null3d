@@ -1054,6 +1054,7 @@ impl LightTable {
     /// scene that it lights, and its range in steps of half a doubling. A spot light's cone counts
     /// in angle steps too. Lights that are hidden or give no light count for nothing. It walks the
     /// table and allocates nothing.
+    #[optimize(size)]
     pub fn place_key(&self, scene: &SceneStorage, parity: usize) -> u32 {
         let world = scene.world(parity);
         let mut key = 0x9e37_79b9_u32;

@@ -1084,13 +1084,17 @@ fn occluded(center: vec3f, radius: f32) -> bool {
 #endif
 
 /// Copies of one bucket's slice that one workgroup puts in order: the workgroup holds their keys.
-const ORDER_TILE: u32 = 1024u;
+/// The software GPU builds the pass in a time that grows with the workgroup's memory, so the tile
+/// stays small, and a larger bucket goes through its table.
+const ORDER_TILE: u32 = 256u;
 /// Copies of the tile that each thread of the order pass moves.
 const ORDER_PER_THREAD: u32 = ORDER_TILE / WORKGROUP_SIZE;
 /// A key past every copy's, which the tile's unused entries hold so that they sort last.
 const ORDER_PAST: vec2u = vec2u(0xffffffffu, 0xffffffffu);
-/// Each entry's key, its source then the word after it, and the slot it came from.
-var<workgroup> order_keys: array<vec2u, ORDER_TILE>;
+/// Each entry's key, its source and the word after it that breaks ties, each in an array of its
+/// own, which the software GPU builds faster than one array of pairs, and the slot it came from.
+var<workgroup> order_sources: array<u32, ORDER_TILE>;
+var<workgroup> order_ties: array<u32, ORDER_TILE>;
 var<workgroup> order_slots: array<u32, ORDER_TILE>;
 /// The copies that the workgroup's bucket holds, which every thread then reads as one value.
 var<workgroup> order_count: u32;
@@ -1158,7 +1162,8 @@ fn order_copies(
                     key = visible[(bucket.base + at) * ORDER_STRIDE + ORDER_IDS].zw;
                 }
             }
-            order_keys[at] = key;
+            order_sources[at] = key.x;
+            order_ties[at] = key.y;
             order_slots[at] = at;
         }
     }
@@ -1171,11 +1176,13 @@ fn order_copies(
                 let low = (pair / step) * step * 2u + pair % step;
                 let high = low + step;
                 let up = (low & run) == 0u;
-                let a = order_keys[low];
-                let b = order_keys[high];
+                let a = vec2u(order_sources[low], order_ties[low]);
+                let b = vec2u(order_sources[high], order_ties[high]);
                 if order_before(b, a) == up {
-                    order_keys[low] = b;
-                    order_keys[high] = a;
+                    order_sources[low] = b.x;
+                    order_ties[low] = b.y;
+                    order_sources[high] = a.x;
+                    order_ties[high] = a.y;
                     let slot = order_slots[low];
                     order_slots[low] = order_slots[high];
                     order_slots[high] = slot;
