@@ -9,11 +9,7 @@ import { decodeImage } from '../../../packages/cli/src/assets/images.js';
 import { encodeSmallPng } from '../../../packages/cli/src/png.js';
 import { CARD_PIXELS, planCards } from '../../../packages/engine/levels/cards.js';
 import { IMPOSTOR_FILE_VERSION } from '../../../packages/impostors/src/atlas-file';
-import {
-	bakeImpostorAtlas,
-	type ImpostorBakeMap,
-	type NormalTrim,
-} from '../../../packages/impostors/src/bake';
+import { bakeImpostorAtlas, type ImpostorBakeMap } from '../../../packages/impostors/src/bake';
 import { type OctahedralAtlas, octahedralAtlas } from '../../../packages/impostors/src/octahedral';
 
 /** The views that a plant's atlas holds unless it needs more: a five by five grid, 16 of them level. */
@@ -38,27 +34,25 @@ export const SAMPLES = 4;
 /**
  * How a plant's card takes the light. `occlusion` is the strength of the crown's own shading that the
  * bake adds to the colour, from 0 to 1: it darkens each texel by the share of the sky above it that
- * the crown blocks. `normalTrim` takes shares off the stored normals, since one normal stands for
- * many leaves that face every side and shade each other.
+ * the crown blocks.
  */
 export interface CardLight {
 	readonly occlusion: number;
-	readonly normalTrim: NormalTrim;
 }
 
 /** The light of a plant that sets none of its own. */
-export const CARD_LIGHT: CardLight = { occlusion: 0.7, normalTrim: { viewer: 0.2 } };
+export const CARD_LIGHT: CardLight = { occlusion: 0.7 };
 /**
- * The light of each plant that sets its own, by kind. Each pair brings the card's mean brightness to
- * its mesh's, at a high and a low sun, from the sun's side and against it. The impostors page of the
- * docs gives the steps that find the pair for a new plant. The values hold for the Island's own sun
- * and sky: a scene with less light from its sky needs values of its own.
+ * The light of each plant that sets its own, by kind. Each value brings the mean light of the card, over
+ * angles all around the plant, to its mesh's at a high and a low sun. The impostors page of the docs
+ * gives the steps that find the value for a new plant. The values hold for the Island's own sun and
+ * sky: a scene with less light from its sky needs values of its own.
  */
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
-	olive: { occlusion: 0.65, normalTrim: { viewer: 0.35 } },
-	'stone-pine': { occlusion: 0.95, normalTrim: { viewer: 0.45, up: 0.4 } },
-	cypress: { occlusion: 1, normalTrim: { viewer: 0.4, up: 0.5 } },
-	'holm-oak': { occlusion: 1, normalTrim: { viewer: 0.15, up: 0.2 } },
+	olive: { occlusion: 0.6 },
+	'stone-pine': { occlusion: 0.25 },
+	cypress: { occlusion: 0.2 },
+	'holm-oak': { occlusion: 1 },
 };
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
