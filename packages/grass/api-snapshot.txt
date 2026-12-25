@@ -44,6 +44,7 @@ export interface GrassOptions {
 	readonly blade?: GrassBladeShape;
 	readonly blades?: number;
 	readonly camera?: PerspectiveCamera;
+	readonly clump?: number;
 	readonly color?: string;
 	readonly compute?: boolean;
 	readonly count: number;

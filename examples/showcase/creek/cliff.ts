@@ -34,11 +34,13 @@ function rowDepth(row: number, height: number): number {
 	return shown + (height - shown) * ((at - share) / (1 - share));
 }
 /** The narrowest and widest pillar, in meters along the rim. */
-const PILLAR = [3.6, 9] as const;
+const PILLAR = [2.6, 6.2] as const;
 /** How deep the cracks between the pillars cut into the rock, in meters. */
-const CRACK = [1.4, 2.8] as const;
-/** The share of the crack's side of a pillar that its cut spans: a narrow notch. */
-const CRACK_SPAN = 0.13;
+const CRACK = [2.2, 3.8] as const;
+/** The share of each side of a pillar that its gap spans: a cleft with room for moss on its sides. */
+const CRACK_SPAN = 0.3;
+/** How far a pillar's middle rounds out past its sides, as a share of its width. */
+const ROUND = 0.16;
 /** The share of pillars that stand out as buttresses, and how far, in meters. */
 const BUTTRESS = { share: 0.26, out: [0.8, 1.7] as const } as const;
 /** The shortest and tallest block that a pillar steps by, in meters. */
@@ -72,7 +74,7 @@ const SOIL = { depth: 0.75 } as const;
  */
 const LIP_RECESS = {
 	margin: 0.4,
-	clear: 3,
+	clear: 2.6,
 	proud: 0.15,
 	fold: 0.6,
 	deep: 1.1,
@@ -175,7 +177,8 @@ export function aroundNoise(
 
 /**
  * How far the rock stands out from the rim's line at a place along the rim and a depth below it, in
- * meters; the part of that which its small crags and fissures make; how deep in a crack the place lies, from 0 on a face to 1 in a crack's back; and how light
+ * meters; the part of that which its small crags and fissures make; how far a gap between two pillars
+ * cuts in there; how deep in a crack the place lies, from 0 on a face to 1 in a crack's back; and how light
  * the block there reads.
  */
 export function relief(
@@ -183,7 +186,7 @@ export function relief(
 	length: number,
 	along: number,
 	depth: number,
-): { offset: number; fine: number; crack: number; tone: number } {
+): { offset: number; fine: number; gap: number; crack: number; tone: number } {
 	// The cracks wander a little down the wall, so no pillar is ruled straight.
 	const wander = 0.9 * aroundNoise(along, length, 0.05, depth * 0.06 + 3, 3);
 	const at = (((along + wander) % length) + length) % length;
@@ -196,8 +199,9 @@ export function relief(
 	}
 	const pillar = list[low] as Pillar;
 	const t = (at - pillar.start) / pillar.width;
-	// A narrow notch at each side of the pillar: black cracks between angular faces.
-	const crack = smoothstep(Math.abs(t * 2 - 1), 1 - CRACK_SPAN, 1);
+	// A cleft at each side of the pillar, steep toward its back: black gaps between the columns.
+	const side = Math.abs(t * 2 - 1);
+	const crack = smoothstep(side, 1 - CRACK_SPAN, 1) ** 1.5;
 	// The blocks end along uneven lines, so no foot cuts the cliff's outline off level.
 	const level = Math.max(
 		0,
@@ -241,24 +245,23 @@ export function relief(
 		Math.max(0, 1 - 2.2 * Math.abs(aroundNoise(along, length, 2.4, depth * 2.4 + 17, 2))) ** 4;
 	const fissure =
 		1 - smoothstep(Math.abs(aroundNoise(along, length, 1.6, depth * 1.1 + 23, 2)), 0, 0.045);
-	const tone =
-		(above ? above.tone + (block.tone - above.tone) * into : block.tone) *
-		(1 - crack) *
-		(1 - 0.35 * chimney);
+	const tone = above ? above.tone + (block.tone - above.tone) * into : block.tone;
 	// The lowest wall's fine relief fades, so its columns meet the cloud as broad blocks, not as a
 	// fringe of narrow spikes. The pillars and their blocks still stand.
 	const deep = 1 - 0.5 * smoothstep(depth, 8, 14);
 	const fine = deep * (crags + crest - 0.2 * fissure);
+	const gap = pillar.crack * crack + CHIMNEY.depth * chimney;
 	return {
 		fine,
+		gap,
 		offset:
 			pillar.out +
+			ROUND * pillar.width * (0.5 - side ** 2) +
 			step +
 			fine +
 			bulge +
 			RIM_TEETH.out * tooth -
-			pillar.crack * crack -
-			CHIMNEY.depth * chimney -
+			gap -
 			UNDERCUT,
 		crack: Math.max(crack, 0.9 * chimney, 0.9 * fissure),
 		tone,
@@ -266,8 +269,8 @@ export function relief(
 }
 
 /** Linear colors of the rock: near-black faces, a grey-green on the lighter ones. */
-const CHARCOAL = [0.055, 0.053, 0.048];
-const GREY_BROWN = [0.15, 0.138, 0.118];
+const CHARCOAL = [0.028, 0.0275, 0.0255];
+const GREY_BROWN = [0.072, 0.067, 0.059];
 /**
  * The share of the rock's color that its deepest cracks keep. The scene's own shade and bounced light
  * darken a hollow further, so a crack never turns into a black patch.
@@ -275,6 +278,9 @@ const GREY_BROWN = [0.15, 0.138, 0.118];
 const CRACK_TONE = 0.37;
 /** Linear color of the soil and roots that hang under the turf at the rim: dark earth. */
 const SOIL_TONE = [0.07, 0.052, 0.032];
+
+/** Linear color of the moss that runs down the sides of the gaps between the pillars. */
+const GAP_MOSS = [0.05, 0.062, 0.013];
 
 /** Builds the wall's arrays from the rim's vertices, in order up the bearings. */
 export function wallArrays(rim: Float32Array): MeshArrays {
@@ -309,7 +315,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const depth = rowDepth(row, top - WALL_FOOT);
 			const y = top - depth;
 			const run = along[column % count] as number;
-			const { offset, fine, crack, tone } = relief(list, length, run, depth);
+			const { offset, fine, gap, crack, tone } = relief(list, length, run, depth);
 			// Under each lip the rock stays behind the falling water, and on round either side no
 			// buttress stands proud enough to hide the fall.
 			const { clear, hug } = lipShares(x, z);
@@ -341,12 +347,12 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const lower = LOWER.out * smoothstep(depth, LOWER.from, LOWER.to);
 			const flared = shaped + (FLARE * depth + lower) * (1 - clear);
 			// Away from the falls a crag's foot runs on down in place of an overhang, with the small crags
-			// still on it.
+			// still on it. The gaps between the pillars cut in behind that.
 			const holds = smoothstep(depth, HANG.from, HANG.to) * (1 - clear);
 			const broad = flared - fine;
-			const held = Math.max(broad, (furthest[column] as number) - HANG.most);
+			const held = Math.max(broad + gap, (furthest[column] as number) - HANG.most) - gap;
 			const settled = broad + (held - broad) * holds;
-			furthest[column] = Math.max(furthest[column] as number, settled * grow);
+			furthest[column] = Math.max(furthest[column] as number, (settled + gap) * grow);
 			const grown = (settled + fine) * grow;
 			// Where the camera may stand past the rim, the rock stays inside the reach it keeps clear.
 			const limit = WALL_REACH - 0.2;
@@ -356,20 +362,34 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			shifts[v / 3] = out;
 			positions[v + 1] = y;
 			const lighter = smoothstep(aroundNoise(run, length, 0.08, depth * 0.05 + 5, 3), -0.1, 0.3);
-			const light = 0.55 * tone + 0.45 * lighter;
+			// Where the cracks and the blocks close up beside a fall, only the fissures that the rock has
+			// there are dark, and no block's own tone marks an edge that the rock lacks.
+			const cracked = crack + (fissure * (1 - hug) - crack) * clear;
+			const toned = tone + (0.5 - tone) * clear;
+			const light = 0.55 * toned * (1 - cracked) + 0.45 * lighter;
 			// The hollows between the pillars see less of the sky, and what stands proud weathers pale.
-			const proud = smoothstep(offset, -0.55, 0.5);
+			const proud = smoothstep(offset + (shaped - offset) * clear, -0.55, 0.5);
 			const open =
-				Math.max(0, 1 - 1.5 * crack * grow * (1 - 0.6 * clear)) *
+				Math.max(0, 1 - 1.5 * cracked * grow * (1 - 0.6 * clear)) *
 				(1 + grow * (0.55 + 0.7 * proud - 1));
 			const dark = CRACK_TONE + (1 - CRACK_TONE) * open;
 			// Under the turf the rock's top reads as the soil and roots that the edge overhangs.
 			const soil = (1 - smoothstep(depth, 0, SOIL.depth)) * 0.7;
+			// Moss runs down the sides of the gaps in broken tongues, where the water seeps, and leaves
+			// their backs black. It thins out toward the cloud.
+			const flank = smoothstep(cracked, 0.04, 0.3) * (1 - smoothstep(cracked, 0.6, 0.95));
+			const tongue = smoothstep(
+				aroundNoise(run, length, 0.5, depth * 0.12 + 53, 3) + 0.25 - 0.045 * depth,
+				-0.05,
+				0.2,
+			);
+			const mossed = flank * tongue * (1 - hug);
 			for (let c = 0; c < 3; c++) {
 				const shade =
 					(CHARCOAL[c] as number) + ((GREY_BROWN[c] as number) - (CHARCOAL[c] as number)) * light;
 				const rock = shade * dark;
-				colors[v + c] = rock + ((SOIL_TONE[c] as number) * dark - rock) * soil;
+				const grown = rock + ((GAP_MOSS[c] as number) - rock) * mossed;
+				colors[v + c] = grown + ((SOIL_TONE[c] as number) * dark - grown) * soil;
 			}
 		}
 	}
@@ -524,7 +544,7 @@ function rimFringe(
 	if (places.length === 0) return;
 	const stone = geometry.fromArrays(
 		mossy(rock(89, 4, [1, 0.62, 0.85], 0.02), 90, 0.42, {
-			stone: [0.075, 0.08, 0.07],
+			stone: [0.045, 0.047, 0.042],
 			moss: TEXTURED_MOSS,
 		}),
 	);
@@ -555,23 +575,28 @@ const WALL_SURFACE = {
 } as const;
 
 /**
- * The shrubs that hold on in the wall: the depths under the rim that they root at, in meters, how far
- * the rock must step out under a root, the room between two of them, their sizes from least to most,
- * the share of the places that suit one where one grows, and the light that one takes at the least
- * and the greatest depth, as a share of an open plant's, since the wall hides the sky from it.
+ * The shrubs that hold on in the wall: the depths under the rim that they root at, in meters; how
+ * far the rock must step out under a root on an open face, and the depth to which such faces hold
+ * any; the share of the plants there that an open face holds; how high the slow wave round the wall
+ * must stand for a gap to hold any; the room between two of them; their sizes from least to most; the share of the places that
+ * suit one where one grows; and the light that one takes at the least and the greatest depth, as a
+ * share of an open plant's, since the wall hides the sky from it.
  */
 const GROWTH = {
-	depth: [0.3, 4.6],
+	depth: [0.15, 7],
 	ledge: 0.1,
-	room: 1,
-	size: [0.6, 1.6],
-	share: 0.3,
+	faces: 1.3,
+	open: 0.3,
+	gaps: 0.12,
+	room: 0.8,
+	size: [0.6, 2],
+	share: 0.42,
 	light: [0.75, 0.4],
 } as const;
 
 /**
- * Where shrubs root in the wall: on the ledges and just under the turf in its upper part, thinner
- * further down, and never beside a fall.
+ * Where shrubs root in the wall: down the mossy sides of a few of its gaps, thinner further down, and
+ * sparsely on the ledges just under the rim. None grows beside a fall.
  *
  * @param wall The wall's arrays, from `wallArrays`.
  * @param count The rim's vertices.
@@ -582,6 +607,13 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<'low-shrub'>[]
 	const spots: Spot<'low-shrub'>[] = [];
 	const columns = count + 1;
 	const reach = (v: number) => Math.hypot(at[v] as number, at[v + 2] as number);
+	const tone = wall.colors as Float32Array;
+	const mossed = (v: number) =>
+		(tone[v + 2] as number) < 0.5 * Math.max(tone[v] as number, tone[v + 1] as number);
+	const planted = Array.from({ length: count }, (_, column) => {
+		const bearing = Math.atan2(at[column * 3 + 2] as number, at[column * 3] as number);
+		return noise.value2(Math.cos(bearing) * 7 + 90, Math.sin(bearing) * 7) > GROWTH.gaps;
+	});
 	for (let row = 2; row <= ROWS; row++)
 		for (let column = 0; column < count; column++) {
 			const v = (row * columns + column) * 3;
@@ -593,7 +625,11 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<'low-shrub'>[]
 			const down = (depth - GROWTH.depth[0]) / (GROWTH.depth[1] - GROWTH.depth[0]);
 			if (chance > GROWTH.share * (1 - 0.8 * down)) continue;
 			const juts = reach(v) - reach(((row - 2) * columns + column) * 3);
-			if (juts < GROWTH.ledge) continue;
+			// The moss marks the sides of the gaps. A few of the gaps hold plants all the way down, and the
+			// faces between them hold a few near the rim alone.
+			const gap = mossed(v) && planted[column];
+			const face = juts >= GROWTH.ledge && depth < GROWTH.faces;
+			if (!gap && !(face && chance < GROWTH.open * GROWTH.share)) continue;
 			const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
 			if (lipShares(x, z).clear > 0) continue;
 			const room = GROWTH.room * size;

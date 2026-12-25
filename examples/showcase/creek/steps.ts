@@ -20,7 +20,7 @@ import { mossyRock, type Scans, standRock } from './surfaces';
  */
 const SLAB = {
 	overlap: 0.08,
-	sink: 0.35,
+	sink: 0.42,
 	lift: 0.03,
 	width: 0.12,
 	edge: 0.06,
@@ -39,7 +39,7 @@ const STRIPS = 6;
  */
 const TREAD = [0.23, 0.212, 0.18] as const;
 const RISER = [0.09, 0.082, 0.07] as const;
-const MOSS = [0.12, 0.11, 0.028] as const;
+const MOSS = [0.08, 0.092, 0.026] as const;
 /**
  * Linear colors of the wall stones: a dark grey stone, so the low walls of stacked rock read darker
  * than the bright moss band beside them, and moss as light as the ground's.

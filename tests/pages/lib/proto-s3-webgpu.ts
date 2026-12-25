@@ -1,7 +1,9 @@
 // Prototype S3: the AO prototype page's WebGPU renderer. It draws the passes of
 // `proto-s3-scene.ts` with WebGPU calls of its own and the prototype's shaders from the engine's
 // shader build. Every pass is a render pass of its own, so timestamp queries can time it alone.
-import { SHADERS } from '../../../packages/engine/src/generated/shaders';
+import { PROTO_S3_AO_MS_SHADER } from '../../../packages/engine/src/generated/shaders-proto-s3-ao-ms-wgsl';
+import { PROTO_S3_AO_SHADER } from '../../../packages/engine/src/generated/shaders-proto-s3-ao-wgsl';
+import { PROTO_S3_SCENE_SHADER } from '../../../packages/engine/src/generated/shaders-proto-s3-scene-wgsl';
 import {
 	AO_BYTES,
 	type AoInput,
@@ -65,9 +67,9 @@ export async function createWebGPURenderer(
 		errors.push((event as GPUUncapturedErrorEvent).error.message),
 	);
 	const info = adapter.info;
-	const sceneShader = SHADERS.proto_s3_scene;
-	const aoShader = SHADERS.proto_s3_ao.webgpu?.wgsl;
-	const aoMsShader = SHADERS.proto_s3_ao_ms.webgpu?.wgsl;
+	const sceneShader = PROTO_S3_SCENE_SHADER;
+	const aoShader = PROTO_S3_AO_SHADER.webgpu?.wgsl;
+	const aoMsShader = PROTO_S3_AO_MS_SHADER.webgpu?.wgsl;
 	if (!aoShader || !aoMsShader) throw new Error('the prototype shaders have no WebGPU build');
 	const aoModule = device.createShaderModule({ code: aoShader.source, label: 'proto ao' });
 	const aoMsModule = device.createShaderModule({ code: aoMsShader.source, label: 'proto ao ms' });

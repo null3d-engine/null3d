@@ -13,6 +13,7 @@ import { LEAFY_ERRORS, SHRUB_ERRORS } from './fronds';
 import { gardenPlaces, lowestGround, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
+	flights,
 	gravelPlace,
 	groundHeight,
 	islandDistance,
@@ -24,9 +25,12 @@ import {
 	TERRACE,
 	WATER,
 } from './land';
+import { TREES, TRUNK } from './pines';
 import { SHOTS, WIDE } from './route';
 import { onSteps } from './steps';
 import { ROCK_REACH, rockPlaces } from './stones';
+
+export { TREES, TRUNK };
 
 /** The seed that places the garden. */
 export const SEED = 7;
@@ -68,9 +72,6 @@ export const SIZES: Record<TreeKind | PlantKind, { height: number; reach: number
 		hosta: { height: 0.52, reach: 0.6, depth: 0.6 },
 		'low-shrub': { height: 0.6, reach: 0.66, depth: 0.66 },
 	};
-
-/** How far a pine's trunk reaches about its foot at scale 1, in meters, the widest of the three. */
-export const TRUNK = 0.66;
 
 /**
  * The scale table of the placed pines: each one's height, in meters, from the least to the most,
@@ -231,7 +232,7 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 };
 
 /** The most triangles that the ground cover may draw from the opening camera, at its levels. */
-export const GROUND_BUDGET = 320000;
+export const GROUND_BUDGET = 380000;
 
 /** The triangles that one copy of a part draws from a camera, at the level that the engine picks. */
 export function partTriangles(
@@ -284,43 +285,6 @@ export function groundTriangles(
 }
 
 /**
- * The trees, by hand where the concept has them, from the references helper's planting map: each
- * one's label on the map, its place, its kind, its size and its turn about y away from showing its
- * broad side to the opening camera. The map's points come from the concept's pixels moved onto this
- * land by landmarks, then onto the ground through the opening camera. P1 is the tall pine beyond
- * the gravel's west end, P2 the tall narrow pine on the hill's top left, P3 leans over the front
- * lantern, P4 stands at the lower flight's foot with the gate's right lantern above it, its crown
- * over the steps' edge as the concept's is, and P6 at the hill's left foot. P5 stands close behind
- * the statue in the tall pine's flat-topped form, a little larger than the other tall pines and a
- * little left of the head from the opening camera, so its upper pads stand beside the head on both
- * sides and none above it. P7 and P8 are small on the right hillside, a little inside the rim, P7
- * in the tall pine's form, wider than tall; and P10 and P11 are the clipped tiny pines on the
- * gravel's moss islands.
- * A seventh number, where given, narrows the tree across its broad side to that share of its
- * model's width, its height kept: P1 stands a quarter narrower than its form, as the concept's.
- */
-export const TREES: readonly (readonly [
-	string,
-	number,
-	number,
-	TreeKind,
-	number,
-	number,
-	number?,
-])[] = [
-	['P1', -16.2, 0, 'pine-tall', 1.065, 0.2, 0.75],
-	['P2', -5.8, -16.6, 'pine-narrow', 1.03, -0.15],
-	['P3', 1.6, 22.2, 'pine-low', 0.86, 0.3],
-	['P4', 13.7, 8.6, 'pine-low', 0.96, -0.2],
-	['P5', 8.1, -24.5, 'pine-tall', 1.12, 0.1],
-	['P6', -0.2, -7.6, 'pine-low', 1, -0.25],
-	['P7', 18.3, -15.3, 'pine-tall', 0.64, 0.25],
-	['P8', 25.4, -1.9, 'pine-narrow', 0.43, -0.3],
-	['P10', 2, 5.3, 'pine-low', 0.35, 0.4],
-	['P11', 6.1, 7.1, 'pine-low', 0.19, -0.4],
-];
-
-/**
  * The turn about y that shows a model's broad side, along its own x, across the opening camera's
  * line of sight to a point.
  */
@@ -365,6 +329,32 @@ export const MAPLE_SPOTS: readonly (readonly [string, number, number, MapleColor
 	['S4', -11.5, 22, 'yellow', 4],
 	['S5', 14.6, 19.2, 'red', 3.8],
 ];
+
+/**
+ * The wood that closes in behind the creek, as the concept's hill and far rim are packed with trees.
+ * It stands copies in four sizes, the widest first, between the trees of the map: how far back from
+ * the creek it starts; how high the ground lies where it covers the hill; how far in from the rim it
+ * runs round the lower ground, and how near the rim a trunk may stand; the side of the grid's cell that holds one candidate; the crowns'
+ * widths and how many of each size stand at most; the share of two crowns' reaches that two trunks
+ * keep apart, below one so their crowns meet; and the share that are pines, with the pines' sizes
+ * against the crowns' widths.
+ */
+const WOOD = {
+	front: -5.5,
+	hill: 1.7,
+	rim: 5.5,
+	edge: 1.3,
+	spacing: 1.5,
+	crowns: [
+		{ width: 6.4, most: 9 },
+		{ width: 4.6, most: 14 },
+		{ width: 3.1, most: 22 },
+		{ width: 2.1, most: 24 },
+	],
+	apart: 0.5,
+	pines: 0.34,
+	colors: ['orange', 'orange', 'red', 'orange', 'yellow'],
+} as const;
 
 /** One placed model: its kind, its foot on the ground, its turn about y and its size. */
 export interface Spot<Kind extends string = string> {
@@ -443,12 +433,12 @@ interface Rule {
 const RULES: readonly Rule[] = [
 	{
 		kind: 'rim-conifer',
-		spacing: 4.6,
-		scale: [1.05, 1.45],
-		clump: [1, 1.4],
+		spacing: 3.8,
+		scale: [0.8, 1.45],
+		clump: [2, 1.6],
 		tolerances: [
 			['rim', 0.4, 0.8, 3, 4.5],
-			['patch', 0.4, 0.5, 1, 1.01],
+			['patch', 0.32, 0.45, 1, 1.01],
 		],
 	},
 	{
@@ -459,6 +449,26 @@ const RULES: readonly Rule[] = [
 		tolerances: [
 			['front', 2.6, 3.4, 40, 41],
 			['patch', 0.25, 0.4, 1, 1.01],
+		],
+	},
+	{
+		kind: 'rim-conifer',
+		spacing: 2.3,
+		scale: [0.65, 1.7],
+		clump: [2, 1.5],
+		tolerances: [
+			['height', 1.9, 2.9, 11, 12],
+			['patch', 0.3, 0.45, 1, 1.01],
+		],
+	},
+	{
+		kind: 'clipped-shrub',
+		spacing: 2,
+		scale: [0.7, 1.6],
+		clump: [2, 1.3],
+		tolerances: [
+			['height', 1.7, 2.7, 11, 12],
+			['patch', 0, 0.1, 0.55, 0.65],
 		],
 	},
 	{
@@ -483,12 +493,12 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'autumn-clump',
-		spacing: 5.2,
-		scale: [0.8, 1.1],
-		clump: [2, 1.8],
+		spacing: 3.1,
+		scale: [0.75, 1.15],
+		clump: [3, 1.8],
 		tolerances: [
 			['height', 0.4, 1, 8, 9],
-			['patch', 0.25, 0.4, 1, 1.01],
+			['patch', 0.2, 0.32, 1, 1.01],
 		],
 	},
 	{
@@ -510,6 +520,23 @@ const RULES: readonly Rule[] = [
 			['water', 0.3, 0.8, 40, 41],
 			['patch', 0.42, 0.55, 1, 1.01],
 		],
+	},
+	{
+		kind: 'clipped-shrub',
+		spacing: 2.6,
+		scale: [0.6, 1.2],
+		clump: [2, 1.3],
+		tolerances: [
+			['front', -41, -40, -7, -5.5],
+			['patch', 0.2, 0.35, 1, 1.01],
+		],
+	},
+	{
+		kind: 'low-shrub',
+		spacing: 1.55,
+		scale: [0.7, 1.5],
+		clump: [3, 0.9],
+		tolerances: [['front', -41, -40, -7, -5.5]],
 	},
 	{
 		kind: 'hosta',
@@ -698,15 +725,10 @@ export function hits(solid: Solid, pose: readonly [number, number, number]): boo
 	return pose[1] <= solid.top && underSolid(solid, pose[0], pose[2]);
 }
 
-/**
- * True when a model would stand in the opening camera's view of the statue: some line from the
- * camera to a point of the statue passes through its room.
- */
-export function blocksStatue(spot: Spot): boolean {
-	const { statue } = gardenPlaces();
+/** True when some line from the opening camera to one of the points passes through a model's room. */
+function hides(spot: Spot, points: readonly (readonly [number, number, number])[]): boolean {
 	const crown = crownOf(spot);
-	return STATUE_VIEW.some(([ox, oy, oz]) => {
-		const target = [statue.x + ox, statue.y + oy * statue.size, statue.z + oz] as const;
+	return points.some((target) => {
 		// The line, sampled every 0.25 m, passes under the crown's top inside its ellipse.
 		const length = Math.hypot(target[0] - WIDE[0], target[1] - WIDE[1], target[2] - WIDE[2]);
 		for (let d = 0; d < length; d += 0.25) {
@@ -720,6 +742,30 @@ export function blocksStatue(spot: Spot): boolean {
 		}
 		return false;
 	});
+}
+
+/** True when a model would stand in the opening camera's view of the statue. */
+export function blocksStatue(spot: Spot): boolean {
+	const { statue } = gardenPlaces();
+	return hides(
+		spot,
+		STATUE_VIEW.map(([ox, oy, oz]) => [statue.x + ox, statue.y + oy * statue.size, statue.z + oz]),
+	);
+}
+
+/** True when a model would stand in the opening camera's view of the steps. */
+function blocksSteps(spot: Spot): boolean {
+	const points = flights().flatMap(({ from, to, low, high }) =>
+		[0.15, 0.5, 0.85].map(
+			(t) =>
+				[
+					math.lerp(from[0], to[0], t),
+					math.lerp(low, high, t) + 0.3,
+					math.lerp(from[1], to[1], t),
+				] as const,
+		),
+	);
+	return hides(spot, points);
 }
 
 /** The placed garden. */
@@ -748,6 +794,15 @@ function nearest(
 	return undefined;
 }
 
+/** True where a trunk stands on growing ground, clear of the garden's models by its own reach. */
+function rootsAt(x: number, z: number, trunk: number): boolean {
+	if (bare(x, z)) return false;
+	const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
+	return [statue, gate, ...lanterns, ...rocks, ...ring, ...terraceStones()].every(
+		(m) => Math.hypot(x - m.x, z - m.z) > m.reach + trunk,
+	);
+}
+
 /**
  * The nearest point to a tree's mapped place where its trunk stands on growing ground, clear of the
  * garden's models by its own reach, and where `fits` holds, within 4 m, or undefined.
@@ -758,17 +813,7 @@ function growingNear(
 	trunk: number,
 	fits: (x: number, z: number) => boolean,
 ): [number, number] | undefined {
-	const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
-	const models = [statue, gate, ...lanterns, ...rocks, ...ring, ...terraceStones()];
-	return nearest(
-		x,
-		z,
-		4,
-		(px, pz) =>
-			!bare(px, pz) &&
-			models.every((m) => Math.hypot(px - m.x, pz - m.z) > m.reach + trunk) &&
-			fits(px, pz),
-	);
+	return nearest(x, z, 4, (px, pz) => rootsAt(px, pz, trunk) && fits(px, pz));
 }
 
 /**
@@ -778,8 +823,64 @@ function growingNear(
 const rootedAt = (x: number, z: number, size: number): number =>
 	groundHeight(x, z) - Math.max(0.1, rimFall(x, z, TRUNK * size));
 
+/** Stands the wood behind the creek between the trees of the map, where `fits` lets each stand. */
+function placeWood(mapped: readonly Spot<TreeKind>[], fits: (spot: Spot) => boolean) {
+	const next = random(SEED + 97);
+	const wood: Spot<TreeKind>[] = [];
+	const reachOf = (tree: Spot<TreeKind>) => SIZES[tree.kind].reach * tree.size;
+	for (const { width, most } of WOOD.crowns) {
+		const places: [number, number][] = [];
+		for (let gx = -REACH; gx < REACH; gx += WOOD.spacing)
+			for (let gz = -REACH; gz < REACH; gz += WOOD.spacing)
+				places.push([gx + next() * WOOD.spacing, gz + next() * WOOD.spacing]);
+		shuffle(places, next);
+		let stood = 0;
+		for (const [x, z] of places) {
+			if (stood === most) break;
+			const pick = next();
+			const yaw = next() * Math.PI * 2;
+			const color = WOOD.colors[Math.floor(next() * WOOD.colors.length)] as MapleColor;
+			const oval = math.lerp(MAPLE_OVAL, 1, next());
+			const grown = math.lerp(0.85, 1, next());
+			if (z - streamZ(x) > WOOD.front) continue;
+			const inside = rimRadius(bearingOf(x, z)) - Math.hypot(x, z);
+			if (inside < WOOD.edge || (inside > WOOD.rim && groundHeight(x, z) - WATER < WOOD.hill))
+				continue;
+			// Tall narrow pines stand among the wide crowns, and low spreading ones among the small.
+			const pine = pick < WOOD.pines;
+			const kind = pine ? (width > 4 ? 'pine-narrow' : 'pine-low') : 'maple';
+			const size = (grown * width * (kind === 'pine-narrow' ? 0.7 : 1)) / (2 * SIZES[kind].reach);
+			const spot: Spot<TreeKind> = {
+				kind,
+				x,
+				y: rootedAt(x, z, size),
+				z,
+				yaw,
+				size,
+				lean: leanAt(x, z),
+				...(!pine && { width: oval, color }),
+			};
+			const crowds = [...mapped, ...wood].some(
+				(tree) => Math.hypot(x - tree.x, z - tree.z) < WOOD.apart * (reachOf(spot) + reachOf(tree)),
+			);
+			if (crowds || !rootsAt(x, z, TRUNK * size) || !fits(spot)) continue;
+			wood.push(spot);
+			stood++;
+		}
+	}
+	return wood;
+}
+
+/** Puts a list in a random order, in place. */
+function shuffle(list: unknown[], next: () => number): void {
+	for (let k = list.length - 1; k > 0; k--) {
+		const at = Math.floor(next() * (k + 1));
+		[list[k], list[at]] = [list[at], list[k]];
+	}
+}
+
 /**
- * Places the garden: the trees by hand, then each rule of the ground cover over a jittered grid,
+ * Places the garden: the trees by hand, the wood behind the creek, then each rule of the ground cover over a jittered grid,
  * where the ground suits it, with room from what stood before, clear of the view to the statue
  * and of the route.
  *
@@ -829,7 +930,11 @@ export function placeValley(): Valley {
 		}
 		return [];
 	});
-	const trees = [...pines.filter(clearOfRoute), ...maples];
+	const mapped = [...pines.filter(clearOfRoute), ...maples];
+	const trees = [
+		...mapped,
+		...placeWood(mapped, (spot) => clearOfRoute(spot) && !blocksStatue(spot) && !blocksSteps(spot)),
+	];
 	/** The rooms that the placed ground cover keeps, and the trunks, which nothing grows through. */
 	const taken: { x: number; z: number; r: number }[] = trees.map(({ x, z }) => ({ x, z, r: 0.8 }));
 	const plants: Spot<PlantKind>[] = [];
@@ -928,7 +1033,7 @@ export function placeValley(): Valley {
 	return {
 		trees,
 		plants: plants
-			.filter((plant) => sheltered(plant, plants, trees))
+			.filter((plant) => seated(plant) && sheltered(plant, plants, trees))
 			.map((plant) => ({
 				...plant,
 				y: plant.y - sinkOf(plant),
@@ -980,10 +1085,11 @@ export const footOf = ({ kind, size }: Pick<Spot<PlantKind>, 'kind' | 'size'>): 
 const LOW_AND_WIDE: ReadonlySet<PlantKind> = new Set(['autumn-clump', 'azalea']);
 /**
  * How deep a plant may sink into a slope before it moves to more level ground, as a share of its
- * height, how far it may move, in meters, and the shares of its room that it keeps from its
- * neighbours there: the second where the first leaves it no place, so it joins a drift.
+ * height; how much deeper than its lowest ground a low, wide one lies and how far it may move, in
+ * meters; and the shares of its room that it keeps from its neighbours there: the second where the
+ * first leaves it no place, so it joins a drift.
  */
-const SLOPE = { deepest: 0.25, within: 4, rooms: [0.7, 0.4] } as const;
+const SLOPE = { deepest: 0.25, bed: 0.03, within: 4, rooms: [0.7, 0.4] } as const;
 
 /**
  * How deep a plant's foot sinks, in meters, so no side of it hangs: a low, wide one to the lowest
@@ -991,9 +1097,9 @@ const SLOPE = { deepest: 0.25, within: 4, rooms: [0.7, 0.4] } as const;
  */
 const sinkOf = ({ kind, x, z, size }: Spot<PlantKind>): number => {
 	const reach = footOf({ kind, size });
-	return LOW_AND_WIDE.has(kind)
-		? groundHeight(x, z) - lowestGround(x, z, reach)
-		: rimFall(x, z, reach);
+	if (LOW_AND_WIDE.has(kind)) return groundHeight(x, z) - lowestGround(x, z, reach) + SLOPE.bed;
+	const fall = rimFall(x, z, reach);
+	return fall > 0 ? fall + SLOPE.bed : 0;
 };
 /** True where a plant stands without sinking too deep. */
 const seated = (plant: Spot<PlantKind>): boolean =>

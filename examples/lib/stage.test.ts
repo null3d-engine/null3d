@@ -766,6 +766,20 @@ test('layered clouds and the air’s haze reach the sky only when a scene asks f
 	expect(asked.aerialPerspective).toBe(2);
 });
 
+test('the land gives back its own share of the sun by day alone, and only when a scene asks', () => {
+	const given = (last: { background?: unknown }) =>
+		(last.background as { atmosphere: { groundAlbedo?: number } }).atmosphere.groundAlbedo;
+	for (const groundAlbedo of [undefined, 0.7]) {
+		const { stage, last, frames } = staged(groundAlbedo === undefined ? {} : { groundAlbedo });
+		stage.set('Midday');
+		frames(300);
+		expect(given(last)).toBe(groundAlbedo);
+		stage.set('Night');
+		frames(600);
+		expect(given(last)).toBeUndefined();
+	}
+});
+
 test('night sight comes in with the dark, never by day or in the studio, and only when asked', async () => {
 	const { stage, last, frames } = staged({ nightEye: 0.8 });
 	// The scene settles only with the table in the picture, whether or not it waits for the stage.

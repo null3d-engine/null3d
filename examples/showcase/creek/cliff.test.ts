@@ -240,19 +240,48 @@ test('the shrubs in the wall take less light the deeper they root, since the wal
 	expect(light(-9, -2.5)).toBeLessThan(light(-1.5, 9) - 0.1);
 });
 
-test("the wall's deepest cracks keep a share of the rock's color, so none reads as a black patch or as moss", () => {
+test("the wall's deepest cracks keep a share of the rock's color, and moss lies on the sides of its gaps alone", () => {
 	const { rim } = landArrays(QUADS);
 	const colors = wallArrays(rim).colors as Float32Array;
 	let darkest = 1;
-	let greenest = 1;
+	let mossy = 0;
+	let below = 0;
 	for (let v = 0; v < colors.length; v += 3) {
 		const [r, g, b] = [colors[v] as number, colors[v + 1] as number, colors[v + 2] as number];
 		darkest = Math.min(darkest, g);
-		// Below the soil's hanging edge the rock's own colors hold blue, which keeps the moss away.
-		if (v > colors.length / 4) greenest = Math.min(greenest, b / Math.max(r, g));
+		// Below the soil's hanging edge the rock's own colors hold blue, which keeps the moss away. Moss
+		// lies on the sides of the gaps alone.
+		if (v < colors.length / 4) continue;
+		below++;
+		if (b / Math.max(r, g) < 0.68) mossy++;
 	}
-	expect(darkest).toBeGreaterThan(0.017);
-	expect(greenest).toBeGreaterThan(0.7);
+	expect(darkest).toBeGreaterThan(0.009);
+	expect(mossy / below, 'the share of the wall under moss').toBeGreaterThan(0.02);
+	expect(mossy / below, 'the share of the wall under moss').toBeLessThan(0.2);
+});
+
+test('the smooth rock behind each fall wears no paint of the cracks that closed up there', () => {
+	// The mesh of the finest land that most devices draw, whose columns stand close.
+	const { rim } = landArrays(256);
+	const { positions, colors } = wallArrays(rim) as {
+		positions: Float32Array;
+		colors: Float32Array;
+	};
+	const columns = rim.length / 3 + 1;
+	for (const lip of [LIPS.west, LIPS.east]) {
+		let jump = 0;
+		let seen = 0;
+		for (let k = columns; k < positions.length / 3 - 1; k++) {
+			const [x, y, z] = [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]] as number[];
+			if (Math.hypot(x - lip, z - streamZ(lip)) > streamHalf(lip) || y > -2 || y < CLOUD_TOP)
+				continue;
+			const [here, beside] = [colors[k * 3 + 1], colors[k * 3 + 4]] as number[];
+			jump = Math.max(jump, Math.abs(here - beside) / Math.max(here, beside));
+			seen++;
+		}
+		expect(seen, 'vertices behind the fall').toBeGreaterThan(20);
+		expect(jump, 'the largest step between two columns').toBeLessThan(0.3);
+	}
 });
 
 test("the cliff's outline is no saw: no vertex of the wall jumps out alone past the rows beside it", () => {

@@ -27,7 +27,6 @@ import { createSway } from '../../lib/sway';
 import {
 	createGroundStones,
 	createLeafFall,
-	createLowGrass,
 	createNeedleFall,
 	type LeafColor,
 	MAPLE_TINTS,
@@ -394,11 +393,6 @@ export function createPlants(
 	createLeafFall(ctx, valley.trees);
 	createNeedleFall(ctx, valley.trees);
 	createGroundStones(ctx, scans);
-	createLowGrass(
-		ctx,
-		valley,
-		sway.material({ ...SWAY.plant, weight: 'height', height: 1, roughness: 0.7 }),
-	);
 	// The ferns, the hostas and the low shrubs share one material and one picture of leaves, so they
 	// build one set of programs.
 	const leafyMaterial = sway.material({
