@@ -2848,6 +2848,40 @@ describe('SketchRunner', () => {
 		dropped.mockRestore();
 	});
 
+	it('takes no newer frame as built until the core heard of every lost pipeline', async () => {
+		const control = controlViews(createControlBuffer(false));
+		const { slots } = control;
+		const lost: number[] = [];
+		let taken = -1;
+		const { runner } = await start(() => ({}), undefined, {
+			control,
+			answers: {
+				pipelineLost: (id) => lost.push(id),
+				cullFrame: (_frame, _width, _height, _scale, built) => {
+					taken = built as number;
+					return 0;
+				},
+			},
+		});
+		/** The frame that the core takes as built where the thread that draws reports `built`. */
+		const step = (built: number, waiting: number) => {
+			Atomics.store(slots, Slot.PipelinesBuilt, built);
+			Atomics.store(slots, Slot.PipelinesLostWaiting, waiting);
+			runner.step(0);
+			return taken;
+		};
+		expect(step(3, 0)).toBe(3);
+		slots.set([130, 129], Slot.PipelineLost0);
+		expect(step(5, 1)).toBe(3);
+		expect(lost).toEqual([130, 129]);
+		slots.set([131], Slot.PipelineLost0);
+		expect(step(5, 0)).toBe(5);
+		expect(lost).toEqual([130, 129, 131]);
+		// A new GPU device has built nothing yet, also where reports of its own already wait.
+		Atomics.add(slots, Slot.GpuEpoch, 1);
+		expect(step(0, 1)).toBe(0);
+	});
+
 	it("keeps the sun's shadows and cuts bloom in the lowest tier", async () => {
 		const { runner, context } = await start(
 			({ scene, post }) => {
