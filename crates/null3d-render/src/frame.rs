@@ -3545,18 +3545,28 @@ impl SceneSettings {
     }
 
     /// The level inputs of `view`, for a canvas of `canvas` pixels drawn at the frame's render scale.
-    /// A view with a camera of its own picks by that camera's projection and draw height; a mirror
-    /// and the outline view pick as the camera's view does, as their positions are relative to the
-    /// main camera. Off while no mesh has levels, or without a camera.
+    /// A view with a camera of its own picks by its own projection and draw height. Every other view
+    /// picks by the main camera, as its positions are relative to it. The outline view matches the
+    /// camera's picture. A mirror measures in its own pixels, but never finer than the camera's
+    /// view, and hides the small bounds that the camera's view hides. It takes the threshold in
+    /// force for the camera too, so a held raise holds in both. An eye and an object on the same
+    /// side of a mirror are never farther apart than the mirrored eye and the object, so the
+    /// camera's distance errs only toward more detail. A probe's capture view keeps the camera's
+    /// measure, as it gathers light through faces of few pixels: a level of so few pixels is smaller
+    /// than its mesh, and would dim a small lamp. Off while no mesh has levels, or without a camera.
     pub(crate) fn level_view(&self, view: ViewId, canvas: (u32, u32)) -> LevelRule {
         let quality = self.level_quality();
-        let band = FADE_BAND;
-        let own = self
-            .views
-            .get(view.index())
-            .filter(|own| own.mirrored().is_none() && own.camera().is_some());
-        let source = own.or_else(|| self.views.first());
-        self.level_view_of(source, canvas, quality.threshold, band)
+        let camera = self.views.first();
+        let own = self.views.get(view.index());
+        let mirror = own.filter(|own| own.mirrored().is_some());
+        let source = own.filter(|own| mirror.is_none() && own.camera().is_some());
+        let source = source.or(camera);
+        let rule = self.level_view_of(source, canvas, quality.threshold, FADE_BAND);
+        let (Some(camera), Some(mirror)) = (camera, mirror) else {
+            return rule;
+        };
+        let rows = |view: &View| view.draw_size(canvas, self.level_scale).1.max(1) as f32;
+        rule.at_share((rows(mirror) / rows(camera)).min(1.0))
     }
 
     /// The level inputs of a shadow map's view through `lens`: a caster draws the coarsest level, and
@@ -5911,7 +5921,140 @@ fn remove_level_users(materials: &mut MaterialTable, set: &LevelSet) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::{Fullscreen, PassSource, ViewTarget};
+    use crate::camera::Perspective;
+    use crate::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
+    use crate::mirror::Mirror;
+    use crate::view::{CanvasRect, Fullscreen, PassSource, ViewTarget};
+
+    /// The canvas of the level tests, and a lens a quarter turn high, whose `P[1][1]` is 1.
+    const LEVEL_CANVAS: (u32, u32) = (800, 400);
+    const LEVEL_LENS: Perspective = Perspective {
+        fov_degrees: 90.0,
+        near: 0.1,
+        far: 100.0,
+        shift: [0.0; 2],
+    };
+
+    /// The rows that each of `views` counts its levels and its leaf cards in, for a frame at render
+    /// scale `scale`: the camera's view first, and the outline view last. A view with a camera of
+    /// its own hides small bounds by the same rows, and every other view by the camera's.
+    fn level_rows(views: Vec<View>, scale: RenderScale) -> Vec<f32> {
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            threshold: 1.0,
+            card_pixels: 1.0,
+            ..LevelQuality::default()
+        });
+        settings.set_level_scale(scale);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mut ids = vec![ViewId::CAMERA];
+        ids.extend(
+            views
+                .into_iter()
+                .map(|view| settings.add_view(view).unwrap()),
+        );
+        ids.push(ViewId::OUTLINE);
+        ids.into_iter()
+            .map(|id| {
+                let rule = settings.level_view(id, LEVEL_CANVAS);
+                assert_eq!(rule.cards, rule.factor, "cards count the same rows");
+                let view = settings.views().get(id.index());
+                let own =
+                    view.is_some_and(|view| view.mirrored().is_none() && view.camera().is_some());
+                let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
+                let bounds = if own { rule.factor } else { camera.factor };
+                assert_eq!(rule.bounds, bounds, "small bounds");
+                (rule.factor * 2.0).round()
+            })
+            .collect()
+    }
+
+    /// A target of the render size halved `halvings` times.
+    fn share(halvings: u8) -> ViewTarget {
+        ViewTarget {
+            whole: true,
+            halvings,
+            ..ViewTarget::default()
+        }
+    }
+
+    /// A target of its own size.
+    fn sized(width: u32, height: u32) -> ViewTarget {
+        ViewTarget {
+            size: Some((width, height)),
+            ..ViewTarget::default()
+        }
+    }
+
+    #[test]
+    fn a_view_with_a_camera_counts_levels_in_its_own_rows_and_a_probe_in_the_cameras() {
+        let own = |target| View::new(Handle::NONE, LEVEL_LENS, u32::MAX).with_target(target);
+        let corner = CanvasRect {
+            x: 0.0,
+            y: 0.0,
+            width: 0.25,
+            height: 0.25,
+        };
+        let views = || {
+            vec![
+                own(share(1)),
+                own(share(2)),
+                own(sized(256, 1600)),
+                own(ViewTarget {
+                    rect: Some(corner),
+                    ..ViewTarget::default()
+                }),
+                View::probe_face(0, 64),
+            ]
+        };
+        let rows = level_rows(views(), RenderScale::FULL);
+        assert_eq!(rows, [400.0, 200.0, 100.0, 1600.0, 100.0, 400.0, 400.0]);
+        // The render scale moves each view that follows the canvas, and no target of a fixed size.
+        let rows = level_rows(views(), RenderScale::from_thousandths(500));
+        assert_eq!(rows, [200.0, 100.0, 50.0, 1600.0, 50.0, 200.0, 200.0]);
+    }
+
+    #[test]
+    fn a_mirror_counts_levels_in_its_own_rows_and_never_in_more_than_the_cameras() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let mirror = |target| View::mirror(floor, None, None).with_target(target);
+        let views = || {
+            vec![
+                mirror(share(0)),
+                mirror(share(1)),
+                mirror(share(2)),
+                mirror(sized(1600, 800)),
+                mirror(sized(100, 50)),
+            ]
+        };
+        let rows = level_rows(views(), RenderScale::FULL);
+        assert_eq!(rows, [400.0, 400.0, 200.0, 100.0, 400.0, 50.0, 400.0]);
+        let rows = level_rows(views(), RenderScale::from_thousandths(500));
+        assert_eq!(rows, [200.0, 200.0, 100.0, 50.0, 200.0, 50.0, 200.0]);
+    }
+
+    /// While the pipelines of measured fades build, a raised threshold holds in a mirror as in the
+    /// camera's view, each in its own pixels.
+    #[test]
+    fn a_mirror_holds_a_governed_threshold_as_the_cameras_view_does() {
+        let floor = Mirror::new([0.0, 1.0, 0.0], [0.0; 3]).unwrap();
+        let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        let settings = renderer.settings_mut();
+        settings.set_level_quality(LevelQuality {
+            threshold: 4.0,
+            governed: true,
+            ..LevelQuality::default()
+        });
+        settings.set_level_scale(RenderScale::FULL);
+        settings.set_camera(Handle::NONE, LEVEL_LENS);
+        let mirror = View::mirror(floor, None, None).with_target(share(1));
+        let mirror = settings.add_view(mirror).unwrap();
+        for (view, rows) in [(ViewId::CAMERA, 400.0), (mirror, 200.0)] {
+            let rule = settings.level_view(view, LEVEL_CANVAS);
+            assert_eq!((rule.factor * 2.0 * MEASURED_FADE_FROM).round(), rows);
+        }
+    }
 
     /// A full-screen pass of a view, such as a compute pass's fragment form on WebGL2, keeps its
     /// template from release: the pass draws with the pipeline the cache gave it, so a rebuild
