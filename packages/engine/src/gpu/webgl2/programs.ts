@@ -323,6 +323,10 @@ export interface Program {
 	 * `ProgramQueue`). The draws that use it draw nothing until then.
 	 */
 	waiting?: boolean;
+	/** Set when a program that waits for its turn is a second link (`relink`). */
+	relinks?: boolean;
+	/** The number of the last replay that set the program, for one that a pipeline draws with. */
+	setIn?: number;
 	/** In development builds, when a program of the queue started to compile. */
 	startedAt?: number;
 	/**
@@ -684,7 +688,7 @@ export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
 	if (!p.waiting) return;
 	p.waiting = undefined;
 	if (DEV) p.startedAt = performance.now();
-	p.shaders = link(gl, p.source, '', p.program).shaders;
+	p.shaders = link(gl, p.source, p.relinks ? RELINK_TAIL : '', p.program).shaders;
 }
 
 /**
@@ -930,11 +934,19 @@ export function metalFault(gl: WebGL2RenderingContext, p: Program): boolean {
 
 /**
  * Starts the second link of a program whose link failed with Safari's random Metal fault: it
- * deletes the GL program and its shaders, and links the sources again into a new GL program.
+ * deletes the GL program and its shaders, and links the sources again into a new GL program. With
+ * `waits`, the link starts once `startProgram` runs.
  */
-export function relink(gl: WebGL2RenderingContext, p: Program): void {
+export function relink(gl: WebGL2RenderingContext, p: Program, waits = false): void {
 	for (const shader of p.shaders) gl.deleteShader(shader);
 	gl.deleteProgram(p.program);
+	if (waits) {
+		p.program = created(gl);
+		p.shaders = [];
+		p.relinks = true;
+		p.waiting = true;
+		return;
+	}
 	const relinked = link(gl, p.source, RELINK_TAIL);
 	p.program = relinked.program;
 	p.shaders = relinked.shaders;
