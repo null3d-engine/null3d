@@ -74,6 +74,10 @@ describe('loadImpostorAtlas', () => {
 		await expect(
 			loadImpostorAtlas(fakeAssets({ ...FILE, version: 3 }).assets, 'a.json'),
 		).rejects.toThrow('its version is 3');
+		// So is the version whose surface atlas held a copy of the coverage in place of the outline.
+		await expect(
+			loadImpostorAtlas(fakeAssets({ ...FILE, version: 4 }).assets, 'a.json'),
+		).rejects.toThrow('its version is 4');
 	});
 });
 

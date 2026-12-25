@@ -2410,8 +2410,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 180,
 		}),
 	),
-	// The same land under two layers of full cover, lit by the sky's own light, which holds what the clouds
-	// scatter down: the wall and the posts cast hardly a shadow there.
+	// The same land under a layer of full cover, lit by the sky's own light, which holds what the clouds
+	// scatter down: the wall casts a faint shadow there, the posts hardly any, and no bright spot
+	// shows a gap in the clouds.
 	{
 		name: 'cloud-shadows-overcast',
 		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&overcast',
@@ -2420,7 +2421,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		timeoutSeconds: 180,
 	},
-	// The same layers under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
+	// The same layer under a sun 5 degrees high: no wall or post casts a clear shadow, and none of the
 	// sun's beam reaches the ground.
 	{
 		name: 'cloud-shadows-overcast-low-sun',
@@ -3607,6 +3608,72 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
 		timeoutSeconds: 150,
+	},
+	// Bricks and paving whose joints have depth from a height map alone, under a low sun, drawn by a
+	// surface function through the shader library's relief module, head on, from the side and nearly
+	// along the wall. A correct picture shows sunk joints with soft shade on the side away from the
+	// sun, and the post's shadow keeps one tone where it crosses a joint.
+	{
+		name: 'relief-march-front',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=front',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'relief-march-side',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'relief-march-graze',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same wall with its texture coordinates turned by a quarter: the light must still fall into the
+	// joints from the sun's side.
+	{
+		name: 'relief-march-turned',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&turn=on',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same maps on the standard material, whose parallax marches in the same way.
+	{
+		name: 'relief-march-standard',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The same seen nearly along the wall. The view ray's steps meet the edge of a brick a little
+	// below its face, and the march to the sun must start at the face. A march that starts lower puts
+	// dotted black lines on the bricks, in about 0.12% of the pixels.
+	{
+		name: 'relief-march-standard-graze',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze&surface=standard',
+		hold: 0,
+		size: [640, 360],
+		tolerance: { threshold: 0.02, maxDiffRatio: 0.0005 },
+	},
+	// Rounded stones with a normal map, under a sun nearly in the wall's plane. The relief's own shade
+	// fades out there, so the stones' sides that face the sun stay lit.
+	{
+		name: 'relief-march-standard-low',
+		sketch:
+			'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard&stones=round&sun=low',
+		hold: 0,
+		size: [640, 360],
+		tolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
+	},
+	// Bands of floor that let a part of the sun's light through, under a wall's wide soft shadow. A
+	// correct picture takes the smaller of the two at each place.
+	{
+		name: 'surface-sunlight',
+		sketch: 'tests/pages/sketches/surface-sunlight-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.03, maxDiffRatio: 0.002 },
 	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct

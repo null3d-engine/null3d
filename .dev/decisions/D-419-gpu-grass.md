@@ -85,7 +85,7 @@ so its blades stand straight, and its references hold the three tiers of both se
 
 **The compute half.** On WebGPU and compatibility mode a compute pass builds the blade list and
 writes its count. `createGrass` keeps the CPU's integer-hash placement, so both paths place the same
-tufts, and uploads the placed tufts in a data texture of two texels each: the place rounded to whole
+tufts, and uploads the placed tufts in a data texture of three texels each: the place rounded to whole
 meters with the turn, then the rest of the place with the size. One workgroup of the pass loops over
 the preset's share, writes each tuft's world matrix and ids into the draw's instance buffer, and
 adds each one to the count word. The engine copies that word into the main view's indirect entry and
@@ -96,14 +96,20 @@ layer. The blades' tint comes from a hash of the tuft's root place on both paths
 values, so one shader serves the compute draw and the batch alike. WebGL2 keeps the instance batch,
 which the CPU fills.
 
-**The view cull and the distance bands.** The pass culls each 4 meter tile against the camera's
+**The view cull and the distance bands.** The grass sends the camera's place and lens to the pass when
+the engine asks its draw, once before each frame, if it is ready. So the cull follows the camera with
+wind or without, and the page makes no call for it. The pass culls each 4 meter tile against the camera's
 frustum. It keeps a share of the far tufts from their roots' hashes. The fade reaches its floor at 24.31
 meters, shortened from the authored 45: under 10 meters from the camera it keeps all of them; at 10
-to 20 meters, 71 per cent; at 20 to 30, 28; and past 30, 25. A kept far tuft's blades widen by the
-inverse of its share, so the cover stays the same. The shortening removes 36.9 per cent of the drawn
-tufts, and it costs 0.768 per cent of the hill crest's pixels and 0.085 per cent of the demo's
-horizon against the pictures at the authored distance. The draw shader holds
-the same block, so WebGL2's batch collapses the tufts that the share leaves out. Both paths then draw
+to 20 meters, 71 per cent; at 20 to 30, 28; and past 30, 25. A kept far tuft's blades widen toward the
+inverse of its share, up to a limit that grows with the distance. The wide blades of one tuft hide each other, so a far tuft also spreads out
+from its root, by half where a quarter of the tufts stay. Seen from 45 degrees on a sparse patch, the
+kept quarter covers 85 per cent of the area that every tuft covers 40 meters away, and 83 per cent 26
+meters away, by calculation. Without the spread it covers 65 and 63 per cent, and with blades of their
+own width 29. The shortening removes 36.9 per
+cent of the drawn tufts. Drawn with blades of their own width, it costs 0.768 per cent of the hill
+crest's pixels and 0.085 per cent of the demo's horizon against the pictures at the authored distance.
+The draw shader holds the same block, so WebGL2's batch collapses the tufts that the share leaves out. Both paths then draw
 one hill. On the hill of 20,000 tufts at High the share keeps 8,452.
 
 Each view then culls the kept list to its own box in the draw shader, from the frame's own matrix. The
@@ -151,3 +157,33 @@ target by about 87 ms, and the two places that could close it stand unchanged.
 Two pictures hold the look. `vegetation-grass` holds the hill. `vegetation-grass-shadow` holds it at a
 low sun, where the grass's shadows follow the count, so a view that drew the capacity would show the
 rows past it.
+
+**The clumps.** Tufts that each choose their own height, lean and tint average out to an even carpet.
+So each tuft takes them from the nearest clump of a jittered grid, and draws toward its middle, as in
+the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's sedge:
+
+- Clumps 0.8 meters apart left the top of a patch a level line. At 0.5 meters, with a height of its
+  own for each tuft, more clumps of different height stand in the same view.
+- In about a third of the tufts, a thin seed stem stands above the blades. Two on every tuft hid the
+  green, so each mesh holds one, and the shader lowers it among the blades of the other tufts.
+- The rim of masked ground stays low, so the outline of a patch is uneven. A tuft finds the rim with
+  one more call of the mask at load.
+- The clump's height and lean travel in the tuft's matrix, so a draw reads no new data on either
+  path. In the compute path, the third texel of each tuft holds them. The clumps add no vertex, no
+  triangle and no draw.
+- Tufts that stand close hide each other, so a field of clumps shows more soil at the same count.
+  Wider blades close that gap, but near the camera a blade of 4 cm looks like a leek. So blades keep
+  natural widths: 10 to 20 mm in wild grass and 7 to 12 mm in a lawn. A part of the triangles builds
+  short blades of one triangle each, where a tall blade takes five. The tuft then holds about twice
+  as many blades with the same triangles, and half as many vertices again.
+- A far blade gains at most 1.2 mm of width for each meter of distance, which is about one and a half
+  pixels.
+- A blade holds how dry it is as one value over the whole blade, in the second texture coordinates.
+  With smoothed edges a sample lies past the edge of a thin blade. A value that shares a coordinate
+  with the place across the blade gave 44 per cent of the grass pixels a wrong color there.
+- A root moves in steps that the half floats of the data texture hold exactly. So the compute pass
+  and the instance batch find the same root, and raise the same stems. Each root lies in the middle
+  of its step, clear of the borders where the stem's choice changes. On a border, rounding could
+  change the choice from frame to frame as the camera moves.
+- The fold and the ribs of a blade are shaded, not built, and they fade out where a pixel is too wide
+  to hold them.

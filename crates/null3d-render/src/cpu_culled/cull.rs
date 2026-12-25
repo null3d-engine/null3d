@@ -65,7 +65,7 @@ use super::opaque::PatchView;
 use crate::cells::{CellCulling, CellMask, MOVING};
 use crate::data_texture::grown_rows;
 use crate::frame::{
-    CellOffsets, FrameInput, RecordError, RunCells, address, push_runs, words_as_bytes,
+    CellOffsets, FrameInput, RecordError, RunCells, SHORT_LIST, address, push_runs, words_as_bytes,
 };
 use crate::materials::MaterialTable;
 use crate::meshes::MeshStorage;
@@ -645,20 +645,28 @@ impl Culling {
         Ok(())
     }
 
-    /// The index lists of `views` views, or of all that have output where those are more, of both
-    /// frame parities, that have less room than for `words` words.
-    pub(super) fn short_lists(&self, words: u32, views: usize) -> usize {
-        let short = self
-            .views
+    /// The index lists that may have to grow when a view lists `ahead` words more than it lists now,
+    /// and the words of the longest of them. The lists are those of `views` views, or of all that
+    /// have output where those are more, of both frame parities. No list holds more than `most`
+    /// words.
+    pub(super) fn short_lists(&self, ahead: u32, most: u32, views: usize) -> (usize, usize) {
+        let fresh = 2 * views.saturating_sub(self.views.len());
+        self.views
             .iter()
             .flat_map(|view| &view.culls)
-            .filter(|cull| cull.room() < words as usize)
-            .count();
-        short + 2 * views.saturating_sub(self.views.len())
+            .map(|cull| (cull.room(), cull.indices().len()))
+            .chain(std::iter::repeat_n((0, 0), fresh))
+            .map(|(room, listed)| (room, (listed + ahead as usize).min(most as usize)))
+            .filter(|&(room, needed)| room < needed)
+            .fold((0, 0), |(count, longest), (_, needed)| {
+                (count + 1, longest.max(needed))
+            })
     }
 
-    /// Gives the index list of the frame's parity room for `layout`, in each view that `draws` names.
-    /// [`Culling::cull`] fills these lists, so every view that it culls must have one.
+    /// Gives the index list of the frame's parity room for the buckets of `layout`, in each view that
+    /// `draws` names. [`Culling::cull`] fills these lists, so every view that it culls must have one.
+    /// A list takes room for more than a few entries only as the view culls, once it knows how many
+    /// it sees.
     pub(super) fn make_lists(
         &mut self,
         layout: &Layout,
@@ -669,7 +677,8 @@ impl Culling {
         for (k, view) in self.views.iter_mut().enumerate() {
             if draws(ViewId::from_index(first + k)) {
                 let room = &layout.room;
-                view.culls[(frame & 1) as usize].try_reserve(room.rows, room.buckets)?;
+                view.culls[(frame & 1) as usize]
+                    .try_reserve(room.rows.min(SHORT_LIST), room.buckets)?;
             }
         }
         Ok(())
@@ -683,9 +692,9 @@ impl Culling {
     /// The clusters that come to rest are the same for every view, so they are built once; each
     /// view then culls runs of its own, which skip the cells it cannot see. The views cull one after
     /// another, all in `space`, each on all the workers, into the lists that
-    /// [`Culling::make_lists`] made. Fails only when memory
-    /// cannot grow for a view that sees more cells than any view did before, or for more blockers
-    /// than any frame drew before.
+    /// [`Culling::make_lists`] made. Fails only when memory cannot grow for a view that sees more
+    /// than its list ever held or more cells than any view did before, or for more blockers than
+    /// any frame drew before.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cull(
         &mut self,
@@ -942,7 +951,7 @@ impl Culling {
                 levels,
                 space,
                 &mut view.culls[parity],
-            );
+            )?;
             view.occluded = view.culls[parity].hidden() as u32;
             view.piece_counts.clear();
             if !layout.piece_sets.is_empty() {

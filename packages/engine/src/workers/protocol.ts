@@ -5,6 +5,7 @@ import type { DebugStartOptions } from '../debug/debug';
 import type { StatsRequest } from '../debug/stats-options';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
+import { receiveMissingVariants } from '../gpu/variants';
 import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
@@ -236,7 +237,13 @@ export type WorkerReply =
 	 * An object pipeline whose shader variant the loaded set lacks. Its draws draw nothing, and the
 	 * page publishes the word for a production build's check.
 	 */
-	| { type: 'missing-word'; role: 'sketch' | 'render'; pipeline: string; word: number }
+	| {
+			type: 'missing-word';
+			role: 'sketch' | 'render';
+			pipeline: string;
+			word: number;
+			joints: boolean;
+	  }
 	/**
 	 * A pipeline or pass whose shader file failed to load. The engine draws without it, and the
 	 * page warns once.
@@ -460,6 +467,13 @@ export type SketchWorkerMessage =
 /** Sends a reply from a worker to the page, moving the `transfer` objects instead of copying them. */
 export function replyToPage(message: WorkerReply, transfer: Transferable[] = []): void {
 	postMessage(message, { transfer });
+}
+
+/** Tells the page of each pipeline whose variant the loaded shader set lacks, from the worker `role`. */
+export function relayMissingVariants(role: 'sketch' | 'render'): void {
+	receiveMissingVariants((pipeline, word, joints) =>
+		replyToPage({ type: 'missing-word', role, pipeline, word, joints }),
+	);
 }
 
 /** Sends the page the pipeline list of the first frame, which the page stores for the next start. */
