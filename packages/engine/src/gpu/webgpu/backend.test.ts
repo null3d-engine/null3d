@@ -1820,44 +1820,51 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 		warn.mockRestore();
 	});
 
-	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {
-		const { device } = fakeDevice();
-		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
-		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
-		await settle();
-		let calls = 0;
-		backend.moreShaders = {
-			ready: () => {
-				if (calls++ === 0) return false;
-				throw loadFailure();
-			},
-		} as unknown as DeviceShaderSet;
-		const reports: [string, string][] = [];
-		receiveUnavailableShaders((pipeline, reason) => reports.push([pipeline, reason]));
-		const words = drawList(
-			[
-				G.OP_CREATE_RENDER_PIPELINE,
-				...[1, G.TEMPLATE_INSTANCED_LIT, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
-				...[1, 0, G.VERTEX_ALL, 0, 0],
-			],
-			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
-			[G.OP_SET_PIPELINE, 1],
-			[G.OP_DRAW, 3, 1, 0, 0],
-			[G.OP_END_RENDER_PASS],
-		);
-		const from = backend.prepare(words, 0, words.length);
-		// The getter sees the parked pipeline, drops it, and the frame stops waiting.
-		expect(backend.building).toBe(false);
-		replayFrom(backend, words, from);
-		expect(backend.counts.skippedDraws).toBe(1);
-		expect(backend.lostBuilds).toEqual([1]);
-		expect(reports).toEqual([
-			[
-				'engine template mesh lit',
-				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
-			],
-		]);
-	});
+	for (const waits of [true, false])
+		it(`drops a parked pipeline when its shader file fails, and skips its draws, ${waits ? 'while the frames wait' : 'in play'}`, async () => {
+			const { device } = fakeDevice();
+			const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+			backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+			await settle();
+			let calls = 0;
+			backend.moreShaders = {
+				ready: () => {
+					if (calls++ === 0) return false;
+					throw loadFailure();
+				},
+			} as unknown as DeviceShaderSet;
+			const reports: [string, string][] = [];
+			receiveUnavailableShaders((pipeline, reason) => reports.push([pipeline, reason]));
+			backend.waitForPrograms = waits;
+			const words = drawList(
+				[
+					G.OP_CREATE_RENDER_PIPELINE,
+					...[1, G.TEMPLATE_INSTANCED_LIT, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+					...[1, 0, G.VERTEX_ALL, 0, 0],
+				],
+				[
+					G.OP_BEGIN_RENDER_PASS,
+					...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
+				],
+				[G.OP_SET_PIPELINE, 1],
+				[G.OP_DRAW, 3, 1, 0, 0],
+				[G.OP_END_RENDER_PASS],
+			);
+			const from = backend.prepare(words, 0, words.length);
+			// The getter sees the parked pipeline, drops it, and the frame stops waiting.
+			expect(backend.building).toBe(false);
+			expect(backend.holding).toBe(false);
+			expect(backend.pendingBuilds).toBe(0);
+			replayFrom(backend, words, from);
+			expect(backend.counts.skippedDraws).toBe(1);
+			expect(backend.lostBuilds).toEqual([1]);
+			expect(reports).toEqual([
+				[
+					'engine template mesh lit',
+					'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+				],
+			]);
+		});
 });
 
 describe('WebGPUBackend, with a material whose builds load one by one', () => {
