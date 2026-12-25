@@ -15,15 +15,6 @@
 
 use std::cell::{Cell, RefCell};
 
-const CARRY_CYCLE: f64 = 2.0;
-
-/// The long waves that move the water's vertices: direction x and z, wave number and speed.
-const LONG_WAVES: [[f64; 4]; 3] = [
-    [1.0, 0.15, 2.3, 0.9],
-    [0.8, -0.6, 3.7, 0.7],
-    [0.6, 0.8, 5.9, 0.5],
-];
-
 /// The floats of one middle-line segment.
 const SEGMENT_FLOATS: usize = 9;
 /// The most segments all bodies may upload together.
@@ -43,7 +34,8 @@ thread_local! {
     static OUT: RefCell<Floats<16>> = const { RefCell::new(Floats([0.0; 16])) };
 }
 
-/// The surface's height at a place and a sketch time, in meters, from the add-on's long waves.
+/// The surface's height at a place and a sketch time, in meters, from the long waves that the
+/// add-ons share.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub extern "C" fn wave_height(
@@ -56,45 +48,13 @@ pub extern "C" fn wave_height(
     current_x: f64,
     current_z: f64,
 ) -> f64 {
-    let speed = (current_x * current_x + current_z * current_z).sqrt();
-    let moving = speed > 1e-5;
-    let cx = if moving { current_x / speed } else { 0.0 };
-    let cz = if moving { current_z / speed } else { 0.0 };
-    let mut height = level;
-    let cycles = t / CARRY_CYCLE;
-    let first_share = cycles - cycles.floor();
-    let first_time = first_share * CARRY_CYCLE;
-    let second_cycles = cycles + 0.5;
-    let second_time = (second_cycles - second_cycles.floor()) * CARRY_CYCLE;
-    let first_weight = 1.0 - (2.0 * first_share - 1.0).abs();
-    let second_weight = 1.0 - first_weight;
-    let first_seed_raw = cycles.floor() * 0.618034;
-    let first_seed = first_seed_raw - first_seed_raw.floor();
-    let second_seed_raw = second_cycles.floor() * 0.618034 + 0.5;
-    let second_seed = second_seed_raw - second_seed_raw.floor();
-    for (index, wave) in LONG_WAVES.iter().enumerate() {
-        let own_x = wave[0];
-        let own_z = wave[1];
-        let k = wave[2];
-        let own_speed = wave[3];
-        let length = (own_x * own_x + own_z * own_z).sqrt();
-        let along = own_x / length;
-        let across = own_z / length;
-        let amplitude = (ripple * wave_amplitude * 0.05) / k;
-        if !moving {
-            height += amplitude * (k * (along * x + across * z) - own_speed * t).sin();
-            continue;
-        }
-        let dx = cx * along - cz * across;
-        let dz = cz * along + cx * across;
-        let run = k * speed * (dx * cx + dz * cz);
-        let base = k * (dx * x + dz * z);
-        let turn = 2.0 * std::f64::consts::PI * (index as f64 + 1.0);
-        let first = base - run * first_time + first_seed * turn;
-        let second = base - run * second_time + second_seed * turn;
-        height += amplitude * (first_weight * first.sin() + second_weight * second.sin());
-    }
-    height
+    null3d_wave::height(
+        [x, z],
+        t,
+        level,
+        ripple * wave_amplitude,
+        [current_x, current_z],
+    )
 }
 
 /// The address of the module's segment storage.

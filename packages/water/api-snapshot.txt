@@ -136,12 +136,14 @@ export interface Water {
 	destroy(): void;
 	readonly level: number;
 	readonly reflectionEvery: number;
+	readonly ripple: number;
 	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
 	setCaustics(light: readonly [x: number, y: number, z: number]): void;
 	setRain(amount: number): void;
 	surfaceHeight(x: number, z: number, t: number): number;
 	update(): void;
 	readonly waveAmplitude: number;
+	readonly windLift: number;
 }
 
 export interface WaterBody {
