@@ -302,7 +302,7 @@ for (const demo of ['instances', 'replay']) {
 		await page.goto(`/examples/index.html?demo=${demo}&preset=low&bench`);
 		// The demo draws on the canvas that replaced the first once that canvas shows its first
 		// frame. A settled scene waits for more that a software GPU takes minutes over, such as the
-		// preset check and every full texture chain, so this waits for that frame and for an overlay
+		// calibration and every full texture chain, so this waits for that frame and for an overlay
 		// without a failure. The overlay itself stays until the scene settles.
 		await page
 			.locator('main > canvas[data-null3d-first-frame]')

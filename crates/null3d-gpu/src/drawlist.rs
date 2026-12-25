@@ -2422,6 +2422,11 @@ pub mod template {
     /// picture. It binds the steps' layout [`BOUNCE`](super::layout::BOUNCE), with the screen
     /// texture at binding 3.
     pub const BOUNCE_MEASURE: u32 = 120;
+    /// Screen-space bounce light's estimate on the 8-bit path, in the trace's place: one triangle
+    /// over the grid, which bounds from above the light that the trace would gather, from the
+    /// display's color in the copy, for the measure alone. It binds the steps' layout
+    /// [`BOUNCE`](super::layout::BOUNCE).
+    pub const BOUNCE_ESTIMATE: u32 = 121;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2460,7 +2465,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 118] = [
+    pub const NAMES: [(&str, u32); 119] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2584,6 +2589,7 @@ pub mod template {
         ("CULL_ORDER_PREFIX", CULL_ORDER_PREFIX),
         ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
         ("BOUNCE_MEASURE", BOUNCE_MEASURE),
+        ("BOUNCE_ESTIMATE", BOUNCE_ESTIMATE),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2763,6 +2769,7 @@ pub mod groups {
         (template::BOUNCE_TRACE, own!(layout::BOUNCE)),
         (template::BOUNCE_DENOISE, own!(layout::BOUNCE)),
         (template::BOUNCE_MEASURE, own!(layout::BOUNCE)),
+        (template::BOUNCE_ESTIMATE, own!(layout::BOUNCE)),
         (template::BACKGROUND_CUBE, BACKGROUND),
         (template::BACKGROUND_SKY, BACKGROUND),
         (

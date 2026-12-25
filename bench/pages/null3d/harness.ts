@@ -8,7 +8,10 @@
 // base64, so people can see what the device drew at full speed. The engine's own switches, such
 // as `?gpu=webgpu`, `?latency=low` or `?preset=low`, pick the GPU path, the thread mode and the
 // quality preset. `?governor=on` and `?governor=off` set the quality governor in a scene that leaves
-// it to the engine.
+// it to the engine. `?stored-preset=low` starts from a stored calibration result at Low, under a key
+// of the page's own, and the published figures then say whether play marked lasting headroom.
+// `?stored-preset=kept` starts from the result that an earlier page stored under that key. The
+// figures then also give the stored result that the page found before the engine started.
 import { createEngine, type Engine, type EngineOptions, type SecondRates } from '@null3d/engine';
 import { timedRun } from '../../../packages/cli/src/protocol.js';
 import {
@@ -17,6 +20,12 @@ import {
 	type GlTimingReport,
 } from '../../../packages/engine/src/gpu/webgl2/call-timing';
 import { run, toBase64 } from '../../../tests/pages/lib/result';
+import {
+	headroomMarked,
+	storedResult,
+	storeResult,
+	watchMark,
+} from '../../../tests/pages/lib/stored-calibration';
 import { CANVAS, PARITY_CANVAS } from '../../scenes/spec';
 import { soakEngine } from '../lib/device-soak';
 import { fillWindow, fitToWindow, showPageName } from '../lib/fit';
@@ -232,6 +241,15 @@ export function runNull3dPage(
 		// `?maxPixelRatio=` caps the pixel ratio. Without it, a page that fills the window leaves the
 		// cap to the quality preset, and a page of the protocol's size draws at its pixel ratio.
 		const maxPixelRatio = options.maxPixelRatio ?? (filled ? undefined : CANVAS.pixelRatio);
+		// `?stored-preset=` starts from a stored calibration result at that preset, as a later visit
+		// does, under a key of the page's own, so play can show lasting headroom. `kept` starts from
+		// the result as an earlier page left it, so a page can show what the next start does.
+		const storedPreset = params.get('stored-preset');
+		const storageKey = storedPreset === null ? undefined : `bench-stored-${sceneName}`;
+		if (storageKey !== undefined && storedPreset !== null && storedPreset !== 'kept')
+			storeResult(storageKey, storedPreset);
+		const storedBefore = storageKey === undefined ? undefined : storedResult(storageKey);
+		let mark: ReturnType<typeof watchMark> | undefined;
 		const engine = await createEngine({
 			...pageOptions.engine,
 			canvas,
@@ -245,6 +263,7 @@ export function runNull3dPage(
 			...(options.leaveOut !== null && { leaveOut: options.leaveOut as EngineOptions['leaveOut'] }),
 			...(params.has('tileShadows') && { pointLightShadows: true, shadowTiles: 24 }),
 			hold: options.hold ?? undefined,
+			...(storageKey !== undefined && { storageKey }),
 		});
 		bindLabels(engine, Number(params.get('labels') ?? 0));
 		const whole = pageOptions.started?.(engine);
@@ -302,6 +321,10 @@ export function runNull3dPage(
 			// The warm-up counts from the first frame, once the preset check has chosen the preset that
 			// the run measures. Where no check runs, as with a stored result, that is the first frame.
 			await firstFrameOrFailure(engine);
+			// When play marks lasting headroom in the stored result, in seconds from the first frame,
+			// so a result shows how much of its play the mark needed.
+			if (storageKey !== undefined && storedBefore?.headroom !== true)
+				mark = watchMark(storageKey, engine.capabilities.tier);
 			const own = pageOptions.measure?.(engine, log);
 			if (own) return { ...report, ...(await own), userAgent: navigator.userAgent };
 			const { warmupSeconds, measureSeconds } = options;
@@ -324,9 +347,15 @@ export function runNull3dPage(
 				...(trace && { trace }),
 				...(frame && { frame }),
 				...(glTiming && { glTiming }),
+				...(storageKey !== undefined && {
+					headroom: headroomMarked(storageKey, engine.capabilities.tier),
+					headroomAtS: mark?.at(),
+					storedBefore,
+				}),
 				userAgent: navigator.userAgent,
 			};
 		} finally {
+			mark?.stop();
 			await engine.destroy();
 		}
 	});

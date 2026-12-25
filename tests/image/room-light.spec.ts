@@ -4,7 +4,9 @@
 // go before the first frame that uses it (D-66), so every frame with the blue background already
 // shows the light on a metal sphere, which has no other light. The room runs on each GPU path, and
 // in each thread mode on WebGPU, since the generator reaches the thread that draws in each mode's
-// own way. The HDR files run on each GPU path. The test prints how long each environment took.
+// own way. The HDR files run on each GPU path. The new lighting may move the anti-aliasing once,
+// in compatibility mode, so the frames before it settles are compared away from edges, and the
+// frames after it in full. The test prints how long each environment took.
 import { expect, test } from '@playwright/test';
 import { sampleUrl } from '../../tools/lib/sample-url.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
@@ -18,6 +20,12 @@ interface RoomLightResult {
 	pixels: number;
 	darkBlue: boolean;
 	blackFrames: number;
+	settledFrame: number | null;
+	steadyFrame: number;
+	antialias: string;
+	antialiasSettled: boolean;
+	earlyFrames: number;
+	earlyChanged: number[];
 	blueFrames: number;
 	blueChanged: number[];
 	litMiddle: number;
@@ -68,14 +76,19 @@ for (const { gpu, tier, mode, name, source: file } of RUNS)
 		expect(result.tier).toBe(tier);
 		expect(result.set, 'the room resolved').toBe(true);
 		expect(result.steadyBlue).toBe(true);
+		expect(result.settledFrame, 'the anti-aliasing settled').not.toBeNull();
+		expect(result.antialiasSettled, 'the anti-aliasing stayed settled').toBe(true);
+		expect(result.steadyFrame).toBeGreaterThan(result.settledFrame ?? Number.POSITIVE_INFINITY);
 		expect(result.blueFrames, 'frames that use the room were captured').toBeGreaterThan(0);
 		// The room lights the sphere, which is dark in the frame before the request.
 		expect(result.darkBlue, 'the frame before the request has no room').toBe(false);
 		expect(result.litMiddle).toBeGreaterThan(result.unlitMiddle + 40);
-		// Each frame that uses the room draws as the steady frame does, within a few pixels.
+		// Each frame that uses the room draws as the steady frame does, within a few pixels: away
+		// from edges until the anti-aliasing settled, and in full after it.
 		const most = Math.ceil(0.001 * result.pixels);
+		expect(result.earlyChanged.filter((count) => count > most)).toEqual([]);
 		expect(result.blueChanged.filter((count) => count > most)).toEqual([]);
 		console.log(
-			`${name} on ${tier}, ${mode.name}: resolved in ${result.setMs?.toFixed(0)} ms, lit the first frame at ${result.lightMs?.toFixed(0)} ms`,
+			`${name} on ${tier}, ${mode.name}: resolved in ${result.setMs?.toFixed(0)} ms, lit the first frame at ${result.lightMs?.toFixed(0)} ms, ${result.earlyFrames} frames before the ${result.antialias} anti-aliasing settled after frame ${result.settledFrame}`,
 		);
 	});

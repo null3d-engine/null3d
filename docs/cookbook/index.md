@@ -752,13 +752,13 @@ menu.addEventListener('change', () => engine.postToSketch('set-quality', menu.va
 engine.postToSketch('show-quality');
 ```
 
-The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#repeat-visits)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. "Automatic" forgets the choice and runs the engine's own level again. A game can have that level measured once, at its first run on the device: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run).
+The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#after-the-calibration)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. "Automatic" forgets the choice and runs the engine's own level again. A game can have that level measured once, at its first run on the device: [The calibration of a first run](../concepts/quality-presets.md#the-calibration).
 
 The settings change at once, the anti-aliasing too ([Switching presets](../api/quality.md#switching-presets)). On phones and tablets the engine still lowers the render scale when frames take too long, at every level.
 
 ## Related pages
 
-- [Loading screens](../guides/loading-screens.md): progress, warm-up and the preset check.
+- [Loading screens](../guides/loading-screens.md): progress, warm-up and the calibration.
 - [The asset pipeline](../guides/assets-pipeline.md): smaller, faster models and textures for your files.
 - [Performance guide](../guides/performance.md): what each feature costs, and how to measure it.
 - [HTML UI around the scene](../guides/ui-overlays.md): name tags and health bars that follow objects.

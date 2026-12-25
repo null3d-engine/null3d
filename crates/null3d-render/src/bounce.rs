@@ -30,7 +30,11 @@
 //! so the gather leaves out the samples that lie on a mirror view's plane.
 //!
 //! The feature draws only while the scene color is HDR: the copy that its samples read holds the
-//! display's color on the 8-bit path, which is no radiance to bounce.
+//! display's color on the 8-bit path, which is no radiance to bounce. There, while the page measures
+//! it, the steps estimate it for the measure alone, after the camera's opaque pass and its color
+//! copy: the depth copy takes sample 0 of the scene's own depth, as no prepass runs, and the
+//! estimate bounds the light from above from the display's color (`estimate` in `bounce.wgsl`).
+//! Nothing draws the estimate, so the scene's pipelines stay the 8-bit path's own.
 
 use null3d_core::instances::BatchTable;
 use null3d_core::layers::shares_layer;
@@ -55,6 +59,11 @@ pub(crate) const MAX_MIRRORS: usize = 2;
 
 /// The steps: the trace, then the denoise.
 pub(crate) const STEPS: usize = 2;
+/// The place of the estimate's pipeline, which takes the trace's step on the 8-bit path.
+const ESTIMATE: usize = STEPS;
+/// The last tone mapping code that the estimate undoes, the built-in curves' last. A custom curve
+/// takes the code past it, and the estimate counts its every light as unbounded.
+const LAST_CURVE: u32 = 4;
 
 /// The bind groups that the frame builder's id ranges give the feature: one for each step, then
 /// the measure's.
@@ -114,7 +123,7 @@ const NORMAL_POWER: f32 = 16.0;
 
 /// Bytes of the steps' block, the alignment of a buffer binding's offset and size.
 const BLOCK_STRIDE: u32 = 256;
-const BLOCK_BYTES: u32 = 240;
+const BLOCK_BYTES: u32 = 256;
 
 /// Screen-space bounce light's settings, which the sketch's quality settings give.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,6 +160,7 @@ struct Block {
     shape: [f32; 4],
     copy: [f32; 4],
     mirrors: [[f32; 4]; MAX_MIRRORS],
+    vignette: [f32; 4],
 }
 
 /// The GPU objects of screen-space bounce light, which the frame builder's id ranges set.
@@ -169,12 +179,12 @@ pub(crate) struct BounceIds {
 /// prepass's surface term.
 pub(crate) type StepSources = [[u32; 4]; STEPS];
 
-/// The pipeline of a step: one triangle into its target.
+/// The pipeline of a step, or of the estimate: one triangle into its target.
 const fn pipeline(step: usize) -> PipelineKey {
-    let template = if step == 0 {
-        template::BOUNCE_TRACE
-    } else {
-        template::BOUNCE_DENOISE
+    let template = match step {
+        0 => template::BOUNCE_TRACE,
+        ESTIMATE => template::BOUNCE_ESTIMATE,
+        _ => template::BOUNCE_DENOISE,
     };
     PipelineKey {
         template,
@@ -198,6 +208,27 @@ pub(crate) struct BounceFrame {
     /// The planes of the scene's mirrors in the camera's view space: the normal and the camera's
     /// height over the plane, with a normal of zero for none.
     pub(crate) mirrors: [[f32; 4]; MAX_MIRRORS],
+    /// What the 8-bit path's estimate reads the display's color with, or `None` on the HDR path.
+    pub(crate) estimate: Option<Estimate>,
+}
+
+/// How the 8-bit path's fragment shaders turned light into the display's color, which the estimate
+/// undoes: the tone mapping code, past the built-in codes for a custom curve, and the vignette's
+/// values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Estimate {
+    pub(crate) curve: u32,
+    pub(crate) vignette: [f32; 4],
+}
+
+impl Estimate {
+    /// The estimate of the built-in curve `curve`, or of a custom one with `None`.
+    pub(crate) fn new(curve: Option<u32>, vignette: [f32; 4]) -> Self {
+        Self {
+            curve: curve.unwrap_or(LAST_CURVE + 1),
+            vignette,
+        }
+    }
 }
 
 /// A plane relative to the camera, as [`crate::mirror::Mirror::relative_to`] gives it, in the view
@@ -223,7 +254,8 @@ impl BounceFrame {
 #[derive(Debug)]
 pub(crate) struct BouncePass {
     ids: BounceIds,
-    pipelines: [Option<u32>; STEPS],
+    /// The steps' pipelines, then the estimate's.
+    pipelines: [Option<u32>; STEPS + 1],
     created: bool,
     uploaded: Option<[Block; STEPS]>,
     /// The textures that each step's bind group reads, or zeros before the groups exist.
@@ -234,7 +266,7 @@ impl BouncePass {
     pub(crate) fn new(ids: BounceIds) -> Self {
         Self {
             ids,
-            pipelines: [None; STEPS],
+            pipelines: [None; STEPS + 1],
             created: false,
             uploaded: None,
             bound: [[0; 4]; STEPS],
@@ -244,17 +276,24 @@ impl BouncePass {
     /// Bytes a frame may copy into its arena: the steps' blocks.
     pub(crate) const UPLOAD_BYTES: usize = (BLOCK_STRIDE * STEPS as u32) as usize;
 
-    /// The ids of the steps' pipelines that the pass asked for.
-    pub(crate) fn pipeline_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.pipelines.iter().flatten().copied()
+    /// The places of the pipelines that the steps draw with: the estimate's in the trace's step
+    /// while `estimate`.
+    fn places(estimate: bool) -> [usize; STEPS] {
+        [if estimate { ESTIMATE } else { 0 }, 1]
     }
 
-    /// Asks `pipelines` for the steps' pipelines, once.
-    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache) {
-        for (step, slot) in self.pipelines.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(pipelines.id(pipeline(step)));
-            }
+    /// The ids of the pipelines that the steps draw with, as [`Self::places`] picks them, that the
+    /// pass asked for.
+    pub(crate) fn pipeline_ids(&self, estimate: bool) -> impl Iterator<Item = u32> + '_ {
+        Self::places(estimate)
+            .into_iter()
+            .filter_map(|place| self.pipelines[place])
+    }
+
+    /// Asks `pipelines` for the pipelines that the steps draw with, once.
+    pub(crate) fn request_pipelines(&mut self, pipelines: &mut PipelineCache, estimate: bool) {
+        for place in Self::places(estimate) {
+            self.pipelines[place].get_or_insert_with(|| pipelines.id(pipeline(place)));
         }
     }
 
@@ -327,14 +366,16 @@ impl BouncePass {
     }
 
     /// Records step `step` inside the render pass that the render graph began into its target, over
-    /// the corner `(width, height)`.
+    /// the corner `(width, height)`: the estimate in the trace's place while `estimate`.
     pub(crate) fn record(
         &self,
         list: &mut DrawList,
         step: usize,
         (width, height): (u32, u32),
+        estimate: bool,
     ) -> Result<(), RecordError> {
-        let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
+        let pipeline = self.pipelines[Self::places(estimate)[step]]
+            .expect("the steps ask for their pipelines first");
         list.push(
             Op::SetViewport,
             &[0, 0, width, height, 0f32.to_bits(), 1f32.to_bits()],
@@ -417,8 +458,10 @@ pub(crate) struct BounceMeasure {
     landed: Box<[u8; MEASURE_BYTES as usize]>,
     /// The run and the texels of the count on its way back, while one is.
     pending: Option<(u32, u32)>,
-    /// The frames in a row that drew the bounce light, up to [`MEASURE_AFTER`].
+    /// The frames in a row that drew the bounce light, up to [`MEASURE_AFTER`], and whether they
+    /// drew the 8-bit path's estimate of it.
     drawn: u8,
+    estimated: bool,
     /// The texels of the count that this frame records, once [`Self::prepare`] chose to.
     records: Option<u32>,
 }
@@ -434,6 +477,7 @@ impl BounceMeasure {
             landed: Box::new([0; MEASURE_BYTES as usize]),
             pending: None,
             drawn: 0,
+            estimated: false,
             records: None,
         }
     }
@@ -452,15 +496,20 @@ impl BounceMeasure {
         })
     }
 
-    /// Notes whether this frame draws the bounce light, which a count waits for in a row, and
-    /// forgets the last frame's choice to count.
-    pub(crate) fn note_frame(&mut self, draws: bool) {
+    /// Notes whether this frame draws the bounce light, with `Some`, and whether it draws the
+    /// 8-bit path's estimate of it, which a count waits for in a row, and forgets the last frame's
+    /// choice to count. A move between the light and the estimate starts the row again: the first
+    /// frame of either may ask for pipelines that its draws cannot use yet.
+    pub(crate) fn note_frame(&mut self, draws: Option<bool>) {
         self.records = None;
-        self.drawn = if draws {
-            self.drawn.saturating_add(1).min(MEASURE_AFTER)
-        } else {
-            0
+        self.drawn = match draws {
+            Some(estimated) if estimated == self.estimated => {
+                self.drawn.saturating_add(1).min(MEASURE_AFTER)
+            }
+            Some(_) => 1,
+            None => 0,
         };
+        self.estimated = draws.unwrap_or(self.estimated);
     }
 
     /// Chooses whether this frame counts: the page asks for `measure`, the pipeline is `built`, no
@@ -520,7 +569,9 @@ impl BounceMeasure {
             MEASURE_FLOOR,
             0.0,
         ];
-        block.shape = [MEASURE_GRID.0 as f32, MEASURE_GRID.1 as f32, 0.0, 0.0];
+        // The measure reads the screen texture's second layer, or the estimate's one layer.
+        let layer = if frame.estimate.is_some() { 0.0 } else { 1.0 };
+        block.shape = [MEASURE_GRID.0 as f32, MEASURE_GRID.1 as f32, layer, 0.0];
         if !same_bytes(self.uploaded.as_ref(), &block) {
             let (at, bytes) = arena.push(bytes_of(&block))?;
             list.push(Op::WriteBuffer, &[ids.block, 0, at, bytes])?;
@@ -676,8 +727,16 @@ fn blocks(
             render.1 as f32,
         ],
         mirrors: frame.mirrors,
+        vignette: [0.0; 4],
     };
-    [block; STEPS]
+    let mut blocks = [block; STEPS];
+    // The estimate takes the tone mapping code in the denoise's field of the trace's block, which
+    // the trace leaves.
+    if let Some(estimate) = frame.estimate {
+        blocks[0].shape[1] = estimate.curve as f32;
+        blocks[0].vignette = estimate.vignette;
+    }
+    blocks
 }
 
 /// True when `uploaded` holds the same bytes as `block`: a block that is bit for bit the one
@@ -896,7 +955,7 @@ mod tests {
             .map(|(_, rest)| rest)
             .expect("bounce.wgsl holds the gather");
         assert!(
-            gather.contains("cosine / (1.0 + luminance(color))"),
+            gather.contains("held.w / (1.0 + luminance(color))"),
             "the gather gives a sample the share that its brightness bounds"
         );
         assert!(
@@ -919,7 +978,7 @@ mod tests {
         };
         let mut pass = BouncePass::new(ids);
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines);
+        pass.request_pipelines(&mut pipelines, false);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         // Distinct values, so a swap of two slots shows: depth 11, normals 12, copy 13, mask 14,
@@ -927,6 +986,7 @@ mod tests {
         let sources = [[11, 12, 13, 14], [11, 12, 15, 14]];
         let frame = BounceFrame {
             mirrors: Default::default(),
+            estimate: None,
             bounce: Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
         };
@@ -982,12 +1042,13 @@ mod tests {
         };
         let mut pass = BouncePass::new(ids);
         let mut pipelines = PipelineCache::default();
-        pass.request_pipelines(&mut pipelines);
+        pass.request_pipelines(&mut pipelines, false);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         let sources = [[7, 7, 7, 7], [8, 9, 7, 8]];
         let frame = BounceFrame {
             mirrors: Default::default(),
+            estimate: None,
             bounce: Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
         };
@@ -1049,10 +1110,11 @@ mod tests {
         arena.begin_frame().unwrap();
         let frame = BounceFrame {
             mirrors: Default::default(),
+            estimate: None,
             bounce: Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
         };
-        measure.note_frame(draws);
+        measure.note_frame(draws.then_some(false));
         if draws {
             measure
                 .prepare(
@@ -1112,6 +1174,26 @@ mod tests {
         assert!(ops.contains(&Op::BeginRenderPass) && ops.contains(&Op::CopyTextureToBuffer));
         let read = read.expect("the second frame in a row counts");
         assert_eq!((read[0], read[2], read[4]), (32, MEASURE_BYTES, 86));
+    }
+
+    /// A move from the light to the 8-bit path's estimate, or back, starts the row again, so the
+    /// first frame of the estimate, whose pipelines may not draw yet, never counts.
+    #[test]
+    fn a_move_between_the_light_and_its_estimate_starts_the_row_again() {
+        let mut measure = BounceMeasure::new(measure_ids());
+        let mut rows = Vec::new();
+        for draws in [
+            Some(false),
+            Some(false),
+            Some(true),
+            Some(true),
+            Some(false),
+            None,
+        ] {
+            measure.note_frame(draws);
+            rows.push(measure.drawn);
+        }
+        assert_eq!(rows, [1, MEASURE_AFTER, 1, MEASURE_AFTER, 1, 0]);
     }
 
     /// One count is on its way at a time, and a count of an earlier run never reaches the page.
@@ -1229,7 +1311,8 @@ mod tests {
         assert!(changed_as_whole(0, 2, 0));
     }
 
-    /// The shader counts the screen texture's second layer and writes the count in base 256.
+    /// The shader counts the layer that its settings name, the light's in HDR color and the
+    /// estimate's own on the 8-bit path, and writes the count in base 256.
     #[test]
     fn the_measure_reads_the_light_layer_and_writes_its_count_in_base_256() {
         let source = include_str!("../../null3d-shaders/wgsl/bounce.wgsl");
@@ -1237,7 +1320,8 @@ mod tests {
             .split_once("fn measure(")
             .map(|(_, rest)| rest)
             .expect("bounce.wgsl holds the measure");
-        assert!(measure.contains("settings.extents.w)), 1, 0)"));
+        assert!(measure.contains("let layer = i32(settings.shape.z);"));
+        assert!(measure.contains("settings.extents.w)), layer, 0)"));
         assert!(measure.contains("change > settings.ray.z"));
         // A display level moves per channel: the strongest channel counts, not the luminance.
         assert!(measure.contains("max(max(light.r, light.g), light.b)"));

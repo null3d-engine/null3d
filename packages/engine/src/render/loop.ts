@@ -46,6 +46,165 @@ export interface FramePacing {
 	displayChecks?: boolean;
 }
 
+/** The gaps between frames that the watch of the builds ahead keeps, for their median. */
+const STALL_GAPS = 15;
+/**
+ * How far a gap between frames must pass the recent gaps' median, in percent, to count as a stall
+ * of the builds ahead. A dropped frame or two passes it at a high rate, so a stall must also pass
+ * `STALL_FLOOR_MS`.
+ */
+export const STALL_PERCENT = 150;
+/**
+ * The shortest gap between frames, in ms, that counts as a stall of the builds ahead. Chrome builds
+ * in the background on other threads, and a build there costs a dropped frame at most. WebKit's
+ * builds hold the frames back for seconds. A stall that garbage collection or the page's load gives
+ * during a build also stops the builds ahead, which costs only waits at the calibration's switches.
+ */
+export const STALL_FLOOR_MS = 150;
+/**
+ * The longest wait, in ms, for the report of work that asks the GPU for nothing while the first
+ * frame's pipelines build, that counts as no stall. The thread's own work in that time, such as a
+ * texture copy, does not count. Before the first frame, the GPU's queue may still hold the scene's
+ * uploads, so the floor sits above them. A WebKit build holds the queue for its whole compile, and
+ * the first frame's builds hold it for seconds. The line sits near the middle, on a ratio scale,
+ * of the longest wait that phones whose builds never stall read and the shortest that phones whose
+ * builds stall read, so each side keeps a margin of about five times.
+ */
+export const PROBE_STALL_MS = 1500;
+
+/**
+ * Watches the gaps between the frames that the thread that draws takes while the calibration
+ * builds the other presets' pipelines ahead, and counts a stall in a control slot at each gap that
+ * passes both the recent median by `STALL_PERCENT` and `STALL_FLOOR_MS`. A gap across a
+ * hidden page, or one in which a frame waited for its own pipelines, is no stall of the builds
+ * ahead. A stall past `PROBE_STALL_MS` also marks the probe's slot, so the page stores its note
+ * at once. From the first stall, the builds ahead that remain wait for a switch to their preset.
+ */
+export class BuildStallWatch {
+	private readonly gaps = new Float64Array(STALL_GAPS);
+	private readonly sorted = new Float64Array(STALL_GAPS);
+	private count = 0;
+	/** The last frame's timestamp, or -1 before the first, in a typed array as the presenter's. */
+	private readonly last = Float64Array.of(-1);
+	private resumes = 0;
+
+	constructor(private readonly slots: Int32Array) {
+		this.resumes = Atomics.load(slots, Slot.Resumes);
+	}
+
+	/** Counts a frame taken at `timestamp`. `held` says that it waited for its own pipelines. */
+	taken(timestamp: number, held: boolean): void {
+		const last = this.last[0] as number;
+		this.last[0] = timestamp;
+		const resumes = Atomics.load(this.slots, Slot.Resumes);
+		const resumed = resumes !== this.resumes;
+		this.resumes = resumes;
+		if (last < 0 || resumed || held) return;
+		const gap = timestamp - last;
+		if (
+			gap > STALL_FLOOR_MS &&
+			this.count > 0 &&
+			Atomics.load(this.slots, Slot.BuildingAhead) === 1 &&
+			gap * 100 > this.median() * STALL_PERCENT
+		) {
+			Atomics.add(this.slots, Slot.BuildsAheadStall, 1);
+			// A gap past the probe's line is longer than a collection or an upload gives, so the
+			// page stores its note at once, as for a stall that the probe found.
+			if (gap > PROBE_STALL_MS) Atomics.compareExchange(this.slots, Slot.StallProbe, 1, 2);
+		}
+		this.gaps[this.count % STALL_GAPS] = gap;
+		this.count++;
+	}
+
+	/** The median of the gaps kept, which sorts them only when a gap passes the floor. */
+	private median(): number {
+		const n = Math.min(this.count, STALL_GAPS);
+		const sorted = this.sorted.subarray(0, n);
+		sorted.set(this.gaps.subarray(0, n));
+		sorted.sort();
+		return sorted[n >> 1] as number;
+	}
+}
+
+/**
+ * Times work that asks the GPU for nothing while the first frame waits for its pipelines, on a start
+ * whose sketch may build presets ahead and asked for the probe in a control slot. A build that holds
+ * the GPU's queue, as WebKit's do, holds that work's report too, and the frames of the builds ahead
+ * would wait the same way. A report later than `PROBE_STALL_MS` is a stall: the probe marks it and
+ * counts a stall of the builds ahead, so the sketch builds nothing ahead and the page stores its note
+ * at once. Nothing shows meanwhile, as the first frame has not drawn. One timing runs at a time, and
+ * a probe that finds no stall leaves the builds ahead and their stall rule as they are.
+ */
+export class BuildStallProbe {
+	private timing = false;
+	/** The ms of the thread's own work since the timing started. */
+	private own = 0;
+	/** When the frame callback that runs began, or the timing began within it, in ms. */
+	private began = 0;
+
+	/**
+	 * `time` submits work that asks the GPU for nothing, and resolves with the ms to its report.
+	 * Without it, the probe times nothing.
+	 */
+	constructor(
+		private readonly slots: Int32Array,
+		private readonly time: (() => Promise<number | undefined>) | undefined,
+	) {}
+
+	/**
+	 * Marks the start of a frame callback. Every callback asks, so outside a timing it only reads a
+	 * flag, and within one it keeps the time in a field: neither allocates.
+	 */
+	beginWork(): void {
+		if (this.timing) this.began = performance.now();
+	}
+
+	/**
+	 * Counts the frame callback since its start as the thread's own work, such as a callback that
+	 * copies a texture. That time holds the report's callback back too, so it is no wait of the
+	 * GPU's queue. Outside a timing it only reads a flag.
+	 */
+	endWork(): void {
+		if (this.timing) this.own += performance.now() - this.began;
+	}
+
+	/**
+	 * Starts a timing, unless the renderer times nothing, one runs, the sketch asked for none, or a
+	 * stall is known already. Its wait, the report's time less the thread's own work, goes to a
+	 * control slot when it is the longest yet, and a wait past `PROBE_STALL_MS` is a stall.
+	 */
+	step(): void {
+		if (
+			!this.time ||
+			this.timing ||
+			Atomics.load(this.slots, Slot.StallProbe) !== 1 ||
+			Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0
+		)
+			return;
+		this.timing = true;
+		this.own = 0;
+		this.began = performance.now();
+		this.time().then(
+			(ms) => {
+				this.timing = false;
+				if (ms === undefined) return;
+				const wait = Math.max(0, ms - this.own);
+				const whole = Math.max(1, Math.ceil(wait));
+				if (whole > Atomics.load(this.slots, Slot.StallProbeMs))
+					Atomics.store(this.slots, Slot.StallProbeMs, whole);
+				if (
+					wait > PROBE_STALL_MS &&
+					Atomics.compareExchange(this.slots, Slot.StallProbe, 1, 2) === 1
+				)
+					Atomics.add(this.slots, Slot.BuildsAheadStall, 1);
+			},
+			() => {
+				this.timing = false;
+			},
+		);
+	}
+}
+
 /**
  * An animation frame callback that runs `step`, which asks for the next callback itself. When
  * `step` throws, the loop ends, and `fault` hears the error. Without `fault` the error goes on to
@@ -289,6 +448,12 @@ export class Presenter {
 	private readonly lastCallback = Float64Array.of(-1);
 	/** The label tables, whose presented table follows each frame this thread presents. */
 	private readonly labels: LabelRegion | undefined;
+	/** The watch of the frames' gaps while the calibration builds pipelines ahead. */
+	private readonly stalls: BuildStallWatch;
+	/** The probe of the builds' stalls while the first frame waits for its pipelines. */
+	private readonly probe: BuildStallProbe;
+	/** True when a frame waited for its pipelines since the last frame was taken. */
+	private held = false;
 	readonly record: FrameRecorder;
 
 	/**
@@ -309,6 +474,8 @@ export class Presenter {
 		this.queue = pacing.queue ?? MAX_FRAMES_IN_FLIGHT;
 		this.displayChecks = !this.inWorker && pacing.displayChecks !== false;
 		this.labels = controlLabels(slots.buffer);
+		this.stalls = new BuildStallWatch(slots);
+		this.probe = new BuildStallProbe(slots, renderer.timeIdleWork?.bind(renderer));
 	}
 
 	/** The loss that explains a failed draw, or undefined when the GPU is still there. */
@@ -456,6 +623,31 @@ export class Presenter {
 	}
 
 	/**
+	 * True while the start holds back its first sight (`FirstSightHold`) and builds stall the frames,
+	 * as the probe before the first frame or an earlier start's note found, and no frame has shown
+	 * yet. Each frame is then taken as a load-only one: it creates and uploads, draws nothing, and
+	 * waits for no pipeline, so the sketch goes on to its later loads while the page keeps its
+	 * loading screen. A frame that shows draws only once the hold ends.
+	 */
+	private holdsFirstSight(): boolean {
+		return (
+			(this.lastPresented[0] as number) < 0 &&
+			Atomics.load(this.slots, Slot.FirstSightHold) !== 0 &&
+			Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0
+		);
+	}
+
+	/** Marks the start of a frame callback for the stall probe, which counts it only as it times. */
+	beginWork(): void {
+		this.probe.beginWork();
+	}
+
+	/** Counts the frame callback since its start as the thread's own work for the stall probe. */
+	worked(): void {
+		this.probe.endWork();
+	}
+
+	/**
 	 * True when a frame may draw. The first call for a frame starts to build the pipelines that its
 	 * list creates, and the frame waits for those that it draws with until the renderer has drawn a
 	 * frame with them built. A stale frame never waits, since it draws nothing. Once no pipeline is
@@ -469,12 +661,17 @@ export class Presenter {
 	 */
 	ready(frame: number, stale = this.deviceStale(frame)): boolean {
 		if (stale) return true;
+		if (this.holdsFirstSight()) Atomics.store(this.slots, Slot.LoadFrame0 + (frame & 1), frame);
 		const ready = this.renderer.prepare(frame);
+		if (!ready) this.held = true;
 		const building = this.renderer.building;
 		let waits = building;
 		if ((this.lastPresented[0] as number) < 0) {
 			waits &&= this.renderer.holding;
 			this.record.markWarmUp(waits);
+			// The stall probe times work while any build runs before the first frame, whether or not
+			// it holds the frames, so a compile that freezes the thread without holding a frame shows.
+			if (building) this.probe.step();
 		}
 		if (!building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
@@ -512,6 +709,8 @@ export class Presenter {
 			Atomics.add(this.slots, Slot.FramesSkipped, 1);
 			return;
 		}
+		this.stalls.taken(timestamp, this.held);
+		this.held = false;
 		// A still view that has accumulated enough frames submits no draw work: the callers take the
 		// frame anyway, so the sketch keeps stepping and can see the change that ends the rest, and
 		// the canvas keeps the converged image.
@@ -599,6 +798,7 @@ export class HoldLoop implements RenderLoop {
 				clockMs,
 			);
 			const attempt = (timestamp: number) => {
+				this.presenter.beginWork();
 				const published = Atomics.load(this.slots, Slot.FramesPublished);
 				const from = Atomics.load(this.slots, Slot.HeldFrom);
 				const frame = drawn > 0 ? drawn + 1 : from > 0 && from <= published ? from : published;
@@ -626,12 +826,14 @@ export class HoldLoop implements RenderLoop {
 						// device is skipped, and the work that only it records is lost with it.
 						const stale = this.presenter.deviceStale(frame);
 						if (!this.presenter.readyHeld(frame, stale)) {
+							this.presenter.worked();
 							requestAnimationFrame(attempt);
 							return;
 						}
 						this.presenter.applyResize();
 						Atomics.store(this.slots, Slot.FramesTaken, frame);
 						this.presenter.draw(frame, timestamp, stale);
+						this.presenter.worked();
 						drawn = frame;
 						if (frame < published || rounds) requestAnimationFrame(attempt);
 						else {
@@ -674,6 +876,7 @@ export function runRenderLoop(
 		(timestamp) => {
 			browserCalls++;
 			if (stopped || Atomics.load(slots, Slot.Running) === 0) return;
+			presenter.beginWork();
 			presenter.tick(timestamp);
 			presenter.wakeBeforeNextFrame();
 			presenter.applyResize();
@@ -691,6 +894,7 @@ export function runRenderLoop(
 					presenter.draw(taken, timestamp, stale);
 				}
 			}
+			presenter.worked();
 			requestAnimationFrame(frame);
 		},
 		fault,

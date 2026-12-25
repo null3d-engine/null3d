@@ -93,7 +93,7 @@ export class TexturesResident extends StartSignal {
 /**
  * The built signal: after the first frame, no texture waits for its full chain, no load runs, no
  * pipeline builds and no work that the sketch named holds it, for a short quiet time, without
- * waiting for the preset check.
+ * waiting for the calibration.
  */
 export class SceneBuilt extends StartSignal {
 	/** The scene is built. */
@@ -125,7 +125,7 @@ export class SceneBuilt extends StartSignal {
 
 /**
  * The settled signal: after the first frame, no texture waits for its full chain, no load runs, no
- * pipeline builds, the preset check has ended and no work that the sketch named holds it, for a
+ * pipeline builds, the calibration has ended and no work that the sketch named holds it, for a
  * short quiet time.
  */
 export class SceneSettled extends StartSignal {

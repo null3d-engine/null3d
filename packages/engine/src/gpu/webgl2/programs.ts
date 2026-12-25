@@ -33,6 +33,7 @@ import {
 	TEMPLATE_BACKGROUND_SKY,
 	TEMPLATE_BLOOM,
 	TEMPLATE_BOUNCE_DENOISE,
+	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CLOUD_MARCH,
@@ -122,11 +123,13 @@ import {
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
+import { leaveOutGlsl } from './leave-out';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -504,6 +507,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_BOUNCE_TRACE] = { shader: shaders.bounce, pipeline: 'trace' };
 	templates[TEMPLATE_BOUNCE_DENOISE] = { shader: shaders.bounce, pipeline: 'denoise' };
 	templates[TEMPLATE_BOUNCE_MEASURE] = { shader: shaders.bounce, pipeline: 'measure' };
+	templates[TEMPLATE_BOUNCE_ESTIMATE] = { shader: shaders.bounce, pipeline: 'estimate' };
 	// The weighted layer's depth copy reads the same one-sample copy of the depth.
 	templates[TEMPLATE_WEIGHTED_COMPOSITE] = { shader: shaders.weighted_composite, pipeline: 'main' };
 	templates[TEMPLATE_WEIGHTED_DEPTH] = { shader: shaders.weighted_depth, pipeline: 'main' };
@@ -564,10 +568,19 @@ export function mipmapTemplate(
 	return { shader: shaders.mipmap, pipeline };
 }
 
+/** The lighting that each context's page left out of its shaders (`createEngine`'s `leaveOut`). */
+const leftOut = new WeakMap<WebGL2RenderingContext, readonly LeftOutPart[]>();
+
+/** Makes the programs of `gl` compile without the code of `parts`, from the next program on. */
+export function leaveOutOf(gl: WebGL2RenderingContext, parts: readonly LeftOutPart[]): void {
+	leftOut.set(gl, parts);
+}
+
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
 	const shader = gl.createShader(type);
 	if (!shader) throw new Error('WebGL2 could not create a shader');
-	gl.shaderSource(shader, source);
+	const parts = leftOut.get(gl);
+	gl.shaderSource(shader, parts?.length ? leaveOutGlsl(source, parts) : source);
 	gl.compileShader(shader);
 	return shader;
 }
@@ -752,6 +765,11 @@ export class ProgramQueue {
 	/** Follows a program whose compile started again outside the queue. */
 	follow(p: Program): void {
 		this.running.push(p);
+	}
+
+	/** True when `test` holds for a program of the queue that waits or compiles. */
+	some(test: (p: Program) => boolean): boolean {
+		return this.wanted.some(test) || this.waiting.some(test) || this.running.some(test);
 	}
 
 	/** True while a program of the queue waits or compiles. */

@@ -318,6 +318,11 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// The same frame for the joined effects' pipelines, whose build fails when a file that joins
+    /// them never arrives, and whose effects then draw alone. It differs from `pipelines_built`
+    /// only while the frames after a restart count every pipeline as built: a joined pass then
+    /// still waits for its real build, so a join whose build fails never enters a frame.
+    pub joins_built: u32,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -1409,6 +1414,9 @@ pub struct SceneSettings {
     /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
     /// draws the flat layer.
     cloud_steps: u32,
+    /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
+    /// draw neither.
+    keep_sky_tiers: bool,
     /// True while the clouds draw with the reference march.
     cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
@@ -1597,9 +1605,17 @@ pub struct SceneSettings {
     /// True while the page lets a still view accumulate its frames, which the image tests and hold
     /// mode turn off.
     still_enabled: bool,
-    /// True while the page records its shader list, so the layouts also ask for the pipelines that
-    /// measured levels fade with once the governor raises their threshold.
+    /// True while the page asks the layouts to list the pipelines that measured levels fade with
+    /// once the governor raises their threshold: while it records its shader list, and after the
+    /// first frame of a governed start whose builds do not stall its frames. A raise that would
+    /// start those fades lists them too ([`Self::lists_fades`]).
     lists_fades: bool,
+    /// The level settings that the page asked for, which `level_quality` follows but for a raise
+    /// that would make measured levels fade before their pipelines are built.
+    asked_levels: LevelQuality,
+    /// True while every pipeline that measured levels fade with, as the layouts listed them, is
+    /// built.
+    fades_built: bool,
 }
 
 /// How objects and batches pick their meshes' levels of detail.
@@ -1667,6 +1683,7 @@ impl SceneSettings {
             air: None,
             physical_sky: true,
             cloud_steps: 0,
+            keep_sky_tiers: false,
             cloud_reference: false,
             depth_prepass: false,
             stand_in: None,
@@ -1698,6 +1715,8 @@ impl SceneSettings {
             still: crate::still::Still::default(),
             still_enabled: true,
             lists_fades: false,
+            asked_levels: LevelQuality::default(),
+            fades_built: false,
             ao: None,
             ao_scale: ao::MAX_SCALE,
             contact_steps: 0,
@@ -2267,14 +2286,19 @@ impl SceneSettings {
     /// radiance to bounce, and the grid is the engine's global illumination, which already holds
     /// one bounce and replaces the environment's diffuse light.
     pub fn bounce(&self) -> Option<Bounce> {
-        (self.bounce_rays > 0
-            && self.canvas.scene_color.is_hdr()
-            && !self.debug_view.is_debug()
-            && self.probe_grid.is_none())
-        .then(|| Bounce {
-            rays: self.bounce_rays,
-            ..Bounce::default()
-        })
+        self.bounce_asked()
+            .filter(|_| self.canvas.scene_color.is_hdr())
+    }
+
+    /// Screen-space bounce light's settings while the quality settings ask for rays, no debug view
+    /// draws and the scene sets no light probe grid, on either path.
+    fn bounce_asked(&self) -> Option<Bounce> {
+        (self.bounce_rays > 0 && !self.debug_view.is_debug() && self.probe_grid.is_none()).then(
+            || Bounce {
+                rays: self.bounce_rays,
+                ..Bounce::default()
+            },
+        )
     }
 
     /// Sets the samples that each texel of screen-space bounce light gathers, from 0, which draws
@@ -2284,14 +2308,28 @@ impl SceneSettings {
     }
 
     /// What screen-space bounce light's steps draw with in a frame of a canvas of `canvas` pixels,
-    /// or `None` while it draws nothing or without a camera.
+    /// or `None` while it draws nothing or without a camera. On the 8-bit path, while the page
+    /// counts the light's measure, the frame holds the estimate of the light that HDR color would
+    /// draw, which the steps bound from the display's color for the measure alone.
     pub(crate) fn bounce_frame(
         &self,
         canvas: (u32, u32),
         scene: &SceneStorage,
         parity: usize,
     ) -> Option<BounceFrame> {
-        let bounce = self.bounce()?;
+        let (bounce, estimate) = match self.bounce() {
+            Some(bounce) => (bounce, None),
+            None => {
+                let counts = self.bounce_measure.is_some_and(|(run, _)| run != 0);
+                let bounce = self.bounce_asked().filter(|_| counts)?;
+                let curve = self.tone_curve().is_none();
+                let estimate = bounce::Estimate::new(
+                    curve.then_some(self.output.tone_mapping as u32),
+                    self.scene_vignette(),
+                );
+                (bounce, Some(estimate))
+            }
+        };
         let view = self.views.first()?;
         view.camera()?;
         let mut mirrors = [[0.0; 4]; bounce::MAX_MIRRORS];
@@ -2305,6 +2343,7 @@ impl SceneSettings {
             bounce,
             projection: self.camera_projection(canvas)?,
             mirrors,
+            estimate,
         })
     }
 
@@ -3144,12 +3183,39 @@ impl SceneSettings {
 
     /// Sets how the levels of detail are picked. Returns true when the buckets change: the
     /// distance bands turned on or off, or measured levels started or stopped fading. Either way
-    /// the scene's structure must count as changed.
+    /// the scene's structure must count as changed. A raise that would make measured levels fade
+    /// waits at the threshold where their switch shows until their pipelines are built, so no
+    /// fading band draws with a pipeline that is still building ([`Self::set_fades_built`]).
+    /// The raise lists those pipelines itself where the page lists none, so the layouts build again
+    /// to ask for them.
     pub fn set_level_quality(&mut self, quality: LevelQuality) -> bool {
+        let listed = self.lists_fades();
+        self.asked_levels = quality;
+        self.follow_asked_levels() || listed != self.lists_fades()
+    }
+
+    /// Takes the asked level settings, but holds a raise at the threshold where measured levels
+    /// would start to fade until the layouts listed their pipelines and those are all built.
+    /// Measured levels that fade already go on fading. Returns true when the buckets change.
+    fn follow_asked_levels(&mut self) -> bool {
+        let mut quality = self.asked_levels;
+        if !self.fades_built && quality.measured_fades() && !self.level_quality.measured_fades() {
+            quality.threshold = MEASURED_FADE_FROM;
+        }
         let rebuild = quality.distance_bands != self.level_quality.distance_bands
             || quality.measured_fades() != self.level_quality.measured_fades();
         self.level_quality = quality;
         rebuild
+    }
+
+    /// Says whether every pipeline that measured levels fade with is built, as each frame finds
+    /// it. A raise that waited for them takes effect then. Returns true when the buckets change.
+    pub(crate) fn set_fades_built(&mut self, built: bool) -> bool {
+        if built == self.fades_built {
+            return false;
+        }
+        self.fades_built = built;
+        self.follow_asked_levels()
     }
 
     /// Sets the render scale that the levels of detail pick by: the frame's.
@@ -3179,16 +3245,22 @@ impl SceneSettings {
         self.still_enabled
     }
 
-    /// Says whether the page records its shader list. The layouts then ask for the pipelines that
-    /// measured levels fade with, and draw nothing with them, so a list recorded on a device that
-    /// keeps its quality also serves a device whose governor raises the levels' threshold.
-    pub fn set_lists_fades(&mut self, lists: bool) {
+    /// Says whether the layouts ask for the pipelines that measured levels fade with, and draw
+    /// nothing with them. A list recorded on a device that keeps its quality then also serves a
+    /// device whose governor raises the levels' threshold, and a governed start has them built
+    /// before a raise needs them. Returns true when it changes, so the layouts build again.
+    pub fn set_lists_fades(&mut self, lists: bool) -> bool {
+        let listed = self.lists_fades();
         self.lists_fades = lists;
+        self.follow_asked_levels();
+        listed != self.lists_fades()
     }
 
-    /// True while the page records its shader list, as [`SceneSettings::set_lists_fades`] set it.
+    /// True while the layouts list those fades: where the page asks for them
+    /// ([`SceneSettings::set_lists_fades`]), and while the asked levels make measured levels fade,
+    /// so a raise builds its fades before it takes effect, on every start.
     pub(crate) fn lists_fades(&self) -> bool {
-        self.lists_fades
+        self.lists_fades || self.asked_levels.measured_fades()
     }
 
     /// True when the buckets of sources that draw in a distance band get fade buckets, which the
@@ -3398,6 +3470,19 @@ impl SceneSettings {
         self.cloud_steps = steps;
     }
 
+    /// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+    /// that draw neither; else the first such frame frees them. A calibration keeps them from the
+    /// frames that build its heavier presets ahead until it ends, so its switch finds them made.
+    pub fn set_keep_sky_tiers(&mut self, keep: bool) {
+        self.keep_sky_tiers = keep;
+    }
+
+    /// True while the physical sky's tables and the cloud noise field stay in frames that draw
+    /// neither.
+    pub fn keeps_sky_tiers(&self) -> bool {
+        self.keep_sky_tiers
+    }
+
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.
     pub fn cloud_steps(&self) -> u32 {
         if self.cloud_reference && self.cloud_steps > 0 {
@@ -3547,7 +3632,11 @@ impl SceneSettings {
                 } else {
                     let (sky, gain) = self.stand_in_cache.stand_in(&atmosphere, model);
                     self.stand_in = Some((sky, gain));
-                    self.sky_maps.set_sky(MapSky::Analytic { sky, gain });
+                    self.sky_maps.set_sky(MapSky::Analytic {
+                        sky,
+                        gain,
+                        matched: self.stand_in_cache.light(),
+                    });
                 }
             }
             _ => {}

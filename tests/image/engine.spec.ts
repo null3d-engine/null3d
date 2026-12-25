@@ -1,8 +1,16 @@
-import { expect, type Page, type Response, type Route, test } from '@playwright/test';
+import {
+	type ConsoleMessage,
+	expect,
+	type Page,
+	type Response,
+	type Route,
+	test,
+} from '@playwright/test';
 import {
 	SHADER_FEATURES,
 	type ShaderFeature,
 } from '../../packages/engine/src/generated/shader-features.ts';
+import { LEFT_OUT_PARTS } from '../../packages/engine/src/shared/left-out.ts';
 import { ISOLATION_HEADERS } from '../../packages/vite-plugin/src/index.ts';
 import { FIRST_USE_FILES, isFirstUseShaderPart, LATER_PARTS } from '../../tools/lib/size-report.ts';
 import { ALONE } from '../lib/alone.ts';
@@ -323,13 +331,46 @@ function partPatterns(modules: readonly string[], { builtOnly = false } = {}): R
 }
 
 /**
+ * The modules of the calibration of a first run: its rounds, its rules, the builds ahead of the
+ * other presets, its store and its card. A page that leaves the preset to the engine calibrates at
+ * its first run on every device, so a cold start of such a page loads them. The check that
+ * calibrates again after lasting headroom loads only at a later start, so a cold start that
+ * fetches it has loaded code early.
+ */
+const CALIBRATION_MODULES: readonly string[] = [
+	'sketch/calibration.ts',
+	'quality/check.ts',
+	'sketch/builds-ahead.ts',
+	'page/calibration-store.ts',
+	'page/calibration-screen.ts',
+];
+
+/**
+ * The address of each calibration module on the dev server, and of each built file that holds it.
+ * A build names a file after the module that a thread loads, which can hold others: the page's
+ * store of the result ships in the file of the first run's code. The size report names each such
+ * file after its thread and that module, so its name less the thread is the built file's.
+ */
+const CALIBRATION_PATTERNS: readonly RegExp[] = CALIBRATION_MODULES.map((module) => {
+	const stems = new Set(
+		LATER_PARTS.filter((part) => part.module === module).map(({ name }) =>
+			name.replace(/^(page|sketch-worker|render-worker|task-worker)-/, '').replace(/\.js$/, ''),
+		),
+	);
+	if (stems.size === 0) stems.add((module.split('/').at(-1) as string).replace(/\.ts$/, ''));
+	const built = [...stems].map((stem) => `/${escaped(stem)}-[\\w-]{8}\\.js$`);
+	return new RegExp([`/${escaped(module)}$`, ...built].join('|'));
+});
+
+/**
  * The address of each file that loads only when a sketch first uses its feature, on the dev server
  * and in a production build, which names a file after its module and adds a hash. The size report
  * lists these files apart from the start, and the WebAssembly modules that load on first use with
  * them.
  */
 const FIRST_USE_PARTS = LATER_PARTS.filter(
-	({ afterFirstFrame, onFirstCall }) => !afterFirstFrame && !onFirstCall,
+	({ afterFirstFrame, onFirstCall, module }) =>
+		!afterFirstFrame && !onFirstCall && !CALIBRATION_MODULES.includes(module),
 );
 const FIRST_USE_PATTERNS: readonly RegExp[] = [
 	...partPatterns(
@@ -400,7 +441,8 @@ const START_PARTS: readonly RegExp[] = partPatterns(
 // A page that uses no feature that loads on first use downloads none of their files, on either GPU
 // path and in every thread mode: neither their code nor their shader builds. Nor does it download
 // the renderers of the GPU path that it does not draw with. The engine test page uses no such
-// feature, and the startup benchmark times it. Its measurement then reads the frame figures, which
+// feature, and the startup benchmark times it. It leaves the preset to the engine, so its cold start
+// calibrates and loads the calibration's files. Its measurement then reads the frame figures, which
 // come in a file of their own.
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const mode of ENGINE_MODES)
@@ -428,6 +470,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
 			expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
 			expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
+			expect(
+				CALIBRATION_PATTERNS.filter((file) => !requests.some((path) => file.test(path))),
+			).toEqual([]);
 			// The measurement reads the frame figures, so their file arrives.
 			expect(requests.some((path) => FRAME_FIGURES.some((file) => file.test(path)))).toBe(true);
 		});
@@ -861,3 +906,158 @@ for (const mode of THREADED_MODES) {
 		);
 	});
 }
+
+/**
+ * Whether each compiled body of the function `name` in `sources` is a stub of a few lines: true
+ * where every one is, false where none is, and undefined where none was compiled or they differ.
+ */
+function stubbed(sources: readonly string[], name: string): boolean | undefined {
+	const answers = new Set<boolean>();
+	const head = new RegExp(`(?:\\bfn |^\\w+ )${name}\\([^)]*\\)[^{]*\\{\\n`, 'gm');
+	for (const source of sources)
+		for (const match of source.matchAll(head)) {
+			const start = match.index + match[0].length;
+			answers.add(source.slice(start, source.indexOf('\n}', start)).split('\n').length <= 6);
+		}
+	return answers.size === 1 ? [...answers][0] : undefined;
+}
+
+// The shaders that compile on each GPU path leave out the lighting that the page names, and keep it
+// when the page names none. The engine draws on the page, so the page sees each compiled text.
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`left-out lighting leaves the shaders that compile, on ${gpu}`, async ({ page }) => {
+		await page.addInitScript(() => {
+			const view = globalThis as unknown as {
+				compiledSources?: string[];
+				WebGL2RenderingContext: {
+					prototype: { shaderSource(shader: unknown, source: string): void };
+				};
+				GPUDevice?: { prototype: { createShaderModule(descriptor: { code: string }): unknown } };
+			};
+			const sources: string[] = [];
+			view.compiledSources = sources;
+			const gl = view.WebGL2RenderingContext.prototype;
+			const shaderSource = gl.shaderSource;
+			gl.shaderSource = function (shader, source) {
+				sources.push(source);
+				shaderSource.call(this, shader, source);
+			};
+			const device = view.GPUDevice?.prototype;
+			if (device) {
+				const createShaderModule = device.createShaderModule;
+				device.createShaderModule = function (descriptor) {
+					sources.push(descriptor.code);
+					return createShaderModule.call(this, descriptor);
+				};
+			}
+		});
+		const compiled = async (switches: string) => {
+			await page.goto(`engine.html?gpu=${gpu}&sketch=lit&seconds=1&render=main${switches}`);
+			const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
+			expect(result.error).toBeUndefined();
+			return page.evaluate(() => (globalThis as { compiledSources?: string[] }).compiledSources);
+		};
+		expect(stubbed((await compiled('')) ?? [], 'clustered_light')).toBe(false);
+		const sources = (await compiled('&leave-out=local_lights,area_lights')) ?? [];
+		expect(stubbed(sources, 'clustered_light')).toBe(true);
+	});
+
+/**
+ * Every kind of lighting that a page can leave out but the shadow catcher, as a page whose lit
+ * surfaces catch no shadows of their own and that holds only a sun leaves out.
+ */
+const ALL_BUT_CATCHER = LEFT_OUT_PARTS.filter((part) => part !== 'shadow_catcher');
+/**
+ * How long the lit water page may take to give its result: inside the test's own limit, so a
+ * stalled page fails with the page's reading. CI's software GPU needs about half of it.
+ */
+const LIT_WATER_WAIT_MS = 45_000;
+/** How long each of the note test's three pages may take to give its result. */
+const NOTE_PAGE_WAIT_MS = 40_000;
+
+// Apple's shader compiler once failed on a lit water build that held two copies of the sun's
+// shadow filter, for a shadow catcher and for a lit surface, with the surrounding light a constant,
+// no local light or screen reflection, and the checks for reflection probes fixed: the compiler's
+// service stopped. No kind fixes those checks, and every pipeline of the scene must build on the
+// page's GPU with the widest list that keeps the catcher, so a build that its compiler refuses fails
+// here.
+test('lit water builds with every light but the sun left out, on webgpu', async ({
+	page,
+}, testInfo) => {
+	// The shaders that compile are the same in both builds, and the production build makes no
+	// water page.
+	test.skip(testInfo.project.name === 'production build', 'the production build has no water page');
+	await page.addInitScript(() => {
+		type Device = {
+			addEventListener(
+				type: string,
+				listener: (event: { error: { message: string } }) => void,
+			): void;
+		};
+		const view = globalThis as unknown as {
+			gpuErrors?: string[];
+			GPUAdapter?: { prototype: { requestDevice(descriptor?: unknown): Promise<Device> } };
+		};
+		const errors: string[] = [];
+		view.gpuErrors = errors;
+		const adapter = view.GPUAdapter?.prototype;
+		if (!adapter) return;
+		const requestDevice = adapter.requestDevice;
+		adapter.requestDevice = async function (descriptor) {
+			const device = await requestDevice.call(this, descriptor);
+			device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
+			return device;
+		};
+	});
+	// The engine reports a pipeline that did not build in the console and keeps drawing without it.
+	const unbuilt: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('did not build')) unbuilt.push(message.text());
+	});
+	await page.goto(
+		`water-shadow-build.html?gpu=webgpu&render=main&preset=high&leave-out=${ALL_BUT_CATCHER.join(',')}`,
+	);
+	const result = await pageResult<{
+		error?: string;
+		tier: string;
+		failures: string[];
+		errors: string[];
+	}>(page, LIT_WATER_WAIT_MS);
+	expect(result.error).toBeUndefined();
+	expect(result.tier).toBe('webgpu');
+	expect(result.failures).toEqual([]);
+	expect(result.errors).toEqual([]);
+	expect(unbuilt).toEqual([]);
+});
+
+// Once the scene settles, a development build names the kinds of lighting that the scene has not
+// used and the list does not name, for a page that gives a list. A page without one hears nothing.
+test('a development build names unused lighting only to a page that gives a list', async ({
+	page,
+}, testInfo) => {
+	test.skip(testInfo.project.name === 'production build', 'a production build names nothing');
+	// The test opens three pages, so its limit holds each page's wait.
+	test.setTimeout(3 * NOTE_PAGE_WAIT_MS + 30_000);
+	// A worker's console line can reach the page's console too, so the notes count once each.
+	const notes = new Set<string>();
+	const hear = (message: ConsoleMessage) => {
+		if (message.text().includes('lighting. If it never will')) notes.add(message.text());
+	};
+	page.on('console', hear);
+	page.on('worker', (worker) => worker.on('console', hear));
+	const heard = async (switches: string) => {
+		notes.clear();
+		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&render=main${switches}`);
+		const result = await pageResult<{ error?: string }>(page, NOTE_PAGE_WAIT_MS);
+		expect(result.error).toBeUndefined();
+		return [...notes];
+	};
+	expect(await heard('')).toEqual([]);
+	const listed = await heard('&leave-out=area_lights');
+	expect(listed).toHaveLength(1);
+	expect(listed[0]).toContain("'local_lights'");
+	expect(listed[0]).not.toContain("'area_lights'");
+	const empty = await heard('&leave-out=');
+	expect(empty).toHaveLength(1);
+	expect(empty[0]).toContain("'area_lights'");
+});

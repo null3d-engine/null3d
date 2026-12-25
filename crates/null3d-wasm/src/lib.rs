@@ -383,7 +383,8 @@ impl Engine {
 
     /// The frame builder, and the frame's input for it. The frame's upload list and its lights are
     /// recorded once, by the frame's first step. `pipelines_built` is the newest frame that the
-    /// thread that draws drew with every pipeline built, and `draws` is false for a frame that
+    /// thread that draws drew with every pipeline built, `joins_built` the same frame for the
+    /// joined effects (see [`FrameInput::joins_built`]), and `draws` is false for a frame that
     /// loads only, whose draws and dispatches the thread that draws drops. The input takes the
     /// render scale that the frame draws at, which is the whole canvas's while the pipeline that
     /// scales the image up still builds, whatever `asked_scale` is.
@@ -393,7 +394,7 @@ impl Engine {
         canvas: (u32, u32),
         asked_scale: RenderScale,
         jobs: &'static JobSystem,
-        pipelines_built: u32,
+        (pipelines_built, joins_built): (u32, u32),
         draws: bool,
     ) -> (&mut dyn FrameBuilder, FrameInput<'_>) {
         let render_scale = self.renderer.drawn_scale(asked_scale, pipelines_built);
@@ -425,6 +426,7 @@ impl Engine {
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
             pipelines_built,
+            joins_built,
             draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -1375,6 +1377,7 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
     };
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
+        let built = (built, built);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         match renderer.cull(&input) {
             Ok(()) => 0,
@@ -1390,7 +1393,9 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
 // count as done, such as the physical sky's tables, waits for the next frame that draws.
 /// Records the frame's upload list and its draw list for a canvas of this size in device pixels.
 /// The scene draws at a render scale of `scale` thousandths of the canvas's width and height, from
-/// 1 to 1000. `draws` is 1 for a frame that draws and 0 for a frame that loads only.
+/// 1 to 1000. `joins_built` is `built` for the joined effects' pipelines (see
+/// [`FrameInput::joins_built`]). `draws` is 1 for a frame that draws and 0 for a frame that loads
+/// only.
 #[wasm_bindgen(js_name = recordFrame)]
 pub fn record_frame(
     frame: u32,
@@ -1398,6 +1403,7 @@ pub fn record_frame(
     height: u32,
     scale: u32,
     built: u32,
+    joins_built: u32,
     draws: u32,
 ) -> u32 {
     // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
@@ -1418,6 +1424,7 @@ pub fn record_frame(
         // to the next sync, which reports it.
         let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
+        let built = (built, joins_built);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
@@ -1511,12 +1518,16 @@ pub fn set_still_enabled(enabled: bool) {
     });
 }
 
-/// Says whether the page records its shader list: the frames then also ask for the pipelines that
-/// measured levels of detail fade with once the governor raises their threshold.
+/// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
+/// the governor raises their threshold, and draw nothing with them: while the page records its
+/// shader list, and after the first frame of a governed start whose builds do not stall its frames.
+/// A raise lists them too. A change builds the draw tables again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
-        e.renderer.settings_mut().set_lists_fades(lists);
+        if e.renderer.settings_mut().set_lists_fades(lists) {
+            e.structure_changed = true;
+        }
         0
     });
 }
@@ -6199,6 +6210,16 @@ pub fn set_physical_sky(on: bool) -> u32 {
 pub fn set_cloud_steps(steps: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_cloud_steps(steps);
+        0
+    })
+}
+
+/// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+/// that draw neither; else the first such frame frees them.
+#[wasm_bindgen(js_name = setKeepSkyTiers)]
+pub fn set_keep_sky_tiers(keep: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_keep_sky_tiers(keep);
         0
     })
 }

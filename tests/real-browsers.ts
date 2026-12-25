@@ -178,7 +178,9 @@
 //                       their own size in timed plans
 // In Safari, a page that fails with a refused memory, a lost GPU or context, or room for shared
 // memory that did not come back runs once more in a new runner page after the run, and fails only
-// if it fails again there. Each such rerun prints as RERUN and goes into the run's results.
+// if it fails again there. In any browser, so does a page whose worker files or sketch module did
+// not arrive. Each such rerun prints as RERUN and goes into the run's results, and the failed page
+// keeps its own result.
 // Before a run on a phone or tablet, the runner prints a checklist of the device settings that
 // results depend on. After a fixed plan, it prints each browser's entry for the record of tested
 // devices, from what the runner page found about its browser, device and GPU: the run's file and
@@ -1862,7 +1864,7 @@ async function rerunInNewTabs(
 		const runner = runners.find((r) => r.name === name);
 		if (!runner) continue;
 		console.log(
-			`\nRERUN ${name}: ${pages.length} pages failed in a way that a new runner page can clear: memory that WebKit kept, in Safari or in any browser on iOS, or a worker whose files did not load. Each runs once more in a new runner page, and fails only if it fails again: ${pages.map(({ item }) => item.id).join(', ')}`,
+			`\nRERUN ${name}: ${pages.length} pages failed in a way that a new runner page can clear: memory that WebKit kept, in Safari or in any browser on iOS, or a worker or sketch module whose files did not load. Each runs once more in a new runner page, and fails only if it fails again: ${pages.map(({ item }) => item.id).join(', ')}`,
 		);
 		const items = pages.map(({ item }) => ({ ...item, ownTab: true as const }));
 		const again = await runPlan(options, items, [runner], launches, local, cloud, true);

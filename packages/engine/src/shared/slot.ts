@@ -207,8 +207,9 @@ export const InputOff = 62;
  */
 export const WebglCompiling = 41;
 /**
- * Nonzero when the WebGL2 context that the engine draws with has `KHR_parallel_shader_compile`, for
- * the development probe of the two-step pass.
+ * Nonzero when the WebGL2 context that the engine draws with compiles its programs in the
+ * background with `KHR_parallel_shader_compile`. The calibration of a first run builds the heavier
+ * presets' programs ahead only then, and the development probe of the two-step pass reads it.
  */
 export const WebglParallel = 42;
 /**
@@ -296,27 +297,120 @@ export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
 /**
+ * The count of the page's readings of the display's rate, each from a block of its own frame
+ * callbacks, whether or not the reading changed the display's period. A reader that waits for two
+ * more readings knows that the period then comes from callbacks after it began to wait.
+ */
+export const DisplayReadings = 85;
+/**
+ * The frames that stalled while the presets' pipelines built ahead, as WebKit's builds hold the
+ * frames back, and the stall that the probe before the first frame found (`StallProbe`): the thread
+ * that draws counts them, and the page sets 1 at the start where its note counted enough stalls for
+ * this sketch. While nonzero, the frames of the other presets build nothing ahead and only count the
+ * pipelines that each would build (`PipelinesHeldAhead`), and each preset's pipelines build at its
+ * switch, behind the frame that stays on the screen.
+ */
+export const BuildsAheadStall = 86;
+/** 1 while the calibration builds the other presets' pipelines ahead, 2 once a pass of them ended. */
+export const BuildingAhead = 87;
+/**
+ * The probe of the builds' stalls before the first frame: 1 where the sketch may build presets
+ * ahead, so the thread that draws times work that asks the GPU for nothing while the first frame
+ * waits for its pipelines; 2 once such work reported late, a stall that nothing showed, or once a
+ * frame stalled past the probe's line while the presets built ahead. The page then stores its note
+ * of stalls at once.
+ */
+export const StallProbe = 88;
+/**
+ * The longest wait of the probe's work beyond the thread's own work in that time, in whole ms
+ * rounded up, so a probe that ran reads at least 1. 0 while no probe ran.
+ */
+export const StallProbeMs = 89;
+/**
+ * The frame that builds other presets' pipelines ahead, by frame parity, or 0: a load-only frame
+ * that the sketch thread records for the builds ahead, which a held frame does not wait for. The
+ * load-only frames that pace the setup's texture uploads carry no such mark.
+ */
+export const BuildAheadFrame0 = 90;
+export const BuildAheadFrame1 = 91;
+/**
+ * The pipelines that the last frame building another preset ahead under a stall's hold
+ * (`BuildsAheadStall`) creates or draws with that are not built, whichever frame first asked for
+ * each: what the switch to its preset builds.
+ */
+export const PipelinesHeldAhead = 92;
+/**
+ * The pipelines that the thread that draws compiles now, from the start of each build to its end
+ * or failure, or 0 once none has ended for a stuck build's time (`STUCK_BUILD_MS`). Unlike
+ * `PipelinesPending`, it leaves out the pipelines that wait for their shader file or a hold, so a
+ * file that never arrives keeps no measurement waiting, and so does a compile that never ends.
+ */
+export const PipelinesCompiling = 93;
+/**
+ * 1 while a live start holds back its first sight: until nothing has been shown, where builds stall
+ * the frames (`BuildsAheadStall`), the thread that draws takes each frame as a load-only one, so the
+ * pipelines that the scene's loads add build behind the page's loading screen and none after the
+ * first frame shows. The sketch thread sets it at the start, and clears it once the work that the
+ * sketch named has ended and no load runs or pipeline builds.
+ */
+export const FirstSightHold = 94;
+/**
+ * A bit for each preset, by index, with a pipeline that still builds among those that the
+ * preset's frames building ahead, outside a stall's hold, created or drew with: the thread that
+ * draws sets it as it prepares each frame. A preset's builds ahead have ended once the thread that
+ * draws took its last such frame and its bit is clear.
+ */
+export const AheadWaiting = 95;
+/** The index of the preset whose pipelines the frame in `BuildAheadFrame0` builds ahead. */
+export const BuildAheadPreset0 = 96;
+export const BuildAheadPreset1 = 97;
+/**
  * The newest frame whose own pipelines are built, as the thread that draws reports it, which
  * `scene.warmUp` waits for. Until the first frame is on screen, it counts only the pipelines that
  * the frames draw with, so a setup's warm-up waits for what the first frame draws, and not for the
  * pipelines that build behind it. After that it follows `PipelinesBuilt`. It is 0 before the first
  * such frame, and again on each new GPU device.
  */
-export const FramePipelinesBuilt = 85;
+export const FramePipelinesBuilt = 98;
 /**
  * Nonzero while the ?digest= test switch asks the thread that draws for the digests of the lists it
  * replays, which a capture returns with its pixels: `DIGEST_ON`, or `DIGEST_FAULT`, which first
  * changes one byte of the first drawn frame's first buffer upload.
  */
-export const DigestLists = 86;
+export const DigestLists = 99;
 /**
  * Raised by one each time a count of the bounce light's measure is in engine memory, so the sketch
  * thread takes it (D-499).
  */
-export const BounceMeasure = 87;
+export const BounceMeasure = 100;
 /**
  * Nonzero while hold mode's held frames may take a second round: the sketch thread waits for the
  * bounce light's measure of the first round's frames, and may publish frames that draw with MSAA
  * instead. The thread that draws keeps drawing what is published until it is zero.
  */
-export const HeldRound = 88;
+export const HeldRound = 101;
+/**
+ * Nonzero while the canvas may still move between its anti-aliasing modes for the scene as it
+ * stands: the bounce light's verdict has no answer yet for the lighting, the scene and the view of
+ * the newest recorded frame, so a measure, which draws with FXAA, is due or runs.
+ */
+export const AntialiasOpen = 102;
+/**
+ * The frame that a frame's list counts as drawn with every pipeline built, by frame parity, as the
+ * frame builder read `PipelinesBuilt` for it, or 0 where the list counts every pipeline as built.
+ * The thread that draws lets only a frame with a nonzero count draw before its own builds end.
+ */
+export const FrameBuilt0 = 103;
+export const FrameBuilt1 = 104;
+/**
+ * Nonzero under the ?bounce-counts=on test switch of a development build: a held frame whose
+ * bounce light the verdict measures in HDR color also counts the 8-bit path's estimate of it.
+ */
+export const BounceCounts = 105;
+/**
+ * Under that switch, the held frame's counts, each one more than the texels counted, or 0 while
+ * none came: HDR color's measure and the 8-bit path's estimate, and the texels that each read.
+ */
+export const BounceHdrCount = 106;
+export const BounceEstimateCount = 107;
+export const BounceCountTexels = 108;

@@ -224,6 +224,24 @@ export interface CacheStore {
 	namespace(name: string, version: string): DerivedCache;
 }
 
+export interface CalibrationTimes {
+	builtAtSwitch?: QualityPreset;
+	leftMs: number;
+	overranSwitch?: {
+		pipelines?: number;
+		preset: QualityPreset;
+		switchMs: number;
+		warm?: true;
+	};
+	overrunMs?: number;
+	readingMs: number;
+	room?: RoomReading;
+	stallProbeMs?: number;
+	stalled?: QualityPreset;
+	unbuilt?: QualityPreset;
+	warmUpMs: number;
+}
+
 declare abstract class Camera extends Object3D {
 	get far(): number;
 	abstract readonly isOrthographic: boolean;
@@ -630,6 +648,7 @@ export interface EngineLabels {
 
 export interface EngineMode {
 	build: 'single' | 'threaded';
+	calibrates: boolean;
 	crashedStarts: number;
 	hold: null | number;
 	jobWorkers: number;
@@ -679,7 +698,6 @@ export interface EngineOptions {
 	powerPreference?: 'high-performance' | 'low-power';
 	preload?: readonly ShaderFeature[];
 	preset?: 'auto' | QualityPreset;
-	presetCheck?: PresetCheckTiming;
 	shadowCascades?: number;
 	shadowMapSize?: number;
 	shadowTileSize?: number;
@@ -699,6 +717,7 @@ export interface EngineOptions {
 
 export interface EngineQuality {
 	readonly antialias: 'fxaa' | 'msaa' | 'none';
+	readonly antialiasSettled: boolean;
 	readonly lowestTier: boolean;
 	readonly pixelRatio: number;
 	readonly preset: QualityPreset;
@@ -977,6 +996,7 @@ export interface FrameMetrics extends FrameSummary {
 	memory: MemoryStats;
 	perSecond: SecondRates[];
 	refreshHz: null | number;
+	reportDelayMs: null | number;
 	seconds: number;
 	slow?: SlowFrame[];
 	textures: TextureMemoryStats | null;
@@ -2335,16 +2355,22 @@ export interface PresetCheck {
 	reused: boolean;
 	rounds: PresetCheckRound[];
 	targetFps: number;
+	times?: CalibrationTimes;
 	unfinished?: true;
 }
 
 export interface PresetCheckRound {
 	completedFps: number;
+	cpuMs?: number;
+	endMs?: number;
+	gpuDelayMs?: number;
+	gpuMs?: number;
+	pipelines?: number;
 	presentedFps: number;
 	preset: QualityPreset;
+	startMs?: number;
+	switchMs?: number;
 }
-
-export type PresetCheckTiming = 'before-play' | 'during-play' | 'first-run';
 
 export declare class ProbeBake {
 	protected constructor();
@@ -2629,6 +2655,13 @@ export interface RingOptions extends ShapeLevels {
 	thetaStart?: number;
 }
 
+export interface RoomReading {
+	afterLoad?: true;
+	found: boolean;
+	round: PresetCheckRound;
+	targetFps: number;
+}
+
 declare class Scene implements ViewHolder {
 	addComputeInstances<const Wgsl extends CompiledWgsl | string = CompiledWgsl | string>(description: FeatureDescription, options: ComputeInstancesOptions<Wgsl>): Promise<ComputeInstances<Wgsl>>;
 	addFeatureDraw<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureDrawOptions<Wgsl>): Promise<FeatureDraw<Wgsl>>;
@@ -2730,6 +2763,10 @@ export interface SecondRates {
 	presentedFps: number;
 }
 
+export interface SettleOptions {
+	beforeFirstFrame?: boolean;
+}
+
 export type ShaderFeature = (typeof SHADER_FEATURES)[number];
 
 export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends StandardBaseOptions {
@@ -2798,7 +2835,7 @@ export interface SketchEngine {
 	readonly held: boolean;
 	onGpuChange(handler: (state: GpuState) => void): () => void;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
-	settleAfter(work: PromiseLike<unknown>): void;
+	settleAfter(work: PromiseLike<unknown>, options?: SettleOptions): void;
 	readonly viewport: SketchViewport;
 }
 
@@ -4482,9 +4519,12 @@ type Flat<Record> = {
 };
 
 declare const LEFT_OUT_PARTS: readonly [
+	"local_lights",
 	"area_lights",
 	"environment",
+	"probes",
 	"screen_light",
+	"screen_reflections",
 	"shadow_catcher"
 ];
 

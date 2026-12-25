@@ -20,6 +20,7 @@ The engine downloads its own files from the address where the page serves them. 
 | The sketch module that the page passes | At `createEngine` |
 | A feature's shader module | On the first use of that feature |
 | The KTX2, meshopt and Draco decoders | On the first file that needs one |
+| The glTF loader, the KTX2 transcoder, the build's list of the sketch's custom material files, and those files | While work that `settleAfter` marks with `beforeFirstFrame` holds the first frame on a browser whose pipeline builds stall it. A build without custom materials writes no list, and the page asks for none |
 | The area light tables | On the first rectangle or tube light |
 | A feature's first-use code module, such as a decoder's wrapper or a pass's setup | On the first use of that feature |
 
