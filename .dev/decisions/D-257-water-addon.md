@@ -488,6 +488,19 @@ dotted fringe there.
 - `tests/image/water-stones.spec.ts` draws round balls under the water, seen from high and from low
   over it. Each band of their color must show once, and no column of a ball may break into parts.
 
+#### The color belongs to what the view shows
+
+With `bed: 'shape'` the color followed the described bed alone. A boulder close under the surface of a
+deep pool then took the color of the pool's full depth, and looked as deep as the bed. The color now
+follows the nearer of the described bed and what the scene shows there. Water that hangs over an edge
+keeps its color, since the scene lies farther there than the described bed.
+
+With `bed: 'scene'` two measures belonged to the wrong pixel. The depth at the place that the view
+shows used the slope of the view at the pixel itself, so plain water from low over it came out up to
+14 of 255 too light. That depth now follows from the camera's height and the two distances at the
+place. With `colorAlongView` the way through the water was the pixel's own, so a round stone kept a
+second, darker cap. The way is now the depth shown over the view's slope. Neither cure takes a read.
+
 #### What stays
 
 - A very faint line stays near a tall stone, where the bend still lands on it. The bend moved the
