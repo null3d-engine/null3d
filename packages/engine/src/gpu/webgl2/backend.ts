@@ -672,7 +672,7 @@ export class WebGL2Backend implements ViewHolder {
 	/** The pipelines that `prepare` found not built in a list building ahead, reused between lists. */
 	private readonly unbuilt = new Set<number>();
 	/** The pipelines that lists building ahead asked for, which still build. */
-	private readonly aheadWaits = new AheadWaits();
+	private readonly aheadWaits = new AheadWaits((id) => this.waits(id));
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -983,7 +983,7 @@ export class WebGL2Backend implements ViewHolder {
 
 	aheadWaiting(): number {
 		// A pipeline that a list destroyed meanwhile waits for nothing.
-		return this.aheadWaits.waiting((id) => this.waits(id));
+		return this.aheadWaits.waiting();
 	}
 
 	/** Gathers in `unbuilt` the pipelines that the list creates or draws with that are not built. */

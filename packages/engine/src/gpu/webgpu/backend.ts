@@ -353,8 +353,8 @@ export class WebGPUBackend {
 	 */
 	aheadUnbuilt = 0;
 	/** The render and compute pipelines that lists building ahead asked for, which still build. */
-	private readonly aheadRender = new AheadWaits();
-	private readonly aheadCompute = new AheadWaits();
+	private readonly aheadRender = new AheadWaits((id) => this.pendingRender.has(id));
+	private readonly aheadCompute = new AheadWaits((id) => this.pendingCompute.has(id));
 	/** The render and compute pipelines that `countUnbuilt` found, reused between lists. */
 	private readonly unbuiltRender = new Set<number>();
 	private readonly unbuiltCompute = new Set<number>();
@@ -1159,10 +1159,7 @@ export class WebGPUBackend {
 	}
 
 	aheadWaiting(): number {
-		return (
-			this.aheadRender.waiting((id) => this.pendingRender.has(id)) |
-			this.aheadCompute.waiting((id) => this.pendingCompute.has(id))
-		);
+		return this.aheadRender.waiting() | this.aheadCompute.waiting();
 	}
 
 	/**
