@@ -35,17 +35,19 @@ The Brotli figure, 260 KB, is the owner's figure for now. It is headroom, not a 
 
 The owner's standing ruling lets the start's Brotli figure rise when a feature needs the room, and accepts about 45 ms of extra cold start. Each kilobyte of start download costs about 6.5 ms on the Galaxy S24+, against its 5.5 s cold-start target ([D-83](D-83-m1-gate-rulings.md)).
 
-The figure rose from 256 KB to 260 KB under that ruling for the calibration at a game's first run ([D-489](D-489-calibration-at-first-run.md)). In local builds, main's WebGL2 pipelined start measures 259,888 bytes after Brotli, and the calibration takes it to 263,792 bytes. CI measures the core about 1 KB larger, and its size table on the change is the figure of record. The 3,904 bytes of growth cost about 25 ms of cold start on the Galaxy S24+.
+The figure rose from 256 KB to 260 KB under that ruling for the calibration at a game's first run ([D-489](D-489-calibration-at-first-run.md)). In local builds, main's WebGL2 pipelined start measures 261,327 bytes after Brotli, and the calibration takes it to 265,073 bytes. CI measures the core about 1 KB larger, and its size table on the change is the figure of record. The 3,746 bytes of growth cost about 24 ms of cold start on the Galaxy S24+.
 
 Only a start that calibrates downloads the calibration's own code, in files that load later. They hold its rules, rounds, climb and switches, the builds of the other presets ahead, and the reading of the room. What stays in the start runs before the first frame, or on every start:
 
-- The sketch's worker, 2,182 bytes. The runner grows by 6,685 bytes before compression. It begins the calibration from the setup's frames, asks for the stall probe, and holds the first sight where builds stall. The governor grows by 1,339 bytes: the headroom watch and the calibration read its windows from the first frame.
-- The render thread, 2,285 bytes, in three files. The frame completion times, about 578 bytes, feed the governor and the headroom watch from the first frame on every governed start.
+- The sketch's worker, 1,924 bytes. The runner grows by 6,685 bytes before compression. It begins the calibration from the setup's frames, asks for the stall probe, and holds the first sight where builds stall. The governor grows by 1,339 bytes: the headroom watch and the calibration read its windows from the first frame.
+- The render thread, 2,235 bytes, in three files. The frame completion times, about 576 bytes, feed the governor and the headroom watch from the first frame on every governed start.
 - The watch of the frames' gaps, the stall probe, the fence timing and each preset's record of builds serve only a start that builds ahead. They hold about 420 bytes in all. The probe must be ready while the first frame waits for its pipelines. A later load on the render thread would add a fetch that a fast first frame outruns.
-- The backends' holds of builds ahead, about 519 bytes on WebGL2, are part of each frame's pipeline preparation. So are the scene renderer's bits for each preset, about 106. Moving them behind a hook would change that path on every frame, so they stay.
-- The page's start file shrinks by 123 bytes. The store of the calibration's checks left it. The stores of the built pipelines and of the player's pick, and the start's file list, grew: the page reads them before the first frame.
+- The backends' holds of builds ahead, about 506 bytes on WebGL2, are part of each frame's pipeline preparation. So are the scene renderer's bits for each preset, about 106. Moving them behind a hook would change that path on every frame, so they stay.
+- The page's start file grows by 11 bytes. The store of the calibration's checks left it. The stores of the built pipelines and of the player's pick grew by more, and so did the start's file list. The page reads them before the first frame.
 
-At 260 KB (266,240 bytes) the start has 2,448 bytes of room in local builds. Another branch's work, which calibrates on every preset, measured its largest start 2,178 bytes over main. If both land, the start comes to about 265,970 bytes, 270 under the figure. So whichever of the two merges second measures the start again after it merges main.
+At 260 KB (266,240 bytes) the start has 1,167 bytes of room in local builds. Another branch's work, which calibrates on every preset, measured its largest start 2,178 bytes over an earlier main. If both land, the start comes to about 267,251 bytes, about 1,011 over the figure.
+
+The calibration lands first. The other branch then measures the start again after it merges main. It makes the room from its own additions, without a raise of the figure.
 
 The WebGL2 start is the binding one. Its GLSL shader text is three to four times the WGSL text, because naga writes each stage's full text into every program. The device modules are a floor of about 33 KB on WebGPU and 51 KB on WebGL2 ([Where the start's bytes are](#where-the-starts-bytes-are)).
 
