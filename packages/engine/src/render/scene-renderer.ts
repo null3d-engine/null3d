@@ -450,8 +450,9 @@ export class FrameReplay {
 			// that waits does, and not for programs of hidden objects that a queue holds: before a
 			// frame has drawn, those wait for it, and the capture would wait for good.
 			const list = this.captureRange(frame);
-			if (list && !(this.backend.building && this.backend.holding)) return list;
-			if (!list && !this.backend.building) {
+			const waits = this.backend.building && this.backend.holding;
+			if (list && !waits) return list;
+			if (!list && !waits) {
 				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
 				if (stopped === 0) stoppedSince = undefined;
 				else {
