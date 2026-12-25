@@ -153,6 +153,25 @@ async function readbackFailure(
 	return `the readback failed: ${messageOf(error)}`;
 }
 
+/**
+ * The names of the errors that a WebGL2 context holds, or undefined without any, which it forgets.
+ * The context skips a refused call and draws on, so a picture can lack its draw. Each read waits for
+ * the GPU process, so only a capture asks. A lost context reports itself in other ways.
+ */
+export function refusedCalls(gl: WebGL2RenderingContext): string | undefined {
+	const names: Record<number, string> = {
+		[gl.INVALID_ENUM]: 'INVALID_ENUM',
+		[gl.INVALID_VALUE]: 'INVALID_VALUE',
+		[gl.INVALID_OPERATION]: 'INVALID_OPERATION',
+		[gl.INVALID_FRAMEBUFFER_OPERATION]: 'INVALID_FRAMEBUFFER_OPERATION',
+		[gl.OUT_OF_MEMORY]: 'OUT_OF_MEMORY',
+	};
+	const found: string[] = [];
+	for (let error = gl.getError(); names[error] !== undefined; error = gl.getError())
+		found.push(names[error] as string);
+	return found.length > 0 ? found.join(', ') : undefined;
+}
+
 /** Reads the bound framebuffer of a WebGL2 context as tightly packed RGBA8 rows, top row first. */
 export function readbackWebGL2(
 	gl: WebGL2RenderingContext,

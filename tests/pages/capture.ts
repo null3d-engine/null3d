@@ -4,7 +4,7 @@
 // lost before capture, which still gives the held frame, since the page keeps it, and the page
 // reports the loss's error code. The image and more pixels are asked for at the same time. Then it
 // stops the engine while a capture waits, and reports whether that capture ended, and the error code
-// of a capture after the stop.
+// of a capture after the stop. With ?image, it reads the frame back only as a PNG file.
 import { createEngine, EngineError } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';
 
@@ -20,9 +20,15 @@ run('capture', async () => {
 		maxPixelRatio: 1,
 	});
 	if (engine.mode.hold === null) await engine.firstFrame;
+	const asked = new URLSearchParams(location.search);
+	if (asked.has('image')) {
+		const { size } = await engine.capture();
+		await engine.destroy();
+		return { size };
+	}
 	const frame = await engine.captureFrame();
 	let lost: string | undefined;
-	if (new URLSearchParams(location.search).has('lose')) {
+	if (asked.has('lose')) {
 		const failure = new Promise<string>((resolve) => engine.onFailure(({ code }) => resolve(code)));
 		engine.simulateGpuLoss();
 		lost = await failure;

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { captureWebGPU, readbackWebGPU } from './readback';
+import { captureWebGPU, readbackWebGPU, refusedCalls } from './readback';
 
 const scope = globalThis as {
 	GPUBufferUsage?: unknown;
@@ -114,5 +114,28 @@ describe('a WebGPU readback', () => {
 		await expect(failing).rejects.toThrow('the replay failed');
 		expect(scopes).toEqual([]);
 		expect(log).toContain('texture destroyed');
+	});
+});
+
+describe('the refused calls of a WebGL2 context', () => {
+	/** A context with the error constants of WebGL2, which holds `errors` as the browser does. */
+	const context = (...errors: number[]) =>
+		({
+			INVALID_ENUM: 0x500,
+			INVALID_VALUE: 0x501,
+			INVALID_OPERATION: 0x502,
+			OUT_OF_MEMORY: 0x505,
+			INVALID_FRAMEBUFFER_OPERATION: 0x506,
+			getError: () => errors.shift() ?? 0,
+		}) as unknown as WebGL2RenderingContext;
+
+	it('are the names of every error that it holds, once', () => {
+		const gl = context(0x502, 0x501);
+		expect(refusedCalls(gl)).toBe('INVALID_OPERATION, INVALID_VALUE');
+		expect(refusedCalls(gl)).toBeUndefined();
+	});
+
+	it('leave out the error of a lost context', () => {
+		expect(refusedCalls(context(0x9242))).toBeUndefined();
 	});
 });

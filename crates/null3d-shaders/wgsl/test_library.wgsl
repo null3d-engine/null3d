@@ -111,9 +111,10 @@ fn transform(r: array<vec4f, 8>) -> null3d::vertex::Transform {
 
 #ifdef FOG
 /// A scene fog from the inputs: the color and density in the first texel, the curve in the second,
-/// the shape in the third, and the sun glow and its exponent in the fourth.
+/// the shape in the third, the sun glow, its exponent and the background's share in the fourth, and
+/// the place of the camera's mirror image in the eighth, for a function that leaves its last value 0.
 fn test_fog(u: array<vec4u, 8>, r: array<vec4f, 8>) -> null3d::fog::Fog {
-    return null3d::fog::Fog(r[0], r[2], r[3].x, r[3].y, r[3].z, u[1].x);
+    return null3d::fog::Fog(r[0], r[2], r[3].x, r[3].y, r[3].z, u[1].x, r[7]);
 }
 #endif
 
@@ -523,6 +524,23 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 }
             }
             return scalar(sum * width * width / (whole * f[1].x));
+        }
+#endif
+#ifdef FOG
+        case 160u: {
+            // The mirror's place fills the last texel, so the sun's light is gray: one spare value.
+            return triple(null3d::fog::fogged_picture(
+                test_fog(u, f), f[5].yzw, f[4].xyz, f[5].x, f[6].xyz, vec3f(f[3].w)));
+        }
+        case 161u: { return triple(null3d::fog::way_start(f[7], f[4].xyz)); }
+        case 162u: { return scalar(null3d::fog::fog_path(test_fog(u, f), f[4].xyz, f[5].x)); }
+        case 163u: { return scalar(null3d::fog::fog_behind(test_fog(u, f), f[5].x, f[5].y)); }
+        case 164u: {
+            return triple(null3d::fog::fog_color_along(
+                test_fog(u, f), f[4].xyz, f[6].xyz, vec3f(f[3].w)));
+        }
+        case 165u: {
+            return triple(null3d::fog::background_place(test_fog(u, f), f[4].xyz, f[5].x));
         }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,

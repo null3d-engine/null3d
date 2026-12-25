@@ -147,6 +147,22 @@ for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
 		expect(grass(0.75, 1), 'tufts behind').toBe(0);
 	});
 
+for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
+	test(`the blade list drops the tufts too small for its camera on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const grass = async (query: string) => {
+			const { pixels } = await draw(page, tier, query);
+			let count = 0;
+			for (let at = 1; at < pixels.length; at += 4) if ((pixels[at] ?? 0) > 24) count++;
+			return count;
+		};
+		// The wide lens sees more ground than the other. Its list still holds fewer tufts: the near ones,
+		// and those far to its sides, which such a lens stretches.
+		const seen = await grass('look=above');
+		const small = await grass('look=above&lens=wide');
+		expect(small / seen, 'the share that a wide lens keeps').toBeLessThan(0.7);
+	});
+
 for (const tier of TIERS)
 	test(`the grass draws on after its camera is destroyed on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
