@@ -112,6 +112,7 @@ import {
 	MATERIAL_PARAM_MAP_UV_STRIDE,
 	MATERIAL_PARAM_METALNESS,
 	MATERIAL_PARAM_NORMAL_SCALE,
+	MATERIAL_PARAM_OCCLUSION_DIRECT,
 	MATERIAL_PARAM_OCCLUSION_STRENGTH,
 	MATERIAL_PARAM_OPACITY,
 	MATERIAL_PARAM_REFLECTANCE,
@@ -2084,8 +2085,14 @@ export interface StandardValues extends MaterialOptions {
 	 * share of `displacementScale`, in the mesh's units. The default is 0.
 	 */
 	displacementBias?: number;
-	/** How much the occlusion map darkens the light, 0 or more. The default is 1. */
+	/** How much the occlusion map darkens ambient light, 0 or more. The default is 1. */
 	aoMapIntensity?: number;
+	/**
+	 * How much the occlusion map also keeps direct light out of the cracks and joints that are too
+	 * small for a shadow map, from 0 to 1. The default is 0, as glTF has it: the map then darkens
+	 * ambient light alone. Set 1 for scanned stone, wood and ground.
+	 */
+	aoMapDirectIntensity?: number;
 	/**
 	 * The factor of the light map's light: 0 or more. The default is 1. A baked light map's scale
 	 * multiplies it where the shader reads it.
@@ -2348,8 +2355,8 @@ export interface StandardMaps {
 	 */
 	parallax?: boolean;
 	/**
-	 * Ambient occlusion in red, in linear color. It darkens the ambient light, and it keeps direct
-	 * light out of the cracks and joints that are too small for a shadow map.
+	 * Ambient occlusion in red, in linear color, which darkens ambient light. With
+	 * `aoMapDirectIntensity`, it also keeps direct light out of small cracks and joints.
 	 */
 	aoMap?: Texture;
 	/** The emissive color map, in sRGB. Its color multiplies `emissive`. */
@@ -2915,6 +2922,7 @@ type Ranged =
 	| 'roughness'
 	| 'emissiveIntensity'
 	| 'aoMapIntensity'
+	| 'aoMapDirectIntensity'
 	| 'lightMapIntensity'
 	| 'lightMapMinRadiance'
 	| 'specularIntensity'
@@ -2942,6 +2950,7 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['roughness', 1],
 	['emissiveIntensity', F32_LIMIT],
 	['aoMapIntensity', F32_LIMIT],
+	['aoMapDirectIntensity', 1],
 	['lightMapIntensity', F32_LIMIT],
 	['lightMapMinRadiance', F32_LIMIT],
 	['specularIntensity', 1],
@@ -2967,6 +2976,7 @@ const RANGED_NAMES: readonly string[] = [
 	'roughness',
 	'emissive intensity',
 	'aoMapIntensity',
+	'aoMapDirectIntensity',
 	'lightMapIntensity',
 	'light map least radiance',
 	'specularIntensity',
@@ -3552,6 +3562,13 @@ function writeValues(
 			sendValue(core, id, MATERIAL_PARAM_OCCLUSION_STRENGTH, call);
 		}
 	}
+	if ('aoMapDirectIntensity' in values) {
+		const value = values.aoMapDirectIntensity;
+		if (value !== undefined) {
+			numbers[0] = value;
+			sendValue(core, id, MATERIAL_PARAM_OCCLUSION_DIRECT, call);
+		}
+	}
 	if ('lightMapIntensity' in values) {
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
@@ -3863,6 +3880,7 @@ const ONE_NUMBERS: ReadonlyMap<string, OneNumber> = new Map<string, OneNumber>(
 			['roughness', MATERIAL_PARAM_ROUGHNESS],
 			['emissiveIntensity', MATERIAL_PARAM_EMISSIVE_INTENSITY],
 			['aoMapIntensity', MATERIAL_PARAM_OCCLUSION_STRENGTH],
+			['aoMapDirectIntensity', MATERIAL_PARAM_OCCLUSION_DIRECT],
 			['lightMapIntensity', MATERIAL_PARAM_LIGHT_MAP_INTENSITY],
 			['lightMapMinRadiance', MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE],
 			['specularIntensity', MATERIAL_PARAM_SPECULAR_INTENSITY],

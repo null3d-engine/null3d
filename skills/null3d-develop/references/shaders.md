@@ -61,7 +61,8 @@ struct Surface {
   diffuseNormal: vec3f,    // lights the sun's diffuse and the ambient and hemisphere lights; starts as the mesh's normal
   ambientNormal: vec3f,    // lights the sky's light alone: ambient, hemisphere, environment, probes; starts as the mesh's normal
   emissive: vec3f,         // linear RGB, added after lighting
-  occlusion: f32,          // 0 to 1; darkens the ambient light and irradiance, and direct light in cracks
+  occlusion: f32,          // 0 to 1; darkens the ambient light and irradiance
+  occlusionDirect: f32,    // 0 to 1; how much occlusion also shades direct light in cracks; 1 for scanned stone, wood and ground; zero by default, and only WGSL that names it pays
   occlusionByMinimum: bool,  // true joins occlusion with screen-space occlusion by the smaller, not the product; for a baked occlusion
   irradiance: vec3f,       // baked light added to the ambient light, zero by default
   reflection: vec4f,       // light from the mirror direction in rgb, its share of the environment's reflection in a

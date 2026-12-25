@@ -2227,10 +2227,6 @@ const CROWN_LIT: &str = "fn surface(input: SurfaceInput) -> Surface {
 }
 ";
 
-/// The start of the arguments that light the sun's diffuse part by the surface's own normal, as both
-/// languages write the call.
-const SUN_ON_DIFFUSE_NORMAL: &str = "diffuse_normal, to_view";
-
 #[test]
 fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
     // A material that names the field lights its diffuse and ambient by it. The template's split
@@ -2242,17 +2238,17 @@ fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
-    assert!(wgsl.all(|build| build.source.contains(SUN_ON_DIFFUSE_NORMAL)));
+    assert!(wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")));
     let plain =
         compile_with(STRIPES, None, &[0, permutation::SKIN]).expect("the plain surface builds");
     let mut wgsl = plain
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
-    assert!(
-        wgsl.all(|build| !build.source.contains(SUN_ON_DIFFUSE_NORMAL)
-            && !build.source.contains("ambient_light(diffuse_normal)"))
-    );
+    assert!(wgsl.all(
+        |build| !build.source.contains("dot(diffuse_normal, to_sun)")
+            && !build.source.contains("ambient_light(diffuse_normal)")
+    ));
 }
 
 /// A surface that names a normal of its own for the sky's light, as a crown bent toward the open
@@ -2272,6 +2268,35 @@ const BAKED_SHADE: &str = "fn surface(input: SurfaceInput) -> Surface {
     return s;
 }
 ";
+
+/// A surface whose occlusion also shades direct light, by a share of its own.
+const CRACKED: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+";
+
+#[test]
+fn the_share_of_occlusion_in_direct_light_reaches_only_the_builds_that_name_it() {
+    let words = shading_words();
+    let named = compile_with(CRACKED, None, &words).expect("the cracked surface builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert!(source.contains("crack_light"), "{name}");
+    }
+    // The field is a def, not a permutation bit, so it adds no build. A material that sets its
+    // occlusion alone has no trace of the shade.
+    let dark = CRACKED.replace("    s.occlusionDirect = 1.0;\n", "");
+    let plain = compile_with(&dark, None, &words).expect("the dark surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in &shading_sources(&plain) {
+        assert!(!source.contains("crack_light"), "{name}");
+        assert!(!source.contains("occlusionDirect"), "{name}");
+    }
+}
 
 /// Every source of a material's shading builds, which light a surface: each WGSL module and each
 /// GLSL program's fragment stage, beside the build's name. Shadow caster, motion and pick builds
@@ -2320,7 +2345,8 @@ fn the_ambient_normal_reaches_only_the_builds_that_name_it() {
     assert!(!sources.is_empty());
     for (name, source) in &sources {
         assert!(source.contains("ambient_normal"), "{name}");
-        assert!(!source.contains(SUN_ON_DIFFUSE_NORMAL), "{name}");
+        assert!(!source.contains("dot(diffuse_normal, to_sun)"), "{name}");
+        assert!(!source.contains("dot(ambient_normal, to_sun)"), "{name}");
     }
     // The WGSL lights the ambient light and the light around the surface by the field.
     let webgpu = &named.variants["webgpu"].wgsl.as_ref().expect("WGSL").source;
@@ -2349,7 +2375,7 @@ fn the_ambient_normal_joins_the_diffuse_normal() {
     );
     let built = compile_with(&both, None, &[0]).expect("the surface with both normals builds");
     let webgpu = &built.variants["webgpu"].wgsl.as_ref().expect("WGSL").source;
-    assert!(webgpu.contains(SUN_ON_DIFFUSE_NORMAL), "{webgpu}");
+    assert!(webgpu.contains("dot(diffuse_normal, to_sun)"), "{webgpu}");
     assert!(webgpu.contains("ambient_light(ambient_normal"), "{webgpu}");
     assert!(!webgpu.contains("ambient_light(diffuse_normal"), "{webgpu}");
 }
