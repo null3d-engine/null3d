@@ -2850,14 +2850,16 @@ function mirrorCrossing(i: Inputs): V3 {
 
 /**
  * The fog factor that `path` adds behind `before`: the two stretches together hide as much as one
- * stretch of both lengths does.
+ * stretch of both lengths does. Linear fog that hides everything over `before` gives 1.
  */
 function fogBehind(i: Inputs, before: number, path: number): number {
 	const curve = i.u(1)[0];
 	const density = i.f(0)[3];
 	const [near, far] = i.f(2);
 	if (curve === FOG_CURVE_LINEAR)
-		return 1 - (1 - smooth(near, far, before + path)) / (1 - smooth(near, far, before));
+		return (
+			1 - (1 - smooth(near, far, before + path)) / Math.max(1 - smooth(near, far, before), 1e-4)
+		);
 	if (curve === FOG_CURVE_EXP2)
 		return 1 - Math.exp(density * density * (before ** 2 - (before + path) ** 2));
 	if (curve === FOG_CURVE_EXPONENTIAL) return 1 - Math.exp(-density * path);

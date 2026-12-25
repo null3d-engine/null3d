@@ -46,8 +46,10 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 		['lamp', 'a lamp'],
 		['cloth', 'cloth'],
 		['fog', 'a ceiling through fog', EVEN],
+		['linear-fog', 'a ceiling through linear fog', EVEN],
 		['height-fog', 'a ceiling through fog that thins with height', EVEN],
 		['air', "a ceiling through the sky's air", EVEN],
+		['thin-air', 'a ceiling through air that thins with height', EVEN],
 		['picture', 'a background picture through fog', EVEN],
 	] as const)
 		test(`${tier}: a mirror shows ${name} as a camera at the mirrored place sees them`, async ({
