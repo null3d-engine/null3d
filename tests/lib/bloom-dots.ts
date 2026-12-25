@@ -7,6 +7,18 @@ export const DOT_LIGHT = 20;
 export const DOTS = 6;
 /** The light of each bright lamp: more than a 16-bit float holds, as a sun's disc has. */
 export const BRIGHT_LIGHT = 100_000;
+/** The light of the brighter discs, in units of white, and of a patch at its brightest. */
+export const DISC_LIGHT = 60;
+export const PATCH_LIGHT = 100;
+/** The radius of disc `k` in pixels, from 1 to 40, each larger than the one before by the same share. */
+export const discRadius = (k: number) => 40 ** (k / (DOTS * DOTS - 1));
+/**
+ * The height of the discs' view: each texel of bloom's largest first level covers two of its pixels,
+ * so discs at even pixels all lie at the same part of a texel and differ by their size alone.
+ */
+export const DISC_ROWS = 1024;
+/** Half the width of a patch, in pixels. */
+export const PATCH_HALF = 20;
 /** The radius of the lone lamp, as a share of the view's height. */
 export const LAMP_RADIUS = 0.01;
 
@@ -25,6 +37,10 @@ export function dotPlaces(rows: number): [number, number][] {
 		];
 	});
 }
+
+/** The pixel at the middle of each disc, from the top-left corner. */
+export const discPlaces = () =>
+	dotPlaces(DISC_ROWS).map((place) => place.map((at) => at - (at % 2)) as [number, number]);
 
 /**
  * How far the middle of bright lamp `k` lies from the middle of the pixel of its place, in pixels:
@@ -64,13 +80,16 @@ export interface Spread {
 	whole: number;
 }
 
-/** The spread of the glow around the lone lamp in the middle of a square view of `rows` pixels. */
-export function spreadOf(light: Float32Array, rows: number): Spread {
+/**
+ * The spread of the glow around the lone lamp in a square view of `rows` pixels, `across` and `down`
+ * from the top left as shares of the view.
+ */
+export function spreadOf(light: Float32Array, rows: number, across = 0.5, down = 0.5): Spread {
 	const within = REACHES.map(() => 0);
 	let whole = 0;
 	for (let y = 0; y < rows; y++)
 		for (let x = 0; x < rows; x++) {
-			const away = Math.hypot(x + 0.5 - rows / 2, y + 0.5 - rows / 2) / rows;
+			const away = Math.hypot((x + 0.5) / rows - across, (y + 0.5) / rows - down);
 			if (away < LAMP_RADIUS * 1.6 || away > 0.45) continue;
 			const at = light[y * rows + x]!;
 			whole += at;

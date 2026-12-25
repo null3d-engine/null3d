@@ -4607,16 +4607,18 @@ impl FrameGraph {
             {
                 pass = pass.reads(SCENE_DEPTH);
             }
-            // An effect that reads a level of bloom's chain runs after the step that fills it.
-            // While the frame draws no bloom, or no step fills that level, nothing writes it: the
-            // effect then reads the blank texture that its sources bind, and declares no read.
-            let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
-            let fills = |level: usize| self.bloom_draws() && level < declared;
-            for place in unit.places() {
-                if let Some(level) = self.effects.get(place).and_then(|effect| effect.bloom)
-                    && fills(level as usize)
-                    && let Some(name) = BLOOM_LEVELS.get(level as usize)
-                {
+            // An effect that reads a level of bloom's chain runs after the chain. It binds the drawn
+            // levels nearest to its own, which the render scale moves towards the base, so it
+            // declares a read of each up to its own. While the frame draws no bloom, nothing writes
+            // them: the effect then reads the blank texture that its sources bind.
+            if self.bloom_draws()
+                && let Some(widest) = self.effects[unit.places()]
+                    .iter()
+                    .filter_map(|effect| effect.bloom)
+                    .max()
+            {
+                let declared = self.bloom_pass.as_ref().map_or(0, BloomPass::levels);
+                for name in BLOOM_LEVELS.iter().take(declared.min(widest as usize + 1)) {
                     pass = pass.reads(*name);
                 }
             }
@@ -6157,39 +6159,37 @@ impl FrameGraph {
         )
     }
 
-    /// The bloom level that each effect reads, with the scale and offset that place the image in
-    /// that level's texture: the level's texture, or 0 while the frame does not draw it.
+    /// What each effect reads of bloom's chain: the two drawn levels between which its level lies,
+    /// or no texture while the frame does not draw them.
     fn effect_blooms(&mut self) -> [EffectBloom; MAX_EFFECTS] {
-        let mut levels = [EffectBloom::default(); MAX_EFFECTS];
-        let (canvas, scale, chain) = (self.canvas, self.scale, self.bloom_chain);
-        let active = self
-            .bloom
-            .map_or(0, |bloom| chain.drawn_levels(&bloom, canvas, scale));
-        let rows_from_bottom = self
-            .bloom_pass
-            .as_ref()
-            .is_some_and(BloomPass::rows_from_bottom);
-        let draws = self.bloom_draws();
-        for (level, found) in self.effect_blooms.iter().zip(&mut levels) {
-            let Some(level) = level.checked_sub(1) else {
+        let mut found = [EffectBloom::default(); MAX_EFFECTS];
+        let (Some(bloom), Some(pass)) = (self.bloom, self.bloom_pass.as_ref()) else {
+            return found;
+        };
+        if !self.bloom_draws() {
+            return found;
+        }
+        let rows_from_bottom = pass.rows_from_bottom();
+        for (level, found) in self.effect_blooms.into_iter().zip(&mut found) {
+            let Some(read) = level.checked_sub(1).and_then(|level| {
+                self.bloom_chain.level_read(
+                    level as usize,
+                    &bloom,
+                    self.canvas,
+                    self.scale,
+                    rows_from_bottom,
+                )
+            }) else {
                 continue;
             };
-            let map = bloom::level_map(
-                level as usize,
-                canvas,
-                scale,
-                chain.size,
-                chain.halvings,
-                rows_from_bottom,
-            );
-            let texture = if draws && (level as usize) < active {
-                self.sampled_id(BLOOM_LEVELS[level as usize]).unwrap_or(0)
-            } else {
-                0
+            let texture = |level: usize| self.sampled_id(BLOOM_LEVELS[level]).unwrap_or(0);
+            *found = EffectBloom {
+                textures: (texture(read.levels.0), texture(read.levels.1)),
+                next: read.next,
+                map: read.map,
             };
-            *found = EffectBloom { texture, map };
         }
-        levels
+        found
     }
 
     /// Records what the motion debug view's step reads while it draws: its objects, its block and
@@ -11490,7 +11490,7 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         assert!(names.iter().any(|name| name == "Effect0"), "{names:?}");
         assert!(!names.iter().any(|name| name == BLOOM_DOWN[0]), "{names:?}");
-        assert_eq!(frames.effect_blooms()[0].texture, 0);
+        assert_eq!(frames.effect_blooms()[0].textures, (0, 0));
         // Bloom turns on again: the effect waits for the chain and reads its level.
         frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
         frames.request_pipelines(&mut pipelines, 1);
@@ -11501,7 +11501,21 @@ mod tests {
         let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
         let place = |name: &str| names.iter().position(|n| n == name).unwrap();
         assert!(place(BLOOM_UP[2]) < place("Effect0"));
-        assert_ne!(frames.effect_blooms()[0].texture, 0);
+        // The base has 360 rows here, so the effect's level lies between two drawn ones. A lower
+        // scale moves the mix with no pass declared again.
+        for thousandths in [1000, 800] {
+            frames
+                .prepare(
+                    &mut list,
+                    canvas,
+                    RenderScale::from_thousandths(thousandths),
+                )
+                .unwrap();
+            let read = frames.effect_blooms()[0];
+            assert!(read.next > 0.0 && read.next < 1.0, "{read:?}");
+            assert!(read.textures.0 != 0 && read.textures.1 != 0, "{read:?}");
+            assert_ne!(read.textures.0, read.textures.1);
+        }
     }
 
     #[test]

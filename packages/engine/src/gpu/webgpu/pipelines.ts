@@ -1380,22 +1380,22 @@ export class Pipelines {
 			...effectEntries,
 			unfiltered(3, true),
 		]);
-		// An effect that reads a level of bloom's chain binds the level after its depth, which it
-		// samples with its linear sampler.
-		const bloomLevel: GPUBindGroupLayoutEntry = {
-			binding: 4,
+		// An effect that reads a level of bloom's chain binds the two drawn levels nearest to it after
+		// its depth, which it samples with its linear sampler.
+		const bloomLevels: GPUBindGroupLayoutEntry[] = [4, 5].map((binding) => ({
+			binding,
 			visibility: fragment,
 			texture: {},
-		};
+		}));
 		this.defineLayout(LAYOUT_EFFECT_BLOOM, 'effect bloom', [
 			...effectEntries,
 			unfiltered(3),
-			bloomLevel,
+			...bloomLevels,
 		]);
 		this.defineLayout(LAYOUT_EFFECT_BLOOM_DEPTH_MS, 'effect bloom depth ms', [
 			...effectEntries,
 			unfiltered(3, true),
-			bloomLevel,
+			...bloomLevels,
 		]);
 		// Depth of field's composite: an effect's entries with the scene's depth, then the blurred
 		// image, which it reads with the linear sampler.
