@@ -299,15 +299,14 @@ const AIR_GUST = 8;
  */
 const VIEW = fixedView(params.get('view'));
 /**
- * How the clouds draw for a measurement of their grain: `cloud-clock` holds them at a sketch time,
- * `cloud-reference` marches the reference that a page averages over frames, and `without=clouds`
- * leaves them out and keeps their dome.
+ * How the clouds draw for a measurement of their grain: `cloud-clock` holds them and the sky's own
+ * clouds at a sketch time, `cloud-reference` marches the reference that a page averages over frames,
+ * and `without=clouds` leaves them out and keeps their dome.
  */
 const CLOUD_OPTIONS = {
 	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
 	reference: params.has('cloud-reference'),
 	hidden: WITHOUT.has('clouds'),
-	probe: Number(params.get('cloud-probe') ?? 0),
 };
 
 /** The six numbers of a `view` address, or undefined, with a warning, when it is not six numbers. */
@@ -653,6 +652,7 @@ export default defineSketch(async (ctx) => {
 		maps?.[1] ?? (() => assets.builtinEnvironment('room')),
 		Number(params.get('background-fog')) || 0,
 		SHAFTS === 'garden',
+		CLOUD_OPTIONS.clock,
 	);
 	/**
 	 * The look the scene shows: two moods and the share of the second. An hour's look blends between
@@ -711,7 +711,7 @@ export default defineSketch(async (ctx) => {
 			});
 		openSky = opened;
 		moodSkies.setLook(look);
-		clouds.setEvening(moodShare(look, 'Dusk'));
+		clouds.setOutdoors(1 - moodShare(look, 'Studio'));
 		lanternFire.setLook(look);
 		plants?.setGlow(leafGlow(look));
 		showFireflies();
@@ -838,7 +838,7 @@ export default defineSketch(async (ctx) => {
 	/** The bow follows the eye and the sun. The moon and the afterglow draw none. */
 	const bendLight = () =>
 		rainbow?.update(stage.light, 1 - moodShare(look, 'Night') - moodShare(look, 'Dusk'));
-	clouds.update(stage.airColor, stage.light);
+	clouds.update(stage.airColor, stage.light, stage.sunToward);
 	lightFalls();
 
 	const film = createCinematic(ctx, camera, {
@@ -898,7 +898,7 @@ export default defineSketch(async (ctx) => {
 			plants?.update();
 			bounce?.update();
 			stage.update(dt);
-			clouds.update(stage.airColor, stage.light);
+			clouds.update(stage.airColor, stage.light, stage.sunToward);
 			lightFalls();
 			controls.update(t);
 			// In Auto the look follows the hour: the fireflies, the mist and the caustics move to the
