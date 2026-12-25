@@ -114,7 +114,7 @@ Two open temporal upscalers target phones: [Snapdragon GSR 2](https://github.com
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Lens for each view | Wide shows space; long brings the backdrop near | Common | Yes: `setFocalLength` ([Cameras](../docs/api/cameras.md)) | All paths | None | Every scene with composed views | Built: `camera.setFocalLength(mm)`. Choose a lens for each named view |
 | Composed views | Each stop reads as a picture | [A Rockstar North talk](https://80.lv/articles/the-gdc-talk-about-visual-development-in-games): layers near, middle and far, and no edges that only touch | No guidance found | All paths | None | Very high | Practice: 5 to 8 named views for each scene |
-| Handheld motion | A person seems to hold the camera | Common | None found | All paths | Low | Short scenic shots | Not in the engine. A sketch can move the camera by smooth noise, and stop it with `preferences.reducedMotion` |
+| Handheld motion | A person seems to hold the camera | Common | Partly: a helper of the examples, [handheld.ts](../examples/lib/handheld.ts) | All paths | None | Short scenic shots and slow tours | Practice: turn the view by slow waves, under a quarter of a degree and less with a long lens, and stop it with `preferences.reducedMotion` |
 | Comfort switches | No motion sickness | [Xbox guideline 117](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/117): shake, bob and motion blur can be turned off | Partly: [Accessibility](../docs/guides/accessibility.md) | All paths | None | General | Built: `preferences.reducedMotion`. A scene needs switches with any shake or motion blur |
 
 ## Art direction and look development

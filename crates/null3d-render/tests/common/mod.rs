@@ -561,11 +561,19 @@ impl<B: FrameBuilder> World<B> {
         material + 1
     }
 
-    /// Adds a light-mapped grid as `add_light_mapped` does, whose material takes parallax from a
-    /// displacement map of `size` texels on each side, and turns parallax on. Returns the engine id
-    /// of the material.
+    /// Adds a light-mapped grid as `add_displaced` does, whose material takes parallax from its
+    /// displacement map, and turns parallax on. Returns the engine id of the material.
     pub fn add_parallax(&mut self, size: u32) -> u32 {
-        let material = self.add_light_mapped(size, false, feature::PARALLAX);
+        let material = self.add_displaced(size, feature::PARALLAX);
+        self.renderer.settings_mut().set_parallax(true);
+        material
+    }
+
+    /// Adds a light-mapped grid as `add_light_mapped` does, whose material has the features
+    /// `features` and a displacement map of `size` texels on each side. Returns the engine id of the
+    /// material.
+    pub fn add_displaced(&mut self, size: u32, features: u32) -> u32 {
+        let material = self.add_light_mapped(size, false, features);
         let settings = self.renderer.settings_mut();
         let height = settings.textures_mut().create(map_desc(size)).unwrap();
         settings
@@ -576,7 +584,6 @@ impl<B: FrameBuilder> World<B> {
             .materials_mut()
             .set_displacement_map(material - 1, height, false)
             .unwrap();
-        settings.set_parallax(true);
         material
     }
 

@@ -13,7 +13,7 @@
       "three": "WebGLRenderer / WebGPURenderer",
       "status": "changed",
       "target": "createEngine({ canvas, sketch }) on the page; scene code moves to sketch.ts inside defineSketch()",
-      "notes": "The engine picks WebGPU or WebGL2 itself. `antialias: true` becomes `createEngine({ antialias: 'msaa' })`, and `false` becomes `'none'`. `alpha: true` becomes `transparent: true`, and `powerPreference` keeps its name. Without `antialias`, the quality preset picks FXAA on Low and MSAA 4x from Medium up. Phones with full WebGPU and transient attachments take MSAA on Low too. The default `powerPreference` is `'high-performance'`.",
+      "notes": "The engine picks WebGPU or WebGL2 itself. `antialias: true` becomes `createEngine({ antialias: 'msaa' })`, and `false` becomes `'none'`. `alpha: true` becomes `transparent: true`, and `powerPreference` keeps its name. Without `antialias`, the quality preset picks FXAA on Low and MSAA 4x from Medium up. Phones with full WebGPU and transient attachments take MSAA on Low too, until a frame copies its scene, as transmitting water does. The default `powerPreference` is `'high-performance'`.",
       "docs": "getting-started/first-scene",
       "detect": "\\b(WebGL|WebGPU)Renderer\\b"
     },

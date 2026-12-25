@@ -93,6 +93,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `shadowOffset` | `vec3f` | Where the sun's shadow lookup reads, relative to the point and in world space: zero by default, so the lookup reads the point itself ([Shadows](#shadows)) |
 | `lampOffset` | `vec3f` | Where the point, spot and area lights light the point, relative to it and in world space: their distance, cone and shadow count from there. It starts at zero ([Shadows](#shadows)) |
 | `faceShade` | `f32` | How far the sun and the lamps fade out before the edge of the lit side, from 0 to 1, so the mesh's triangles do not show there. It starts at zero ([Shadows](#shadows)) |
+| `sunlight` | `f32` | How much of the sun's light the surface's own relief lets through, from 0 to 1. The sun's shadow and this value join by the smaller of the two. It starts at one ([Relief in a surface function](#relief-in-a-surface-function)) |
 | `reflection` | `vec4f` | Light from the mirror direction in `rgb`, such as a reflection pass's color, and in `a` how much of it takes the place of the environment's reflection, from 0 to 1 ([Reflections](#reflections)) |
 | `transmission` | `f32` | How much of the light behind the point passes through it, from 0 to 1, in a material that lets light through ([Transmission](#transmission)) |
 | `transmissionColor` | `vec3f` | The linear color that the light behind takes as it passes through by `transmission`. It starts as the material's color times the vertex color ([A color for the light that passes](#a-color-for-the-light-that-passes)) |
@@ -652,6 +653,45 @@ const card = materials.shader({
 - A surface function moves where the sun's shadow lookup reads by setting `s.shadowOffset`, in world space relative to the point. A stand-in card sets it to the surface that the stored depth shows, so the card takes the shadow that falls on the surface it shows rather than on its own plane, and its own cast does not darken it. `defaultSurface` leaves it zero.
 - `s.lampOffset` does the same for the point, spot and area lights, and moves the whole light and not only its shadow. Grass on the foot of a stone sets both to the ground beside the stone, so it takes the light and the shade of that ground. Only WGSL that names the field gets the code for it.
 - `s.faceShade` lets the light fade out before the edge of the lit side, so the mesh's triangles do not show there. A normal map can light a triangle that faces away from the light. With `shadowSide: 'both'`, that triangle then lies in its own shadow, and the edge of the light looks like a saw. Set the field to 1 for such a material. `groundedMaterial` sets it. It suits smooth, even shapes, and not a sculpted stone of few triangles ([A bright line under an object](../concepts/shadows.md#a-bright-line-under-an-object)). It changes only lights that cast shadows, on objects that receive them. A material that lets light through takes no fade. Only WGSL that names the field gets the code for it.
+
+## Relief in a surface function
+
+The `null3d::relief` module of the [shader library](library.md) gives a flat surface deep joints from a height texture. The shader reads its own texture in its own loop, so the heights may sit in any channel, in a layer of an array texture, or come from noise. `1` is the top of the relief, where the mesh's surface lies, and `0` is its bottom.
+
+```wgsl
+#import null3d::mesh::{to_sun}
+#import null3d::relief::{relief_start, relief_step, relief_at, relief_uv}
+#import null3d::relief::{relief_shadow_start, relief_shadow_step, relief_shadow_at, relief_light}
+
+struct Uniforms { depth: f32 }
+var stone: texture_2d<f32>;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let dx = dpdx(input.uv);
+    let dy = dpdy(input.uv);
+    var march = relief_start(
+        input.uv, dx, dy, input.normal, input.viewDirection,
+        dpdx(input.relativePosition), dpdy(input.relativePosition), material.depth,
+    );
+    while march.steps > 0u {
+        relief_step(&march, textureSampleGrad(stone, stoneSampler, relief_at(march), dx, dy).a);
+    }
+    var shade = relief_shadow_start(march, to_sun());
+    while shade.steps > 0u {
+        relief_shadow_step(&shade, textureSampleGrad(stone, stoneSampler, relief_shadow_at(shade), dx, dy).a);
+    }
+    s.baseColor = textureSampleGrad(stone, stoneSampler, relief_uv(march), dx, dy).rgb;
+    s.sunlight = relief_light(shade);
+    return s;
+}
+```
+
+- `depth` is in world units. The view ray takes 9 to 30 reads, more at grazing views. The relief flattens by itself, in fewer reads, as it gets finer than two pixels. From half a pixel on, and at a depth of zero, it takes no reads.
+- The second loop finds the relief's own shade under the sun, in 5 to 8 reads. Leave it out, and the joints keep the sun's light. The shade fades out as the sun sinks to the surface's plane.
+- Read each map with `textureSampleGrad` and the changes of the first coordinates, as above. A plain `textureSample` in a loop does not compile. After the loops, it picks too small an image of the texture at the edges of stones.
+- `s.sunlight` acts only where the sun casts shadows and the object receives them. The surface takes the smaller of it and the sun's shadow, so a shadow that crosses a joint keeps one tone.
+- Mirrored, turned and stretched texture coordinates need no change.
 
 ## Library functions
 
