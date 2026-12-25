@@ -140,46 +140,30 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     let r = values.view.x;
     let air = sky_view(d);
     var color = air;
+    // The share of the sky's light that shows through the clouds and the fog.
+    var clear = 1.0 - null3d::fog::background_share(frame.fog, d, frame.camera_range.y);
+    var moon = vec4f(0.0);
+    var sun = vec3f(0.0);
+    let sun_radius = disc_drawn(disc_radius(values.discs.x), width);
     let below = ground_hit(vec3f(0.0, r, 0.0), d, values.air.ground.w) >= 0.0;
     if !below {
         let through = through_air(d.y);
-        let moon = moon_disc(d, through, width);
+        moon = moon_disc(d, through, width);
+        if values.discs.z > 0.0 {
+            sun = through * (values.sun.w / (PI * sun_radius * sun_radius));
+        }
         if values.discs.w > 0.0 {
             // Starlight is too faint for the eye to see the air's tint in it, so the air only
             // dims it.
             let dimmed = dot(through, vec3f(0.2126, 0.7152, 0.0722));
             color += stars(d, pixel, frame.clock.x) * (values.discs.w * (1.0 - moon.w) * dimmed);
         }
-        color = disc_over(
-            color,
-            moon.rgb,
-            moon.w,
-            small_angle(d, values.moon.xyz),
-            disc_drawn(disc_radius(values.discs.y), width),
-            width,
-            scale,
-            0.0,
-        );
-        if values.discs.z > 0.0 {
-            let angle = small_angle(d, values.sun.xyz);
-            let radius = disc_drawn(disc_radius(values.discs.x), width);
-            color = disc_over(
-                color,
-                through * (values.sun.w / (PI * radius * radius)),
-                disc_cover(angle, radius, width),
-                angle,
-                radius,
-                width,
-                scale,
-                1.0,
-            );
-        }
         // The volumetric tier draws its clouds in its own pass, so the flat layer stays out here.
         if d.y > 0.0 && values.clouds.z > 0.0 && values.view.w == 0.0 {
             let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
             let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
             let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
-            color = clouds(
+            let over = clouds(
                 d,
                 color,
                 air,
@@ -194,6 +178,8 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
                 pixel,
                 1.0,
             );
+            color = over.rgb;
+            clear *= over.w;
         }
     }
     // Layered clouds that no march draws stand as planes at their heights, above the camera or
@@ -202,7 +188,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
         let zenith = sky_view(vec3f(0.0, 1.0, 0.0));
         let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
         let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
-        color = cloud_planes(
+        let over = cloud_planes(
             d,
             color,
             air,
@@ -221,10 +207,12 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             pixel,
             1.0,
         );
+        color = over.rgb;
+        clear *= over.w;
     }
     // The sky takes the same fog as a surface at the camera's far plane, so the haze over the land
     // continues over the sky it meets.
-    let fogged = null3d::fog::fogged_background(
+    var shown = null3d::fog::fogged_background(
         frame.fog,
         color * scale,
         d,
@@ -232,8 +220,31 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
         frame.sun_direction.xyz,
         frame.sun_color.xyz,
     );
+    // The discs come last, with the light that the clouds and the fog let through, so their edges
+    // fade into the sky that the picture shows around them.
+    shown = disc_over(
+        shown,
+        moon.rgb * (scale * clear),
+        moon.w,
+        small_angle(d, values.moon.xyz),
+        disc_drawn(disc_radius(values.discs.y), width),
+        width,
+        0.0,
+    );
+    if values.discs.z > 0.0 && !below {
+        let angle = small_angle(d, values.sun.xyz);
+        shown = disc_over(
+            shown,
+            sun * (scale * clear),
+            disc_cover(angle, sun_radius, width),
+            angle,
+            sun_radius,
+            width,
+            1.0,
+        );
+    }
     return null3d::tonemap::finish(
-        fogged,
+        shown,
         in.clip.xy,
         frame.occlusion.y,
         frame.output,

@@ -268,7 +268,8 @@ const DISC_SOFT: vec2f = vec2f(2.0, 2.5);
 
 /// The sky's color `sky` with a disc's `light` over it: the disc's mean light, where `cover` is
 /// its share of the pixel and `angle`, `radius` and `width` are those of [`disc_cover`], with a
-/// radius from [`disc_drawn`]. `scale` takes light to units of white. `limb` is 1 for a disc whose
+/// radius from [`disc_drawn`]. Both lights are in units of white, as the picture shows them behind any
+/// cloud or fog. `limb` is 1 for a disc whose
 /// limb darkens as a sun's, and 0 for an even one.
 ///
 /// A sun is thousands of times white, so a pixel that it covers by a hundredth would show as white,
@@ -289,7 +290,6 @@ fn disc_over(
     angle: f32,
     radius: f32,
     width: f32,
-    scale: f32,
     limb: f32,
 ) -> vec3f {
     if cover <= 0.0 {
@@ -299,13 +299,13 @@ fn disc_over(
     let tight = max(radius - 0.5 * width, DISC_LEAST * width);
     // The area of the smaller disc, with the little that a ramp of one pixel adds on a round edge.
     let area = (tight * tight + width * width / 12.0) / (radius * radius);
-    let plain = sky + held(light * (DISC_SHARE / area), scale) * disc_cover(angle, tight, width);
+    let plain = sky + held(light * (DISC_SHARE / area)) * disc_cover(angle, tight, width);
     let soft = smoothstep(DISC_SOFT.x, DISC_SOFT.y, 1.0 / pixel);
     if soft <= 0.0 {
         return plain;
     }
     let shaded = light * mix(1.0, sun_limb(angle / radius), limb);
-    let brightest = max(shaded.r, max(shaded.g, shaded.b)) * scale;
+    let brightest = max(shaded.r, max(shaded.g, shaded.b));
     let rim = shaded * min(1.0, DISC_RIM / max(brightest, 1e-6));
     let under = max(sky, vec3f(1e-9));
     let edge = under * pow(1.0 + rim / under, vec3f(cover));
@@ -318,13 +318,12 @@ fn disc_over(
     // The share of the disc's light that the rim's own light, over the whole disc, adds up to.
     let shown = 1.0 - pixel * (0.6 - 0.25 * pixel);
     let center = max(shaded * DISC_SHARE - rim * shown, vec3f(0.0)) * (body / kept);
-    return mix(plain, edge + held(center, scale), soft);
+    return mix(plain, edge + held(center), soft);
 }
 
-/// `light`, dimmed in its own hue to the most that a 16-bit float holds. `scale` takes light to
-/// units of white.
-fn held(light: vec3f, scale: f32) -> vec3f {
-    let brightest = max(light.r, max(light.g, light.b)) * scale;
+/// `light` in units of white, dimmed in its own hue to the most that a 16-bit float holds.
+fn held(light: vec3f) -> vec3f {
+    let brightest = max(light.r, max(light.g, light.b));
     return light * min(1.0, HDR_LIMIT / max(brightest, 1e-6));
 }
 

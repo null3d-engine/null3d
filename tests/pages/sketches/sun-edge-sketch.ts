@@ -1,6 +1,8 @@
 // The sun of a clear physical sky in the middle of the view, or with `?moon` the full moon, which
 // stands across from it. `?hour=` is the time of day, `?fov=` the view's height in degrees, and
-// `?right=` and `?up=` turn the camera from the disc by parts of the view's height.
+// `?right=` and `?up=` turn the camera from the disc by parts of the view's height. `?fog=` is the share
+// of the sky that fog hides, and `?veil=` the opacity of an even sheet of high cloud, which stands as
+// a plane, or with `?steps=` is marched in so many steps. `?light=` is a share of the usual exposure.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -8,9 +10,9 @@ const number = (name: string, otherwise: number) => Number(params.get(name) ?? o
 const DEGREE = Math.PI / 180;
 
 export default defineSketch(({ scene, post, quality }) => {
-	quality.set({ physicalSky: true });
+	quality.set({ physicalSky: true, cloudSteps: number('steps', 0) });
 	const { atmosphere, exposure } = timeOfDay(number('hour', 10), { model: 'physical' });
-	post.set({ exposure, toneMapping: 'agx', bloom: false });
+	post.set({ exposure: exposure * number('light', 1), toneMapping: 'agx', bloom: false });
 	const fov = number('fov', 5);
 	const [px, py, pz] = atmosphere.sunPosition;
 	const far = Math.hypot(px, py, pz) * (params.has('moon') ? -1 : 1);
@@ -27,5 +29,16 @@ export default defineSketch(({ scene, post, quality }) => {
 			target: [x - z * right - x * y * up, y + flat * flat * up, z + x * right - y * z * up],
 		}),
 	);
-	scene.setBackground({ atmosphere: { ...atmosphere, cloudCoverage: 0, stars: 0 } });
+	const fog = number('fog', 0);
+	if (fog) scene.setFog({ color: '#5a6470', density: 1, background: fog });
+	const veil = number('veil', 0);
+	const sheet = { kind: 'cirrus' as const, coverage: 1, opacity: veil, size: 50_000 };
+	scene.setBackground({
+		atmosphere: {
+			...atmosphere,
+			cloudCoverage: 0,
+			stars: 0,
+			...(veil && { clouds: { layers: [sheet], wind: 0 } }),
+		},
+	});
 });
