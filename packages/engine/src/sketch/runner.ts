@@ -58,7 +58,7 @@ import {
 	materialTableWarning,
 	type SceneOutput,
 } from '../page/limits';
-import type { BounceMeasure, BounceVerdict } from '../quality/bounce-verdict';
+import type { BounceFollower } from '../quality/bounce-verdict';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
 import { CALIBRATION_CEILING } from '../quality/chooser';
@@ -502,25 +502,6 @@ const WARM_QUIET_FRAMES = 16;
  * step cap does not stretch it over more frames.
  */
 const SETTLE_QUIET_MS = 300;
-/**
- * The most frames that the settled signal waits for the bounce light's verdict after the move to
- * HDR color for it: a scene whose lighting never stays the same is never measured, and settles
- * without the verdict.
- */
-const BOUNCE_SETTLE_WAIT_FRAMES = 600;
-/**
- * The frames between two checks of where the lights stand and of the camera's view, for the
- * bounce light's verdict: the view check walks every object of the scene, and a change must hold
- * for a second anyway before the verdict measures again.
- */
-const VIEW_CHECK_FRAMES = 10;
-/**
- * The most frames that a held frame's first round draws while it waits for the core to count the
- * bounce light, which it does once enough frames in a row drew the light.
- */
-const HELD_MEASURE_FRAMES = 10;
-/** How long a held frame's second round waits for the bounce light's measure to come back. */
-const HELD_MEASURE_LIMIT_MS = 60_000;
 
 /**
  * `error` as the failure of named work quotes it: an engine error by its code and detail, without
@@ -1108,19 +1089,12 @@ export class SketchRunner {
 	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
 	private effectsHdr = false;
 	/**
-	 * True while the canvas keeps HDR color for the screen-space bounce light alone, which the
-	 * light's measure can send back to the 8-bit path with MSAA.
+	 * The bounce light's verdict and the keys it reads, on a device that keeps the 8-bit path for
+	 * MSAA alone, from the setup on. Its code loads only on such a device.
 	 */
-	private bounceHdr = false;
-	/**
-	 * The bounce light's verdict, on a device that keeps the 8-bit path for MSAA alone, from the
-	 * setup on. Its code loads only on such a device.
-	 */
-	private bounceVerdict: BounceVerdict | undefined;
+	private bounce: BounceFollower | undefined;
 	/** The load of the verdict's code, which starts with the runner on such a device. */
 	private readonly verdictCode: Promise<typeof import('../quality/bounce-verdict')> | undefined;
-	/** The frames that the canvas has kept HDR color for the bounce light with the verdict open. */
-	private bounceOpenFrames = 0;
 	/**
 	 * The newest frame that recorded after a restart, until the thread that draws reports that
 	 * frame drawn with every pipeline built; 0 for none. Until then each frame counts every pipeline
@@ -1128,34 +1102,8 @@ export class SketchRunner {
 	 * made new, and the frame before stays on screen meanwhile.
 	 */
 	private restartHold = 0;
-	/** The core's run of the bounce light's measure, 0 while it does not measure, and the last. */
-	private measureRun = 0;
-	private measureRuns = 0;
-	/** The control slot that the core's measure raises, 0 while the measure is not readied. */
-	private measureSlot = 0;
-	/** The changes of the scene or the view as a whole that the bounce light's verdict has seen. */
-	private sceneChanges = 0;
-	/** The frames since the last check of the lights' places and the view, for the verdict. */
-	private viewCheckFrames = 0;
-	/**
-	 * The core's key of where the lights stand, as of the last check (`bounceLightPlaces`), or -1
-	 * before the first.
-	 */
-	private lightPlaces = -1;
-	/** The bounce light's lighting key, and the lighting state and places that it was made of. */
-	private lightingKey = '';
-	private keyState = '';
-	private keyPlaces = -1;
-	/** The parts of the bounce light's key as of the key that they last made. */
-	private bounceKey = '';
-	private keyPreset: QualityPreset | '' = '';
-	private keyRays = -1;
-	private keyGrid = false;
-	private keyScreen = false;
 	/** The latest frame's timestamp, in whole milliseconds. */
 	private frameMs = 0;
-	/** The measure slot's value when the sketch last took a count. */
-	private measuresLanded = 0;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
 	private fogOn = false;
 	/** The volumetric fog's slices that the `fogSlices` setting gives. */
@@ -1667,7 +1615,13 @@ export class SketchRunner {
 			// ready before the setup's first load.
 			this.textures.setCacheStore(this.sketch.device.derivedCache ? options.cache : false);
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
-			if (this.verdictCode) this.bounceVerdict ??= new (await this.verdictCode).BounceVerdict();
+			if (this.verdictCode)
+				this.bounce ??= new (await this.verdictCode).BounceFollower(
+					this.context.scene,
+					this.sketch.glue,
+					this.sketch.control.slots,
+					this.core,
+				);
 			// A sketch whose own thread limits its frames keeps the governor out of the lowest tier:
 			// its smaller render cannot speed the sketch work, so the cut only loses the picture.
 			if (options.lowestTier === false) this.governor.setLowestTier(false);
@@ -2320,7 +2274,8 @@ export class SketchRunner {
 	 * not part of this: it asks before it measures, and `engine.settled` waits for the check to end.
 	 */
 	private sceneSettled(): boolean {
-		if (this.residency.loads !== 0 || this.pipelinesPending() || this.bounceOpen()) return false;
+		if (this.residency.loads !== 0 || this.pipelinesPending() || this.bounce?.settling)
+			return false;
 		if (!this.setUp) return this.textures.waitingGroups === 0;
 		return (
 			this.settleHolds === 0 &&
@@ -2342,18 +2297,6 @@ export class SketchRunner {
 	}
 
 	/**
-	 * True while the canvas may still move between HDR color and the 8-bit path for the bounce
-	 * light, up to a limit for a scene whose lighting never stays the same.
-	 */
-	private bounceOpen(): boolean {
-		return (
-			this.bounceHdr &&
-			this.bounceVerdict?.open === true &&
-			this.bounceOpenFrames < BOUNCE_SETTLE_WAIT_FRAMES
-		);
-	}
-
-	/**
 	 * Tells the host once that the scene is built and once that it has settled: after its first
 	 * frame, nothing loads, uploads or builds and the sketch's named work is done, for a quiet time
 	 * that a frame alone cannot span. The built report comes without waiting for the preset check;
@@ -2367,7 +2310,7 @@ export class SketchRunner {
 			this.residency.loads !== 0 ||
 			this.textures.waitingFullGroups !== 0 ||
 			this.pipelinesPending() ||
-			this.bounceOpen();
+			this.bounce?.settling === true;
 		const now = this.clock.frameMs;
 		if (!this.builtReported) {
 			if (busy) {
@@ -2725,14 +2668,6 @@ export class SketchRunner {
 			)
 				return target;
 		}
-	}
-
-	/**
-	 * True while held frames measure the bounce light: the canvas keeps HDR color for it alone, the
-	 * verdict is open, and the measure is readied.
-	 */
-	private get heldMeasures(): boolean {
-		return this.bounceHdr && this.bounceVerdict?.open === true && this.measureSlot !== 0;
 	}
 
 	/** True when the sketch asked for a preset of its own during the calibration's switch. */
@@ -3232,7 +3167,18 @@ export class SketchRunner {
 			settings.antialias === 'msaa' && this.antialiasPreset === 'low' && this.sceneCopied
 				? 'fxaa'
 				: settings.antialias;
-		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset');
+		const hdr = this.effectsHdr || this.marchesClouds(settings);
+		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset', hdr);
+	}
+
+	/**
+	 * True when `settings` march the cloud tier over the scene's sky. Its clouds blend over the sky,
+	 * which on the 8-bit path mixes display colors. The settings of a preset that will march them
+	 * take HDR color as soon as they apply, so the preset's pipelines build in the form that its
+	 * frames draw with. The start's settings apply before the sketch's context exists, with no sky.
+	 */
+	private marchesClouds(settings: QualitySettings): boolean {
+		return settings.cloudSteps > 0 && this.context !== undefined && this.context.scene.skyHasClouds;
 	}
 
 	/**
@@ -3250,21 +3196,19 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Draws the scene with `output` from the next frame on, or with its HDR color once an effect
-	 * needs it. Returns true when that changed how the canvas draws.
+	 * Draws the scene with `output` from the next frame on, or with its HDR color while `hdr`: once
+	 * an effect needs it. Returns true when that changed how the canvas draws.
 	 */
-	private setOutput(output: SceneOutput, call: string): boolean {
+	private setOutput(output: SceneOutput, call: string, hdr = this.effectsHdr): boolean {
 		this.output = output;
 		const { glue } = this.sketch;
-		const sceneColor = this.effectsHdr ? output.effectsSceneColor : output.sceneColor;
-		const antialias = this.effectsHdr ? output.effectsAntialias : output.antialias;
+		const sceneColor = hdr ? output.effectsSceneColor : output.sceneColor;
+		const antialias = hdr ? output.effectsAntialias : output.antialias;
 		if (sceneColor === this.canvasSceneColor && antialias === this.canvasAntialias) return false;
 		this.canvasSceneColor = sceneColor;
 		this.canvasAntialias = antialias;
 		this.preloads.setUsable('coverage', antialias === ANTIALIAS_MSAA);
-		const truncates = this.effectsHdr
-			? output.effectsSceneColorTruncates
-			: output.sceneColorTruncates;
+		const truncates = hdr ? output.effectsSceneColorTruncates : output.sceneColorTruncates;
 		if (glue.setCanvasOutput(sceneColor, antialias, truncates) !== 0)
 			this.report(coreFailure(glue, call));
 		return true;
@@ -3487,8 +3431,9 @@ export class SketchRunner {
 	 * Follows the sketch's bloom, which the governor's bloom step needs on, and its other effects.
 	 * The first time bloom, depth of field, temporal anti-aliasing, a custom effect, a custom tone
 	 * curve, a reflection pass, screen-space reflections, volumetric fog with slices to draw, a
-	 * subsurface blur that will draw, a material that blends, lets light through or is a decal, or
-	 * a sky layer turns on, on a device that started on the 8-bit path only for MSAA, the core moves to HDR
+	 * subsurface blur that will draw, a material that blends, lets light through or is a decal, a
+	 * sky layer, or clouds that the settings march over the sky turn on, on a device that started
+	 * on the 8-bit path only for MSAA, the core moves to HDR
 	 * color with FXAA for the engine's life. High's and Ultra's light moves it too, so those presets
 	 * draw it on every GPU path. The bounce light alone moves it while the light's verdict says that
 	 * the light shows: the measure can send it back to MSAA (D-499). Returns true when the output
@@ -3501,21 +3446,22 @@ export class SketchRunner {
 			this.bloomOn = on;
 			this.governor.setBloom(on, this.bloomSetting);
 		}
+		const { bounce } = this;
 		const held = this.holding || this.replaying;
-		const measure = held ? undefined : this.takeBounceMeasure();
+		const measure = held ? undefined : bounce?.takeMeasure();
 		if (
 			this.output.sceneColor !== FORMAT_CANVAS ||
 			this.output.effectsSceneColor === FORMAT_CANVAS
 		) {
-			this.setMeasure(false);
+			bounce?.stop();
 			return false;
 		}
-		if (this.effectsHdr && !this.bounceHdr) return false;
+		if (this.effectsHdr && !bounce?.hdr) return false;
 		const facts = this.hdrLightFacts;
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it, or that
-		// lets light through from its copy, tone maps it again. A surface or a sky layer that blends
-		// mixes tone mapped colors there, where HDR color mixes light.
+		// lets light through from its copy, tone maps it again. A surface, a sky layer or marched
+		// clouds that blend mix tone mapped colors there, where HDR color mixes light.
 		if (
 			this.post.needsHdr ||
 			fog ||
@@ -3523,116 +3469,25 @@ export class SketchRunner {
 			this.render.hasReflection ||
 			this.ssrDrawn ||
 			this.context.materials.blends ||
-			this.context.scene.drawsSkyLayer
+			this.context.scene.drawsSkyLayer ||
+			this.marchesClouds(this.quality.settings)
 		) {
-			this.setMeasure(false);
-			this.bounceHdr = false;
+			bounce?.stop();
+			if (bounce) bounce.hdr = false;
 			if (this.effectsHdr) return false;
 			this.effectsHdr = true;
 			return this.setOutput(this.output, 'post.set');
 		}
-		const verdict = this.bounceVerdict;
-		if (!verdict || !drawsBounceLight(facts)) {
-			this.setMeasure(false);
+		if (!bounce || !drawsBounceLight(facts)) {
+			bounce?.stop();
 			return false;
 		}
-		if (!held) {
-			const scene = this.bounceScene(verdict.state);
-			const measuring = verdict.frame({
-				settings: this.bounceSettings(),
-				lighting: this.bounceLighting(),
-				scene,
-				loaded: this.sceneLoaded(),
-				hdr: this.effectsHdr,
-				now: this.frameMs,
-			});
-			this.setMeasure(measuring, true);
-			if (measure !== undefined) {
-				const open = verdict.open;
-				verdict.take(measure);
-				if (open && !verdict.open) this.markMeasured();
-			}
-		}
-		this.bounceOpenFrames = this.bounceHdr && verdict.open ? this.bounceOpenFrames + 1 : 0;
-		const hdr = verdict.drawsHdr;
-		const changed = hdr !== this.effectsHdr;
-		if (changed) {
-			this.effectsHdr = hdr;
-			this.bounceHdr = hdr;
-		}
-		// Held frames measure each drawn frame in HDR color from the first one on, which switches to
-		// it in this frame, and decide in their own rounds (`secondHeldRound`).
-		if (held) this.setMeasure(this.bounceHdr && this.time.drawn && verdict.open, true);
-		else if (changed && !hdr) this.setMeasure(false, true);
-		return changed && this.setOutput(this.output, 'post.set');
-	}
-
-	/**
-	 * The engine's settings that the bounce light reads, as one key: the preset, the bounce light's
-	 * setting, the probe grid and the screen's light. The key comes back with the same values, and
-	 * is made again only when one changes.
-	 */
-	private bounceSettings(): string {
-		const facts = this.hdrLightFacts;
-		const { preset, probeGrid, screenLight } = facts;
-		const rays = facts.settings.bounceRays;
-		if (
-			preset !== this.keyPreset ||
-			rays !== this.keyRays ||
-			probeGrid !== this.keyGrid ||
-			screenLight !== this.keyScreen
-		) {
-			this.keyPreset = preset;
-			this.keyRays = rays;
-			this.keyGrid = probeGrid;
-			this.keyScreen = screenLight;
-			this.bounceKey = `${preset} ${rays} ${probeGrid} ${screenLight}`;
-		}
-		return this.bounceKey;
-	}
-
-	/**
-	 * The scene's lighting state and where its lights stand, as one key. The key comes back with
-	 * the same values, and is made again only when one changes.
-	 */
-	private bounceLighting(): string {
-		// The first key holds where the lights stand from the start, so the first check does not
-		// read as a move.
-		if (this.lightPlaces < 0) this.lightPlaces = this.sketch.glue.bounceLightPlaces();
-		const state = this.context.scene.lightingState;
-		if (state !== this.keyState || this.lightPlaces !== this.keyPlaces) {
-			this.keyState = state;
-			this.keyPlaces = this.lightPlaces;
-			this.lightingKey = `${state} ${this.lightPlaces}`;
-		}
-		return this.lightingKey;
-	}
-
-	/**
-	 * The changes of the scene or of the camera's view as a whole so far, which the bounce light's
-	 * verdict measures again after. Every few frames until the verdict is final, it also reads the
-	 * core's key of where the lights stand, and while the light is negligible it checks the view:
-	 * only a light found negligible measures again. An object that comes or goes on its own
-	 * changes neither.
-	 */
-	private bounceScene(state: BounceVerdict['state']): number {
-		if (this.context.scene.composition.changedAsWhole()) this.sceneChanges++;
-		if (state !== 'shows' && ++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
-			this.viewCheckFrames = 0;
-			const { glue } = this.sketch;
-			this.lightPlaces = glue.bounceLightPlaces();
-			if (state === 'negligible' && glue.bounceViewChanged(0) !== 0) this.sceneChanges++;
-		}
-		return this.sceneChanges;
-	}
-
-	/**
-	 * Marks the scene and the camera's view that the bounce light's verdict measured, so a later
-	 * change as a whole is one against them.
-	 */
-	private markMeasured(): void {
-		this.context.scene.composition.mark();
-		this.sketch.glue.bounceViewChanged(1);
+		const hdr = held
+			? bounce.followHeld(this.effectsHdr, this.time.drawn)
+			: bounce.follow(facts, this.sceneLoaded(), this.effectsHdr, this.frameMs, measure);
+		if (hdr === this.effectsHdr) return false;
+		this.effectsHdr = hdr;
+		return this.setOutput(this.output, 'post.set');
 	}
 
 	/** True while nothing that the scene draws still loads, after its first frame. */
@@ -3644,32 +3499,6 @@ export class SketchRunner {
 			this.allFullResident &&
 			this.textures.waitingFullGroups === 0
 		);
-	}
-
-	/**
-	 * Has the core measure the bounce light from the next frame on, or stops it. While the verdict
-	 * may need a count, `readied` keeps the measure's pipeline asked for, so it builds behind the
-	 * first frame with the other late pipelines and a count that starts later builds nothing.
-	 */
-	private setMeasure(on: boolean, readied = on): void {
-		const slot = on || readied ? Slot.BounceMeasure : 0;
-		if (on === (this.measureRun !== 0) && slot === this.measureSlot) return;
-		this.measureRun = on ? ++this.measureRuns : 0;
-		this.measureSlot = slot;
-		this.sketch.glue.measureBounce(this.measureRun, slot);
-	}
-
-	/**
-	 * Takes the bounce light's count that came back since the last frame, of the current run, or
-	 * nothing. A count of an earlier run is dropped, and the core may count again either way.
-	 */
-	private takeBounceMeasure(): BounceMeasure | undefined {
-		const landed = Atomics.load(this.sketch.control.slots, Slot.BounceMeasure);
-		if (landed === this.measuresLanded) return undefined;
-		this.measuresLanded = landed;
-		const answer = this.sketch.glue.takeBounceMeasure();
-		if (answer === 0) return undefined;
-		return { counted: answer - 1, texels: this.core.callValues()[0] as number };
 	}
 
 	/** Calls each of the sketch's handlers with `value`, and reports each error that one throws. */
@@ -3836,7 +3665,7 @@ export class SketchRunner {
 		atHeldTime: () => void,
 	): void {
 		const { slots } = this.sketch.control;
-		const rounds = this.heldMeasures;
+		const rounds = this.bounce?.heldMeasures === true;
 		let last = frame;
 		if (rounds && last === first) {
 			atHeldTime();
@@ -3851,15 +3680,9 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Draws more of the first round's frames from `first` until one of them counts the bounce light,
-	 * then waits for the count, which every run of the same frames reaches alike, and decides on
-	 * it. Which frame counts depends on the recorded frames alone, so every run draws the same
-	 * frames. The core keeps two frames' lists, so each frame past the first two is recorded once
-	 * the thread that draws has taken the one before, whose list the new frame then reuses. Where
-	 * the light adds nothing that the picture shows, it records the held frames again on the 8-bit
-	 * path with MSAA, as a live page shows the scene once its switch has settled, and publishes
-	 * them. The first round's frames stay the held frames otherwise. Either way it then lets the
-	 * thread that draws finish.
+	 * Runs the held frames' measure rounds that the bounce light's verdict code runs, from frame
+	 * `first`, with frame `published` the last that the thread that draws can take. Each frame that
+	 * a round adds is recorded at the held frame's time.
 	 */
 	private async secondHeldRound(
 		first: number,
@@ -3868,50 +3691,18 @@ export class SketchRunner {
 		atHeldTime: () => void,
 	): Promise<void> {
 		const { slots } = this.sketch.control;
-		const { glue } = this.sketch;
 		try {
-			let last = published;
-			while (glue.bounceMeasurePending() === 0 && last - first < HELD_MEASURE_FRAMES - 1) {
-				if (!(await this.heldTaken(last))) {
-					if (!this.engineStopped)
-						console.warn(
-							"null3D: the thread that draws did not take the held frames for the bounce light's measure, so the held frame keeps HDR color with FXAA",
-						);
-					return;
-				}
-				atHeldTime();
-				last = this.heldFrame(mode);
-				Atomics.store(slots, Slot.FramesPublished, last);
-				Atomics.notify(slots, Slot.FramesPublished);
-			}
-			// No frame counts when none of them draws the light.
-			const measure = glue.bounceMeasurePending() !== 0 ? await this.heldMeasure() : undefined;
-			if (measure === undefined) {
-				if (!this.engineStopped)
-					console.warn(
-						"null3D: the bounce light's measure of the held frame did not come back, so the held frame keeps HDR color with FXAA",
-					);
-				return;
-			}
-			const verdict = this.bounceVerdict;
-			if (!verdict) return;
-			verdict.decideHeld(measure);
-			this.markMeasured();
-			if (verdict.drawsHdr) return;
-			atHeldTime();
-			const from = this.heldFrame(mode);
-			last = from;
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0
-			) {
-				atHeldTime();
-				last = this.heldFrame(mode);
-			}
-			Atomics.store(slots, Slot.HeldFrom, from);
-			Atomics.store(slots, Slot.FramesPublished, last);
-			Atomics.notify(slots, Slot.FramesPublished);
+			await this.bounce?.heldRounds(
+				{
+					stopped: () => this.engineStopped,
+					frame: () => {
+						atHeldTime();
+						return this.heldFrame(mode);
+					},
+				},
+				first,
+				published,
+			);
 		} catch (error) {
 			this.report(error);
 		} finally {
@@ -3937,27 +3728,6 @@ export class SketchRunner {
 			this.render.held = false;
 			this.recorded.held = false;
 		}
-	}
-
-	/** True once the thread that draws has taken held frame `frame`, false if it did not in time. */
-	private async heldTaken(frame: number): Promise<boolean> {
-		const start = performance.now();
-		while (performance.now() - start < HELD_MEASURE_LIMIT_MS && !this.engineStopped) {
-			if (Atomics.load(this.sketch.control.slots, Slot.FramesTaken) >= frame) return true;
-			await new Promise((resolve) => setTimeout(resolve, 4));
-		}
-		return false;
-	}
-
-	/** The bounce light's count of the first round's frames, once it is back, or nothing in time. */
-	private async heldMeasure(): Promise<BounceMeasure | undefined> {
-		const start = performance.now();
-		while (performance.now() - start < HELD_MEASURE_LIMIT_MS && !this.engineStopped) {
-			const measure = this.takeBounceMeasure();
-			if (measure !== undefined) return measure;
-			await new Promise((resolve) => setTimeout(resolve, 4));
-		}
-		return undefined;
 	}
 
 	/**
@@ -4461,7 +4231,7 @@ export class SketchRunner {
 		// and draws the same frames, whenever that thread gets to them.
 		const built =
 			this.restartHold !== 0 ||
-			((this.holding || this.replaying) && this.time.drawn && this.heldMeasures)
+			((this.holding || this.replaying) && this.time.drawn && this.bounce?.heldMeasures)
 				? 0
 				: builtFrame;
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {

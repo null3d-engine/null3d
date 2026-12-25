@@ -24,6 +24,10 @@
  * scene that changes all the time is never measured again, and keeps MSAA.
  */
 
+import * as Slot from '../shared/slot';
+import type { HdrLightFacts } from './presets';
+import type { SceneComposition } from './scene-composition';
+
 /** One frame's measure of the bounce light, as the GPU counts it on the screen texture's grid. */
 export interface BounceMeasure {
 	/** Texels where the bounce light changes the picture by more than the measure's floor. */
@@ -99,6 +103,137 @@ export interface BounceFrameFacts {
 	now: number;
 }
 
+/**
+ * The frames between two checks of where the lights stand and of the camera's view: the view check
+ * walks every object of the scene, and a change must hold for a second anyway before the verdict
+ * measures again.
+ */
+export const VIEW_CHECK_FRAMES = 10;
+
+/** A light that gives light, with its number and its intensity and color in steps. */
+export interface LitLight {
+	readonly litKey: number;
+	readonly intensityStep: number;
+	readonly colorSteps: number;
+}
+
+/** The scene that a verdict follows. */
+export interface FollowedScene {
+	/** The changes so far of what lights the scene. */
+	readonly lightFacts: number;
+	/** The lights that give light. */
+	readonly litLights: Iterable<LitLight>;
+	/** The environment and the background's source that light the scene, or none. */
+	readonly litEnvironment: unknown;
+	readonly litBackground: unknown;
+	/** The install of the sky layer that draws, or 0 for none. */
+	readonly skyLayerKey: number;
+	/** The scene's changes as a whole. */
+	readonly composition: SceneComposition;
+}
+
+/** Mixes `seed` into a 32-bit key. */
+function mixKey(key: number, seed: number): number {
+	let h = Math.imul(key ^ seed, 0x85ebca6b);
+	h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+	return (h ^ (h >>> 16)) | 0;
+}
+
+/** The numbers that name each environment and background source, by the object. */
+const sourceKeys = new WeakMap<object, number>();
+let nextSourceKey = 1;
+
+/** The number of an environment or a background source, the same each time, or 0 for none. */
+function sourceKey(source: unknown): number {
+	if (typeof source !== 'object' || source === null) return 0;
+	let key = sourceKeys.get(source);
+	if (key === undefined) {
+		key = nextSourceKey++;
+		sourceKeys.set(source, key);
+	}
+	return key;
+}
+
+/**
+ * What lights `scene`, as one key: each light that gives light, with its intensity and main color
+ * in steps of half a doubling, the environment, the background's kind or source, and the sky
+ * layer. A scene that comes back to the same lighting, as when a light turns off and on again,
+ * comes back to the same key. Each light's number and steps hash into 32 bits, and the hashes,
+ * sorted, hash again two ways, so the key does not hang on the order in which lights came, and two
+ * states that differ share it by chance about once in 2^64.
+ */
+export function lightingState(scene: FollowedScene): string {
+	const hashes: number[] = [];
+	for (const light of scene.litLights)
+		hashes.push(mixKey(mixKey(light.litKey, light.intensityStep) ^ light.colorSteps, 0x27d4eb2f));
+	hashes.sort((a, b) => a - b);
+	let first = 0x811c9dc5;
+	let second = 0x9e3779b9;
+	for (const hash of hashes) {
+		first = mixKey(first ^ hash, 0x85ebca6b);
+		second = mixKey(second + hash, 0xc2b2ae35);
+	}
+	return `${hashes.length} ${first} ${second} ${sourceKey(scene.litEnvironment)} ${sourceKey(scene.litBackground)} ${scene.skyLayerKey}`;
+}
+
+/** The core's calls that a verdict reads and makes. */
+export interface FollowedCore {
+	/** The core's key of where the lights stand. */
+	bounceLightPlaces(): number;
+	/** 1 marks the camera's view as measured; 0 returns 1 when it changed as a whole since. */
+	bounceViewChanged(mark: number): number;
+	/** Has the core measure the bounce light in run `run`, or stops it for 0, raising `slot`. */
+	measureBounce(run: number, slot: number): number;
+	/** The count that came back, plus 1, with the texels read in the first call value; 0 for none. */
+	takeBounceMeasure(): number;
+	bounceMeasurePending(): number;
+	readsLastFrame(): number;
+	probesWaiting(): number;
+	lightImagesWaiting(): number;
+}
+
+/** The core's call values, which hold a measure's texels. */
+export interface FollowedValues {
+	callValues(): ArrayLike<number>;
+}
+
+/**
+ * The most frames that the settled signal waits for the bounce light's verdict after the move to
+ * HDR color for it: a scene whose lighting never stays the same is never measured, and settles
+ * without the verdict.
+ */
+const SETTLE_WAIT_FRAMES = 600;
+
+/**
+ * The most frames that a held frame's first round draws while it waits for the core to count the
+ * bounce light, which it does once enough frames in a row drew the light.
+ */
+const HELD_MEASURE_FRAMES = 10;
+/** How long a held frame's measure rounds wait for the thread that draws and for the measure. */
+const HELD_MEASURE_LIMIT_MS = 60_000;
+
+/** What the held frames' measure rounds do in the engine that runs them. */
+export interface HeldRoundHost {
+	/** True once the engine has stopped. */
+	stopped(): boolean;
+	/** Records one more frame at the held frame's time, and returns its number. */
+	frame(): number;
+}
+
+/**
+ * Waits up to the rounds' limit for `ready` to answer something other than undefined, and returns
+ * that answer, or undefined in time or once the engine stops.
+ */
+async function within<T>(host: HeldRoundHost, ready: () => T | undefined): Promise<T | undefined> {
+	const start = performance.now();
+	while (performance.now() - start < HELD_MEASURE_LIMIT_MS && !host.stopped()) {
+		const answer = ready();
+		if (answer !== undefined) return answer;
+		await new Promise((resolve) => setTimeout(resolve, 4));
+	}
+	return undefined;
+}
+
 /** True when `measure` changes no more than the negligible share of the texels that it read. */
 export function negligible(measure: BounceMeasure): boolean {
 	return measure.counted <= measure.texels * NEGLIGIBLE_SHARE;
@@ -156,9 +291,12 @@ export class BounceVerdict {
 			this.stepped = false;
 		} else if (stepped && !this.moved) this.stepped = true;
 		if (this.state === 'shows') return false;
-		// A load is a change too: it starts the hold over, and ends a measure that starts again.
+		// A load is a change too: it starts the hold over, ends a measure that starts again, and
+		// keeps a step during it or after it to the hold and the gap.
 		if (!facts.loaded) {
 			this.change();
+			this.moved = true;
+			this.stepped = false;
 			return false;
 		}
 		if (this.state === 'negligible') {
@@ -255,5 +393,289 @@ export class BounceVerdict {
 		this.settled = 0;
 		this.quiet = 0;
 		this.ended = this.now;
+	}
+}
+
+/**
+ * The bounce light's verdict of one engine, with the keys that it makes of each frame from the
+ * engine's settings, the scene's lighting, where the lights stand, and the changes of the scene
+ * and the view as a whole. Each key comes back with the same values, and is made again only when
+ * one of them changes.
+ */
+export class BounceFollower {
+	readonly verdict = new BounceVerdict();
+	/** The changes of the scene or the view as a whole that the verdict has seen. */
+	private changes = 0;
+	/** The frames since the last check of the lights' places and the view. */
+	private viewCheckFrames = 0;
+	/** The core's key of where the lights stand, as of the last check, or -1 before the first. */
+	private lightPlaces = -1;
+	/** The lighting state, as of the scene's change count `stateFacts`. */
+	private state = '';
+	private stateFacts = -1;
+	/** The lighting key, and the lighting state and places that it was made of. */
+	private lightingKey = '';
+	private keyState = '';
+	private keyPlaces = -1;
+	/** The settings key, and the settings that it was made of. */
+	private settingsKey = '';
+	private keyPreset = '';
+	private keyRays = -1;
+	private keyGrid = false;
+	private keyScreen = false;
+	/**
+	 * True while the canvas keeps HDR color for the screen-space bounce light alone, which the
+	 * light's measure can send back to the 8-bit path with MSAA.
+	 */
+	hdr = false;
+	/** The frames that the canvas has kept HDR color for the light with the verdict open. */
+	private openFrames = 0;
+	/** The core's run of the measure, 0 while it does not measure, and the last. */
+	private measureRun = 0;
+	private measureRuns = 0;
+	/** The control slot that the core's measure raises, 0 while the measure is not readied. */
+	private measureSlot = 0;
+	/** The measure slot's value when the follower last took a count. */
+	private measuresLanded = 0;
+
+	constructor(
+		private readonly scene: FollowedScene,
+		private readonly core: FollowedCore,
+		private readonly slots: Int32Array,
+		private readonly values: FollowedValues,
+	) {}
+
+	/**
+	 * True while the canvas may still move between HDR color and the 8-bit path for the light, up
+	 * to a limit for a scene whose lighting never stays the same.
+	 */
+	get settling(): boolean {
+		return this.hdr && this.verdict.open && this.openFrames < SETTLE_WAIT_FRAMES;
+	}
+
+	/**
+	 * True while held frames measure the light: the canvas keeps HDR color for it alone, the
+	 * verdict is open, and the measure is readied.
+	 */
+	get heldMeasures(): boolean {
+		return this.hdr && this.verdict.open && this.measureSlot !== 0;
+	}
+
+	/**
+	 * Follows a live frame whose bounce light draws, with the light facts `facts`, the scene loaded
+	 * or not, the canvas in HDR color or not, the frame's time and the count that came back for it.
+	 * Returns true while the canvas should keep HDR color for the light.
+	 */
+	follow(
+		facts: HdrLightFacts,
+		loaded: boolean,
+		hdr: boolean,
+		now: number,
+		measure: BounceMeasure | undefined,
+	): boolean {
+		this.setMeasure(this.frame(facts, loaded, hdr, now), true);
+		if (measure !== undefined) this.take(measure);
+		const drawsHdr = this.settle();
+		if (hdr && !drawsHdr) this.setMeasure(false, true);
+		return drawsHdr;
+	}
+
+	/**
+	 * Follows a held frame. Held frames measure each drawn frame in HDR color from the first one
+	 * on, which switches to it in this frame, and decide in their own rounds (`heldRounds`).
+	 */
+	followHeld(hdr: boolean, drawn: boolean): boolean {
+		const drawsHdr = this.settle();
+		this.setMeasure(this.hdr && drawn && this.verdict.open, true);
+		return drawsHdr;
+	}
+
+	/** Stops the measure, and no longer keeps its pipeline asked for. */
+	stop(): void {
+		this.setMeasure(false);
+	}
+
+	/** Takes the count that came back since the last frame, of the current run, or nothing. */
+	takeMeasure(): BounceMeasure | undefined {
+		const landed = Atomics.load(this.slots, Slot.BounceMeasure);
+		if (landed === this.measuresLanded) return undefined;
+		this.measuresLanded = landed;
+		const answer = this.core.takeBounceMeasure();
+		if (answer === 0) return undefined;
+		return { counted: answer - 1, texels: this.values.callValues()[0] as number };
+	}
+
+	/** Counts the open frames, and returns the verdict's color, which the follower keeps. */
+	private settle(): boolean {
+		const { verdict } = this;
+		this.openFrames = this.hdr && verdict.open ? this.openFrames + 1 : 0;
+		this.hdr = verdict.drawsHdr;
+		return this.hdr;
+	}
+
+	/**
+	 * Has the core measure the light from the next frame on, or stops it. While the verdict may
+	 * need a count, `readied` keeps the measure's pipeline asked for, so it builds behind the first
+	 * frame with the other late pipelines and a count that starts later builds nothing.
+	 */
+	private setMeasure(on: boolean, readied = on): void {
+		const slot = on || readied ? Slot.BounceMeasure : 0;
+		if (on === (this.measureRun !== 0) && slot === this.measureSlot) return;
+		this.measureRun = on ? ++this.measureRuns : 0;
+		this.measureSlot = slot;
+		this.core.measureBounce(this.measureRun, slot);
+	}
+
+	/**
+	 * Notes a frame with the light facts `facts` and the rest of the frame's facts. Returns true
+	 * while the frame should be measured.
+	 */
+	frame(facts: HdrLightFacts, loaded: boolean, hdr: boolean, now: number): boolean {
+		const scene = this.sceneChanges();
+		return this.verdict.frame({
+			settings: this.settings(facts),
+			lighting: this.lighting(),
+			scene,
+			loaded,
+			hdr,
+			now,
+		});
+	}
+
+	/** Takes one frame's measure, and marks what was measured once it decides the verdict. */
+	take(measure: BounceMeasure): void {
+		const { verdict } = this;
+		const open = verdict.open;
+		verdict.take(measure);
+		if (open && !verdict.open) this.markMeasured();
+	}
+
+	/**
+	 * Draws more of the first round's frames from `first` until one of them counts the bounce light,
+	 * then waits for the count, which every run of the same frames reaches alike, and decides on
+	 * it. Which frame counts depends on the recorded frames alone, so every run draws the same
+	 * frames. The core keeps two frames' lists, so each frame past the first two is recorded once
+	 * the thread that draws has taken the one before, whose list the new frame then reuses. Where
+	 * the light adds nothing that the picture shows, it records the held frames again on the 8-bit
+	 * path with MSAA, as a live page shows the scene once its switch has settled, and publishes
+	 * them. The first round's frames stay the held frames otherwise. Frame `published` is the last
+	 * that the thread that draws can take.
+	 */
+	async heldRounds(host: HeldRoundHost, first: number, published: number): Promise<void> {
+		const { slots, core: glue } = this;
+		const publish = (last: number) => {
+			Atomics.store(slots, Slot.FramesPublished, last);
+			Atomics.notify(slots, Slot.FramesPublished);
+		};
+		let last = published;
+		while (glue.bounceMeasurePending() === 0 && last - first < HELD_MEASURE_FRAMES - 1) {
+			const frame = last;
+			const taken = () => (Atomics.load(slots, Slot.FramesTaken) >= frame ? true : undefined);
+			if (!(await within(host, taken))) {
+				if (!host.stopped())
+					console.warn(
+						"null3D: the thread that draws did not take the held frames for the bounce light's measure, so the held frame keeps HDR color with FXAA",
+					);
+				return;
+			}
+			last = host.frame();
+			publish(last);
+		}
+		// No frame counts when none of them draws the light.
+		const measure =
+			glue.bounceMeasurePending() !== 0 ? await within(host, () => this.takeMeasure()) : undefined;
+		if (measure === undefined) {
+			if (!host.stopped())
+				console.warn(
+					"null3D: the bounce light's measure of the held frame did not come back, so the held frame keeps HDR color with FXAA",
+				);
+			return;
+		}
+		this.decideHeld(measure);
+		if (this.verdict.drawsHdr) return;
+		const from = host.frame();
+		last = from;
+		if (
+			glue.readsLastFrame() !== 0 ||
+			glue.probesWaiting() !== 0 ||
+			glue.lightImagesWaiting() !== 0
+		)
+			last = host.frame();
+		Atomics.store(slots, Slot.HeldFrom, from);
+		publish(last);
+	}
+
+	/** Decides on one measure of a held frame, and marks what was measured. */
+	decideHeld(measure: BounceMeasure): void {
+		this.verdict.decideHeld(measure);
+		this.markMeasured();
+	}
+
+	/**
+	 * The engine's settings that the bounce light reads, as one key: the preset, the bounce light's
+	 * setting, the probe grid and the screen's light.
+	 */
+	private settings(facts: HdrLightFacts): string {
+		const { preset, probeGrid, screenLight } = facts;
+		const rays = facts.settings.bounceRays;
+		if (
+			preset !== this.keyPreset ||
+			rays !== this.keyRays ||
+			probeGrid !== this.keyGrid ||
+			screenLight !== this.keyScreen
+		) {
+			this.keyPreset = preset;
+			this.keyRays = rays;
+			this.keyGrid = probeGrid;
+			this.keyScreen = screenLight;
+			this.settingsKey = `${preset} ${rays} ${probeGrid} ${screenLight}`;
+		}
+		return this.settingsKey;
+	}
+
+	/** The scene's lighting state and where its lights stand, as one key. */
+	private lighting(): string {
+		// The first key holds where the lights stand from the start, so the first check does not
+		// read as a move.
+		if (this.lightPlaces < 0) this.lightPlaces = this.core.bounceLightPlaces();
+		const { scene } = this;
+		if (scene.lightFacts !== this.stateFacts) {
+			this.stateFacts = scene.lightFacts;
+			this.state = lightingState(scene);
+		}
+		const { state } = this;
+		if (state !== this.keyState || this.lightPlaces !== this.keyPlaces) {
+			this.keyState = state;
+			this.keyPlaces = this.lightPlaces;
+			this.lightingKey = `${state} ${this.lightPlaces}`;
+		}
+		return this.lightingKey;
+	}
+
+	/**
+	 * The changes of the scene or of the camera's view as a whole so far, which the verdict
+	 * measures again after. Every few frames until the verdict is final, it also reads the core's
+	 * key of where the lights stand, and while the light is negligible it checks the view: only a
+	 * light found negligible measures again. An object that comes or goes on its own changes
+	 * neither.
+	 */
+	private sceneChanges(): number {
+		const { state } = this.verdict;
+		if (this.scene.composition.changedAsWhole()) this.changes++;
+		if (state !== 'shows' && ++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
+			this.viewCheckFrames = 0;
+			this.lightPlaces = this.core.bounceLightPlaces();
+			if (state === 'negligible' && this.core.bounceViewChanged(0) !== 0) this.changes++;
+		}
+		return this.changes;
+	}
+
+	/**
+	 * Marks the scene and the camera's view that the verdict measured, so a later change as a whole
+	 * is one against them.
+	 */
+	private markMeasured(): void {
+		this.scene.composition.mark();
+		this.core.bounceViewChanged(1);
 	}
 }

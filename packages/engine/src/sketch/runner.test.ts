@@ -2619,6 +2619,54 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false]]);
 	});
 
+	it("moves compatibility mode to HDR color with FXAA where a preset marches the sky's clouds, for good", async () => {
+		const msaa: SceneOutput = {
+			...output,
+			sceneColor: FORMAT_CANVAS,
+			effectsSceneColor: FORMAT_RGBA16_FLOAT,
+			effectsAntialias: C.ANTIALIAS_FXAA,
+		};
+		const compat = { ...msaa, outputs: { ...outputsOf(msaa), msaa } };
+		const moved = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
+		const begin = async () => {
+			const started = await start(() => ({}), undefined, { device: compat });
+			// A light probe grid replaces High's bounce light, so only the clouds can move the output.
+			Object.defineProperty(started.context.scene, 'probeGridOn', { get: () => true });
+			const moves = () => started.calls.filter((call) => call[0] === 'setCanvasOutput');
+			return { ...started, moves };
+		};
+		// Medium draws the flat cloud layer, and High's march over a clear sky draws no cloud.
+		const clear = await begin();
+		clear.context.scene.setBackground({ sky: { cloudCoverage: 0 } });
+		clear.runner.step(0);
+		void clear.context.quality.setPreset('high');
+		clear.runner.step(1000 / 60);
+		expect(clear.context.quality.preset).toBe('high');
+		expect(clear.moves()).toEqual([]);
+		// High's march over clouds moves in the frame that applies the preset, which holds until the
+		// new pipelines are built, and a step down to Medium keeps HDR color.
+		const cloudy = await begin();
+		cloudy.context.scene.setBackground({ sky: { cloudCoverage: 0.5 } });
+		cloudy.runner.step(0);
+		expect(cloudy.moves()).toEqual([]);
+		void cloudy.context.quality.setPreset('high');
+		const frame = cloudy.runner.step(1000 / 60);
+		expect(cloudy.moves()).toEqual([moved]);
+		expect(Atomics.load(cloudy.control.slots, Slot.PipelineHold)).toBe(frame);
+		void cloudy.context.quality.setPreset('medium');
+		cloudy.runner.step(2000 / 60);
+		cloudy.runner.step(3000 / 60);
+		expect(cloudy.context.quality.preset).toBe('medium');
+		expect(cloudy.moves()).toEqual([moved]);
+		// A sketch's own steps turn the march on during play too.
+		const stepped = await begin();
+		stepped.context.scene.setBackground({ atmosphere: { cloudCoverage: 0.5 } });
+		stepped.runner.step(0);
+		stepped.context.quality.set({ cloudSteps: 16 });
+		stepped.runner.step(1000 / 60);
+		expect(stepped.moves()).toEqual([moved]);
+	});
+
 	it("keeps HDR color that High's light moved to, through a change to Medium", async () => {
 		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
 		const msaa: SceneOutput = {

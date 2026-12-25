@@ -293,6 +293,27 @@ describe('BounceVerdict', () => {
 		expect(again.verdict.state).toBe('negligible');
 	});
 
+	it('holds a step of the settings to the hold and the gap during a load and after it', () => {
+		// A step while a model loads.
+		const during = foundNegligible();
+		during.frames(2, { loaded: false, hdr: false });
+		during.frames(1, { settings: 'ultra', loaded: false, hdr: false });
+		during.frames(1, { settings: 'ultra', hdr: false });
+		expect(during.verdict.state).toBe('negligible');
+		during.frames(framesOf(RESETTLE_MS) + 1, { settings: 'ultra', hdr: false });
+		expect(during.verdict.state).toBe('negligible');
+		// A step on the first frame after the load ends.
+		const after = foundNegligible();
+		after.frames(2, { loaded: false, hdr: false });
+		after.frames(1, { settings: 'ultra', hdr: false });
+		expect(after.verdict.state).toBe('negligible');
+		after.frames(framesOf(RESETTLE_MS) + 1, { settings: 'ultra', hdr: false });
+		expect(after.verdict.state).toBe('negligible');
+		// The step measures once the gap since the last measure has passed.
+		after.frames(framesOf(MEASURE_GAP_MS), { settings: 'ultra', hdr: false });
+		expect(after.verdict.state).toBe('waiting');
+	});
+
 	it('keeps the gap on a page that steps its settings every 2 seconds while new lights come', () => {
 		for (const seed of [1, 2, 3, 4, 5]) {
 			const next = stream(seed);

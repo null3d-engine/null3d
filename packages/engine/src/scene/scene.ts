@@ -977,33 +977,6 @@ function levelStep(value: number): number {
 	return Math.min(Math.max(Math.round(Math.log2(value) * 2) + 512, 1), 1023);
 }
 
-/** Mixes a light's number with `seed` into 32 bits, as MurmurHash3's last step does. */
-function mixKey(key: number, seed: number): number {
-	let h = Math.imul(key ^ seed, 0x85ebca6b);
-	h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-	return (h ^ (h >>> 16)) | 0;
-}
-
-/** Orders two numbers from the smallest. */
-function byNumber(a: number, b: number): number {
-	return a - b;
-}
-
-/** The numbers that the lighting states give the environments and backgrounds that light a scene. */
-const sourceKeys = new WeakMap<object, number>();
-let nextSourceKey = 1;
-
-/** A number for `source` that stays the same for its life, or 0 for no object. */
-function sourceKey(source: unknown): number {
-	if (typeof source !== 'object' || source === null) return 0;
-	let key = sourceKeys.get(source);
-	if (key === undefined) {
-		key = nextSourceKey++;
-		sourceKeys.set(source, key);
-	}
-	return key;
-}
-
 /**
  * The factor that turns an intensity in `unit` into three.js's unit for a light of `kind`: candela
  * for point and spot lights, and lux for the others. Without a unit, or in lux, the factor is 1.
@@ -4231,23 +4204,21 @@ export class Scene implements ViewHolder {
 	 * @internal The changes so far of what lights the scene: a light that starts or stops giving
 	 * light, as it comes, goes, hides, shows, or its intensity or color reaches 0 or leaves it;
 	 * another environment; another kind or source of background; and a sky layer that comes or
-	 * goes. `lightingState` reads it.
+	 * goes. The bounce light's verdict keys the lighting state on it.
 	 */
 	lightFacts = 0;
-	/** The lights that give light, and the hashes of each one's number and steps, sorted. */
-	private readonly litLights = new Set<Light>();
-	private readonly litHashes: number[] = [];
-	/** The installs of a sky layer so far, and the install that draws, or 0 for none. */
+	/** @internal The lights that give light. */
+	readonly litLights = new Set<Light>();
+	/** The installs of a sky layer so far. */
 	private skyLayerInstalls = 0;
-	private skyLayerKey = 0;
-	/** The lighting state's key, as of the change count `stateFacts`. */
-	private stateKey = '';
-	private stateFacts = -1;
+	/** @internal The install of the sky layer that draws, or 0 for none. */
+	skyLayerKey = 0;
 	/** @internal The objects and batches that come and go, which find a change of the scene as a whole. */
 	readonly composition = new SceneComposition();
-	/** The environment and the background's source that lit the scene last, or none. */
-	private litEnvironment: Environment | null = null;
-	private litBackground: unknown = null;
+	/** @internal The environment that lit the scene last, or none. */
+	litEnvironment: Environment | null = null;
+	/** @internal The background's source that lit the scene last, or none. */
+	litBackground: unknown = null;
 	/** The lighting report's and check's rules, once their module has loaded. */
 	private lighting: SceneLighting | undefined;
 	/** What the lighting check does, as the sketch's options set it. */
@@ -6337,36 +6308,6 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * @internal What lights the scene, as one key: each light that gives light, with its intensity
-	 * and main color in steps of half a doubling, the environment, the background's kind or source,
-	 * and the sky layer. A scene that comes back to the same lighting, as when a light turns off and
-	 * on again, comes back to the same key. Each light's number and steps hash into 32 bits, and the
-	 * hashes, sorted, hash again two ways, so the key does not hang on the order in which lights
-	 * came, and two states that differ share it by chance about once in 2^64. The key is made again
-	 * only after a change.
-	 */
-	get lightingState(): string {
-		if (this.stateFacts !== this.lightFacts) {
-			this.stateFacts = this.lightFacts;
-			const hashes = this.litHashes;
-			hashes.length = 0;
-			for (const light of this.litLights)
-				hashes.push(
-					mixKey(mixKey(light.litKey, light.intensityStep) ^ light.colorSteps, 0x27d4eb2f),
-				);
-			hashes.sort(byNumber);
-			let first = 0x811c9dc5;
-			let second = 0x9e3779b9;
-			for (const hash of hashes) {
-				first = mixKey(first ^ hash, 0x85ebca6b);
-				second = mixKey(second + hash, 0xc2b2ae35);
-			}
-			this.stateKey = `${hashes.length} ${first} ${second} ${sourceKey(this.litEnvironment)} ${sourceKey(this.litBackground)} ${this.skyLayerKey}`;
-		}
-		return this.stateKey;
-	}
-
-	/**
 	 * Draws an add-on's sky layer over the background, under every object: the top of a sky, such
 	 * as an aurora, a second layer of clouds or a space backdrop. The description is a feature
 	 * description ([Add-on feature descriptions](../features.md)): it names the feature and
@@ -6689,6 +6630,14 @@ export class Scene implements ViewHolder {
 	 */
 	get drawsSkyLayer(): boolean {
 		return this.skyLayerKey !== 0;
+	}
+
+	/**
+	 * @internal True while the background is a sky with clouds. Where the settings march the cloud
+	 * tier, its clouds blend over the sky, so they need HDR color as a sky layer does.
+	 */
+	get skyHasClouds(): boolean {
+		return this.sceneBackground?.clouds === true;
 	}
 
 	/**
