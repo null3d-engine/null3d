@@ -1598,6 +1598,15 @@ fn opacity_of(vertex_alpha: f32) -> f32 {
     return material_row.color.a * vertex_alpha;
 }
 
+/// Drops the fragment where `cut` holds. A build that cuts a surface out and fades its level drops
+/// through this one command in its shading and in its depth prepass's mask entry, so its text holds
+/// a single drop command, as Adreno 619 and 642L drivers need (see the one-drop shader def).
+fn drop_where(cut: bool) {
+    if cut {
+        discard;
+    }
+}
+
 /// The surface as the material's own values make it: its base color times the vertex color, its
 /// metalness, roughness and emissive light, and the normal of the input, with the material's
 /// texture maps in the builds that have them.
@@ -2791,9 +2800,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #else
     let cut_out = s.alpha < material_row.emissive.w;
 #endif
-    if cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
-        discard;
-    }
+    drop_where(cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)));
 #else
 #ifdef ALPHA_HASH
     if s.alpha < hash_threshold {
@@ -2923,9 +2930,7 @@ fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #else
     let cut_out = s.alpha < material_row.emissive.w;
 #endif
-    if cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
-        discard;
-    }
+    drop_where(cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)));
 #else
 #ifdef ALPHA_HASH
     if s.alpha < alpha_hash_threshold(hash_place) {
@@ -3233,9 +3238,7 @@ fn cut_out_share(in: VertexOut, front: bool) -> vec4f {
 #else
     load_cut_values(in);
 #endif
-    if cuts_a_sample(surface_alpha(surface_input(in, front)), in.clip.xy) {
-        discard;
-    }
+    drop_where(cuts_a_sample(surface_alpha(surface_input(in, front)), in.clip.xy));
     return vec4f(diffuse_share(material_row.surface));
 }
 #endif
