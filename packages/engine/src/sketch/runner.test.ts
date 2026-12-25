@@ -26,6 +26,7 @@ import { Post } from '../scene/post';
 import { boundsOf, Prefab } from '../scene/prefab';
 import { Render } from '../scene/render';
 import { Material, type MeshGeometry } from '../scene/resources';
+import type { ShaderPreloads } from '../scene/shader-preloads';
 import {
 	controlViews,
 	createControlBuffer,
@@ -63,6 +64,7 @@ import { taskEnded, taskStarted } from '../shared/task-pending';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import type { Tier } from '../shared/tier';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
+import type { AheadHost } from './builds-ahead';
 import * as aheadModule from './builds-ahead';
 import * as calibrationModule from './calibration';
 import {
@@ -5663,6 +5665,27 @@ describe('SketchRunner and quality presets', () => {
 		},
 		scaledBudget(30_000),
 	);
+
+	it("asks for a preset's soft shadow edges as it builds ahead, unless builds stall the frames", async () => {
+		const control = controlViews(createControlBuffer(false));
+		const { runner, stopDrawing } = await start(() => ({}), undefined, { control });
+		stopDrawing();
+		const { preloads, aheadHost } = runner as unknown as {
+			preloads: ShaderPreloads;
+			aheadHost(): AheadHost;
+		};
+		const asked = spyOn(preloads, 'setSoftSunUsable');
+		const host = aheadHost.call(runner);
+		const medium = presetSettings('medium');
+		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+		host.prepare(medium, 'medium');
+		expect(asked).not.toHaveBeenCalled();
+		Atomics.store(control.slots, Slot.BuildsAheadStall, 0);
+		host.prepare({ ...medium, softShadowSamples: 0 }, 'medium');
+		expect(asked).not.toHaveBeenCalled();
+		host.prepare(medium, 'medium');
+		expect(asked.mock.calls).toEqual([[true]]);
+	});
 
 	it(
 		"tells the calibration that a preset builds ahead until the thread that draws took the frame after its frame and built that preset's pipelines",
