@@ -519,18 +519,23 @@ export function compilerInputStamp(root: string): string {
 
 /** Where `bun run build` writes the Vite plugin's shader compiler and the record of its inputs. */
 const COMPILER_DIST = 'packages/vite-plugin/dist';
+/** The shader compiler's file in that folder. */
+const COMPILER_WASM_FILE = 'shader-compiler.wasm';
 
 /**
  * The message that names the Vite plugin's shader compiler in `root` when its record of inputs is
  * not the checkout's, or null when it is. The compiler embeds every shader, and `bun run shaders`
  * builds the engine's modules without it. After a shader change, custom materials would then
  * compile against the shaders of another build, whose inputs and bindings the engine no longer
- * gives, and draw wrong with no error. A published plugin ships its compiler in step with the
- * engine, and its version check refuses a mismatch, so a project that installs the packages needs
- * no check here.
+ * gives, and draw wrong with no error. A checkout that never built the compiler, as a size check's
+ * base builds only what the report measures, has none to be stale: a page that compiles a custom
+ * material then stops on the missing compiler by name. A published plugin ships its compiler in
+ * step with the engine, and its version check refuses a mismatch, so a project that installs the
+ * packages needs no check here.
  */
 export function compilerFromOtherSources(root: string): string | null {
 	if (!existsSync(join(root, COMPILER_WASM_CRATE, 'Cargo.toml'))) return null;
+	if (!existsSync(join(root, COMPILER_DIST, COMPILER_WASM_FILE))) return null;
 	const built = readCompilerStamp(join(root, COMPILER_DIST, COMPILER_STAMP_FILE));
 	if (built === compilerInputStamp(root)) return null;
 	return `the shader compiler of the Vite plugin in ${root} was built from other shader sources than this checkout holds, so custom materials would compile against another build's shaders. Run bun run build.`;

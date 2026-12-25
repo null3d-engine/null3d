@@ -83,6 +83,8 @@ export interface HostOptions {
 	 * asks for it, so the count of started pipelines does not grow when a switch builds it.
 	 */
 	heldAhead?: boolean;
+	/** The pipelines that start while the switch to each preset builds, beside any counted for it. */
+	startsAtSwitch?: Partial<Record<QualityPreset, number>>;
 	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
 	prebuilt?: readonly QualityPreset[];
 	/**
@@ -304,8 +306,10 @@ export function fakeCheckHost(options: HostOptions = {}) {
 				stalledSince = undefined;
 				if (stallsInSwitch.loses) losses++;
 			}
-			if (!built.has(to) && !options.heldAhead)
-				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
+			// Pipelines that frames counted for the switch started when those frames asked for them.
+			if (!built.has(to) && !options.heldAhead && options.switchPipelines?.[to] === undefined)
+				pipelines += PRESET_PIPELINES;
+			if (!built.has(to)) pipelines += options.startsAtSwitch?.[to] ?? 0;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
 			while (clock < builtAt) {
 				clock += FRAME_MS;

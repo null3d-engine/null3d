@@ -837,9 +837,15 @@ describe("the Vite plugin's shader compiler in a checkout", () => {
 		return root;
 	}
 
-	/** Writes the record that a compiler build leaves beside the compiler, naming `version`. */
-	function build(root: string, version = compilerInputStamp(root)): void {
+	/** Writes a compiler without the record of its inputs. */
+	function compiler(root: string): void {
 		mkdirSync(join(root, 'packages/vite-plugin/dist'), { recursive: true });
+		writeFileSync(join(root, 'packages/vite-plugin/dist/shader-compiler.wasm'), 'wasm');
+	}
+
+	/** Writes a compiler and the record that its build leaves beside it, naming `version`. */
+	function build(root: string, version = compilerInputStamp(root)): void {
+		compiler(root);
 		writeFileSync(
 			join(root, 'packages/vite-plugin/dist/shader-compiler.stamp.json'),
 			JSON.stringify({ format: 1, version }),
@@ -863,9 +869,16 @@ describe("the Vite plugin's shader compiler in a checkout", () => {
 
 	it('refuses a compiler that wrote no record, or a record of another format', () => {
 		const root = checkout();
+		compiler(root);
 		expect(compilerFromOtherSources(root)).toContain('Run bun run build.');
 		build(root, 'not a version');
 		expect(compilerFromOtherSources(root)).toContain('Run bun run build.');
+	});
+
+	it('passes a checkout that never built the compiler, as a size check base builds none', () => {
+		const root = checkout();
+		expect(compilerFromOtherSources(root)).toBeNull();
+		expect(() => refuseStaleCompiler(root)).not.toThrow();
 	});
 
 	it('asks nothing of a project that installs the plugin package', () => {

@@ -136,6 +136,15 @@ function settingsOf(report: SketchReport): QualitySettings {
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
 
+/** The stalls of the builds ahead that the page's stored note holds, or 0 without a note. */
+const storedStallsOf = (page: Page) =>
+	page.evaluate(() => {
+		for (const [key, value] of Object.entries(localStorage))
+			if (key.startsWith('null3d.builds-ahead-stall:'))
+				return (JSON.parse(value) as { stalls: number }).stalls;
+		return 0;
+	});
+
 /** The longest that the quality page may go without reporting a new step. */
 const STALL_MS = 30_000;
 
@@ -167,8 +176,12 @@ function reportFirstRun(
 	const rounds = presetCheck?.rounds.map(
 		(round) => `${round.preset} ${round.presentedFps}/${round.completedFps}`,
 	);
+	// Each switch's pipelines, and those of them that a stall held, after a slash.
+	const switches = presetCheck?.rounds
+		.slice(1)
+		.map((round) => `${round.preset} ${round.pipelines ?? '-'}/${round.held ?? 0}`);
 	console.log(
-		`a first run on ${gpu} ends at ${preset}: ${steps.join(', ')}; frames per second shown and finished: ${rounds?.join(', ')}, target ${presetCheck?.targetFps}`,
+		`a first run on ${gpu} ends at ${preset}: ${steps.join(', ')}; frames per second shown and finished: ${rounds?.join(', ')}, target ${presetCheck?.targetFps}; pipelines built and held at each switch: ${switches?.join(', ') || 'none'}`,
 	);
 }
 
@@ -456,11 +469,15 @@ test.describe('on a phone', () => {
 				// ahead, and Medium's switch builds its own pipelines. A GPU that compiles a pipeline at
 				// its first draw, as the software GPU does, stops the frames meanwhile, and once that
 				// leaves no room for a whole round in the time left, Medium gives none and Low stays.
+				// Such a stop during a build ahead is a stall: the frames that build ahead after it
+				// hold their pipelines, and each switch builds exactly those, and no others.
 				if (result.backgroundCompiles && !noRoom) {
 					expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
 					expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
-						rounds.slice(1).map(() => 0),
+						rounds.slice(1).map((round) => round.held ?? 0),
 					);
+					if (rounds.some((round) => round.held !== undefined))
+						expect(await storedStallsOf(page)).toBeGreaterThan(0);
 				} else {
 					expect(result.builtAhead).toBe(false);
 					const presets = rounds.map((round) => round.preset);
