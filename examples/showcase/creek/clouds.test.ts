@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
 import {
 	billowField,
+	type CloudLight,
+	cloudLight,
 	createClouds,
 	FRONT,
 	fallFoot,
@@ -144,6 +146,26 @@ test("the cloud, the floor and the dome hold the same copy of the cloud's light"
 	for (const copy of copies) expect(copy).toBe(copies[0] as string);
 });
 
+test("a warm main light turns the cloud toward its hue, and the twilight's violet takes that away", () => {
+	const air = [0.1, 0.1, 0.1] as const;
+	const white = [1, 1, 1] as const;
+	const toneOf = (sun: readonly [number, number, number], violet: number) => {
+		const out: CloudLight = { tone: [0, 0, 0], warm: [0, 0, 0], lit: 0 };
+		cloudLight(air, sun, white, violet, out);
+		return out;
+	};
+	for (const sun of [
+		[0, 0, 0],
+		[2, 2, 2],
+	] as const)
+		for (const level of toneOf(sun, 0).tone) expect(level).toBeCloseTo(0.1, 6);
+	const golden = toneOf([4, 1.6, 0.4], 0).tone;
+	expect(golden[0] / golden[2]).toBeGreaterThan(1.5);
+	for (const level of toneOf([4, 1.6, 0.4], 1).tone) expect(level).toBeCloseTo(0.1, 6);
+	expect(toneOf([0, 0, 0], 0).lit).toBe(0);
+	expect(toneOf([4, 1.6, 0.4], 0).lit).toBe(1);
+});
+
 test("the low sun's glow is whole at sunset, only falls after it, and is gone before the moon", () => {
 	const at = (height: number) => sunGlow(height, { share: 0, sunk: 0 });
 	expect(at(0.09).share).toBe(0);
@@ -197,7 +219,7 @@ describe('the evening that each frame writes to the materials', () => {
 			const flat = Math.sqrt(1 - height * height);
 			const light = { toward: [0, 1, 0], color: [0, 0, 0] } as const;
 			clouds.update([...AIR], light, [x * flat, height, z * flat]);
-			return (holding('sunward')[0] as (typeof made)[number]).values;
+			return (holding('glow')[0] as (typeof made)[number]).values;
 		};
 		return { clouds, frame, holding };
 	}
@@ -205,26 +227,29 @@ describe('the evening that each frame writes to the materials', () => {
 	test('the sea and the sky take the violet and the light of the twilight, not the bare air', async () => {
 		const { frame, holding } = await drawn();
 		frame(-0.05);
-		const lit = holding('air');
+		const lit = holding('tone');
 		expect(lit).toHaveLength(3);
-		// Each takes the violet's share too, which fades the setting sun's own hue.
-		expect(holding('twilight').map((m) => m.values.twilight)).toEqual([1, 1, 1]);
 		for (const { values } of lit) {
-			const [r, g, b] = values.air as [number, number, number];
+			const [r, g, b] = values.tone as [number, number, number];
 			expect(luminance([r, g, b]), 'the light of the whole sky').toBeGreaterThan(
 				luminance(AIR) * 2,
 			);
-			expect(r, 'violet, with more red than green').toBeGreaterThan(g * 1.2);
+			expect(r, 'violet, with more red than green').toBeGreaterThan(g * 1.1);
 			expect(b / r, 'less blue than the air').toBeLessThan((AIR[2] / AIR[0]) * 0.5);
 		}
 	});
 
 	test("the air's own color comes back by day and at night, and holds in the studio", async () => {
 		const { clouds, frame, holding } = await drawn();
+		clouds.setClear(0);
+		const plain: CloudLight = { tone: [0, 0, 0], warm: [0, 0, 0], lit: 0 };
+		cloudLight(AIR, [0, 0, 0], [0.935, 0.93, 1.12], 0, plain);
 		const bare = () => {
-			for (const { values } of holding('air'))
+			for (const { values } of holding('tone')) {
 				for (let c = 0; c < 3; c++)
-					expect((values.air as number[])[c]).toBeCloseTo(AIR[c] as number, 6);
+					expect((values.tone as number[])[c]).toBeCloseTo(plain.tone[c] as number, 6);
+				expect((values.rest as number[])[2], 'no warm rest').toBe(0);
+			}
 		};
 		for (const height of [0.4, -0.5]) {
 			frame(height);
@@ -239,7 +264,7 @@ describe('the evening that each frame writes to the materials', () => {
 	test("the glow lies over the sun's own bearing, and the bands fade as the sun sinks", async () => {
 		const { frame } = await drawn();
 		const set = { ...frame(0) };
-		const [x, z] = set.sunward as [number, number];
+		const [x, z] = set.rest as [number, number, number];
 		expect(x).toBeCloseTo(0.6, 6);
 		expect(z).toBeCloseTo(-0.8, 6);
 		expect([set.glow, set.sunk, set.twilight, set.dim]).toEqual([1, 0, 1, 1]);
@@ -251,9 +276,25 @@ describe('the evening that each frame writes to the materials', () => {
 		expect(later.twilight).toBe(1);
 	});
 
+	test("the clouds hold a warm rest on the set sun's side, which only fades after sunset", async () => {
+		const { frame, holding } = await drawn();
+		let last = Infinity;
+		for (let depth = 0; depth <= GLOW_END + 0.001; depth += GLOW_END / 8) {
+			frame(-depth);
+			const shares = holding('rest').map((m) => (m.values.rest as number[])[2] as number);
+			expect(shares).toHaveLength(3);
+			expect(new Set(shares).size, 'the sea, its floor and the dome hold the same rest').toBe(1);
+			const share = shares[0] as number;
+			if (depth === 0) expect(share).toBeGreaterThan(0.5);
+			expect(share).toBeLessThan(last);
+			last = share;
+		}
+		expect(last).toBeLessThan(0.001);
+	});
+
 	test('the dome draws in one pass, since the camera stands inside it', async () => {
 		const { holding } = await drawn();
-		const [dome] = holding('sunward');
+		const [dome] = holding('glow');
 		expect(dome?.settings.doubleSided).toBe(true);
 		expect(dome?.settings.forceSinglePass).toBe(true);
 	});

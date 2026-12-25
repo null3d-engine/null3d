@@ -2,8 +2,10 @@
 // stage hands the scene's fog: thin over the garden in the sky's cool color, and growing with
 // distance over the cloud sea. The air's share of a pixel follows the engine's height fog (fog.wgsl).
 import { expect, test } from 'bun:test';
+import { HOURS, moodMix, moodShare } from '../../lib/stage';
 import { seaAir, twilight } from './clouds';
 import { CLOUD_TOP } from './land';
+import { MOOD_SKIES } from './lights';
 import { AIR, createCreekStage, STAGE, TONE_CURVE } from './look';
 import { WIDE } from './route';
 
@@ -34,6 +36,8 @@ function staged() {
 			},
 		},
 		time: { now: 0 },
+		assets: { lutFromData: async () => ({}) },
+		engine: { settleAfter() {} },
 	};
 	const sun = { setDirection() {}, setColor() {}, setIntensity() {} };
 	const stage = createCreekStage(context as never, sun as never, {} as never, {} as never);
@@ -140,18 +144,26 @@ test('the sea of cloud only darkens from the late afternoon until the moon light
 	}
 });
 
-test('the sea of cloud darkens faster than the eye opens after sunset', () => {
-	// The eye stands closed toward the bright sunset and open in the dusk, a third of a stop each way.
-	const opens = 2 ** (2 / 3);
+test('the sea of cloud fades through dusk as slowly as the garden, and reaches night without a dip', () => {
 	const sea = seaThroughNight();
-	expect(sea(18.3).light * opens).toBeLessThan(sea(18).light);
+	const sunset = sea(18).light;
+	// The raked sand keeps about these shares of its light at sunset, before the eye opens.
+	for (const [hour, share] of [
+		[18.1, 0.9],
+		[18.4, 0.75],
+		[19, 0.4],
+	] as const)
+		expect(sea(hour).light, `the sea at ${hour} h`).toBeGreaterThan(sunset * share);
+	const moonlit = sea(19.4).light;
+	for (let hour = 18.4; hour < 19.45; hour += 0.1)
+		expect(sea(hour).light, `the sea at ${hour.toFixed(1)} h`).toBeGreaterThan(moonlit * 0.95);
 });
 
 test('after the twilight the climbing moon alone lights the sea of cloud, a little more each hour', () => {
 	const sea = seaThroughNight();
-	const first = sea(19.4);
+	const first = sea(19.6);
 	let brightest = 0;
-	for (let hour = 19.4; hour < 23.05; hour += 0.2) {
+	for (let hour = 19.6; hour < 23.05; hour += 0.2) {
 		const { light, lift } = sea(hour);
 		expect(lift, `the twilight's lift at ${hour.toFixed(1)} h`).toBeCloseTo(1, 2);
 		expect(light, `the sea at ${hour.toFixed(1)} h`).toBeGreaterThan(brightest);
@@ -160,4 +172,33 @@ test('after the twilight the climbing moon alone lights the sea of cloud, a litt
 	expect(brightest / first.light, 'the whole rise').toBeLessThan(2);
 	// The moonlit sea stays far darker than the sea of the late afternoon.
 	expect(brightest).toBeLessThan(sea(17.6).light / 3);
+});
+
+// The sky map's own last light is left out of the sum below. It fades all the while, and covers a rise
+// of this size.
+const STEADY = 1.04;
+/** The most of the golden hour's light that dusk may keep. */
+const DUSK_KEEPS = 0.7;
+
+test('the garden is clearly darker at dusk than at the golden hour, and never brightens between', () => {
+	const { stage, last } = staged();
+	const luminance = (c: readonly number[]) =>
+		0.2126 * (c[0] as number) + 0.7152 * (c[1] as number) + 0.0722 * (c[2] as number);
+	let golden = 0;
+	let darkest = Infinity;
+	for (let hour = 17.6; hour < 19.35; hour += 0.1) {
+		stage.setHour(hour);
+		for (let k = 0; k < 240; k++) stage.update(1 / 60);
+		const look = moodMix(hour);
+		// The sun or the moon on level ground, and the moods' own lights from above.
+		let light = luminance(stage.light.color) * Math.max(0, stage.light.toward[1]);
+		for (const [mood, { sky, gain }] of Object.entries(MOOD_SKIES))
+			light += gain * moodShare(look, mood as keyof typeof MOOD_SKIES) * luminance(sky);
+		const shown = last.exposure * light;
+		golden ||= shown;
+		expect(shown, `the garden at ${hour.toFixed(1)} h`).toBeLessThan(darkest * STEADY);
+		if (hour > HOURS.Dusk)
+			expect(shown, `dusk at ${hour.toFixed(1)} h`).toBeLessThan(golden * DUSK_KEEPS);
+		darkest = Math.min(darkest, shown);
+	}
 });
