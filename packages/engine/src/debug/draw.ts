@@ -401,7 +401,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	/**
 	 * Sets the core's debug view, which the next recorded frame draws, and then runs `shown`. A view
 	 * whose shaders the thread that draws lacks waits for them first. When they do not load, the
-	 * view stays as it is and the error is reported. A later call for the view loads them again.
+	 * view stays as it is and the error is reported. A later call for the view asks for them again.
 	 */
 	private setView(code: number, shown?: () => void): void {
 		if (this.ended) return;
