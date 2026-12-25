@@ -6,6 +6,7 @@
 // frame only steps their emitters. `fall.ts` places the emitters along the fall's path.
 import type { ParticleWindField, ShaderOptions, SketchContext, Texture } from '@null3d/engine';
 import type { ParticleSystem, ParticleSystemOptions } from '@null3d/particles';
+import { error } from './error';
 import {
 	APRON,
 	checkFallSheet,
@@ -20,6 +21,7 @@ import {
 	type WaterfallMesh,
 } from './fall';
 import fallShader from './fall.wgsl';
+import type { WaterLip } from './lip';
 import type { WaterPoint } from './shape';
 
 /** The current at the lip that a fall takes when the caller gives none, in meters a second. */
@@ -70,11 +72,7 @@ export type WaterfallMaterialOptions = Omit<
  *
  * @category api/water
  */
-export interface WaterfallOptions {
-	/** The middle of the lip, where the river's surface ends and the water falls, as [x, z] in meters. */
-	readonly lip: WaterPoint;
-	/** The way the water runs over the lip, as [x, z]. Its length does not matter. */
-	readonly direction: WaterPoint;
+export interface WaterfallOptions extends WaterLip {
 	/** Half the river's width at the lip, in meters. */
 	readonly halfWidth: number;
 	/** The height of the water's surface at the lip, in meters. It is 0 by default. */
@@ -105,10 +103,9 @@ export interface WaterfallOptions {
 	 */
 	readonly narrow?: number;
 	/**
-	 * How far upstream of the lip the fall's water starts, lying on the river's surface, in meters.
-	 * There it fades in at uneven distances and takes the place of the river's own surface, so the
-	 * river's square end at the lip is covered and the water runs into the fall with no straight
-	 * edge. Give the reach of the broken water before the brink. It is 1 by default.
+	 * How far upstream of the lip the fall's sheet lies on the river's surface, in meters. Its clear
+	 * water thickens from nothing at about 0.7 of that way to its own color at the edge. A long one
+	 * hides the river's bed before the edge. It is 0.4 by default.
 	 */
 	readonly apron?: number;
 	/**
@@ -199,13 +196,6 @@ export interface Waterfall {
 interface Emitter {
 	readonly system: ParticleSystem;
 	readonly rate: number;
-}
-
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
 }
 
 /** A spray or mist amount, or an error that says what it must be. */
@@ -308,6 +298,7 @@ export async function createWaterfall(
 		spread: options.spread ?? SPREAD,
 		...(options.narrow !== undefined && { narrow: options.narrow }),
 		apron: options.apron ?? APRON,
+		...(options.lipForm && { lipForm: options.lipForm }),
 		...(options.mesh && { mesh: options.mesh }),
 	};
 	checkFallSheet(sheet);
@@ -357,7 +348,7 @@ export async function createWaterfall(
 			stonesA: stones.slice(0, 4) as [number, number, number, number],
 			stonesB: stones.slice(4) as [number, number, number, number],
 			softness: SOFTNESS,
-			apron: (sheet.apron ?? APRON) / speed,
+			apron: sheet.apron ?? APRON,
 			halfWidth: sheet.halfWidth,
 			gather: Math.min((sheet.narrow ?? NARROW) / NARROW, 1),
 			fadeBelow: sink,
