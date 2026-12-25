@@ -332,8 +332,9 @@ export interface EngineOptions {
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. Without it, the quality preset
 	 * sets the mode: FXAA on Low, MSAA from Medium up. A phone or tablet with full WebGPU and
-	 * transient attachments takes MSAA on Low too, and one without them always takes FXAA on
-	 * WebGPU. The mode stays fixed while the engine runs. Another value fails with E1213.
+	 * transient attachments takes MSAA on Low too, until a frame copies its scene in the middle, and
+	 * one without them always takes FXAA on WebGPU. A mode that the page gives stays fixed while
+	 * the engine runs. Another value fails with E1213.
 	 */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
@@ -957,7 +958,8 @@ export interface EngineQuality {
 	readonly preset: QualityPreset;
 	/**
 	 * The anti-aliasing mode that the frames draw with. It can differ from the mode that the page
-	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA.
+	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA, and one
+	 * that keeps them in tile memory draws Low with FXAA once a frame copies its scene.
 	 */
 	readonly antialias: 'none' | 'fxaa' | 'msaa';
 	/**
@@ -3846,6 +3848,7 @@ async function startEngine(
 				Slot.Paused,
 				Slot.JobsReady,
 				Slot.PipelinesBuilt,
+				Slot.FramePipelinesBuilt,
 			])
 				notifySlot(slots, slot, threads?.sketch?.handle);
 			await localDrawing?.stop();
@@ -4142,14 +4145,15 @@ async function startEngine(
 			lowestAllowed &&
 			(switches.lowestTier === 'lowest' ||
 				(switches.preset === undefined && crashLowest(history.crashed)));
+		const antialias = antialiasChoice(
+			kind,
+			tier,
+			report.webgpu.transientAttachments,
+			pageSettings.antialias,
+		);
 		const optionsAfterTier = {
 			...pageSettings,
-			antialias: antialiasChoice(
-				kind,
-				tier,
-				report.webgpu.transientAttachments,
-				pageSettings.antialias,
-			),
+			antialias,
 			gpuOcclusion,
 			governor: governorRuns(kind, startLowest),
 		};
@@ -4183,6 +4187,7 @@ async function startEngine(
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
+			msaaUntilSceneCopy: pageSettings.antialias === undefined && antialias === 'msaa',
 		};
 		mode = {
 			build,
@@ -5093,6 +5098,7 @@ async function startEngine(
 						warmUpMs: reader.warmUpMs,
 						firstDrawMs: reader.firstDrawMs,
 						firstFramePipelines: reader.firstFramePipelines,
+						firstFrameSkippedDraws: reader.firstFrameSkippedDraws,
 						firstFramePreset,
 						drawingStart: drawingStartFigures(reader),
 					},

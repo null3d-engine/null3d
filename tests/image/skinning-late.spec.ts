@@ -67,3 +67,19 @@ for (const { tier, query } of TIERS)
 		expect(differentShare(after, empty, CHANNEL)).toBeGreaterThan(0.01);
 		expect(differentShare(after, expected, CHANNEL)).toBeLessThanOrEqual(MAX_DIFFERENT);
 	});
+
+for (const { tier, query } of TIERS)
+	test(`skinned meshes with a full shader keep drawing as the clouds' shadows turn on, on ${tier}`, async ({
+		page,
+	}) => {
+		const { result } = await load(page, `${query}&full&clouds`);
+		expect(result.tier).toBe(tier);
+		expect(result.acrossSkippedDraws).toBe(0);
+		const before = Buffer.from(result.before, 'base64');
+		const after = Buffer.from(result.after, 'base64');
+		const empty = new Uint8Array(before.length);
+		const background = Uint8Array.from(before.subarray(0, 4));
+		for (let i = 0; i < empty.length; i += 4) empty.set(background, i);
+		expect(differentShare(before, empty, CHANNEL)).toBeGreaterThan(0.01);
+		expect(differentShare(after, before, CHANNEL)).toBe(0);
+	});

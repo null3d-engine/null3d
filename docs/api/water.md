@@ -146,7 +146,7 @@ the bed at a point, and the current there.
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
 | `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. Without one, the cadence holds whatever the view does |
-| `wind` | A wind field's `texture`, `size` and `air` | None | The wind that lifts the surface's short waves and carries their crests. The surface reads it once for each vertex |
+| `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
 
@@ -193,7 +193,7 @@ reach trails further in proportion to its radius.
 
 ## Wind on the surface
 
-Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
+Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a long, low swell under the air and shifts its crest with the gust. The surface works out the [steady field](wind.md#what-the-field-is) once for each vertex. So the swell answers the wind, its swirl and its gusts, but no push and no wake, which only the grid holds.
 
 ```ts
 import { createWind } from '@null3d/wind';
@@ -209,7 +209,7 @@ return {
 };
 ```
 
-`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout. A surface that names no field still declares the field's textures, which it never reads.
+`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout and answers `steadyAt`, the steady air at a place. `surfaceHeight` and the view from under the water use that answer, so they follow the surface that the wind lifts. The shader reads `air` at half precision, so a field of your own should round its settings in the same way. A surface that names no field still declares the field's textures, which it never reads.
 
 `waveAmplitude` scales the lift that the wind gives the surface, along with the long waves. A slow stream can therefore keep a nearly flat surface, with fine ripples. Its wind field still moves the plants and the leaves around it.
 
@@ -259,8 +259,26 @@ It follows the camera, so the reflection draws in every frame while the view mov
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
 A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
-and `out` takes the height and the current. The lists carry the fractions, so the call allocates
+and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
+factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions, so the call allocates
 nothing.
+
+The height is exact at the mesh's vertices. Between two vertices the surface draws a flat triangle,
+which cuts across the short waves. So a buoy can stand a little above or below the drawn water. A
+finer `mesh` closes that gap, and a smaller `waveAmplitude` shrinks it in proportion:
+
+| Meters between vertices, `cell` or `step` | Usual gap at `waveAmplitude` 1 | 95% of places stay within |
+|---|---|---|
+| 2, the default | 15 mm | 43 mm |
+| 1 | 9 mm | 26 mm |
+| 0.5 | 3 mm | 9 mm |
+| 0.25 | 1 mm | 3 mm |
+
+Half the spacing makes four times the triangles, so give a fine mesh to a small body, or to one that
+the view comes close to. The table's river also gets more sections `across` it at each step.
+
+A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
+between the drawn water and the waterline. A finer mesh makes the wedge thinner, by the table above.
 
 ## The tint of the water
 
@@ -560,6 +578,10 @@ near the eye and spends its vertices far away.
   move their vertices in the shader. The engine plans no levels for them.
 - **Transmission.** The surface lets light through, so the engine copies the scene's colors in the
   frame that the water draws. The water draws both faces.
+- **See-through things behind the water.** That copy holds the opaque scene only. Blended clouds, mist
+  and particles are missing from what shows through the water, and the water hides them. A river's
+  end that hangs over open air shows as a flat strip against the clouds. Let the bed reach out under
+  the last row of the river.
 - **Nothing before its first use.** A page that never creates water downloads none of the add-on.
 - **A waterfall.** It draws one blended mesh, a closed column of just over 2,000 triangles at the
   default detail. For a fall 2.5 m wide that drops 10 m, each of its particle systems holds a few
