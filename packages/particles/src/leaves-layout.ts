@@ -34,6 +34,7 @@ export const H_GUST_AT = 66;
 export const H_LEAF_AT = 67;
 export const H_ACTIVE_AT = 68;
 export const H_HEAD_AT = 69;
+export const H_PAST = 70;
 export const HEADER = 72;
 
 /** The numbers of a water, a crown, a color, a stone, a square of the gusts' map and a leaf. */
@@ -52,3 +53,5 @@ export const ROW_SIZES = 7;
 export const ROW_COLORS = 10;
 /** The steps in each second of the sketch. */
 export const RATE = 30;
+/** The steps after which their count starts again, so that a 32-bit float holds each one. */
+export const ROUND = 1_048_576;

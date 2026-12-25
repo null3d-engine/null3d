@@ -18,7 +18,8 @@ pub const H_SIZE: usize = 4;
 pub const H_SIDE: usize = 6;
 pub const H_CORNER: usize = 7;
 pub const H_CELL: usize = 9;
-/// The step that the leaves are ready for, which is the first one that the sketch asks for.
+/// The step that the leaves are ready for, which is the first one that the sketch asks for. Steps
+/// count from the start of a round.
 pub const H_FIRST: usize = 10;
 /// How many crowns and stones the lists hold.
 pub const H_CROWNS: usize = 11;
@@ -33,7 +34,7 @@ pub const H_FALL: usize = 16;
 pub const H_RISE: usize = 17;
 /// The height under which a leaf is lost.
 pub const H_LOST: usize = 18;
-/// The step that the leaves stand at, counted from the sketch's start.
+/// The step that the leaves stand at.
 pub const H_STEP: usize = 19;
 /// The leaves in use as the active list counts them.
 pub const H_ACTIVE: usize = 20;
@@ -55,6 +56,8 @@ pub const H_LEAF_AT: usize = 67;
 pub const H_ACTIVE_AT: usize = 68;
 /// The first leaf that lies in each cell of the ground, counted from 1.
 pub const H_HEAD_AT: usize = 69;
+/// The rounds of steps that are over since the sketch's start.
+pub const H_PAST: usize = 70;
 /// The length of the header. The lists follow it.
 #[cfg(test)]
 pub const HEADER: usize = 72;
@@ -85,11 +88,12 @@ pub const L_LAST_TURN: usize = 13;
 /// What the leaf does, and the step since which it does it.
 pub const L_STATE: usize = 17;
 pub const L_SINCE: usize = 18;
-/// Its length, its color, and how many leaves deep the pile under it is.
+/// Its length, its color, and the height in a pile that it lies in, counted in leaves from 0.
 pub const L_SIZE: usize = 19;
 pub const L_COLOR: usize = 20;
 pub const L_LAYER: usize = 23;
-/// The strongest wind that the ordinary air brought to the ground at its birth, in meters a second.
+/// The strongest wind that the ordinary air brought to the ground as the leaf came to rest, in meters
+/// a second.
 pub const L_GRIP: usize = 24;
 /// Its own random number from 0 to 1.
 pub const L_CHANCE: usize = 25;

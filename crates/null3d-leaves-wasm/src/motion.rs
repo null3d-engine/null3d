@@ -12,6 +12,9 @@ use crate::math::*;
 pub const RATE: f64 = 30.0;
 /// The length of a step, in seconds.
 pub const STEP: f32 = 1.0 / 30.0;
+/// The steps in a round. The step count starts again after each round, so its 32-bit float holds
+/// every whole step however long the sketch runs.
+pub const ROUND: f32 = 1_048_576.0;
 
 /// What a leaf does. A leaf out of use waits to fall, and a lying one costs no work in a step.
 pub const FREE: f32 = 0.0;
@@ -68,12 +71,14 @@ const LOOSE_GRIP: f32 = 0.1;
 const FIRM_GRIP: f32 = 12.0;
 /// How far a leaf slips off a stone in one step, in meters.
 const STONE_SLIP: f32 = 0.04;
-/// The slope that a leaf slides down on its own.
+/// The slope that a leaf slides down on its own, and the least height that it loses in each step
+/// while it gets anywhere, in meters.
 const STEEP: f32 = 0.8;
+const GETS_DOWN: f32 = 0.002;
 /// How much higher each leaf of a pile lies than the one under it, in meters.
 const PILED: f32 = 0.006;
-/// The most leaves under a leaf that still raise it.
-const DEEPEST: f32 = 6.0;
+/// The height that the top leaf of the deepest pile lies in, counted in leaves.
+pub const DEEPEST: f32 = 6.0;
 /// How much of the current a full shelter takes away, and how fast the water draws a leaf into it,
 /// in meters a second.
 const SLACK: f32 = 0.92;
@@ -256,11 +261,17 @@ fn head(block: &[f32], x: f32, z: f32) -> Option<usize> {
     Some(block[H_HEAD_AT] as usize + sample)
 }
 
-/// Lays a leaf down on what lies there: on the ground, or on the pile of leaves that it touches.
+/// The lowest height, counted in leaves, that no leaf touching this one lies in. It is over the
+/// deepest pile's top where every height is taken.
+fn free_layer(block: &[f32], l: &Leaf) -> f32 {
+    let mut taken = 0u8;
+    touching(block, l, |_, layer| taken |= 1 << layer as u8);
+    ((!taken).trailing_zeros() as f32).min(DEEPEST + 1.0)
+}
+
+/// Lays a leaf down where it is, in the lowest height that the leaves it touches leave free.
 pub fn lay_down(block: &mut [f32], leaf: usize, l: &mut Leaf) {
-    let mut under = 0.0f32;
-    touching(block, l, |_, other| under = under.max(other + 1.0));
-    l[L_LAYER] = under;
+    l[L_LAYER] = free_layer(block, l);
     let (x, z) = (l[L_PLACE], l[L_PLACE + 2]);
     if let Some(head) = head(block, x, z) {
         l[L_NEXT] = block[head];
@@ -270,7 +281,7 @@ pub fn lay_down(block: &mut [f32], leaf: usize, l: &mut Leaf) {
 }
 
 /// Takes a leaf off the ground.
-fn take_up(block: &mut [f32], leaf: usize, l: &Leaf) {
+pub fn take_up(block: &mut [f32], leaf: usize, l: &Leaf) {
     let (x, z) = (l[L_PLACE], l[L_PLACE + 2]);
     fill(block, x, z, -1.0);
     let Some(mut at) = head(block, x, z) else {
@@ -333,7 +344,7 @@ pub fn activate(block: &mut [f32], leaf: usize) {
 /// that lies on others leans more.
 pub fn lying_turn(slope: [f32; 2], chance: f32, layer: f32) -> Quat {
     let heading = chance * 97.0;
-    let lean = 0.05 + (0.2 + 0.07 * layer.min(DEEPEST)) * (chance * 31.0).fract();
+    let lean = 0.05 + (0.2 + 0.07 * layer) * (chance * 31.0).fract();
     let way = chance * 61.0;
     let normal = unit([
         -slope[0] + lean * way.cos(),
@@ -345,7 +356,7 @@ pub fn lying_turn(slope: [f32; 2], chance: f32, layer: f32) -> Quat {
 
 /// The place that a leaf lies in, over the leaves under it.
 fn lying_place(block: &[f32], l: &Leaf, ground: Ground) -> V3 {
-    let y = ground.y + block[H_RISE] + l[L_LAYER].min(DEEPEST) * PILED;
+    let y = ground.y + block[H_RISE] + l[L_LAYER] * PILED;
     [l[L_PLACE], y, l[L_PLACE + 2]]
 }
 
@@ -411,19 +422,21 @@ pub fn born(block: &[f32], leaf: usize, step: f32) -> Leaf {
         let fresh = block[color + n];
         l[L_COLOR + n] = (fresh + (DRY[n] - fresh) * dried) * shade;
     }
-    // Litter lies where the ordinary wind has left it, so only a stronger one lifts it.
-    l[L_GRIP] = Air::at(block, f64::from(step) / RATE).ordinary();
     l[L_CHANCE] = own;
     l[L_BIRTH] = step;
     enter(&mut l, AIR, step);
     l
 }
 
-/// Lays a leaf down where it is, to turn into the pose that it lies in.
-fn settle(block: &mut [f32], leaf: usize, l: &mut Leaf, step: f32) {
+/// Lays a leaf down where it is, to turn into the pose that it lies in. Under a pile with no height
+/// left for it, the leaf shrinks away instead. The leaf lies where the ordinary wind has left it, so
+/// only a stronger one lifts it.
+fn settle(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32) {
     lay_down(block, leaf, l);
     set(l, L_SPEED, [0.0; 3]);
-    enter(l, SETTLE, step);
+    l[L_GRIP] = air.ordinary();
+    let fits = l[L_LAYER] <= DEEPEST;
+    enter(l, if fits { SETTLE } else { SINK }, step);
 }
 
 /// Keeps a leaf out of the stone beside it. A leaf stays on top of a stone whose surface has a map,
@@ -483,7 +496,7 @@ fn air_turn(l: &Leaf, t: f64) -> (Quat, [f32; 2], f32) {
 /// Moves one leaf by a step. `force` scales the wind that pushes the leaves along the ground.
 pub fn advance(block: &mut [f32], air: &Air, leaf: usize, step: f32, force: f32) {
     let mut l = read(block, leaf);
-    let t = f64::from(step) / RATE;
+    let t = steps(block, step) / RATE;
     let [x, y, z] = v3(&l, L_PLACE);
     let turn = quat(&l, L_TURN);
     set(&mut l, L_LAST_PLACE, [x, y, z]);
@@ -628,12 +641,14 @@ fn slide(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32, for
             let held = climbs * (slope / STEEP).min(1.0);
             want = [want[0] - up[0] * held, want[1] - up[1] * held];
         }
-        if slope > STEEP {
+        // In a crease the leaf slides from side to side and gets no lower, so it stays there.
+        if slope > STEEP && l[L_TRIES] <= MOST_TRIES {
             want = [want[0] - up[0] * 0.8, want[1] - up[1] * 0.8];
         }
     }
     let resting = want == [0.0, 0.0];
-    if resting && l[L_TRIES] < MOST_TRIES && room(block, x, z, SPOT) <= 0.0 {
+    let full = || room(block, x, z, SPOT) <= 0.0 || free_layer(block, l) > DEEPEST;
+    if resting && l[L_TRIES] < MOST_TRIES && full() {
         // The spot is full, so the leaf goes on to the emptiest one beside it.
         l[L_TRIES] += 1.0;
         let first = (l[L_CHANCE] * 8.0) as usize;
@@ -660,7 +675,7 @@ fn slide(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32, for
     }
     let speed = (l[L_SPEED].powi(2) + l[L_SPEED + 2].powi(2)).sqrt();
     if want == [0.0, 0.0] && speed < 0.05 {
-        settle(block, leaf, l, step);
+        settle(block, air, leaf, l, step);
         return;
     }
     l[L_PLACE] = x + l[L_SPEED] * STEP;
@@ -676,7 +691,7 @@ fn slide(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32, for
         set(l, L_SPEED, [0.0; 3]);
         l[L_TRIES] += 1.0;
         if l[L_TRIES] > MOST_TRIES {
-            settle(block, leaf, l, step);
+            settle(block, air, leaf, l, step);
         }
         return;
     }
@@ -687,6 +702,9 @@ fn slide(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32, for
         return;
     }
     l[L_PLACE + 1] = low;
+    if slope > STEEP && low > y - GETS_DOWN {
+        l[L_TRIES] += 1.0;
+    }
     // A sliding leaf keeps low, and turns with the way it goes.
     let rolls = lying_turn(
         next.map_or([0.0; 2], |next| next.slope),
@@ -978,12 +996,33 @@ pub fn rest(block: &[f32], l: &Leaf) -> Option<(V3, Quat)> {
     ))
 }
 
+/// The steps from the sketch's start to a step of the round.
+pub fn steps(block: &[f32], step: f32) -> f64 {
+    f64::from(block[H_PAST]) * f64::from(ROUND) + f64::from(step)
+}
+
+/// Starts the next round of the step count once this one is over.
+fn turn_over(block: &mut [f32]) {
+    if block[H_STEP] < ROUND {
+        return;
+    }
+    block[H_PAST] += 1.0;
+    block[H_STEP] -= ROUND;
+    block[H_FIRST] -= ROUND;
+    for leaf in 0..block[H_COUNT] as usize {
+        let at = leaf_at(block, leaf);
+        block[at + L_SINCE] -= ROUND;
+        block[at + L_BIRTH] -= ROUND;
+    }
+}
+
 /// Runs one step of the leaves' life. The steps before the first one scatter the leaves first,
 /// and then let them live as in any later step.
 pub fn step(block: &mut [f32]) {
+    turn_over(block);
     let step = block[H_STEP] + 1.0;
     block[H_STEP] = step;
-    let air = Air::at(block, f64::from(step) / RATE);
+    let air = Air::at(block, steps(block, step) / RATE);
     let scatter = step - block[H_FIRST] + WARM_STEPS;
     if scatter <= 0.0 {
         // The strong wind drives the leaves together, and the calm after it lays them down.
@@ -1087,7 +1126,7 @@ fn trim(block: &mut [f32], step: f32) {
         } else {
             if l[L_STATE] == FLOAT {
                 fill(block, l[L_PLACE], l[L_PLACE + 2], -1.0);
-            } else if l[L_STATE] == SETTLE {
+            } else if matches!(l[L_STATE], SETTLE | SINK) {
                 take_up(block, leaf as usize, &l);
             }
             l[L_STATE] = FREE;

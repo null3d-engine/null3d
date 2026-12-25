@@ -11,6 +11,7 @@ import {
 	type ColorInput,
 	color,
 	defineFeature,
+	type FeatureHandle,
 	FeatureHost,
 	type InstanceBatch,
 	type Material,
@@ -18,7 +19,7 @@ import {
 	runTask,
 	type SketchContext,
 } from '@null3d/engine';
-import { LEVEL_ERRORS, type LeafShape, leafMesh, SHADOW_ERROR } from './leaf-mesh';
+import { LEVEL_ERRORS, type LeafShape, leafMesh } from './leaf-mesh';
 import * as L from './leaves-layout';
 import { LEAVES_TASK, type LeavesExports, type StartedLeaves } from './leaves-task';
 import { BAD_OPTION, DESTROYED, leavesError, NAMESPACE } from './namespace';
@@ -206,12 +207,20 @@ export interface Leaves {
 /** How far from the camera the leaves draw on each preset, from Low to Ultra, in meters. */
 const PRESET_DISTANCE = [30, 45, 70, 100] as const;
 /** How far from the camera the leaves in motion cast shadows on each preset, in meters. */
-const PRESET_SHADOWS = [5, 7, 10, 14] as const;
+const PRESET_SHADOWS = [4, 5, 7, 10] as const;
 /**
  * How far from the camera the leaves at rest cast shadows on each preset, in meters. Such a shadow
  * lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
  */
 const PRESET_RESTING_SHADOWS = [2, 2.5, 3, 4] as const;
+/** The distances of the preset in use, which all leaves of a sketch share. */
+interface Distances {
+	readonly host: FeatureHost;
+	readonly feature: FeatureHandle;
+	/** The sets of leaves that read them. */
+	sets: number;
+}
+const DISTANCES = new WeakMap<object, Distances>();
 /** The share of a leaf's soft light that goes through to its other side, as measured leaves pass. */
 const THROUGH = 0.4;
 /** The meters between two samples of the ground, where the options name no number. */
@@ -240,11 +249,17 @@ function check(o: LeavesOptions): void {
 			isPlace(crown.at) && isNumber(crown.radius) && crown.radius > 0,
 			'needs an `at` of three numbers and a `radius` above 0 for each crown in `from`.',
 		);
+	for (const { colors } of [o, ...o.from])
+		need(colors === undefined || colors.length > 0, 'got `colors` with no color in it.');
 	need(
 		typeof o.ground?.height === 'function' && isNumber(o.ground.size) && o.ground.size > 0,
 		'needs `ground` with a `size` above 0 and a `height` function.',
 	);
-	const { samples } = o.ground;
+	const { center, samples } = o.ground;
+	need(
+		center === undefined || (center.length === 2 && center.every(isNumber)),
+		`got ground.center ${center}, not two numbers.`,
+	);
 	need(
 		samples === undefined || (Number.isInteger(samples) && samples >= 16 && samples <= 512),
 		`got ground.samples ${samples}, not a whole number from 16 to 512.`,
@@ -257,7 +272,7 @@ function check(o: LeavesOptions): void {
 			value === undefined || (Number.isInteger(value) && value > 0 && value <= most),
 			`got ${name} ${value}, not a whole number from 1 to ${most}.`,
 		);
-	for (const name of ['rate', 'fall', 'rise', 'seed'] as const)
+	for (const name of ['rate', 'rise', 'seed'] as const)
 		need(
 			o[name] === undefined || (isNumber(o[name]) && o[name] >= 0),
 			`got ${name} ${o[name]}, not a number of 0 or more.`,
@@ -274,11 +289,11 @@ function check(o: LeavesOptions): void {
 		o.dry === undefined || (isNumber(o.dry) && o.dry >= 0 && o.dry <= 1),
 		`got dry ${o.dry}, not a number from 0 to 1.`,
 	);
-	need(
-		o.detail === undefined || (isNumber(o.detail) && o.detail > 0),
-		`got detail ${o.detail}, not a number above 0.`,
-	);
-	need(o.colors === undefined || o.colors.length > 0, 'got `colors` with no color in it.');
+	for (const name of ['fall', 'detail'] as const)
+		need(
+			o[name] === undefined || (isNumber(o[name]) && o[name] > 0),
+			`got ${name} ${o[name]}, not a number above 0.`,
+		);
 	for (const water of listOf(o.water))
 		need(
 			isNumber(water.level) && Array.isArray(water.bodies),
@@ -291,7 +306,7 @@ function check(o: LeavesOptions): void {
 		);
 }
 
-/** Lays out the block that the module works on: the header, the lists and the maps. */
+/** Lays out the block that the module works on, for leaves that lie as they are at step `first`. */
 export function leavesBlock(o: LeavesOptions, first: number): Float32Array<ArrayBuffer> {
 	const { ground, from, stones = [] } = o;
 	const waters = listOf(o.water);
@@ -336,7 +351,8 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 	block[L.H_SIDE] = side;
 	block.set(corner, L.H_CORNER);
 	block[L.H_CELL] = cell;
-	block[L.H_FIRST] = first;
+	block[L.H_PAST] = Math.floor(first / L.ROUND);
+	block[L.H_FIRST] = first % L.ROUND;
 	block[L.H_CROWNS] = from.length;
 	block[L.H_STONES] = stones.length;
 	block.set(o.shade ?? [0.55, 0.95], L.H_SHADE);
@@ -438,6 +454,43 @@ export function writeLeafAir(block: Float32Array, wind: LeafWind | undefined): v
 	copy(air.sent, 0, block, SENT, 4);
 }
 
+/** The distances for one more set of leaves. The first set of a sketch registers them. */
+function takeDistances(ctx: SketchContext): Distances {
+	let shared = DISTANCES.get(ctx.quality);
+	if (!shared) {
+		const host = new FeatureHost({
+			quality: ctx.quality,
+			tier: ctx.engine.capabilities.tier,
+			page: ctx.page,
+			namespace: NAMESPACE,
+		});
+		const feature = host.add(
+			defineFeature({
+				name: 'leaves',
+				settings: {
+					drawDistance: { presets: PRESET_DISTANCE, values: { min: 1, max: 10_000 } },
+					shadowDistance: { presets: PRESET_SHADOWS, values: { min: 0, max: 10_000 } },
+					restingShadowDistance: {
+						presets: PRESET_RESTING_SHADOWS,
+						values: { min: 0, max: 10_000 },
+					},
+				},
+			}),
+		);
+		shared = { host, feature, sets: 0 };
+		DISTANCES.set(ctx.quality, shared);
+	}
+	shared.sets++;
+	return shared;
+}
+
+/** Gives the distances back. They go with the sketch's last set of leaves. */
+function leaveDistances(ctx: SketchContext, shared: Distances): void {
+	if (--shared.sets > 0) return;
+	DISTANCES.delete(ctx.quality);
+	shared.host.destroy();
+}
+
 /**
  * Makes leaves that fall, settle and move on. The promise resolves once the leaves lie as a day's
  * wind would leave them, which a worker works out beside the rest of a page's setup.
@@ -459,15 +512,41 @@ export function writeLeafAir(block: Float32Array, wind: LeafWind | undefined): v
  */
 export async function createLeaves(ctx: SketchContext, options: LeavesOptions): Promise<Leaves> {
 	check(options);
-	const { scene, time } = ctx;
-	const clock = () => Math.ceil(time.now * L.RATE - 1e-6);
-	const start = leavesBlock(options, clock());
+	const start = leavesBlock(options, stepAt(ctx.time.now));
 	writeLeafAir(start, options.wind);
-	const count = start[L.H_COUNT] as number;
-	const moving = start[L.H_MOVING] as number;
-	const { block: ready, module } = await runTask<StartedLeaves>(LEAVES_TASK, start, [start.buffer]);
+	const { block, module } = await runTask<StartedLeaves>(LEAVES_TASK, start, [start.buffer]);
 	const { exports } = await WebAssembly.instantiate(module, {});
-	const leaves = exports as unknown as LeavesExports;
+	const own: { destroy(): void }[] = [];
+	try {
+		return showLeaves(ctx, options, block, exports as unknown as LeavesExports, own);
+	} catch (error) {
+		destroyAll(own);
+		throw error;
+	}
+}
+
+/** The step that the leaves stand at, at a time of the sketch. */
+const stepAt = (time: number): number => Math.ceil(time * L.RATE - 1e-6);
+
+/** Destroys what a set of leaves made, the newest first. */
+function destroyAll(own: { destroy(): void }[]): void {
+	for (const thing of own.reverse()) thing.destroy();
+}
+
+/**
+ * Shows prepared leaves and moves them on. It adds each thing that it makes to `own`, so that the
+ * caller can take them back when a later one fails.
+ */
+export function showLeaves(
+	ctx: SketchContext,
+	options: LeavesOptions,
+	ready: Float32Array,
+	leaves: LeavesExports,
+	own: { destroy(): void }[],
+): Leaves {
+	const { scene, time } = ctx;
+	const count = ready[L.H_COUNT] as number;
+	const moving = ready[L.H_MOVING] as number;
 	const at = leaves.leaves_block(ready.length);
 	new Float32Array(leaves.memory.buffer, at, ready.length).set(ready);
 	const rowsAt = leaves.leaves_rows();
@@ -490,7 +569,6 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 	const tints = kind(L.ROW_COLORS, 4);
 	const changed = new Uint32Array(buffer, changedAt, count);
 
-	const own: { destroy(): void }[] = [];
 	const made = <T extends { destroy(): void }>(thing: T): T => {
 		own.push(thing);
 		return thing;
@@ -512,10 +590,8 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 			],
 			{ fade: false },
 		);
-		// A shadow shows the lobes only while they are wider than a texel of its map, and it never
-		// shows the curl. So its caster goes from the finest shape straight to the last one.
-		outline = made(ctx.geometry.fromArrays(leafMesh(shape, 0)));
-		outline.setLevels([{ mesh: last, error: SHADOW_ERROR * detail }], { fade: false });
+		// A shadow lies half hidden under its leaf and its edge is soft, so the far shape casts it.
+		outline = last;
 	}
 	// The casters write no color and no depth, so only the shadow maps show them, whatever layers
 	// the lights and the cameras have.
@@ -559,25 +635,8 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 	const resting = batches(count, false);
 	const loose = batches(moving, true);
 
-	const host = new FeatureHost({
-		quality: ctx.quality,
-		tier: ctx.engine.capabilities.tier,
-		page: ctx.page,
-		namespace: NAMESPACE,
-	});
-	const feature = host.add(
-		defineFeature({
-			name: 'leaves',
-			settings: {
-				drawDistance: { presets: PRESET_DISTANCE, values: { min: 1, max: 10_000 } },
-				shadowDistance: { presets: PRESET_SHADOWS, values: { min: 0, max: 10_000 } },
-				restingShadowDistance: {
-					presets: PRESET_RESTING_SHADOWS,
-					values: { min: 0, max: 10_000 },
-				},
-			},
-		}),
-	);
+	const shared = takeDistances(ctx);
+	own.push({ destroy: () => leaveDistances(ctx, shared) });
 
 	let active = 0;
 	let destroyed = false;
@@ -589,7 +648,7 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 		{ batch: loose[1], rows: moving, setting: 'shadowDistance', to: 0 },
 	];
 	const setRanges = () => {
-		const { settings } = feature;
+		const { settings } = shared.feature;
 		for (const range of ranges) {
 			const to = Math.min(settings[range.setting] as number, settings.drawDistance as number);
 			if (to === range.to) continue;
@@ -609,7 +668,7 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 			throw leavesError(DESTROYED, 'leaves.update() was called after leaves.destroy().');
 		setRanges();
 		writeLeafAir(block, options.wind);
-		active = leaves.leaves_run(clock());
+		active = leaves.leaves_run(stepAt(time.now));
 		const changes = leaves.leaves_draw(time.now);
 		for (let k = 0; k < changes; k++) {
 			const leaf = changed[k] as number;
@@ -640,8 +699,7 @@ export async function createLeaves(ctx: SketchContext, options: LeavesOptions): 
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
-			host.destroy();
-			for (const thing of own.reverse()) thing.destroy();
+			destroyAll(own);
 		},
 	};
 }
