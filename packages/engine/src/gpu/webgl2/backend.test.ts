@@ -2241,6 +2241,30 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
+	it('makes a buffer longer in a capture of a frame that the loop has not drawn, and keeps every other buffer', async () => {
+		const { gl, log } = fakeContext(false);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const usage = G.BUFFER_USAGE_STORAGE | G.BUFFER_USAGE_COPY_DST;
+		const sizes = () => log.filter(([call]) => call === 'bufferData').map(([, , size]) => size);
+		const frame = (size: number, captured: boolean) => {
+			const list = Uint32Array.of(G.OP_CREATE_BUFFER | (4 << 8), 1, size, usage);
+			log.length = 0;
+			if (captured)
+				backend.canvasTarget = { framebuffer: {} as WebGLFramebuffer, width: 4, height: 4 };
+			backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+			backend.canvasTarget = undefined;
+			return sizes();
+		};
+		expect(frame(1024, false)).toEqual([1024]);
+		// The capture draws the frame that the loop drew: its buffer stays.
+		expect(frame(1024, true)).toEqual([]);
+		// The next frame needs a longer buffer, and the capture draws it before the loop does.
+		expect(frame(2048, true)).toEqual([2048]);
+		// The frame before it still draws from the longer buffer.
+		expect(frame(1024, true)).toEqual([]);
+	});
+
 	it("reads a copied box into engine memory with WebGPU's row spacing once its fence signals, and raises its slot once", async () => {
 		let signalled = false;
 		const { gl, calls, log } = fakeContext(false, (name, args) => {

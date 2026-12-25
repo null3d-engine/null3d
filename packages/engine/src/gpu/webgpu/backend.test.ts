@@ -1569,6 +1569,46 @@ describe('WebGPUBackend', () => {
 		expect(log).toEqual([`copy ${source} at 0 to ${kept}`, 'submit']);
 	});
 
+	it('makes a buffer longer in a capture of a frame that the loop has not drawn, and keeps every other buffer', () => {
+		const { device, log, buffers } = fakeDevice();
+		const lengths: [number, number][] = [];
+		device.queue.writeBuffer = ((target: GPUBuffer, offset: number, ...rest: unknown[]) =>
+			lengths.push([target.size, offset + (rest[2] as number)])) as never;
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		const usage = G.BUFFER_USAGE_STORAGE | G.BUFFER_USAGE_COPY_DST;
+		const frame = (size: number, bytes: number) =>
+			drawList([G.OP_CREATE_BUFFER, 1, size, usage], [G.OP_WRITE_BUFFER, 1, 0, 0, bytes]);
+		const capture = (words: Uint32Array) => {
+			backend.canvasTarget = device.createTexture({
+				size: [8, 8],
+				format: 'rgba8unorm',
+				usage: 0,
+			});
+			replay(backend, words);
+			backend.endCapture();
+		};
+		replay(backend, frame(1024, 1000));
+		const made = buffers.length;
+		log.length = 0;
+		// The capture draws the frame that the loop drew: its buffer stays.
+		capture(frame(1024, 1000));
+		expect(buffers).toHaveLength(made);
+		expect(log).not.toContain('destroy 1024');
+		// The next frame needs a longer buffer, and the capture draws it before the loop does.
+		capture(frame(2048, 1044));
+		expect(buffers).toHaveLength(made + 1);
+		expect(log).toContain('destroy 1024');
+		// The frame before it still draws from the longer buffer.
+		capture(frame(1024, 1000));
+		expect(buffers).toHaveLength(made + 1);
+		expect(lengths).toEqual([
+			[1024, 1000],
+			[1024, 1000],
+			[2048, 1044],
+			[2048, 1000],
+		]);
+	});
+
 	it('reads a copied box into engine memory once the frame is submitted, and raises its slot after the unmap', async () => {
 		const { device, log, buffers } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
