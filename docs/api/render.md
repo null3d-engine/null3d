@@ -175,6 +175,8 @@ The [meshes-from-arrays demo](https://github.com/null3d-engine/null3d/blob/main/
 
 A reflection draws the scene's objects with their materials, and the scene's background: the color, texture, environment, cube map or sky that `scene.setBackground` sets. It draws the sun, its shadows where the camera's shadow cascades reach, the ambient and hemisphere lights, the environment's light and the fog.
 
+Fog and the sky's haze thicken along the whole way from the camera to the mirror and on to the object. The mirror's material adds the first part, so leave its `fog` on. The reflection adds the rest.
+
 It draws the point, spot and area lights that the mirrored view sees, as a scene pass does. A light casts its shadow in the reflection when the camera's view gives it one. A reflection leaves out what a scene pass leaves out ([What a scene pass draws](#what-a-scene-pass-draws)).
 
 <details>

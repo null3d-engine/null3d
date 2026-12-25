@@ -5363,6 +5363,9 @@ impl SceneSettings {
             output: output_uniform,
             fog: {
                 let mut fog = fog::uniform_of(self.lighting.fog.as_ref(), y, output.exposure);
+                if let Some(mirror) = view.mirrored() {
+                    fog.mirror = mirror.image_of(camera.cell.absolute());
+                }
                 // The volumetric fog's sun light replaces the glow in the camera's view.
                 if view_id == ViewId::CAMERA && self.fog_volume().is_some() {
                     fog.sun_glow = 0.0;
