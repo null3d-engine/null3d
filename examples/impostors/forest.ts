@@ -174,7 +174,7 @@ export function atlasTextures(
 	const texture = (
 		image: { width: number; height: number; data: Uint8Array },
 		colorSpace: 'srgb' | 'linear',
-	) => textures.fromData({ ...image, colorSpace, wrap: 'clamp', mipmaps: false });
+	) => textures.fromData({ ...image, colorSpace, wrap: 'clamp', mipmaps: true });
 	return { color: texture(picture.color, 'srgb'), surface: texture(picture.surface, 'linear') };
 }
 
