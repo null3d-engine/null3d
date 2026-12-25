@@ -10,7 +10,7 @@ import { VERSION } from './version';
 checkAddonVersion('@null3d/impostors', VERSION);
 
 export type { ImpostorAtlasFile } from './atlas-file';
-export { IMPOSTOR_FILE_FORMAT } from './atlas-file';
+export { checkImpostorVersion, IMPOSTOR_FILE_FORMAT } from './atlas-file';
 export type {
 	ImpostorBake,
 	ImpostorBakeMap,
