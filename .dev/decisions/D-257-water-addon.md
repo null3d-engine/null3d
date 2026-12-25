@@ -529,6 +529,11 @@ It takes two more reads of the depth for each pixel, and six more close to such 
 bend is under a pixel, takes none of them.
 `tests/image/water-beside.spec.ts` draws a rock before a bed with an even ramp of color.
 
+Where the shape describes the bed, the light took the depth of the thing right behind the pixel. In front
+of a rock the bent view passes the rock and lands on the bed, so a pale band ran along its near side. The
+light now takes the depth of the place that shows, for one more read over such a thing. The band covered
+1,422 pixels of the test's picture on WebGPU, and 198 stay as a thin rim.
+
 The search ends early in some pixels and not in their neighbors. A change from pixel to pixel that is
 taken after it has no sure value there. On WebGL2 thin black lines ran along the ripples under the camera.
 They are gone since the foam's changes are taken before the search. This is the likely cause, not a proven

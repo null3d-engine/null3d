@@ -1565,6 +1565,11 @@ fn surface(input: SurfaceInput) -> Surface {
             let fitted = fitted_bend(view, depth);
             bent = fitted.x;
             shown = max(fitted.y, 0.0);
+        } else if nearer < depth {
+            // Over a thing that rises from a described bed, the bent view can pass the thing and land on
+            // the bed, so the light takes the depth of the place that shows.
+            let there = depth_there(view, landing(view, bent));
+            shown = select(min(there, depth), nearer, there < 0.0);
         }
     }
     let colored = mix(shown, shown / max(fall, 1e-3), material.viewPath * grazing);
