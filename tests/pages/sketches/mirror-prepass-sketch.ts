@@ -13,7 +13,7 @@ fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
     let uv = reflection_uv(clip, vec2f(0.0));
-    s.metallic = 1.0;
+    s.metalness = 1.0;
     s.roughness = 0.1;
     s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
     return s;
