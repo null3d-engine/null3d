@@ -302,6 +302,10 @@ The bend of the view through the surface follows the depth too, but it levels of
 water, and it ends at every waterline. A longer bend would land on stones and boats from far around,
 and draw their outlines a second time. The color still follows the whole depth.
 
+With `bed: 'scene'`, the bend also follows the depth of the place that it shows, so a round stone
+under the water shows once. Each pixel of water then reads the picture's depth once more, and five
+times more beside a stone.
+
 ## The view from under the water
 
 `createUnderwater(ctx, camera, water, options)` adds an effect while the camera is near or under the
@@ -581,8 +585,8 @@ near the eye and spends its vertices far away.
   river's width apart, or further.
 - **Which depth to use.** Keep `'scene'` where the shape does not know its bed, such as a lake on a
   terrain, or where piers, boats and fish stand in the water. Use `'shape'` where each shape
-  describes its bed, such as a stream with a `bed` function. There, `'scene'` can draw a faint second
-  outline around a sunken stone, and it turns water that hangs over an edge dark.
+  describes its bed, such as a stream with a `bed` function. It reads the picture's depth less often,
+  while `'scene'` turns water that hangs over an edge dark.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
 - **Things over the water.** A bridge or a branch that hangs over the water can leave a little of its color on the water just behind it. In rough water, it can also leave faint streaks far behind it, up to the far shore. Things that stand in the water leave no color just behind them.

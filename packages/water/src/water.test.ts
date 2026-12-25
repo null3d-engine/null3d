@@ -413,7 +413,8 @@ describe('the water’s color along a low view', () => {
 			wgslFunction(read('water.wgsl'), 'surface')
 				.split('\n')
 				.find((line) => line.startsWith('let colored =')) ?? '';
-		expect(way).toContain('mix(depth, gap,');
+		// The depth is that of the place the bent view shows, and the way there is never shorter.
+		expect(way).toContain('mix(shown, max(gap, shown),');
 		expect(way).toContain('material.viewPath');
 	});
 });
@@ -436,10 +437,11 @@ describe('the water’s tint', () => {
 describe('the bend of the view through the surface', () => {
 	for (const file of ['water.wgsl', 'ocean.wgsl'])
 		it(`levels off with depth and leaves the color its whole depth, in ${file}`, () => {
-			const surface = wgslFunction(read(file), 'surface');
+			const code = read(file);
+			const surface = wgslFunction(code, 'surface');
 			// The part of the way that bends the view takes its color in the engine, so the surface
 			// takes out the light of the rest alone.
-			expect(surface).toMatch(/BEND_DEPTH \* \(1\.0 - exp\(-.*\/ BEND_DEPTH\)\)/);
+			expect(code).toMatch(/BEND_DEPTH \* \(1\.0 - exp\(-.*\/ BEND_DEPTH\)\)/);
 			expect(surface).toMatch(/exp\(-material\.absorption \* max\(\w+ - s\.thickness, 0\.0\)\)/);
 		});
 });
