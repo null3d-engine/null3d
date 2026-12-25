@@ -64,6 +64,7 @@ import {
 	QUAY_TO,
 	quayWallZ,
 	SEA_LEVEL,
+	sandAt,
 	sandWidth,
 	TOWN,
 	townShare,
@@ -3751,28 +3752,151 @@ export function parasolClubs(): ParasolSpot[] {
 /** The steps between the walks down to the water, in radians, and how near a parasol one must start. */
 const WALK_TURN = 0.11;
 const WALK_FROM = 24;
+/** How far apart the rows of parasols lie that have a walk of their own, in meters. */
+const WALK_ROW = 5.4;
 
-/** The lines that people tread on the sand: past the front row of parasols, and down to the water. */
-function beachWalks(spots: readonly ParasolSpot[]): [number, number][][] {
+/** The room that a walk leaves to a parasol's pole, past its loungers' sides, in meters. */
+const WALK_CLEAR = 2;
+/** The longest step of one walk, past which a new one starts, in meters. */
+const WALK_BREAK = 3;
+/** The size of the squares that the parasols are looked up in, in meters. */
+const SPOT_CELL = 4;
+/** How far a parasol's loungers reach from its pole, with some room for a walk's step, in meters. */
+const BEDS_REACH = 1.8;
+/** The length over which a walk's marks fade out toward the loungers, in meters. */
+const BEDS_FADE = 0.7;
+/** How far on the water's side of a row of parasols its walk runs, in meters. */
+const WALK_BEFORE = 2.3;
+/** How far past the sand's back a walk may start, where the road runs behind it, in meters. */
+const WALK_FROM_ROAD = 9;
+
+/** A lookup of the parasols around a place, by squares wider than a walk's room beside one. */
+function spotsNear(spots: readonly ParasolSpot[]): (x: number, z: number) => ParasolSpot[] {
+	const cell = (v: number) => Math.floor(v / SPOT_CELL);
+	const squares = new Map<string, ParasolSpot[]>();
+	for (const spot of spots)
+		for (const i of [-1, 0, 1])
+			for (const j of [-1, 0, 1]) {
+				const key = `${cell(spot.x) + i},${cell(spot.z) + j}`;
+				const list = squares.get(key);
+				if (list) list.push(spot);
+				else squares.set(key, [spot]);
+			}
+	return (x, z) => squares.get(`${cell(x)},${cell(z)}`) ?? [];
+}
+
+/**
+ * How much of a walk's marks shows at a place, from 0 to 1. The marks lie a little over the sand, so
+ * they end before they reach a parasol's loungers, whose feet they would cover.
+ */
+export function walksShow(spots: readonly ParasolSpot[]): (x: number, z: number) => number {
+	const near = spotsNear(spots);
+	return (x, z) => {
+		let shown = 1;
+		for (const spot of near(x, z))
+			shown = Math.min(shown, (hypot(x - spot.x, z - spot.z) - BEDS_REACH) / BEDS_FADE);
+		return Math.max(0, shown);
+	};
+}
+
+/**
+ * The lines that people tread on the sand: from the road through the parasols to the water, along
+ * the shore, and from each way down along the rows to the last lounger that it serves.
+ */
+export function beachWalks(spots: readonly ParasolSpot[]): [number, number][][] {
 	const walks: [number, number][][] = [];
 	const from = Math.min(BAY.from, BAY.from + BAY.sweep);
-	const at = (angle: number, off: number) =>
-		[
-			BAY.x + Math.cos(angle) * (BAY.radius + off),
-			BAY.z + Math.sin(angle) * (BAY.radius + off),
-		] as const;
-	const sandy = ([x, z]: readonly [number, number]) => inland(x, z) > 1 && !inWater(x, z);
+	const at = (angle: number, off: number): [number, number] => [
+		BAY.x + Math.cos(angle) * (BAY.radius + off),
+		BAY.z + Math.sin(angle) * (BAY.radius + off),
+	];
+	const sandy = ([x, z]: readonly [number, number]) =>
+		sandAt(x, z) > 0.55 && inland(x, z) > 1 && !inWater(x, z) && roadEdge(x, z) > 0;
+	const near = spotsNear(spots);
+	/** Moves a point of a walk off the parasol that it would run through. */
+	const beside = ([x, z]: readonly [number, number]): [number, number] => {
+		for (const spot of near(x, z)) {
+			const [dx, dz] = [x - spot.x, z - spot.z];
+			const d = hypot(dx, dz);
+			if (d < WALK_CLEAR)
+				return d < 0.01
+					? [x + WALK_CLEAR, z]
+					: [spot.x + (dx / d) * WALK_CLEAR, spot.z + (dz / d) * WALK_CLEAR];
+		}
+		return [x, z];
+	};
+	const tread = (line: readonly [number, number][]) => {
+		let walk: [number, number][] = [];
+		const end = () => {
+			if (walk.length > 2) walks.push(walk);
+			walk = [];
+		};
+		for (const point of line) {
+			const next = beside(point);
+			if (!sandy(next)) {
+				end();
+				continue;
+			}
+			const last = walk.at(-1);
+			if (last && hypot(next[0] - last[0], next[1] - last[1]) > WALK_BREAK) end();
+			walk.push(next);
+		}
+		end();
+	};
 	const turns = Math.floor(Math.abs(BAY.sweep) / WALK_TURN);
+	const ways: number[] = [];
 	for (let k = 1; k < turns; k++) {
 		const angle = from + k * WALK_TURN + 0.03 * Math.sin(k * 7.3);
 		const width = sandWidth(...at(angle, 20));
-		const start = at(angle, width - 4);
-		if (!spots.some((spot) => hypot(spot.x - start[0], spot.z - start[1]) < WALK_FROM)) continue;
-		walks.push(trackLine(start, at(angle + 0.05 * Math.sin(k * 3.1), 3)).filter(sandy));
-		// The walk along the shore passes just above the wet sand, in pieces between the ways down.
-		walks.push(trackLine(at(angle - 0.02, 7), at(angle + WALK_TURN + 0.02, 7)).filter(sandy));
+		const head = at(angle, width - 4);
+		if (!spots.some((spot) => hypot(spot.x - head[0], spot.z - head[1]) < WALK_FROM)) continue;
+		ways.push(angle);
+		let back = width - 4;
+		while (back < width + WALK_FROM_ROAD && roadEdge(...at(angle, back)) > 0.4) back += 0.8;
+		tread(trackLine(at(angle, back), at(angle + 0.05 * Math.sin(k * 3.1), 3)));
+		// The walks along the shore pass just above the wet sand, in pieces between the ways down. One
+		// swings nearer to the water than the other, so the two cross.
+		tread(trackLine(at(angle - 0.02, 7), at(angle + WALK_TURN + 0.02, 7)));
+		const shore = (step: number) => 6.2 + 2.6 * Math.sin((k + step) * 2.4);
+		tread(trackLine(at(angle, shore(0)), at(angle + WALK_TURN, shore(1))));
+		// Some people cut across from the shore to the beds beside the next way.
+		tread(trackLine(at(angle + 0.01, 5), at(angle + WALK_TURN * 0.8, Math.min(width - 6, 22))));
 	}
-	return walks.filter((walk) => walk.length > 2);
+	/** The farthest parasol of each row to each side of each way down, as the row's distance and angle. */
+	const rows = new Map<string, { off: number; way: number; to: number }>();
+	for (const spot of spots) {
+		const off = hypot(spot.x - BAY.x, spot.z - BAY.z) - BAY.radius;
+		const bearing = Math.atan2(spot.z - BAY.z, spot.x - BAY.x);
+		const angle = bearing - Math.PI * 2 * Math.ceil((bearing - from - Math.PI * 2) / (Math.PI * 2));
+		let way = ways[0];
+		if (way === undefined) break;
+		for (const other of ways) if (Math.abs(other - angle) < Math.abs(way - angle)) way = other;
+		const key = `${way},${angle > way},${Math.round(off / WALK_ROW)}`;
+		const row = rows.get(key);
+		if (!row || Math.abs(row.to - way) < Math.abs(angle - way))
+			rows.set(key, { off: off - WALK_BEFORE, way, to: angle });
+	}
+	// Around each pair of beds the sand is trodden most, on the sides where people get up.
+	spots.forEach((spot, k) => {
+		const [start, sweep] = [k * 2.399963, 3.2 + 1.9 * Math.abs(Math.sin(k * 5.1))];
+		tread(
+			Array.from({ length: 13 }, (_, n): [number, number] => {
+				const a = start + (sweep * n) / 12;
+				const r = WALK_CLEAR + 0.15 + 0.35 * Math.sin(n * 0.9 + k);
+				return [spot.x + Math.cos(a) * r, spot.z + Math.sin(a) * r];
+			}),
+		);
+	});
+	for (const { off, way, to } of rows.values()) {
+		const count = Math.max(2, Math.ceil((Math.abs(to - way) * (BAY.radius + off)) / 1.2));
+		tread(
+			Array.from({ length: count + 1 }, (_, k) => {
+				const t = k / count;
+				return at(way + (to - way) * t, off + 0.5 * Math.sin(t * 5 + way * 9));
+			}),
+		);
+	}
+	return walks;
 }
 
 function createBeach(ctx: SketchContext): InstanceBatch {
@@ -3791,7 +3915,7 @@ function createBeach(ctx: SketchContext): InstanceBatch {
 	});
 	set.markDirty();
 	const walks = scene.createMesh({
-		mesh: geometry.fromArrays(finish(trackMesh(beachWalks(spots), drawnGround))),
+		mesh: geometry.fromArrays(finish(trackMesh(beachWalks(spots), drawnGround, walksShow(spots)))),
 		material: footprints(ctx),
 		castShadows: false,
 		receiveShadows: true,
