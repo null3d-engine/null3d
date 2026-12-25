@@ -1,8 +1,9 @@
 // A field of grass seen from inside it. `tests/image/grass-view.spec.ts` measures the pictures.
 //
 // ?look=edge looks level across the field through a wide lens, so tall tufts stand at the picture's
-// sides. ?look=cover looks down a little at a field that shows much of its ground. ?turn= picks the
-// way that both look, in quarter turns.
+// sides, with bare ground between the tufts, so that a missing one shows. ?look=cover looks down a little at a field that shows much of its ground. ?turn= picks the
+// way that both look, in quarter turns. ?look=light is the view of `cover` without a tone curve, so
+// the light of two pictures adds up.
 //
 // ?cull=tiles lets the compute pass build the blade list and drop the tiles out of view, and
 // ?cull=views leaves every tuft to an instance batch, which tests each one against the view.
@@ -10,20 +11,25 @@
 // ?look=near holds the camera a hand's width from the blades, under a sun from the side.
 import { defineSketch } from '@null3d/engine';
 import { createGrass } from '@null3d/grass';
+import { createWind } from '@null3d/wind';
 
 const params = new URL(import.meta.url).searchParams;
 const LOOK = params.get('look');
 const NEAR = LOOK === 'near';
-const COVER = LOOK === 'cover';
-const TURN = (Number(params.get('turn') ?? 0) * Math.PI) / 2;
+const LIGHT = LOOK === 'light';
+const COVER = LOOK === 'cover' || LIGHT;
+/** The turn off the tiles' own rows, so that the picture's sides cut through tiles. */
+const ASKEW = LOOK === 'edge' ? 0.4 : 0;
+const TURN = (Number(params.get('turn') ?? 0) * Math.PI) / 2 + ASKEW;
 /** The height of the camera's eye, and how far below it the camera looks a meter ahead. */
 const EYE = COVER ? 1.2 : 0.9;
 const DIP = COVER ? 0.15 : 0;
 
 export default defineSketch(async (ctx) => {
-	const { scene } = ctx;
+	const { scene, post } = ctx;
+	if (LIGHT) post.set({ toneMapping: 'none' });
 	scene.setBackground('#000000');
-	scene.createAmbientLight({ intensity: NEAR ? 0.5 : 3 });
+	scene.createAmbientLight({ intensity: NEAR ? 0.5 : LIGHT ? 1 : 3 });
 	if (NEAR) scene.createDirectionalLight({ direction: [-1, -0.6, -0.3], intensity: 3 });
 	const camera = scene.createPerspectiveCamera({
 		fov: NEAR ? 45 : 60,
@@ -33,12 +39,28 @@ export default defineSketch(async (ctx) => {
 		target: NEAR ? [0, 0.14, 0] : [Math.sin(TURN), EYE - DIP, -Math.cos(TURN)],
 	});
 	scene.setActiveCamera(camera);
-	await createGrass(ctx, {
+	// Black ground hides the ends of the blades that stand in it, and does not count as grass.
+	scene.createMesh({
+		mesh: ctx.geometry.plane({ width: 40, height: 40 }),
+		material: ctx.materials.unlit({ color: '#000000' }),
+		rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+	});
+	// Still air bends no blade. Its call in each frame gives the blade list the camera's view.
+	const wind = createWind(ctx, { camera, box: 0, air: { gustStrength: 0, swirl: 0 } });
+	wind.setBase(0, 0);
+	const grass = await createGrass(ctx, {
 		height: () => 0,
 		area: { x: 0, z: 0, size: NEAR ? 0.3 : COVER ? 30 : 18 },
-		count: NEAR ? 12 : COVER ? 2500 : 9000,
+		count: NEAR ? 12 : COVER ? 2500 : 2000,
 		seed: 5,
 		camera,
+		wind: wind.field,
 		compute: params.get('cull') !== 'views',
 	});
+	return {
+		onUpdate() {
+			wind.update();
+			grass.setWindLayer(wind.field);
+		},
+	};
 });
