@@ -540,7 +540,7 @@ impl Culling {
                 u32::from(drawn.codes),
                 u32::from(view_takes_cones(view)),
                 detail.cards.to_bits(),
-                0,
+                detail.bounds.to_bits(),
             ],
         };
         let (at, bytes) = arena.push(words_as_bytes(header.as_words()))?;
