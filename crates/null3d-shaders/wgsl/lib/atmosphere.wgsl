@@ -240,6 +240,26 @@ fn cloud_body(excess: f32, lost: f32) -> f32 {
     return smoothstep(CLOUD_EDGE_HALF - half, CLOUD_EDGE_HALF + half, excess);
 }
 
+/// The cover from which flat clouds close up. Below it a cover leaves gaps, and a full one none.
+const CLOUD_CLOSES: f32 = 0.9;
+
+/// The value above the coverage's threshold that a full cover's lowest noise takes, which is inside a
+/// cloud's body, and the share of its own rise that the noise keeps above that.
+const CLOSED_EXCESS: f32 = 0.3;
+const CLOSED_RELIEF: f32 = 0.5;
+
+/// How far clouds of `cover` have closed up, from 0 to 1.
+fn cloud_closing(cover: f32) -> f32 {
+    return smoothstep(CLOUD_CLOSES, 1.0, cover);
+}
+
+/// What closes the clouds adds to a value `excess` above the coverage's threshold: the lift that the
+/// noise's low places need to stand inside a cloud's body. They keep part of their shape, so no flat
+/// patch marks a closed gap. `closing` is from [`cloud_closing`], and 0 of it adds 0.
+fn cloud_closed(excess: f32, closing: f32) -> f32 {
+    return closing * max(CLOSED_EXCESS - (1.0 - CLOSED_RELIEF) * excess, 0.0);
+}
+
 /// The flat cloud layer in a unit direction above the horizon.
 struct CloudCover {
     /// The cloud field's density, from 0 to 1.
@@ -278,17 +298,20 @@ fn cloud_cover(d: vec3f, clouds: vec4f, place: vec4f, pixel: f32) -> CloudCover 
     let density = clamp(fbm.x * 0.7 + 0.5, 0.0, 1.0);
     let region_share = cloud_octave_share(width * 300.0);
     let region = cloud_noise(cloud_uv * 300.0) * region_share * 0.37 + 0.5;
-    let coverage = clamp(clouds.z + (region - 0.5) * 0.6, 0.0, 1.0);
+    // The slow field moves the cover up and down, and lets go of it as the clouds close.
+    let closing = cloud_closing(clouds.z);
+    let coverage = clamp(clouds.z + (region - 0.5) * 0.6 * (1.0 - closing), 0.0, 1.0);
     // The variance of the density less the threshold that the pixel's fades leave out.
-    let region_weight = 0.37 * 0.6;
+    let region_weight = 0.37 * 0.6 * (1.0 - closing);
     let lost = fbm.y * 0.49
         + region_weight * region_weight * (1.0 - region_share * region_share) * CLOUD_NOISE_VARIANCE;
 
     // Clouds where the density rises above the coverage's threshold, faded at the horizon.
     let threshold = 1.0 - coverage;
     let horizon_fade = cloud_horizon_fade(d.y, cloud_elevation);
-    let mask = cloud_body(density - threshold, lost) * horizon_fade;
-    return CloudCover(density, threshold, horizon_fade, mask);
+    let closed = density + cloud_closed(density - threshold, closing);
+    let mask = cloud_body(closed - threshold, lost) * horizon_fade;
+    return CloudCover(closed, threshold, horizon_fade, mask);
 }
 
 /// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
