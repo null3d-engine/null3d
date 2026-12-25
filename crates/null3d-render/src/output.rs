@@ -203,11 +203,11 @@ impl OutputUniform {
     /// The flag that tells the scene shaders that the device writes the packed small float format
     /// by rounding toward zero. The dither then adds the half step that the conversion takes away.
     pub const SCENE_COLOR_TRUNCATES: u32 = 1 << 11;
-    /// The flag that tells the scene shaders of a reflection probe's capture view on the 8-bit
-    /// path to write the exposed light itself, encoded by [`encode_radiance`], in place of the
-    /// display's color. The probe's filter decodes it back into light, so a surface that reflects
-    /// the probe takes the tone curve once.
-    pub const CAPTURE_RADIANCE: u32 = 1 << 12;
+    /// The tone-mapping code of a reflection probe's capture view on the 8-bit path, past every
+    /// operator's: the scene shaders write the exposed light itself, encoded by
+    /// [`encode_radiance`], in place of the display's color. The probe's filter decodes it back
+    /// into light, so a surface that reflects the probe takes the tone curve once.
+    pub const CAPTURE_RADIANCE: u32 = 5;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.
@@ -566,7 +566,15 @@ mod tests {
             let line = format!("const {}: u32 = {}u;", mode.shader_name(), mode.code());
             assert!(library.contains(&line), "tonemap.wgsl lacks {line}");
         }
-        assert_eq!(ToneMapping::from_code(5), None);
+        assert_eq!(
+            ToneMapping::from_code(OutputUniform::CAPTURE_RADIANCE),
+            None
+        );
+        let line = format!(
+            "const RADIANCE: u32 = {}u;",
+            OutputUniform::CAPTURE_RADIANCE
+        );
+        assert!(library.contains(&line), "tonemap.wgsl lacks {line}");
         assert_eq!(ToneMapping::default(), ToneMapping::AgxPunchy);
         assert_eq!(Output::default().tone_mapping, ToneMapping::AgxPunchy);
     }

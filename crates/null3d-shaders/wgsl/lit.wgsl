@@ -258,7 +258,7 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::refraction::{transmitted_light}
 #ifdef TONE_MAP
 #import null3d::fog::{fog_factor}
-#import null3d::tonemap::{captures_radiance, encode, tone_map, vignette, vignette_place}
+#import null3d::tonemap::{encode, tone_map, vignette, vignette_place}
 #endif
 #endif
 #ifdef TRANSLUCENCY
@@ -2799,7 +2799,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         engine_frame.vignette,
     );
     let shaded = fogged(layered, input.relativePosition, material_row) * shade;
-    let keeps = keeps_display_color(material_row) && !captures_radiance(engine_frame.output);
+    let keeps = keeps_display_color(material_row);
     let toned = select(
         tone_map(shaded, engine_frame.output),
         saturate(shaded),

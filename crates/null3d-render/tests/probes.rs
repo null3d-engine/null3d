@@ -360,7 +360,7 @@ fn check_capture_encoding<B: FrameBuilder + Views>(name: &str, mut world: World<
         "{name}: the filter reads the faces as their targets hold light"
     );
     let flagged = |view: ViewId| {
-        world.renderer.frame_of(view).uniform.output.flags & OutputUniform::CAPTURE_RADIANCE != 0
+        world.renderer.frame_of(view).uniform.output.tone_mapping == OutputUniform::CAPTURE_RADIANCE
     };
     for index in views..views + 6 {
         assert_eq!(

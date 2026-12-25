@@ -4945,7 +4945,7 @@ impl SceneSettings {
         // A probe's capture view on the 8-bit path stores light, which the probe's filter decodes,
         // so the surfaces that reflect the probe take the tone curve once.
         if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
-            output_uniform.flags |= OutputUniform::CAPTURE_RADIANCE;
+            output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
         }
         let uniform = FrameUniform {
             view_proj,
