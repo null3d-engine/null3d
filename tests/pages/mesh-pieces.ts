@@ -12,6 +12,7 @@
 // ?copies= no side waits, since too few copies take no pieces. The address's GPU switches, such as
 // ?gpu= and ?direct=, reach both engines.
 import { createEngine, type Engine } from '@null3d/engine';
+import { antialiasSettled } from './lib/engine-watch';
 import { differingPixels } from './lib/occlusion';
 import { run } from './lib/result';
 import { HOUSE_VIEWS } from './sketches/mesh-facing-pieces-sketch';
@@ -72,14 +73,6 @@ async function measureDrawn(engine: Engine): Promise<Awaited<ReturnType<Engine['
 		measured = await engine.measure(seconds);
 	}
 	return measured;
-}
-
-/**
- * Resolves once the bounce light's verdict has answered for the scene as it stands. Until then the
- * verdict may still move the frames to another anti-aliasing mode, whose edges differ.
- */
-async function antialiasSettled(engine: Engine): Promise<void> {
-	while (!engine.quality.antialiasSettled) await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
 /** Moves the camera to a view, and resolves once the thread that draws has taken a frame there. */

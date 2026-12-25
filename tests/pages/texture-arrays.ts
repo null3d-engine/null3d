@@ -8,7 +8,7 @@
 // texture rewrites when its image lands. The page notes each of its steps, each frame of the
 // sketch and the engine's frame counters in its trail, so a run that stalls shows where it stopped.
 import { createEngine } from '@null3d/engine';
-import { watchEngine } from './lib/engine-watch';
+import { antialiasSettled, watchEngine } from './lib/engine-watch';
 import { progress, run, toBase64 } from './lib/result';
 
 /** What the sketch sends once every image is on the GPU. */
@@ -68,7 +68,7 @@ run('texture-arrays', async () => {
 	progress('measured');
 	// The bounce light's verdict may still move the edges to another anti-aliasing mode, and the
 	// move makes new targets. The steady frames and the capture come once it has answered.
-	while (!engine.quality.antialiasSettled) await new Promise((resolve) => setTimeout(resolve, 50));
+	await antialiasSettled(engine);
 	progress('anti-aliasing settled');
 	// With every image on the GPU, a frame uploads only the scene's own per-frame data: its
 	// uniforms and tables, and on a device that draws directly, each visible object's instance.
