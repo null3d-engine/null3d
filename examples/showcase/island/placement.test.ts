@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'bun:test';
 import { CHAIR_HALF, ROUND_TABLE, SQUARE_TABLE } from './cafe';
 import { FOUNTAIN_WATER, inWorld } from './ground';
-import { hypot, MOLES, quayWallZ } from './island';
+import { BAY, hypot, MOLES, quayWallZ } from './island';
 import {
 	type Build,
 	bareTable,
@@ -379,6 +379,21 @@ describe('the island props stand on their surfaces', () => {
 			.filter((stand) => Math.abs(stand.y - groundHeight(stand.x, stand.z)) > 0.01)
 			.map((stand) => `${stand.x.toFixed(1)},${stand.z.toFixed(1)}`);
 		expect(offenders).toEqual([]);
+	});
+
+	it('lets the beach rise out of the water without a step', () => {
+		let steepest = 0;
+		for (let t = 0.12; t <= 0.88; t += 0.01) {
+			const bearing = BAY.from + BAY.sweep * t;
+			const height = (off: number) =>
+				groundHeight(
+					BAY.x + Math.cos(bearing) * (BAY.radius + off),
+					BAY.z + Math.sin(bearing) * (BAY.radius + off),
+				);
+			for (let off = -8; off < 4; off++)
+				steepest = Math.max(steepest, Math.abs(height(off + 1) - height(off)));
+		}
+		expect(steepest).toBeLessThan(0.15);
 	});
 
 	it('keeps every shrub off the parasols and the sunbeds', () => {
