@@ -17,6 +17,7 @@ import {
 	type Texture,
 	type Textures,
 } from '@null3d/engine';
+import { absorption } from './absorption';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
@@ -596,6 +597,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const held = new Float32Array(READING_TEXELS * 4);
 	if (wind) writeReading(wind.air, held);
 	const airSettings = wind ? readingTexture(ctx.textures, held) : calm.airSettings;
+	const { attenuationColor = '#93b59a', attenuationDistance = 0.9 } = options.material ?? {};
 	const material = materials.shader({
 		color: '#ffffff',
 		roughness: 0.03,
@@ -606,9 +608,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		doubleSided: true,
 		alphaMode: 'blend',
 		thickness: 0.5,
-		attenuationColor: '#93b59a',
-		attenuationDistance: 0.9,
 		...options.material,
+		attenuationColor,
+		attenuationDistance,
 		// The shape's bed rides in the vertex colors, which the material reads there.
 		...(bedFromShape && { vertexColors: true }),
 		wgsl: waterShader,
@@ -633,6 +635,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			windLayer: 0,
 			windRipple: options.windRipple ?? 0,
 			rain,
+			absorption: absorption(attenuationColor, attenuationDistance),
 		},
 	});
 	let meshBytes = 0;

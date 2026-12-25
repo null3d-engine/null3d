@@ -297,6 +297,10 @@ The water then reads as an opaque slab
 of its color, with no bed under it. The surface works out its own thickness and transmission, so
 those two values do not apply here.
 
+The bend of the view through the surface follows the depth too, but it levels off at about 0.3 m of
+water, and it ends at every waterline. A longer bend would land on stones and boats from far around,
+and draw their outlines a second time. The color still follows the whole depth.
+
 ## The view from under the water
 
 `createUnderwater(ctx, camera, water, options)` adds an effect while the camera is near or under the
