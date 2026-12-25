@@ -85,6 +85,31 @@ The two times that pace the measures again, and the two steps of a light's place
 
 The threshold does not rise for cut-outs, though FXAA turns alpha to coverage into a plain alpha test in compatibility mode. The grass's 22% of visible light outweighs the 2.8% of edge pixels that the plain test costs.
 
+### Masked and fading surfaces in the measure
+
+The measure reads the depth copy, which holds only what the depth prepass draws. The masked surfaces of the standard and basic materials stayed out of the prepass, and so did their levels of detail while they faded. A scene of them measured no light because its surfaces were absent, so the verdict kept MSAA where the bounce light showed.
+
+Now these surfaces join the prepass on WebGPU and in compatibility mode. Their prepass build drops the same fragments as their shading does. The table holds pictures of the fading-level scene at 480 by 270 in compatibility mode, where a cell is one texel of the measure's grid:
+
+| Scene | Old rule | New rule |
+| --- | --- | --- |
+| Plain levels, cells in the depth copy | 1,674 | 3,062 |
+| Masked levels, cells in the depth copy | 0 | 3,062 |
+| Masked levels, cells the light can change | 0 | 538 |
+| Masked levels, smoothing that the verdict chooses where MSAA is asked | MSAA | FXAA |
+| Masked levels with FXAA, pixels that change when the screen's light is left out | 0 of 129,600 | 1,037 (0.80%), largest 26 levels |
+| Masked levels on WebGPU, pixels that change when the screen's light is left out | 0 of 129,600 | 871 (0.67%), largest 6 levels |
+
+The masked scene with every level shown whole holds 3,021 cells. So the fading scenes hold the share of the screen that their surfaces cover. With the old rule planted again, two unit tests and two depth prepass tests fail, and the masked scene measures 0 again.
+
+WebGL2 keeps masked and fading surfaces out of its prepass, which keeps no color for a build to write. It has no bounce light verdict.
+
+The prepass draws these surfaces once more, and the opaque pass then shades only their nearest layer. The cost was timed on the M3 Max in Chrome with no frame cap. The forest demo, whose leaf cards are masked standard surfaces, and Creek ran at Low and Medium on WebGPU and in compatibility mode. Each ran three rounds of the old rule against the new.
+
+The opaque pass, which holds the prepass, takes 2.6 to 12.5 ms on those pages. The GPU's clock moved the passes that the change does not touch, the shadow cascades and bloom, by up to 25% between runs. So each round is corrected by them. Corrected, the opaque pass moved by -0.27 to +0.13 ms, with no sign that holds across rounds.
+
+The rounds whose untouched passes match within 5% moved the opaque pass by -0.19 to +0.17 ms uncorrected. The verdict chose the same anti-aliasing in both builds on every page.
+
 ### What else moves compatibility mode to HDR color
 
 The 8-bit path tone maps each color in the scene's shaders and stores the color for the display. That is exact for a surface that writes its pixel once. A pass that mixes pixels, or reads the picture back, then works on display colors in place of light.
@@ -286,3 +311,5 @@ Rejected:
 - The size gate gives each WebGPU core 510 KB after Brotli and each WebGL2 core 503 KB (`tools/build-wasm.ts`). AGENTS.md's budget line, the README's download-size line, the benchmark gate's wording and the release checklist say so ([The WebGPU core's budget](#the-webgpu-cores-budget)).
 - `output.rs` gives the capture views' tone-mapping code and clear color, `probe.wgsl` decodes the faces in the filter's first step, and the probe steps of both backends keep one first step for each way the faces hold light. The fake GPU of the core tests refuses a filter whose word does not fit its faces' format. The probe spec (`tests/image/probes.spec.ts`) compares the probe room with a bright lamp on the 8-bit path against HDR color, a panel that keeps its display color, and a lit glass ball that only the probe captures, each against HDR color. The picture test `probe-lamp-compat` draws the room with a bright lamp at Medium in compatibility mode, on the 8-bit path, so a reference holds those captures over time; the other probe pictures draw at High, in HDR color.
 - Three WebGPU pictures that also fail on main stay as they are: demo-replay, demo-translucency and demo-vertex-updates.
+- The masked and fading pairs of the standard and basic materials draw their depth in the prepass on WebGPU and in compatibility mode. The rule is `builtin_cutout_prepass_fits` in `pipelines.rs`, and the builds are the cut-out prepass variants in `shaders.toml`. Ambient occlusion, contact shadows, the bounce light and its verdict now see these surfaces.
+- Twelve Mac references of the alpha mask, coverage and hash scenes change with the cut-out prepass. The examples' shader list (`examples/shader-permutations.txt`) gains the 22 prepass words that its masked and fading words lead to. They were added by hand, because the recorder stopped on a control of the island demo.

@@ -1455,6 +1455,12 @@ impl Layout {
             features & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER)
                 == feature::CASTER_COVERAGE
         };
+        // A pair that drops fragments draws its depth in the prepass: a masked or fading pair of
+        // one of the engine's own mesh templates, or a custom material whose WGSL names its mask.
+        let cuts_in_prepass = |pipeline: DrawKey, material: u32| {
+            pipeline.builtin_cutout_prepass_fits()
+                || (pipeline.mask_prepass_fits() && cuts_mask(material))
+        };
         // Instance batches cast and receive shadows as their shadow bits say, and take no
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling
         // keeps them; sprites cast no shadows.
@@ -1681,7 +1687,7 @@ impl Layout {
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
                 Drawn::Scene => {
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
+                    let masked = cuts_in_prepass(pipeline, material);
                     pipelines.opaque_with(pipeline, targets, prepass, masked)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
@@ -1918,8 +1924,11 @@ impl Layout {
                 }
                 Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
                 Drawn::Scene => {
-                    let own = pipeline.places_own_vertices();
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
+                    let masked = cuts_in_prepass(pipeline, material);
+                    // A cut-out pair of one of the engine's own templates draws its prepass with
+                    // that template's own build, which reads the maps' group as its shading does.
+                    let own =
+                        pipeline.places_own_vertices() || pipeline.builtin_cutout_prepass_fits();
                     let (pipeline, prepass) =
                         pipelines.opaque_with(pipeline, targets, prepass, masked);
                     (pipeline, prepass, own)

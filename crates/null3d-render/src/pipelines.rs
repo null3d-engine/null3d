@@ -27,6 +27,23 @@ use null3d_gpu::drawlist::{DrawList, Op, format, permutation, state_flags, templ
 
 use crate::frame::RecordError;
 
+/// The permutation bits of an engine template's cut-out prepass build that it keeps from the pair:
+/// the mask's own test, the level fade's dither, the vertex inputs that place its fragment and set
+/// its alpha, and the tone mapping bit, which picks the device module that holds the build. A bit
+/// that only lights or tones the surface stays out, and so does `SAMPLE_MASK`, which changes only
+/// the shading fragment's shape: the prepass keeps a fragment whole or not at all. The cut-out
+/// prepass variants of the standard and basic templates list these bits in `shaders.toml`.
+const BUILTIN_CUTOUT_PREPASS_KEEPS: u32 = permutation::TONE_MAP
+    | permutation::VERTEX_COLOR
+    | permutation::ALPHA_MASK
+    | permutation::SKIN
+    | permutation::INSTANCE_INDEX
+    | permutation::ALPHA_COVERAGE
+    | permutation::ALPHA_HASH
+    | permutation::ROW_VALUES
+    | permutation::LOD_FADE
+    | permutation::CARDS;
+
 /// Everything that sets one render pipeline apart from another: the operands of
 /// `CreateRenderPipeline` after the pipeline's id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -256,7 +273,31 @@ impl DrawKey {
     pub const fn mask_prepass_fits(self) -> bool {
         self.template >= template::CUSTOM_FIRST
             && self.permutation & permutation::ALPHA_MASK != 0
-            && self.permutation & (permutation::TRANSMISSION | permutation::WEIGHTED) == 0
+            && self.cutout_prepass_state_fits()
+    }
+
+    /// True for a pair of one of the engine's own mesh templates, the standard and basic materials
+    /// with and without their maps, that drops fragments by its mask or by its level fade's dither.
+    /// Its shader has a prepass build that drops the same fragments as its shading does. A displaced
+    /// pair stays out, because its prepass build would move its vertices and so need its own set of
+    /// builds. The bits that the build keeps are `BUILTIN_CUTOUT_PREPASS_KEEPS`.
+    pub const fn builtin_cutout_prepass_fits(self) -> bool {
+        matches!(
+            self.template,
+            template::INSTANCED_LIT
+                | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_UNLIT
+                | template::INSTANCED_UNLIT_MAP
+        ) && self.permutation & permutation::DISPLACEMENT == 0
+            && self.permutation & (permutation::ALPHA_MASK | permutation::LOD_FADE) != 0
+            && self.cutout_prepass_state_fits()
+    }
+
+    /// True for a pair that drops fragments, which the camera's depth prepass can follow without
+    /// changing the image: it does not blend, draw lines, skip the depth test or write, let light
+    /// through, or join the weighted layer.
+    const fn cutout_prepass_state_fits(self) -> bool {
+        self.permutation & (permutation::TRANSMISSION | permutation::WEIGHTED) == 0
             && self.state
                 & (state_flags::BLEND
                     | state_flags::LINE_LIST
@@ -602,13 +643,16 @@ impl PipelineCache {
         self.opaque_with(key, targets, prepass, false)
     }
 
-    /// [`Self::opaque`], with a masked pair of a custom material that names its own mask
-    /// (`masked`) joining the depth prepass through a build that keeps a fragment only where the
-    /// mask keeps every sample of it. The prepass depth is then never nearer than a surface that
-    /// the opaque pass draws, so the pair shades at that depth or nearer, an edge that the mask
-    /// cuts keeps its samples, and a fragment hidden behind one that wrote pays no light. Only the
-    /// WebGPU prepass takes it, whose pass keeps a color; a pair whose depth the prepass cannot
-    /// draw the same way keeps out, as without `masked`.
+    /// [`Self::opaque`], with a pair that drops fragments (`masked`) joining the depth prepass
+    /// through a build that keeps a fragment only where the shading keeps every sample of it: a
+    /// custom material whose WGSL names its mask, or a masked or fading pair of one of the engine's
+    /// own mesh templates. The prepass depth is
+    /// then never nearer than a surface that the opaque pass draws, so the pair shades at that
+    /// depth or nearer, an edge that the mask cuts keeps its samples, and a fragment hidden behind
+    /// one that wrote pays no light. The ambient occlusion, contact shadows and bounce light that
+    /// read the prepass's depth then see the pair. Only the WebGPU prepass takes it, whose pass
+    /// keeps a color; a pair whose depth the prepass cannot draw the same way keeps out, as without
+    /// `masked`.
     pub fn opaque_with(
         &mut self,
         key: DrawKey,
@@ -619,11 +663,22 @@ impl PipelineCache {
         // While the depth prepass writes the bounce light's surface term, its pipeline draws into
         // the mask's format and keeps its color: the fragment writes the surface's diffuse share.
         let mask = targets.mask_format != format::NONE;
-        if masked && prepass == Prepass::DepthTemplate && key.mask_prepass_fits() {
+        let custom = key.mask_prepass_fits();
+        if masked
+            && prepass == Prepass::DepthTemplate
+            && (custom || key.builtin_cutout_prepass_fits())
+        {
             let shading = key.in_pass(targets);
             let shading = PipelineKey {
                 state: shading.state | state_flags::DEPTH_OR_EQUAL,
                 ..shading
+            };
+            // A custom material's build keeps its shading bits, since its surface function may read
+            // any of them. An engine template's build keeps only the bits that its cut reads.
+            let kept = if custom {
+                shading.permutation
+            } else {
+                shading.permutation & BUILTIN_CUTOUT_PREPASS_KEEPS
             };
             let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
             let depth = PipelineKey {
@@ -632,7 +687,7 @@ impl PipelineCache {
                 } else {
                     shading.color_format
                 },
-                permutation: shading.permutation | permutation::PREPASS,
+                permutation: kept | permutation::PREPASS,
                 state: if mask {
                     key.state & faces
                 } else {
@@ -1611,11 +1666,6 @@ mod tests {
                 permutation: permutation::ALPHA_MASK | permutation::TRANSMISSION,
                 ..masked
             },
-            // The engine's own masked templates still have no build that tests their mask.
-            DrawKey {
-                template: template::INSTANCED_LIT,
-                ..masked
-            },
         ];
         for key in stays_out {
             assert!(!key.mask_prepass_fits(), "{key:?}");
@@ -1658,6 +1708,197 @@ mod tests {
         // coverage fragment: a hole is discarded instead of writing depth and a mask through it.
         assert_ne!(depth.permutation & permutation::ALPHA_MASK, 0);
         assert_ne!(depth.permutation & permutation::PREPASS, 0);
+    }
+
+    #[test]
+    fn the_manifest_lists_the_bits_that_a_standard_cutout_prepass_carries() {
+        // A pipeline whose bits the prepass variant does not list finds no build and draws
+        // nothing, so the renderer's keep mask and the manifest's lists must agree. A pair that
+        // fades without a mask has none of the mask's bits, and a fading pair never skins or reads
+        // its instances by index.
+        let toml = include_str!("../../null3d-shaders/shaders.toml");
+        let unfaded = permutation::ALPHA_MASK
+            | permutation::ALPHA_COVERAGE
+            | permutation::ALPHA_HASH
+            | permutation::SKIN
+            | permutation::INSTANCE_INDEX;
+        for (entry, template) in [
+            ("lit", template::INSTANCED_LIT),
+            ("standard_maps", template::INSTANCED_STANDARD_MAPS),
+            ("unlit", template::INSTANCED_UNLIT),
+            ("unlit_map", template::INSTANCED_UNLIT_MAP),
+        ] {
+            let bits = listed_bits(&listed(toml, entry, "webgpu_masked_prepass"));
+            assert_eq!(
+                bits,
+                BUILTIN_CUTOUT_PREPASS_KEEPS | permutation::PREPASS,
+                "{entry} lists other bits than a masked prepass build keeps"
+            );
+            let bits = listed_bits(&listed(toml, entry, "webgpu_fade_prepass"));
+            assert_eq!(
+                bits,
+                (BUILTIN_CUTOUT_PREPASS_KEEPS & !unfaded) | permutation::PREPASS,
+                "{entry} lists other bits than a fading prepass build keeps"
+            );
+            for cut in [permutation::ALPHA_MASK, permutation::LOD_FADE] {
+                let key = DrawKey {
+                    template,
+                    permutation: cut,
+                    ..lit(0)
+                };
+                assert!(key.builtin_cutout_prepass_fits(), "{entry} {cut:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_out_engine_pair_joins_the_prepass_with_only_the_bits_its_cut_reads() {
+        let targets = PassTargets {
+            color_format: format::RG11B10_UFLOAT,
+            permutation: permutation::TONE_MAP,
+            ..TARGETS
+        };
+        let masked = DrawKey {
+            template: template::INSTANCED_STANDARD_MAPS,
+            permutation: permutation::ALPHA_MASK
+                | permutation::RECEIVE_SHADOWS
+                | permutation::AREA_LIGHTS
+                | permutation::LOD_FADE
+                | permutation::CARDS,
+            state: state_flags::CULL_NONE | state_flags::ALPHA_TO_COVERAGE,
+            ..lit(vertex::UV0)
+        };
+        assert!(masked.builtin_cutout_prepass_fits());
+        assert!(!masked.mask_prepass_fits());
+        let mut cache = PipelineCache::default();
+        let (shading, depth) = cache.opaque_with(masked, targets, Prepass::DepthTemplate, true);
+        assert_eq!((shading, depth), (1, 2));
+        let keys = cache.keys();
+        let ready = masked.in_pass(targets);
+        // The opaque pass draws at the prepass's depth or nearer and writes depth as it would
+        // without a prepass.
+        assert_eq!(
+            keys[0],
+            PipelineKey {
+                state: ready.state | state_flags::DEPTH_OR_EQUAL,
+                ..ready
+            }
+        );
+        assert_eq!(
+            ready.permutation & (permutation::ALPHA_COVERAGE | permutation::SAMPLE_MASK),
+            permutation::ALPHA_COVERAGE | permutation::SAMPLE_MASK
+        );
+        // The prepass draws with the pair's own template. It keeps the mask's own bits, the
+        // vertex inputs that place it and set its alpha, and the tone mapping bit, and leaves out
+        // the bits that only light the surface and the samples' mask.
+        let depth = keys[1];
+        assert_eq!(depth.template, template::INSTANCED_STANDARD_MAPS);
+        assert_eq!(
+            depth.permutation,
+            (ready.permutation & BUILTIN_CUTOUT_PREPASS_KEEPS) | permutation::PREPASS
+        );
+        for bit in [
+            permutation::ALPHA_MASK,
+            permutation::ALPHA_COVERAGE,
+            permutation::LOD_FADE,
+            permutation::CARDS,
+            permutation::TONE_MAP,
+        ] {
+            assert_ne!(depth.permutation & bit, 0, "{bit:#x} stays");
+        }
+        for bit in [
+            permutation::RECEIVE_SHADOWS,
+            permutation::AREA_LIGHTS,
+            permutation::SAMPLE_MASK,
+        ] {
+            assert_eq!(depth.permutation & bit, 0, "{bit:#x} goes");
+        }
+        assert_eq!(
+            depth.state,
+            state_flags::CULL_NONE | state_flags::NO_COLOR_WRITE
+        );
+        assert_eq!(
+            (depth.color_format, depth.samples),
+            (targets.color_format, targets.samples)
+        );
+        // While the prepass writes the bounce light's surface term, the build draws into it and
+        // keeps its mask, so a hole writes neither depth nor a share.
+        let surface = PassTargets {
+            mask_format: format::R8_UNORM,
+            ..targets
+        };
+        let (_, depth) = cache.opaque_with(masked, surface, Prepass::DepthTemplate, true);
+        let depth = cache.keys()[depth as usize - 1];
+        assert_eq!(depth.template, template::INSTANCED_STANDARD_MAPS);
+        assert_eq!(depth.color_format, format::R8_UNORM);
+        assert_eq!(depth.state & state_flags::NO_COLOR_WRITE, 0);
+        assert_ne!(depth.permutation & permutation::ALPHA_MASK, 0);
+        // The plain standard material joins as the one with maps does, and so does a pair that
+        // fades its level of detail without a mask. A solid pair keeps the depth template.
+        let plain = DrawKey {
+            template: template::INSTANCED_LIT,
+            permutation: permutation::ALPHA_MASK,
+            ..lit(0)
+        };
+        let (_, depth) = cache.opaque_with(plain, targets, Prepass::DepthTemplate, true);
+        assert_eq!(
+            cache.keys()[depth as usize - 1].template,
+            template::INSTANCED_LIT
+        );
+        let fading = DrawKey {
+            permutation: permutation::LOD_FADE | permutation::RECEIVE_SHADOWS,
+            ..plain
+        };
+        assert!(fading.builtin_cutout_prepass_fits());
+        assert_eq!(fading.prepass(), None);
+        let (_, depth) = cache.opaque_with(fading, targets, Prepass::DepthTemplate, true);
+        let depth = cache.keys()[depth as usize - 1];
+        assert_eq!(depth.template, template::INSTANCED_LIT);
+        assert_eq!(
+            depth.permutation,
+            permutation::LOD_FADE | permutation::TONE_MAP | permutation::PREPASS
+        );
+        let solid = DrawKey {
+            permutation: permutation::RECEIVE_SHADOWS,
+            ..plain
+        };
+        assert!(!solid.builtin_cutout_prepass_fits());
+        // A displaced standard pair needs a prepass build of its own, so it stays out.
+        let displaced = DrawKey {
+            permutation: masked.permutation & !permutation::CARDS | permutation::DISPLACEMENT,
+            ..masked
+        };
+        assert!(!displaced.builtin_cutout_prepass_fits());
+        assert_eq!(
+            cache
+                .opaque_with(displaced, targets, Prepass::DepthTemplate, true)
+                .1,
+            0
+        );
+        // The basic material joins with and without its map, with the same bits.
+        for template in [template::INSTANCED_UNLIT, template::INSTANCED_UNLIT_MAP] {
+            let key = DrawKey { template, ..masked };
+            assert!(key.builtin_cutout_prepass_fits(), "template {template}");
+            let (_, depth) = cache.opaque_with(key, targets, Prepass::DepthTemplate, true);
+            let depth = cache.keys()[depth as usize - 1];
+            assert_eq!(depth.template, template);
+            assert_eq!(
+                depth.permutation & permutation::ALPHA_MASK,
+                permutation::ALPHA_MASK
+            );
+        }
+        // A pair of a template that has no such build stays out, and so does a masked pair that
+        // blends.
+        let texcoords = DrawKey {
+            template: template::INSTANCED_TEXCOORDS,
+            ..masked
+        };
+        assert!(!texcoords.builtin_cutout_prepass_fits());
+        let blended = DrawKey {
+            state: state_flags::BLEND_NORMAL,
+            ..plain
+        };
+        assert!(!blended.builtin_cutout_prepass_fits());
     }
 
     #[test]

@@ -184,6 +184,16 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.mask = { vertex = "vs", fragment = "fs_mask" }
 variants.webgpu = { defs = ["PROBE_GRID"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "PROBE_GRID"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "HALF", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "CARDS"], targets = ["glsl"] }
+# The camera's depth prepass for the standard material's masked and fading pairs: the same shading
+# template, whose PREPASS_COVERAGE fragment keeps a fragment only where the mask and the level fade's
+# dither keep every sample of it and draws no light, so the prepass keeps the fragments that the
+# opaque pass keeps. The masked variant carries the bits that the mask's own test and the vertex
+# stage read, the tone mapping bit and half precision, which pick the device module that holds it,
+# and none of the bits that only light the surface. The fade variant carries the same bits for a pair
+# that fades without a mask. SAMPLE_MASK stays out: a prepass keeps a fragment whole or not at all.
+# The renderer keeps the same bits from a pair (BUILTIN_CUTOUT_PREPASS_KEEPS in pipelines.rs).
+variants.webgpu_masked_prepass = { defs = ["PROBE_GRID", "PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["ALPHA_MASK", "PREPASS"], targets = ["wgsl"] }
+variants.webgpu_fade_prepass = { defs = ["PROBE_GRID", "PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "HALF", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["LOD_FADE", "PREPASS"], targets = ["wgsl"] }
 variants.moment_wgpu = { defs = ["MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES", "TRANSLUCENCY"], targets = ["wgsl"] }
 variants.moment_webgl2 = { defs = ["MOMENT", "WEBGL2"], required = ["OUTLINE_VISIBLE"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "RECEIVE_SHADOWS", "AREA_LIGHTS", "HALF", "SKIN", "MORPH", "OUTLINE_VISIBLE", "ROW_VALUES", "TRANSLUCENCY"], targets = ["glsl"] }
 # The moment layer's colour pass for the standard material: the same shading as the builds above,
@@ -218,6 +228,11 @@ pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.mask = { vertex = "vs", fragment = "fs_mask" }
 variants.webgpu = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "PROBE_GRID"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "VERTEX_TANGENT", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "DISPLACEMENT", "PARALLAX", "BUMP", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "MAPS", "PROBE_GRID"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "RECEIVE_SHADOWS", "AREA_LIGHTS", "VERTEX_TANGENT", "HALF", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "TRANSMISSION", "ROW_VALUES", "TRANSLUCENCY", "LOD_FADE", "WEIGHTED", "COAT_SHEEN", "DISPLACEMENT", "PARALLAX", "BUMP", "CARDS"], targets = ["glsl"] }
+# The masked and fading pairs' depth prepass, as for the standard material, with the maps that the
+# base color map's alpha reads. A displaced pair stays out of the prepass, so the variants have no
+# relief bits.
+variants.webgpu_masked_prepass = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "PROBE_GRID", "PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "HALF", "INSTANCE_INDEX", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["ALPHA_MASK", "PREPASS"], targets = ["wgsl"] }
+variants.webgpu_fade_prepass = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "PROBE_GRID", "PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "HALF", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["LOD_FADE", "PREPASS"], targets = ["wgsl"] }
 variants.webgpu_caster = { defs = ["MAPS", "JOINTS_AFTER_MAPS"], permutations = ["SKIN", "CASTER_OFFSET", "CASTER", "DISPLACEMENT", "PARALLAX"], required = ["CASTER", "DISPLACEMENT"], targets = ["wgsl"] }
 variants.webgl2_caster = { defs = ["WEBGL2", "MAPS"], permutations = ["DRAW_INDEX", "SKIN", "MORPH", "CASTER_OFFSET", "CASTER", "DISPLACEMENT", "PARALLAX"], required = ["CASTER", "DISPLACEMENT"], targets = ["glsl"] }
 variants.moment_wgpu = { defs = ["MAPS", "JOINTS_AFTER_MAPS", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "RECEIVE_SHADOWS", "AREA_LIGHTS", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES", "TRANSLUCENCY", "DISPLACEMENT"], targets = ["wgsl"] }
@@ -290,6 +305,10 @@ by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["glsl"] }
+# The masked and fading pairs' depth prepass, as for the standard material. The device module of
+# the basic material's builds has no half precision bit, so these variants have none either.
+variants.webgpu_masked_prepass = { defs = ["PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["ALPHA_MASK", "PREPASS"], targets = ["wgsl"] }
+variants.webgpu_fade_prepass = { defs = ["PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["LOD_FADE", "PREPASS"], targets = ["wgsl"] }
 variants.moment_wgpu = { defs = ["MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["wgsl"] }
 variants.moment_webgl2 = { defs = ["MOMENT", "WEBGL2"], required = ["OUTLINE_VISIBLE"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "HALF", "SKIN", "MORPH", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["glsl"] }
 # The moment layer's colour pass for the basic material.
@@ -308,6 +327,9 @@ by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["JOINTS_AFTER_MAPS"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "SAMPLE_MASK", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "MORPH", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "WEIGHTED", "CARDS"], targets = ["glsl"] }
+# The masked and fading pairs' depth prepass, as for the basic material without a map.
+variants.webgpu_masked_prepass = { defs = ["JOINTS_AFTER_MAPS", "PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ALPHA_MASK", "SKIN", "INSTANCE_INDEX", "ALPHA_COVERAGE", "ALPHA_HASH", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["ALPHA_MASK", "PREPASS"], targets = ["wgsl"] }
+variants.webgpu_fade_prepass = { defs = ["JOINTS_AFTER_MAPS", "PREPASS_COVERAGE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "ROW_VALUES", "LOD_FADE", "CARDS", "PREPASS"], required = ["LOD_FADE", "PREPASS"], targets = ["wgsl"] }
 variants.moment_wgpu = { defs = ["JOINTS_AFTER_MAPS", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["TONE_MAP", "VERTEX_COLOR", "SKIN", "HALF", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["wgsl"] }
 variants.moment_webgl2 = { defs = ["WEBGL2", "MOMENT"], required = ["OUTLINE_VISIBLE"], permutations = ["DRAW_INDEX", "TONE_MAP", "VERTEX_COLOR", "HALF", "SKIN", "MORPH", "OUTLINE_VISIBLE", "ROW_VALUES"], targets = ["glsl"] }
 # The moment layer's colour pass for the basic material with a map.

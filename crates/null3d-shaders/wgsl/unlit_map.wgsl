@@ -15,6 +15,8 @@ enable draw_index;
 // the row's color, for the rows of instance batches with row values. The LOD_FADE builds draw a
 // level of detail inside the band where it hands over to the next, on its side of a 4 × 4 ordered
 // dither.
+// The PREPASS_COVERAGE builds draw the camera's depth prepass of a masked or fading pair: they keep
+// only the fragments that the shading keeps whole and draw no color.
 #import null3d::mesh::{InstanceIn, clip_of, exposed, find_instance, finish_exposed_material, fogged}
 #ifdef CARDS
 #import null3d::mesh::{thinned}
@@ -36,6 +38,9 @@ enable draw_index;
 #endif
 #ifdef SAMPLE_MASK
 #import null3d::cutout::{MaskedFragment, masked_fragment}
+#endif
+#ifdef PREPASS_COVERAGE
+#import null3d::surface_term::{diffuse_share}
 #endif
 #ifdef WEIGHTED
 #import null3d::weighted::{WeightedFragment, weighted_fragment}
@@ -194,6 +199,29 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     base *= in.row_color.rgb;
     alpha *= in.row_color.a;
 #endif
+#ifdef PREPASS_COVERAGE
+    // The depth prepass's fragment: it keeps a fragment only where the shading keeps every sample
+    // of it, and writes its depth for all of them, so the opaque pass shades only what stands in
+    // front. It draws no color, and writes the surface term's diffuse share where the prepass keeps
+    // one, as the depth template does for an opaque surface. A fragment has one return, since the
+    // Metal backend declares the fragment's result once for each return it finds.
+#ifdef ALPHA_HASH
+    var cut_out = alpha < alpha_hash_threshold(in.mesh_place);
+#else ifdef ALPHA_COVERAGE
+    var cut_out = alpha_coverage(alpha, fwidth(alpha), m.emissive.w, m.coverage_shift) < 1.0;
+#else ifdef ALPHA_MASK
+    var cut_out = alpha < m.emissive.w;
+#else
+    var cut_out = false;
+#endif
+#ifdef LOD_FADE
+    cut_out = cut_out | !lod_kept(in.lod.x, in.clip.xy, u32(in.lod.y));
+#endif
+    if cut_out {
+        discard;
+    }
+    return vec4f(diffuse_share(m.surface));
+#else
 #ifdef ALPHA_HASH
     if alpha < alpha_hash_threshold(in.mesh_place) {
         discard;
@@ -230,5 +258,6 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     );
 #else
     return fragment_color(m, finished.rgb, alpha);
+#endif
 #endif
 }
