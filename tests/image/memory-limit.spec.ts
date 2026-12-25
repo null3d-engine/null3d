@@ -255,16 +255,43 @@ for (const direct of ['on', 'off'])
 		expect(ends.at(-1)).toBe('stopped');
 	});
 
-test('the island scene draws its whole camera route under a third of the default memory limit on both paths', async ({
-	page,
-	browserName,
-}, info) => {
-	test.skip(
-		browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
-		'the scene takes minutes to draw on a software GPU',
-	);
-	test.setTimeout(900_000);
-	for (const direct of ['on', 'off']) {
+/** The share of the memory maximum that the engine keeps for small requests, in MiB. */
+const RESERVE_MIB = 8;
+
+/** The least room that the island scene must leave below that reserve, in MiB. */
+const LEAST_ROOM_MIB = 16;
+
+/** The room below the reserve that the scene aims for, in MiB. */
+const ROOM_GOAL_MIB = 25;
+
+// Each way to draw is a test of its own, so a way that fails leaves the others to run.
+for (const [name, path] of [
+	['WebGPU with direct draws', { gpu: 'webgpu', direct: 'on' }],
+	['WebGPU without direct draws', { gpu: 'webgpu', direct: 'off' }],
+	['WebGL2', { gpu: 'webgl2' }],
+] as const)
+	test(`the island scene draws its whole camera route under a third of the default memory limit, ${name}`, async ({
+		page,
+		browserName,
+	}, info) => {
+		test.skip(
+			browserName !== 'chromium' || info.project.name !== 'chrome-real-gpu',
+			'the scene takes minutes to draw on a software GPU',
+		);
+		test.setTimeout(600_000);
+		// The page keeps each memory that the engine makes, so the test can read how far it grew. A
+		// memory never shrinks, so its size is the most that the engine held.
+		await page.addInitScript(() => {
+			const made: WebAssembly.Memory[] = [];
+			(globalThis as { __testMemories?: WebAssembly.Memory[] }).__testMemories = made;
+			WebAssembly.Memory = new Proxy(WebAssembly.Memory, {
+				construct(BrowserMemory, [descriptor]: [WebAssembly.MemoryDescriptor]) {
+					const memory = new BrowserMemory(descriptor);
+					made.push(memory);
+					return memory;
+				},
+			});
+		});
 		const { ok, error } = await holdOnce(
 			page,
 			{
@@ -272,12 +299,21 @@ test('the island scene draws its whole camera route under a third of the default
 				hold: `${ISLAND_ROUTE_SECONDS}`,
 				size: '640x360',
 				preset: 'high',
-				gpu: 'webgpu',
-				direct,
 				memory: `${ISLAND_LIMIT}`,
+				...path,
 			},
-			400_000,
+			500_000,
 		);
-		expect(ok, `direct draws ${direct}: ${error}`).toBe(true);
-	}
-});
+		const bytes = await page.evaluate(() => {
+			const made = (globalThis as { __testMemories?: WebAssembly.Memory[] }).__testMemories ?? [];
+			return Math.max(0, ...made.map((memory) => memory.buffer.byteLength));
+		});
+		const peak = bytes / 2 ** 20;
+		const room = ISLAND_LIMIT - RESERVE_MIB - peak;
+		console.log(
+			`${name}: the island's memory peaks at ${peak.toFixed(1)} MiB, ${room.toFixed(1)} MiB below the reserve (goal ${ROOM_GOAL_MIB})`,
+		);
+		expect(ok, error).toBe(true);
+		expect(peak, 'the test found the memory of the engine').toBeGreaterThan(0);
+		expect(room, 'the room in MiB below the reserve').toBeGreaterThanOrEqual(LEAST_ROOM_MIB);
+	});
