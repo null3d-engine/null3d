@@ -12,7 +12,7 @@ use null3d_core::handle::Handle;
 use null3d_core::scene::{Command, flags};
 use null3d_core::testing::CountingAllocator;
 use null3d_gpu::caps::Capabilities;
-use null3d_gpu::drawlist::{Op, format, template};
+use null3d_gpu::drawlist::{Op, format, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -20,7 +20,7 @@ use null3d_render::effects::{EFFECT_FLOATS, Effect, EffectMaps, MAX_TEXTURES};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderGraph;
-use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::materials::{MapSlot, Shading, feature};
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::view::{Fullscreen, PassSource, View, ViewId, ViewNames, ViewTarget};
 
@@ -116,11 +116,16 @@ fn add_fullscreen_switched<B: FrameBuilder>(
 
 /// Adds an unlit screen in front of the camera whose material maps `texture`.
 fn add_screen<B: FrameBuilder>(world: &mut World<B>, texture: Handle) {
+    add_screen_with(world, texture, 0);
+}
+
+/// Adds a screen as [`add_screen`] does, whose material has the bits of `features`.
+fn add_screen_with<B: FrameBuilder>(world: &mut World<B>, texture: Handle, features: u32) {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let material = settings
         .materials_mut()
-        .create(Shading::UnlitMap, 0, [1.0; 4])
+        .create(Shading::UnlitMap, features, [1.0; 4])
         .unwrap();
     settings
         .materials_mut()
@@ -353,6 +358,57 @@ fn a_scene_pass_draws_what_samples_a_texture_made_before_the_scene_on_both_paths
     let (webgpu, webgl2) = worlds(Antialias::None);
     check_scene_pass_samples(webgpu, |r| r.render_graph(), "WebGPU");
     check_scene_pass_samples(webgl2, |r| r.render_graph(), "WebGL2");
+}
+
+/// Checks that a scene pass draws one blended screen of two: the one that shows a texture made
+/// before the scene draws, and not the one that shows the pass's own.
+fn check_blended_samples<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let map = world.add_view([0.0, 0.0, 3.0]);
+    let map_texture = world.show(map);
+    add_screen_with(&mut world, map_texture, feature::BLEND);
+    let field = add_fullscreen(&mut world, "Field", PassSource::None, EffectMaps::NONE);
+    let field_texture = world.show(field);
+    add_screen_with(&mut world, field_texture, feature::BLEND);
+    world.renderer.check_graph().unwrap();
+    let mut commands = world.step(&mut mock, true);
+    let built = commands.len();
+    commands.extend(world.step(&mut mock, false));
+    let draws = |view| blended_draws(&commands, built, view);
+    assert_eq!(draws(ViewId::CAMERA), 2, "{path}: the camera shows both");
+    assert_eq!(draws(map), 1, "{path}: the pass shows the field alone");
+}
+
+#[test]
+fn a_scene_pass_draws_blended_objects_that_sample_a_texture_made_before_the_scene() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    check_blended_samples(webgpu, "WebGPU");
+    check_blended_samples(webgl2, "WebGL2");
+}
+
+/// The number of draws with a blended pipeline in `view`'s render passes, from the commands that
+/// follow the first `built`. All the commands name the pipelines and how each blends.
+fn blended_draws(commands: &[(Op, Vec<u32>)], built: usize, view: ViewId) -> usize {
+    let labels = [PassRole::Opaque, PassRole::Transparent]
+        .map(|role| pass_role::label(role, view.index() as u32));
+    let mut blends = std::collections::HashMap::new();
+    let (mut inside, mut blended, mut count) = (false, false, 0);
+    for (at, (op, o)) in commands.iter().enumerate() {
+        match op {
+            Op::CreateRenderPipeline => {
+                blends.insert(o[0], o[6] & state_flags::BLEND != 0);
+            }
+            Op::BeginRenderPass => {
+                inside = at >= built && o.len() >= 2 && labels.contains(&o[o.len() - 2]);
+            }
+            Op::EndRenderPass => inside = false,
+            Op::SetPipeline => blended = blends[&o[0]],
+            Op::DrawIndexed if inside && blended => count += 1,
+            Op::MultiDrawIndexed if inside && blended => count += o[0] as usize,
+            _ => {}
+        }
+    }
+    count
 }
 
 /// The number of draws that `view`'s full-screen pass makes in a frame's commands.
