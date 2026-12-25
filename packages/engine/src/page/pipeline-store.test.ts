@@ -103,25 +103,33 @@ describe('BuildStallNote', () => {
 
 	/**
 	 * One visit with the note at the page's time `now`: `stalls` frames stall while its builds ahead
-	 * run, and `ended` says that a pass of them ended. Returns whether the visit's start was marked
-	 * to build none ahead.
+	 * run, or a list gives the stalls of each pass in turn, and `ended` says that the last pass ended.
+	 * Returns whether the visit's start was marked to build none ahead.
 	 */
-	const visit = (storage: Storage, stalls: number, ended = true, facts = SAFARI, now = 0) => {
+	const visit = (
+		storage: Storage,
+		stalls: number | readonly number[],
+		ended = true,
+		facts = SAFARI,
+		now = 0,
+	) => {
 		const { slots } = controlViews(createControlBuffer(false));
 		const note = new BuildStallNote(SKETCH, facts, storage, () => now);
 		note.start(slots);
 		const skipped = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
-		if (!skipped) {
+		if (skipped) return true;
+		const passes = typeof stalls === 'number' ? [stalls] : stalls;
+		passes.forEach((pass, i) => {
 			Atomics.store(slots, Slot.BuildingAhead, 1);
 			note.follow(slots);
-			for (let k = 0; k < stalls; k++) {
+			for (let k = 0; k < pass; k++) {
 				Atomics.add(slots, Slot.BuildsAheadStall, 1);
 				note.follow(slots);
 			}
-			if (ended) Atomics.store(slots, Slot.BuildingAhead, 2);
+			if (ended || i < passes.length - 1) Atomics.store(slots, Slot.BuildingAhead, 2);
 			note.follow(slots);
-		}
-		return skipped;
+		});
+		return false;
 	};
 
 	it("stores no note for one stall, as a Chrome start's long pause gives, and a clean start clears it", () => {
@@ -179,6 +187,15 @@ describe('BuildStallNote', () => {
 		expect(visit(storage, 0)).toBe(false);
 		expect(items.size).toBe(0);
 		expect(visit(storage, 0)).toBe(false);
+	});
+
+	it("counts a stall in a later pass of the try after its first pass ended clean, as any start's", () => {
+		const { storage } = memoryStorage();
+		visit(storage, 2);
+		visit(storage, 0);
+		// The first pass clears the note; a later one, as when the named work arrives, stalls twice.
+		expect(visit(storage, [0, 2])).toBe(false);
+		expect(visit(storage, 0)).toBe(true);
 	});
 
 	it('holds the note for its whole time once the try stalls too, with no further try', () => {

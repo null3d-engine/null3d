@@ -142,8 +142,8 @@ interface StoredStalls {
  */
 export class BuildStallNote {
 	private readonly key: string;
-	/** The stalls that earlier starts counted. */
-	private readonly before: number;
+	/** The stalls that earlier starts counted, or none once a try of this start cleared them. */
+	private before: number;
 	/** The count that this start stored last. */
 	private stored: number;
 	/** True when an earlier start's note marked the stall, so this start measures nothing. */
@@ -190,7 +190,8 @@ export class BuildStallNote {
 	/**
 	 * Follows this start's stalls in the control `slots`: it adds them to the count, or clears the
 	 * count once a pass of builds ahead ended with none. A stall that the probe before the first
-	 * frame found showed nothing, so it alone makes the count enough to skip.
+	 * frame found showed nothing, so it alone makes the count enough to skip. In a try, a stall holds
+	 * the note, and a clean pass clears it, after which later passes count as on any start.
 	 */
 	follow(slots: Int32Array): void {
 		if (this.skips) return;
@@ -200,12 +201,13 @@ export class BuildStallNote {
 				this.retries = false;
 				this.skips = true;
 				this.write({ facts: this.facts, stalls: this.before, until: this.now() + STALL_HOLD_MS });
-			} else if (Atomics.load(slots, Slot.BuildingAhead) === 2) {
-				this.retries = false;
-				this.skips = true;
-				this.write({ facts: this.facts, stalls: 0 });
+				return;
 			}
-			return;
+			if (Atomics.load(slots, Slot.BuildingAhead) !== 2) return;
+			this.retries = false;
+			this.before = 0;
+			this.stored = 0;
+			this.write({ facts: this.facts, stalls: 0 });
 		}
 		const count =
 			Atomics.load(slots, Slot.StallProbe) === 2
