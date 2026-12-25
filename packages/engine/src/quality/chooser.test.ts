@@ -18,6 +18,7 @@ import {
 	presetCapped,
 	TABLET_MIN_EDGE,
 	textureMemoryCap,
+	uncheckedPreset,
 	visitorPreset,
 	withinTier,
 } from './chooser';
@@ -145,6 +146,20 @@ describe('governorRuns', () => {
 	it('runs on every device that starts in the lowest tier, which only the governor can leave', () => {
 		for (const kind of ['phone', 'tablet', 'desktop'] as const)
 			expect(governorRuns(kind, true)).toBe(true);
+	});
+});
+
+describe('uncheckedPreset', () => {
+	it('starts at the preset that an unfinished calibration held, else at the guess', () => {
+		const phone = request({ hints: hints({ coarsePointer: true, screenMinEdge: 390 }) });
+		const guess = choosePreset(phone, 'webgpu');
+		const held = guess === 'medium' ? 'high' : 'medium';
+		expect(uncheckedPreset(phone, 'webgpu', { endedAt: held })).toBe(held);
+		expect(uncheckedPreset(phone, 'webgpu')).toBe(guess);
+		// The page's named preset gives way to the device's guess in a start that chooses itself.
+		expect(uncheckedPreset(request({ wanted: 'ultra' }), 'webgpu')).toBe(
+			choosePreset(request(), 'webgpu'),
+		);
 	});
 });
 

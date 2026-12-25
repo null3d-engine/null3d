@@ -45,6 +45,7 @@ export const PRODUCTION_BUILD_PAGES = [
 	'pipeline-parity',
 	'texture-groups',
 	'later-groups',
+	'build-ahead',
 ] as const;
 /** The production build project's test files, which load the pages of the production build. */
 export const PRODUCTION_BUILD_TESTS = [
@@ -63,6 +64,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'texture-groups-production.spec.ts',
 	'later-groups.spec.ts',
 	'path-fallback.spec.ts',
+	'build-ahead.spec.ts',
 ] as const;
 /**
  * Chrome's debugging port for the benchmark tools that drive Chrome through its debugging protocol:

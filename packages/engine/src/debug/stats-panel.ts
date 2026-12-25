@@ -10,7 +10,7 @@
 // that is on screen, so a canvas taller than the screen, or one under a phone browser's toolbar,
 // still shows it. There it keeps clear of a phone's home bar.
 
-import { CHECK_MAX_FPS, checkTargetFps } from '../quality/check';
+import { CHECK_MAX_FPS, checkTargetFps } from '../quality/target';
 import {
 	addStyles,
 	buildPanel,

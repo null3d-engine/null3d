@@ -80,7 +80,7 @@ export default defineSketch<StartData>(async (ctx) => {
 	const dev = import.meta.env.DEV;
 	let layoutPromise: Promise<Layout> | null = null;
 	let sound: Sound | null = null;
-	/** The light level follows the preset check and the governor, which change during play. */
+	/** The light level follows the calibration and the governor, which change the preset. */
 	const lite = () => isLite(engine.capabilities.tier, quality.preset, quality.governor.lowest);
 	const sc: StageContext = {
 		ctx,
@@ -119,7 +119,7 @@ export default defineSketch<StartData>(async (ctx) => {
 	/** True once every stage has built, so a slow frame after it comes from the scene's cost. */
 	let allBuilt = false;
 	// The screen-space bounce light and the contact shadows wait for the rich step too, so the first
-	// frame builds none of their passes. When the preset check lowers the preset, they stay off:
+	// frame builds none of their passes. When the calibration lowers the preset, they stay off:
 	// the lighter presets draw little of them, and the device has just missed its frame rate.
 	const startPreset = quality.preset;
 	const screenLight = { bounceRays: quality.settings.bounceRays, contactShadowSteps: quality.settings.contactShadowSteps };

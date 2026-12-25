@@ -57,8 +57,8 @@ run('compute-state', async () => {
 		];
 	};
 	if (CASE === 'cost') {
-		// The preset check measures the GPU during the first seconds of play; the cost case measures
-		// frames alone, so it waits for the check to end before it measures.
+		// The calibration measures the GPU; the cost case measures frames alone, so it waits for the
+		// calibration to end before it measures.
 		await engine.presetChecked;
 		// The sketch starts 40 runs a frame and asks for the frame probe, which measures them. The
 		// same measurement runs again with the pass switched off, so the pass's own cost shows.
