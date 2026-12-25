@@ -1,5 +1,5 @@
-// Checks of the preset check and of a change of preset, shared by the Playwright tests and the
-// real-browser runner. The quality page with a heavy scene must see the check lower the preset. The
+// Checks of the calibration and of a change of preset, shared by the Playwright tests and the
+// real-browser runner. The quality page with a heavy scene must see the calibration step down. The
 // preset change page must see every setting take the new preset's value, apart from those fixed
 // when the engine starts, and no frame draw without the pipelines of the new preset.
 import {
@@ -35,36 +35,41 @@ export const roundText = ({ preset, presentedFps, completedFps }: PresetCheckRou
 	`${preset} at ${Math.min(presentedFps, completedFps)} frames per second`;
 
 /**
- * What is wrong with the preset check of a scene too heavy for the GPU, which started from the
- * `chosen` preset; empty when nothing is. Low has no lighter preset, so the engine checks no preset
- * there.
+ * What is wrong with the calibration of a scene too heavy for the GPU, which started from the
+ * `chosen` preset; empty when nothing is. A preset that misses is measured twice, and the
+ * calibration then steps down one preset at a time while each misses, so it never steps down from
+ * a round that held, and never climbs above the preset it started from.
  */
 export function heavyCheckProblems(mode: PresetMode, chosen: QualityPreset): string[] {
 	const check = mode.presetCheck;
-	if (chosen === 'low') return check ? ['the engine checked Low, which has no lighter preset'] : [];
-	if (!check) return ['the engine did not check the preset it chose'];
+	if (!check) return ['the engine did not calibrate the preset it chose'];
 	const problems: string[] = [];
-	if (check.from !== chosen) problems.push(`the check started from ${check.from}, not ${chosen}`);
+	if (check.from !== chosen)
+		problems.push(`the calibration started from ${check.from}, not ${chosen}`);
 	const last = check.rounds.at(-1);
-	if (!last) return [...problems, 'the check measured no preset'];
-	// A trial that gained too little is taken back, so the engine runs the recorded end, which can
-	// be a preset above the last round.
+	if (!last) return [...problems, 'the calibration measured no preset'];
+	// A step down that gained too little is taken back, so the engine runs the recorded end, which
+	// can be a preset above the last round.
 	const ended = check.endedAt ?? last.preset;
 	if (mode.preset !== ended)
-		problems.push(`the engine runs ${mode.preset}, not ${ended}, where the check ended`);
+		problems.push(`the engine runs ${mode.preset}, not ${ended}, where the calibration ended`);
 	const target = check.targetFps * CHECK_HOLD_SHARE;
-	for (const round of check.rounds.slice(0, -1))
+	check.rounds.forEach((round, i) => {
+		const next = check.rounds[i + 1];
+		if (!next || presetIndex(next.preset) >= presetIndex(round.preset)) return;
 		if (Math.min(round.presentedFps, round.completedFps) >= target)
 			problems.push(
-				`the check lowered ${roundText(round)}, which held the target of ${check.targetFps}`,
+				`the calibration stepped down from ${roundText(round)}, which held the target of ${check.targetFps}`,
 			);
+	});
 	if (presetIndex(mode.preset) > presetIndex(chosen))
-		problems.push(`the check raised ${chosen} to ${mode.preset}`);
+		problems.push(`the calibration raised ${chosen} to ${mode.preset}`);
 	if (
+		chosen !== 'low' &&
 		ended === chosen &&
 		!check.rounds.some((round) => presetIndex(round.preset) < presetIndex(chosen))
 	)
-		problems.push(`the check kept ${chosen} without trying a lighter preset`);
+		problems.push(`the calibration kept ${chosen} without trying a lighter preset`);
 	return problems;
 }
 

@@ -235,6 +235,7 @@ run('demo-device', async () => {
 				largeWorld: runDemo.largeWorld,
 				leaveOut: runDemo.leaveOut,
 				hdr: runDemo.hdr,
+				targetFps: runDemo.targetFps,
 				stats: false,
 				keepTextureCopies: false,
 				antialias: antialias ?? undefined,
