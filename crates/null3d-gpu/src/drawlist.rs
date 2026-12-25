@@ -1869,7 +1869,7 @@ pub mod sizes {
     /// whole 16-byte entry, which the culling shader writes as one vector.
     pub const INDEX_STRIDE: u32 = 16;
     /// Bytes of the per-frame uniform block: the view-projection matrix, four vectors, the fill
-    /// directional lights' six vectors, the output settings, the fog's 48 bytes, the light grid's
+    /// directional lights' six vectors, the output settings, the fog's 64 bytes, the light grid's
     /// two vectors, three vectors that custom materials read, the camera's near and far distances,
     /// ambient occlusion's values, the environment's 208 bytes, the hemisphere lights' three
     /// vectors, the view's offset for shadow lookups, the camera's view and projection matrices,
@@ -1878,7 +1878,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1248;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1264;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;
@@ -2417,6 +2417,10 @@ pub mod template {
     /// The map of the shadows that the layered clouds cast (see `null3d_render::cloud_shadow`): one
     /// triangle, from the map's own values and the group of the layered clouds' draw.
     pub const CLOUD_SHADOW_LAYERS: u32 = 125;
+    /// [`BACKGROUND_ATMOSPHERE`] with a map of the real stars. Its group has the layout
+    /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), with the star map in the place of
+    /// the clouds' noise.
+    pub const BACKGROUND_ATMOSPHERE_STARS: u32 = 126;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2479,7 +2483,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 123] = [
+    pub const NAMES: [(&str, u32); 124] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2590,6 +2594,7 @@ pub mod template {
         ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
         ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
         ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
+        ("BACKGROUND_ATMOSPHERE_STARS", BACKGROUND_ATMOSPHERE_STARS),
         (
             "BACKGROUND_CLOUD_LAYERS_HISTORY",
             BACKGROUND_CLOUD_LAYERS_HISTORY,
@@ -2740,6 +2745,14 @@ pub mod groups {
             &[
                 &[layout::FRAME],
                 &[layout::ATMOSPHERE],
+                &[layout::INSTANCES],
+            ],
+        ),
+        (
+            template::BACKGROUND_ATMOSPHERE_STARS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
                 &[layout::INSTANCES],
             ],
         ),

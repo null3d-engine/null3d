@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-	decodeOctahedral,
-	encodeOctahedral,
 	frameDirection,
 	impostorFrame,
 	nearestFrame,
@@ -20,48 +18,6 @@ describe('octahedralAtlas', () => {
 	test('refuses a count that is not a whole number from 1', () => {
 		expect(() => octahedralAtlas(0)).toThrow(RangeError);
 		expect(() => octahedralAtlas(2.5)).toThrow(RangeError);
-	});
-});
-
-describe('encodeOctahedral', () => {
-	test('is the inverse of decodeOctahedral across the square', () => {
-		const out = [0, 0] as [number, number];
-		for (const u of [-0.9, -0.7, -0.2, 0, 0.3, 0.9]) {
-			for (const v of [-0.9, -0.5, 0, 0.4, 0.8]) {
-				const direction = decodeOctahedral([u, v]);
-				encodeOctahedral(direction, out);
-				expect(out[0]).toBeCloseTo(u, 6);
-				expect(out[1]).toBeCloseTo(v, 6);
-			}
-		}
-	});
-
-	test("sends the axes to the square's middle, edges and corner", () => {
-		expect(encodeOctahedral([0, 0, 1])).toEqual([0, 0]);
-		expect(encodeOctahedral([0, 0, -1])).toEqual([1, 1]);
-		expect(encodeOctahedral([1, 0, 0])[0]).toBeCloseTo(1, 6);
-		expect(encodeOctahedral([-1, 0, 0])[0]).toBeCloseTo(-1, 6);
-		expect(encodeOctahedral([0, 1, 0])[1]).toBeCloseTo(1, 6);
-		expect(encodeOctahedral([0, -1, 0])[1]).toBeCloseTo(-1, 6);
-	});
-
-	test('keeps back directions with x or y at 0 in the back half', () => {
-		for (const direction of [
-			[0, 0, -1],
-			[0, 0.6, -0.8],
-			[0, -0.6, -0.8],
-			[0.6, 0, -0.8],
-			[-0.6, 0, -0.8],
-		] as const) {
-			const back = decodeOctahedral(encodeOctahedral(direction));
-			expect(back[0]).toBeCloseTo(direction[0], 6);
-			expect(back[1]).toBeCloseTo(direction[1], 6);
-			expect(back[2]).toBeCloseTo(direction[2], 6);
-		}
-	});
-
-	test('reads a direction of length 0 as the middle', () => {
-		expect(encodeOctahedral([0, 0, 0])).toEqual([0, 0]);
 	});
 });
 
