@@ -17,12 +17,16 @@ afterAll(() => {
 /** A device whose buffers map at once, and which lists every buffer it made. */
 function fakeDevice() {
 	const buffers: { size: number; destroyed: boolean }[] = [];
+	const state = { lost: false };
 	const device = {
 		createBuffer({ size }: GPUBufferDescriptor) {
 			const buffer = {
 				size,
 				destroyed: false,
-				getMappedRange: () => new ArrayBuffer(size),
+				getMappedRange: () => {
+					if (state.lost) throw new Error('getMappedRange failed');
+					return new ArrayBuffer(size);
+				},
 				unmap() {},
 				mapAsync: () => Promise.resolve(),
 				destroy() {
@@ -33,7 +37,7 @@ function fakeDevice() {
 			return buffer;
 		},
 	};
-	return { device: device as unknown as GPUDevice, buffers };
+	return { device: device as unknown as GPUDevice, buffers, state };
 }
 
 const encoder = { copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
@@ -88,5 +92,17 @@ describe('StagingRing', () => {
 		expect(ring.write(target, 0, new ArrayBuffer(MAX_CAPACITY + 4), 0, MAX_CAPACITY + 4)).toBe(
 			false,
 		);
+	});
+
+	it('leaves the uploads to the queue when a lost device took the mapped memory', async () => {
+		const { device, buffers, state } = fakeDevice();
+		const memory = new GpuMemory();
+		const ring = new StagingRing(device, memory);
+		await frame(ring, [4096]);
+		state.lost = true;
+		expect(await frame(ring, [4096, 4096])).toEqual([false, false]);
+		expect(ring.capacities()).toEqual([]);
+		expect(buffers.every((buffer) => buffer.destroyed)).toBe(true);
+		expect(memory.bytes[BUFFER_BYTES]).toBe(0);
 	});
 });

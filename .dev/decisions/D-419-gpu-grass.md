@@ -96,14 +96,17 @@ layer. The blades' tint comes from a hash of the tuft's root place on both paths
 values, so one shader serves the compute draw and the batch alike. WebGL2 keeps the instance batch,
 which the CPU fills.
 
-**The view cull and the distance bands.** The pass culls each 4 meter tile against the camera's
+**The view cull and the distance bands.** The grass sends the camera's place and lens to the pass when
+the engine asks its draw, once before each frame, if it is ready. So the cull follows the camera with
+wind or without, and the page makes no call for it. The pass culls each 4 meter tile against the camera's
 frustum. It keeps a share of the far tufts from their roots' hashes. The fade reaches its floor at 24.31
 meters, shortened from the authored 45: under 10 meters from the camera it keeps all of them; at 10
-to 20 meters, 71 per cent; at 20 to 30, 28; and past 30, 25. A kept far tuft's blades widen by the
-inverse of its share. The wide blades of one tuft hide each other, so a far tuft also spreads out
+to 20 meters, 71 per cent; at 20 to 30, 28; and past 30, 25. A kept far tuft's blades widen toward the
+inverse of its share, up to a limit that grows with the distance. The wide blades of one tuft hide each other, so a far tuft also spreads out
 from its root, by half where a quarter of the tufts stay. Seen from 45 degrees on a sparse patch, the
-kept quarter covers 85 per cent of the area that every tuft covers, by calculation. Without the
-spread it covers 65 per cent, and with blades of their own width 29. The shortening removes 36.9 per
+kept quarter covers 85 per cent of the area that every tuft covers 40 meters away, and 83 per cent 26
+meters away, by calculation. Without the spread it covers 65 and 63 per cent, and with blades of their
+own width 29. The shortening removes 36.9 per
 cent of the drawn tufts. Drawn with blades of their own width, it costs 0.768 per cent of the hill
 crest's pixels and 0.085 per cent of the demo's horizon against the pictures at the authored distance.
 The draw shader holds the same block, so WebGL2's batch collapses the tufts that the share leaves out. Both paths then draw
@@ -180,7 +183,7 @@ the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's s
   with the place across the blade gave 44 per cent of the grass pixels a wrong color there.
 - A root moves in steps that the half floats of the data texture hold exactly. So the compute pass
   and the instance batch find the same root, and raise the same stems. Each root lies in the middle
-  of its step, clear of the borders where the stem's choice changes. A root on a border changed its
-  stem from frame to frame as the camera moved.
+  of its step, clear of the borders where the stem's choice changes. On a border, rounding could
+  change the choice from frame to frame as the camera moves.
 - The fold and the ribs of a blade are shaded, not built, and they fade out where a pixel is too wide
   to hold them.
