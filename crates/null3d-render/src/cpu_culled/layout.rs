@@ -765,12 +765,14 @@ impl Layout {
             ranged_keys.dedup();
         }
         let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let whole = |material| settings.materials().draws_whole_shader(material);
         expand_level_keys(
             key_counts,
             levels,
             fades,
             measured_fades,
             self.codes,
+            whole,
             ranged,
             eligible,
             &level_bucket,
@@ -785,7 +787,7 @@ impl Layout {
             _ => pipelines.opaque(key, targets, prepass),
         };
         if settings.lists_fades() {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels) {
+            for (pipeline, _) in measured_fade_pipelines(key_counts, levels, whole) {
                 pipelines_of(pipelines, pipeline);
             }
         }

@@ -426,6 +426,12 @@ export interface LoadFigures {
 	 */
 	firstFramePipelines: number | null;
 	/**
+	 * Draws that the first frame skipped because their GPU pipelines were still building, or null
+	 * before the first frame. Each skipped draw is an object missing from the picture. The engine
+	 * holds the first frame until the pipelines that it draws with are built, so the figure is 0.
+	 */
+	firstFrameSkippedDraws: number | null;
+	/**
 	 * When the thread that draws reached each step of its start, in milliseconds from the start
 	 * of page navigation. Right after the probe, the page tells that thread which GPU path and
 	 * device to start, so it asks for its device and its shader files while the core downloads.
