@@ -308,3 +308,10 @@ export const FramePipelinesBuilt = 85;
  * 0 while the newest frame recorded one.
  */
 export const FrameStopped = 86;
+/**
+ * The pipelines whose new version has taken over from the old one, as a lit one's does when the
+ * soft edges of the sun's shadow arrive. The thread that draws counts them on its GPU device. A
+ * change starts the accumulation of a still view again, because the same draw list now draws another
+ * picture.
+ */
+export const PipelinesReplaced = 87;

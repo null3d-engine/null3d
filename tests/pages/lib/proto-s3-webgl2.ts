@@ -5,8 +5,9 @@
 import {
 	DEPTH_MAPPING_UNIFORM,
 	type GlslProgram,
-	SHADERS,
 } from '../../../packages/engine/src/generated/shaders';
+import { PROTO_S3_AO_SHADER } from '../../../packages/engine/src/generated/shaders-proto-s3-ao-glsl';
+import { PROTO_S3_SCENE_SHADER } from '../../../packages/engine/src/generated/shaders-proto-s3-scene-glsl';
 import {
 	AO_BYTES,
 	type AoInput,
@@ -143,11 +144,11 @@ export async function createWebGL2Renderer(
 		linking.clear();
 	};
 
-	const sceneShader = SHADERS.proto_s3_scene as unknown as Record<
+	const sceneShader = PROTO_S3_SCENE_SHADER as unknown as Record<
 		string,
 		{ glsl: Record<string, GlslProgram> | null }
 	>;
-	const aoShader = SHADERS.proto_s3_ao.webgl2?.glsl as Record<string, GlslProgram> | undefined;
+	const aoShader = PROTO_S3_AO_SHADER.webgl2?.glsl as Record<string, GlslProgram> | undefined;
 	if (!aoShader) throw new Error('the prototype shaders have no WebGL2 build');
 	const sceneProgram = (variant: string, pipeline: string) => {
 		const glsl = sceneShader[`webgl2_${variant}`]?.glsl?.[pipeline];
