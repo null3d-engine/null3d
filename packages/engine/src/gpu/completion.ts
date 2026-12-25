@@ -68,7 +68,7 @@ class InFlight {
 	private readonly times = new Float64Array([-1, 0, -1]);
 	/**
 	 * The GPU's recent frame times: for each completion, the time from when the GPU took the oldest
-	 * frame that it finished to the completion. A ring, which `frameTimes` counts into.
+	 * frame that it finished to the completion, shared among the frames that finished together. A ring, which `frameTimes` counts into.
 	 */
 	private readonly recentFrameTimes = new Float64Array(RECENT_FRAME_TIMES);
 	private frameTimes = 0;
@@ -147,7 +147,10 @@ class InFlight {
 	 * Records the `count` oldest tracked frames as finished now. The time since the previous
 	 * completion covers every frame submitted in between, so each frame's share of it is its
 	 * interval. The first frames to finish have no earlier completion to measure from, so they
-	 * start the count and leave no record.
+	 * start the count and leave no record. The frames that finish together also share the GPU's
+	 * time since it took the oldest of them, so the frame time is one frame's, not the whole
+	 * batch's. Frames given up count too: until one finishes, the tracker knows no GPU slower than
+	 * the stall limit, and it would give up every frame of such a GPU before it finished.
 	 */
 	finish(count: number): void {
 		const done = Math.min(count, this.head - this.tail);
@@ -157,7 +160,7 @@ class InFlight {
 		const lastDone = times[LAST_DONE] as number;
 		const submitted = this.submitted[this.tail % SLOTS] as number;
 		this.recentFrameTimes[this.frameTimes++ % RECENT_FRAME_TIMES] =
-			now - (lastDone > submitted ? lastDone : submitted);
+			(now - (lastDone > submitted ? lastDone : submitted)) / done;
 		this.keepSlowest();
 		const submits = this.submits[(this.tail + done - 1) % SLOTS] as number;
 		const interval = (now - lastDone) / (submits - this.lastSubmits);

@@ -275,7 +275,7 @@ Some starts change the rest of the order:
 - A setup that awaits `scene.warmUp()` builds the pipelines and draws the first frame while it runs, so `pipelines-ready` and `first-frame` come before `setup-end`.
 - Some frames draw while textures upload. The first frame then does not wait for them, so `upload-done` and `textures-resident` can come after `first-frame`. A scene draws such frames when it reads the frame before, with temporal anti-aliasing, screen-space reflections or bounce light.
 - A warm-up in the setup, a probe that captures a frame's draws and a GPU pick that waits for a frame also draw such frames. So do hold mode, `?load-frames=off` and the [preset check](../concepts/quality-presets.md#the-preset-check) while it runs. The engine runs that check on a preset that it chose itself, when a lighter one exists and no earlier start stored a result.
-- Where a browser compiles WebGL2 programs without `KHR_parallel_shader_compile`, the first frame's draw compiles them after `pipelines-ready`, and `first-frame` holds that time. `engine.measure()`'s `load.warmUpMs` and `load.firstDrawMs` say the same.
+- Where a browser compiles WebGL2 programs without `KHR_parallel_shader_compile`, the first frame waits for the programs that it draws with, one at a time, and `pipelines-ready` holds that time. The other programs compile after it, between frames. `engine.measure()`'s `load.warmUpMs` and `load.firstDrawMs` say the same.
 
 The marks describe one start. A scene swap with `engine.swapScene` leaves them as they are: time a swap with its promise and its `onProgress` stages. A destroyed engine leaves its marks on the canvas.
 
@@ -467,7 +467,7 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?depth=reversed`, `?depth=reversed-gl`, `?depth=standard` | Force a WebGL2 depth mode. `reversed-gl` draws as browsers without the `EXT_clip_control` extension do, such as Firefox |
 | `?uploads=copy` | On WebGL2, upload a copy of the data, as browsers that refuse to read shared memory need |
 | `?multidraw=off` | On WebGL2, draw as a browser without the `WEBGL_multi_draw` extension does: the engine probes none and draws the whole levels of a cluster tree in place of its patches ([Levels of detail](../concepts/lod.md#cluster-levels)) |
-| `?compile=wait` | On WebGL2, wait for each shader program's compile at its first draw, as browsers without the `KHR_parallel_shader_compile` extension do |
+| `?compile=wait` | On WebGL2, compile shader programs one at a time between frames, the drawn ones first, as on browsers without the `KHR_parallel_shader_compile` extension |
 | `?compression=bc`, `?compression=astc,etc2`, `?compression=none` | Keep KTX2 textures to the compressed formats that the list names, of those the device has, as on a device with only those. `none` gives every KTX2 texture `rgba8unorm` |
 | `?wake=message` | Make the worker threads wake each other with messages, as browsers without `Atomics.waitAsync` need, such as Firefox before 145 |
 | `?render=main` | Draw on the page's main thread |

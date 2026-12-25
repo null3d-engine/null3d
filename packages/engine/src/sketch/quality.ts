@@ -67,6 +67,11 @@ export interface QualityStart {
 	 * of its measurement, or the device's own. Without it, the preset that starts.
 	 */
 	automatic?: QualityPreset;
+	/**
+	 * True when the engine, not the page, chose MSAA for a phone or tablet: Low then draws with FXAA
+	 * once the frame copies its scene in the middle (D-498).
+	 */
+	msaaUntilSceneCopy?: boolean;
 	/** The heaviest preset that a first run's calibration tries, on a start that calibrates. */
 	calibrateTo?: QualityPreset;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */

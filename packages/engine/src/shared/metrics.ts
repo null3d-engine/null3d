@@ -216,7 +216,12 @@ export type DrawingStep = (typeof DRAWING_STEPS)[number];
 const CHECK_MEASURES = TEXTURES_RESIDENT + 1;
 /** Float64 index of the epoch time of the first step of the start of the thread that draws. */
 const DRAWING_START = CHECK_MEASURES + 1;
-const HEADER_WORDS = 2 * (DRAWING_START + DRAWING_STEPS.length);
+/**
+ * Float64 index of the number of draws that the first frame skipped because their pipelines were
+ * still building.
+ */
+const FIRST_FRAME_SKIPPED = DRAWING_START + DRAWING_STEPS.length;
+const HEADER_WORDS = 2 * (FIRST_FRAME_SKIPPED + 1);
 const WRITTEN = HEADER_WORDS;
 
 function recordsStart(rings: number): number {
@@ -548,7 +553,7 @@ export class FrameRecorder {
 	 * Records when the first frame reached the screen, as epoch milliseconds, once per engine, with
 	 * `pipelines`, the distinct pipelines that the device built up to and including that frame. It
 	 * also records how long the frame's draw took, which holds the compiles that the first draw
-	 * waited for.
+	 * waited for, and the draws that the frame's record counts as skipped.
 	 */
 	markFirstFrame(drawMs: number, pipelines: number): void {
 		const { times } = this.views;
@@ -556,6 +561,9 @@ export class FrameRecorder {
 		times[FIRST_FRAME] = hostTimeOrigin() + hostNow();
 		times[FIRST_FRAME_PIPELINES] = pipelines;
 		times[FIRST_DRAW] = drawMs;
+		times[FIRST_FRAME_SKIPPED] = this.views.words[
+			this.at + COUNTERS + Counter.SkippedDraws
+		] as number;
 	}
 
 	/**
@@ -707,6 +715,15 @@ export class MetricsReader {
 	get firstFramePipelines(): number | null {
 		const { times } = this.views;
 		return (times[FIRST_FRAME] as number) > 0 ? (times[FIRST_FRAME_PIPELINES] as number) : null;
+	}
+
+	/**
+	 * The draws that the first frame skipped because their pipelines were still building, or null
+	 * before the first frame.
+	 */
+	get firstFrameSkippedDraws(): number | null {
+		const { times } = this.views;
+		return (times[FIRST_FRAME] as number) > 0 ? (times[FIRST_FRAME_SKIPPED] as number) : null;
 	}
 
 	/** Epoch milliseconds at which the sketch's setup function started, or 0 before it. */

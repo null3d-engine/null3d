@@ -1409,6 +1409,17 @@ pub fn patch_ranges(frame: u32) -> u32 {
     })
 }
 
+/// True when the last compiled frame stores the camera's multisampled color between render passes,
+/// as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave tile memory.
+pub fn scene_samples_leave_tiles() -> bool {
+    let mut leave = false;
+    with_engine(|e| {
+        leave = e.renderer.scene_samples_leave_tiles();
+        0
+    });
+    leave
+}
+
 /// True when the last recorded frame rebuilt its draw tables after a structure change.
 pub fn draw_tables_rebuilt() -> bool {
     let mut rebuilt = false;

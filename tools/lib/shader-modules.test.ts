@@ -20,6 +20,8 @@ import {
 	APP_SHADERS,
 	adoptModules,
 	buildEntriesShard,
+	compilerFromOtherSources,
+	compilerInputStamp,
 	compilerStamp,
 	crateFolders,
 	ensureShaderModules,
@@ -33,6 +35,7 @@ import {
 	moduleSetKey,
 	modulesCacheDir,
 	RECORD,
+	refuseStaleCompiler,
 	setIsComplete,
 	shaderLock,
 	shaderModulesFresh,
@@ -946,5 +949,60 @@ describe('a set in the shared cache', () => {
 		} finally {
 			rmSync(cache, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("the Vite plugin's shader compiler in a checkout", () => {
+	/** A checkout with the compiler's crate and no build of it. */
+	function checkout(): string {
+		const root = repository();
+		mkdirSync(join(root, 'crates/null3d-shaders-wasm/src'), { recursive: true });
+		writeFileSync(
+			join(root, 'crates/null3d-shaders-wasm/Cargo.toml'),
+			'[package]\nname = "null3d-shaders-wasm"\n',
+		);
+		writeFileSync(join(root, 'crates/null3d-shaders-wasm/src/lib.rs'), '');
+		writeFileSync(
+			join(root, 'crates/null3d-shaders/shaders.toml'),
+			'[shaders.lit]\nfile = "lit.wgsl"\ncustom_materials = true\n',
+		);
+		return root;
+	}
+
+	/** Writes the record that a compiler build leaves beside the compiler, naming `version`. */
+	function build(root: string, version = compilerInputStamp(root)): void {
+		mkdirSync(join(root, 'packages/vite-plugin/dist'), { recursive: true });
+		writeFileSync(
+			join(root, 'packages/vite-plugin/dist/shader-compiler.stamp.json'),
+			JSON.stringify({ format: 1, version }),
+		);
+	}
+
+	it('passes a compiler that this checkout built', () => {
+		const root = checkout();
+		build(root);
+		expect(compilerFromOtherSources(root)).toBeNull();
+		expect(() => refuseStaleCompiler(root)).not.toThrow();
+	});
+
+	it('refuses a compiler that the checkout built before a shader changed', () => {
+		const root = checkout();
+		build(root);
+		writeFileSync(join(root, 'crates/null3d-shaders/wgsl/lit.wgsl'), 'fn main() { }\n');
+		expect(compilerFromOtherSources(root)).toContain('Run bun run build.');
+		expect(() => refuseStaleCompiler(root)).toThrow('custom materials would compile');
+	});
+
+	it('refuses a compiler that wrote no record, or a record of another format', () => {
+		const root = checkout();
+		expect(compilerFromOtherSources(root)).toContain('Run bun run build.');
+		build(root, 'not a version');
+		expect(compilerFromOtherSources(root)).toContain('Run bun run build.');
+	});
+
+	it('asks nothing of a project that installs the plugin package', () => {
+		const root = fixture({ 'package.json': '{ "name": "a project" }\n' });
+		expect(compilerFromOtherSources(root)).toBeNull();
+		expect(() => refuseStaleCompiler(root)).not.toThrow();
 	});
 });

@@ -42,7 +42,7 @@ const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
 const GOVERNOR = params.get('governor') !== 'off';
 
 export default defineSketch(async (ctx) => {
-	const { scene, assets, post, page, quality, render, textures, time } = ctx;
+	const { scene, assets, post, page, quality, render, textures } = ctx;
 	page.post('loading', 'Building the studio');
 	const sky = await assets.skyEnvironment();
 	const sun = scene.createDirectionalLight({
@@ -130,10 +130,9 @@ export default defineSketch(async (ctx) => {
 
 	return {
 		onUpdate(dt) {
-			const t = time.now;
 			stage.update(dt);
 			hud.update(dt);
-			const pose = carPose(t);
+			const pose = carPose(hud.clock);
 			car.root.setPosition(0, 0, pose.z);
 			car.root.setRotationEuler(0, pose.heading, 0);
 			// The car moves along z only: its forward travel is the part of that move along its nose,

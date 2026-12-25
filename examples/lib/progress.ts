@@ -7,6 +7,55 @@
 import type { SketchContext, StartupProgress } from '@null3d/engine';
 import { now as clockNow } from '@null3d/engine/host/services/timers';
 
+/** The message that the page sends the sketch once the loading overlay opens on the scene. */
+export const OPENED_MESSAGE = 'opened';
+
+/** The start data of a page whose loading overlay covers the scene until it opens. */
+export interface CoveredData {
+	covered?: boolean;
+}
+
+/** How long after the first frame a scene may take to settle, in milliseconds, without a warning. */
+const SETTLE_WARNING = 30_000;
+
+/**
+ * Warns in the console when a scene has not settled some time after its first frame. The overlay
+ * stays past it, so no viewer sees a scene that still loads. Call the result when the wait ends.
+ */
+export function warnUnsettled(): () => void {
+	const warning = setTimeout(() => {
+		console.warn(
+			`The scene did not settle within ${SETTLE_WARNING / 1000} s of its first frame, so the loading overlay still covers it. A load, an upload, a pipeline build or work named with ctx.engine.settleAfter still runs.`,
+		);
+	}, SETTLE_WARNING);
+	return () => clearTimeout(warning);
+}
+
+/**
+ * The codes that `engine.settled` rejects with while the engine draws on: a texture stall, and work
+ * that the sketch named and that failed.
+ */
+const DRAWS_ON_CODES: readonly (string | undefined)[] = ['E1109', 'E1448'];
+/** The code that `engine.settled` rejects with for a stop that no failure caused. */
+const STOP_CODE = 'E1420';
+
+/**
+ * What the loading overlay does when `engine.settled` rejects with the error code `code`, given
+ * whether the first frame has drawn. A texture that stalls for engine memory, or named work that
+ * fails, leaves the engine drawing though the scene misses a part, so the overlay shows the scene
+ * once it has a first frame. A stop that no failure caused is the page's own, and a failure before
+ * the first frame shows through the first frame's own handler, so the overlay ignores both. A
+ * failure after the first frame stops a drawn scene, so the overlay comes back to say why.
+ */
+export function settleFailure(
+	code: string | undefined,
+	firstFrame: boolean,
+): 'show' | 'ignore' | 'fail' {
+	if (DRAWS_ON_CODES.includes(code)) return 'show';
+	if (code === STOP_CODE || !firstFrame) return 'ignore';
+	return 'fail';
+}
+
 /** What a loading bar shows for one phase of a start. */
 export interface LoadPhase {
 	/** Names the work that the figures measure. A new key starts a new measure. */

@@ -1,17 +1,18 @@
 // Every demo's loading card closes over a settled scene. The examples page starts each demo live,
 // and the card closes when `engine.settled` resolves, which also gives the page's stage
-// `data-scene-ready`. A scene that has not settled within the page's limit after its first frame
-// still loses its card, without the mark and with a console warning, so a visitor is never kept
-// out: here that warning fails the test, as does a card that shows an error.
+// `data-scene-ready`. Until then the card's solid ground hides the canvas. A scene that has not
+// settled within the page's time for it after its first frame keeps its card and logs a console
+// warning: here that warning fails the test, as does a card that shows an error or lets the scene
+// show through.
 //
 // The page names the preset, as a returning visitor's stored preset check does: the check of a
 // first visit holds back the frames that only load while the first view's textures upload, so a
 // start without a preset is not the start that most visits make.
 //
 // A real GPU opens every demo. CI's software GPU takes minutes over a showcase's first frame and
-// over the work after it, past the page's limit, so there it opens a short list of light demos
+// over the work after it, past the page's time for it, so there it opens a short list of light demos
 // whose settling covers a later texture group and an add-on's own ready promise. A water or glTF
-// model scene there settles past the limit. The first load of a fresh dev server pays the server's
+// model scene there settles past that time. The first load of a fresh dev server pays the server's
 // compile of the material's shader builds beside the software GPU, and the page's limit counts
 // it. So a load that ends in that warning alone opens the demo once more, to check that its card
 // closes over a settled scene on the warm server.
@@ -29,8 +30,8 @@ const SOFTWARE_LIST = new Set(['terrain', 'time-of-day', 'shared-textures']);
 /** The start of the page's warning for a scene that did not settle in time. */
 const UNSETTLED = 'The scene did not settle within';
 /**
- * The page's limit after the first frame, and a margin for the warning to arrive. A test waits no
- * longer than this past the first frame, since the card has closed by then either way.
+ * The page's time from the first frame to its warning, and a margin for the warning to arrive. A
+ * test waits no longer than this past the first frame.
  */
 const AFTER_FIRST_FRAME_MS = 45_000;
 /** How long a demo without a time of its own may take to draw its first frame. */
@@ -68,6 +69,8 @@ interface CardState {
 	ready: boolean;
 	/** The card's error text, when it shows one. */
 	error: string | null;
+	/** True while no card covers the canvas, or one that the canvas shows through. */
+	bare: boolean;
 	/** The readiness marks, in milliseconds from the page's navigation. */
 	firstFrame: number | null;
 	settled: number | null;
@@ -120,13 +123,16 @@ async function checkCard(
 	page.on('pageerror', (error) => faults.push(error.message));
 	const url = `/examples/index.html?demo=${name}&preset=${PRESET}&gpu=${gpu}`;
 	let state: CardState | undefined;
+	let early = false;
 	let reading = '';
 	for (let load = 1; load <= LOADS; load++) {
 		warnings.length = 0;
 		faults.length = 0;
 		if (load === 1) await page.goto(url);
 		else await page.reload();
-		state = await readCard(page, firstFrameMs, warnings);
+		const read = await readCard(page, firstFrameMs, warnings);
+		state = read.state;
+		early ||= read.early;
 		const settleMs =
 			state.firstFrame !== null && state.settled !== null
 				? Math.round(state.settled - state.firstFrame)
@@ -142,6 +148,7 @@ async function checkCard(
 	expect(warnings, reading).toEqual([]);
 	expect(state.firstFrame, reading).not.toBeNull();
 	expect(state.ready, reading).toBe(true);
+	expect(early, `${reading}; the scene showed before it had settled`).toBe(false);
 }
 
 /**
@@ -152,8 +159,9 @@ async function readCard(
 	page: Page,
 	firstFrameMs: number,
 	warnings: readonly string[],
-): Promise<CardState> {
+): Promise<{ state: CardState; early: boolean }> {
 	let started = Date.now();
+	let early = false;
 	let firstSeen: number | undefined;
 	for (;;) {
 		const state = await page
@@ -166,12 +174,19 @@ async function readCard(
 				const { document } = globalThis as unknown as {
 					document: { querySelector(selector: string): Found | null };
 				};
+				const { getComputedStyle } = globalThis as unknown as {
+					getComputedStyle(element: Found): { backgroundColor: string; opacity: string };
+				};
+				const card = document.querySelector('.loader');
+				const ground = card && getComputedStyle(card);
 				const canvas = document.querySelector('main canvas');
 				const mark = (name: string) => {
 					const value = canvas?.getAttribute(`data-null3d-${name}`);
 					return value ? Number(value) : null;
 				};
 				return {
+					// An opaque color computes to rgb(), and one with transparency to rgba().
+					bare: !(ground?.opacity === '1' && /^rgb\(/.test(ground.backgroundColor)),
 					ready: document.querySelector('main')?.hasAttribute('data-scene-ready') ?? false,
 					error: document.querySelector('.loader--error')?.textContent ?? null,
 					firstFrame: mark('first-frame'),
@@ -187,14 +202,15 @@ async function readCard(
 				return undefined;
 			});
 		if (state === undefined) continue;
-		if (state.ready || state.error !== null || warnings.length > 0) return state;
+		if (state.firstFrame !== null && !state.ready && state.bare) early = true;
+		if (state.ready || state.error !== null || warnings.length > 0) return { state, early };
 		const now = Date.now();
 		if (state.firstFrame !== null) firstSeen ??= now;
 		const late =
 			firstSeen === undefined
 				? now - started > firstFrameMs
 				: now - firstSeen > AFTER_FIRST_FRAME_MS;
-		if (late) return state;
+		if (late) return { state, early };
 		await page.waitForTimeout(POLL_MS);
 	}
 }

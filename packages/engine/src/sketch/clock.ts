@@ -44,6 +44,14 @@ export class FrameClock {
 	 * because a fraction stored in a field allocates a number object on some browsers.
 	 */
 	ms = 0;
+	/**
+	 * The frames' own time in whole milliseconds: the sum of every step before the step cap, so a
+	 * slow frame counts in full, while paused and hidden time still do not count. A wait for the
+	 * outside world, as for loads that follow one another, reads this, since the cap holds back
+	 * the sketch's time but not theirs.
+	 */
+	frameMs = 0;
+	private frameSeconds = 0;
 	private last = -1;
 	private resumes = 0;
 
@@ -61,6 +69,8 @@ export class FrameClock {
 		this.dt = Math.min(Math.max(raw, 0), MAX_STEP_SECONDS);
 		this.now += this.dt;
 		this.ms = Math.floor(this.now * 1000);
+		this.frameSeconds += Math.max(raw, 0);
+		this.frameMs = Math.floor(this.frameSeconds * 1000);
 	}
 
 	/**
@@ -71,6 +81,8 @@ export class FrameClock {
 		this.now = 0;
 		this.dt = 0;
 		this.ms = 0;
+		this.frameSeconds = 0;
+		this.frameMs = 0;
 		this.last = -1;
 	}
 
@@ -84,6 +96,8 @@ export class FrameClock {
 		this.dt = now - this.now;
 		this.now = now;
 		this.ms = Math.floor(now * 1000);
+		this.frameSeconds = now;
+		this.frameMs = this.ms;
 	}
 
 	/**
@@ -94,6 +108,8 @@ export class FrameClock {
 		this.dt = dt;
 		this.now = now;
 		this.ms = Math.floor(now * 1000);
+		this.frameSeconds = now;
+		this.frameMs = this.ms;
 	}
 }
 
