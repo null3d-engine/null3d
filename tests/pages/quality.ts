@@ -22,7 +22,8 @@
 // before the start, and counts as many at once. ?stall=probe removes the stored note too, and marks
 // a stall that the probe before the first frame found, as soon as createEngine resolves. The page
 // also reports whether the sketch built pipelines ahead, the stalls of the stored note at the first
-// frame and as it ends, and the stalls that it counted.
+// frame and as it ends, and the stalls that it counted. It always reports whether the GPU path
+// compiles pipelines in the background, which the builds ahead need, and whether they ran.
 import {
 	createEngine,
 	type EngineOptions,
@@ -193,6 +194,8 @@ run('quality', async () => {
 	const wait = Number(params.get('wait') ?? 0);
 	if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
+	const { tier, features } = engine.capabilities;
+	const control = engineSlots();
 	const stalls = slots && {
 		atStart: stallsAtStart,
 		probedBeforeFirstFrame,
@@ -206,7 +209,9 @@ run('quality', async () => {
 		mode: engine.mode,
 		quality: engine.quality,
 		presetCheckAtStart,
-		tier: engine.capabilities.tier,
+		tier,
+		backgroundCompiles: tier !== 'webgl2' || features.includes('KHR_parallel_shader_compile'),
+		builtAhead: control ? Atomics.load(control, Slot.BuildingAhead) !== 0 : null,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
 		transientAttachments: engine.report.webgpu.transientAttachments,
 		sketch,

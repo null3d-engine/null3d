@@ -75,6 +75,10 @@ interface QualityResult {
 	/** What the calibration had measured when createEngine resolved. */
 	presetCheckAtStart: PresetCheck | null;
 	tier: Tier;
+	/** False on WebGL2 without parallel compiles, where no build ahead runs. */
+	backgroundCompiles: boolean;
+	/** Whether the calibration's builds ahead ran; null where the page reads no control block. */
+	builtAhead: boolean | null;
 	hints: { coarsePointer: boolean; screenMinEdge: number; deviceMemoryGB: number | null };
 	transientAttachments: boolean;
 	/** The sketch's preset and settings during its setup. */
@@ -386,8 +390,14 @@ test.describe('on a phone', () => {
 			expect(presetCheck?.unfinished).toBeFalsy();
 			const rounds = presetCheck?.rounds ?? [];
 			expect(rounds.map((round) => round.preset)).toEqual(climb);
-			// The load built the heavier presets' pipelines, so their switches built none.
-			expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(climb.slice(1).map(() => 0));
+			// The load built the heavier presets' pipelines, so their switches built none. Where
+			// programs compile in the frame, as on WebGL2 without parallel compiles, no build ahead
+			// runs, since it would stop the thread that draws, and each switch builds its own.
+			if (result.backgroundCompiles)
+				expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
+					climb.slice(1).map(() => 0),
+				);
+			else expect(result.builtAhead).toBe(false);
 			// The calibration came to its ceiling, and measured it, inside its limit.
 			const reached = result.calibration.find((step) => step.preset === top);
 			expect(reached?.done).toBeLessThan(CALIBRATION_LIMIT_MS);
@@ -409,9 +419,11 @@ test.describe('on a phone', () => {
 				reportFirstRun(gpu, result);
 				const rounds = result.mode.presetCheck?.rounds ?? [];
 				expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
-				expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
-					rounds.slice(1).map(() => 0),
-				);
+				if (result.backgroundCompiles)
+					expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
+						rounds.slice(1).map(() => 0),
+					);
+				else expect(result.builtAhead).toBe(false);
 			});
 
 	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({
@@ -562,7 +574,9 @@ test.describe('on a phone', () => {
 		expect(planted).toBeGreaterThan(0);
 		expect(first.stalls?.inReports).toContain(planted);
 		const next = await openQuality(page, `${query}&stall=read`);
-		expect(next.stalls).toMatchObject({ atStart: 1, builtAhead: false });
+		// The next start holds every build ahead from its first frame. Its passes, where the
+		// calibration reaches them before it ends, only count what each switch will build.
+		expect(next.stalls?.atStart).toBe(1);
 		// A start at a named preset runs no calibration, so its stalls are stored as it settles.
 		const settled = await openQuality(page, `${query}&stall=fresh&option=low`);
 		expect(settled.stalls).toMatchObject({ atStart: 0, inReports: [], atEnd: planted });
