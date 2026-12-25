@@ -302,6 +302,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	const fixedGrid = options.grid !== undefined;
 	let grid = options.grid ?? GRID_ROW[preset] ?? 64;
 	let gridDirty = false;
+	let stopped = false;
 
 	// The solver runs one fixed step per cycle, and the pass takes eight value vectors: the step and
 	// the settings, the ring of pushes and gusts, and the box. A frame sets the runs that the sketch
@@ -466,7 +467,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	};
 
 	// The feature's settings reach the solver here. A change of grid needs a pass of another size,
-	// which the frame loop makes so a preview of the change never shows a half-made pass.
+	// made between frames so a preview of the change never shows a half-made pass: by the next
+	// update, or once the frame ends where no update runs, as in the frames that build a heavier
+	// preset's shaders during the load.
 	const applySettings = (own: Readonly<Record<string, FeatureValue>>): void => {
 		stepSeconds = (own.windStepMs as number) / 1000;
 		pressureSteps = own.windPressureSteps as number;
@@ -474,6 +477,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		if (next !== grid) {
 			grid = next;
 			gridDirty = true;
+			queueMicrotask(() => {
+				if (gridDirty && !stopped) rebuild();
+			});
 		}
 	};
 	const describe = (): ReturnType<typeof defineFeature> =>
@@ -673,6 +679,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		},
 		update: apply,
 		destroy() {
+			stopped = true;
 			probes.stop();
 			host.destroy();
 			if (pass) ctx.render.removePass(pass);

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { SHADOW_CASTERS_TILES } from '../generated/core';
 import { FramePacer } from '../render/pacer';
 import { createMetricsBuffer, FrameRecorder, Role } from '../shared/metrics';
+
 import { HELD_PERCENT, TARGET_CAP_HZ } from '../shared/stats';
 import {
 	BUDGET_STEP,
@@ -15,6 +16,8 @@ import {
 } from './budget';
 import {
 	BUDGET_US,
+	BUILD_PAUSE_MS,
+	BUILD_QUIET_MS,
 	CLOCK_LIMIT_MS,
 	DROP_AFTER_MS,
 	FAILED_RAISE_MS,
@@ -36,9 +39,10 @@ import {
 	SETTLE_MS,
 	SMALLEST_BLOOM_SIZE,
 	WINDOW_END,
-	WINDOW_MS,
 } from './governor';
+import { HEADROOM_RECENT_WINDOWS, HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE } from './presets';
+import { WINDOW_MS } from './target';
 
 const BUDGET = 1000 / 60;
 /** Frames at the target rate whose GPU finished each well within one frame. */
@@ -917,35 +921,48 @@ describe('the governor in the frame loop', () => {
 
 	/**
 	 * A metrics buffer whose render and completion rings the test writes as frames go, and a scene
-	 * whose shadows and loading the test sets. The frame loop's clock starts at `start` ms.
+	 * whose shadows, loading and pipeline builds the test sets. The frame loop's clock starts at
+	 * `start` ms.
 	 */
 	function loop(refreshHz = 60, maxTargetHz?: number, start = 0) {
 		const metrics = createMetricsBuffer(false, 0);
 		const render = new FrameRecorder(metrics, Role.Render);
 		const done = new FrameRecorder(metrics, Role.Completion);
+		const gpu = new FrameRecorder(metrics, Role.Gpu);
 		render.setRefreshHz(refreshHz);
-		const scene = { casters: 0, levels: false, loading: false };
+		const scene = { casters: 0, levels: false, loading: false, started: 0, building: false };
 		const reads: GovernorScene = {
 			shadowCasters: () => scene.casters,
 			hasLevels: () => scene.levels,
 			loading: () => scene.loading,
+			pipelinesStarted: () => scene.started,
+			pipelinesBuilding: () => scene.building,
 		};
 		const resolution = new GovernorLoop(new Governor(), metrics, reads, maxTargetHz);
 		resolution.governor.setRange(500, FULL_SCALE);
 		let now = start;
 		let frame = 0;
+		let nextBuild = 0;
 		/**
 		 * Steps frames `interval` ms apart for `ms`, or with the intervals of a list in turn, the GPU
 		 * taking `delay` for each. `completion` false writes no completion record, as for a frame
 		 * that the GPU held until the tracker gave it up. `resumed` says that the page showed again
 		 * since the last call. `late` writes each frame's records after the loop has seen the frame,
-		 * as the thread that presents and the GPU's completion do.
+		 * as the thread that presents and the GPU's completion do. `buildEvery` starts a pipeline
+		 * build at the first frame and then each time that many ms have passed, 0 at each frame.
+		 * `gpuMs` writes a GPU time of that many ms for one frame in eleven, as the GPU timer does.
 		 */
 		const run = (
 			interval: number | readonly number[],
 			delay: number,
 			ms: number,
-			options: { completion?: boolean; resumed?: boolean; late?: boolean } = {},
+			options: {
+				completion?: boolean;
+				resumed?: boolean;
+				late?: boolean;
+				buildEvery?: number;
+				gpuMs?: number;
+			} = {},
 		): number => {
 			const intervals = typeof interval === 'number' ? [interval] : interval;
 			for (const end = now + ms; now < end; ) {
@@ -953,6 +970,10 @@ describe('the governor in the frame loop', () => {
 				now += gap;
 				frame++;
 				resolution.now[0] = now;
+				if (options.buildEvery !== undefined && now >= nextBuild) {
+					scene.started++;
+					nextBuild = now + options.buildEvery;
+				}
 				if (options.late === true) resolution.frame(options.resumed === true);
 				render.begin(frame);
 				render.interval(gap);
@@ -962,11 +983,22 @@ describe('the governor in the frame loop', () => {
 					done.interval(gap);
 					done.commit(delay);
 				}
+				if (options.gpuMs !== undefined && frame % 11 === 0) {
+					gpu.begin(frame);
+					gpu.commit(options.gpuMs);
+				}
 				if (options.late !== true) resolution.frame(options.resumed === true);
 			}
 			return resolution.governor.scale;
 		};
-		return { run, resolution, scene, setRefresh: (hz: number) => render.setRefreshHz(hz) };
+		return {
+			run,
+			resolution,
+			scene,
+			setRefresh: (hz: number) => render.setRefreshHz(hz),
+			setReport: (ms: number) => done.setReportMs(ms),
+			timesGpu: () => done.timesGpu,
+		};
 	}
 
 	it('keeps its target when the GPU falls behind and the frame callbacks slow with it', () => {
@@ -980,6 +1012,47 @@ describe('the governor in the frame loop', () => {
 		expect(run(2 * BUDGET, gpuMs, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
 	});
 
+	it('starts at the full rate after a slow reading under a still loading screen', () => {
+		// The phone's display ran at 24 hertz under the loading screen. In play it runs at 60, and
+		// the GPU holds the callbacks to 30.
+		const held = loop();
+		held.resolution.startTarget(24);
+		held.setRefresh(30);
+		const gpuMs = 1.2 * BUDGET;
+		expect(held.run(2 * BUDGET, gpuMs, GRACE_MS)).toBe(FULL_SCALE);
+		expect(held.run(2 * BUDGET, gpuMs, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+		// A display that stays at 30 hertz in play, where the GPU keeps up, is followed.
+		const slow = loop();
+		slow.resolution.startTarget(30);
+		slow.setRefresh(30);
+		expect(slow.run(2 * BUDGET, BUDGET / 2, 4000)).toBe(FULL_SCALE);
+	});
+
+	it("starts play at the calibration's target, and rises with a faster display", () => {
+		// The display runs at 30 hertz to save power, and the calibration measured against 30 with
+		// the game's view shown. Each frame takes the GPU longer than a 60 hertz period.
+		const slow = loop();
+		slow.resolution.startTarget(30);
+		slow.resolution.takeTarget(30);
+		slow.setRefresh(30);
+		const gpuMs = 1.2 * BUDGET;
+		expect(slow.run(2 * BUDGET, gpuMs, GRACE_MS + DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE);
+		// The display goes back to 60 hertz, where the same frames miss.
+		slow.setRefresh(60);
+		expect(slow.run(BUDGET, gpuMs, DROP_AFTER_MS + 2 * WINDOW_MS)).toBeLessThan(FULL_SCALE);
+	});
+
+	it('takes a report delay past its share as that share only, so a busy GPU still reads as one', () => {
+		// The start measured the report delay as long as the frame budget, while the GPU uploaded.
+		const { run, resolution, setRefresh, setReport } = loop();
+		resolution.startTarget(60);
+		setReport(BUDGET);
+		setRefresh(30);
+		const gpuMs = 1.2 * BUDGET;
+		expect(run(2 * BUDGET, gpuMs, GRACE_MS)).toBe(FULL_SCALE);
+		expect(run(2 * BUDGET, gpuMs, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+	});
+
 	it('follows a display that slows down to save power, where the GPU keeps up', () => {
 		const { run, resolution, setRefresh } = loop();
 		resolution.startTarget(60);
@@ -987,6 +1060,96 @@ describe('the governor in the frame loop', () => {
 		// The display drops to 30 hertz; the GPU finishes each frame in a quarter of its period.
 		setRefresh(30);
 		expect(run(2 * BUDGET, BUDGET / 2, 4000)).toBe(FULL_SCALE);
+	});
+
+	it('gives its windows to the watch for headroom, also while the governor is off', () => {
+		// With delays capped at the line, the watch counts the frames past it that the loop finds.
+		for (const capped of [false, true]) {
+			const told: number[] = [];
+			const { run, resolution } = loop();
+			resolution.governor.setOn(false);
+			resolution.watchHeadroom(new HeadroomWatch(4000, capped, () => told.push(1)));
+			run(BUDGET, BUDGET / 2, 3000);
+			// Frames whose GPU needs most of the budget for two seconds start the stretch again.
+			run(BUDGET, 0.9 * BUDGET, HEADROOM_RECENT_WINDOWS * WINDOW_MS);
+			run(BUDGET, BUDGET / 2, 3000);
+			expect([capped, told]).toEqual([capped, []]);
+			run(BUDGET, BUDGET / 2, 3000);
+			expect([capped, told]).toEqual([capped, [1]]);
+			run(BUDGET, BUDGET / 2, 10_000);
+			expect([capped, told]).toEqual([capped, [1]]);
+		}
+	});
+
+	it('has the GPU time its frames while the watch watches, and stops once it told', () => {
+		const told: number[] = [];
+		const { run, resolution, timesGpu } = loop();
+		resolution.governor.setOn(false);
+		expect(timesGpu()).toBe(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
+		expect(timesGpu()).toBe(true);
+		run(BUDGET, BUDGET / 2, 6000);
+		expect([told, timesGpu()]).toEqual([[1], false]);
+		// A watch that the page stops ends the timing too.
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => {}));
+		resolution.watchHeadroom(undefined);
+		expect(timesGpu()).toBe(false);
+	});
+
+	it('leaves the report delay out of the GPU delay that the watch and the governor judge', () => {
+		// The news of a finish took a tenth of the budget: the frames waited on the GPU for 55%.
+		const watched = (report: number) => {
+			const told: number[] = [];
+			const { run, resolution, setReport } = loop();
+			setReport(report);
+			resolution.governor.setOn(false);
+			resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
+			run(BUDGET, 0.65 * BUDGET, 6000);
+			return told;
+		};
+		expect(watched(BUDGET / 10)).toEqual([1]);
+		expect(watched(0)).toEqual([]);
+		// A display that slows to 30 hertz, where each frame's delay passes the target's period only
+		// by the report: the target follows it once the report is left out.
+		const followed = (report: number) => {
+			const { run, resolution, setRefresh, setReport } = loop();
+			resolution.startTarget(60);
+			setReport(report);
+			run(BUDGET, BUDGET / 2, GRACE_MS);
+			// The load comes a window before the slower reading, so the window that reads it holds
+			// the load's delays.
+			run(2 * BUDGET, 1.05 * BUDGET, WINDOW_MS);
+			setRefresh(30);
+			run(2 * BUDGET, 1.05 * BUDGET, 4000);
+			return resolution.governor.full;
+		};
+		expect(followed(BUDGET / 10)).toBe(true);
+		expect(followed(0)).toBe(false);
+	});
+
+	it('gives the watch the GPU times, and judges them where the GPU times its frames', () => {
+		// The busy phone town on a Pixel 9: a GPU delay past the line, a GPU time inside it.
+		const watched = (gpuMs: number) => {
+			const told: number[] = [];
+			const { run, resolution } = loop();
+			resolution.governor.setOn(false);
+			resolution.watchHeadroom(new HeadroomWatch(30_000, false, () => told.push(1)));
+			run(BUDGET, 0.75 * BUDGET, 32_000, { gpuMs });
+			return told;
+		};
+		expect(watched(0.51 * BUDGET)).toEqual([1]);
+		expect(watched(0.65 * BUDGET)).toEqual([]);
+	});
+
+	it('shows no headroom while the governor has lowered a step', () => {
+		const told: number[] = [];
+		const { run, resolution } = loop();
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
+		run(2 * BUDGET, BUDGET, GRACE_MS + DROP_AFTER_MS + WINDOW_MS);
+		expect(resolution.governor.full).toBe(false);
+		// The frames have room now, but the step stays until the wait of a step up.
+		run(BUDGET, BUDGET / 2, RAISE_AFTER_MS - 2 * WINDOW_MS);
+		expect(told).toEqual([]);
 	});
 
 	it('takes no step in the first seconds of play', () => {
@@ -1088,6 +1251,85 @@ describe('the governor in the frame loop', () => {
 		scene.casters = 3 | SHADOW_CASTERS_TILES;
 		run(2 * BUDGET, BUDGET, DROP_AFTER_MS + WINDOW_MS);
 		expect([governor.steps, governor.farInterval]).toEqual([1, 4]);
+	});
+
+	it('takes no step while frames start pipeline builds, for a few seconds at most', () => {
+		// A scene that keeps building, as a compile queue on a slow phone does, still has a governor
+		// once the pause for its builds ends.
+		const { run } = loop();
+		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		expect(run(2 * BUDGET, BUDGET, BUILD_PAUSE_MS - WINDOW_MS, { buildEvery: 0 })).toBe(FULL_SCALE);
+		expect(run(2 * BUDGET, BUDGET, DROP_AFTER_MS + 3 * WINDOW_MS, { buildEvery: 0 })).toBe(
+			FULL_SCALE - SCALE_STEP,
+		);
+	});
+
+	it('pauses again for builds after a time with none', () => {
+		const { run } = loop();
+		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		run(BUDGET, BUDGET / 2, BUILD_PAUSE_MS, { buildEvery: 0 });
+		run(BUDGET, BUDGET / 2, BUILD_QUIET_MS);
+		expect(run(2 * BUDGET, BUDGET, BUILD_PAUSE_MS - WINDOW_MS, { buildEvery: 0 })).toBe(FULL_SCALE);
+	});
+
+	it('steps down at half the target rate however often new pipelines build', () => {
+		// A minute at half the target rate takes the scale to its floor. New pipelines at any
+		// spacing, as streamed content or a compile queue starts them, and one build that never
+		// ends, which starts once, must not keep it there.
+		const halfRate = (buildEvery?: number) => {
+			const { run } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			return run(2 * BUDGET, BUDGET, 60_000, buildEvery === undefined ? {} : { buildEvery });
+		};
+		const floor = halfRate();
+		expect(floor).toBeLessThan(FULL_SCALE);
+		for (const spacing of [0, 250, 500, 1000, 1500, 2000, 3000, Number.POSITIVE_INFINITY])
+			expect([spacing, halfRate(spacing)]).toEqual([spacing, floor]);
+	});
+
+	it('starts the stretch of headroom again at a pipeline build', () => {
+		// Frames whose draws wait on a build can be light, as on WebGL2 where they skip the draws
+		// whose programs still compile, so they show no headroom of the setting.
+		const told: number[] = [];
+		const { run, resolution, scene } = loop();
+		resolution.governor.setOn(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
+		run(BUDGET, BUDGET / 2, 3000);
+		// A build that starts and ends between two frames shows only in the count.
+		scene.started += 1;
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		run(BUDGET, BUDGET / 2, 2000, { buildEvery: 0 });
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		run(BUDGET, BUDGET / 2, 1500);
+		expect(told).toEqual([1]);
+	});
+
+	it('starts the stretch of headroom again while one long build runs, and still steps', () => {
+		// A program that compiles for seconds in the background skips the draws that wait on it, so
+		// its frames are light the whole time, though only the first frame starts the build.
+		const told: number[] = [];
+		const { run, resolution, scene } = loop();
+		resolution.governor.setOn(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
+		run(BUDGET, BUDGET / 2, 3000);
+		scene.started += 1;
+		scene.building = true;
+		run(BUDGET, BUDGET / 2, 6000);
+		expect(told).toEqual([]);
+		scene.building = false;
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		run(BUDGET, BUDGET / 2, 1500);
+		expect(told).toEqual([1]);
+		// The governor does not wait on a build that runs on: a heavy load steps down.
+		const heavy = loop();
+		heavy.run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		heavy.scene.building = true;
+		expect(heavy.run(2 * BUDGET, BUDGET, DROP_AFTER_MS + 3 * WINDOW_MS)).toBe(
+			FULL_SCALE - SCALE_STEP,
+		);
 	});
 
 	it('ends the trial of a step at its bound while the scene loads', () => {
@@ -1222,6 +1464,16 @@ describe('the governor in the frame loop', () => {
 			run(BUDGET, BUDGET / 2, 100);
 			scene.loading = false;
 			expect(run(900, 900, 900)).toBe(FULL_SCALE);
+		});
+
+		it('takes no step from a frame that waited on a pipeline build', () => {
+			// The governor walk on WebGL2: the lowest tier turns the depth prepass off, so its first
+			// frame built four pipelines that no build ahead had made, and was held while they did.
+			const { run, scene } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			scene.started += 4;
+			expect(run(HELD, HELD, 3 * HELD)).toBe(FULL_SCALE);
+			expect(run(HELD, HELD, HELD)).toBe(FULL_SCALE - SCALE_STEP);
 		});
 
 		it('starts its windows again after a pause as long, when no frame was drawing', () => {

@@ -133,7 +133,7 @@ enable draw_index;
 // in their WGSL too. Names that only the MAPS builds declare stay free for custom materials, which
 // build without maps.
 #import null3d::lighting::{PbrMaterial, dfg_lut, multiscatter_compensation, pbr_material}
-#import null3d::lighting::{crack_light, specular_aa_kernel, with_specular}
+#import null3d::lighting::{crack_light, rough_diffuse, specular_aa_kernel, with_specular}
 #ifdef HALF
 #import null3d::half::{direct_light, indirect_diffuse}
 #else
@@ -2453,8 +2453,15 @@ fn light_surface(
     // The sun's colour holds its shadow by now, so one lookup lights both.
     let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_sun, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);
-    sun.diffuse = saturate(dot(diffuse_normal, to_sun)) * m.openness * sun_color
-        * brdf_lambert(m.diffuse) * (1.0 - fresnel);
+    let sun_cosine = saturate(dot(diffuse_normal, to_sun));
+    let shape = rough_diffuse(
+        m.roughness,
+        sun_cosine,
+        saturate(dot(diffuse_normal, to_view)),
+        dot(to_sun, to_view),
+    );
+    sun.diffuse = sun_cosine * m.openness * sun_color
+        * brdf_lambert(m.diffuse) * (shape * (1.0 - fresnel));
 #endif
 
 #ifdef CUSTOM_LOBE

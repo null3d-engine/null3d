@@ -55,7 +55,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
 | Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds (`api/environment#layered-clouds`) |
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })`. Do not also dim the sun by hand (`api/environment#shadows-of-the-clouds`) |
-| Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
+| Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere. `starMap` draws real constellations (`api/environment#a-map-of-the-real-stars`) |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` (`api/environment#time-of-day`) |
 | Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` (`api/environment#fog`) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog (`api/environment#volumetric-fog`) |
@@ -66,6 +66,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Technique | When to use it | Setting |
 | --- | --- | --- |
 | Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` (`api/materials#texture-maps`) |
+| Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky (`api/materials#rough-surfaces`) |
 | Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere (`api/materials#cracks-in-direct-light`) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |

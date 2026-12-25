@@ -13,6 +13,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import type { EngineWarning } from '../errors/warnings';
+import { heldMaterialFiles } from '../page/start-files';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
@@ -28,6 +29,7 @@ import type { Prefab } from './prefab';
 import type { ResidencyGroups, TextureLoad } from './residency';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
 import type { Scene } from './scene';
+import type { StarMap, StarMapOptions } from './star-map';
 import type {
 	ProgressiveOptions,
 	Texture,
@@ -673,6 +675,37 @@ export class Assets {
 		return this.lut(made, call);
 	}
 
+	/**
+	 * Makes a map of the real stars for the physical sky, for
+	 * `scene.setBackground({ atmosphere: { starMap } })`. It takes four numbers for each star: its
+	 * right ascension and its declination in degrees, its magnitude, and the temperature of its
+	 * color in kelvins, such as 9,900 for Sirius and 3,500 for Betelgeuse. Stars fainter than
+	 * magnitude 6.5, which no eye sees, stay out. Stars closer than about a degree may move
+	 * apart by as much, or shine as one. `options.glow` is a picture of the whole sky without its stars,
+	 * such as the Milky Way. The first map loads the code that makes it. Throws E1208
+	 * for a list with no star, for a length that is not a multiple of four, for a glow whose data does
+	 * not fill its size, and for a number that is
+	 * not finite or a temperature that is not above 0. Throws E1406 when the code does not load.
+	 */
+	async starMapFromData(
+		stars: Float32Array | Float64Array | readonly number[],
+		options: StarMapOptions = {},
+	): Promise<StarMap> {
+		const call = 'assets.starMapFromData';
+		const maker = await starMapMaker(`${call}()`);
+		let made: import('./star-map').StarCells;
+		try {
+			made = maker.starCells(stars, options.glow);
+		} catch (error) {
+			throw new EngineError('E1208', `${call}() got ${reasonOf(error)}.`);
+		}
+		const { width, height, depth, texels, count } = made;
+		return new maker.StarMap(
+			this.textures.fromVolumeData(width, height, depth, 'rgba8unorm', texels, call),
+			count,
+		);
+	}
+
 	/** A table's 3D texture and its `Lut`, the same for a file and for numbers. */
 	private lut(table: import('./lut-files').LutTable, call: string): Lut {
 		const { size, title, domainMin, domainMax, texels } = table;
@@ -1296,6 +1329,18 @@ async function lutMakers(what: string): Promise<typeof import('./lut-files')> {
 	}
 }
 
+/** The star map maker, or E1406 for `what` when it does not download. */
+async function starMapMaker(what: string): Promise<typeof import('./star-map')> {
+	try {
+		return await import('./star-map');
+	} catch (error) {
+		throw new EngineError(
+			'E1406',
+			`the star map code did not download for ${what}: ${reasonOf(error)}.`,
+		);
+	}
+}
+
 /** The baked light file reader, which loads on the first call that reads one. */
 async function bakedLightReader(what: string): Promise<typeof import('./baked-light')> {
 	try {
@@ -1478,6 +1523,36 @@ async function environmentReader(call: string, what: string): Promise<Environmen
 			`the environment map reader did not download for ${call}() of ${what}: ${reasonOf(error)}.`,
 		);
 	}
+}
+
+/**
+ * Starts the downloads of the glTF loader and of the KTX2 transcoder, which work that loads models
+ * then finds ready. The transcoder compiles later (`warmTranscoder`). A failure only loses that
+ * head start: the load itself tries again and reports.
+ */
+export function warmModelLoaders(): void {
+	void import('./gltf').catch(() => {});
+	void import('./ktx2').then(({ downloadTranscoder }) => downloadTranscoder()).catch(() => {});
+}
+
+/**
+ * Starts the downloads of the custom materials' shaders that the file at `list` names for the
+ * sketch at `sketchUrl` on `device` (`heldMaterialsFor`). Each is the module that the material
+ * imports at its first use, which then finds it ready. A failure only loses that head start.
+ */
+export function warmMaterials(
+	list: string,
+	device: { readonly webgl2: boolean; readonly shaderBits: number },
+	sketchUrl: string,
+): void {
+	fetch(list)
+		.then((response) => (response.ok ? response.json() : undefined))
+		.then((files: unknown) => {
+			const path = device.webgl2 ? 'webgl2' : 'webgpu';
+			for (const file of heldMaterialFiles(files, list, path, device.shaderBits, sketchUrl))
+				void import(/* @vite-ignore */ file).catch(() => {});
+		})
+		.catch(() => {});
 }
 
 /** Imports the glTF loader, which a page downloads with its first glTF file, or throws E1406. */

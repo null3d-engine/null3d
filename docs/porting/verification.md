@@ -106,8 +106,9 @@ bunx @null3d/cli shot --page '/?view=hero-closeup' --time 1.5 --size 800x450 --g
 
 | Scene content | Tolerance | Why |
 | --- | --- | --- |
-| Meshes, unlit and standard materials, lights, fog and tone mapping, without shadows or effects | Under 0.1% of pixels | The engine's own [parity scenes](https://github.com/null3d-engine/null3d/blob/main/bench/parity.ts) stay under it on every GPU path. |
+| Meshes, unlit and smooth standard materials, ambient light, fog and tone mapping, without shadows or effects | Under 0.1% of pixels | Most of the engine's own [parity scenes](https://github.com/null3d-engine/null3d/blob/main/bench/parity.ts) stay under it on every GPU path. |
 | The same with directional shadows | Under 0.5% of pixels | The shadow edges differ, because the two engines filter shadow maps in other ways. |
+| Rough surfaces in direct light | Review the diff image | null3D lights [rough surfaces](../api/materials.md#rough-surfaces) more naturally, so whole faces differ a little in brightness. |
 | Lambert, Phong or Toon materials | Review the diff image | Those materials become approximations ([Porting materials and textures](threejs-materials.md)). |
 | Bloom, ambient occlusion and other effects | Review the diff image | The two engines build these effects in other ways. |
 | Text and HTML labels | Compare in the browser | Labels are HTML on the page, and images leave them out. |

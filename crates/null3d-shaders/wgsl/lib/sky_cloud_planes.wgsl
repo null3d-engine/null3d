@@ -146,10 +146,10 @@ fn cloud_plane(layer: CloudLayerValues, height: f32, bottom: f32, d: vec3f, pixe
     return vec4f(t, body * solid * fade, thickness, 0.0);
 }
 
-/// The light `sky` in the unit direction `d` with the layered clouds' planes over it, for a pixel
-/// `pixel` radians wide. `sky` holds the discs and the stars, and `haze` is the sky's light alone,
-/// which hazes a cloud. `zenith` is the sky's light straight up, `sun_light` and
-/// `moon_light` the lights at the camera, `sun_toward` and `moon_toward` the unit directions toward
+/// The light `sky` in the unit direction `d` with the layered clouds' planes over it, and the share of
+/// `sky` that shows through them in `w`, for a pixel `pixel` radians wide. `sky` holds the stars, and
+/// `haze` is the sky's light alone, which hazes a cloud. `zenith` is the sky's light straight up,
+/// `sun_light` and `moon_light` the lights at the camera, `sun_toward` and `moon_toward` the unit directions toward
 /// them, and `air` the air. `layered`, `motion` and the four layers `l0` to `l3` are the physical
 /// sky's block's values of the layered clouds. A shader passes each layer from the block on its
 /// own: a copy of the whole block would copy its array, and WebGL2's variables hold no array of
@@ -173,7 +173,7 @@ fn cloud_planes(
     l3: CloudLayerValues,
     pixel: f32,
     glow: f32,
-) -> vec3f {
+) -> vec4f {
     let height = layered.z;
     let bottom = air.ground.w;
     let seed = u32(layered.w) * 4u;
@@ -190,6 +190,8 @@ fn cloud_planes(
     // The share of the light behind that every plane leaves, and the share of each light that the
     // planes send to the camera.
     var left = 1.0;
+    // The share of the sky's own light that shows through every plane.
+    var clear = 1.0;
     var sent = vec2f(0.0);
     let cosines = vec2f(dot(d, sun_toward), dot(d, moon_toward));
     for (var k = 0u; k < 4u; k++) {
@@ -224,8 +226,9 @@ fn cloud_planes(
         let disc = cloud_disc_opacity(max(cosines.x, cosines.y), plane.y);
         let hidden = mix(plane.y, disc, glow);
         color = mix(color, mix(haze, cloud, seen), hidden);
+        clear *= 1.0 - hidden;
     }
     let through_cloud = sun_light * cloud_glow(cosines.x, 1.0 - left, sent.x, cloud_slant(d.y, sun_toward.y))
         + moon_light * cloud_glow(cosines.y, 1.0 - left, sent.y, cloud_slant(d.y, moon_toward.y));
-    return color + through_cloud * glow;
+    return vec4f(color + through_cloud * glow, clear);
 }
