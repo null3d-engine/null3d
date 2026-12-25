@@ -2,7 +2,8 @@
 // holds a box that stands on the ground at the ground's own height. A filter that takes it for a low
 // thing, which hides only the middle of the sun, lets thin streaks of light into full shade. The
 // spec counts them against the same scene with hard edges. It also checks that the ground beside
-// low things in the sun keeps its light, which a filter that shades too much would take.
+// low things in the sun keeps its light, which a filter that shades too much would take. The same
+// scene runs through the sun's hero shadow too, which has a filter of its own.
 import { expect, type Page, test } from '@playwright/test';
 import { type Image, imageOf, luma } from '../lib/frame-pixels.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -18,13 +19,20 @@ const SUNLIT = 0.15;
 /** The share of the pixels that may fail, for the few beside an edge that reaches farther. */
 const STRAY = 2e-4;
 
-/** The picture of the scene on the tier of a run's page, at a sun size and a map size. */
-const pictureOf = (page: Page, path: string, angle: number, mapSize: number) =>
+/** The shadow maps that the spec looks at: two sizes of the cascades', and the hero's. */
+const MAPS = [
+	{ name: 'map of 2048', query: 'mapSize=2048' },
+	{ name: 'map of 1024', query: 'mapSize=1024' },
+	{ name: "hero's map", query: 'hero=1' },
+];
+
+/** The picture of the scene on the tier of a run's page, at a sun size and with one of the maps. */
+const pictureOf = (page: Page, path: string, angle: number, map: string) =>
 	imageOf(
 		page,
 		path.replace(
 			/sketches\/[^&]+/,
-			`sketches/${SCENE}${encodeURIComponent(`?angle=${angle}&mapSize=${mapSize}`)}`,
+			`sketches/${SCENE}${encodeURIComponent(`?angle=${angle}&${map}`)}`,
 		),
 	);
 
@@ -51,24 +59,24 @@ for (const run of RUNS)
 		page,
 	}) => {
 		test.setTimeout(240_000);
-		for (const mapSize of [2048, 1024]) {
-			const hard = await pictureOf(page, run.path, 0, mapSize);
+		for (const { name, query } of MAPS) {
+			const hard = await pictureOf(page, run.path, 0, query);
 			const shade = inside(hard, (light) => light < SHADE);
 			const sun = inside(hard, (light) => light > SUNLIT);
 			expect(shade.length).toBeGreaterThan(2000);
 			expect(sun.length).toBeGreaterThan(20_000);
 			for (const angle of [0.0093, 0.02]) {
-				const soft = await pictureOf(page, run.path, angle, mapSize);
+				const soft = await pictureOf(page, run.path, angle, query);
 				const streaks = shade.filter((p) => luma(soft, p) > SHADE * 2).length;
 				const shaded = sun.filter((p) => luma(soft, p) < luma(hard, p) * 0.9).length;
 				console.log(
-					`${run.id}, sun of ${angle}, map of ${mapSize}: ${streaks} of ${shade.length} shade pixels lit, ${shaded} of ${sun.length} sunlit pixels shaded`,
+					`${run.id}, sun of ${angle}, ${name}: ${streaks} of ${shade.length} shade pixels lit, ${shaded} of ${sun.length} sunlit pixels shaded`,
 				);
 				expect
-					.soft(streaks, `sun of ${angle}, map of ${mapSize}: light in the shade`)
+					.soft(streaks, `sun of ${angle}, ${name}: light in the shade`)
 					.toBeLessThanOrEqual(shade.length * STRAY);
 				expect
-					.soft(shaded, `sun of ${angle}, map of ${mapSize}: shade in the sun`)
+					.soft(shaded, `sun of ${angle}, ${name}: shade in the sun`)
 					.toBeLessThanOrEqual(sun.length * STRAY);
 			}
 		}

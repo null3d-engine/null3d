@@ -2,7 +2,8 @@
 // close behind each other, a box and a post under a roof of leaves, and stairs beside a wall. A low
 // curb, flat stones and cobbles lie in full sun beside them. The sun is the only light, so shade is
 // black. ?angle= sets the sun's angular size in radians, and ?mapSize= the texels on each side of a
-// cascade.
+// cascade. ?hero=1 shades the whole view through the sun's hero shadow, whose box is wide enough to
+// make its texels as coarse as a cascade's.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -26,7 +27,7 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 			target: [-0.3, 0, 0.1],
 		}),
 	);
-	scene.createDirectionalLight({
+	const sun = scene.createDirectionalLight({
 		direction: [0.6, -0.7, 0.2],
 		intensity: 2.4,
 		castShadows: true,
@@ -37,6 +38,11 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 			angularSize: Number(params.get('angle') ?? 0.0093),
 		},
 	});
+	if (params.has('hero')) {
+		const all = scene.createGroup();
+		all.setBounds([0, 0, 0], 15);
+		sun.setHeroShadow(all, 1024);
+	}
 	const material = materials.standard({ color: '#d0d0d0', roughness: 1 });
 	const block = (at: [number, number, number], size: [number, number, number]) =>
 		scene.createMesh({
