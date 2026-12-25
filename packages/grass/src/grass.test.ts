@@ -776,6 +776,20 @@ describe('the memory of grass that goes', () => {
 			}
 		});
 
+	test('a call on grass that was destroyed names the grass', async () => {
+		const { ctx } = counted('webgpu');
+		const grass = await createGrass(ctx, { ...field, wind });
+		grass.destroy();
+		const calls = {
+			fit: () => grass.fit('low'),
+			setSwayDistance: () => grass.setSwayDistance(10),
+			setWindLayer: () => grass.setWindLayer(wind),
+			destroy: () => grass.destroy(),
+		};
+		for (const [name, call] of Object.entries(calls))
+			expect(call).toThrow(`E1101: grass.${name}() was called on grass that was destroyed.`);
+	});
+
 	test('the textures of still air stay for the other grass that no wind moves', async () => {
 		const { ctx, live } = counted('webgl2');
 		const [first, second] = [await createGrass(ctx, field), await createGrass(ctx, field)];
