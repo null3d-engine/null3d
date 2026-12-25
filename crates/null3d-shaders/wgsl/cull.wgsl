@@ -623,7 +623,11 @@ fn append(s: Survivor, level: Level, draws_before: u32) {
         }
     }
     if level.hidden {
-        if band > 0.0 && new_fade != 0u && level.hide_past < band {
+        // A level thins out where it or the one after it fades. Any other level disappears at once,
+        // also where a distance range gives it a fading build.
+        let next = buckets[level.bucket].next;
+        let fades = (switch_word & SWITCH_AT_ONCE) == 0u || (next != 0u && (buckets[next - 1u].level_switch & SWITCH_AT_ONCE) == 0u);
+        if band > 0.0 && new_fade != 0u && fades && level.hide_past < band {
             append_to(s, new_fade - 1u, draws_before, -max(level.hide_past / band, 0.0), false);
         } else if debug {
             // The size rule hides the source, or its bounds cover fewer pixels than the

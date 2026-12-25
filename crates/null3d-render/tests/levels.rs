@@ -1053,6 +1053,39 @@ fn a_draw_range_hides_an_object_outside_it_and_fades_it_at_its_edge() {
 }
 
 #[test]
+fn a_level_that_switches_at_once_does_so_under_a_draw_range_on_the_job_workers() {
+    let mut world = cpu_world();
+    let [fine, coarse] = give_levels(&mut world, 0);
+    // The ball stands where level 2 would hand over in a band, far inside its draw range.
+    ball_at(&mut world, 16.8);
+    let ball = world.objects[2];
+    let range = [Command::set_draw_range(ball, 0.0, 60.0)];
+    world.scene.apply_commands(&range, world.frame).unwrap();
+    world.record(true);
+    let drawn = draws(&world);
+    assert!(
+        drawn.contains(&(indices_of(&world, coarse), 1)),
+        "{drawn:?}"
+    );
+    assert!(!drawn.contains(&(indices_of(&world, fine), 1)), "{drawn:?}");
+}
+
+#[test]
+fn a_level_that_switches_at_once_takes_one_copy_under_a_draw_range_on_webgpu() {
+    let copies_in_the_band = |flags: u32| {
+        let mut world = World::counting();
+        give_levels(&mut world, flags);
+        ball_at(&mut world, 16.8);
+        let ball = world.objects[2];
+        let range = [Command::set_draw_range(ball, 0.0, 60.0)];
+        world.scene.apply_commands(&range, world.frame).unwrap();
+        world.record(true);
+        copies(&world)[0]
+    };
+    assert_eq!(copies_in_the_band(0b110), copies_in_the_band(0) + 64);
+}
+
+#[test]
 fn a_draw_range_hides_a_level_less_object_outside_it() {
     let mut world = cpu_world();
     let ball = world.objects[2];
@@ -1618,7 +1651,9 @@ fn shader_pick(
         }
     }
     if hidden {
-        if band > 0.0 && new_fade != 0 && hide_past < band {
+        let next = buckets[level as usize].next;
+        let fades = word & 4 == 0 || (next != 0 && buckets[next as usize - 1].switch & 4 == 0);
+        if band > 0.0 && new_fade != 0 && fades && hide_past < band {
             return ShaderPick::FadeOut {
                 bucket: new_fade - 1,
                 t: (hide_past / band).max(0.0),
@@ -1727,11 +1762,12 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             switch: Switch::Error,
             next: if levels > 0 { 1 } else { NO_LINK },
             fade: fade_of(0),
+            at_once: rng.word().is_multiple_of(3),
             ..LevelLink::NONE
         });
         buckets.push(ShaderBucket {
             next: if levels > 0 { 2 } else { 0 },
-            switch: 0,
+            switch: links[0].switch_word(),
             value: 0.0,
             fade: if fades & 1 != 0 { 101 } else { 0 },
         });
@@ -1876,6 +1912,8 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "const SWITCH_AT_ONCE: u32 = 4u;",
         "return bucket.level_switch & SWITCH_MEASURE;",
         "let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;",
+        "let fades = (switch_word & SWITCH_AT_ONCE) == 0u || (next != 0u && (buckets[next - 1u].level_switch & SWITCH_AT_ONCE) == 0u);",
+        "if band > 0.0 && new_fade != 0u && fades && level.hide_past < band {",
         "let nearest = max(length(s.center) - s.radius, LEAST_DISTANCE);",
         "let distance = nearest;",
         "let half = max(length(s.center) - LEVEL_RADIUS_SHARE * s.radius, LEAST_DISTANCE);",

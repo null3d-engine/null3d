@@ -254,9 +254,9 @@ pub struct LevelLink {
     pub next: u32,
     /// The level's fade bucket.
     pub fade: u32,
-    /// True when the level takes over from the one before it at once, and not across a band. It
-    /// may have a fade bucket all the same, for the edges of a distance range or for the band of
-    /// the level after it.
+    /// True when the level takes over from the one before it at once, and not across a band, as a
+    /// base level does, which has none before it. It may have a fade bucket all the same, for the
+    /// edges of a distance range or for the band of the level after it.
     pub at_once: bool,
     /// How the mesh thins its cards, [`Card::NONE`] for a mesh without.
     pub card: Card,
@@ -1005,11 +1005,13 @@ impl LevelRule {
         }
         // A bound that covers fewer pixels than the threshold draws nothing: the last level holds
         // no geometry. A mesh without levels has no such level. The band past the hide distance
-        // thins the level out with the same dither, where the pipeline has a fading build.
+        // thins the level out with the same dither, where the level or the one after it fades. Any
+        // other level disappears at once, also where a distance range gives it a fading build.
         let hide = 2.0 * radius * self.factor / if bias > 0.0 { bias } else { 1.0 };
         let distance = distances.error;
         if self.on() && links[home as usize].has_next() && radius > 0.0 && hide < distance {
-            if self.band > 0.0 && new != NO_LINK {
+            let fades = !link.at_once || (link.has_next() && !links[link.next as usize].at_once);
+            if self.band > 0.0 && new != NO_LINK && fades {
                 let t = (distance / hide - 1.0) / self.band;
                 if t < 1.0 {
                     return Picked::FadeOut {
@@ -1793,6 +1795,31 @@ mod tests {
             pick_r(&rule, &links_without_fades(), 1.0, hide + 0.1),
             Picked::Hidden
         );
+    }
+
+    #[test]
+    fn a_level_that_takes_over_at_once_hides_at_once_under_a_draw_range() {
+        let rule = LevelRule::new(1000.0, 1.0, false, 1.0, FADE_BAND);
+        // A draw range that ends far past the hide distance of 1,000 m gives each level a fade
+        // bucket.
+        let range = DrawRange::new(0.0, 5_000.0);
+        let past_hide = |links: &[LevelLink]| rule.pick(links, 0, 1.0, 1.0, 1_040.0, 1.0, range);
+        let mut links = links([0.0, 0.01, 0.04, 0.2], true);
+        assert_eq!(
+            rule.pick(&links, 0, 1.0, 1.0, 999.0, 1.0, range),
+            Picked::One(3)
+        );
+        assert!(matches!(past_hide(&links), Picked::FadeOut { old: 7, .. }));
+        links[3].at_once = true;
+        assert_eq!(past_hide(&links), Picked::Hidden);
+        // A level whose next level fades has the fading build of its own accord, so it thins out.
+        // The next switch lies past the hide distance here.
+        links[2].at_once = true;
+        links[3].at_once = false;
+        links[3].value = 4.0;
+        assert!(matches!(past_hide(&links), Picked::FadeOut { old: 6, .. }));
+        links[3].at_once = true;
+        assert_eq!(past_hide(&links), Picked::Hidden);
     }
 
     #[test]

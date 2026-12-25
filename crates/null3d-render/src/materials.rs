@@ -2397,6 +2397,27 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_only_casts_when_it_writes_nothing_and_casts_from_both_faces() {
+        const NEEDED: [u32; 3] = [
+            feature::NO_COLOR_WRITE,
+            feature::NO_DEPTH_WRITE,
+            feature::CASTS_BOTH_FACES,
+        ];
+        let every = NEEDED.iter().fold(0, |bits, bit| bits | bit);
+        let only_casts = |features: u32| {
+            let mut table = MaterialTable::with_capacity(1);
+            let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap();
+            table.only_casts(material)
+        };
+        assert!(only_casts(every));
+        assert!(only_casts(every | feature::ALPHA_MASK));
+        // A surface that still writes depth hides what lies behind it, so a camera must draw it.
+        for bit in NEEDED {
+            assert!(!only_casts(every & !bit), "without {bit:#x}");
+        }
+    }
+
+    #[test]
     fn custom_values_start_at_zero_and_change_apart_from_the_rows() {
         let mut table = MaterialTable::with_capacity(3);
         for _ in 0..3 {
