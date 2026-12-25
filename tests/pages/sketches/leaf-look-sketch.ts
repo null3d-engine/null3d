@@ -8,8 +8,9 @@
 // picture leaves out, and `?view=grid` at leaves whose right half lies in a closed dark room that
 // only the probes of a light probe grid see. `?view=laid` lays red leaves with green undersides on
 // the left half alone, and `?view=shapes` lays a row of each shape, both with no wind and no fall.
-// `?view=side` looks along the ground at the leaves of `?view=near`. `?gust=` sends a gust over the laid leaves. `?veins=0` draws plain blades, `?roof=off` leaves the
-// roof out and `?probes=off` the grid. `?shadows=off` takes the leaves' shadows away and `?detail=`
+// `?view=side` looks along the ground at the leaves of `?view=near`. `?gust=` sends a gust over the
+// laid leaves, and `?again=1` takes them out of the scene and lays them once more. `?veins=0` draws
+// plain blades, `?roof=off` leaves the roof out and `?probes=off` the grid. `?shadows=off` takes the leaves' shadows away and `?detail=`
 // sets how far out they keep their triangles, to count what each costs.
 import { bakeProbes, defineSketch, type SketchContext, type Vec3 } from '@null3d/engine';
 import {
@@ -162,7 +163,12 @@ async function laid(ctx: SketchContext): Promise<{ update(): void }> {
 			}),
 		);
 		// The place far away has no part in the picture, and none in the set's rows.
-		sets = [await lay({ laid: [...own, leaf(300, 0)], under: '#20a030' })];
+		const options = { laid: [...own, leaf(300, 0)], under: '#20a030' };
+		sets = [await lay(options)];
+		if (params.has('again')) {
+			for (const leaves of sets) leaves.destroy();
+			sets = [await lay(options)];
+		}
 	}
 	const gust = Number(params.get('gust') ?? 0);
 	if (gust > 0) wind.gust([-2, 0], gust);

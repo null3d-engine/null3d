@@ -282,7 +282,7 @@ function heartOf(side: readonly Place[]): { heart: number; sees: number } {
 
 /** Whether an outline of the page's own is one that a blade can be made from. */
 export function seesOutline(outline: LeafOutline): boolean {
-	const { side, ribs = [] } = outline;
+	const { side, ribs = [], joint = 0 } = outline;
 	const [tip, stem] = [side?.[0], side?.[side.length - 1]];
 	return (
 		side?.length >= 4 &&
@@ -290,6 +290,7 @@ export function seesOutline(outline: LeafOutline): boolean {
 		tip?.[0] === 0 &&
 		stem?.[0] === 0 &&
 		tip[1] > stem[1] &&
+		Number.isFinite(joint) &&
 		ribs.length <= 2 &&
 		ribs.every((point) => side[point] !== undefined) &&
 		heartOf(blade(outline).side).sees > 0

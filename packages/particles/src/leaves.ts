@@ -923,21 +923,24 @@ export function showLeaves(
 	if (!mesh) {
 		const detail = options.detail ?? 1;
 		const shapeAt = (level: 0 | 1 | 2 | 3) => made(ctx.geometry.fromArrays(leafMesh(shape, level)));
+		// A mesh takes its simpler shapes along when it goes. The newest thing goes first, so the
+		// simpler shapes are made after the meshes that use them.
+		const finest = shapeAt(0);
+		clear = shapeAt(1);
 		const [lobed, middle, last] = [shapeAt(1), shapeAt(2), shapeAt(3)];
 		/** Gives a shape the simpler ones from where they stray by these shares of its length. */
 		const levelled = (
-			finest: MeshGeometry,
+			shape: MeshGeometry,
 			simpler: readonly MeshGeometry[],
 			errors: readonly number[],
-		) => {
-			finest.setLevels(
+		) =>
+			shape.setLevels(
 				simpler.map((mesh, k) => ({ mesh, error: (errors[k] as number) * detail })),
 				{ fade: false },
 			);
-			return finest;
-		};
-		mesh = levelled(shapeAt(0), [lobed, middle, last], LEVEL_ERRORS);
-		clear = levelled(shapeAt(1), [middle, last], CLEAR_ERRORS);
+		levelled(finest, [lobed, middle, last], LEVEL_ERRORS);
+		levelled(clear, [middle, last], CLEAR_ERRORS);
+		mesh = finest;
 	}
 	// The casters write no color and no depth, so only the shadow maps show them, whatever layers
 	// the lights and the cameras have.
@@ -1028,13 +1031,15 @@ export function showLeaves(
 			range.rows = rows;
 		}
 	};
-	let trembles = 0;
+	/** How much the leaves tremble. A list holds it, because a number that a closure keeps takes memory
+	 * at each change. */
+	const trembles = new Float32Array(1);
 	/** Tells the shader how much the wind shakes the leaves near the camera. */
 	const tremble = () => {
 		const wind = leaves.leaves_wind(eye[0] as number, eye[2] as number, time.now);
-		const now = Math.min(1, Math.max(0, (wind - TREMBLES[0]) / TREMBLES[1]));
-		if (now === trembles) return;
-		trembles = now;
+		const now = Math.fround(Math.min(1, Math.max(0, (wind - TREMBLES[0]) / TREMBLES[1])));
+		if (now === trembles[0]) return;
+		trembles[0] = now;
 		drawn?.setUniform('trembles', now);
 	};
 
