@@ -58,6 +58,49 @@ export function watchWorkerError(worker: Worker, handler: (message: string) => v
 	return () => worker.removeEventListener('error', listener);
 }
 
+/**
+ * How long a copy of a worker whose script did not load may stay silent while no other download
+ * moves. Safari fails a request that got no data for 60 seconds, so the wait is longer: the copy's
+ * own failure arrives first. Only a copy that the browser never runs and never fails reaches it.
+ */
+export const RETRY_REPLY_MS = 90_000;
+
+/**
+ * How long a copy waited, in ms, when its failure means a slow line. A script that a server refuses
+ * or a policy blocks fails much sooner, and another copy of it would fail the same way.
+ */
+export const SLOW_LOAD_MS = 10_000;
+
+/** When bytes of the page's downloads last arrived, from `performance.now()`, or 0 before any. */
+let bytesAt = 0;
+
+/** Notes that bytes of a download arrived on the page, so its line works. */
+export function heardBytes(): void {
+	bytesAt = performance.now();
+}
+
+/**
+ * True when a copy that started at `startedAt` failed for want of the line: it waited long, while
+ * another download took the bytes. A further copy can then load.
+ */
+export function lostToSlowLine(startedAt: number): boolean {
+	return performance.now() - startedAt >= SLOW_LOAD_MS && bytesAt > startedAt;
+}
+
+/**
+ * Calls `silent` once a worker's copy has had `RETRY_REPLY_MS` in which no other download moved. The
+ * wait starts over while bytes arrive. Returns a function that ends the wait.
+ */
+export function watchSilence(silent: () => void): () => void {
+	let timer: ReturnType<typeof setTimeout>;
+	const wait = () => {
+		const since = performance.now();
+		timer = setTimeout(() => (bytesAt > since ? wait() : silent()), RETRY_REPLY_MS);
+	};
+	wait();
+	return () => clearTimeout(timer);
+}
+
 /** The engine error for a worker whose script did not run, from its bootstrap's report. */
 export function bootstrapError(
 	what: string,

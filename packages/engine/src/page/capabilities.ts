@@ -8,7 +8,12 @@ import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
-import { spawnWorker, watchWorkerError } from '../shared/worker-start';
+import {
+	lostToSlowLine,
+	spawnWorker,
+	watchSilence,
+	watchWorkerError,
+} from '../shared/worker-start';
 import type { ProbeMessage, ProbeRequest, WorkerProbe } from '../workers/probe-worker';
 
 /** Limits the engine reads, from its portable WebGPU budget. */
@@ -561,7 +566,8 @@ const WORKER_PROBE_TIMEOUTS_MS = [5000, 10_000] as const;
 
 /**
  * Runs the probe worker on the GPU that `powerPreference` picks, with each of `timeoutsMs` in turn
- * as its time limit while it gives no answer. A worker that fails to start is not tried again.
+ * as its time limit while it gives no answer. A worker that fails to start is not tried again here:
+ * `probeWorkerOnce` has already started a copy of one whose script did not load.
  */
 export async function probeWorker(
 	timeoutsMs: readonly number[] = WORKER_PROBE_TIMEOUTS_MS,
@@ -617,48 +623,69 @@ export function forgetWorkerProbe(): void {
 
 /**
  * Runs one probe worker on the GPU that `powerPreference` picks, which must answer within
- * `timeoutMs` of its script's start.
+ * `timeoutMs` of its script's start. A script that did not load gets one more copy, and further ones
+ * while a slow line keeps them from loading: a page that gives up draws on its own thread for the
+ * whole session.
  */
 function probeWorkerOnce(
 	timeoutMs: number,
 	powerPreference: PowerPreference | undefined,
 ): Promise<WorkerProbe | WorkerProbeFailure> {
 	return new Promise((resolve) => {
-		let worker: Worker;
-		try {
-			worker = spawnWorker(
-				() =>
-					new Worker(new URL('../workers/probe-worker.ts', import.meta.url), {
-						type: 'module',
-						name: 'null3d-probe',
-					}),
-				(code, message) => new EngineError(code, message),
-			);
-		} catch (e) {
-			resolve({ failure: 'failed-to-start', error: messageOf(e) });
-			return;
-		}
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const finish = (result: WorkerProbe | WorkerProbeFailure) => {
-			clearTimeout(timer);
-			worker.terminate();
-			resolve(result);
+		const start = (copy: boolean) => {
+			const startedAt = performance.now();
+			let worker: Worker;
+			try {
+				worker = spawnWorker(
+					() =>
+						new Worker(new URL('../workers/probe-worker.ts', import.meta.url), {
+							type: 'module',
+							name: 'null3d-probe',
+						}),
+					(code, message) => new EngineError(code, message),
+				);
+			} catch (e) {
+				resolve({ failure: 'failed-to-start', error: messageOf(e) });
+				return;
+			}
+			let loaded = false;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const finish = (result: WorkerProbe | WorkerProbeFailure) => {
+				endWait?.();
+				clearTimeout(timer);
+				worker.terminate();
+				resolve(result);
+			};
+			const silent = () =>
+				finish({ failure: 'failed-to-start', error: 'the probe worker did not load' });
+			const endWait = copy ? watchSilence(silent) : undefined;
+			worker.onmessage = ({ data }: MessageEvent<ProbeMessage>) => {
+				endWait?.();
+				if (data !== 'loaded') return finish(data);
+				loaded = true;
+				timer = setTimeout(
+					() => finish({ failure: 'no-answer', error: 'the probe worker did not answer' }),
+					timeoutMs,
+				);
+			};
+			watchWorkerError(worker, (message) => {
+				// A script that did not load fails with no message. Its copy starts while the failed
+				// worker still runs, as a browser can keep a stopped worker's failed load.
+				if (!loaded && !message && (!copy || lostToSlowLine(startedAt))) {
+					endWait?.();
+					start(true);
+					worker.terminate();
+					return;
+				}
+				finish({
+					failure: 'failed-to-start',
+					error: message || 'the probe worker failed to start',
+				});
+			});
+			// The worker reads this once its script runs, and probes then.
+			worker.postMessage({ powerPreference } satisfies ProbeRequest);
 		};
-		worker.onmessage = ({ data }: MessageEvent<ProbeMessage>) => {
-			if (data !== 'loaded') return finish(data);
-			timer = setTimeout(
-				() => finish({ failure: 'no-answer', error: 'the probe worker did not answer' }),
-				timeoutMs,
-			);
-		};
-		watchWorkerError(worker, (message) =>
-			finish({
-				failure: 'failed-to-start',
-				error: message || 'the probe worker failed to start',
-			}),
-		);
-		// The worker reads this once its script runs, and probes then.
-		worker.postMessage({ powerPreference } satisfies ProbeRequest);
+		start(false);
 	});
 }
 
