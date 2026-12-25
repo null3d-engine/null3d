@@ -252,6 +252,7 @@ import { clearCandidates } from './lib/images.ts';
 import { buildsForLoads, makeLoadBuild, prepareLoads } from './lib/load-server.ts';
 import { objectGrowthSummary } from './lib/object-growth.ts';
 import { occlusionS6Summary } from './lib/occlusion-s6.ts';
+import { pageTime } from './lib/page-times.ts';
 import {
 	animationSummary,
 	benchSummary,
@@ -1536,6 +1537,18 @@ export function planShards(
 	});
 }
 
+/** Names the pages of a shard that no run on CI timed, whose times in the split are a guess. */
+function reportUntimed(items: readonly PlanItem<Check>[], browser: string | undefined): void {
+	const guessed = items.flatMap(({ id }) => {
+		const time = browser === undefined ? undefined : pageTime(id, browser);
+		return time && !time.measured ? [`${id} (${Math.round(time.seconds)} s)`] : [];
+	});
+	if (guessed.length > 0)
+		console.log(
+			`No CI run timed ${guessed.length} pages of this shard, so each counts the middle time of its kind: ${guessed.join(', ')}`,
+		);
+}
+
 /** The whole plan that a run's options name, and the items of it that they pick. */
 function pickedItems(
 	options: Omit<Options, 'shard'>,
@@ -2093,6 +2106,7 @@ async function main(): Promise<void> {
 	}
 
 	const items = planItems(options);
+	if (options.shard && items) reportUntimed(items, options.apps[0]);
 	// A plan that loads production builds makes them first, and each dev server serves them per load.
 	// The scale search makes its items as it goes, each a page of three.js's renderers.
 	const paths = (items ?? SCALE_RENDERERS.map(([page]) => scaleItem(page, 1))).map(
