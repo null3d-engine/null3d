@@ -503,6 +503,8 @@ pub(crate) struct BackgroundPass {
     /// The volumetric cloud tier's pipeline, 0 while the tier draws the flat layer or the
     /// background is no sky.
     cloud_pipeline: u32,
+    /// The pipeline of the physical sky with a star map, 0 without a map.
+    star_pipeline: u32,
     /// The camera's draw of the clouds from the cloud step's history, 0 without one.
     composite_pipeline: u32,
     /// The camera's cloud step.
@@ -545,6 +547,7 @@ impl BackgroundPass {
             }),
             layer_ready: false,
             cloud_pipeline: 0,
+            star_pipeline: 0,
             composite_pipeline: 0,
             history: CloudHistory::new(ids.cloud_history),
             cloud_place: Place::Last,
@@ -579,9 +582,7 @@ impl BackgroundPass {
                 _ => 0,
             };
         self.place = place;
-        self.pipeline = if template == 0 {
-            0
-        } else {
+        let mut sky = |template: u32| {
             let state = if template == template::BACKGROUND {
                 place.depth_state()
             } else {
@@ -595,6 +596,14 @@ impl BackgroundPass {
                 bias: DepthBias::NONE,
             };
             pipelines.id(key.in_pass(targets.tone_map_only()))
+        };
+        self.pipeline = if template == 0 { 0 } else { sky(template) };
+        // The sky without its map draws until the pipeline and the map are on the GPU.
+        self.star_pipeline = match template {
+            template::BACKGROUND_ATMOSPHERE if settings.star_map().is_some() => {
+                sky(template::BACKGROUND_ATMOSPHERE_STARS)
+            }
+            _ => 0,
         };
         // The layer takes the background's place: it draws over the sky, under every object, and it
         // takes the same tone mapping builds. It blends its color over the sky by its coverage.
@@ -657,7 +666,8 @@ impl BackgroundPass {
     /// Finds the frame's draw once the frame recorded its texture work, and makes what it binds:
     /// the uniform buffer when the GPU lacks it, the values when they changed, and the group when
     /// the cube texture it binds changed. A texture or cube map draws once its texels are on the
-    /// GPU, and the physical sky once its pass gives `sky_group`, the bind group of its tables.
+    /// GPU, and the physical sky once its pass gives the bind group of its tables, the first of
+    /// `sky_groups`. The next two are its clouds' group and the group of its star map.
     /// The camera draws its clouds from the cloud step's history, the `clouds` of the frame graph's
     /// `histories`, once the step and the camera's draw can draw.
     pub(crate) fn prepare(
@@ -665,11 +675,11 @@ impl BackgroundPass {
         list: &mut DrawList,
         arena: &mut UploadArena,
         settings: &SceneSettings,
-        (sky_group, sky_cloud_group): (Option<u32>, Option<u32>),
+        sky_groups: [Option<u32>; 3],
         pipelines: (&PipelineCache, u32),
         clouds: CloudSteps,
     ) -> Result<(), RecordError> {
-        self.prepare_draws(list, arena, settings, sky_group, sky_cloud_group, pipelines)?;
+        self.prepare_draws(list, arena, settings, sky_groups, pipelines)?;
         let drawn = self.cloud.is_some()
             && self.composite_pipeline != 0
             && pipelines.0.built(self.composite_pipeline, pipelines.1);
@@ -678,6 +688,12 @@ impl BackgroundPass {
             ..clouds
         };
         self.history.prepare(list, arena, clouds, pipelines)
+    }
+
+    /// True when the thread that draws built the pipeline of the sky with a star map by the frame
+    /// `pipelines_built`.
+    pub(crate) fn stars_built(&self, pipelines: &PipelineCache, pipelines_built: u32) -> bool {
+        self.star_pipeline != 0 && pipelines.built(self.star_pipeline, pipelines_built)
     }
 
     /// True when the camera draws its clouds from the cloud step's history in this frame.
@@ -710,8 +726,7 @@ impl BackgroundPass {
         list: &mut DrawList,
         arena: &mut UploadArena,
         settings: &SceneSettings,
-        sky_group: Option<u32>,
-        sky_cloud_group: Option<u32>,
+        [sky_group, sky_cloud_group, star_group]: [Option<u32>; 3],
         pipelines: (&PipelineCache, u32),
     ) -> Result<(), RecordError> {
         self.draw = None;
@@ -727,8 +742,12 @@ impl BackgroundPass {
             let Some(group) = sky_group else {
                 return Ok(());
             };
+            let (pipeline, group) = match star_group {
+                Some(stars) => (self.star_pipeline, stars),
+                None => (self.pipeline, group),
+            };
             self.draw = Some(Draw {
-                pipeline: self.pipeline,
+                pipeline,
                 shape: Shape::Physical { group },
                 place: self.place,
             });

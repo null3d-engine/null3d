@@ -15,6 +15,7 @@ import {
 	type Environment,
 	type Lut,
 	type SketchContext,
+	type StarMap,
 	timeOfDay,
 } from '@null3d/engine';
 import { nightEyeTable, nightShare } from './night-eye';
@@ -381,6 +382,19 @@ export interface StageOptions {
 	 * The default is 0, which makes no table.
 	 */
 	nightEye?: number;
+	/**
+	 * Makes a map of the real stars, such as `() => loadStars(ctx.assets)`. The stage asks for it at the
+	 * first hour whose sky shows stars, so a day downloads none. The stars go round once a day. Without
+	 * a map the sky scatters its own.
+	 */
+	starMap?: () => Promise<StarMap>;
+	/** The latitude whose stars the map shows, in degrees north. The default follows the sun's path. */
+	starLatitude?: number;
+	/**
+	 * The sun's place among the stars, in degrees, which sets the season of the map's night: 0 in March,
+	 * 90 in June, 180 in September and 270 in December. The default is 0.
+	 */
+	sunRightAscension?: number;
 	/** The minutes a whole day takes in Auto. The default is 4/3, a day in 80 seconds. */
 	minutesPerDay?: number;
 	/** The plain background color, in linear RGB, that shows while the sky is off. */
@@ -540,6 +554,7 @@ export function createMoods(
 		sunLight: 0,
 		moonLight: 0,
 		stars: 0,
+		starTurn: [0, 0, 0, 1] as [number, number, number, number],
 		clouds: cloudCoverage,
 		lamps: 0,
 		/** The share of night sight in the picture. */
@@ -602,6 +617,8 @@ export function createMoods(
 				moonPosition: current.moonPosition,
 				moonIntensity: 0,
 				stars: 0,
+				starMap: undefined as StarMap | undefined,
+				starTurn: current.starTurn,
 				cloudCoverage: 0,
 				time: 0,
 				...(options.clouds !== undefined && { clouds: options.clouds }),
@@ -669,8 +686,27 @@ export function createMoods(
 		blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
 	const sunAtHour = sunClock(sunHourAt);
 	/** The options and the values of the day's hour, written in place as Auto aims again every frame. */
-	const dayOptions = { heading, model: 'physical' as const };
+	const dayOptions = {
+		heading,
+		...(options.starLatitude !== undefined && { starLatitude: options.starLatitude }),
+		...(options.sunRightAscension !== undefined && {
+			sunRightAscension: options.sunRightAscension,
+		}),
+		model: 'physical' as const,
+	};
 	const day = timeOfDay(HOURS.Midday, dayOptions);
+
+	/** The star map once a look needs it. The sky shows no stars until the map is made. */
+	let starsArrive: Promise<void> | undefined;
+	const askStars = (): void => {
+		if (starsArrive || !options.starMap) return;
+		starsArrive = options.starMap().then((made) => {
+			look.background.atmosphere.starMap = made;
+			needsLook = true;
+		});
+		// A scene that starts at night has settled only with its stars in the picture.
+		if (!started) ctx.engine.settleAfter(starsArrive);
+	};
 
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
@@ -723,6 +759,11 @@ export function createMoods(
 		target.sunLight = day.atmosphere.sunIntensity * weather.light;
 		target.moonLight = day.atmosphere.moonIntensity * weather.light;
 		target.stars = day.atmosphere.stars * starScale;
+		if (target.stars > 0) askStars();
+		// A turn and its negative are one turn, so the target takes the one nearer to the look's own.
+		const turned = day.atmosphere.starTurn;
+		const side = turned.reduce((sum, v, k) => sum + v * (current.starTurn[k] as number), 0);
+		for (let k = 0; k < 4; k++) target.starTurn[k] = (turned[k] as number) * (side < 0 ? -1 : 1);
 		target.clouds = weather.cloud ?? cloudCoverage;
 		targetHours = hours;
 	};
@@ -782,6 +823,14 @@ export function createMoods(
 				share,
 			);
 		}
+		for (let k = 0; k < 4; k++)
+			current.starTurn[k] = blend(
+				current.starTurn[k] as number,
+				target.starTurn[k] as number,
+				share,
+			);
+		const length = Math.hypot(...current.starTurn) || 1;
+		for (let k = 0; k < 4; k++) current.starTurn[k] = (current.starTurn[k] as number) / length;
 		easeLight(dt, share);
 		// Once every value sits on its target, the frame leaves the look alone: the chase is over and
 		// the scene already holds these values to within a step nothing can see.
@@ -825,6 +874,7 @@ export function createMoods(
 			current.sunPosition[k] = target.sunPosition[k] as number;
 			current.moonPosition[k] = target.moonPosition[k] as number;
 		}
+		for (let k = 0; k < 4; k++) current.starTurn[k] = target.starTurn[k] as number;
 		started = true;
 		source = nextSource;
 		apply();
@@ -836,7 +886,7 @@ export function createMoods(
 		const air = look.background.atmosphere;
 		air.sunIntensity = current.sunLight;
 		air.moonIntensity = current.moonLight;
-		air.stars = current.stars;
+		air.stars = options.starMap && !air.starMap ? 0 : current.stars;
 		air.cloudCoverage = current.clouds;
 		air.time = clouds.time;
 		// The sky keeps its own call in every frame: its clouds drift with the time.
@@ -1022,7 +1072,11 @@ export function createMoods(
 			apply();
 		},
 		async ready() {
-			await Promise.all([mood === 'Studio' ? askRoom() : skyArrives, nightTableArrives]);
+			await Promise.all([
+				mood === 'Studio' ? askRoom() : skyArrives,
+				nightTableArrives,
+				starsArrive,
+			]);
 		},
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;

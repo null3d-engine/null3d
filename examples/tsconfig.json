@@ -9,7 +9,9 @@
 		"vite.build.config.ts",
 		"node_modules",
 		"**/*.test.ts",
-		// A tool that runs in Bun, so it checks with the tests.
-		"showcase/island/write-layout.ts"
+		// Tools that run in Bun, so they check with the tests.
+		"showcase/island/write-layout.ts",
+		"lib/write-milky-way.ts",
+		"lib/write-stars.ts"
 	]
 }
