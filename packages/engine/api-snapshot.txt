@@ -1605,6 +1605,7 @@ export interface LoadFigures {
 	firstFrameMs: null | number;
 	firstFramePipelines: null | number;
 	firstFramePreset: string;
+	firstFrameSkippedDraws: null | number;
 	probeMs: number;
 	warmUpMs: null | number;
 }
@@ -4627,6 +4628,7 @@ declare const SHADER_FEATURES: readonly [
 	"motion",
 	"motion_blur",
 	"occlusion",
+	"parallax",
 	"particles",
 	"physical_sky",
 	"picking",

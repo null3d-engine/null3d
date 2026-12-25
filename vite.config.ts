@@ -19,7 +19,7 @@ import { generatedModulesWithoutMaps } from './tools/lib/generated-modules.ts';
 import { sampleEnvironmentsServer } from './tools/lib/sample-environments.ts';
 import { sampleTexturesServer } from './tools/lib/sample-textures.ts';
 import { samplesServer } from './tools/lib/samples.ts';
-import { ensureShaderModules } from './tools/lib/shader-modules.ts';
+import { ensureShaderModules, refuseStaleCompiler } from './tools/lib/shader-modules.ts';
 import { sourceResolve } from './tools/lib/source-condition.ts';
 import { watchIgnored } from './tools/lib/watch-ignored.ts';
 
@@ -90,7 +90,13 @@ function devConfig(https: boolean): UserConfig {
 			...(process.env.NULL3D_REQUEST_LOG === '1'
 				? [requestLog(join(RUNS_DIR, `requests-${https ? HTTPS_PORT : HTTP_PORT}.log`))]
 				: []),
-			null3d({ https, http2: servesHttp2(), certDir: DEV_CERT_DIR, urlSwitches: true }),
+			null3d({
+				https,
+				http2: servesHttp2(),
+				certDir: DEV_CERT_DIR,
+				urlSwitches: true,
+				shaders: { modules: ['examples/showcase/creek/ripple-light.wgsl'] },
+			}),
 			reportCollector(),
 			loadServer(),
 			samplesServer(import.meta.dirname),
@@ -163,7 +169,11 @@ export default defineConfig(({ command, isPreview }) => {
 	const https = servesHttps(command);
 	if (https) requireDevCertificate(import.meta.dirname);
 	// The pages import the shader modules, which git does not keep. `vite preview` serves builds
-	// that already hold them, so it runs without the Rust toolchain that builds them.
-	if (!isPreview) ensureShaderModules(import.meta.dirname);
+	// that already hold them, so it runs without the Rust toolchain that builds them. The plugin's
+	// shader compiler, which builds the pages' custom materials, must come from the same shaders.
+	if (!isPreview) {
+		ensureShaderModules(import.meta.dirname);
+		refuseStaleCompiler(import.meta.dirname);
+	}
 	return devConfig(https);
 });

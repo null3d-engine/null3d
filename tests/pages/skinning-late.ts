@@ -4,11 +4,15 @@
 // are built. The page captures the frame before the change and the frame after it settled, and
 // measures play across the change: the draws that frames skipped there must be none. Without
 // ?late, the characters stand from the first frame, which gives the image the change must reach.
+// ?full draws them with a full shader of the sketch's. ?clouds changes something else during play:
+// it turns the clouds' shadows on over characters that stand from the start.
 import { createEngine } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';
 
 const params = new URLSearchParams(location.search);
 const LATE = params.has('late');
+/** What the page asks the sketch to change during play. */
+const CHANGE = LATE ? 'characters' : params.has('clouds') ? 'clouds' : undefined;
 /** How long the page measures play across the change, and then lets frames settle. */
 const ACROSS_SECONDS = 2;
 const SETTLE_SECONDS = 0.5;
@@ -16,7 +20,8 @@ const SETTLE_SECONDS = 0.5;
 run('skinning-late', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	const sketch = `./sketches/skinning-sketch.ts?still${LATE ? '&late' : ''}`;
+	const switches = `${LATE ? '&late' : ''}${params.has('full') ? '&full' : ''}`;
+	const sketch = `./sketches/skinning-sketch.ts?still${switches}`;
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL(sketch, import.meta.url),
@@ -28,7 +33,7 @@ run('skinning-late', async () => {
 	await engine.presetChecked;
 	const before = await engine.captureFrame();
 	let acrossSkippedDraws = 0;
-	if (LATE) {
+	if (CHANGE) {
 		const added = new Promise<void>((resolve) => {
 			const off = engine.onSketchMessage((name) => {
 				if (name !== 'added') return;
@@ -37,7 +42,7 @@ run('skinning-late', async () => {
 			});
 		});
 		const across = engine.measure(ACROSS_SECONDS);
-		engine.postToSketch('characters', null);
+		engine.postToSketch(CHANGE, null);
 		await added;
 		acrossSkippedDraws = (await across).skippedDraws;
 	}

@@ -101,7 +101,7 @@ Before this rule, the join failed in two cases. One effect set a `#define` that 
 
 On WebGL2, the join also failed when a shared function took, returned or held a struct, or had a loop. The engine's `fbm2` after `worley2`, which both loop, failed in the same way. The WebGL2 build splits each struct value into values without names, and naga's GLSL writer names them. It also names the flag of each loop with a continuing block, and the flag of a `continue` inside a switch.
 
-The writer counts these names across the whole shader, so a function's text changed with the functions before it. Each GLSL function of a piece now numbers these names from its own start. A name of the shader's other items keeps its place, and no made name takes it. Only the items of pieces change, so the engine's own builds stay byte-identical.
+The writer counts these names across the whole shader, so a function's text changed with the functions before it. Each GLSL function now numbers these names from its own start. A name of the shader's other items keeps its place, and no made name takes it. The build does this for every WebGL2 shader, so the text of the engine's own builds changes too, and what they compute does not.
 
 A unit test reads naga's namer and GLSL writer for each name that they give as fixed text. Each such name must be one that the renumbering knows, or a name outside functions. So a naga update that adds a counted name fails the test.
 

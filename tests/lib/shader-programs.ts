@@ -9,7 +9,7 @@
 // own ([Test memory](../../.dev/tests.md)).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { SHADERS } from '../../packages/engine/src/generated/shaders.ts';
+import { SHADERS, type ShaderVariants } from '../../packages/engine/src/generated/shaders.ts';
 import {
 	glslProgramsOf,
 	inShaderSet,
@@ -132,6 +132,73 @@ export function glslProgramCount(): number {
 	let programs = 0;
 	for (const count of glslProgramsByVariant().values()) programs += count;
 	return programs;
+}
+
+/** The generated files that hold builds, apart from the main module and the tables of loaders. */
+const BUILD_MODULE = /^shaders-(?!.*-combos).*\.(js|ts)$/;
+
+/** The tables of loaders for devices without half-precision floats. */
+const COMBINED_TABLE = /^shaders-.*-combos(?!.*-half\.ts$).*\.ts$/;
+
+/** A module that a table of loaders names. */
+const TABLE_MODULE = /new URL\('\.\/shaders-/g;
+
+/**
+ * The modules that the parts of the shaders page download between them. A table that has no copy
+ * for half-precision floats serves both kinds of device, so the page lists its modules twice, and
+ * two parts check them.
+ */
+function modulesOfPage(): number {
+	const files = readdirSync(MODULE_DIR);
+	const names = new Set(files);
+	const shared = files.filter(
+		(name) => COMBINED_TABLE.test(name) && !names.has(name.replace(/\.ts$/, '-half.ts')),
+	);
+	return shared.reduce(
+		(sum, name) =>
+			sum + (readFileSync(join(MODULE_DIR, name), 'utf8').match(TABLE_MODULE)?.length ?? 0),
+		files.filter((name) => BUILD_MODULE.test(name)).length,
+	);
+}
+
+/** What part `part` of `parts` of the shaders page must download and compile, from the files alone. */
+export interface PartShare {
+	/** The module files that the part downloads. */
+	modules: number;
+	/** The GLSL programs that the part compiles, once it has downloaded `files`. */
+	programsOf(files: ReadonlySet<string>): number;
+}
+
+/**
+ * The share of part `part` (from 1) of `parts` of every shader. The page takes every `parts`-th
+ * variant of the main module and every `parts`-th module file, starting at that part's place.
+ */
+export function shareOfPart(part: number, parts: number): PartShare {
+	const mine = (_: unknown, i: number) => i % parts === part - 1;
+	const own = Object.entries(SHADERS as Readonly<Record<string, ShaderVariants>>)
+		.flatMap(([shader, variants]) =>
+			Object.entries(variants).map(([variant, build]) => ({ [shader]: { [variant]: build } })),
+		)
+		.filter(mine)
+		.flatMap(glslProgramsOf);
+	return {
+		modules: Math.ceil((modulesOfPage() - part + 1) / parts),
+		programsOf(files) {
+			const builds = new Map<string, number>();
+			// Two modules of a part can hold one build, which the page then compiles once.
+			for (const [name, variants] of glslVariantsByModule())
+				if (files.has(name)) for (const [build, count] of variants) builds.set(build, count);
+			let programs = own.length;
+			for (const count of builds.values()) programs += count;
+			return programs;
+		},
+	};
+}
+
+/** The name of a module of builds in the address of a file, or undefined for any other file. */
+export function buildModuleOf(url: string): string | undefined {
+	const name = new URL(url).pathname.split('/').pop() ?? '';
+	return BUILD_MODULE.test(name) ? name : undefined;
 }
 
 /** The programs of each set, counted once: a plan counts them for every device it plans for. */

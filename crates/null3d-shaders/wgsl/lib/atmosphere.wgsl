@@ -282,9 +282,10 @@ fn sky_light(
     var lin = pow_three_halves(scattered * (1.0 - fex));
     lin *= mix(vec3f(1.0), sqrt(scattered * fex), whole.sun.y);
 
-    // The night sky, and the sun's disc.
+    // The night sky, and the sun's disc, which the horizon cuts with an edge as soft as the disc's.
     let night = vec3f(0.1) * fex;
-    let disc = clamp((cos_theta - SUN_ANGULAR_DIAMETER_COS) * 50000.0, 0.0, 1.0) * sun_disc;
+    let above = clamp(direction.y * 500.0, 0.0, 1.0);
+    let disc = clamp((cos_theta - SUN_ANGULAR_DIAMETER_COS) * 50000.0, 0.0, 1.0) * above * sun_disc;
     let sun_disc_color = (760.0 * disc) * min(sun_e * fex, vec3f(80.0));
     var color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
 

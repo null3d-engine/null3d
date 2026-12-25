@@ -1509,6 +1509,18 @@ pub fn patch_ranges(frame: u32) -> u32 {
     })
 }
 
+/// True when the last compiled frame stores the camera's multisampled color between render passes,
+/// as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave tile memory.
+#[wasm_bindgen(js_name = sceneSamplesLeaveTiles)]
+pub fn scene_samples_leave_tiles() -> bool {
+    let mut leave = false;
+    with_engine(|e| {
+        leave = e.renderer.scene_samples_leave_tiles();
+        0
+    });
+    leave
+}
+
 /// True when the last recorded frame rebuilt its draw tables after a structure change.
 #[wasm_bindgen(js_name = drawTablesRebuilt)]
 pub fn draw_tables_rebuilt() -> bool {
@@ -5971,14 +5983,12 @@ pub fn set_bloom_chain(size: u32, halvings: u32) -> u32 {
     })
 }
 
-/// Lets materials with parallax draw it, or draws them with their displacement alone, from the
-/// next frame on, as the quality preset's `parallax` says.
+/// Lets materials with parallax draw it, or draws them with their displacement alone, as the
+/// quality preset's `parallax` says, from the first frame on that has the pipelines for it.
 #[wasm_bindgen(js_name = setParallax)]
 pub fn set_parallax(on: bool) -> u32 {
     with_engine(|e| {
-        if e.renderer.settings_mut().set_parallax(on) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_parallax(on);
         0
     })
 }

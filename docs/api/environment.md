@@ -79,7 +79,7 @@ The analytic sky takes these settings:
 | `cloudScale` | 0.0002 | The size of the clouds' pattern. Larger values make smaller clouds |
 | `cloudSpeed` | 0.00002 | How fast the clouds drift as `time` grows |
 | `time` | 0 | The time in seconds that moves the clouds, such as the sketch's time |
-| `showSunDisc` | true | Whether the sky shows the sun's disc |
+| `showSunDisc` | true | Whether the sky shows the sun's disc. The disc shows only above the horizon |
 
 The clouds drift by `time` times `cloudSpeed`. So a new `cloudSpeed` moves them by the change times all the `time` so far, and late in a session the clouds jump across the sky. To change their speed during play, keep `cloudSpeed` fixed and give `time` a clock of the sketch's own. Each frame adds `dt` times the factor of the speed that the sketch wants:
 
@@ -125,7 +125,7 @@ The analytic sky is drawn by [sky.wgsl](https://github.com/null3d-engine/null3d/
 
 The sky's environment map takes the clouds too, with two limits. A map marches at most 16 steps. It draws them only when the page starts with `cloudSteps` above 0, because the map picks the tier's shaders at the page's start. To show clouds in reflections on WebGL2, give the `cloudSteps` option of `createEngine`.
 
-Two more settings add a second sky, which `timeOfDay` uses to fade the moon's sky in as night falls:
+Two more settings add a second sky, which `timeOfDay` uses to show the rising moon and to fade the moon's sky in as night falls:
 
 | Setting | Default | What it sets |
 | --- | --- | --- |
@@ -744,6 +744,8 @@ It returns plain values, which the sketch applies to its own objects. Pass its e
 A second argument takes `heading` and `noonElevation`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default.
 
 At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
+
+The moon stands opposite the sun, so it rises as the sun sets. The main light's intensity is 0 from sunset until the sun is 5 degrees under the horizon. In that time the light turns from the sun's place to the moon's, and the sky alone lights the scene. The moon's light then grows from 0. At dawn the same steps run in reverse. A light of your own that shines from the sun's side after sunset looks like a second sunset, so leave the glow to the sky.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';

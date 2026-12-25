@@ -174,3 +174,152 @@ export function timeGlCalls(
 	};
 	return stand as unknown as WebGL2RenderingContext;
 }
+
+/** The broadcast channel on which the thread that draws answers requests for its program times. */
+export const PROGRAM_TIMING_CHANNEL = 'null3d-program-timing';
+/** The message that asks for the program times; the answer is a `ProgramTimingReport`. */
+export const PROGRAM_TIMING_REQUEST = 'program-timing-request';
+
+/**
+ * Where a program came from: the queue of a context that compiles one program at a time, before
+ * the first drawn frame or after it, or a compile that started at once.
+ */
+export type ProgramPhase = 'first' | 'queued' | 'now';
+
+/** One program's times, in milliseconds on the thread that draws. */
+export interface ProgramTime {
+	/** The pipeline's name, as errors give it. */
+	name: string;
+	/** The pipeline's template and permutation word, which together name the program. */
+	template: number;
+	permutation: number;
+	phase: ProgramPhase;
+	/** When its compile started, since the backend started. */
+	at: number;
+	/** The calls that hand the shaders to the browser and start the link. */
+	linkMs: number;
+	/** The wait for the link's result, which waits for the compile. */
+	statusMs: number;
+	/** The first use: the link's result where no step asked for it before, and the bindings. */
+	prepareMs: number;
+	/** The wait after its first draw for the browser's GPU process to run that draw. */
+	firstDrawMs: number;
+	/** The replay of its first draw, counting from 1. */
+	frame: number;
+}
+
+/** A replay that took long, with the programs that drew for the first time in it. */
+export interface SlowReplay {
+	at: number;
+	ms: number;
+	frame: number;
+	firstDraws: number;
+}
+
+/** The program times of a run, and its slow replays. */
+export interface ProgramTimingReport {
+	type: 'program-timing';
+	programs: ProgramTime[];
+	slowReplays: SlowReplay[];
+}
+
+/** The replay time from which a replay counts as slow. */
+const SLOW_REPLAY_MS = 250;
+
+/**
+ * Times each WebGL2 program of the backend, for ?gl-timing=programs: its link, the wait for its
+ * result, its first use and its first draw. After the first draw it asks the context for its error
+ * state, which waits until the browser's GPU process has run the draw, so a driver that compiles at
+ * the first draw shows there. It answers requests for the times on a broadcast channel.
+ */
+export class ProgramTimes {
+	private readonly start = performance.now();
+	private readonly times = new WeakMap<object, ProgramTime>();
+	private readonly list: ProgramTime[] = [];
+	private readonly slow: SlowReplay[] = [];
+	private replays = 0;
+	private replayStart = 0;
+	private firstDraws = 0;
+
+	constructor() {
+		const channel = new BroadcastChannel(PROGRAM_TIMING_CHANNEL);
+		channel.onmessage = (event: MessageEvent<unknown>) => {
+			if (event.data !== PROGRAM_TIMING_REQUEST) return;
+			channel.postMessage({
+				type: 'program-timing',
+				programs: this.list,
+				slowReplays: this.slow,
+			} satisfies ProgramTimingReport);
+		};
+	}
+
+	/** Notes a new program, by its pipeline's name, and the time that its link calls took. */
+	created(
+		program: object,
+		name: string,
+		template: number,
+		permutation: number,
+		phase: ProgramPhase,
+		linkMs: number,
+	): void {
+		const time: ProgramTime = {
+			name,
+			template,
+			permutation,
+			phase,
+			at: performance.now() - this.start - linkMs,
+			linkMs,
+			statusMs: 0,
+			prepareMs: 0,
+			firstDrawMs: -1,
+			frame: 0,
+		};
+		this.times.set(program, time);
+		this.list.push(time);
+	}
+
+	/** Notes that a queued program started its compile now, with its link calls' and result's times. */
+	started(program: object, linkMs: number, statusMs: number): void {
+		const time = this.times.get(program);
+		if (!time) return;
+		time.at = performance.now() - this.start - linkMs - statusMs;
+		time.linkMs = linkMs;
+		time.statusMs = statusMs;
+	}
+
+	/** Adds the time of a program's first use. */
+	prepared(program: object, ms: number): void {
+		const time = this.times.get(program);
+		if (time) time.prepareMs += ms;
+	}
+
+	/** After a draw with `program`, waits for the GPU process at its first draw, and notes the time. */
+	drew(gl: WebGL2RenderingContext, program: object): void {
+		const time = this.times.get(program);
+		if (!time || time.firstDrawMs >= 0) return;
+		const start = performance.now();
+		gl.getError();
+		time.firstDrawMs = performance.now() - start;
+		time.frame = this.replays;
+		this.firstDraws++;
+	}
+
+	/** Marks the start of a replay. */
+	replayStarted(): void {
+		this.replays++;
+		this.replayStart = performance.now();
+		this.firstDraws = 0;
+	}
+
+	/** Marks the end of a replay, and keeps it when it took long. */
+	replayEnded(): void {
+		const ms = performance.now() - this.replayStart;
+		if (ms >= SLOW_REPLAY_MS)
+			this.slow.push({
+				at: this.replayStart - this.start,
+				ms,
+				frame: this.replays,
+				firstDraws: this.firstDraws,
+			});
+	}
+}

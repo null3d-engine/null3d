@@ -7,7 +7,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { IMPOSTOR_FILE_FORMAT, IMPOSTOR_FILE_VERSION } from '@null3d/impostors/atlas-file';
 import { bakeImpostorAtlas, octahedralAtlas } from '@null3d/impostors/bake';
 import { readArguments, UsageError } from '../args.js';
-import { encodePng } from '../png.js';
+import { encodeSmallPng } from '../png.js';
 import { counted, shownPath } from '../text.js';
 import { decodeImage } from './images.js';
 import {
@@ -335,8 +335,8 @@ export async function bakeModelImpostor(input, out, views, texels) {
 	const atlas = octahedralAtlas(views);
 	const bake = bakeImpostorAtlas({ atlas, texels, parts, min, max });
 	const names = impostorFileNames(input);
-	const color = encodePng(uprightImage(bake.color));
-	const surface = encodePng(uprightImage(bake.surface));
+	const color = encodeSmallPng(uprightImage(bake.color));
+	const surface = encodeSmallPng(uprightImage(bake.surface));
 	const json = {
 		format: IMPOSTOR_FILE_FORMAT,
 		version: IMPOSTOR_FILE_VERSION,

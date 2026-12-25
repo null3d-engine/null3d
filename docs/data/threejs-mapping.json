@@ -13,7 +13,7 @@
       "three": "WebGLRenderer / WebGPURenderer",
       "status": "changed",
       "target": "createEngine({ canvas, sketch }) on the page; scene code moves to sketch.ts inside defineSketch()",
-      "notes": "The engine picks WebGPU or WebGL2 itself. `antialias: true` becomes `createEngine({ antialias: 'msaa' })`, and `false` becomes `'none'`. `alpha: true` becomes `transparent: true`, and `powerPreference` keeps its name. Without `antialias`, the quality preset picks FXAA on Low and MSAA 4x from Medium up. Phones with full WebGPU and transient attachments take MSAA on Low too. The default `powerPreference` is `'high-performance'`.",
+      "notes": "The engine picks WebGPU or WebGL2 itself. `antialias: true` becomes `createEngine({ antialias: 'msaa' })`, and `false` becomes `'none'`. `alpha: true` becomes `transparent: true`, and `powerPreference` keeps its name. Without `antialias`, the quality preset picks FXAA on Low and MSAA 4x from Medium up. Phones with full WebGPU and transient attachments take MSAA on Low too, until a frame copies its scene, as transmitting water does. The default `powerPreference` is `'high-performance'`.",
       "docs": "getting-started/first-scene",
       "detect": "\\b(WebGL|WebGPU)Renderer\\b"
     },
@@ -1882,7 +1882,7 @@
       "three": "Sky / SkyMesh (addons)",
       "status": "changed",
       "target": "scene.setBackground({ sky: { sunPosition, turbidity, rayleigh, mieCoefficient, mieDirectionalG, cloudCoverage, ... } })",
-      "notes": "three.js's `Sky` works as the scene's background, with its uniforms' names, defaults and formulas, clouds and sun disc included. Drop the mesh and its scale: the sky draws behind every object. `SkyMesh` moves its clouds by the renderer's clock; pass the sketch's time as `time` instead. The default `sunPosition` is the sun of three.js's sky example, 2 degrees over the horizon toward -Z. Lower the environment's intensity or the exposure. For its light, `scene.setEnvironment(await assets.skyEnvironment())` follows the sky in place of `pmremGenerator.fromScene`. For a physical sky with ozone, twilight and haze on distant objects, move to `{ atmosphere }`.",
+      "notes": "three.js's `Sky` works as the scene's background, with its uniforms' names, defaults and formulas, clouds and sun disc included. One thing differs: the horizon cuts the sun's disc, so a sun under the horizon shows none. three.js draws the disc there as well. Drop the mesh and its scale: the sky draws behind every object. `SkyMesh` moves its clouds by the renderer's clock; pass the sketch's time as `time` instead. The default `sunPosition` is the sun of three.js's sky example, 2 degrees over the horizon toward -Z. Lower the environment's intensity or the exposure. For its light, `scene.setEnvironment(await assets.skyEnvironment())` follows the sky in place of `pmremGenerator.fromScene`. For a physical sky with ozone, twilight and haze on distant objects, move to `{ atmosphere }`.",
       "details": "The sky lights nothing, as in three.js. `timeOfDay(hours)` gives a sky, a sun, fog and an exposure that match each other. It looks different from three.js's sky. It is not a `Sky` uniform default. The sky is about 5 at the horizon by day, and three.js's sky examples use an exposure of 0.5. So a port lit by the sky's environment at full intensity looks brighter.",
       "docs": "api/environment",
       "detect": "new\\s+Sky(Mesh)?\\s*\\("
