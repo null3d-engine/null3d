@@ -72,7 +72,7 @@ export function addCafes(places: ObjectPlaces, sets: readonly CafeSet[]): void {
 }
 
 /** A round marble top with a soft rim, which stands on a turned iron column with a wide foot. */
-function roundTable(): { top: Build; foot: Build } {
+function roundTable(sides = 40): { top: Build; foot: Build } {
 	const [top, foot] = [build(), build()];
 	const r = ROUND_TABLE;
 	const marble = [0.62, 0.59, 0.54] as const;
@@ -90,7 +90,7 @@ function roundTable(): { top: Build; foot: Build } {
 			[r - 0.012, y],
 			[0, y],
 		],
-		40,
+		sides,
 		marble,
 	);
 	const iron = [0.045, 0.048, 0.046] as const;
@@ -116,16 +116,23 @@ function roundTable(): { top: Build; foot: Build } {
 			[0.15, 0.7],
 			[0.15, y - 0.028],
 		],
-		20,
+		sides / 2,
 		iron,
 	);
 	return { top, foot };
 }
 
+/** How far the round pieces' simpler forms, the plain cloth's and the plain canvas's lie off, in meters. */
+const ROUND_ERROR = 0.02;
+const CLOTH_ERROR = 0.05;
+const CANVAS_ERROR = 0.03;
+/** How far off the cups and bottles still show, in meters. */
+const WARE_REACH = 90;
+
 /** A square linen cloth over the round table, whose overhang falls in folds. */
-function cloth(): Build {
+function cloth(sides = 96, falls = 7): Build {
 	const b = build();
-	const [half, sides, falls] = [0.66, 96, 7];
+	const half = 0.66;
 	const r = ROUND_TABLE + 0.004;
 	const y = ROUND_TOP + 0.004;
 	const rings = falls + 3;
@@ -158,9 +165,9 @@ function cloth(): Build {
 }
 
 /** An umbrella's canvas: eight sagging panels between its ribs, a vent on top and a short valance. */
-function canopy(): Build {
+function canopy(across = 6, down = 5): Build {
 	const b = build();
-	const [ribs, across, down] = [8, 6, 5];
+	const ribs = 8;
 	const dome = (r0: number, y0: number, r1: number, y1: number, valance: number) => {
 		const at = b.positions.length / 3;
 		const rows = down + (valance > 0 ? 2 : 1);
@@ -193,7 +200,7 @@ function canopy(): Build {
 }
 
 /** An umbrella's wooden pole, with its ribs under the canvas and its stone foot. */
-function umbrellaPole(): Build {
+function umbrellaPole(sides = 12): Build {
 	const b = build();
 	const wood = [0.3, 0.2, 0.115] as const;
 	turned(
@@ -207,7 +214,7 @@ function umbrellaPole(): Build {
 			[0.038, 2.92],
 			[0, 2.95],
 		],
-		12,
+		sides,
 		wood,
 	);
 	turned(
@@ -222,7 +229,7 @@ function umbrellaPole(): Build {
 			[0.05, 0.2],
 			[0.03, 0.21],
 		],
-		24,
+		sides * 2,
 		[0.3, 0.28, 0.25],
 	);
 	// Each rib runs from the pole's head to the canvas's rim, and a stretcher holds it from below.
@@ -398,9 +405,12 @@ export function standCafes(
 		material: Material,
 		wanted: readonly CafeSet[],
 		tint?: (stand: Stand) => readonly [number, number, number],
-	): void => {
-		if (wanted.length === 0) return;
-		const batch = scene.createInstances(geometry.fromArrays(finish(arrays)), wanted.length, {
+		far?: { readonly mesh: Build; readonly error: number },
+	): InstanceBatch | undefined => {
+		if (wanted.length === 0) return undefined;
+		const mesh = geometry.fromArrays(finish(arrays));
+		if (far) mesh.setLevels([{ mesh: geometry.fromArrays(finish(far.mesh)), error: far.error }]);
+		const batch = scene.createInstances(mesh, wanted.length, {
 			material,
 			colors: tint !== undefined,
 			castShadows: true,
@@ -414,12 +424,13 @@ export function standCafes(
 		});
 		batch.markDirty();
 		made.push(batch);
+		return batch;
 	};
 	const round = sets.filter((set) => set.round);
-	const table = roundTable();
-	put(table.top, marble, round);
+	const [table, farTable] = [roundTable(), roundTable(12)];
+	put(table.top, marble, round, undefined, { mesh: farTable.top, error: ROUND_ERROR });
 	const iron = materials.standard({ vertexColors: true, roughness: 0.5, metalness: 0.35 });
-	put(table.foot, iron, round);
+	put(table.foot, iron, round, undefined, { mesh: farTable.foot, error: ROUND_ERROR });
 	const linen = materials.standard({
 		map: linenMap(ctx),
 		roughness: 0.95,
@@ -435,6 +446,7 @@ export function standCafes(
 			const worn = 0.72 + 0.14 * placeShare(x, z, 61);
 			return [worn, worn * 0.98, worn * 0.94];
 		},
+		{ mesh: cloth(28, 2), error: CLOTH_ERROR },
 	);
 	const covered = sets.filter((set) => set.umbrella);
 	const canvas = materials.standard({
@@ -443,17 +455,25 @@ export function standCafes(
 		doubleSided: true,
 		diffuseTransmission: 0.35,
 	});
-	put(canopy(), canvas, covered, ({ x, z }) => {
-		const color = CANVAS[
-			Math.floor(placeShare(x, z, 62) * CANVAS.length)
-		] as (typeof CANVAS)[number];
-		return color;
-	});
-	put(umbrellaPole(), materials.standard({ vertexColors: true, roughness: 0.6 }), covered);
+	put(
+		canopy(),
+		canvas,
+		covered,
+		({ x, z }) =>
+			CANVAS[Math.floor(placeShare(x, z, 62) * CANVAS.length)] as (typeof CANVAS)[number],
+		{ mesh: canopy(2, 2), error: CANVAS_ERROR },
+	);
+	put(
+		umbrellaPole(),
+		materials.standard({ vertexColors: true, roughness: 0.6 }),
+		covered,
+		undefined,
+		{ mesh: umbrellaPole(5), error: ROUND_ERROR },
+	);
 	put(
 		tableware(),
 		materials.standard({ vertexColors: true, roughness: 0.2, doubleSided: true }),
 		sets.filter((set) => set.round && set.laid),
-	);
+	)?.setDrawRange(0, WARE_REACH);
 	return made;
 }

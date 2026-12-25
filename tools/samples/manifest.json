@@ -8038,7 +8038,7 @@
 		{
 			"id": "showcase/island-vines",
 			"title": "Island bougainvillea",
-			"purpose": "The climbing and spilling plants of the engine's island showcase scene: woody bougainvillea for walls, eaves and rails, two shrubs and fallen petals, with sway in the second texture coordinates and three lower levels of detail",
+			"purpose": "The climbing and spilling plants of the engine's island showcase scene: woody bougainvillea for walls, eaves and rails, two shrubs and fallen petals, with sway in the second texture coordinates and four lower levels of detail",
 			"authors": [
 				{
 					"name": "Charlotte Baglioni"
@@ -8064,8 +8064,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/island-vines/vines.glb",
-					"bytes": 2310988,
-					"sha256": "038a6c59eac92b6c3e2b83694e0b08e8b7771856e3af9f79a6a3dc51804a94cd"
+					"bytes": 2352448,
+					"sha256": "50f5828379013ddd14ec1d80368fdaf875f11a4660cfa31a6f75fd5d13a71f04"
 				}
 			]
 		},

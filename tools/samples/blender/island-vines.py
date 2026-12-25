@@ -12,7 +12,7 @@
 # jolcham_oak_bark_01, each in a folder named by its id.
 #
 # It writes `vines.glb` with the parts `vine-<form>-wood` and `vine-<form>-leaves` for the forms
-# `wall-a`, `wall-b`, `eaves-a`, `eaves-b`, `spill`, `bush` and `shrub`, with three lower levels each, and `vine-petals`, the petals that
+# `wall-a`, `wall-b`, `eaves-a`, `eaves-b`, `spill`, `bush` and `shrub`, with four lower levels each, and `vine-petals`, the petals that
 # lie on the ground. A climber's wall is the plane z = 0 in glTF's axes. The second texture
 # coordinates hold the sway, which only the loose ends have.
 
@@ -38,9 +38,9 @@ LEAFY, MIXED, FLOWERY, SINGLES = range(4)
 # A climber's card's side, in meters.
 CARD = 0.36
 # Each level's share of the cards, and how much larger they grow to keep the plant's cover.
-LEVELS = ((1.0, 1.0), (0.45, 1.45), (0.18, 2.1), (0.07, 3.2))
-LEAF_ERRORS = (0.02, 0.06, 0.16)
-WOOD_ERRORS = (0.006, 0.03, 0.09)
+LEVELS = ((1.0, 1.0), (0.45, 1.45), (0.18, 2.1), (0.07, 3.2), (0.022, 5.6))
+LEAF_ERRORS = (0.02, 0.06, 0.16, 0.34)
+WOOD_ERRORS = (0.006, 0.03, 0.09, 0.22)
 # The linear colors that the scans turn to, and how strongly their veins show.
 GREEN = np.array([0.045, 0.125, 0.03], np.float32)
 DRY = np.array([0.23, 0.15, 0.06], np.float32)
@@ -429,7 +429,7 @@ class Vine:
             loose = thick < 0.01
             if loose and level == 1:
                 kept = line[::3] + [line[-1]]
-            tube(b, kept, [thick + (thin - thick) * (k / n) for k in range(n + 1)], (9, 6, 4, 3)[level], (2, 0.5),
+            tube(b, kept, [thick + (thin - thick) * (k / n) for k in range(n + 1)], (9, 6, 4, 3, 3)[level], (2, 0.5),
                  lambda p, share: (0.8, 0.8, 0.8),
                  flare=None if loose else (lambda height, angle: 1 + 0.16 * math.sin(angle * 3 + height * 9)),
                  sway_of=lambda p, share: (0.25 + 0.75 * share if loose else 0.0, 0.3))
