@@ -194,12 +194,13 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   steps in a thin layer to 1.6 over the full reach. Where the way meets layers above, each of the
   next two groups of layers that overlap takes one of the six reads, as coarse as its stretch of the
   way is long. So the order of the layers in the list changes nothing, and a third layer high above
-  shades the lowest. Steps of a fixed length jump over a thin deck from some points of its base and
+  shades the lowest. A sheet without thickness, such as cirrus, takes no read, so the layers above it
+  keep their shade. Steps of a fixed length jump over a thin deck from some points of its base and
   hit it from others, and draw lighter patches with cut edges. Steps that double end in one of 2.5
   km, longer than a tower is wide, and its one read draws the outline of a gap between two towers as
   a pale square on a third. Against a march of 128 even steps, a dense low deck at noon is 0.8
   levels of 255 off on average, and 5.0 with fixed lengths. Three layers over each other at noon are
-  3.1 off, where fixed lengths are 24.9, and no edge there is sharper than the fine march draws. A
+  3.1 off, where fixed lengths are 26.8, and no edge there is sharper than the fine march draws. A
   finer read of the upper layers draws their outline as an edge twice as sharp. Dense cumulus with
   towers at noon is 2.1 off, where it was 18.7. A storm cloud at noon is 5.2 off, where it was 4.1:
   the one sky of the set that is clearly further off. Of fifteen other skies, fourteen are as near
@@ -221,7 +222,7 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   30 on the noon deck, over 220 with the lower stop and over 1,800 with the fixed lengths. It finds
   at most 350 under a sun on the horizon, and over 4,000 with two halvings. The order of two layers
   that overlap may change the shade by less than 1 level, and a third layer must darken the lowest
-  by a fifth.
+  by a fifth, also with a thin sheet between them.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.

@@ -483,13 +483,14 @@ fn joined(span: vec2f) -> vec2f {
 }
 
 /// The heights of the next layers over `height`: the lowest one that starts above it, with every
-/// layer that meets that one. Empty where there is none.
+/// layer that meets that one. A sheet without thickness holds no way for the light, so it does not
+/// count. Empty where there is none.
 fn next_above(height: f32) -> vec2f {
     let count = u32(values.layered.y);
     var base = 1e9;
     for (var i = 0u; i < count; i++) {
         let heights = values.cloud_layers[i].heights;
-        if heights.w > 0.0 && heights.x > height {
+        if heights.w > 0.0 && heights.x > height && layer_top(i) > heights.x {
             base = min(base, heights.x);
         }
     }

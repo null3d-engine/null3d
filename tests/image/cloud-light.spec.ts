@@ -87,4 +87,17 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		);
 		expect(third / pair).toBeLessThan(0.8);
 	});
+
+	test(`a thin sheet between two layers keeps the shade of the upper one on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 3 + 60_000);
+		const under = mean(await reds(page, gpu, 'over-sheet'));
+		const without = mean(await reds(page, gpu, 'sheet'));
+		const bare = mean(await reds(page, gpu, 'no-sheet'));
+		console.log(
+			`CLOUDLIGHT sheet ${gpu}: ${under.toFixed(1)} under both, ${without.toFixed(1)} under the sheet alone, ${bare.toFixed(1)} under the layer alone`,
+		);
+		expect(under / without).toBeLessThan(0.8);
+	});
 }
