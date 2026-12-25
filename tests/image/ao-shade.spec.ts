@@ -17,6 +17,9 @@
 // - In a picture one or two pixels wide or high, whose occlusion steps are one texel across, so a
 //   texel has no neighbor across one axis. Without a guard the normal's cross product has no
 //   direction and the picture darkened by up to 177 levels on every tier.
+// - On open ground under thin blades of grass. A blade narrower than a texel has no neighbor on its
+//   own surface, so the normal rebuilt there is false: the blade hid itself and left a dark dot on
+//   the ground. A thick field, where the blades do hide the sky, must keep its shade.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -72,6 +75,22 @@ const CONTACT: Record<string, [number, number]> = {
 /** The low pictures' sizes, one or two pixels wide or high, and the most that occlusion may darken any pixel of them. */
 const LOW_SIZES = ['160x1', '160x2', '1x160', '2x160', '1x1', '2x2'];
 const LOW_MOST = 24;
+
+/** Thin blades in the ground's own color, by the size of their picture. */
+const BLADES = 'tests/pages/sketches/ao-blades-sketch.ts';
+const BLADES_SIZE = [1600, 900] as const;
+/** The first row below which the field fills the picture. */
+const FIELD_TOP = 400;
+/** How much darker than the plain ground a pixel is a dot, in levels of the mean of its channels. */
+const BLADE_DOT = 5;
+/**
+ * The most pixels of the field that may be dots: a tenth of those that show where each blade hides
+ * itself.
+ */
+const MOST_BLADE_DOTS = 3400;
+/** The share of its light that occlusion takes from the thick field, and how far it may stray. */
+const THICK_SHADE = 0.43;
+const THICK_STRAY = 0.05;
 
 interface Frame {
 	error?: string;
@@ -237,7 +256,41 @@ function barFrontSpread(plain: Image, occluded: Image): number {
 	return (edges - middles) / rows;
 }
 
+/** A pixel's light as a share of white, from the mean of its channels. */
+function linearLight(image: Image, x: number, y: number): number {
+	const c = light(image, x, y) / 255;
+	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+const bladesPath = (tier: string, query: string): string =>
+	`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&size=${BLADES_SIZE.join('x')}&sketch=${encodeURIComponent(`/${BLADES}?${query}`)}`;
+
 for (const tier of TIERS) {
+	test(`ambient occlusion draws no dots on open ground under thin blades on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(240_000);
+		const field: Area = { x0: 0, y0: FIELD_TOP, x1: BLADES_SIZE[0] - 1, y1: BLADES_SIZE[1] - 1 };
+		const plain = await imageOf(page, bladesPath(tier, ''));
+		const occluded = await imageOf(page, bladesPath(tier, 'ao'));
+		let dots = 0;
+		for (let y = field.y0; y <= field.y1; y++)
+			for (let x = field.x0; x <= field.x1; x++)
+				if (light(plain, x, y) - light(occluded, x, y) > BLADE_DOT) dots++;
+		const thick = await imageOf(page, bladesPath(tier, 'tall'));
+		const shaded = await imageOf(page, bladesPath(tier, 'tall&ao'));
+		let sum = 0;
+		for (let y = field.y0; y <= field.y1; y++)
+			for (let x = field.x0; x <= field.x1; x++)
+				sum += 1 - linearLight(shaded, x, y) / Math.max(linearLight(thick, x, y), 1e-6);
+		const shade = sum / ((field.x1 - field.x0 + 1) * (field.y1 - field.y0 + 1));
+		console.log(`BLADES ${tier}: ${dots} dots, thick field's shade ${shade.toFixed(4)}`);
+		expect.soft(dots, 'dark dots on open ground').toBeLessThanOrEqual(MOST_BLADE_DOTS);
+		expect
+			.soft(Math.abs(shade / THICK_SHADE - 1), "how far the thick field's shade strays")
+			.toBeLessThanOrEqual(THICK_STRAY);
+	});
+
 	test(`ambient occlusion draws no dark dots at the image's edges on ${tier}`, async ({ page }) => {
 		test.setTimeout(180_000);
 		const plain = await imageOf(page, pathOf(PLAIN, tier));
