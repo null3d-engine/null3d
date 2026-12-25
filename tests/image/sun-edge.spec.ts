@@ -96,7 +96,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	for (const [front, query] of [
-		['fog', 'fog=0.7&hour=10'],
+		// So dense a fog leaves a rim that was placed for a clear sky far too dark to show.
+		['fog', 'fog=0.97&hour=10'],
 		// The sunlit sheet is nearly white, so a lower exposure leaves room between it and the disc.
 		['a thin cloud', 'veil=0.5&hour=10&light=0.25'],
 	] as const)
