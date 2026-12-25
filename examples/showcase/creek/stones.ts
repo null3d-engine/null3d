@@ -7,6 +7,7 @@ import {
 	type MeshArrays,
 	math,
 	type QualityPreset,
+	type Quat,
 	quat,
 	type SketchContext,
 } from '@null3d/engine';
@@ -18,6 +19,7 @@ import {
 	groundHeight,
 	LIPS,
 	POOL,
+	restOn,
 	rimRadius,
 	streamCurrent,
 	streamHalf,
@@ -179,9 +181,6 @@ export function mossy(
 	}
 	return withColors(arrays, colors);
 }
-
-/** A turn about y by an angle, as the four numbers of a quaternion. */
-const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
 
 /** How far from each lip the rocks stop, in meters, so the lips stay clear for the falls. */
 const LIP_CLEAR = 1.2;
@@ -409,18 +408,26 @@ function placeRocks(): StonePlace[] {
 	return places;
 }
 
-/** The pebbles on the bed and the shore: each one's place, size and turn, all inside the rim. */
-export function pebblePlaces(
-	count: number,
-): { x: number; z: number; size: number; turn: number }[] {
+/** A loose stone on the ground: its place, its size and the turn that lays it on the slope. */
+export interface LooseStone {
+	readonly x: number;
+	readonly z: number;
+	readonly size: number;
+	readonly rest: Quat;
+}
+
+/** The pebbles on the bed and the shore, all inside the rim. */
+export function pebblePlaces(count: number): LooseStone[] {
 	const next = random(47);
-	const places: { x: number; z: number; size: number; turn: number }[] = [];
+	const places: LooseStone[] = [];
 	while (places.length < count) {
 		const x = LIPS.west + 1 + (LIPS.east - LIPS.west - 2) * next();
 		const z = streamZ(x) + (next() * 2 - 1) * 1.3 * streamHalf(x);
 		const size = 0.04 + 0.11 * next() ** 2;
 		const turn = next() * Math.PI * 2;
-		if (fromStream(x, z) <= 1.25 && insideRim(x, z, size + 0.1)) places.push({ x, z, size, turn });
+		if (fromStream(x, z) > 1.25 || !insideRim(x, z, size + 0.1)) continue;
+		const rest = restOn(x, z, size, turn);
+		if (rest) places.push({ x, z, size, rest });
 	}
 	return places;
 }
@@ -750,9 +757,9 @@ export function createStones(
 				layers: UNREFLECTED_LAYER,
 			});
 			const first = (shape * tints.length + tint) * capacity;
-			pebbles.slice(first, first + capacity).forEach(({ x, z, size, turn }, row) => {
+			pebbles.slice(first, first + capacity).forEach(({ x, z, size, rest }, row) => {
 				batch.positions.set([x, groundHeight(x, z) - size * 0.15, z], row * 3);
-				batch.rotations.set(yaw(turn), row * 4);
+				batch.rotations.set(rest, row * 4);
 				batch.scales.set([size, size, size], row * 3);
 			});
 			batch.markDirty();

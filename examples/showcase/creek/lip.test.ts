@@ -213,3 +213,16 @@ for (const lip of [LIPS.west, LIPS.east]) {
 		}
 	});
 }
+
+test("the cliff's edge beside a lip keeps the bank's height, with no notch in it", () => {
+	const { rim } = landArrays(256);
+	let beside = 0;
+	for (let k = 0; k < rim.length; k += 3) {
+		const [x, y, z] = [rim[k] as number, rim[k + 1] as number, rim[k + 2] as number];
+		const ground = groundHeight(x, z);
+		if (ground < WATER + 0.3) continue;
+		if (Math.min(Math.abs(x - LIPS.east), Math.abs(x - LIPS.west)) < 4) beside++;
+		expect(ground - y, `the edge at ${x.toFixed(2)}, ${z.toFixed(2)}`).toBeLessThan(0.02);
+	}
+	expect(beside).toBeGreaterThan(10);
+});
