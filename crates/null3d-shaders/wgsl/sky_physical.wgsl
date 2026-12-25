@@ -9,7 +9,7 @@
 #import null3d::tonemap
 #import null3d::backdrop::{box_corner}
 #import null3d::atmosphere::{cloud_noise}
-#import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, ground_hit, disc_radius, small_angle, disc_cover, disc_over, sun_light_at, PI}
+#import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, ground_hit, disc_radius, disc_drawn, small_angle, disc_cover, disc_over, PI}
 #import null3d::sky_clouds::{clouds}
 #import null3d::sky_cloud_planes::{cloud_planes}
 
@@ -109,7 +109,7 @@ fn stars(d: vec3f, pixel: f32, time: f32) -> vec3f {
 /// the pixel's in radians.
 fn moon_disc(d: vec3f, through: vec3f, width: f32) -> vec4f {
     let moon = values.moon.xyz;
-    let radius = disc_radius(values.discs.y);
+    let radius = disc_drawn(disc_radius(values.discs.y), width);
     let coverage = disc_cover(small_angle(d, moon), radius, width);
     if values.moon.w <= 0.0 || coverage <= 0.0 {
         return vec4f(0.0);
@@ -155,17 +155,17 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             moon.rgb,
             moon.w,
             small_angle(d, values.moon.xyz),
-            disc_radius(values.discs.y),
+            disc_drawn(disc_radius(values.discs.y), width),
             width,
             scale,
             0.0,
         );
         if values.discs.z > 0.0 {
             let angle = small_angle(d, values.sun.xyz);
-            let radius = disc_radius(values.discs.x);
+            let radius = disc_drawn(disc_radius(values.discs.x), width);
             color = disc_over(
                 color,
-                sun_light_at(angle, radius, values.sun.w, through),
+                through * (values.sun.w / (PI * radius * radius)),
                 disc_cover(angle, radius, width),
                 angle,
                 radius,
