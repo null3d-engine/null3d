@@ -71,6 +71,35 @@ test("the wall's top row is the land's rim, and its last column closes on its fi
 	expect(widest).toBeGreaterThan(0.3);
 });
 
+test('the front of the wall stands steep, so little of it leans back under the blue sky', () => {
+	const { positions, indices } = wallArrays(rimLine());
+	const at = positions as Float32Array;
+	const corners = indices as Uint32Array;
+	let area = 0;
+	let leaning = 0;
+	for (let i = 0; i < corners.length; i += 3) {
+		const [a, b, c] = [0, 1, 2].map((k) => (corners[i + k] as number) * 3) as [
+			number,
+			number,
+			number,
+		];
+		const middle = (axis: number) =>
+			((at[a + axis] as number) + (at[b + axis] as number) + (at[c + axis] as number)) / 3;
+		const depth = groundHeight(0, 24) - middle(1);
+		if (middle(2) < 10 || depth < 1 || depth > 8) continue;
+		const side = (to: number, axis: number) => (at[to + axis] as number) - (at[a + axis] as number);
+		const x = side(b, 1) * side(c, 2) - side(b, 2) * side(c, 1);
+		const y = side(b, 2) * side(c, 0) - side(b, 0) * side(c, 2);
+		const z = side(b, 0) * side(c, 1) - side(b, 1) * side(c, 0);
+		const size = Math.hypot(x, y, z);
+		const out = Math.sign(x * middle(0) + z * middle(2));
+		area += size;
+		if (size > 0 && (out * y) / size > Math.sin(Math.PI / 9)) leaning += size;
+	}
+	expect(area).toBeGreaterThan(0);
+	expect(leaning / area).toBeLessThan(0.05);
+});
+
 test('the noise along the rim wraps round, so the rock runs on across the ring with no step', () => {
 	// The rim's length and the scales and heights that shape the rock: each reading at the ring's end
 	// is the reading at its start, and the readings just either side of the join stay close.
@@ -391,14 +420,19 @@ test('the plants on the wall root in its drawn face at every detail of the land'
 	const line = rimLine();
 	const spots = wallGrowth(wallArrays(line, 48), line.length / 3);
 	expect(spots.length).toBeGreaterThan(50);
-	for (const quads of [160, 224, 256]) {
+	for (const [quads, most] of [
+		[160, 0.2],
+		[224, 0.1],
+		[256, 0.1],
+	] as const) {
 		const { rim } = landArrays(quads);
 		const moved = rootOn(wallArrays(rim), rim.length / 3, spots).map((spot, k) => {
 			const from = spots[k] as (typeof spots)[number];
 			return Math.hypot(spot.x - from.x, spot.z - from.z);
 		});
-		// The same place on every device, but for the little that the coarser face cuts off a crag.
+		// The same place on every device, but for what a coarser face cuts off a crag, which is the most
+		// on the coarsest land.
 		moved.sort((a, b) => a - b);
-		expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(0.15);
+		expect(moved[Math.floor(moved.length / 2)], `at ${quads}`).toBeLessThan(most);
 	}
 });

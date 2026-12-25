@@ -226,16 +226,15 @@ export function brokenStone(seed: number): MeshArrays {
 	return ball;
 }
 
-/** The ground's height under a stone, halfway to the lowest that its foot reaches, so none shows air below it. */
+/** The lowest ground that a stone's foot reaches, so a stone on a steep bank shows no underside. */
 function lowGround(x: number, z: number, size: number): number {
 	const foot = 0.7 * size;
-	const lowest = Math.min(
+	return Math.min(
 		groundHeight(x - foot, z),
 		groundHeight(x + foot, z),
 		groundHeight(x, z - foot),
 		groundHeight(x, z + foot),
 	);
-	return (groundHeight(x, z) + lowest) / 2;
 }
 
 /** Where a broken stone stands: its middle, its turn about the vertical in radians, and its size. */
@@ -429,10 +428,10 @@ const BANK = {
 	gap: { share: 0.2, width: [0.5, 1.5] },
 	across: [1.02, 1.2],
 	near: 0.7,
-	stands: [0.13, -0.16],
+	stands: [0.06, -0.22],
 	shapes: 3,
 	sides: [0.75, 1.3],
-	lean: 0.7,
+	lean: 0.45,
 } as const;
 /** The cut stones on the gravel's moss islands and beside the garden's large boulder: x, z and size. */
 const ISLAND_STONES: readonly (readonly [number, number, number])[] = [
