@@ -395,7 +395,7 @@ function createCreekWater(
 		// everywhere, as the concept's shallow creek does.
 		material: {
 			alphaMode: 'opaque',
-			attenuationColor: '#3f9aa8',
+			attenuationColor: '#7fb9c0',
 			attenuationDistance: 2.8,
 		},
 		// The stones' own trails carry the foam downstream both ways from the pool, so the map draws
