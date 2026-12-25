@@ -1,21 +1,33 @@
 // Draws the mesh churn sketch, whose picture stays the same while it replaces its geometry in every
-// frame. Reports the picture before, the count of the frames captured during the churn, those that
-// differ, the threading that ran, and the failures that the engine heard.
+// frame, or with ?instances the instance churn sketch, which does so with its instance tables.
+// Reports the picture before, the count of the frames captured during the churn, those that differ,
+// the threading that ran, and the failures that the engine heard. With ?lose, the page takes the GPU
+// away in the middle of the churn, and reports what it heard of that.
 import { createEngine } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';
 
+/** The frame captured during the churn after which ?lose takes the GPU away. */
+const LOSE_AFTER = 4;
+
 run('mesh-churn', async () => {
+	const params = new URLSearchParams(location.search);
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/mesh-churn-sketch.ts', import.meta.url),
+		sketch: params.has('instances')
+			? new URL('./sketches/instance-churn-sketch.ts', import.meta.url)
+			: new URL('./sketches/mesh-churn-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
 		// A named preset skips the preset check, whose choice follows how fast the frames run.
 		preset: 'low',
+		// The scene's tables start small, so the instance churn makes them grow.
+		expectedObjects: 1_000,
 	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
+	const heard: string[] = [];
+	engine.onGpuChange((state) => heard.push(state));
 	const message = (wanted: string) =>
 		new Promise<void>((resolve) => {
 			const off = engine.onSketchMessage((name) => {
@@ -36,7 +48,7 @@ run('mesh-churn', async () => {
 	let during = 0;
 	let odd = 0;
 	while (!over) {
-		during++;
+		if (during++ === LOSE_AFTER && params.has('lose')) engine.simulateGpuLoss();
 		if (toBase64((await engine.captureFrame()).pixels) !== still) odd++;
 	}
 	await ended;
@@ -48,6 +60,7 @@ run('mesh-churn', async () => {
 		during,
 		odd,
 		latency: mode.latency,
+		heard,
 		failures,
 	};
 });

@@ -131,7 +131,9 @@ The cluster pass also writes one indirect draw for each tree, in the order of th
 
 ## A frame on a full heap
 
-A frame copies its uploads into `UploadArena`, in blocks that never move. A buffer write longer than the ordinary 256 KiB block goes up in pieces, each in one ordinary block. So a mesh page or the world matrices need no long free stretch of the heap, however large they grow.
+A frame copies its uploads into `UploadArena`, in blocks that never move. A buffer write longer than the ordinary 256 KiB block goes up in pieces, each in one ordinary block. So a long table needs no long free stretch of the heap, however large it grows.
+
+World matrices and row values skip the arena: their writes read the world buffers of the frame's parity in place. The core writes a parity again only two frames later, once the frame's list has been replayed. A scene that grows and a batch that is destroyed keep their old world buffers until then. The core hides every row before it frees them, so a list that reads one too late draws holes, which the churn test (`mesh-churn.spec.ts`) sees.
 
 The arena gives a block back after 30 frames in a row left it empty, whatever the other blocks hold. A steady frame thus never touches the allocator, and a first frame's copies leave no room standing afterwards, also in a scene that writes large tables every frame. When a frame needs a new block again within 960 frames of the last one given back, the wait doubles, up to 960 frames. Copies that come at a steady pace then keep their blocks. A scene that needs no new block for 960 frames goes back to the short wait.
 

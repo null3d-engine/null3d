@@ -5445,7 +5445,7 @@ fn no_marks() -> RecordError {
 /// Records one write to the buffer `id` for each of `runs`, which lie one after the other in the
 /// buffer from byte `offset` on. The writes read the runs where they are, so the caller keeps their
 /// memory until the frame's list has been replayed. Each run holds whole four-byte words.
-fn write_lent<'a>(
+pub(crate) fn write_lent<'a>(
     list: &mut DrawList,
     id: u32,
     mut offset: usize,
