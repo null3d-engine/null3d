@@ -34,6 +34,7 @@ import { Noise, random } from '../../lib/procedural';
 import { createSway, type Sway } from '../../lib/sway';
 import { ledgeScrub } from './cliff-shape';
 import { CROP_KINDS, crop } from './crops';
+import { HEAP_LEAVES, HEAP_LEVELS, LOOSE_LEAVES, leafDrift, leafHeaps } from './fallen';
 import { gardenPlants, inGardens } from './gardens';
 import { footpath, inCore, underChurch } from './ground';
 import { BAY, beachShare, golfShare, harbourShare, inland, TOWN, townShare } from './island';
@@ -725,9 +726,15 @@ function standFloor(
 		castShadows,
 		receiveShadows: true,
 	});
+	const [turn, lean] = [quat.create(), quat.create()];
 	kept.forEach((spot, k) => {
 		batch.positions.set([spot.x, spot.y, spot.z], k * 3);
-		batch.rotations.set(quat.fromEuler(quat.create(), 0, spot.turn, 0), k * 4);
+		quat.fromEuler(turn, 0, spot.turn, 0);
+		if (spot.lean) {
+			quat.fromEuler(lean, Math.atan(spot.lean[1]), 0, -Math.atan(spot.lean[0]));
+			quat.multiply(turn, lean, turn);
+		}
+		batch.rotations.set(turn, k * 4);
 		// Scrub and litter spread wider than they rise, as low growth on a floor does.
 		batch.scales.set([spot.scale * 1.15, spot.scale, spot.scale * 1.15], k * 3);
 		batch.colors?.set([...spot.tint, 1], k * 4);
@@ -1394,6 +1401,9 @@ export async function createTrees(
 	);
 	const [share, reach] = [FLOOR_SHARE[preset], FLOOR_REACH[preset]];
 	standFloor(ctx, needleLitter(), needleBeds(), share, reach, false);
+	const heaps = leafHeaps(roadEdge);
+	standFloor(ctx, leafDrift(HEAP_LEAVES), heaps.thick, 1, reach, false, HEAP_LEVELS);
+	standFloor(ctx, leafDrift(LOOSE_LEAVES), heaps.loose, share, reach, false);
 	standFloor(ctx, dryTuft(), town.tufts.map(footed), share, reach, true);
 	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
 	standFloor(ctx, fieldStone(), town.stones.map(footed), share, reach, true);

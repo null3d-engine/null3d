@@ -2441,19 +2441,37 @@ const TURNED_SIDES = 72;
 /** The sides of the fountain's bowl, enough around each stream to carry its stain. */
 const BOWL_SIDES = STREAMS * 12;
 /** The beds of the square's shade trees: each one's offset from the square's middle, and their radius. */
-const SQUARE_BEDS = [
+export const SQUARE_BEDS = [
 	[-13, -5],
 	[13, -6],
 	[-14, 11],
 	[14, 11],
 ] as const;
-const BED_RADIUS = 2.6;
+export const BED_RADIUS = 2.6;
 /** The fountain's round steps, each one's radius and its height over the paving, and the basin wall's radius. */
 const FOUNTAIN_STEPS = [
 	[6.4, 0.22],
 	[5.4, 0.44],
 ] as const;
 const FOUNTAIN_WALL = 4.2;
+
+/**
+ * The height of what a leaf lies on in the square: the paving, the fountain's steps, or a tree bed's
+ * curb and heaped soil. The fountain's basin has none.
+ */
+export function squareSurface(x: number, z: number): number {
+	const paving = squarePavingHeight(x, z);
+	const out = hypot(x - SQUARE.x, z - SQUARE.z);
+	if (out < FOUNTAIN_WALL) return Number.NaN;
+	for (const [radius, height] of FOUNTAIN_STEPS.toReversed())
+		if (out < radius) return paving + height;
+	for (const [ox, oz] of SQUARE_BEDS) {
+		const from = hypot(x - SQUARE.x - ox, z - SQUARE.z - oz);
+		if (from < BED_RADIUS - 0.34) return paving + 0.56 - 0.13 * (from / BED_RADIUS);
+		if (from < BED_RADIUS) return paving + 0.52;
+	}
+	return paving;
+}
 
 function createSquare(
 	ctx: SketchContext,
