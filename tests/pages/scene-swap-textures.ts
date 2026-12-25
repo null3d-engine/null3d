@@ -1,10 +1,11 @@
 // Swaps a scene in whose textures pass one frame's upload budget many times, twice in a row, and
-// reads the first frame after each swap. The page gives the color in the middle of each box, with
-// what the scene's setup saw of its uploads.
+// reads the first frame after each swap. The second scene gives every box another color, so a
+// texture that the first scene left on the GPU cannot pass for its own. The page gives the color in
+// the middle of each box, with what the scene's setup saw of its uploads.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
-/** The texture of each box, row by row from the top left. */
+/** The texture of each box in the first scene, row by row from the top left. */
 const COLORS = [
 	[255, 0, 0],
 	[0, 255, 0],
@@ -36,15 +37,16 @@ run('scene-swap-textures', async () => {
 	await engine.firstFrame;
 
 	const sketch = new URL('./sketches/scene-swap-textures-sketch.ts', import.meta.url);
+	const expected = [COLORS, COLORS.toReversed()];
 	const shown: number[][][] = [];
-	for (let round = 0; round < 2; round++) {
-		await engine.swapScene({ sketch, sketchData: { colors: COLORS, columns: COLUMNS } });
+	for (const colors of expected) {
+		await engine.swapScene({ sketch, sketchData: { colors, columns: COLUMNS } });
 		const { width, height, pixels } = await engine.captureFrame();
 		// The camera sees twice its distance times the tangent of half its angle, in meters.
 		const tall = 2 * (4 - 0.1) * Math.tan(Math.PI / 6);
 		const rows = COLORS.length / COLUMNS;
 		shown.push(
-			COLORS.map((_, k) => {
+			colors.map((_, k) => {
 				const x = 2 * ((k % COLUMNS) - (COLUMNS - 1) / 2);
 				const y = 2 * ((rows - 1) / 2 - Math.floor(k / COLUMNS));
 				const column = Math.round(width / 2 + (x / tall) * height);
@@ -54,5 +56,5 @@ run('scene-swap-textures', async () => {
 			}),
 		);
 	}
-	return { ok: true, failures, uploads, expected: COLORS, shown };
+	return { ok: true, failures, uploads, expected, shown };
 });

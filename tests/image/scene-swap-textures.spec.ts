@@ -10,7 +10,8 @@ interface Outcome {
 	error?: string;
 	failures: string[];
 	uploads: { waitingAtFirst: number; waitingAtEnd: number }[];
-	expected: number[][];
+	/** The color of each box, for each swap. */
+	expected: number[][][];
 	shown: number[][][];
 }
 
@@ -25,16 +26,17 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(result.error).toBeUndefined();
 		expect(result.ok).toBe(true);
 		expect(result.failures).toEqual([]);
-		const waitingAtFirst = result.expected.length;
+		const waitingAtFirst = result.expected[0]?.length;
 		expect(result.uploads).toEqual([
 			{ waitingAtFirst, waitingAtEnd: 0 },
 			{ waitingAtFirst, waitingAtEnd: 0 },
 		]);
-		for (const boxes of result.shown)
+		expect(result.shown.length).toBe(result.expected.length);
+		for (const [round, boxes] of result.shown.entries())
 			for (const [k, color] of boxes.entries())
 				for (const [channel, value] of color.entries())
 					expect(
-						Math.abs(value - (result.expected[k]?.[channel] as number)),
-						`box ${k} drew ${color}`,
+						Math.abs(value - (result.expected[round]?.[k]?.[channel] as number)),
+						`swap ${round}, box ${k} drew ${color}`,
 					).toBeLessThanOrEqual(TOLERANCE);
 	});
