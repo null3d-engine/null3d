@@ -80,9 +80,12 @@ export const ALPHA_HASH_MAX_DIFFERENT_PERCENT = 6;
  * The glass scene's limit in compatibility mode alone, in percent of the pixels. Measured on a
  * Mac and under SwiftShader: 0.048% and 0.048% of the pixels differ from three.js on core WebGPU,
  * 0.044% on WebGL2, and 0.126% and 0.124% in compatibility mode, whose 8-bit path averages the edge
- * samples of the tinted ball and the wall after it encodes them, all on those edges. Under three.js's own rule on the other tiers.
+ * samples of the tinted ball and the wall after it encodes them, all on those edges. Glass lets
+ * light through, so compatibility mode now draws it in HDR color with FXAA, where three.js keeps
+ * MSAA: 0.736% of the pixels differ on SwiftShader, all on edges (D-499). Under three.js's own rule
+ * on the other tiers.
  */
-export const TRANSMISSION_MAX_DIFFERENT_PERCENT = 0.2;
+export const TRANSMISSION_MAX_DIFFERENT_PERCENT = 0.8;
 
 /**
  * The outline scenes' limit, in percent of the pixels. The outline is a look of null3D's own, so
@@ -444,6 +447,11 @@ export interface FeatureScene {
 	 * edge samples after it encodes them, so some scenes differ from three.js there alone.
 	 */
 	compatLimit?: number;
+	/**
+	 * True when WebGLRenderer's frame is the reference in compatibility mode, where WebGPURenderer
+	 * draws the scene unlike every null3D path. The scene then has no baseline in that mode.
+	 */
+	compatWebgl?: boolean;
 }
 
 /** The percentage of pixels under which a feature scene passes on a tier, or on every tier. */
@@ -626,7 +634,9 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 		sketchSwitches: NO_TONE,
 		compatLimit: TRANSMISSION_MAX_DIFFERENT_PERCENT,
 	},
-	{ test: 'sprites', twin: `${TWINS}/sprites.html` },
+	// Sprites blend, so compatibility mode draws them in HDR color with FXAA, where three.js keeps
+	// MSAA: 0.337% of the pixels differ on SwiftShader, all on the sprites' edges (D-499).
+	{ test: 'sprites', twin: `${TWINS}/sprites.html`, compatLimit: 0.4 },
 	// Points against three.js's Points and PointsMaterial, whose WebGPURenderer draws them one pixel
 	// wide, so WebGLRenderer's frame is the reference on every tier. WebGPU's samples within a pixel
 	// lie mirrored top to bottom against WebGL's. So where a point's top or bottom edge crosses a row
@@ -634,8 +644,13 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	// on a Mac's GPU. Compatibility mode's 8-bit path also averages edge samples after it encodes
 	// them, at the edges of bright points on the wall: 0.119% differ on SwiftShader, and 0.110% on
 	// a Mac's GPU. D-37 gives the detail.
-	{ test: 'points', twin: `${TWINS}/points.html`, webglOnly: true, limit: 0.15, compatLimit: 0.2 },
-	{ test: 'lines', twin: `${TWINS}/lines.html` },
+	// Points blend, so compatibility mode draws them in HDR color with FXAA: 0.904% differ on
+	// SwiftShader, all on the points' edges (D-499).
+	{ test: 'points', twin: `${TWINS}/points.html`, webglOnly: true, limit: 0.15, compatLimit: 1 },
+	// WebGPURenderer draws the two wide translucent bars greyer than WebGLRenderer, which every
+	// null3D path matches off the edges, so compatibility mode compares with WebGLRenderer. Its
+	// bars blend in HDR color with FXAA: 1.422% differ on SwiftShader, all on edges (D-499).
+	{ test: 'lines', twin: `${TWINS}/lines.html`, compatWebgl: true, compatLimit: 1.5 },
 	{ test: 'lines-basic', twin: `${TWINS}/lines.html?basic` },
 	{ test: 'texture-background', twin: `${TWINS}/texture-background.html` },
 	// three.js's sky, a blurred environment background and a cube map of six pictures.
@@ -802,10 +817,20 @@ export function twinPath({ twin, webglOnly }: FeatureScene, renderer: 'webgl' | 
 }
 
 /** On a tier, the pages whose frames a feature scene compares. */
-export function featurePair({ webglOnly }: FeatureScene, tier: Tier): PagePair {
+export function featurePair({ webglOnly, compatWebgl }: FeatureScene, tier: Tier): PagePair {
 	const pair = TIER_PAIRS[tier];
-	return webglOnly ? { ...pair, reference: 'threejs-webgl' } : pair;
+	return webglOnly || (compatWebgl && tier === 'compat')
+		? { ...pair, reference: 'threejs-webgl' }
+		: pair;
 }
+
+/**
+ * True when the difference between three.js's two renderers may excuse a feature scene's
+ * difference on a tier: not in compatibility mode where that mode compares with WebGLRenderer
+ * because WebGPURenderer draws the scene unlike every null3D path.
+ */
+export const featureBaseline = (scene: FeatureScene, tier: Tier): boolean =>
+	!(scene.compatWebgl === true && tier === 'compat');
 
 /**
  * The page switch that leaves the screen's light out of compatibility mode's frames, on the image

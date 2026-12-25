@@ -16,6 +16,7 @@ import {
 	decodeHoldResult,
 	differenceText,
 	FEATURE_SCENES,
+	featureBaseline,
 	featurePagePath,
 	featurePair,
 	featureScene,
@@ -306,12 +307,15 @@ describe('feature scenes', () => {
 		expect(featureScene('lights-spot')?.limit).toBeUndefined();
 		// A scene whose compatibility tier differs more than its own rule takes a limit for that tier
 		// alone: the shadows' catcher, the wide morph scene, and the glTF scenes whose bright edges on
-		// black that 8-bit path averages, plus the two environment scenes and the points above.
+		// black that 8-bit path averages, plus the two environment scenes and the points above, and the
+		// blended scenes that compatibility mode draws with FXAA.
 		for (const scene of [
 			'shadow-catcher',
 			'morph',
 			'transmission',
 			'points',
+			'sprites',
+			'lines',
 			'environment-room',
 			'environment-room-hemisphere',
 			'gltf-instancing',
@@ -417,6 +421,22 @@ describe('feature scenes', () => {
 				candidate: TIER_PAIRS[tier].candidate,
 				reference: 'threejs-webgl',
 			});
+	});
+
+	test("compare compatibility mode's lines with WebGLRenderer's twin alone, with no baseline", () => {
+		const lines = featureScene('lines');
+		const shadows = featureScene('shadows');
+		if (!lines || !shadows) throw new Error('the feature scenes lost the lines or the shadows');
+		expect(featurePair(lines, 'compat')).toEqual({
+			candidate: 'null3d-compat',
+			reference: 'threejs-webgl',
+		});
+		expect(featureBaseline(lines, 'compat')).toBe(false);
+		for (const tier of ['webgpu', 'webgl2'] as const) {
+			expect(featurePair(lines, tier)).toEqual(TIER_PAIRS[tier]);
+			expect(featureBaseline(lines, tier)).toBe(true);
+		}
+		for (const tier of TIERS) expect(featureBaseline(shadows, tier)).toBe(true);
 	});
 });
 
