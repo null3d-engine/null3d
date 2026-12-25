@@ -83,7 +83,7 @@ use crate::shadows::{
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame};
-use crate::switches::{Builds, Switches};
+use crate::switches::{Builds, ObjectShading, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
@@ -1436,6 +1436,20 @@ pub struct CanvasOutput {
     pub transparent: bool,
 }
 
+/// The layouts a frame builds besides the scene's, which its passes draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LayoutWanted {
+    /// The outlined objects, which the outline view draws into the mask.
+    pub outlines: bool,
+    /// The objects whose material has a scatter radius, which the subsurface view draws.
+    pub scatters: bool,
+    /// The objects whose material keeps its display color, which the tone view draws into the
+    /// mask.
+    pub tones: bool,
+    /// True when the scene's draws get their motion pipelines.
+    pub motion: bool,
+}
+
 /// What the sketch sets and changes rarely: meshes, materials, textures, the views, the lights, the
 /// fog and the output settings.
 pub struct SceneSettings {
@@ -1630,8 +1644,8 @@ pub struct SceneSettings {
     cloud_shading: bool,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
     switches: Switches,
-    /// True while the objects that receive shadows draw with the pipelines that read the shadow maps.
-    object_shading: bool,
+    /// Whether the objects that receive shadows draw with the pipelines that read the shadow maps.
+    pub(crate) object_shading: ObjectShading,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1838,7 +1852,7 @@ impl SceneSettings {
             cloud_shadows: None,
             cloud_shading: false,
             switches: Switches::default(),
-            object_shading: false,
+            object_shading: ObjectShading::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1946,35 +1960,6 @@ impl SceneSettings {
     /// The builds that the opaque objects draw with, and the ones that a switch waits for.
     pub(crate) fn switches(&self) -> Switches {
         self.switches
-    }
-
-    /// Moves the objects that receive shadows to or from the pipelines that read the shadow maps, for
-    /// a frame where `wanted` says whether a light casts shadows, as [`Self::update_cloud_shading`]
-    /// does for the clouds'. Until the other pipelines are built, the objects keep theirs, which
-    /// light them in full while no light casts shadows.
-    pub(crate) fn update_object_shading(
-        &mut self,
-        pipelines: &mut PipelineCache,
-        wanted: bool,
-        pipelines_built: u32,
-    ) -> bool {
-        let clouds = self.cloud_shading;
-        if self.object_shading == wanted
-            || (pipelines_built != 0
-                && !pipelines.others_built(
-                    |key| key.with_object_shadows(wanted, clouds),
-                    pipelines_built,
-                ))
-        {
-            return false;
-        }
-        self.object_shading = wanted;
-        true
-    }
-
-    /// True while the objects that receive shadows draw with the pipelines that read the shadow maps.
-    pub(crate) fn object_shading(&self) -> bool {
-        self.object_shading
     }
 
     /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
@@ -4622,7 +4607,7 @@ impl SceneSettings {
         self.shadow_schedule.reset();
         self.area_shading.forget_gpu();
         self.cloud_shading = false;
-        self.object_shading = false;
+        self.object_shading.forget();
     }
 
     /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
@@ -4962,7 +4947,7 @@ impl SceneSettings {
     /// clouds cast shadows, they fall on everything that the sun lights, so an object that receives
     /// no shadows takes the clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
-        let receives = receives && self.object_shading;
+        let receives = receives && self.object_shading.drawn();
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
         } else {

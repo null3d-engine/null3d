@@ -16,6 +16,7 @@ use null3d_render::ao::Ao;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality, SceneSettings};
 use null3d_render::gpu_driven::RendererConfig;
+use null3d_render::materials::{Shading, feature};
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::ssr::Ssr;
@@ -356,6 +357,91 @@ fn objects_keep_drawing_while_the_sun_s_shadows_switch_on_webgpu() {
 #[test]
 fn objects_keep_drawing_while_the_sun_s_shadows_switch_on_webgl2() {
     objects_keep_drawing_while_the_sun_s_shadows_switch(webgl2);
+}
+
+/// How the one object with a cut-out surface stands in the scene when the sun's shadows come on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CutOut {
+    /// It receives shadows, and its new build never loads.
+    Lost,
+    /// It has left the scene.
+    Removed,
+    /// It receives no shadows.
+    Unshadowed,
+}
+
+/// The sun's shadows come on for every object that can draw with them. The change asks for the
+/// builds that the scene draws with, and no other: none of an object that has left or that receives
+/// no shadows. An object whose new build never loads stays on the screen as it was.
+fn the_sun_s_shadows_come_on_past_one_object<B: FrameBuilder>(world: impl Fn() -> World<B>) {
+    let off: Change = |settings| settings.set_sun_shadow(None);
+    let on: Change = |settings| settings.set_sun_shadow(Some(sun_shadow(1)));
+    let cut = |build: u32| build & permutation::ALPHA_MASK != 0;
+    let shadowed = |build: u32| build & permutation::RECEIVE_SHADOWS != 0;
+    for case in [CutOut::Lost, CutOut::Removed, CutOut::Unshadowed] {
+        let mut world = world();
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Lit, feature::ALPHA_MASK, [1.0; 4]);
+        let object = world.objects[0];
+        let commands = [Command::set_material(object, material.unwrap() + 1)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        let mut switching = receiving_shadows(world, off);
+        let world = &mut switching.world;
+        let command = match case {
+            CutOut::Lost => None,
+            CutOut::Removed => Some(Command::destroy(object)),
+            CutOut::Unshadowed => Some(Command::set_flags(object, flags::RECEIVE_SHADOWS, 0)),
+        };
+        world
+            .scene
+            .apply_commands(command.as_slice(), world.frame)
+            .unwrap();
+        let before = switching.frame(true);
+        switching.wait(on);
+        switching.assert_shadows(false, "waits");
+        let of_cut: Vec<u32> = (switching.late.iter().copied())
+            .filter(|id| {
+                let (template, build) = switching.kinds[id];
+                template == template::INSTANCED_LIT && cut(build) && shadowed(build)
+            })
+            .collect();
+        assert_eq!(!of_cut.is_empty(), case == CutOut::Lost, "{case:?}");
+        for &id in &of_cut {
+            switching.world.renderer.pipeline_lost(id);
+            switching.lost.insert(id);
+        }
+        let (builds, draws) = switching.arrive();
+        assert!(draws >= before.1, "{case:?}: every object still draws");
+        // The shadowed builds draw, beside the plain one of the cut-out object alone.
+        let mixed = case != CutOut::Removed;
+        assert_eq!(
+            switching.shadowed,
+            if mixed {
+                HashSet::from([true, false])
+            } else {
+                HashSet::from([true])
+            },
+            "{case:?}"
+        );
+        assert_eq!(
+            builds.iter().any(|&build| cut(build) && !shadowed(build)),
+            mixed,
+            "{case:?}: the cut-out object draws as before"
+        );
+        // The way back needs no wait, and ends with no shadow at all.
+        switching.wait(off);
+        switching.assert_shadows(false, "off again");
+    }
+}
+
+#[test]
+fn the_sun_s_shadows_come_on_past_one_object_on_webgpu() {
+    the_sun_s_shadows_come_on_past_one_object(World::new);
+}
+
+#[test]
+fn the_sun_s_shadows_come_on_past_one_object_on_webgl2() {
+    the_sun_s_shadows_come_on_past_one_object(webgl2);
 }
 
 /// While the objects keep the builds that read the shadow maps, the shadows' uniform holds no
