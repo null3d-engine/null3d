@@ -117,7 +117,9 @@ enum Pass {
 }
 
 /// The passes of a frame's commands, with the templates of the compute pipelines that `created`
-/// made, by id.
+/// made, by id. The two dispatches that place a large bucket's copies through its table follow the
+/// order pass wherever the scene has such a bucket, and stay out: the tests of the GPU-driven path
+/// count them.
 fn passes(commands: &[(Op, Vec<u32>)], created: &HashMap<u32, u32>) -> Vec<Pass> {
     let mut passes = Vec::new();
     let mut pipeline = 0;
@@ -125,7 +127,10 @@ fn passes(commands: &[(Op, Vec<u32>)], created: &HashMap<u32, u32>) -> Vec<Pass>
         match op {
             Op::BeginComputePass => passes.push(Pass::Compute(Vec::new())),
             Op::SetComputePipeline => pipeline = created[&o[0]],
-            Op::Dispatch => {
+            Op::Dispatch
+                if pipeline != template::CULL_ORDER_PREFIX
+                    && pipeline != template::CULL_ORDER_PLACE =>
+            {
                 if let Some(Pass::Compute(dispatches)) = passes.last_mut() {
                     dispatches.push(pipeline);
                 }

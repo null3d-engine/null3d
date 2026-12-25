@@ -55,6 +55,7 @@ fn views_of(commands: &[(Op, Vec<u32>)]) -> Vec<ViewCommands> {
     let mut dispatched = Vec::new();
     let mut ordered = 0;
     let mut culled = false;
+    let mut orders = false;
     let mut bound = 0;
     let mut pass = Vec::new();
     let mut executed = Vec::new();
@@ -70,16 +71,23 @@ fn views_of(commands: &[(Op, Vec<u32>)]) -> Vec<ViewCommands> {
                 let bundle = bundles.entry(recording.unwrap()).or_default();
                 bundle.1.push(o[0]);
             }
-            Op::SetBindGroup if recording.is_none() => bound = o[1],
-            // Each culling dispatch is followed by the dispatch that orders the copies it wrote,
-            // on the same group.
-            Op::Dispatch if culled => {
-                ordered += 1;
+            Op::SetBindGroup if recording.is_none() => {
+                bound = o[1];
                 culled = false;
+            }
+            // Each culling dispatch is followed, on the same group, by the dispatch that orders
+            // the copies it wrote, and by the two that place a large bucket's copies through its
+            // table.
+            Op::Dispatch if culled => {
+                if !orders {
+                    ordered += 1;
+                    orders = true;
+                }
             }
             Op::Dispatch => {
                 dispatched.push(groups[&bound]);
                 culled = true;
+                orders = false;
             }
             Op::BeginRenderPass => pass = o.clone(),
             Op::ExecuteBundles => executed.push((pass.clone(), o[1])),
@@ -233,8 +241,9 @@ fn the_frame_runs_the_passes_of_the_render_graph_and_compiles_it_only_when_they_
         ]
     );
     assert_eq!(world.renderer.render_graph().compiles(), 2);
-    // Each view culls, then orders the copies that it kept.
-    assert_eq!(count(&world.commands(), Op::Dispatch), 4);
+    // Each view culls, then orders the copies that it kept: in place, and for the batch's bucket,
+    // which holds more copies than one workgroup sorts, through its table in two more passes.
+    assert_eq!(count(&world.commands(), Op::Dispatch), 8);
 }
 
 #[test]
@@ -1172,11 +1181,12 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     // The CPU uploads the light list and the parameters. The GPU fits the slices in one
     // workgroup, fills the grid in three steps (a run of tiles of each slice, then every cluster
     // in one workgroup, then the runs of tiles again), reduces the depth in a clear and a
-    // dispatch, and culls the view and orders the copies that it kept.
+    // dispatch, and culls the view and orders the copies that it kept, the batch's large bucket
+    // through its table.
     assert_eq!(uploads(&world), both);
     let tiles = [DEFAULT_GRID.tiles().div_ceil(128), DEFAULT_GRID.slices, 1];
     let found = dispatches(&world);
-    assert_eq!(found.len(), 8);
+    assert_eq!(found.len(), 10);
     assert_eq!(
         found[..4],
         [vec![1, 1, 1], tiles.to_vec(), vec![1, 1, 1], tiles.to_vec()]
@@ -1188,7 +1198,7 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     world.record(false);
     mock.replay(world.renderer.list(2).words()).unwrap();
     assert!(uploads(&world).is_empty());
-    assert_eq!(dispatches(&world).len(), 8);
+    assert_eq!(dispatches(&world).len(), 10);
 
     // A light that moves uploads the list again.
     world.frame = 3;
@@ -1196,7 +1206,7 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     world.record(false);
     mock.replay(world.renderer.list(3).words()).unwrap();
     assert_eq!(uploads(&world), both);
-    assert_eq!(dispatches(&world).len(), 8);
+    assert_eq!(dispatches(&world).len(), 10);
 
     // Without lights the shaders skip the grid, and the GPU fills none: the view's culling and the
     // order of its copies remain.
@@ -1204,7 +1214,7 @@ fn the_gpu_lists_the_lights_in_frames_whose_lights_changed() {
     world.lights.clear();
     world.record(false);
     mock.replay(world.renderer.list(4).words()).unwrap();
-    assert_eq!(dispatches(&world).len(), 2);
+    assert_eq!(dispatches(&world).len(), 4);
     let frame = world.renderer.view_frame(ViewId::CAMERA).unwrap();
     assert_eq!(frame.uniform.cluster_grid[2], 0.0);
 }

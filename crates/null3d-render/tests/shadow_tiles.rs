@@ -431,12 +431,17 @@ fn a_tile_cull_and_draw_on_webgpu_reads_the_casters_alone() {
     let clustering = 4;
     let depth = 2;
     let commands = step(&mut world, &mut mock, true);
-    // The camera's culling dispatch and its order pass, the tile's culling dispatch, and two
-    // bundles run: the camera's and the tile's.
-    assert_eq!(count(&commands, Op::Dispatch), clustering + depth + 3);
+    // The camera's culling dispatch, its order pass and the two passes that place its large
+    // bucket's copies through its table, the tile's culling dispatch, and two bundles run: the
+    // camera's and the tile's.
+    let camera = 4;
+    assert_eq!(
+        count(&commands, Op::Dispatch),
+        clustering + depth + camera + 1
+    );
     assert_eq!(count(&commands, Op::ExecuteBundles), 2);
     let still = step(&mut world, &mut mock, false);
-    assert_eq!(count(&still, Op::Dispatch), clustering + depth + 2);
+    assert_eq!(count(&still, Op::Dispatch), clustering + depth + camera);
     assert_eq!(count(&still, Op::ExecuteBundles), 1);
 }
 
