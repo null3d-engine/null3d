@@ -7,24 +7,79 @@ import { math, type SketchContext, vec3 } from '@null3d/engine';
 import { random } from '../../lib/procedural';
 import { type LeafColor, MAPLE_TINTS } from './cover';
 import { standing } from './plants';
-import type { Spot, TreeKind } from './valley';
+import { type PlantKind, SIZES, type Spot, type TreeKind, type Valley } from './valley';
 
 type Triple = readonly [number, number, number];
 
 /**
- * Each tree's crown at scale 1: its middle over the foot and its half sizes, in meters, and the share
- * of the sky that shows through it from below.
+ * A crown at scale 1: its middle over the foot and its half sizes, in meters, and the share of the
+ * sky that shows through it from below.
  */
-const CROWNS: Record<TreeKind, { middle: Triple; half: Triple; open: number }> = {
-	maple: { middle: [0.05, 3.43, -0.32], half: [3.7, 1.7, 3.3], open: 0.1 },
-	'pine-tall': { middle: [-0.75, 4.85, 0.29], half: [3.5, 2.1, 2.8], open: 0.45 },
-	'pine-narrow': { middle: [0.02, 4.91, -0.38], half: [3.1, 2.3, 1.9], open: 0.45 },
-	'pine-low': { middle: [0.57, 2.33, 0.62], half: [1.5, 1.3, 1.5], open: 0.45 },
-};
-/** The balls' radius at scale 1, in meters, near the size of a spray of leaves. */
+interface Crown {
+	readonly middle: Triple;
+	readonly half: Triple;
+	readonly open: number;
+	/** Its balls' radius, in meters, near the size of a spray of its leaves. */
+	readonly ball: number;
+	/** The linear color of its leaves, where the plant names none of its own. */
+	readonly color: Triple;
+}
+
+/** The balls' radius in a tree's crown at scale 1, in meters. */
 const BALL = 0.38;
 /** The pines' needles as light finds them, in linear shares. */
 const NEEDLES = [0.07, 0.095, 0.035] as const;
+/** The trees' crowns. */
+const CROWNS: Record<TreeKind, Crown> = {
+	maple: {
+		middle: [0.05, 3.43, -0.32],
+		half: [3.7, 1.7, 3.3],
+		open: 0.1,
+		ball: BALL,
+		color: MAPLE_TINTS.red,
+	},
+	'pine-tall': {
+		middle: [-0.75, 4.85, 0.29],
+		half: [3.5, 2.1, 2.8],
+		open: 0.45,
+		ball: BALL,
+		color: NEEDLES,
+	},
+	'pine-narrow': {
+		middle: [0.02, 4.91, -0.38],
+		half: [3.1, 2.3, 1.9],
+		open: 0.45,
+		ball: BALL,
+		color: NEEDLES,
+	},
+	'pine-low': {
+		middle: [0.57, 2.33, 0.62],
+		half: [1.5, 1.3, 1.5],
+		open: 0.45,
+		ball: BALL,
+		color: NEEDLES,
+	},
+};
+
+/** The low plants that shade the ground under them, whose leaves reach from the ground to their top. */
+type ShrubKind = 'rim-conifer' | 'clipped-shrub' | 'azalea' | 'autumn-clump' | 'low-shrub';
+const shrub = (kind: ShrubKind, color: Triple): Crown => {
+	const { height, reach, depth } = SIZES[kind];
+	return {
+		middle: [0, height / 2, 0],
+		half: [reach, height / 2, depth],
+		open: 0.25,
+		ball: 0.2,
+		color,
+	};
+};
+const SHRUBS: Record<ShrubKind, Crown> = {
+	'rim-conifer': shrub('rim-conifer', NEEDLES),
+	'clipped-shrub': shrub('clipped-shrub', [0.13, 0.145, 0.03]),
+	azalea: shrub('azalea', [0.21, 0.09, 0.026]),
+	'autumn-clump': shrub('autumn-clump', [0.33, 0.14, 0.025]),
+	'low-shrub': shrub('low-shrub', [0.25, 0.13, 0.03]),
+};
 /**
  * What the leaves send back: the share of their color on the side that the light meets, and on their
  * underside, which light passes through. The underside sees little of the sky itself, so its share
@@ -60,16 +115,21 @@ function crownLight([r, g, b]: Triple): Triple {
  * as leave its open share of the sky free: each ball that falls on a disc hides its own share of what
  * the balls before it left.
  */
-export function crownBalls(trees: readonly Spot<TreeKind>[]): CrownBall[] {
+export function crownBalls({ trees, plants }: Pick<Valley, 'trees' | 'plants'>): CrownBall[] {
 	const next = random(417);
 	const out: CrownBall[] = [];
-	for (const tree of trees) {
-		if (tree.color === 'bare') continue;
-		const { middle, half, open } = CROWNS[tree.kind];
-		const color = crownLight(tree.color ? MAPLE_TINTS[tree.color as LeafColor] : NEEDLES);
-		const turn = standing(tree);
-		const wide = tree.width ?? 1;
-		const count = Math.round((-Math.log(open) * half[0] * half[2]) / BALL ** 2);
+	const leafy = (plant: Spot<TreeKind | PlantKind>): Crown | undefined =>
+		plant.color === 'bare'
+			? undefined
+			: (CROWNS[plant.kind as TreeKind] ?? SHRUBS[plant.kind as ShrubKind]);
+	for (const plant of [...trees, ...plants]) {
+		const crown = leafy(plant);
+		if (!crown) continue;
+		const { middle, half, open, ball } = crown;
+		const color = crownLight(plant.color ? MAPLE_TINTS[plant.color as LeafColor] : crown.color);
+		const turn = standing(plant);
+		const wide = plant.width ?? 1;
+		const count = Math.round((-Math.log(open) * half[0] * half[2]) / ball ** 2);
 		for (let k = 0; k < count; k++) {
 			// An even direction and the cube root of an even number fill a ball evenly.
 			const up = 2 * next() - 1;
@@ -87,11 +147,11 @@ export function crownBalls(trees: readonly Spot<TreeKind>[]): CrownBall[] {
 			);
 			out.push({
 				at: [
-					tree.x + from[0] * tree.size,
-					tree.y + from[1] * tree.size,
-					tree.z + from[2] * tree.size,
+					plant.x + from[0] * plant.size,
+					plant.y + from[1] * plant.size,
+					plant.z + from[2] * plant.size,
 				],
-				radius: BALL * tree.size,
+				radius: ball * plant.size,
 				color,
 			});
 		}
@@ -105,12 +165,12 @@ export interface BakedCrowns {
 	colorOf(ball: number, up: number): Triple;
 }
 
-/** Stands the crowns of `trees` in the scene, for a bake to meet. */
+/** Stands the crowns of a valley's trees and shrubs in the scene, for a bake to meet. */
 export function standCrowns(
 	{ scene, geometry, materials }: SketchContext,
-	trees: readonly Spot<TreeKind>[],
+	valley: Pick<Valley, 'trees' | 'plants'>,
 ): BakedCrowns {
-	const balls = crownBalls(trees);
+	const balls = crownBalls(valley);
 	const body = scene.createInstances(
 		geometry.sphere({ radius: 1, widthSegments: 10, heightSegments: 6 }),
 		balls.length,

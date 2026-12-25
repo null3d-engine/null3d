@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import { crownBalls } from './crowns';
-import type { Spot, TreeKind } from './valley';
+import { SIZES, type Spot, type TreeKind } from './valley';
 
 const maple: Spot<TreeKind> = { kind: 'maple', x: 3, y: 1, z: -2, yaw: 0, size: 1, color: 'red' };
 
+/** The balls of one tree alone. */
+const ballsOf = (tree: Spot<TreeKind>) => crownBalls({ trees: [tree], plants: [] });
+
 /** The share of straight rays from below that pass between the balls, over the middle of a crown. */
 function openShare(tree: Spot<TreeKind>, reach: number): number {
-	const balls = crownBalls([tree]);
+	const balls = ballsOf(tree);
 	const steps = 60;
 	let open = 0;
 	for (let i = 0; i < steps; i++)
@@ -28,13 +31,25 @@ describe('crownBalls', () => {
 		expect(openShare(pine, 1.5)).toBeGreaterThan(0.15);
 	});
 
+	it('shades the ground under a shrub, and gives a fern no balls', () => {
+		const plant = { x: 3, y: 1, z: -2, yaw: 0, size: 1 };
+		const shrub = crownBalls({ trees: [], plants: [{ ...plant, kind: 'clipped-shrub' }] });
+		expect(shrub.length).toBeGreaterThan(10);
+		const { height } = SIZES['clipped-shrub'];
+		for (const { at } of shrub) {
+			expect(at[1]).toBeGreaterThan(1);
+			expect(at[1]).toBeLessThan(1 + height);
+		}
+		expect(crownBalls({ trees: [], plants: [{ ...plant, kind: 'fern' }] })).toEqual([]);
+	});
+
 	it('gives a bare maple no crown', () => {
-		expect(crownBalls([{ ...maple, color: 'bare' }])).toEqual([]);
+		expect(ballsOf({ ...maple, color: 'bare' })).toEqual([]);
 	});
 
 	it('grows and moves with its tree', () => {
-		const small = crownBalls([maple]);
-		const large = crownBalls([{ ...maple, x: 10, size: 2 }]);
+		const small = ballsOf(maple);
+		const large = ballsOf({ ...maple, x: 10, size: 2 });
 		expect(large.length).toBe(small.length);
 		for (const [k, { at, radius }] of large.entries()) {
 			const from = small[k] as (typeof small)[number];
@@ -45,8 +60,8 @@ describe('crownBalls', () => {
 	});
 
 	it('sends on a warm light that keeps the leaves of a red maple apart from those of a yellow one', () => {
-		const [red] = crownBalls([maple]);
-		const [yellow] = crownBalls([{ ...maple, color: 'yellow' }]);
+		const [red] = ballsOf(maple);
+		const [yellow] = ballsOf({ ...maple, color: 'yellow' });
 		const warmth = (color: readonly number[]) => (color[0] as number) / (color[1] as number);
 		expect(warmth(red?.color ?? [])).toBeGreaterThan(warmth(yellow?.color ?? []));
 		expect(warmth(yellow?.color ?? [])).toBeGreaterThan(1);
