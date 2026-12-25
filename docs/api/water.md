@@ -321,6 +321,7 @@ times more beside a stone.
 
 Every pixel of water also reads the depth twice to find what stands out of the water nearby. Close to
 such a thing it reads six times more. Far water, whose bend is under a pixel, skips those reads.
+With `bed: 'shape'`, a pixel over a stone or a boat's hull reads the depth once more.
 
 ## The view from under the water
 

@@ -22,10 +22,14 @@ const STEP = 1.6;
 /** How much brighter than open water a pixel is that shows the pale bed with too little water over it. */
 const PALE = 10;
 /**
- * The pale pixels that each path may draw. A line along the rock's far side is over 200 pixels long.
- * WebGL2 keeps about that many on the outline without the line, so it draws over 400 with it.
+ * The pale pixels that each path may draw. In the river, a line along the rock's far side is over 200
+ * pixels long, and WebGL2 keeps about that many on the outline without it. In the lake, a pale band
+ * under the rock's near side covers over 1,400, and a thin rim of a few hundred may stay.
  */
-const PALE_MOST = { webgpu: 60, webgl2: 300, compat: 60 } as const;
+const PALE_MOST = {
+	river: { webgpu: 60, webgl2: 300, compat: 60 },
+	lake: { webgpu: 700, webgl2: 700, compat: 700 },
+} as const;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Uint8Array> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
@@ -77,19 +81,21 @@ for (const [water, query] of [
 			expect(beside.rise).toBeGreaterThan(plain.rise * RISE);
 		});
 
-for (const [tier, most] of Object.entries(PALE_MOST) as [Tier, number][])
-	test(`no pale line runs along a rock in a river, on ${tier}`, async ({ page }) => {
+for (const [water, tier] of (['river', 'lake'] as const).flatMap((water) =>
+	(['webgpu', 'webgl2', 'compat'] as const).map((tier) => [water, tier] as const),
+))
+	test(`no pale line runs along a rock in a ${water}, on ${tier}`, async ({ page }) => {
 		test.setTimeout(240_000);
 		// The rock is black, so its outline can only darken the water around it.
-		const rock = await draw(page, tier, '?water=river&pale');
-		const open = await draw(page, tier, '?water=river&pale&rock=off');
+		const rock = await draw(page, tier, `?water=${water}&pale`);
+		const open = await draw(page, tier, `?water=${water}&pale&rock=off`);
 		let [pale, dark] = [0, 0];
 		for (let at = 1; at < rock.length; at += 4) {
 			const more = (rock[at] as number) - (open[at] as number);
 			if (more > PALE) pale++;
 			if (more < -PALE) dark++;
 		}
-		console.log(`${tier}: ${pale} pale pixels, ${dark} on the rock`);
+		console.log(`${tier}, a ${water}: ${pale} pale pixels, ${dark} on the rock`);
 		expect(dark).toBeGreaterThan(10_000);
-		expect(pale).toBeLessThan(most);
+		expect(pale).toBeLessThan(PALE_MOST[water][tier]);
 	});
