@@ -346,6 +346,23 @@ const CALIBRATION_MODULES: readonly string[] = [
 ];
 
 /**
+ * The address of each calibration module on the dev server, and of each built file that holds it.
+ * A build names a file after the module that a thread loads, which can hold others: the page's
+ * store of the result ships in the file of the first run's code. The size report names each such
+ * file after its thread and that module, so its name less the thread is the built file's.
+ */
+const CALIBRATION_PATTERNS: readonly RegExp[] = CALIBRATION_MODULES.map((module) => {
+	const stems = new Set(
+		LATER_PARTS.filter((part) => part.module === module).map(({ name }) =>
+			name.replace(/^(page|sketch-worker|render-worker|task-worker)-/, '').replace(/\.js$/, ''),
+		),
+	);
+	if (stems.size === 0) stems.add((module.split('/').at(-1) as string).replace(/\.ts$/, ''));
+	const built = [...stems].map((stem) => `/${escaped(stem)}-[\\w-]{8}\\.js$`);
+	return new RegExp([`/${escaped(module)}$`, ...built].join('|'));
+});
+
+/**
  * The address of each file that loads only when a sketch first uses its feature, on the dev server
  * and in a production build, which names a file after its module and adds a hash. The size report
  * lists these files apart from the start, and the WebAssembly modules that load on first use with
@@ -453,8 +470,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
 			expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
 			expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
-			const calibration = partPatterns(CALIBRATION_MODULES);
-			expect(calibration.every((file) => requests.some((path) => file.test(path)))).toBe(true);
+			expect(
+				CALIBRATION_PATTERNS.filter((file) => !requests.some((path) => file.test(path))),
+			).toEqual([]);
 			// The measurement reads the frame figures, so their file arrives.
 			expect(requests.some((path) => FRAME_FIGURES.some((file) => file.test(path)))).toBe(true);
 		});
