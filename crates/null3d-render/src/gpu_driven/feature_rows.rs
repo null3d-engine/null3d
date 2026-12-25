@@ -20,6 +20,7 @@ use null3d_gpu::pass_role::{self, PassRole};
 
 use crate::feature_instances::{COUNT_BYTES, FeatureInstanceTable, INSTANCE_BYTES};
 use crate::frame::{RecordError, UploadArena, floats_as_bytes};
+use crate::pipelines::{BuildsAhead, Created};
 
 use super::ids;
 
@@ -42,8 +43,8 @@ struct Bound {
 /// The conversion's GPU objects and what the GPU holds of them.
 #[derive(Debug, Default)]
 pub(super) struct FeatureRows {
-    /// True when the frame made the conversion's pipeline.
-    made: bool,
+    /// The conversion's pipeline.
+    pipeline: Created,
     /// The camera that the block holds, or `None` before the block's buffer or its upload.
     uploaded: Option<[f32; 4]>,
     /// What each draw's group binds, by id from 1, or `None` before the group exists.
@@ -61,15 +62,17 @@ impl FeatureRows {
         &mut self,
         list: &mut DrawList,
         table: &FeatureInstanceTable,
+        frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
     ) -> Result<bool, RecordError> {
-        if self.made || table.is_empty() {
+        if table.is_empty() || !(self.pipeline).wanted(frame, builds, pipelines_built) {
             return Ok(false);
         }
         list.push(
             Op::CreateComputePipeline,
             &[ids::FEATURE_ROWS, template::FEATURE_ROWS, 0],
         )?;
-        self.made = true;
         Ok(true)
     }
 
@@ -158,7 +161,7 @@ impl FeatureRows {
         list: &mut DrawList,
         table: &FeatureInstanceTable,
     ) -> Result<(), RecordError> {
-        if !self.made {
+        if !self.pipeline.made() {
             return Ok(());
         }
         let mut begun = false;
@@ -187,7 +190,7 @@ impl FeatureRows {
     /// Forgets the GPU objects, so the next frame makes them again, after the thread that draws
     /// replaced the GPU.
     pub(super) fn reset_gpu(&mut self) {
-        self.made = false;
+        self.pipeline = Created::default();
         self.uploaded = None;
         self.bound.clear();
     }

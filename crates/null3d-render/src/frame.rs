@@ -72,7 +72,7 @@ use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, StandInCache};
-use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
+use crate::pipelines::{BuildsAhead, DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
@@ -1471,6 +1471,8 @@ pub struct SceneSettings {
     /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
     /// draw neither.
     keep_sky_tiers: bool,
+    /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
+    builds_ahead: BuildsAhead,
     /// True while the clouds draw with the reference march.
     cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
@@ -1758,6 +1760,7 @@ impl SceneSettings {
             physical_sky: true,
             cloud_steps: 0,
             keep_sky_tiers: false,
+            builds_ahead: BuildsAhead::default(),
             cloud_reference: false,
             depth_prepass: false,
             stand_in: None,
@@ -3749,6 +3752,17 @@ impl SceneSettings {
     /// neither.
     pub fn keeps_sky_tiers(&self) -> bool {
         self.keep_sky_tiers
+    }
+
+    /// Says whether the frame that starts builds another preset ahead, and whether such builds stall
+    /// the frames.
+    pub fn set_builds_ahead(&mut self, builds: BuildsAhead) {
+        self.builds_ahead = builds;
+    }
+
+    /// Whether the frame builds another preset ahead, and whether such builds stall the frames.
+    pub fn builds_ahead(&self) -> BuildsAhead {
+        self.builds_ahead
     }
 
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.

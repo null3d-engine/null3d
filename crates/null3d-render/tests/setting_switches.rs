@@ -18,6 +18,7 @@ use null3d_render::frame::{FrameBuilder, LevelQuality, SceneSettings};
 use null3d_render::gpu_driven::RendererConfig;
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
+use null3d_render::pipelines::BuildsAhead;
 use null3d_render::ssr::Ssr;
 
 /// The templates that draw the world's meshes for the camera.
@@ -45,6 +46,12 @@ struct Switching<B: FrameBuilder> {
     ready_at: HashMap<u32, u32>,
     /// The pipelines whose shader file did not load.
     lost: HashSet<u32>,
+    /// The render and compute pipelines that only frames building ahead created, by their creation's
+    /// command.
+    ahead: HashSet<(bool, u32)>,
+    /// Those of them that the thread that draws holds, as builds ahead stall: they never build until
+    /// a frame of the scene creates them again.
+    held: HashSet<(bool, u32)>,
 }
 
 /// The permutations that a frame draws with, and its draws.
@@ -97,6 +104,8 @@ impl<B: FrameBuilder> Switching<B> {
             late: HashSet::new(),
             ready_at: HashMap::new(),
             lost: HashSet::new(),
+            ahead: HashSet::new(),
+            held: HashSet::new(),
         };
         switching.frame(true);
         switching.frame(true);
@@ -108,21 +117,49 @@ impl<B: FrameBuilder> Switching<B> {
     /// where `structure_changed` or a switch makes it.
     fn frame(&mut self, structure_changed: bool) -> Drawn {
         let (mut drawn, mut draws) = (HashSet::new(), 0);
+        let builds = self.world.renderer.settings().builds_ahead();
         for (op, o) in self.world.step(&mut self.mock, structure_changed) {
+            // A second creation keeps a pipeline that is built already.
+            let mut keeps = false;
+            if let Op::CreateRenderPipeline | Op::CreateComputePipeline = op {
+                let pipeline = (op == Op::CreateComputePipeline, o[0]);
+                keeps = self.ahead.contains(&pipeline)
+                    && !self.held.contains(&pipeline)
+                    && !self.late.contains(&o[0]);
+                if builds.ahead {
+                    self.ahead.insert(pipeline);
+                    if builds.stalled {
+                        self.held.insert(pipeline);
+                    }
+                } else {
+                    self.ahead.remove(&pipeline);
+                    self.held.remove(&pipeline);
+                }
+            }
             match op {
                 Op::CreateRenderPipeline => {
                     self.builds.insert(o[0], o[2]);
                     self.kinds.insert(o[0], (o[1], o[2]));
-                    self.late.insert(o[0]);
+                    if !keeps && !self.held.contains(&(false, o[0])) {
+                        self.late.insert(o[0]);
+                    }
                     if MESH_TEMPLATES.contains(&o[1]) {
                         self.meshes.insert(o[0]);
                     }
+                }
+                Op::SetPipeline | Op::SetComputePipeline if builds.ahead => {}
+                Op::SetComputePipeline => {
+                    assert!(!self.held.contains(&(true, o[0])), "a held dispatch");
                 }
                 Op::SetPipeline => {
                     let build = self.builds[&o[0]];
                     assert!(
                         self.world.pipelines_built == u32::MAX || !self.late.contains(&o[0]),
                         "a draw with a late build of permutation {build:#x}"
+                    );
+                    assert!(
+                        !self.held.contains(&(false, o[0])),
+                        "a draw with a held build of permutation {build:#x}"
                     );
                     assert!(
                         !self.lost.contains(&o[0]),
@@ -135,6 +172,42 @@ impl<B: FrameBuilder> Switching<B> {
             }
         }
         (drawn, draws)
+    }
+
+    /// Records a frame that builds ahead what the scene needs with `change`, and draws nothing.
+    /// `back` takes the change back.
+    fn build_ahead(&mut self, change: Change, back: Change, stalled: bool) {
+        let settings = self.world.renderer.settings_mut();
+        change(settings);
+        settings.set_builds_ahead(BuildsAhead {
+            ahead: true,
+            stalled,
+        });
+        self.world.draws = false;
+        self.frame(false);
+        self.world.draws = true;
+        let settings = self.world.renderer.settings_mut();
+        back(settings);
+        settings.set_builds_ahead(BuildsAhead {
+            ahead: false,
+            stalled,
+        });
+    }
+
+    /// Finds the builds ahead stalled: the thread that draws holds each one that has not started, as
+    /// one whose shader file still loads, which `waits` picks.
+    fn stall(&mut self, mut waits: impl FnMut() -> bool) {
+        for &(compute, id) in &self.ahead {
+            if compute || (self.late.contains(&id) && waits()) {
+                self.late.remove(&id);
+                self.ready_at.remove(&id);
+                self.held.insert((compute, id));
+            }
+        }
+        (self.world.renderer.settings_mut()).set_builds_ahead(BuildsAhead {
+            ahead: false,
+            stalled: true,
+        });
     }
 
     /// Changes the settings, and draws frames while no build gets ready.
@@ -559,4 +632,102 @@ fn a_skinned_object_appears_without_the_build_of_its_shadow_on_webgpu() {
 #[test]
 fn a_skinned_object_appears_without_the_build_of_its_shadow_on_webgl2() {
     a_skinned_object_appears_without_the_build_of_its_shadow(webgl2());
+}
+
+fn a_switch_builds_what_a_stall_held<B: FrameBuilder>(world: impl Fn() -> World<B>) {
+    for (name, on, off) in CHANGES {
+        println!("{name}");
+        let mut rng = Rng::new(3);
+        let mut plain = Switching::new(world());
+        plain.wait(on);
+        let changed = plain.arrive();
+
+        let mut switching = Switching::new(world());
+        switching.world.pipelines_built = switching.world.frame - 1;
+        switching.build_ahead(on, off, true);
+        let held = switching.held.clone();
+        assert!(!held.is_empty(), "{name}: the frame ahead asks for builds");
+        for _ in 0..8 {
+            switching.play(&mut rng, false);
+        }
+        assert_eq!(switching.held, held, "{name}: no frame starts a held build");
+        // A second frame ahead asks for nothing again.
+        let known = switching.builds.len();
+        switching.build_ahead(on, off, true);
+        assert_eq!((switching.builds.len(), &switching.held), (known, &held));
+
+        on(switching.world.renderer.settings_mut());
+        for _ in 0..40 {
+            switching.play(&mut rng, false);
+        }
+        assert_eq!(switching.play(&mut rng, true), changed, "{name}: arrives");
+        assert_eq!(switching.builds.len(), known, "{name}: the same pipelines");
+        assert!(switching.held.len() < held.len(), "{name}: builds them");
+    }
+}
+
+#[test]
+fn a_switch_builds_what_a_stall_held_on_webgpu() {
+    a_switch_builds_what_a_stall_held(World::new);
+}
+
+#[test]
+fn a_switch_builds_what_a_stall_held_on_webgl2() {
+    a_switch_builds_what_a_stall_held(webgl2);
+}
+
+/// The builds ahead stall at a random time, in the middle of settings that change. Where the first
+/// skinned object `comes`, it does so in a frame ahead.
+fn no_draw_needs_a_held_build<B: FrameBuilder>(world: impl Fn() -> Switching<B>, comes: bool) {
+    for seed in 1..=8 {
+        let mut rng = Rng::new(seed);
+        let mut switching = world();
+        let stalls_at = rng.range(0.0, 120.0) as u32;
+        let mut on = [false; CHANGES.len()];
+        let mut skinned = !comes;
+        for frame in 0..300 {
+            if frame == stalls_at {
+                switching.stall(|| rng.chance(0.5));
+            }
+            if rng.chance(0.1) {
+                let k = rng.range(0.0, on.len() as f32) as usize;
+                on[k] = !on[k];
+                let (_, set, unset) = CHANGES[k];
+                let settings = switching.world.renderer.settings_mut();
+                if on[k] {
+                    set(settings)
+                } else {
+                    unset(settings)
+                }
+            }
+            if rng.chance(0.08) {
+                let k = rng.range(0.0, on.len() as f32) as usize;
+                let (_, set, unset) = CHANGES[k];
+                let (change, back) = if on[k] { (unset, set) } else { (set, unset) };
+                // An object that comes in the frame ahead gets its pipelines from that frame.
+                if !skinned && rng.chance(0.3) {
+                    switching.world.add_skinned([0.0; 3]);
+                    skinned = true;
+                }
+                switching.build_ahead(change, back, frame >= stalls_at);
+            }
+            switching.play(&mut rng, false);
+        }
+    }
+}
+
+#[test]
+fn no_draw_needs_a_held_build_on_webgpu() {
+    let config = || RendererConfig {
+        gpu_occlusion: true,
+        ..RendererConfig::default()
+    };
+    no_draw_needs_a_held_build(|| busy_world(World::with_config(config())), false);
+    no_draw_needs_a_held_build(|| Switching::new(World::new()), true);
+}
+
+#[test]
+fn no_draw_needs_a_held_build_on_webgl2() {
+    no_draw_needs_a_held_build(|| busy_world(webgl2()), false);
+    no_draw_needs_a_held_build(|| Switching::new(webgl2()), true);
 }

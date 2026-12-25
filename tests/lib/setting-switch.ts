@@ -13,6 +13,8 @@ interface SettingSwitchResult {
 	pictures: string[];
 	skippedDraws: number;
 	failures: string[];
+	/** True when the engine measured which preset the scene runs with. */
+	calibrated: boolean;
 }
 
 export interface SettingSwitch {
@@ -144,4 +146,26 @@ export async function switchWithFilesHeld(
 		differentShare(after, still, CHANNEL),
 		'the picture against a page that starts so',
 	).toBeLessThanOrEqual(MAX_DIFFERENT);
+}
+
+/**
+ * Changes the settings on `tier` to `to`, on a page whose browser stalled earlier starts while they
+ * built other presets ahead. The calibration's frames for those presets then only count their
+ * pipelines, and the change needs some of them. Each builds slowly, and no frame may miss one.
+ */
+export async function switchAfterStalls(
+	page: Page,
+	tier: 'webgpu' | 'compat' | 'webgl2',
+	{ sketch, to, shows }: Pick<SettingSwitch, 'sketch' | 'to' | 'shows'>,
+): Promise<void> {
+	const query = new URLSearchParams({ sketch, to: JSON.stringify(to) });
+	await page.goto(`setting-switch.html?gpu=${tier}&threads=off&stall&${query}`);
+	await reached(page, 'drawn');
+	await sendOn(page);
+	await reached(page, 'switched');
+	await sendOn(page);
+	const switched = await drawn(page);
+	expect(switched.calibrated, 'the calibration ran').toBe(true);
+	const [before, after] = switched.drawn as [Buffer, Buffer];
+	expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
 }
