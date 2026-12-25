@@ -33,7 +33,10 @@ use null3d_gpu::drawlist::{DrawList, Op, sizes};
 
 use super::layout::Layout;
 use crate::cells::{CellCulling, CellMask, MOVING};
-use crate::frame::{CellOffsets, RecordError, RunCells, UploadArena, push_runs, words_as_bytes};
+use crate::frame::{
+    CellOffsets, RecordError, RunCells, SHORT_LIST, UploadArena, out_of_memory, push_runs,
+    words_as_bytes,
+};
 use crate::pieces::{CopyFrame, Piece};
 use crate::view::{ViewFrame, ViewId};
 
@@ -227,7 +230,7 @@ impl Direct {
         let rows = drawn.cull_rows();
         self.space
             .try_reserve(rows, runs.len() as u32, by_row as u32, buckets)
-            .and_then(|()| self.cull.try_reserve(rows, buckets))
+            .and_then(|()| self.cull.try_reserve(rows.min(SHORT_LIST), buckets))
             .map_err(out_of_memory)?;
         let cull_view = CullView {
             frustum: &frame.frustum,
@@ -247,7 +250,8 @@ impl Direct {
             rows_look_up.then_some(&choice),
             &mut self.space,
             cull,
-        );
+        )
+        .map_err(out_of_memory)?;
         let source_rows = SourceRows {
             scene_matrices: scene.world(parity).matrices(),
             batches,
@@ -547,11 +551,4 @@ fn push_view_runs(
         push_runs(runs, set, rows, bucket, drawn.batch_base(k), cells)?;
     }
     Ok(())
-}
-
-/// A growth that failed: the culling output asked for more memory than the engine has.
-fn out_of_memory(error: TryReserveError) -> RecordError {
-    RecordError::OutOfMemory {
-        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
-    }
 }

@@ -131,7 +131,7 @@ use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
     MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
-    bind_frame_group, drawn_rows, joined_rows, settled, unbound_buffer_bytes,
+    bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -1258,8 +1258,8 @@ impl CpuCulledRenderer {
         ]
     }
 
-    /// Gives every view that the frame culls its index list, before any of them culls. So memory
-    /// that cannot hold all the lists stops the frame before it does the work.
+    /// Gives every view that the frame culls its index list, before any of them culls. Each list
+    /// takes the room for its entries as its view culls.
     fn make_lists(&mut self, frame: u32) -> Result<(), RecordError> {
         let settings = &self.settings;
         let (shadow, tiles) = (self.shadow.as_ref(), &self.tiles);
@@ -1272,18 +1272,15 @@ impl CpuCulledRenderer {
             let any = !layout.buckets.is_empty();
             move |_| any
         };
-        let out_of_memory = |layout: &Layout| RecordError::OutOfMemory {
-            bytes: layout.room.rows.saturating_mul(8),
-        };
         let layout = &self.layout;
         self.culling
             .make_lists(layout, frame, |view| settings.view_draws(view))
-            .map_err(|_| out_of_memory(layout))?;
+            .map_err(out_of_memory)?;
         let layout = &self.casters;
         self.cascade_culling
             .make_lists(layout, frame, cascades)
             .and_then(|()| self.tile_culling.make_lists(layout, frame, lamps))
-            .map_err(|_| out_of_memory(layout))?;
+            .map_err(out_of_memory)?;
         for (culling, layout) in [
             (&mut self.outline_culling, &self.outlined),
             (&mut self.skin_culling, &self.scattering),
@@ -1291,7 +1288,7 @@ impl CpuCulledRenderer {
         ] {
             culling
                 .make_lists(layout, frame, holds(layout))
-                .map_err(|_| out_of_memory(layout))?;
+                .map_err(out_of_memory)?;
         }
         Ok(())
     }
@@ -2424,8 +2421,12 @@ impl CpuCulledRenderer {
             dfg::upload(list, arena, ids::MATERIALS, MATERIAL_TEXELS)?;
             ao::upload_blank(list, arena, ids::BLANK_AO)?;
         }
-        self.meshes
-            .upload(list, arena, self.settings.meshes().pages())?;
+        self.meshes.upload(
+            list,
+            arena,
+            self.settings.meshes_mut().pages_mut(),
+            input.frame,
+        )?;
         upload_patches(
             &mut self.patch_buffers,
             self.settings.patches(),
@@ -3352,7 +3353,8 @@ impl FrameBuilder for CpuCulledRenderer {
             .iter()
             .fold(self.words_of(added), |sum, (_, words)| sum.and(words));
         // Nothing holds what is checked here, so the lists and the rows that the caller makes count
-        // together: each view's lists grow only in the frame that culls into them.
+        // together: each view's lists grow only in the frame that culls into them. Each view may see
+        // every new row beside what it lists now.
         let mut blocks = [(0, 0); VIEW_KINDS + 1];
         // No array of the rows takes more than a quarter of them.
         blocks[VIEW_KINDS] = (4, added.bytes.div_ceil(4) as usize);
@@ -3372,11 +3374,11 @@ impl FrameBuilder for CpuCulledRenderer {
                 (0, words.others)
             };
             let needed = layout.room.rows.saturating_add(ahead).max(sources);
-            let short = culling.short_lists(needed, views);
+            let (short, longest) = culling.short_lists(ahead, needed, views);
             if short > 0 {
                 most = most.max(needed);
             }
-            blocks[k] = (short, needed as usize * size_of::<u32>());
+            blocks[k] = (short, longest * size_of::<u32>());
         }
         self.cull_space.try_reserve(most, 0, 0, 0)?;
         keep_blocks(&blocks)
@@ -3510,21 +3512,18 @@ impl FrameBuilder for CpuCulledRenderer {
         }
         self.add_culled_views()?;
         self.cells.update(input);
-        let out_of_memory = |layout: &Layout| RecordError::OutOfMemory {
-            bytes: layout.room.rows.saturating_mul(8),
-        };
         self.sorted
             .gather(input.scene, input.batches, input.parity())
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         self.decal_layout
             .gather(input.scene, input.batches, input.parity())
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         let shown = self.settings.views()[ViewId::CAMERA.index()].layers();
         self.redraw_layout
             .set_layer_filter(self.settings.decal_skipped_layers(), shown);
         self.redraw_layout
             .gather(input.scene, input.batches, input.parity())
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         self.make_lists(input.frame)?;
         let (settings, cells, sorted) = (&self.settings, &self.cells, &self.sorted);
         let (decal_layout, redraw_layout) = (&self.decal_layout, &self.redraw_layout);
@@ -3551,7 +3550,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 }),
                 &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.layout))?;
+            .map_err(out_of_memory)?;
         self.lights
             .set_area_light_cap(self.settings.area_light_cap());
         let main = self.culling.frame(ViewId::CAMERA).map(|frame| frame.camera);
@@ -3595,7 +3594,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.casters))?;
+            .map_err(out_of_memory)?;
         self.tile_culling
             .cull(
                 input,
@@ -3609,7 +3608,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.casters))?;
+            .map_err(out_of_memory)?;
         // The outline view sees what the camera's view sees, while some object is outlined. It
         // skips no object behind the blockers, as the hidden line shows outlined objects through
         // them.
@@ -3628,7 +3627,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.outlined))?;
+            .map_err(out_of_memory)?;
         // The subsurface view sees what the camera's view sees, while some object's material has a
         // scatter radius.
         let scatters = !self.scattering.buckets.is_empty();
@@ -3645,7 +3644,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.scattering))?;
+            .map_err(out_of_memory)?;
         // The tone view sees what the camera's view sees, while some object's material keeps its
         // display color.
         let tones = !self.tone.buckets.is_empty();
@@ -3662,7 +3661,7 @@ impl FrameBuilder for CpuCulledRenderer {
                 None,
                 &mut self.cull_space,
             )
-            .map_err(|_| out_of_memory(&self.tone))?;
+            .map_err(out_of_memory)?;
         // The check of what pieces cull reads the camera's counts of this frame, and a change of a
         // mesh's mode rebuilds the layouts in the next frame.
         let check = self.settings.meshes_mut().piece_check_mut();
@@ -3706,6 +3705,11 @@ impl FrameBuilder for CpuCulledRenderer {
         Ok(())
     }
 
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError> {
+        self.lists
+            .record_loads(frame, self.settings.textures_mut(), apart)
+    }
+
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
         self.settings.set_still(self.lists.still());
         let forecast = self.upload_bound() + LinesPass::upload_bytes(&input.lines);
@@ -3729,7 +3733,8 @@ impl FrameBuilder for CpuCulledRenderer {
             forecast
         };
         self.pipelines.note_list(input.frame, &list);
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        marks.settled &= !self.meshes.lent();
         self.lists.restore(
             input.frame,
             list,

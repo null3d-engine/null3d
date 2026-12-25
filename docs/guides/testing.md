@@ -362,9 +362,9 @@ A recorder that steps the scene's clock still runs long in real time, as each fr
 
 A screenshot test needs one frame rather than a live loop. Open the page with `?hold=<seconds>`, or pass the `hold` option, and wait for `window.__null3dHold` ([Hold mode](#hold-mode)).
 
-Hold mode draws one frame, and that frame uploads every texel that is ready, whatever the per-frame budget ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). It also waits for the sketch's tasks and level plans before that frame. So a software renderer pays for one slow frame instead of many, and the picture is the same on every run.
+Hold mode draws one frame, and every texel that is ready is on the GPU by then. A setup with more texels than one frame's budget uploads them in steps while it runs, and the held frame uploads the rest at once ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). It also waits for the sketch's tasks and level plans before that frame. So a software renderer pays for one slow drawn frame instead of many, and the picture is the same on every run.
 
-Hold mode runs the sketch's load calls one at a time, so a large set of files loads more slowly than a live page. The held frame then uploads all of their textures at once. A test that must load thousands of files can use a live page with the settings above. It turns the governor off for the capture, then takes its screenshot after `engine.texturesResident`.
+Hold mode runs the sketch's load calls one at a time, so a large set of files loads more slowly than a live page. Their textures upload in steps while the files load, and all of them are on the GPU before the picture draws. A test that must load thousands of files can use a live page with the settings above. It turns the governor off for the capture, then takes its screenshot after `engine.texturesResident`.
 
 Keep these settings in the test page, not in the page that ships, so the shipped preset and pixel ratio stay as you chose them.
 

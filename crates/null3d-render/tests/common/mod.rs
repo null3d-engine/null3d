@@ -354,6 +354,18 @@ impl<B: FrameBuilder> World<B> {
             .unwrap()
     }
 
+    /// Runs the core's part of the current frame, which then stops before it records, so none of its
+    /// changes reaches the GPU. Returns true when the next frame must rebuild the draw tables.
+    pub fn stop(&mut self) -> bool {
+        let frame = self.frame;
+        self.scene.begin_frame(frame);
+        self.scene.update_transforms(&self.jobs);
+        self.batches
+            .update(&self.jobs, frame, self.scene.cell_table_mut());
+        self.snapshot.record(frame, &self.scene, &self.batches);
+        self.renderer.skip(frame)
+    }
+
     /// Runs the core's part of the current frame, then culls and records its draw list. Returns
     /// true when the frame rebuilt the draw tables.
     pub fn record(&mut self, structure_changed: bool) -> bool {
