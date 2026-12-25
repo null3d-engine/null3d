@@ -17,6 +17,7 @@
 // later residency group, so their textures upload after the land's, and the bar under the demo's
 // title counts them. A held frame, a replay and `?grown` start the downloads with the setup and wait
 // for them, so their first frame shows the finished garden.
+
 import {
 	type Camera,
 	defineSketch,
@@ -24,6 +25,7 @@ import {
 	type QualityPreset,
 	type SketchContext,
 } from '@null3d/engine';
+import type { Leaves } from '@null3d/particles';
 import {
 	createUnderwater,
 	createWater,
@@ -60,6 +62,7 @@ import {
 	cameraFloor,
 	createLand,
 	FALL,
+	LEAF_LAYER,
 	LIPS,
 	streamHalf,
 	streamSlope,
@@ -67,6 +70,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { createSettledLeaves } from './leaves';
 import { createCloseLens } from './lens';
 import {
 	createLanternFire,
@@ -209,12 +213,20 @@ const OPEN_SKY = { cloud: 0.12, sky: 0.72, afternoon: 0.8 } as const;
 /**
  * How much of its distance from middle gray each dark and each bright place keeps. In the soft hours
  * the shade opens up and the bright foam holds back. Under the open sky the bright places keep all of
- * theirs, so the clouds, the sand and the sunlit stones stand in full sun.
+ * theirs, so the clouds, the sand and the sunlit stones stand in full sun. The shade there opens for
+ * an eye that stands in the garden, among the trees, and stays deep in the view of the whole cliff.
  */
 const LOCAL_EXPOSURE = {
 	soft: { shadows: 0.7, highlights: 0.85 },
-	sunny: { shadows: 0.85, highlights: 1 },
+	sunny: { shadows: 0.6, highlights: 1 },
+	cliff: 0.85,
 } as const;
+/** How far from the garden's middle the shade begins to deepen, and where it is deepest, in meters. */
+const SHADE_REACH = [20, 50] as const;
+/** How far a caster's level of detail may stray from its form, in texels of the shadow map. */
+const SHADOW_STRAY = 2;
+/** The least change of the shade that is worth a write, a step that no eye sees. */
+const SHADE_STEP = 0.004;
 
 /**
  * The share of the sky's own light that shows at night. Night sight lifts a dim blue most of all, so
@@ -447,6 +459,14 @@ export default defineSketch(async (ctx) => {
 				void quality.set(still);
 		});
 	}
+	// Few shadows here have an edge that shows a level's straying by a texel or two. A preset change
+	// gives the setting its preset's value, so the demo sets it again.
+	const coarseShadows = async (): Promise<void> => {
+		if (quality.settings.lodShadowThreshold < SHADOW_STRAY)
+			await quality.set({ lodShadowThreshold: SHADOW_STRAY });
+	};
+	await coarseShadows();
+	quality.onChange(() => void coarseShadows());
 	if (RENDER_SCALE !== undefined)
 		await quality.set({
 			minRenderScale: RENDER_SCALE,
@@ -475,7 +495,7 @@ export default defineSketch(async (ctx) => {
 	const maps = grownFirst ? await Promise.all([sky, assets.builtinEnvironment('room')]) : undefined;
 	const sun = scene.createDirectionalLight({
 		castShadows: tierCastShadows,
-		layers: SUN_LAYERS | CASTER_LAYER,
+		layers: SUN_LAYERS | CASTER_LAYER | LEAF_LAYER,
 		// Two cascades over a wider distance: one box fitted to the camera dropped casters at its
 		// edge as the camera moved, which made the shadows under the trees change.
 		shadow: {
@@ -497,7 +517,7 @@ export default defineSketch(async (ctx) => {
 		near: 0.05,
 		// Past the cloud's dome, which carries the sea of cloud to the horizon.
 		far: 2000,
-		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER | PLANT_LAYER,
+		layers: 1 | UNREFLECTED_LAYER | LEAF_LAYER | EFFECT_LAYER | PLANT_LAYER,
 		// The camera takes the route's opening pose at once, so even a frame drawn before the
 		// route's first step shows the opening view, never the origin inside the far bank.
 		position: WIDE,
@@ -604,6 +624,28 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 			);
+	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
+	let leaves: Leaves | undefined;
+	if (water && !WITHOUT.has('plants') && !WITHOUT.has('leaves')) {
+		if (grownFirst) leaves = await createSettledLeaves(ctx, placeValley(), water, wind.field);
+		else
+			engine.settleAfter(
+				firstFrame.then(async () => {
+					const collected = collectCreations(scene);
+					const settled = createSettledLeaves(
+						withScene(ctx, collected.scene),
+						placeValley(),
+						water,
+						wind.field,
+					);
+					const made = await settled;
+					collected.hide();
+					await scene.warmUp();
+					collected.show();
+					leaves = made;
+				}),
+			);
+	}
 	const underwater = water && createUnderwater(ctx, camera, water, UNDER_WATER);
 	// A fall at each lip, where the creek's sheet ends: it leaves with the creek's own width, drops
 	// close to the rock under the lip and into the cloud. It lies past the water's edge, so the
@@ -636,9 +678,9 @@ export default defineSketch(async (ctx) => {
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,
 						// White water in open shade is a pale grey blue, so its ropes and its froth show.
-						// Its two faces hardly differ in color, so they draw as one program. Thick white water
-						// sends most light back, so a low sun in front warms it as it warms the rock.
-						material: { color: '#dde6ea', forceSinglePass: true, diffuseTransmission: 0.3 },
+						// Thick white water sends most light back, so a low sun in front warms it as it warms
+						// the rock.
+						material: { color: '#dde6ea', diffuseTransmission: 0.3 },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
 					});
@@ -647,8 +689,7 @@ export default defineSketch(async (ctx) => {
 		: [];
 	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;
 	const flora = await createFlora(ctx);
-	// The bare garden has no crowns yet, so no leaves fall; the mist still drifts.
-	const air = await createAir(ctx, [], wind.field);
+	const air = await createAir(ctx);
 	// The creek, the falls, the wind and the leaves, which the page's speaker button starts.
 	const sound = createCreekSound(ctx, camera, wind);
 	const fit = () => {
@@ -702,6 +743,9 @@ export default defineSketch(async (ctx) => {
 		);
 	/** The local exposure of the look, kept and written in place. */
 	const local = { shadows: 0, highlights: 0 };
+	const localLook = { localExposure: local };
+	/** How far the open sky's look has come, from 0 to 1. */
+	let openSky = 0;
 	/** The sky's brightness now, as a factor. */
 	let skyNow = 1;
 	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
@@ -716,6 +760,18 @@ export default defineSketch(async (ctx) => {
 		eye.maxEv = -middle + math.lerp(from.closes, to.closes, look.share);
 		eye.compensation = -middle;
 		post.set({ autoExposure: adapts && eye });
+	};
+	/** Opens the shade for the look and for the camera's place. */
+	const showShade = (always: boolean): void => {
+		camera.getPosition(here);
+		const away = Math.hypot(here[0] as number, here[1] as number, here[2] as number);
+		const { soft, sunny, cliff } = LOCAL_EXPOSURE;
+		const clear = math.lerp(sunny.shadows, cliff, math.smoothstep(away, ...SHADE_REACH));
+		const shadows = math.lerp(soft.shadows, clear, openSky);
+		if (!always && Math.abs(shadows - local.shadows) < SHADE_STEP) return;
+		local.shadows = shadows;
+		local.highlights = math.lerp(soft.highlights, sunny.highlights, openSky);
+		post.set(localLook);
 	};
 	/** The net of light that the look lays on the bed, the bed's sky light, and the net laid now. */
 	const bed = { net: 0, sky: 1, laid: -1, under: -1 };
@@ -741,10 +797,8 @@ export default defineSketch(async (ctx) => {
 		if (sky !== skyNow)
 			stage.setWeather({ cloud: math.lerp(STAGE.cloudCoverage, OPEN_SKY.cloud, opened), sky });
 		skyNow = sky;
-		const { soft, sunny } = LOCAL_EXPOSURE;
-		local.shadows = math.lerp(soft.shadows, sunny.shadows, opened);
-		local.highlights = math.lerp(soft.highlights, sunny.highlights, opened);
-		post.set({ localExposure: local });
+		openSky = opened;
+		showShade(true);
 		moodSkies.setLook(look);
 		clouds.setOutdoors(1 - moodShare(look, 'Studio'));
 		lanternFire.setLook(look);
@@ -964,6 +1018,7 @@ export default defineSketch(async (ctx) => {
 			camera.getPosition(here);
 			// The lens focuses on the tour's own point, which may lie behind a camera that the address fixes.
 			closeLens(here, lens === null && film.mode === 'auto' && !VIEW);
+			showShade(false);
 			if (lens) post.set(lens);
 			water?.update();
 			// The grasses' blades are culled by the frame's own view.
@@ -972,6 +1027,7 @@ export default defineSketch(async (ctx) => {
 		onLateUpdate(dt) {
 			// The particles start where the frame's objects stand, after the wind's field has stepped.
 			flora.update();
+			leaves?.update();
 			air.update();
 			clouds.step();
 			for (const fall of falls) fall.update();

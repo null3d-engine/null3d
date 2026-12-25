@@ -11,27 +11,32 @@ import { mossyRock, type Scans, standRock } from './surfaces';
 const { lerp, smoothstep } = math;
 
 /**
- * The lip's rock, in meters: how far up the creek it starts; how far into its sides it sinks away, in
+ * The lip's rock, in meters: the least and the most that it reaches up the creek, so
+ * its back runs in no line across the bed; how far into its sides it sinks away, in
  * half widths; how deep its back and its sides lie in the ground; how far under the water its highest
  * stone lies; the height of one step and how far the steps swing from the bed; how far back from the
  * edge the rock begins to rise to a sill and where it reaches it, how far under the water the sill
  * lies and how much of that is uneven; the deepest notch in its edge; the least and the most that the
- * face drops to the step under a notch; how far that step stands out past the edge's line; and how
- * far down its foot lies, and how far back.
+ * face drops to the step under a notch; how far that step stands out past the edge's line, and how far
+ * it falls on the way; the least and the most that its foot lies down, how far back, and how long the face stays
+ * upright on the way. The step lies high, so a slanting view through the last of the water meets rock
+ * and not the open air past the cliff. The face stays out past the top of the cliff's wall, so that
+ * edge draws no level line behind the water.
  */
 const LEDGE = {
-	from: 1.25,
+	from: [1.2, 2.05],
 	sides: 0.14,
 	buried: 0.14,
 	under: 0.07,
 	step: 0.07,
 	swing: 0.38,
-	sill: { from: 0.75, to: 0.25, under: 0.065, uneven: 0.02 },
+	sill: { from: 0.75, to: 0.25, under: 0.056, uneven: 0.012 },
 	notch: 0.16,
-	riser: [0.04, 0.2],
-	tread: 0.05,
-	foot: 1.7,
+	riser: [0.045, 0.075],
+	tread: { out: 0.045, fall: 0.015 },
+	foot: [1.5, 2.9],
 	back: 1.1,
+	upright: 5,
 } as const;
 /** The rows over the top, down the notch, over the step under it and down the face, near the eye. */
 const ROWS = { top: 14, riser: 2, tread: 2, face: 9 } as const;
@@ -105,14 +110,16 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 			smoothstep(noise.value2(place * 2.7, 31), -0.3, 0.4),
 		);
 		const lipTop = top(place, edge);
+		const start = lerp(...LEDGE.from, 0.5 + 0.5 * noise.fbm2(place * 0.9 + lip, 51, 2));
+		const foot = lerp(...LEDGE.foot, side * (0.5 + 0.7 * noise.fbm2(place * 1.2 + lip, 61, 2)));
 		for (const [index, row] of detail.rows.entries()) {
 			let out: number;
 			let y: number;
 			const wander = noise.value2(place * 4.3 + 17, row * 0.8);
 			if (row <= ROWS.top) {
 				const t = row / ROWS.top;
-				out = lerp(-LEDGE.from, edge, 1 - (1 - t) ** 1.4);
-				const buried = Math.max(1 - side, 1 - smoothstep(t, 0, 0.35));
+				out = lerp(-start, edge, 1 - (1 - t) ** 1.4);
+				const buried = Math.max(1 - side, 1 - smoothstep(t, 0, 0.2));
 				y = top(place, out) - LEDGE.buried * buried;
 			} else if (row <= ROWS.top + ROWS.riser) {
 				const t = (row - ROWS.top) / ROWS.riser;
@@ -120,14 +127,14 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 				y = lipTop - riser * t;
 			} else if (row <= ROWS.top + ROWS.riser + ROWS.tread) {
 				const t = (row - ROWS.top - ROWS.riser) / ROWS.tread;
-				out = lerp(edge, LEDGE.tread + 0.03 * wander, t);
-				y = lipTop - riser - 0.05 * t * (1 + wander);
+				out = lerp(edge, LEDGE.tread.out + 0.01 * wander, t);
+				y = lipTop - riser - LEDGE.tread.fall * t * (1 + wander);
 			} else {
 				const t = (row - last + ROWS.face) / ROWS.face;
 				// The face breaks into blocks that only ever step back from the water.
 				const block = 0.16 * (0.5 + stepped(noise.value2(place * 1.7 + 5, t * 5 + lip), 0.25));
-				out = LEDGE.tread - block * smoothstep(t, 0, 0.3) - LEDGE.back * t ** 2.2;
-				y = lerp(lipTop - riser - 0.05, WATER - LEDGE.foot, t) + 0.05 * wander * (1 - t);
+				out = LEDGE.tread.out - block * smoothstep(t, 0, 0.3) - LEDGE.back * t ** LEDGE.upright;
+				y = lerp(lipTop - riser - LEDGE.tread.fall, WATER - foot, t) + 0.05 * wander * (1 - t);
 			}
 			if (row > ROWS.top) y -= LEDGE.buried * (1 - side);
 			const v = (index * columns + column) * 3;
@@ -178,7 +185,7 @@ function gridNormals(positions: Float32Array, columns: number, rows: number): Fl
 	return normals;
 }
 
-/** Stands the rock of both lips. It wears the cliff's own rock, wet through. */
+/** Stands the rock of both lips. It wears the cliff's own rock, wet at the water. */
 export function createLips({ scene, geometry, materials }: SketchContext, scans: Scans): void {
 	const material = mossyRock(materials, scans, {
 		rockTile: 1.8,
@@ -186,6 +193,10 @@ export function createLips({ scene, geometry, materials }: SketchContext, scans:
 		cracks: 0.7,
 		wet: 0.9,
 		growth: 0,
+		// The rock leaves the bed at a slant, so the bed's gravel runs up it and thins out toward the edge.
+		foot: 0.12,
+		drowned: 1,
+		splash: 4,
 	});
 	for (const lip of [LIPS.west, LIPS.east]) {
 		const mesh = geometry.fromArrays({ ...lipLedge(lip), levels: false });

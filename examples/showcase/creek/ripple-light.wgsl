@@ -45,12 +45,23 @@ fn light_net(at: vec2f, sunk: f32, t: f32) -> f32 {
     return line * line * smoothstep(0.25, 0.7, value2(at * 1.7 + vec2f(t * 0.12, 3.0 - t * 0.09)));
 }
 
-/// The factor that the ripples put on the color of a surface `sunk` meters under the water at `at`:
-/// the net in its full lines close by, and in its mean where `width`, the meters that a pixel spans,
-/// is too wide to show them. The net gathers over the first half meter and sinks away with the depth.
-fn ripple_light(at: vec2f, sunk: f32, width: f32, strength: f32, t: f32) -> f32 {
-    let mean = mix(NET_MEAN.x, NET_MEAN.y, gathered(sunk));
-    let net = mix(light_net(at, sunk, t), mean, smoothstep(0.12, 0.45, width * NET_CELLS));
-    let reach = smoothstep(0.02, 0.5, sunk) * exp(-1.7 * sunk);
-    return 1.0 + strength * reach * (2.6 * net - 0.35);
+/// The way of the sun's light under the water, as a unit vector: bent at the surface, and straight
+/// down where the sun stands at the horizon or under it. `sun` is the way that its light travels.
+fn sunk_ray(sun: vec3f) -> vec3f {
+    let up = vec3f(0.0, 1.0, 0.0);
+    return select(-up, refract(sun, up, 0.75), sun.y < -0.05);
+}
+
+/// The factor that the ripples put on the color of a surface under the water, `depth` meters down at
+/// `p`, which faces along `n`: the net in its full lines close by, and in its mean where `width`, the
+/// meters that a pixel spans, is too wide to show them. The net gathers over the first half meter and
+/// sinks away with the depth. It comes down with the sun's bent rays, so it crosses a steep side as it
+/// crosses the flat bed, and a side takes only the share that falls on it.
+fn ripple_light(p: vec3f, n: vec3f, depth: f32, width: f32, strength: f32, sun: vec3f, t: f32) -> f32 {
+    let ray = sunk_ray(sun);
+    let taken = saturate(dot(n, ray) / ray.y);
+    let mean = mix(NET_MEAN.x, NET_MEAN.y, gathered(depth));
+    let net = mix(light_net(p.xz + ray.xz / ray.y * depth, depth, t), mean, smoothstep(0.12, 0.45, width * NET_CELLS));
+    let reach = smoothstep(0.02, 0.5, depth) * exp(-1.7 * depth);
+    return 1.0 + strength * taken * reach * (2.6 * net - 0.35);
 }

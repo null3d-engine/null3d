@@ -345,6 +345,8 @@ mesh.setLevels(levels, { fade: false });
 mesh.setLevels([{ mesh: low, distance: 80, fade: false }]);
 ```
 
+A draw range does not change this: its two edges fade, and a level that switches at once still does ([Distance bands](#distance-bands)).
+
 Once the governor raises the threshold above about one and a half pixels, the engine fades a level whose switch is an error that would otherwise switch at once, whatever the level says, because the switch shows at that size. The band costs a second draw there. It costs nothing at a smaller threshold, or at a preset's own threshold, so Low's phones pay for no fade until their frames run late.
 
 The fragments that the dither drops cost a tile GPU, such as a phone's or an Apple GPU's, its hidden-surface removal. So only the objects inside a band draw with the dither. The shader builds of the bands download with the first mesh whose levels fade. These builds follow the level, whatever the `lodFade` quality setting, because a hand-set level pops without them.
@@ -384,7 +386,7 @@ stone.setDrawRange(8, 120); // nothing nearer than 8 m, nothing past 120 m
 grass.setDrawRange(0, 60); // a far edge only
 ```
 
-The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes. An `end` of `Infinity` gives no far edge, so `setDrawRange(0, Infinity)` draws at every distance, the same as no range at all.
+The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes. The levels inside the band switch as [their own `fade`](#fading-between-levels) says. An `end` of `Infinity` gives no far edge, so `setDrawRange(0, Infinity)` draws at every distance, the same as no range at all.
 
 A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) section explains why).
 

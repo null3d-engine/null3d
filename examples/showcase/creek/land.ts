@@ -18,6 +18,8 @@ export const WATER = 0;
 export const UNREFLECTED_LAYER = 2;
 /** The layer of what only the sun sees: the hidden copies that cast the boulders' shadows. */
 export const CASTER_LAYER = 4;
+/** The layer of the settled leaves, which the camera and the sun see and the water's reflection leaves out. */
+export const LEAF_LAYER = 8;
 /** The mean radius of the cliff's top, in meters. */
 export const RIM = 26;
 /** The height of the cloud sea's highest tops, in meters: about twelve meters under the rim. */
@@ -353,6 +355,12 @@ const smoothMax = (a: number, b: number, k: number) => {
  * meters. It stays soft, since the sunk boulders on it make its rock.
  */
 const CRAGS = { from: [0.9, 2], step: 1.1 } as const;
+/**
+ * The ledges of the hill's rock: the height of one, how far their heights wander along the slope and
+ * how close to a true step they come, and the distances from the ridge's spine over which they begin,
+ * in meters.
+ */
+const LEDGES = { rise: 1, wander: 1.2, share: 0.8, beside: [1.9, 2.9] } as const;
 
 /**
  * The hill that rises to the terrace, with rocky shoulders on its slopes, and the ridge that runs
@@ -383,7 +391,15 @@ function hill(x: number, z: number): number {
 		smoothstep(height, CRAGS.from[0], CRAGS.from[1]) *
 		smoothstep(reach, TERRACE.top + 0.4, TERRACE.top + 1.6);
 	if (steep <= 0) return height;
-	return height + steep * CRAGS.step * noise.fbm2(x * 0.55 + 61, z * 0.55 + 13, 2);
+	const broken = height + steep * CRAGS.step * noise.fbm2(x * 0.55 + 61, z * 0.55 + 13, 2);
+	// The rock stands in ledges: upright risers with narrow treads between them, at heights that wander
+	// along the slope. They end beside the ridge, where the steps climb.
+	const wander = LEDGES.wander * noise.fbm2(x * 0.32 + 5, z * 0.32 + 77, 2);
+	const level = (broken + wander) / LEDGES.rise;
+	const whole = Math.floor(level);
+	const stepped = LEDGES.rise * (whole + smoothstep(level - whole, 0.42, 0.78)) - wander;
+	const share = steep * LEDGES.share * smoothstep(across, LEDGES.beside[0], LEDGES.beside[1]);
+	return lerp(broken, stepped, share);
 }
 
 /** The height of the dry land at a point, before the creek's channel cuts it. */
@@ -884,10 +900,11 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	const edge =
 		(1 - smoothstep(rimRadius(bearingOf(x, z)) - Math.hypot(x, z), 0.1, 0.75)) *
 		(0.55 + 0.45 * noise.value2(x * 2.7, z * 2.7));
-	const rocky = Math.max(
-		smoothstep(slope + 0.18 * noise.fbm2(x * 1.4 + 31, z * 1.4, 2), 0.42, 0.72),
-		edge,
-	);
+	// Under the water the bank's dark rock and the bed's gravel mix in tongues and patches of each size.
+	const ragged =
+		0.18 * noise.fbm2(x * 1.4 + 31, z * 1.4, 2) +
+		0.55 * under * noise.fbm2(x * 2.6 + 57, z * 2.6, 3);
+	const rocky = Math.max(smoothstep(slope + ragged, 0.42 - 0.12 * under, 0.72 + 0.2 * under), edge);
 	const shade = 0.8 + 0.4 * noise.value2(x * 1.7, z * 1.7);
 	const light = smoothstep(noise.fbm2(x * 0.15 + 21, z * 0.15 + 4, 3), 0.08, 0.4);
 	const band = stairBand(x, z);
@@ -1280,7 +1297,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let olive = mix(tone, vec3f(0.1, 0.092, 0.024), smoothstep(0.3, 0.6, hue));
     let groove = 1.0 - 0.2 * seen * (0.5 - 0.5 * wave);
     // The open rock is weathered: warmer and darker than its tone, with stains that vary over meters.
-    let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * vec3f(0.62, 0.47, 0.32);
+    // A steep face sheds its soil, so it keeps the rock's own grey.
+    let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * mix(vec3f(0.6, 0.57, 0.53), vec3f(0.62, 0.47, 0.32), holds);
     let stone = mix(tone * 0.5, weathered, 0.55 + 0.45 * smoothstep(0.35, 0.7, value3(p * 0.8 + 3.0)));
     let laid = mix(mix(stone, tone, shore), material.gravel * groove, raked);
     let litter = mix(HUMUS_TONE, SOIL_TONE, smoothstep(0.3, 0.68, value3(p * 0.9 + 31.0) + 0.35 * fine));
@@ -1309,7 +1327,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // Under the water the ripples gather the sun into a moving net, which sinks away with the depth.
     let sunk = material.water - p.y;
     if (material.ripples > 0.0 && sunk > 0.0) {
-        s.baseColor *= ripple_light(p.xz, sunk, max(length(dx), length(dy)), material.ripples, frame.time);
+        s.baseColor *= ripple_light(p, n, sunk, max(length(dx), length(dy)), material.ripples, engine_frame.sun_direction.xyz, frame.time);
     }
     // Seen through water the bed is darker, and it has next to no shine of its own.
     s.baseColor *= mix(1.0, UNDER_WATER * material.bedLight, smoothstep(0.0, 0.25, sunk));
@@ -1318,6 +1336,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let dry = mix(max(d.z, 0.72), 1.0, 0.85 * open);
     s.roughness = mix(mix(dry, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
     s.occlusion = d.w;
+    s.occlusionDirect = 1.0;
     return s;
 }
 `;

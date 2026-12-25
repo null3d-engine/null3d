@@ -422,11 +422,13 @@ export class LineBatch implements ViewHolder {
 	}
 
 	/**
-	 * Removes the batch and frees its points. Its typed arrays are not valid after this: another
+	 * Removes the batch and frees its points and its material. Its typed arrays are not valid after this: another
 	 * batch can take their memory.
 	 */
 	destroy(): void {
 		this.batch.destroy();
+		const { base } = this.material;
+		if (base.live) base.destroy();
 		this.generation = -1;
 	}
 }

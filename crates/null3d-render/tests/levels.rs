@@ -224,40 +224,31 @@ fn a_level_that_switches_at_once_adds_no_fade_bucket() {
 
 #[test]
 fn a_measured_level_fades_only_above_the_governed_threshold() {
-    // The quality settings report a rebuild only where a threshold that the governor raised crosses
-    // the point where a measured switch shows.
-    let mut world = World::new();
-    give_levels(&mut world, 0);
-    let settings = world.renderer.settings_mut();
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 4.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(!settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 1.0,
-        ..LevelQuality::default()
-    }));
     // A preset's own threshold, such as Low's two pixels, never makes a measured level fade: only
-    // the governor's raise does, so a preset pays for no fade bucket until its frames run late.
-    assert!(!settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 2.0,
-        governed: true,
-        ..LevelQuality::default()
-    }));
-    assert!(settings.set_level_quality(LevelQuality {
-        threshold: 4.0,
-        ..LevelQuality::default()
-    }));
+    // the governor's raise past the point where a measured switch shows does, so a preset pays for
+    // no fade bucket until its frames run late.
+    for (threshold, governed, fades) in [
+        (1.0, false, false),
+        (2.0, false, false),
+        (4.0, false, false),
+        (2.0, true, true),
+        (4.0, true, true),
+    ] {
+        let mut world = World::new();
+        give_levels(&mut world, 0b110 << 16);
+        let crisp = indirect_draws(&mut world);
+        let mut world = World::new();
+        give_levels(&mut world, 0b110 << 16);
+        world
+            .renderer
+            .settings_mut()
+            .set_level_quality(LevelQuality {
+                threshold,
+                governed,
+                ..LevelQuality::default()
+            });
+        assert_eq!(indirect_draws(&mut world) > crisp, fades, "{threshold}");
+    }
     // Above it, a measured set draws the buckets of a set that names its fades, and at the default
     // threshold it draws none of them.
     let mut measured = World::new();
@@ -291,7 +282,11 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
         governed: true,
         ..LevelQuality::default()
     });
-    cpu.record(true);
+    // The change asks for the fading pipelines first, and draws with them once they are built.
+    for _ in 0..3 {
+        cpu.record(true);
+        cpu.frame += 1;
+    }
     assert!(draws(&cpu).len() > at_once);
 }
 
@@ -455,6 +450,39 @@ fn each_object_draws_the_level_that_its_distance_picks_on_the_job_workers() {
             .any(|&(indices, _)| indices == indices_of(&world, BALL)),
         "{drawn:?}"
     );
+}
+
+#[test]
+fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set_on_the_job_workers() {
+    // The index counts that the camera draws of the ball 20 m away, which picks its coarsest level,
+    // where the base mesh or the coarsest level only casts shadows.
+    let drawn = |only_casts_first: bool| {
+        let mut world = cpu_world();
+        let settings = world.renderer.settings_mut();
+        let table = settings.materials_mut();
+        let casts = table.create(Shading::Unlit, feature::ONLY_CASTS, [1.0; 4]);
+        let shows = table.create(Shading::Unlit, 0, [1.0; 4]);
+        let (casts, shows) = (casts.unwrap() + 1, shows.unwrap() + 1);
+        let (first, last) = if only_casts_first {
+            (casts, shows)
+        } else {
+            (shows, casts)
+        };
+        let meshes = [base_sphere(0.5, [6, 4]), base_sphere(0.5, [4, 3])]
+            .map(|level| settings.meshes_mut().add(&level).unwrap() + 1);
+        let switches = [Switch::Error; 2];
+        settings
+            .set_mesh_levels(BALL, &meshes, &[0.01, 0.05], &switches, &[0, last], 0)
+            .unwrap();
+        let commands = [Command::set_material(world.objects[2], first)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        let set = [BALL, meshes[0], meshes[1]].map(|mesh| indices_of(&world, mesh));
+        let drawn = draws(&world);
+        set.map(|indices| drawn.contains(&(indices, 1)))
+    };
+    assert_eq!(drawn(true), [false, false, true]);
+    assert_eq!(drawn(false), [false; 3]);
 }
 
 #[test]
@@ -1442,13 +1470,20 @@ enum ShaderPick {
     Hidden,
 }
 
-/// One bucket as the shader reads it: the next coarser level's place plus one, its switch code and
+/// One bucket as the shader reads it: the next coarser level's place plus one, its switch word and
 /// value, and its fade bucket plus one.
 struct ShaderBucket {
     next: u32,
     switch: u32,
     value: f32,
     fade: u32,
+}
+
+impl ShaderBucket {
+    /// The shader's `measure_of`.
+    fn measure(&self) -> u32 {
+        self.switch & 3
+    }
 }
 
 /// The shader's level rule, line for line as `level_of` and `append` in `cull.wgsl` apply it. The
@@ -1496,17 +1531,17 @@ fn shader_pick(
         error_camera
     };
     let switch = |bucket: &ShaderBucket| -> f32 {
-        if bucket.switch == 1 {
+        if bucket.measure() == 1 {
             return bucket.value * scale / bias;
         }
-        if bucket.switch == 2 {
+        if bucket.measure() == 2 {
             return if bucket.value <= 0.0 || p11 <= 0.0 {
                 f32::INFINITY
             } else {
                 radius * p11 / (bucket.value * bias)
             };
         }
-        if bucket.switch == 3 {
+        if bucket.measure() == 3 {
             return if cards <= 0.0 {
                 f32::INFINITY
             } else {
@@ -1516,7 +1551,7 @@ fn shader_pick(
         bucket.value * scale * factor
     };
     let distance_for = |bucket: &ShaderBucket| -> f32 {
-        match bucket.switch {
+        match bucket.measure() {
             0 => error,
             3 => card_distance,
             _ => distance,
@@ -1570,8 +1605,9 @@ fn shader_pick(
             };
         }
     }
-    let card_level = buckets[level as usize].switch == 3;
-    if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !card_level {
+    let word = buckets[level as usize].switch;
+    let at_once = word & 4 != 0 || word & 3 == 3;
+    if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !at_once {
         let t = past / band;
         if t < 1.0 {
             return ShaderPick::Fade {
@@ -1712,16 +1748,18 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
                 Switch::Coverage => rng.range(0.0001, 1.0),
                 Switch::Cards => rng.range(0.01, 10.0),
             };
-            links.push(LevelLink {
+            let link = LevelLink {
                 value,
                 switch,
                 next: if k < levels { k + 1 } else { NO_LINK },
                 fade: fade_of(k),
+                at_once: rng.word().is_multiple_of(3),
                 ..LevelLink::NONE
-            });
+            };
+            links.push(link);
             buckets.push(ShaderBucket {
                 next: if k < levels { k + 2 } else { 0 },
-                switch: switch as u32,
+                switch: link.switch_word(),
                 value,
                 fade: if fades & (1 << k) != 0 {
                     100 + k + 1
@@ -1834,6 +1872,10 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "const SWITCH_DISTANCE: u32 = 1u;",
         "const SWITCH_COVERAGE: u32 = 2u;",
         "const SWITCH_CARDS: u32 = 3u;",
+        "const SWITCH_MEASURE: u32 = 3u;",
+        "const SWITCH_AT_ONCE: u32 = 4u;",
+        "return bucket.level_switch & SWITCH_MEASURE;",
+        "let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;",
         "let nearest = max(length(s.center) - s.radius, LEAST_DISTANCE);",
         "let distance = nearest;",
         "let half = max(length(s.center) - LEVEL_RADIUS_SHARE * s.radius, LEAST_DISTANCE);",

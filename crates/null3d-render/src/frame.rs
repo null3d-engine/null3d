@@ -83,6 +83,7 @@ use crate::shadows::{
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame};
+use crate::switches::{Builds, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
@@ -134,14 +135,19 @@ const _: () = assert!(
         && null3d_core::cells::CELL_SHIFT == null3d_gpu::drawlist::sizes::CELL_SHIFT
 );
 
-/// The part of scene rows `start..start + count` from the first to the last row whose bucket is
-/// not [`HIDDEN`], by each slot's bucket in `buckets`, or `None` when no row of it draws. A camera,
-/// a light or an empty group moves without anything to upload.
-pub(crate) fn drawn_rows(buckets: &[u32], start: u32, count: u32) -> Option<(u32, u32)> {
-    let end = start.saturating_add(count).min(buckets.len() as u32);
-    let draws = |slot: &u32| buckets[*slot as usize] != HIDDEN;
-    let first = (start..end).find(draws)?;
-    let last = (first..end).rev().find(draws)?;
+/// The part of scene rows `start..start + count` from the first to the last row that some view
+/// draws, as `draws` says of each slot below `slots`, or `None` when no row of it draws. A camera, a
+/// light or an empty group moves without anything to upload.
+pub(crate) fn drawn_rows(
+    draws: impl Fn(usize) -> bool,
+    slots: usize,
+    start: u32,
+    count: u32,
+) -> Option<(u32, u32)> {
+    let end = start.saturating_add(count).min(slots as u32);
+    let draws = |slot: &u32| draws(*slot as usize);
+    let first = (start..end).find(&draws)?;
+    let last = (first..end).rev().find(&draws)?;
     Some((first, last + 1 - first))
 }
 
@@ -456,8 +462,8 @@ pub trait FrameBuilder {
         None
     }
     /// True when GPU picking finds every source that the scene draws: every drawn pair has a pick
-    /// build, and no blended, transmissive, sprite, point or line source draws. Else a pick
-    /// answers the scene with a raycast, which tests triangles and ignores masks.
+    /// build whose shader file loads, and no blended, transmissive, sprite, point or line source
+    /// draws. Else a pick answers the scene with a raycast, which tests triangles and ignores masks.
     fn pick_covers_scene(&self) -> bool {
         false
     }
@@ -477,6 +483,9 @@ pub trait FrameBuilder {
     /// which GPU occlusion culling's check compares with its passes on and off. Elsewhere it does
     /// nothing.
     fn gpu_frame_time(&mut self, _frame: u32, _micros: u32) {}
+    /// Notes that the thread that draws can never build the render pipeline `id`, as its shader file
+    /// did not load. The objects that need it draw without what it is for, where they can.
+    fn pipeline_lost(&mut self, id: u32);
     /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Without one,
     /// its check judges by the frame times alone. Elsewhere it does nothing.
     fn set_occlusion_read_slot(&mut self, _slot: u32) {}
@@ -1624,6 +1633,8 @@ pub struct SceneSettings {
     /// True while the objects that receive no other shadows draw with the pipelines that read the
     /// clouds'.
     cloud_shading: bool,
+    /// The builds that the opaque objects draw with, and the ones that the settings want.
+    switches: Switches,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1829,6 +1840,7 @@ impl SceneSettings {
             light_tables: LightTables::default(),
             cloud_shadows: None,
             cloud_shading: false,
+            switches: Switches::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1907,6 +1919,35 @@ impl SceneSettings {
         }
         self.cloud_shading = wanted;
         true
+    }
+
+    /// Takes the builds of the opaque objects that this frame's settings want: `prepass` and `mask`
+    /// as the frame's passes ask, and the levels' fades. See [`Switches::step`].
+    pub(crate) fn step_switches(
+        &mut self,
+        prepass: bool,
+        mask: bool,
+        at_once: bool,
+        pipelines_built: u32,
+        built: impl FnOnce() -> bool,
+    ) -> bool {
+        let wanted = Builds {
+            prepass,
+            mask,
+            bands: self.level_quality.distance_bands,
+            measured: self.level_quality.measured_fades(),
+        };
+        self.switches.step(wanted, at_once, pipelines_built, built)
+    }
+
+    /// Notes that `frame` built the layouts again. See [`Switches::listed`].
+    pub(crate) fn listed_builds(&mut self, frame: u32, same_objects: bool) {
+        self.switches.listed(frame, same_objects);
+    }
+
+    /// The builds that the opaque objects draw with, and the ones that a switch waits for.
+    pub(crate) fn switches(&self) -> Switches {
+        self.switches
     }
 
     /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
@@ -2926,6 +2967,13 @@ impl SceneSettings {
         self.subsurface_taps() > 0 && self.materials.any_scatters()
     }
 
+    /// True when the material, by engine id, only casts shadows, so no camera's pass draws it.
+    pub fn only_casts(&self, material: u32) -> bool {
+        material
+            .checked_sub(1)
+            .is_some_and(|id| self.materials.only_casts(id))
+    }
+
     /// True when the material, by engine id, keeps its color as the display shows it.
     pub fn keeps_display_color(&self, material: u32) -> bool {
         material
@@ -3435,14 +3483,10 @@ impl SceneSettings {
         self.level_quality
     }
 
-    /// Sets how the levels of detail are picked. Returns true when the buckets change: the
-    /// distance bands turned on or off, or measured levels started or stopped fading. Either way
-    /// the scene's structure must count as changed.
-    pub fn set_level_quality(&mut self, quality: LevelQuality) -> bool {
-        let rebuild = quality.distance_bands != self.level_quality.distance_bands
-            || quality.measured_fades() != self.level_quality.measured_fades();
+    /// Sets how the levels of detail are picked. Bands or measured levels that start to fade do so
+    /// once the pipelines for it are built.
+    pub fn set_level_quality(&mut self, quality: LevelQuality) {
         self.level_quality = quality;
-        rebuild
     }
 
     /// Sets the render scale that the levels of detail pick by: the frame's.
@@ -3482,19 +3526,6 @@ impl SceneSettings {
     /// True while the page records its shader list, as [`SceneSettings::set_lists_fades`] set it.
     pub(crate) fn lists_fades(&self) -> bool {
         self.lists_fades
-    }
-
-    /// True when the buckets of sources that draw in a distance band get fade buckets, which the
-    /// quality settings turn on.
-    pub(crate) fn levels_fade(&self) -> bool {
-        self.level_quality.distance_bands
-    }
-
-    /// True when a measured level hands over in a fading band: the governor raised the threshold
-    /// far enough that a measured switch shows, so the level fades where it would otherwise switch
-    /// at once.
-    pub(crate) fn measured_levels_fade(&self) -> bool {
-        self.level_quality.measured_fades()
     }
 
     /// The level inputs of `view`, for a canvas of `canvas` pixels drawn at the frame's render scale.
@@ -6376,12 +6407,13 @@ mod tests {
 
     #[test]
     fn drawn_rows_trim_the_rows_that_draw_nowhere() {
-        let buckets = [HIDDEN, 3, HIDDEN, 4, HIDDEN, HIDDEN];
-        assert_eq!(drawn_rows(&buckets, 0, 6), Some((1, 3)));
-        assert_eq!(drawn_rows(&buckets, 2, 2), Some((3, 1)));
-        assert_eq!(drawn_rows(&buckets, 4, 2), None);
-        assert_eq!(drawn_rows(&buckets, 5, 9), None);
-        assert_eq!(drawn_rows(&buckets, 1, 0), None);
+        let drawn = [false, true, false, true, false, false];
+        let rows = |start, count| drawn_rows(|slot| drawn[slot], drawn.len(), start, count);
+        assert_eq!(rows(0, 6), Some((1, 3)));
+        assert_eq!(rows(2, 2), Some((3, 1)));
+        assert_eq!(rows(4, 2), None);
+        assert_eq!(rows(5, 9), None);
+        assert_eq!(rows(1, 0), None);
     }
 
     #[test]

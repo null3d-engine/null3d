@@ -16,6 +16,11 @@ export const REFLECT_EVERY_MAX = 16;
 const STILL_MOVE = 1e-4;
 const STILL_TURN = 2e-5;
 /**
+ * The frames between two draws of a reflection whose water lies outside the view: more than any
+ * page runs. A change of the cadence draws the reflection at once, so it is there when the water is.
+ */
+const UNSEEN_EVERY = 2 ** 30;
+/**
  * The reflection pass's time at full quality, per frame, on each preset: the shared figure from the
  * S25's check of planar reflections, halved where the cadence draws every other frame.
  */
@@ -43,11 +48,15 @@ export function cadenceRow(
  * frame while the camera moves or turns, so a moving view never shows a mirror of an older one.
  * `set` is the call that gives the pass its cadence, and the object is made once, at setup.
  *
+ * `seen` tells whether the water may show from a camera's place and turn. Its third list holds the
+ * camera's last move, in meters, and its last turn, in radians. While it says no, the reflection does not draw.
+ *
  * @category api/water
  */
 export function reflectionCadence(
 	camera: Camera | undefined,
 	set: (every: number) => void,
+	seen?: (place: Float64Array, turn: Float64Array, motion: Float64Array) => boolean,
 ): {
 	/** The cadence that the preset and the governor give, which a still camera keeps. */
 	budget(every: number): void;
@@ -63,39 +72,57 @@ export function reflectionCadence(
 	let tier = false;
 	let posed = false;
 	let moving = false;
-	/** The cadence that this frame draws at: every frame while the view moves, else the budget's. */
-	const cadence = (): number => (moving ? 1 : tier ? REFLECT_EVERY_MAX : every);
+	let hidden = false;
+	/**
+	 * The cadence that this frame draws at: every frame while the view moves, else the budget's, and
+	 * no frame while the water lies outside the view.
+	 */
+	const cadence = (): number =>
+		hidden ? UNSEEN_EVERY : moving ? 1 : tier ? REFLECT_EVERY_MAX : every;
 	const apply = (): void => set(cadence());
 	const pose = new Float64Array(3);
 	const turn = new Float64Array(4);
 	const held = new Float64Array(7);
+	const motion = new Float64Array(2);
 	return {
 		budget(next) {
 			every = next;
 			// A camera that moves draws in every frame whatever the budget says, and takes the new
 			// cadence when the view settles.
-			if (!moving) apply();
+			if (!moving && !hidden) apply();
 		},
 		lowest(on) {
 			if (on === tier) return;
 			tier = on;
-			apply();
+			if (!hidden) apply();
 		},
 		follow() {
 			if (!camera) return;
 			camera.getPosition(pose);
 			camera.getRotation(turn);
+			let still = true;
+			let move = 0;
+			let same = 0;
 			if (posed) {
-				let still = true;
-				for (let k = 0; k < 3; k++)
-					if (Math.abs((pose[k] as number) - (held[k] as number)) > STILL_MOVE) still = false;
-				for (let k = 0; k < 4; k++)
-					if (Math.abs((turn[k] as number) - (held[k + 3] as number)) > STILL_TURN) still = false;
-				if (!still !== moving) {
-					moving = !still;
-					apply();
+				for (let k = 0; k < 3; k++) {
+					const step = (pose[k] as number) - (held[k] as number);
+					if (Math.abs(step) > STILL_MOVE) still = false;
+					move += step * step;
+				}
+				for (let k = 0; k < 4; k++) {
+					const part = turn[k] as number;
+					if (Math.abs(part - (held[k + 3] as number)) > STILL_TURN) still = false;
+					same += part * (held[k + 3] as number);
 				}
 			}
+			motion[0] = Math.sqrt(move);
+			motion[1] = still ? 0 : 2 * Math.acos(Math.min(Math.abs(same), 1));
+			const unseen = seen !== undefined && !seen(pose, turn, motion);
+			// Each cadence that the pass is given draws it once more, so hidden water gives none.
+			const changed = unseen !== hidden || (!unseen && !still !== moving);
+			moving = !still;
+			hidden = unseen;
+			if (changed) apply();
 			for (let k = 0; k < 3; k++) held[k] = pose[k] as number;
 			for (let k = 0; k < 4; k++) held[k + 3] = turn[k] as number;
 			posed = true;

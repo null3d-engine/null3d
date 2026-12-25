@@ -129,8 +129,8 @@ use crate::exposure::ExposureIds;
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
-    MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HIDDEN, HaltFigures, KeyCounts,
+    MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
     bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{
@@ -749,11 +749,6 @@ pub struct CpuCulledRenderer {
     /// True when the check of what pieces cull changed a mesh's mode in the frame before, which
     /// rebuilds the layouts.
     pieces_switched: bool,
-    /// True when the scene's layout was built with the depth prepass's pipelines.
-    layout_prepass: bool,
-    /// True when the layout was built while the depth prepass wrote the bounce light's surface
-    /// term, which changes the prepass pipelines' color target.
-    layout_mask: bool,
     clusters: Clusters,
     /// Each mesh's tree of cluster patches, as its GPU buffers, by the mesh's id minus one.
     patch_buffers: Vec<PatchBuffers>,
@@ -1053,8 +1048,6 @@ impl CpuCulledRenderer {
             motion_moving: Vec::new(),
             layouts_picked: false,
             pieces_switched: false,
-            layout_prepass: false,
-            layout_mask: false,
             clusters: Clusters::default(),
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
@@ -1323,17 +1316,19 @@ impl CpuCulledRenderer {
         self.tiles.shape().map_or(0, |s| s.layers as usize)
     }
 
-    /// True when this frame draws the pick that waits: the resolve pipeline and the pick pipeline
-    /// of every draw are built. A frame that gives false records no read, so the request stays.
+    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
+    /// resolve's nor one of a draw. A frame that gives false records no read, so the request stays.
+    /// A lost pipeline never builds, so the pick does not wait for it: the read lands, and a ray
+    /// answers in its place ([`FrameBuilder::pick_covers_scene`]).
     fn pick_ready(&self, input: &FrameInput<'_>, requested: bool) -> bool {
-        if !requested {
+        let Some((resolve, _)) = self.pick.resolve.filter(|_| requested) else {
             return false;
-        }
-        let pipeline = self.pick.resolve.map(|(id, _)| id);
-        pipeline.is_some_and(|id| self.pipelines.built(id, input.pipelines_built))
-            && self.layout.draws.iter().all(|draw| {
-                draw.pick == 0 || self.pipelines.built(draw.pick, input.pipelines_built)
-            })
+        };
+        let picks = self.layout.draws.iter().map(|draw| draw.pick);
+        self.pipelines.all_settled(
+            picks.filter(|&id| id != 0).chain([resolve]),
+            input.pipelines_built,
+        )
     }
 
     /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
@@ -1428,8 +1423,6 @@ impl CpuCulledRenderer {
             split_trees: self.config.first_provoking_vertex,
         };
         let targets = self.with_draw_index(self.graph.scene_targets());
-        self.layout_prepass = self.graph.depth_prepass();
-        self.layout_mask = self.graph.draws_surface_mask();
         let prepass = self.graph.depth_pass(Prepass::OwnVertexShader);
         let motion_targets = motion.then(|| self.with_draw_index(self.graph.motion_targets()));
         let pick_targets = self.with_draw_index(self.graph.pick_targets());
@@ -2042,8 +2035,9 @@ impl CpuCulledRenderer {
         let mut span: Option<(u32, u32)> = None;
         for range in input.snapshot.uploads() {
             if range.target == SCENE_TARGET {
-                let Some((start, count)) =
-                    drawn_rows(&layout.drawn_slots, range.start, range.count)
+                let draws = |slot: usize| layout.drawn_slots[slot] != HIDDEN;
+                let slots = layout.drawn_slots.len();
+                let Some((start, count)) = drawn_rows(draws, slots, range.start, range.count)
                 else {
                     continue;
                 };
@@ -3296,6 +3290,10 @@ impl CpuCulledRenderer {
 }
 
 impl FrameBuilder for CpuCulledRenderer {
+    fn pipeline_lost(&mut self, id: u32) {
+        self.pipelines.lose(id);
+    }
+
     fn account(&self, register: &mut null3d_core::memory::MemoryRegister) {
         let mut layouts = null3d_core::memory::MemoryUse::default();
         for layout in [&self.layout, &self.outlined, &self.scattering, &self.tone] {
@@ -3457,13 +3455,27 @@ impl FrameBuilder for CpuCulledRenderer {
             .set_ssr(settings.ssr_frame(canvas), settings.ssr_scale());
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
-        let prepass_changed = self.graph.depth_prepass() != self.layout_prepass;
-        let mask_changed = self.graph.draws_surface_mask() != self.layout_mask;
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
         let requested = settings.picking();
         let picking = requested || self.pick.keep > 0;
+        // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
+        // builds, and the passes that fit them, until the layouts' new pipelines are built.
+        let coming = self.layout.coming().iter().copied();
+        // The layouts pick other pipelines for the objects whose builds were lost.
+        let lost = self.pipelines.take_lost();
+        let at_once = input.pipelines_built == 0 || !self.layout.built;
+        let builds_switched = self.settings.step_switches(
+            self.graph.wants_prepass(),
+            self.graph.wants_surface_mask(),
+            at_once,
+            input.pipelines_built,
+            || !lost && self.pipelines.all_settled(coming, input.pipelines_built),
+        );
+        let switches = self.settings.switches();
+        self.graph
+            .hold_builds(switches.next().map(|_| switches.drawn()));
         let waiting = (self.layout.waiting().iter())
             .chain(self.casters.waiting())
             .chain(self.sorted.waiting())
@@ -3490,7 +3502,7 @@ impl FrameBuilder for CpuCulledRenderer {
             tones,
             motion,
         };
-        if particles_changed
+        let objects_changed = particles_changed
             || clouds_switched
             || parallax_switched
             || input.structure_changed
@@ -3501,13 +3513,13 @@ impl FrameBuilder for CpuCulledRenderer {
             || wanted.scatters != self.layouts_scattered
             || wanted.tones != self.layouts_toned
             || wanted.motion != self.layouts_moving
-            || prepass_changed
-            || mask_changed
+            || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
-            || self.pieces_switched
-        {
+            || self.pieces_switched;
+        if objects_changed || builds_switched {
+            self.settings.listed_builds(input.frame, !objects_changed);
             self.rebuild_layout(input, shadows, wanted, picking)?;
         }
         self.add_culled_views()?;
@@ -3790,7 +3802,11 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn pick_covers_scene(&self) -> bool {
-        self.layout.draws.iter().all(|draw| draw.pick != 0) && self.sorted.is_empty()
+        let lost = |id| self.pipelines.lacks(id);
+        let drawn = |id| id != 0 && !lost(id);
+        self.layout.draws.iter().all(|draw| drawn(draw.pick))
+            && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
+            && self.sorted.is_empty()
     }
 
     fn pick_target(&self, key: u32) -> Option<(u32, u32)> {

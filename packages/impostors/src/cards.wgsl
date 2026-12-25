@@ -99,9 +99,15 @@ fn cellDirection(cell: vec2f, cells: vec2f) -> vec3f {
     return normalize(vec3f(x, max(y, 0.0), z));
 }
 
+/// The fewest pixels a side that a cell may have at the atlas level that a read takes. A far card
+/// reads a smaller level, so a leaf that catches the sun does not show as a lone bright pixel. A
+/// smaller cell thins the crown's outline.
+const SMALLEST_CELL: f32 = 32.0;
+
 /// Where a cell's picture holds the card's point in the atlas, the point's steps across the screen
-/// there, which the reads take as their gradients, 1 where the picture holds the point at all, or 0
-/// past its edge, and the direction that the picture was drawn from.
+/// there, short enough to stay off the levels that thin the outline, which the reads take as their
+/// gradients, 1 where the picture holds the point at all, or 0 past its edge, and the direction that
+/// the picture was drawn from.
 struct Read {
     at: vec2f,
     gx: vec2f,
@@ -130,7 +136,11 @@ fn readOf(cell: vec2f, uv: vec2f, gx: vec2f, gy: vec2f, top: mat2x2f, height: f3
     let place = fit * (uv - vec2f(0.5));
     let point = clamp(vec2f(0.5) + place, vec2f(0.0), vec2f(1.0));
     let held = select(0.0, 1.0, all(abs(place) <= vec2f(0.5)));
-    return Read(cellAt(inside, cells, point), (fit * gx) / cells, (fit * gy) / cells, held, direction);
+    let across = fit * gx;
+    let up = fit * gy;
+    let longest = max(max(length(across), length(up)), 1e-6);
+    let step = min(1.0, 1.0 / (SMALLEST_CELL * longest)) / cells;
+    return Read(cellAt(inside, cells, point), across * step, up * step, held, direction);
 }
 
 /// The reads of the three cells nearest the direction toward the eye, which climbs by `climb`. One
@@ -393,7 +403,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let edge = saturate((distance - 0.5) / max(fwidth(distance), 1e-4) + 0.5);
     s.alpha = select(distance, edge, material.picture.w > 0.5);
     let share = distances / max(distance, 1e-4);
-    s.baseColor = colors[0] * share.x + colors[1] * share.y + colors[2] * share.z;
+    // The default surface holds the material's color, which is the cards' tint.
+    s.baseColor *= colors[0] * share.x + colors[1] * share.y + colors[2] * share.z;
     // Each stored normal is decoded into the tree's own frame. The blend of the three is the tree's
     // normal, and the tree's turn takes it to the world. The card's quad faces the eye, but the
     // normal does not: a light that stands still lights the same side of a tree from every camera.

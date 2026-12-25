@@ -9,7 +9,7 @@
 import { type LevelView, levelAt, levelDistances, math } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { Noise, random } from '../../lib/procedural';
-import { LEAFY_ERRORS, SHRUB_ERRORS } from './fronds';
+import { LEAFY_ERRORS, LOW_SHRUB_ERRORS, SHRUB_ERRORS } from './fronds';
 import { gardenPlaces, lowestGround, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
@@ -65,8 +65,8 @@ export const SIZES: Record<TreeKind | PlantKind, { height: number; reach: number
 		maple: { height: 5.6, reach: 3.85, depth: 3.85 },
 		'rim-conifer': { height: 1.3, reach: 1.1, depth: 1.1 },
 		'clipped-shrub': { height: 1.3, reach: 0.79, depth: 0.79 },
-		azalea: { height: 0.67, reach: 0.9, depth: 0.9 },
-		'autumn-clump': { height: 0.6, reach: 1.1, depth: 1.1 },
+		azalea: { height: 0.7, reach: 0.9, depth: 0.9 },
+		'autumn-clump': { height: 0.68, reach: 1.1, depth: 1.1 },
 		'moss-cushion': { height: 0.25, reach: 0.72, depth: 0.72 },
 		fern: { height: 0.77, reach: 0.82, depth: 0.82 },
 		hosta: { height: 0.52, reach: 0.6, depth: 0.6 },
@@ -111,6 +111,12 @@ const THRESHOLD = 1;
  */
 export const MOUND_ERRORS = [0.006, 0.024] as const;
 
+/**
+ * How much wider and how much higher than the shrub whose shape it takes a low, wide plant stands: an
+ * azalea than a clipped shrub, and an autumn mound than a low shrub.
+ */
+export const LOW_FORMS = { azalea: [1.14, 0.55], 'autumn-clump': [1.6, 1.15] } as const;
+
 /** One part's levels of detail: their triangles, the simpler ones' errors, and its bounding sphere. */
 export interface PartLevels {
 	readonly triangles: readonly number[];
@@ -146,50 +152,29 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 	],
 	'clipped-shrub': [
 		{
-			triangles: [534, 330, 256],
-			errors: [625.5665872788388, 828.2870198176441],
-			nodeScale: 0.00009767145695197658,
-			offset: [0.0501, 0.4452, 0.037],
-			radius: 1.2221,
-		},
-		{
-			triangles: [2640, 1320, 660],
-			errors: [439.376187940806, 706.5392513709147],
-			nodeScale: 0.00010742502961120624,
-			offset: [0.0397, 0.5088, 0.024],
-			radius: 1.3097,
+			triangles: [8716, 3210, 696, 240],
+			errors: SHRUB_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.4, 0],
+			radius: 0.95,
 		},
 	],
 	azalea: [
 		{
-			triangles: [852, 498, 394],
-			errors: [601.7364573097244, 704.1596840858477],
-			nodeScale: 0.00010153946841308095,
-			offset: [0.0287, 0.2577, 0.0133],
-			radius: 1.1929,
-		},
-		{
-			triangles: [1568, 784, 392],
-			errors: [425.783947888411, 664.8985240512139],
-			nodeScale: 0.0001124983697425662,
-			offset: [0.0081, 0.3208, 0.0197],
-			radius: 1.2913,
+			triangles: [8716, 3210, 696, 240],
+			errors: SHRUB_ERRORS,
+			nodeScale: LOW_FORMS.azalea[0],
+			offset: [0, 0.21, 0],
+			radius: 0.95,
 		},
 	],
 	'autumn-clump': [
 		{
-			triangles: [1744, 1154, 724],
-			errors: [402.05586670476777, 564.9742392320552],
-			nodeScale: 0.00010496053781249195,
-			offset: [-0.1078, 0.2131, 0.0008],
-			radius: 1.2425,
-		},
-		{
-			triangles: [2352, 1176, 588],
-			errors: [342.32069467543687, 496.5264793051737],
-			nodeScale: 0.00012386046376834022,
-			offset: [-0.1021, 0.2755, 0.004],
-			radius: 1.3953,
+			triangles: [2910, 750, 184, 78],
+			errors: LOW_SHRUB_ERRORS,
+			nodeScale: LOW_FORMS['autumn-clump'][0],
+			offset: [0, 0.28, 0],
+			radius: 1.1,
 		},
 	],
 	'moss-cushion': [
@@ -204,7 +189,7 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 	'low-shrub': [
 		{
 			triangles: [2910, 750, 184, 78],
-			errors: SHRUB_ERRORS,
+			errors: LOW_SHRUB_ERRORS,
 			nodeScale: 1,
 			offset: [0, 0.25, 0],
 			radius: 0.7,
@@ -523,9 +508,9 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'clipped-shrub',
-		spacing: 2.6,
-		scale: [0.6, 1.2],
-		clump: [2, 1.3],
+		spacing: 4.4,
+		scale: [0.7, 1.45],
+		clump: [3, 1.55],
 		tolerances: [
 			['front', -41, -40, -7, -5.5],
 			['patch', 0.2, 0.35, 1, 1.01],
@@ -533,10 +518,13 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'low-shrub',
-		spacing: 1.55,
+		spacing: 2.1,
 		scale: [0.7, 1.5],
-		clump: [3, 0.9],
-		tolerances: [['front', -41, -40, -7, -5.5]],
+		clump: [4, 0.9],
+		tolerances: [
+			['front', -41, -40, -7, -5.5],
+			['patch', 0.3, 0.45, 1, 1.01],
+		],
 	},
 	{
 		kind: 'hosta',
@@ -817,11 +805,14 @@ function growingNear(
 }
 
 /**
- * The height of a tree's foot: a little under the ground, and deeper where the rim rounds down under
- * its roots, so none of them shows air under it.
+ * The height of a tree's foot: a little under the ground, and deeper where the rim rounds down or a
+ * ledge drops away under its roots, so none of them shows air under it.
  */
 const rootedAt = (x: number, z: number, size: number): number =>
-	groundHeight(x, z) - Math.max(0.1, rimFall(x, z, TRUNK * size));
+	Math.min(
+		groundHeight(x, z) - Math.max(0.1, rimFall(x, z, TRUNK * size)),
+		lowestGround(x, z, TRUNK * size),
+	);
 
 /** Stands the wood behind the creek between the trees of the map, where `fits` lets each stand. */
 function placeWood(mapped: readonly Spot<TreeKind>[], fits: (spot: Spot) => boolean) {
