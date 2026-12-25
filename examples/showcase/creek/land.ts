@@ -1336,6 +1336,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let dry = mix(max(d.z, 0.72), 1.0, 0.85 * open);
     s.roughness = mix(mix(dry, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
     s.occlusion = d.w;
+    s.occlusionDirect = 1.0;
     return s;
 }
 `;

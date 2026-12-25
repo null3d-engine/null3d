@@ -150,8 +150,7 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     // The smooth surface picks the side that the camera sees. A flat triangle at a fold's edge can
     // face the other way from the cloth around it, and would show as a patch of the other side.
-    let to_camera = camera.position - input.worldPosition;
-    s.normal *= select(-1.0, 1.0, dot(s.normal, to_camera) >= 0.0);
+    s.normal *= select(-1.0, 1.0, dot(s.normal, input.viewDirection) >= 0.0);
     s.diffuseTransmissionColor *= ink.rgb * GLOW;
     if (material.rope > 0.5) {
         // The strands of a rope wind around it.

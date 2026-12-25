@@ -133,7 +133,7 @@ enable draw_index;
 // in their WGSL too. Names that only the MAPS builds declare stay free for custom materials, which
 // build without maps.
 #import null3d::lighting::{PbrMaterial, dfg_lut, multiscatter_compensation, pbr_material}
-#import null3d::lighting::{specular_aa_kernel, with_specular}
+#import null3d::lighting::{crack_light, specular_aa_kernel, with_specular}
 #ifdef HALF
 #import null3d::half::{direct_light, indirect_diffuse}
 #else
@@ -226,7 +226,7 @@ fn pick_color(key: u32) -> vec4f {
 #ifdef MAPS
 #import null3d::mesh::{map_layer, map_ready, map_unit, straight_texel, world_direction}
 #import null3d::mesh::{material_light_map_direction, material_light_map_uv}
-#import null3d::mesh::{MapUvRows, material_map_uv}
+#import null3d::mesh::{MapUvRows, material_map_uv, material_occlusion_direct}
 #import null3d::material_maps::{NORMAL_SLOT, map_change, map_place}
 #ifdef WEBGL2
 #import null3d::material_maps::{unit_texel, unit_0_map, unit_1_map, unit_2_map, unit_3_map}
@@ -561,6 +561,8 @@ const COLOR_FAMILY_SHIFT: u32 = 4u;
 /// intensity map's alpha. `with_maps` sets them, and `shade` multiplies the material's specular
 /// values by them. They live outside the surface record, which holds no specular values.
 var<private> specular_texel: vec4f;
+/// How much the occlusion map also shades direct light: zero where no occlusion map draws.
+var<private> occlusion_direct: f32;
 
 // The maps' bind group comes after the frame's group. On WebGPU it holds each slot's texture
 // array, then each slot's sampler. null3d::material_maps declares the WebGL2 path's shared units
@@ -1212,6 +1214,12 @@ struct Surface {
     /// their product, so the shade counts once. False by default.
     occlusionByMinimum: bool,
 #endif
+#ifdef CUSTOM_OCCLUSION_DIRECT
+    /// How much `occlusion` also shades direct light, from 0 to 1, as the cracks and joints of a
+    /// scanned surface do that are too small for a shadow map. It is zero unless the function sets
+    /// it.
+    occlusionDirect: f32,
+#endif
     /// How much of the light behind the surface passes through it, from 0 to 1, in place of that
     /// share of its diffuse light, where the material lets light through.
     transmission: f32,
@@ -1307,7 +1315,8 @@ struct LobeInput {
     f0: vec3f,
     /// The specular radiance that the base lobe reflects from the light, before the layers.
     specular: vec3f,
-    /// The light's irradiance on the surface: the cosine, the color and the shadow.
+    /// The light's irradiance on the surface: the cosine, the color, the shadow and
+    /// the shade of cracks.
     irradiance: vec3f,
     /// The four values that the surface function wrote to `Surface.lobe`.
     values: vec4f,
@@ -1402,6 +1411,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     if map_ready(m.maps.w) {
         let texel = occlusion_texel(m.maps.w, map_uv(flags, 3u, raw));
         s.occlusion = (texel.r - 1.0) * m.strengths.x + 1.0;
+        occlusion_direct = material_occlusion_direct(map_material);
     }
     if map_ready(m.more_maps.x) {
         s.emissive *= emissive_texel(m.more_maps.x, map_uv(flags, 4u, raw)).rgb;
@@ -1690,6 +1700,10 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     // The surface's occlusion multiplies screen-space occlusion unless the function says it
     // already holds that shade.
     s.occlusionByMinimum = false;
+#endif
+#ifdef CUSTOM_OCCLUSION_DIRECT
+    // The surface's occlusion leaves direct light whole unless the function says otherwise.
+    s.occlusionDirect = 0.0;
 #endif
 #ifdef CUSTOM_TRANSMISSION_COLOR
     // The light from behind takes the base color unless the function names another.
@@ -2280,7 +2294,7 @@ fn clustered_lobed_light(
             m.roughness,
             m.specular_blended,
             reflected.specular,
-            saturate(dot(normal, sample.to_light)) * sample.incoming,
+            saturate(dot(normal, sample.to_light)) * m.openness * sample.incoming,
             lobe_values,
         ));
         sum.diffuse += reflected.diffuse;
@@ -2411,7 +2425,7 @@ fn light_surface(
     // The sun's colour holds its shadow by now, so one lookup lights both.
     let v_dot_h = saturate(dot(to_view, null3d::math::half_vector(to_sun, to_view)));
     let fresnel = f_schlick(m.specular, m.specular_grazing, v_dot_h);
-    sun.diffuse = saturate(dot(diffuse_normal, to_sun)) * sun_color
+    sun.diffuse = saturate(dot(diffuse_normal, to_sun)) * m.openness * sun_color
         * brdf_lambert(m.diffuse) * (1.0 - fresnel);
 #endif
 
@@ -2426,7 +2440,7 @@ fn light_surface(
         m.roughness,
         m.specular_blended,
         sun.specular,
-        saturate(dot(normal, to_sun)) * sun_color,
+        saturate(dot(normal, to_sun)) * m.openness * sun_color,
         lobe_values,
     ));
 #endif
@@ -2709,6 +2723,14 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     pbr.diffuse *= 1.0 - through_share;
 #else
     var pbr = with_specular(plain, material_row.uv_v.w, specular.rgb, specular.a);
+#endif
+    // The cracks and joints that the shade map darkens lie too close together for a shadow map, so
+    // the direct light can take their shade from the map too, by the material's own strength. At a
+    // strength of zero the share is exactly one.
+#ifdef CUSTOM_OCCLUSION_DIRECT
+    pbr.openness = mix(1.0, crack_light(s.occlusion), saturate(s.occlusionDirect));
+#else ifdef MAPS
+    pbr.openness = mix(1.0, crack_light(s.occlusion), occlusion_direct);
 #endif
     let n_dot_v = saturate(dot(normal, input.viewDirection));
     let dfg = dfg_lut(n_dot_v, pbr.roughness);

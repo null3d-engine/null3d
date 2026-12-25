@@ -103,7 +103,7 @@ Compare parity images for every camera view on WebGPU and on WebGL2 (`?gpu=webgl
 
 When the port is slow, run the checks of `guides/performance#an-optimization-pass`. They cover the load, the frames and the content that came over from the original: its meshes, materials, textures and instances. Read the development build's console first.
 
-If phones open the port, name the kinds of lighting that the original never uses in `createEngine`'s `leaveOut`. WebGPU phones then compile less before the first frame (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`).
+If phones open the port, name the kinds of lighting that the original never uses in `createEngine`'s `leaveOut`. Phones then compile less before the first frame (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`).
 
 ### Phase 7: Report
 

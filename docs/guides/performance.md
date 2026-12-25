@@ -33,7 +33,7 @@ Run the pass on a development build first, because its console names faults that
 | The first view waits for content that it does not show | The files that load before `engine.firstFrame` | Move far models and large maps to a later stage ([A later loading stage](loading-screens.md#a-later-loading-stage)) |
 | The first frame needs many pipelines | `load.firstFramePipelines`, and the console's warning for a long wait | Use fewer materials with their own WGSL in the first view ([Pipelines on phones](start-time.md#pipelines-on-phones)) |
 | One shader is built many times | The console's warning, which counts the vertex layouts, features and passes | Give the meshes one set of attributes and the materials one set of options ([One shader, many builds](start-time.md#one-shader-many-builds)) |
-| Shaders hold lighting that the scene never uses | No area lights, environment light or screen-space light in the scene | Name them in `leaveOut` ([Leave out lighting](start-time.md#leave-out-lighting-that-the-scene-never-uses)) |
+| Shaders hold lighting that the scene never uses | No point, spot or area lights, probes or screen-space reflections in the scene, which a development build lists once the scene settles when `leaveOut` is given, even empty | Name them in `leaveOut` ([Leave out lighting](start-time.md#leave-out-lighting-that-the-scene-never-uses)) |
 
 ### The frames
 

@@ -231,8 +231,11 @@ export interface CoreDevice extends SceneOutput {
 	 * their precision at any distance from the origin.
 	 */
 	largeWorld: boolean;
-	/** The lighting whose code the materials' shaders leave out, as `createEngine` lists it. */
-	leaveOut: readonly LeftOutPart[];
+	/**
+	 * The lighting whose code the materials' shaders leave out, as `createEngine` lists it, or
+	 * undefined for a page that gives no list.
+	 */
+	leaveOut: readonly LeftOutPart[] | undefined;
 	/** The objects that the scene starts with room for, or 0 for the core's default. */
 	expectedObjects: number;
 	/**
@@ -579,7 +582,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		skinning: SKINNING_CODES[options.skinning],
 		shadowDepthBits: options.shadowDepthBits,
 		largeWorld: options.largeWorld,
-		leaveOut: options.leaveOut ?? [],
+		leaveOut: options.leaveOut,
 		expectedObjects: options.expectedObjects,
 		gpuOcclusion: options.gpuOcclusion,
 		derivedCache: options.derivedCache,

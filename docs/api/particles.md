@@ -176,7 +176,7 @@ The field's box follows the camera, and its newest state changes in every frame.
 | `blending` | `additive` for fire, sparks and glows, or `normal` for smoke and leaves. | `additive` |
 | `map`, `flipbook` | A texture, or a grid of frames that each particle plays through. | No map, no flipbook |
 | `softness` | Fades particles where they near the surfaces behind them, over this distance in meters. | 0 |
-| `nearFade` | Fades particles within this distance of the camera, so none fills the view. | 0 |
+| `nearFade` | Fades particles within this distance of a perspective camera, so none fills the view. | 0 |
 
 Curves over life give values at even steps from birth to death, and the GPU blends between steps. Each curve keeps up to 16 steps.
 

@@ -345,6 +345,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The water takes the shine off what lies in it.
     s.roughness = mix(s.roughness, 1.0, sunk);
     s.occlusion = occlusion;
+    s.occlusionDirect = 1.0;
     return s;
 }
 `;
