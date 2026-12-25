@@ -41,25 +41,22 @@ export const OVER_WATER = 0.5;
  */
 export const LIPS = { west: -20.3, east: 20 } as const;
 /**
- * Each lip's fall: how far it drops, so its mist bursts just above the cloud's tops; how far each
- * side widens per meter fallen, so it fans out down the drop; the share of its width that it draws in
- * under the lip, so it falls as a sheet; the share of the creek's half width
- * that leaves over the lip: the water that shows there, between the lip's shoulders; how far up the
- * creek its water starts, in meters, so it covers the river's square end and piles froth toward the
- * brink; and the speed at which it leaves the lip, in meters a second: slower than the creek's
- * current there, so it drops near upright, close to the rock under the lip, as the concept's falls
- * do; the meters above the cloud's tops over which it melts into the spray; how
- * far down it stays clear, in meters, before the last of it turns white; and the linear color of
- * that clear water, which is the creek's own.
+ * Each lip's fall: how far it drops, so its mist bursts just above the cloud's tops; how far each side
+ * widens per meter fallen, so it fans out down the drop; the share of its width that it draws in under
+ * the lip, so it falls as a sheet; the share of the creek's half width that leaves over the lip: the
+ * water that shows there, between the lip's shoulders; and the speed at which it leaves the lip, in
+ * meters a second: slower than the creek's current there, so it drops near upright, close to the rock
+ * under the lip, as the concept's falls do; the meters above the cloud's tops where it has melted into
+ * the spray, and over which it does so; how far down it stays clear, in meters, before the last of it
+ * turns white; and the linear color of that clear water, which is the creek's own.
  */
 export const FALL = {
 	drop: 21,
 	spread: 0.015,
 	narrow: 0.26,
 	width: 0.98,
-	apron: 2.5,
 	speed: 0.3,
-	melt: 2.4,
+	melt: { above: 1.5, over: 2.4 },
 	clear: 0.95,
 	color: [0.12, 0.2, 0.2],
 } as const;
