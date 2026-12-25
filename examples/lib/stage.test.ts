@@ -13,7 +13,7 @@ import {
 	nightAlbedo,
 	type StageOptions,
 	type StagePart,
-	sunHour,
+	sunClock,
 } from './stage';
 
 const SKY = { name: 'sky' };
@@ -540,19 +540,20 @@ test('the sun sets once and rises once, whatever hours its moods give it', () =>
 		{ Night: 19 },
 		{ Night: 5.8 },
 	] as Partial<Record<FixedMood, number>>[]) {
+		const clock = sunClock(at);
 		for (const [mood, hour] of Object.entries(HOURS) as [FixedMood, number][])
-			expect(sunHour(hour, at) % 24).toBeCloseTo(at[mood] ?? hour, 9);
+			expect(clock(hour) % 24).toBeCloseTo(at[mood] ?? hour, 9);
 		// Round the whole day the sun's own clock only runs forward, and makes one turn.
 		let turned = 0;
 		for (let hours = 0; hours < 24; hours += 0.01) {
-			const step = (sunHour(hours + 0.01, at) - sunHour(hours, at) + 48) % 24;
+			const step = (clock(hours + 0.01) - clock(hours) + 48) % 24;
 			expect(step).toBeGreaterThan(0);
 			expect(step).toBeLessThan(0.05);
 			turned += step;
 		}
 		expect(turned).toBeCloseTo(24, 6);
 	}
-	expect(sunHour(7.3, {})).toBeCloseTo(7.3, 9);
+	expect(sunClock({})(7.3)).toBeCloseTo(7.3, 9);
 });
 
 /** The stage options of a scene whose moods move the sun, as the island's do. */

@@ -135,13 +135,14 @@ export function moodMix(hours: number, out: MoodMix = { from: 'Night', to: 'Nigh
 const ahead = (a: number, b: number): number => (b - a + 24) % 24;
 
 /**
- * The hour that the sun stands at while the day's own hour is `hours`, from the sun's hour at each
- * mood that has one of its own. Between two moods the sun runs evenly from the one's hour to the
- * other's, so it moves one way through the whole day: it sets once, and stays down until its rise.
- * The twilights run at the clock's own speed, and the dark hours take up the difference. A night
- * whose sun stands close to the twilight shortens it, so the sun never passes the night's place.
+ * The clock of the sun, from the sun's hour at each mood that has one of its own: a call gives the
+ * hour that the sun stands at while the day's own hour is `hours`. Between two moods the sun runs
+ * evenly from the one's hour to the other's, so it moves one way through the whole day: it sets once,
+ * and stays down until its rise. The twilights run at the clock's own speed, and the dark hours take
+ * up the difference. A night whose sun stands close to the twilight shortens it, so the sun never
+ * passes the night's place.
  */
-export function sunHour(hours: number, at: Partial<Record<FixedMood, number>>): number {
+export function sunClock(at: Partial<Record<FixedMood, number>>): (hours: number) => number {
 	const own = (mood: FixedMood) => at[mood] ?? HOURS[mood];
 	const [dawn, dusk, night] = [own('Dawn'), own('Dusk'), own('Night')];
 	const morning = Math.min(HOURS.Dawn - NIGHT_HOURS.end, ahead(night, dawn) / 2);
@@ -153,14 +154,14 @@ export function sunHour(hours: number, at: Partial<Record<FixedMood, number>>): 
 		[NIGHT_HOURS.start, dusk + evening],
 		[HOURS.Night, night],
 	];
-	// The hours after the last knot and before the first one lie between the two, across midnight.
-	const next = Math.max(
-		knots.findIndex(([hour]) => hours < hour),
-		0,
-	);
-	const [from, first] = knots.at(next - 1) as readonly [number, number];
-	const [to, last] = knots[next] as readonly [number, number];
-	return first + (ahead(first, last) * ahead(from, hours)) / ahead(from, to);
+	return (hours) => {
+		// The hours after the last knot and before the first one lie between the two, across midnight.
+		let next = 0;
+		while (next < knots.length && hours >= (knots[next] as readonly [number, number])[0]) next++;
+		const from = knots[(next || knots.length) - 1] as readonly [number, number];
+		const to = knots[next % knots.length] as readonly [number, number];
+		return from[1] + (ahead(from[1], to[1]) * ahead(from[0], hours)) / ahead(from[0], to[0]);
+	};
 }
 
 /** The share of `mood` in a mix, from 0 to 1. */
@@ -663,19 +664,23 @@ export function createMoods(
 		}
 	};
 
+	/** A scene's own factor at the hour that the look is mixed for. */
+	const factor = (of: Partial<Record<FixedMood, number>>) =>
+		blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
+	const sunAtHour = sunClock(sunHourAt);
+	/** The options and the values of the day's hour, written in place as Auto aims again every frame. */
+	const dayOptions = { heading, model: 'physical' as const };
+	const day = timeOfDay(HOURS.Midday, dayOptions);
+
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
 		// The scene's own values for a mood follow the look of the hour, so they move with the light.
 		moodMix(hours, mix);
-		const factor = (of: Partial<Record<FixedMood, number>>) =>
-			blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
 		const turnFrom = turnAt[mix.from as FixedMood] ?? 0;
 		const apart = (turnAt[mix.to as FixedMood] ?? 0) - turnFrom;
 		const turn = turnFrom + Math.atan2(Math.sin(apart), Math.cos(apart)) * mix.share;
-		const day = timeOfDay(sunHour(hours, sunHourAt), {
-			heading: heading + turn,
-			model: 'physical',
-		});
+		dayOptions.heading = heading + turn;
+		timeOfDay(sunAtHour(hours), dayOptions, day);
 		// The target's own arrays are written, never replaced: Auto aims again every frame.
 		for (let k = 0; k < 3; k++) {
 			// One mood's tint meets the light of the next while the look moves between them, so the
