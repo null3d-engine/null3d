@@ -972,6 +972,29 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
+	it('takes one soft edge a frame once a frame of the start has drawn, while hidden programs still wait', async () => {
+		const [drawn, hidden] = [5, 6];
+		const { backend, frame, arrive, add, end } = await steppedSurfaces(drawn, 0);
+		try {
+			// The start's wait goes on, as programs of hidden objects still wait in the queue.
+			backend.waitForPrograms = true;
+			backend.waitForReplacements = false;
+			for (let k = 0; k < hidden; k++) add(`hidden ${k};`, false);
+			arrive();
+			for (let k = 0; k < 60; k++) {
+				const { compiled, holding, drawCalls, skippedDraws, building } = frame();
+				expect(compiled.length).toBeLessThanOrEqual(1);
+				expect(holding).toBe(false);
+				expect([drawCalls, skippedDraws]).toEqual([drawn, 0]);
+				if (!building) break;
+			}
+			expect(backend.pendingBuilds).toBe(0);
+			expect(backend.replaced).toBeGreaterThanOrEqual(drawn);
+		} finally {
+			end();
+		}
+	});
+
 	it("gives the second link after Safari's Metal fault a step of its own", async () => {
 		const { frame, arrive, end, fault } = await steppedSurfaces(2, 0);
 		try {

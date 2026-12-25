@@ -617,6 +617,12 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	waitForPrograms = true;
 	/**
+	 * True until a frame of such a wait has drawn. The programs that take the place of drawn ones
+	 * then start together, and the frames wait for them. Afterwards the old ones draw on, and the
+	 * new ones compile one a step.
+	 */
+	waitForReplacements = true;
+	/**
 	 * The shaders that pipelines which a prepared list creates after other commands wait for, with
 	 * each pipeline's template, permutation and role. The frames wait for them
 	 * too, and once one arrives, its program starts as `compileAhead` starts it.
@@ -1099,8 +1105,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * True while a build that a prepared frame draws with runs, as `building` last found it: the
 	 * frames wait for these, and not for the queued programs that no frame has drawn with yet.
 	 * Without background compiles, a program that takes the place of another holds only the frames
-	 * that wait for builds, and only when the newest frame drew with the other. In play the old
-	 * program draws until the new one has linked.
+	 * up to the first one that draws after the start or in a hold, and only when the newest frame
+	 * drew with the other. Later the old program draws until the new one has linked.
 	 */
 	get holding(): boolean {
 		return (
@@ -1109,7 +1115,7 @@ export class WebGL2Backend implements ViewHolder {
 			this.parked.size > 0 ||
 			this.awaited.size > 0 ||
 			(this.swapsPending > 0 &&
-				(this.queue.background || (this.waitForPrograms && this.swapsDrawn())))
+				(this.queue.background || (this.swapsWaitedFor && this.swapsDrawn())))
 		);
 	}
 
@@ -1119,6 +1125,11 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	get replacing(): boolean {
 		return this.swapsDrawn();
+	}
+
+	/** True while the frames wait for the new versions of the programs that they draw with. */
+	private get swapsWaitedFor(): boolean {
+		return this.waitForPrograms && this.waitForReplacements;
 	}
 
 	/** True when the newest frame drew with a program that another takes the place of. */
@@ -1272,7 +1283,7 @@ export class WebGL2Backend implements ViewHolder {
 
 	/**
 	 * Starts every program that a waiting frame draws with at once, those that take the place of
-	 * another too, so the driver may overlap their compiles, and returns false when none waits. The
+	 * another too while the frames wait for these, so the driver may overlap their compiles, and returns false when none waits. The
 	 * step does not wait for their links: the browser links them apart from this
 	 * thread, which meanwhile takes the next lists and asks for their shader files. Each program's
 	 * first draw waits for what is left of its link.
@@ -1281,7 +1292,8 @@ export class WebGL2Backend implements ViewHolder {
 		const programs = this.queue.takeWanted();
 		const linking = performance.now();
 		for (const program of programs) startProgram(this.gl, program);
-		for (let swap = this.nextSwap(true); swap; swap = this.nextSwap(true)) {
+		const nextSwap = () => (this.swapsWaitedFor ? this.nextSwap(true) : undefined);
+		for (let swap = nextSwap(); swap; swap = nextSwap()) {
 			startProgram(this.gl, swap);
 			programs.push(swap);
 		}

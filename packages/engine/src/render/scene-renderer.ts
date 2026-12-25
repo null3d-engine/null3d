@@ -59,6 +59,11 @@ interface SceneBackend {
 	 */
 	waitForPrograms?: boolean;
 	/**
+	 * Set beside `waitForPrograms` until a frame has drawn: the frames then also wait for the new
+	 * versions of what they draw with. Later the old versions draw until each new one is there.
+	 */
+	waitForReplacements?: boolean;
+	/**
 	 * Set during a capture's replay, which draws no frame: a backend whose queue steps by the
 	 * frames' replays leaves its state as it was.
 	 */
@@ -294,6 +299,7 @@ export class FrameReplay {
 			this.complete = false;
 			this.drewWaiting = false;
 		}
+		this.backend.waitForReplacements = !this.complete && !this.drewWaiting;
 		this.backend.compileStep?.();
 		// A view at rest replays no frame, and it must learn of a new version too.
 		Atomics.store(this.slots, Slot.PipelinesReplaced, this.backend.replaced);
