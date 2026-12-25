@@ -475,7 +475,7 @@ const worn = materials.shader({ wgsl, textures: { detail, wear } });  // each `v
 worn.destroy();   // objects that still use it draw nothing; its place frees once none does
 ```
 
-- `materials.standard` shades with glTF's metallic-roughness model: Lambert diffuse light, a GGX highlight, and a table of split-sum terms for the environment's light.
+- `materials.standard` shades with glTF's metallic-roughness model: diffuse light that turns flat and dry as `roughness` nears 1, a GGX highlight, and a table of split-sum terms for the environment's light.
 - `fog: false` keeps a material's color out of the scene's fog (`scene.setFog`).
 - `materials.shader` keeps the standard look and lighting, and a WGSL surface function changes the surface before the engine lights it. Every `materials.standard` option but the texture maps feeds `defaultSurface()`. `references/shaders.md` has the contract.
 - A map reads the texture coordinates that its texture's `uvSet` names, and a mesh without a second set gives its first. A mesh without texture coordinates draws the material without its maps. A normal map takes its frame from the mesh's tangents (`computeTangents: true`) where the mesh has them. Otherwise it finds the frame from how the positions and texture coordinates change between pixels.
