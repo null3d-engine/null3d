@@ -21,17 +21,27 @@ const TIERS = [
 	},
 ] as const;
 
+/** The longest wait for a new step of the page's trail. */
+const STALL_MS = 30_000;
+/**
+ * The longest wait for the page's result, however long it goes on noting steps. The test's own
+ * time limit holds it, the page's load and the checks after it.
+ */
+const RESULT_LIMIT_MS = 3 * STALL_MS;
+
 for (const { name, tier, gpu, query } of TIERS)
 	for (const mode of ENGINE_MODES)
 		test(`the first frame builds its own pipelines and play builds none on ${name}, ${mode.name}`, async ({
 			page,
 		}) => {
+			test.setTimeout(test.info().timeout + RESULT_LIMIT_MS);
 			await page.goto(`warm-up.html?${query}&${mode.query}&check=fresh&builds=fresh`);
 			// A slow GPU can still compile a calibration's switch after its end, and the page waits for
 			// those builds, so it gets more time while its steps go on.
 			const result = await pageResultWhileProgressing<WarmUpResult & { error?: string }>(
 				page,
-				30_000,
+				STALL_MS,
+				RESULT_LIMIT_MS,
 			);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(tier);
