@@ -4,6 +4,7 @@
 // alone, so the pixel turns white. `?copies=on` and `?copies=off` set the option; without it the
 // engine's default for the device runs. `?from=file` and `?from=progressive` load the map from a
 // file, which the engine loads again after the loss. The pixel is read back through the engine each time.
+// `?file=` names that file. `?twice` takes the GPU away a second time, once the next device draws.
 // `?cache` takes the GPU away as the browser's back/forward cache does: the page sends the engine
 // the `pagehide` and `pageshow` events of a page that the cache keeps and then shows again.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -62,6 +63,8 @@ run('map-loss', async () => {
 	const sketch = new URL('./sketches/map-loss-sketch.ts', import.meta.url);
 	const from = params.get('from');
 	if (from !== null) sketch.searchParams.set('from', from);
+	const file = params.get('file');
+	if (file !== null) sketch.searchParams.set('file', new URL(file, location.href).href);
 	const engine = await createEngine({
 		canvas,
 		sketch,
@@ -82,6 +85,10 @@ run('map-loss', async () => {
 		cachedFrames = (await engine.measure(0.5)).frames;
 		window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
 	} else engine.simulateGpuLoss();
+	if (params.has('twice')) {
+		await framesDrawn(engine, 0.5);
+		engine.simulateGpuLoss();
+	}
 	const after = await waitForMap(engine);
 	await engine.destroy();
 	return {

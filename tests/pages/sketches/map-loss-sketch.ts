@@ -2,10 +2,11 @@
 // is magenta and the material's color is white, so a test that reads the frame's middle pixel tells
 // the map from the material's color alone by the green channel: the map draws low green, and the
 // fallback draws white. `?from=file` loads the map from a file, and `?from=progressive` loads that
-// file with a reduced first map.
+// file with a reduced first map. `?file=` names the file, which the sketch otherwise makes itself.
 import { defineSketch } from '@null3d/engine';
 
-const FROM = new URL(import.meta.url).searchParams.get('from');
+const params = new URL(import.meta.url).searchParams;
+const FROM = params.get('from');
 
 /** Texels on each side of the map. */
 const SIZE = 64;
@@ -44,7 +45,9 @@ export default defineSketch(async ({ scene, assets, materials, geometry, texture
 	const map =
 		FROM === null
 			? textures.fromImageBitmap(await image(), { mipmaps: false })
-			: await assets.loadTexture(await file(), { progressive: FROM === 'progressive' });
+			: await assets.loadTexture(params.get('file') ?? (await file()), {
+					progressive: FROM === 'progressive',
+				});
 	scene.createMesh({
 		mesh: geometry.plane({ width: 4, height: 4 }),
 		material: materials.unlit({ color: '#ffffff', map }),

@@ -2052,13 +2052,19 @@ export class Textures {
 				() => this.finishReload(),
 				(error: unknown) => {
 					// A texture destroyed meanwhile took its hidden texture with it, and an engine that
-					// stopped meanwhile took every texture: its core belongs to no sketch any more.
-					if (!this.core.stopped && this.reloaders.get(handle) === file) {
+					// stopped meanwhile took every texture: its core belongs to no sketch any more. A
+					// GPU lost meanwhile took the hidden texture too, and the engine asks for the file
+					// again, so this load's failure says nothing about the file.
+					if (
+						!this.core.stopped &&
+						this.reloaders.get(handle) === file &&
+						this.stat(TEXTURE_STAT_RELOAD_TEXTURE, handle) === target.handle
+					) {
 						this.reloaders.delete(handle);
 						this.core.glue.failTextureReload(handle);
 						if (DEV)
 							console.warn(
-								`The engine could not load a texture's file again, so the texture keeps the mip levels it holds: ${error instanceof Error ? error.message : String(error)}`,
+								`The engine could not load a texture's file again, so the texture draws without the mip levels that it lacks: ${error instanceof Error ? error.message : String(error)}`,
 							);
 					}
 					this.finishReload();
