@@ -5,7 +5,10 @@ import { random } from '../../lib/procedural';
 import { groundStones } from './cover';
 import {
 	bearingOf,
+	GRAVEL,
+	gravelPlace,
 	groundHeight,
+	islandDistance,
 	LIPS,
 	POOL,
 	rimRadius,
@@ -41,6 +44,37 @@ test('every rock and every pebble stands inside the rim, but for the stones on t
 		expect(Math.hypot(x, z) + size + MARGIN, `a pebble at ${x}, ${z}`).toBeLessThan(
 			rimRadius(bearingOf(x, z)),
 		);
+});
+
+test('the stones of both banks touch one another, and the large ones stand astride the water', () => {
+	const stones = rockPlaces().filter(({ kind, wake }) => kind === 'bank' && wake > 0);
+	const large = stones.filter(({ size }) => size > 0.45);
+	expect(large.length).toBeGreaterThan(20);
+	const alone = stones.filter(
+		(stone) =>
+			!stones.some(
+				(other) =>
+					other !== stone &&
+					Math.hypot(other.x - stone.x, other.z - stone.z) < 0.8 * (other.size + stone.size),
+			),
+	);
+	expect(alone.length / stones.length, 'the stones that touch no other').toBeLessThan(0.1);
+	const astride = large.filter(({ x, z, size }) => {
+		const heights = [-size, 0, size].map((out) => groundHeight(x, z + out));
+		return Math.min(...heights) < WATER && Math.max(...heights) > WATER;
+	});
+	expect(astride.length / large.length, 'the large stones at the water’s edge').toBeGreaterThan(
+		0.7,
+	);
+});
+
+test('the raked gravel lies level from end to end', () => {
+	let steepest = 0;
+	for (let x = GRAVEL.from - 3; x < GRAVEL.to + 3; x += 0.25)
+		for (let z = 0; z < 11; z += 0.25)
+			if (gravelPlace(x, z).edge < -0.2 && islandDistance(x, z) > 0.35)
+				steepest = Math.max(steepest, Math.abs(groundHeight(x, z) - GRAVEL.height));
+	expect(steepest, 'meters off the level').toBeLessThan(0.06);
 });
 
 test('the foam breaks white on both arms, a little thinner on the east', () => {
