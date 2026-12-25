@@ -112,8 +112,8 @@ async function fallWith(options: Partial<WaterfallOptions> = {}) {
 describe('a waterfall’s apron', () => {
 	it('starts as far up the river as it is told, and fades in over that reach', async () => {
 		const { shaders, meshes } = await fallWith({ apron: 3, spray: 0 });
-		// The material fades the apron in over the seconds that the water takes to cross it.
-		expect(shaders[0]?.uniforms.apron).toBeCloseTo(3 / (FALL.speed as number), 6);
+		// The material thickens the clear water over the same meters.
+		expect(shaders[0]?.uniforms.apron).toBe(3);
 		// The mesh's earliest water left the apron's upstream end that many seconds before the lip.
 		const uvs = meshes[0]?.mesh.uvs as Float32Array;
 		let earliest = 0;

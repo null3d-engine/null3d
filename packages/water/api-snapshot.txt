@@ -52,6 +52,8 @@ export interface LakeShape {
 	shoreWidth?: number;
 }
 
+export type LipPoint = readonly [across: number, out: number];
+
 export interface MeshDetail {
 	across?: number;
 	cell?: number;
@@ -110,6 +112,10 @@ export interface RiverShape {
 	depth?: RiverDepth;
 	halfWidth: number | readonly number[];
 	kind: 'river';
+	lips?: {
+		end?: WaterLip;
+		start?: WaterLip;
+	};
 	mesh?: MeshDetail;
 	middle: readonly WaterPoint[];
 	speed?: number;
@@ -153,6 +159,12 @@ export interface WaterBody {
 	readonly maxZ: number;
 	readonly minX: number;
 	readonly minZ: number;
+}
+
+export interface WaterLip {
+	readonly direction: WaterPoint;
+	readonly lip: WaterPoint;
+	readonly lipForm?: readonly LipPoint[];
 }
 
 export type WaterMaterialOptions = Omit<ShaderOptions<typeof waterShader>, 'sceneInputs' | 'textures' | 'uniforms' | 'wgsl'>;
@@ -212,18 +224,16 @@ export interface WaterfallMesh {
 	down?: number;
 }
 
-export interface WaterfallOptions {
+export interface WaterfallOptions extends WaterLip {
 	readonly apron?: number;
 	readonly clearColor?: readonly [number, number, number];
 	readonly clearDepth?: number;
-	readonly direction: WaterPoint;
 	readonly drop: number;
 	readonly fadeBelow?: number;
 	readonly fadeDepth?: number;
 	readonly halfWidth: number;
 	readonly layers?: number;
 	readonly level?: number;
-	readonly lip: WaterPoint;
 	readonly material?: WaterfallMaterialOptions;
 	readonly mesh?: WaterfallMesh;
 	readonly mist?: number;

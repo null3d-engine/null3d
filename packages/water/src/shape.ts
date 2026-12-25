@@ -3,7 +3,9 @@
 // which way the current runs there — so the rest of the add-on draws them with one set of rules. A
 // shape may answer the last two with functions of its own, for a bed or a current that a middle
 // line and a width do not describe.
+
 import { math } from '@null3d/engine';
+import type { WaterLip } from './lip';
 import { RIVER_SEGMENT_FLOATS, startWaterMath, waterMath } from './math-wasm';
 import type { MeshDetail } from './mesh';
 
@@ -105,6 +107,12 @@ export interface RiverShape {
 	bed?: BedDepth;
 	/** The mesh's detail for this body, in place of the one that `createWater` gives. */
 	mesh?: MeshDetail;
+	/**
+	 * The lips where the river falls over an edge, at the first point of its middle line, at the last,
+	 * or at both. The surface ends on each lip's line. Give `createWaterfall` the same lip, and the
+	 * fall takes the water over on that line.
+	 */
+	lips?: { start?: WaterLip; end?: WaterLip };
 }
 
 /**

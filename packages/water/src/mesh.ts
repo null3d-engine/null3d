@@ -3,6 +3,7 @@
 // surface shader drifts its ripples and its foam the way the water runs at each point, and the body
 // that each vertex belongs to, so the shader knows which pixels of a junction the mesh draws.
 import type { MeshArrays } from '@null3d/engine';
+import { checkLipForm, lipOut, type WaterLip } from './lip';
 import {
 	fromShore,
 	type LakeShape,
@@ -222,7 +223,59 @@ function sections(shape: RiverShape, step: number, reach: number): Section[] {
 	return sections;
 }
 
-/** The surface's mesh for a river: a strip that follows its middle line, with the current in it. */
+/** The places across a section, from -1 to 1, in even steps. */
+function evenPlaces(across: number): number[] {
+	return Array.from({ length: across + 1 }, (_, j) => (j / across) * 2 - 1);
+}
+
+/**
+ * The places across a section that ends on a lip: the even steps, and one at each point of the lip's
+ * line. `way` tells which way the section's own right lies from the lip's.
+ */
+function lipPlaces(across: number, section: Section, lip: WaterLip, way: number): number[] {
+	const places = evenPlaces(across);
+	const middle = lipFrame(lip, section.x, section.z)[0];
+	for (const [at] of lip.lipForm ?? []) {
+		const offset = way * (at - middle);
+		const place = offset / (offset < 0 ? section.before : section.after);
+		if (Math.abs(place) < 1 && !places.some((other) => Math.abs(other - place) < 1e-4))
+			places.push(place);
+	}
+	return places.sort((a, b) => a - b);
+}
+
+/** Where a point lies from a lip's middle: how far across, to the water's right, and how far out. */
+function lipFrame({ lip, direction }: WaterLip, x: number, z: number): [number, number] {
+	const length = Math.hypot(direction[0], direction[1]);
+	const [dx, dz] = [direction[0] / length, direction[1] / length];
+	const [ox, oz] = [x - lip[0], z - lip[1]];
+	return [oz * dx - ox * dz, ox * dx + oz * dz];
+}
+
+/** An error of the water add-on's own. */
+function error(message: string): Error {
+	const error = new Error(`@null3d/water: ${message}`);
+	error.name = 'WaterError';
+	return error;
+}
+
+/** Checks that a lip takes the end of a river, and that no notch in it reaches the section before. */
+function checkLip(lip: WaterLip, end: Section, before: Section): void {
+	const [x, z] = lip.direction;
+	if (![...lip.lip, x, z].every(Number.isFinite) || Math.hypot(x, z) < 1e-6)
+		throw error("a river's lip needs a finite place and a direction");
+	checkLipForm(lip.lipForm);
+	const reach = lipFrame(lip, end.x, end.z)[1] - lipFrame(lip, before.x, before.z)[1];
+	if (reach <= 0) throw error("a river's lip must point out of the river's end");
+	const inner = lipFrame(lip, before.x, before.z)[1];
+	if ((lip.lipForm ?? []).some(([, out]) => out <= inner))
+		throw error(
+			"a notch of a river's lip must end before the mesh's next section: give a longer last step",
+		);
+}
+
+/** The surface's mesh for a river: a strip that follows its middle line, with the current in
+ * it. At a lip the strip ends on the lip's line, with a vertex at each of the line's points. */
 function riverMesh(
 	shape: RiverShape,
 	bodyOf: WaterBody,
@@ -235,16 +288,39 @@ function riverMesh(
 	bed: boolean,
 ): MeshArrays {
 	const list = sections(shape, step, reach);
-	const rows = across + 1;
 	const b = builder(bed);
 	const current = shape.current;
-	for (const section of list) {
+	const last = list.length - 1;
+	const lips = new Map<number, WaterLip>();
+	for (const [lip, end, next] of [
+		[shape.lips?.start, 0, 1],
+		[shape.lips?.end, last, last - 1],
+	] as const) {
+		if (!lip) continue;
+		checkLip(lip, list[end] as Section, list[next] as Section);
+		lips.set(end, lip);
+	}
+	const even = evenPlaces(across);
+	const places = list.map((section, i) => {
+		const lip = lips.get(i);
+		return lip ? lipPlaces(across, section, lip, i === last ? 1 : -1) : even;
+	});
+	const starts: number[] = [];
+	for (const [i, section] of list.entries()) {
 		const { nx, nz, before, after } = section;
-		for (let j = 0; j < rows; j++) {
-			const offset = (j / across) * 2 - 1;
+		const lip = lips.get(i);
+		starts.push(b.positions.length / 3);
+		for (const offset of places[i] as number[]) {
 			const span = offset < 0 ? before : after;
-			const x = section.x + nx * offset * span;
-			const z = section.z + nz * offset * span;
+			let x = section.x + nx * offset * span;
+			let z = section.z + nz * offset * span;
+			if (lip) {
+				const [at, stands] = lipFrame(lip, x, z);
+				const length = Math.hypot(lip.direction[0], lip.direction[1]);
+				const moved = (lipOut(lip.lipForm, at) - stands) / length;
+				x += lip.direction[0] * moved;
+				z += lip.direction[1] * moved;
+			}
 			// A current of its own is read at each vertex, so a river whose flow does not follow
 			// its middle line still carries every part of the surface at its own speed.
 			let vx = section.dx * speed;
@@ -265,12 +341,23 @@ function riverMesh(
 			);
 		}
 	}
-	for (let i = 0; i + 1 < list.length; i++)
-		for (let j = 0; j < across; j++) {
-			// The vertices run along the river first, then across it, and each triangle faces up.
-			const a = i * rows + j;
-			b.indices.push(a, a + 1, a + rows, a + 1, a + rows + 1, a + rows);
+	for (let i = 0; i + 1 < list.length; i++) {
+		// The strip between two sections steps across on the side that lags, so a section with more
+		// vertices than its neighbor joins it with no gap. Each triangle faces up.
+		const [near, far] = [places[i] as number[], places[i + 1] as number[]];
+		let [n, f] = [0, 0];
+		while (n + 1 < near.length || f + 1 < far.length) {
+			const a = (starts[i] as number) + n;
+			const c = (starts[i + 1] as number) + f;
+			if ((near[n + 1] ?? 2) <= (far[f + 1] ?? 2)) {
+				b.indices.push(a, a + 1, c);
+				n++;
+			} else {
+				b.indices.push(a, c + 1, c);
+				f++;
+			}
 		}
+	}
 	return arrays(b);
 }
 
