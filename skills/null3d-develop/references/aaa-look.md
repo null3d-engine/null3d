@@ -132,7 +132,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Outlines | An object that the player points at or picks | `outline` (`api/post#outlines`) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` (`api/cameras#focal-length`) |
 | Film grain and an anamorphic streak | Moody scenes | Copy `guides/lens-kit` |
-| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow sine waves, under a quarter of a degree in all, and less with a lens longer than 50 mm. Keep the camera's place, so it never enters a wall, and keep the horizon level |
+| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow sine waves, under a tenth of a degree in all, and less with a lens longer than 50 mm. Leaves and thin lines flicker more, so compare it with the plain route. Keep the camera's place, so it never enters a wall, and keep the horizon level |
 
 The art of the scene decides two more effects of the lens. Color fringes at the edges suit damage and speed, and `guides/lens-kit` draws them. Dirt on the lens suits a camera that is part of the story, and it needs a custom effect (`api/post#custom-effects`).
 
