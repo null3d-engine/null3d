@@ -475,6 +475,15 @@ pub(crate) fn expand_level_keys(
     });
 }
 
+/// Takes the fade buckets out of `keys`, the result of [`expand_level_keys`], whose pipeline, for a
+/// draw key and a material, `lost` says can never be built. Their levels then switch at once.
+pub(crate) fn drop_lost_fades(
+    keys: &mut Vec<(BucketKey, u32)>,
+    mut lost: impl FnMut(DrawKey, u32) -> bool,
+) {
+    keys.retain(|(key, _)| !is_fade_key(key) || !lost(key.0, key.4));
+}
+
 /// The pipelines of the fade buckets that [`expand_level_keys`] would add to `keys`, its result,
 /// once the governed threshold makes measured levels fade, with the material of each. A recording
 /// of the shader list asks for them without a draw, since the device that records may never raise
