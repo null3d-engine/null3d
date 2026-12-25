@@ -1,6 +1,6 @@
 # D-206: The temporal resolve's second look, and the techniques that waited on it
 
-Status: decided by task M3-A11 from its own measurements. The engine's own paths pass on both GPU paths with MSAA and one sample. The six fixes that D-199 made test cases are built, and each has a test that fails without it. Against D-129's quality bar the resolve still loses, at every preset on both paths, so no preset turns it on. TAA, the many-lights prototype (M3-F3) and the temporal upscaler (M3-F10) are dropped from the presets with it ([D-179](D-179-technique-rulings.md), rulings 15, 16 and 24). A sketch may turn the temporal resolve on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)). The owner has ruled that the engine carries on without them as preset features, and no scene that ships depends on any of the three. Task: M3-A11.
+Status: decided by task M3-A11 from its own measurements. The engine's own paths pass on both GPU paths with MSAA and one sample. The six fixes that D-199 made test cases are built, and each has a test that fails without it. Against D-129's quality bar the resolve still loses while the camera moves, so no preset turns it on. TAA, the many-lights prototype (M3-F3) and the temporal upscaler (M3-F10) are dropped from the presets with it ([D-179](D-179-technique-rulings.md), rulings 15, 16 and 24). A sketch may turn the temporal resolve on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)). The owner has ruled that the engine carries on without them as preset features, and no scene that ships depends on any of the three. Task: M3-A11.
 
 Summary: The temporal resolve does not ship on any preset. It smears grass that moves by itself, and it draws softer than the presets. While the camera moves, it is farther from a 64-sample reference than they are. It neither cleans up thin rain nor reaches the fog. It adds 1.4 to 2.0 ms on WebGPU in the thin scene and 5.1 to 5.8 ms at WebGL2's Medium. TAA is dropped from the presets with the many lights and the temporal upscaler, and a sketch may turn it on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
 
@@ -24,7 +24,7 @@ A "no" keeps TAA out of the presets, and drops M3-F3's shipping and M3-F10, as [
 The prototype follows the shape that D-129 described, on the engine's real passes:
 
 - **Offsets.** The camera's projection moves by a part of a pixel each recorded frame, from the Halton sequence of bases 2 and 3 over eight samples.
-- **Reprojection.** The motion target gives each surface's own move since the last frame: its rest positions, instances, skin and morph. It carries a custom material's vertex offset that reads the frame's clock, the grass's wind among it ([D-140](D-140-motion-vectors.md)). The camera's part comes from the pixel's depth and the last frame's camera. Neither frame's offset counts in the lookup. The history averages frames whose offsets cancel over a few frames, so each of its pixels holds the light around its own middle, whatever offset the last frame had.
+- **Reprojection.** The motion target gives each surface's own move since the last frame: its rest positions, instances, skin and morph. It carries a custom material's vertex offset that reads the frame's clock, the grass's wind among it ([D-140](D-140-motion-vectors.md)). The camera's part comes from the pixel's depth and the last frame's camera. Neither frame's offset counts in the lookup. The history averages frames whose offsets nearly cancel over the eight. Their mean is 0.055 pixels off across and zero down. So each of its pixels holds the light close to its own middle, whatever offset the last frame had.
 - **History.** Two kept targets of 16-bit floats take turns by frame number. A copy writes the resolve's result into the history of this frame's parity.
 - **Rejection.** The history's alpha holds the distance of the nearest surface in the 3 x 3 pixels around, and a history from another distance is dropped ([Thin lines](#thin-lines)). Its color is clamped in YCoCg to a box around this frame's 3 x 3 neighborhood. A pixel keeps 90% of the history, less where the brightness changed much.
 - **Order.** The resolve runs after the opaque, transparent and subsurface passes and before the fog, the effects, depth of field, bloom and the final pass. The chain after it reads its target in place of the scene color. It reads a multisampled depth as it is on WebGPU, and the copy of one depth sample that WebGL2 keeps. It turns off the still-camera accumulation.
@@ -43,7 +43,7 @@ In code: `crates/null3d-render/src/taa.rs`, `crates/null3d-shaders/wgsl/taa.wgsl
 | The history scaled by the exposure ratio | A history written under one exposure matches this frame's colors | `taa-fixes.spec.ts`, the exposure case | The resolved mean is 88.8 against 80.6 on WebGPU and 89.1 against 80.8 on WebGL2; without the ratio, 66.4 and 66.7. The switch moves the frame 22.4 levels |
 | A transparency mask from the scene's alpha | A blended surface over the canvas lowers its history | `taa-fixes.spec.ts`, the alpha case | 24.4 levels of kept background without the mask on WebGPU and 24.3 on WebGL2; 7.1 with it on both paths |
 | An opaque-only color copy | A blended surface over an opaque surface is found by comparing this frame's color with the copy from before the blended pass | `taa-fixes.spec.ts`, the opaque case | 18.6 levels with the comparison against 30.8 without on WebGPU, and 18.8 against 30.9 on WebGL2 |
-| A cheaper phone path | One depth sample, four history taps, no transparency signals and no brightness weighting | `taa-fixes.spec.ts`, the phone case | The two paths differ by 0.85 levels on WebGPU and 0.77 on WebGL2; the mask moves the full path 10.26 and 10.02 levels and the phone path 0.00 |
+| A cheaper phone path | One depth sample of the pixel and one of each of its eight neighbors, nine in all, four history taps, no transparency signals and no brightness weighting | `taa-fixes.spec.ts`, the phone case | The two paths differ by 0.85 levels on WebGPU and 0.77 on WebGL2; the mask moves the full path 10.26 and 10.02 levels and the phone path 0.00 |
 
 The first two fixes are functions of the shader library, so their tests hold the functions rather than the resolve's use of them. The other four are measured through the resolve.
 
@@ -116,11 +116,13 @@ The resolve cuts the grass's shimmer with the camera moving. It cuts 10% to 43% 
 
 ### What fails, and by how much
 
+These are the faults of the resolve as M3-A11 measured it. [Thin lines](#thin-lines) gives the resolve as built.
+
 - **Shimmer:** the resolve adds it on the thin scene at every tier and camera. On the slow orbit it is 1.7 to 2.8 times the preset's, and on the brisk orbit 1.3 to 1.9 times. With a still camera the presets change nothing. The resolve changes 2.2 to 4.0 levels each frame on WebGPU, and 2.6 to 3.9 on WebGL2.
 - **Smear:** it rises at every tier with the camera moving. At High on WebGPU the slow orbit goes from 0.309 to 0.841, and the brisk orbit from 0.359 to 1.266. On WebGL2 at Medium the slow orbit goes from 0.306 to 0.687.
 - **Sharpness:** 1.15 to 1.54 of the reference against the presets' 1.36 to 1.65.
 - **Error:** worse in every one of the twelve preset-and-camera pairs on WebGPU, and in every pair on WebGL2.
-- **Still scenes:** the crawl that D-129 refused is still there. The presets draw exactly the same image every frame, and the resolve changes it each frame.
+- **Still scenes:** the crawl that D-129 refused was still there. The presets drew exactly the same image every frame, and the resolve changed it each frame. The built resolve cures most of it.
 - **The grass:** with the camera moving, the resolve cuts the shimmer 10% to 43% on WebGPU and 27% to 36% on WebGL2. It pays with a smear 1.8 to 3.3 times the preset's, and a sharpness of 0.72 to 0.94 against 1.12 to 1.29. The error rises at every tier. With a still camera it adds 0.6 to 0.9 levels of change each frame where the grass sways.
 
 ### Thin rain and the volumetric fog
@@ -142,7 +144,7 @@ The fog draws after the resolve, and its apply step reads the resolve's output. 
 
 The figures above are of the resolve as M3-A11 measured it. It had two faults that made thin lines crawl under a still camera and drew them beside their places.
 
-The first was the lookup. It took each frame's offset off the pixel's place and moved the history sample by the last frame's offset. It also counted the pixel's middle half a pixel too far. The history does not lie where the last frame's offset put it: it is an average whose offsets cancel. So each frame read the history beside its place and blurred it again.
+The first was the lookup. It took each frame's offset off the pixel's place and moved the history sample by the last frame's offset. It also counted the pixel's middle half a pixel too far. The history does not lie where the last frame's offset put it: it is an average whose offsets nearly cancel. So each frame read the history beside its place and blurred it again.
 
 The second was the rejection. A line thinner than a pixel and the ground behind it take turns in a pixel as the offset changes. Their distances differ, so the resolve dropped the history at each turn, and the pixel showed one frame's raw light. The nearest distance in the 3 x 3 pixels around stays the line's through those turns.
 
@@ -166,7 +168,17 @@ The quality figures at High on WebGPU, as shimmer / smear / sharpness / error:
 
 The thin rain above changes its picture less with the built resolve: from 14.339 to 12.216 levels per frame on WebGPU, and from 13.350 to 11.791 on WebGL2. The drops keep their light and their length. The brightest of each streak is 113.9 of 255, against 113.7 before the cures and 114.4 without the resolve. A streak is 4.1 pixels long, as before.
 
-Under a still camera the resolve is nearer to the reference than the preset. On an orbit it is still softer and smears more, so it stays off by default. The trail behind a turning camera keeps its size: 0.40 to 0.59 levels in `taa-motion.spec.ts`.
+Under a still camera the resolve is nearer to the reference than the preset. On an orbit it is still softer, smears more and lies farther from the reference, so it stays off by default.
+
+A second run drew the thin scene at High on WebGPU with the resolve before and after the two cures. The cures lower the error at each camera and raise the smear of the moving ones:
+
+| Camera | Error, before to built | Smear, before to built |
+| --- | --- | --- |
+| Still | 2.93 to 2.14 | None |
+| Slow orbit | 2.99 to 2.67 | 0.854 to 1.079 |
+| Brisk orbit | 3.00 to 2.81 | 1.268 to 1.458 |
+
+So the smear rises by 26% on the slow orbit and by 15% on the brisk one. The trail behind a turning camera shrinks. `taa-motion.spec.ts` gave 0.40 to 0.64 levels over two runs, and the second gave 1.28 to 1.83 without the cures.
 
 ### Cost, the light scenes
 
@@ -218,11 +230,11 @@ Five browser tests ran in Chrome on a Mac's GPU. Four ran on both paths with MSA
 
 ## Look
 
-The presets look better. The resolve trades their shimmer for a softness and a smear that the eye finds first. A still thin line crawls, the grass loses its edge, and the whole frame is softer. D-129's animated crops showed it most in the Creek's near grass. The figures here agree: sharpness falls and the distance from the reference rises wherever the resolve draws. The decision keeps the presets. No cost or schedule argues against them.
+The presets look better. The resolve trades their shimmer for a softness and a smear that the eye finds first. While the camera moves, the grass loses its edge and the whole frame is softer. A still thin line no longer crawls: its light changes by 8.3% from frame to frame, against 39.3% before the cures ([Thin lines](#thin-lines)). D-129's animated crops showed it most in the Creek's near grass. The figures here agree: sharpness falls wherever the resolve draws, and the distance from the reference rises while the camera moves. The decision keeps the presets. No cost or schedule argues against them.
 
 ## Decision
 
-1. **The temporal resolve does not ship on any preset.** On the thin scene it loses on shimmer, smear, sharpness and error at every tier on both paths. On the grass it cuts the shimmer 10% to 43% and loses on smear, sharpness and error. Its still camera crawls where the presets hold still. Its cost does not rescue it. It adds 1.4 to 2.0 ms on WebGPU in the thin scene. At WebGL2's Medium it adds 5.1 to 5.8 ms, on a 3.1 to 3.4 ms frame. The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn it on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)).
+1. **The temporal resolve does not ship on any preset.** While the camera moves, it loses on shimmer, smear, sharpness and error on the thin scene. On the grass it cuts the shimmer, and loses on smear, sharpness and error. Under a still camera at High on WebGPU, the built resolve lies nearer to the reference than the preset: its error is 2.127 against 2.255 on the thin scene. It is softer there, and the picture still changes a little from frame to frame, where the preset holds still. The other presets and WebGL2 have figures from before the cures alone. Its cost does not rescue it. It adds 1.4 to 2.0 ms on WebGPU in the thin scene. At WebGL2's Medium it adds 5.1 to 5.8 ms, on a 3.1 to 3.4 ms frame. The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn it on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)).
 2. **No preset defers it.** The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn the resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
 3. **M3-F3 does not ship.** The many-lights prototype is dropped with the resolve that its noise needed ([D-179](D-179-technique-rulings.md), ruling 15).
 4. **M3-F10 is dropped.** There is no temporal upscaler, and the governor's render scale with the final pass's scaling stays the phone speed path (ruling 16).

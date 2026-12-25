@@ -21,14 +21,15 @@
 //!
 //! The resolve finds where each pixel's surface lay in the last frame from two parts: the motion
 //! target gives the surface's own move, the grass's wind among it, and the pixel's depth and the
-//! last frame's camera give the camera's part. The history averages frames whose offsets cancel, so
-//! it holds the light around the middle of each pixel, and neither frame's offset counts in the
-//! lookup. The offsets follow the Halton sequence of bases 2
-//! and 3, eight frames long, as Unreal Engine's does.
+//! last frame's camera give the camera's part. The history averages frames whose offsets nearly
+//! cancel, so it holds the light close to the middle of each pixel, and neither frame's offset
+//! counts in the lookup. The offsets follow the Halton sequence of bases 2 and 3, eight frames long,
+//! as Unreal Engine's does.
 //!
-//! The phone path reads one depth sample where the scene's depth is multisampled, samples the
-//! history with four taps, and skips the transparency mask and the brightness weighting. It keeps
-//! the same pipelines, so turning it on builds nothing of its own.
+//! The phone path reads one depth sample of the pixel where the scene's depth is multisampled,
+//! samples the history with four taps, and skips the transparency mask and the brightness
+//! weighting. Both paths also read one depth sample of each neighbor. The phone path keeps the same
+//! pipelines, so turning it on builds nothing of its own.
 
 use null3d_gpu::drawlist::{
     DrawList, Op, address, buffer_usage as usage, compare, filter, format, layout as bind_layout,
@@ -69,8 +70,9 @@ pub struct Taa {
     /// True to move the projection by the sequence's offsets. False keeps it still, so the
     /// resolve only blends frames, for measuring what the offsets add.
     pub jitter: bool,
-    /// True for the phone path, which reads one depth sample, samples the history with four taps,
-    /// and skips the transparency mask and the brightness weighting.
+    /// True for the phone path, which reads one depth sample of the pixel and one of each neighbor,
+    /// samples the history with four taps, and skips the transparency mask and the brightness
+    /// weighting.
     pub phone: bool,
     /// The transparency signals that lower the history: see [`Reactive`].
     pub reactive: Reactive,
