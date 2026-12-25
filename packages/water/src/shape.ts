@@ -5,6 +5,7 @@
 // line and a width do not describe.
 
 import { math } from '@null3d/engine';
+import { error } from './error';
 import type { WaterLip } from './lip';
 import { RIVER_SEGMENT_FLOATS, startWaterMath, waterMath } from './math-wasm';
 import type { MeshDetail } from './mesh';
@@ -210,13 +211,6 @@ const RIVER_EDGE = 1.33;
 /** The depth profile across a river: full in the middle, falling to nothing at its edge. */
 function acrossDepth(across: number): number {
 	return 1 - math.smoothstep(across, 0.72, 1.32);
-}
-
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
 }
 
 /** The number of a setting, or an error that names it. */

@@ -6,6 +6,7 @@
 // frame only steps their emitters. `fall.ts` places the emitters along the fall's path.
 import type { ParticleWindField, ShaderOptions, SketchContext, Texture } from '@null3d/engine';
 import type { ParticleSystem, ParticleSystemOptions } from '@null3d/particles';
+import { error } from './error';
 import {
 	APRON,
 	checkFallSheet,
@@ -102,9 +103,9 @@ export interface WaterfallOptions extends WaterLip {
 	 */
 	readonly narrow?: number;
 	/**
-	 * How far upstream of the lip the fall's clear water starts, lying on the river's surface, in
-	 * meters. It thickens from nothing there to its own color at the edge. A long one hides the
-	 * river's bed before the edge. It is 0.4 by default.
+	 * How far upstream of the lip the fall's sheet lies on the river's surface, in meters. Its clear
+	 * water thickens from nothing at about 0.7 of that way to its own color at the edge. A long one
+	 * hides the river's bed before the edge. It is 0.4 by default.
 	 */
 	readonly apron?: number;
 	/**
@@ -195,13 +196,6 @@ export interface Waterfall {
 interface Emitter {
 	readonly system: ParticleSystem;
 	readonly rate: number;
-}
-
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
 }
 
 /** A spray or mist amount, or an error that says what it must be. */

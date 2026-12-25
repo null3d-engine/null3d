@@ -440,7 +440,7 @@ export default defineSketch(async (ctx) => {
 ```
 
 End the river's own surface at the lip. The river shows through the fall's first water, so its bed and
-its foam run on to the edge. Over the last 40 cm the fall's own clear water thickens from nothing and
+its foam run on to the edge. Over about the last 30 cm the fall's own clear water thickens from nothing and
 takes over. So the river and the fall meet without a seam.
 
 ### An uneven lip
@@ -462,7 +462,8 @@ const water = createWater(ctx, {
 const fall = await createWaterfall(ctx, { ...lip, halfWidth: 2.8, speed: 1.4, drop: 18 });
 ```
 
-A notch must be less deep than the river mesh's last `step`. Each point adds a vertex to the river's
+The lip may point aside from the river's end, and the river then ends on the slanted line. A notch, or the
+slant over the river's width, must stay short of the river mesh's last `step`. Each point adds a vertex to the river's
 end and two columns to the fall, so a dozen or two are enough.
 
 | Option | Takes | Default | What it sets |
@@ -476,7 +477,7 @@ end and two columns to the fall, so a dozen or two are enough.
 | `drop` | A number above 0, in meters | Required | How far the fall drops below the lip. A gathered stream thins into mist from about the middle of the drop, and a wide sheet over its last third |
 | `spread` | A number from 0 | 0.3 | How far each side of the sheet widens for each meter that the water falls, once it has fallen a few meters: while it still falls as a stream it spreads little, and lower down it opens into a veil. At 0.3 a creek 5 m wide that falls 13 m is about three quarters as wide as the creek halfway down, and half as wide again at its foot |
 | `narrow` | A number from 0 to below 1 | 0.75 | The share of the lip's width that the water draws in over its first meters. At 0.75 the water leaves a wide lip like a funnel and falls as one narrow stream, with bare rock on both sides. At 0.4 it falls as a band a little over half as wide as the lip. At 0.1 it falls as a curtain almost as wide as the lip, and `spread` then widens it toward the foot |
-| `apron` | A number above 0, in meters | 0.4 | How far up the river the fall's clear water starts, lying on the river's surface. It thickens from nothing there to `clearColor` at the edge. A long apron hides the river's bed before the edge |
+| `apron` | A number above 0, in meters | 0.4 | How far up the river the fall's sheet lies on the river's surface. Its clear water thickens from nothing at about 0.7 of that way to `clearColor` at the edge. A long apron hides the river's bed before the edge |
 | `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
 | `fadeDepth` | A number above 0, in meters | 2.5 | How far below `fadeBelow` the last of the water vanishes. At 2.5 the fall ends in a short, torn hem at the cloud's top. At 6 a tall fall melts slowly into the mist that climbs round its foot; set `fadeBelow` higher then, so the water is gone where the cloud starts |
 | `clearColor` | Linear red, green and blue | `[0.05, 0.075, 0.068]` | The color of the clear water that bends over the edge, before it turns white. The default is a dark gray green. Give it the color of the river above, and the river runs over the edge with no line between the two |

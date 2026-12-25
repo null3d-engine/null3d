@@ -862,8 +862,8 @@ the scene's spray light, not the cloud's, and drew a gray patch over the cloud's
 **The river runs on to the edge.** The fall's first water once covered the river: it wore the fall's
 own clear color, and coarse froth lay on it. From above that drew two faults, gray smears and an even
 teal that hid the bed. The parts were switched off one at a time in the Creek, and both faults were the
-fall's. So the fall now draws nothing over the river but the last 40 cm, where its clear water thickens
-from nothing. The river's own bed, color and foam show up to the edge. Past the edge a film with the
+fall's. So the fall now draws nothing over the river but about the last 30 cm, where its clear water
+thickens from nothing. The river's own bed, color and foam show up to the edge. Past the edge a film with the
 river's sheen gains body as the water bends down. Four kinds of foam threads before the edge were drawn
 first: marbled streaks, two nets of lace and straight hairs. Each read as a pattern laid on the water, and
 smooth water that slips over the sill looked right.
@@ -871,9 +871,12 @@ smooth water that slips over the sill looked right.
 **One line for both meshes.** The fall used to leave from an uneven line of its own, up to 35 cm past
 the lip, while the river ended on a straight one. Between the two lay a film with nothing under it. A
 `lipForm` now gives the line to both, as points across the water. Each mesh has a vertex at every
-point and at the lip's two ends, so the edges agree between the vertices too. The river's last strip joins a coarse
-section to the fine edge with no gap. The fall still swings out to its old uneven line over its first
-half meter, so it keeps its distance from the rock below.
+point and at the lip's two ends, so the edges agree between the vertices too. The fall still swings out
+to its old uneven line over its first half meter, so it keeps its distance from the rock below.
+
+A lip may point aside from the river's end. The river's points are then placed by how far across the lip
+they lie, not across the river. A straight row of vertices lies behind the notches, along the lip, and the last
+strip runs from it. Without that row, a steep notch in a slanted lip folded the strip over itself.
 
 - A function would let each mesh sample at places of its own, and the edges would part between them.
 - A cut in the river's shader would need the line in a texture or in uniforms, on each pixel.
