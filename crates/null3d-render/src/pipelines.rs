@@ -57,17 +57,8 @@ impl PipelineKey {
     pub fn clouded(self, on: bool) -> Option<Self> {
         let clouds = state_flags::CLOUD_SHADOWS_ONLY;
         if on {
-            let apart = permutation::CASTER | permutation::MOTION | permutation::PICK;
-            let plain = self.permutation & (permutation::RECEIVE_SHADOWS | apart) == 0;
-            let lit = crate::debug_view::shades_with_lights(self.template)
-                || matches!(
-                    self.template,
-                    template::SUBSURFACE
-                        | template::SUBSURFACE_MAPS
-                        | template::MOMENT_LIT
-                        | template::MOMENT_STANDARD_MAPS
-                );
-            (plain && lit).then_some(Self {
+            let plain = self.permutation & permutation::RECEIVE_SHADOWS == 0;
+            (plain && self.reflects_lights()).then_some(Self {
                 permutation: self.permutation | permutation::RECEIVE_SHADOWS,
                 state: self.state | clouds,
                 ..self
@@ -79,6 +70,51 @@ impl PipelineKey {
                 ..self
             })
         }
+    }
+
+    /// The key that draws the same objects once the objects' shadows are `on`, or off, while the
+    /// clouds' shadows are on where `clouds` says so. Like [`Self::clouded`], it gives none for a
+    /// pipeline that draws both ways.
+    pub fn with_object_shadows(self, on: bool, clouds: bool) -> Option<Self> {
+        let receives = permutation::RECEIVE_SHADOWS;
+        let clouds_only = state_flags::CLOUD_SHADOWS_ONLY;
+        let reads = self.permutation & receives != 0 && self.state & clouds_only == 0;
+        if reads == on || !self.reflects_lights() {
+            return None;
+        }
+        Some(if on {
+            Self {
+                permutation: self.permutation | receives,
+                state: self.state & !clouds_only,
+                ..self
+            }
+        } else if clouds {
+            Self {
+                state: self.state | clouds_only,
+                ..self
+            }
+        } else {
+            Self {
+                permutation: self.permutation & !receives,
+                ..self
+            }
+        })
+    }
+
+    /// True for a pipeline that shades its objects with the lights, so shadows can fall on them:
+    /// one of a lit pair, also in the skin pass, the moment layer and a depth pass that draws with
+    /// the pair's own template.
+    fn reflects_lights(&self) -> bool {
+        let apart = permutation::CASTER | permutation::MOTION | permutation::PICK;
+        self.permutation & apart == 0
+            && (crate::debug_view::shades_with_lights(self.template)
+                || matches!(
+                    self.template,
+                    template::SUBSURFACE
+                        | template::SUBSURFACE_MAPS
+                        | template::MOMENT_LIT
+                        | template::MOMENT_STANDARD_MAPS
+                ))
     }
 
     /// The key that draws the same objects with their parallax `on`, or off, for a pipeline whose
@@ -1610,6 +1646,39 @@ mod tests {
         assert!(cache.others_built(|key| key.clouded(true), 2));
         assert!(cache.others_built(|key| key.clouded(false), 2));
         assert_eq!(cache.keys().len(), 4);
+    }
+
+    #[test]
+    fn a_lit_pipeline_names_the_one_that_draws_it_without_the_objects_shadows() {
+        let key = |template, permutation, state| PipelineKey {
+            template,
+            permutation,
+            vertex_format: 0,
+            color_format: format::RGBA8_UNORM,
+            depth_format: format::DEPTH32_FLOAT,
+            samples: 1,
+            state,
+            bias: DepthBias::NONE,
+        };
+        let receives = permutation::RECEIVE_SHADOWS;
+        let clouds = state_flags::CLOUD_SHADOWS_ONLY;
+        for template in [template::INSTANCED_LIT, template::CUSTOM_FIRST] {
+            let plain = key(template, 0, 0);
+            let shadowed = key(template, receives, 0);
+            let clouded = key(template, receives, clouds);
+            assert_eq!(shadowed.with_object_shadows(false, false), Some(plain));
+            assert_eq!(shadowed.with_object_shadows(false, true), Some(clouded));
+            assert_eq!(plain.with_object_shadows(true, false), Some(shadowed));
+            assert_eq!(clouded.with_object_shadows(true, true), Some(shadowed));
+            // A pipeline that already draws the way asked for needs no other.
+            assert_eq!(shadowed.with_object_shadows(true, false), None);
+            assert_eq!(plain.with_object_shadows(false, false), None);
+            assert_eq!(clouded.with_object_shadows(false, true), None);
+            let caster = key(template, permutation::CASTER, 0);
+            assert_eq!(caster.with_object_shadows(true, false), None);
+        }
+        let unlit = key(template::INSTANCED_UNLIT, 0, 0);
+        assert_eq!(unlit.with_object_shadows(true, false), None);
     }
 
     #[test]

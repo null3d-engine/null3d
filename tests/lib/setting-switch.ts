@@ -23,8 +23,8 @@ export interface SettingSwitch {
 	to: Record<string, unknown>;
 	/** The names of the shader files that the change asks for, or none when the page has them. */
 	files?: RegExp;
-	/** The least share of the pixels that the change shows in. */
-	shows: number;
+	/** The least share of the pixels that the change shows in, or none where it may show in none. */
+	shows?: number;
 }
 
 /** The longest that a page may take, in ms, and a test with its two pages. */
@@ -136,7 +136,8 @@ export async function switchWithFilesHeld(
 	endRoutes(page);
 	expect(switched.tier).toBe(tier === 'compat' ? 'webgpu-compat' : tier);
 	const [before, after] = switched.drawn as [Buffer, Buffer];
-	expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
+	if (shows !== undefined)
+		expect(differentShare(after, before, CHANNEL), 'what the change shows').toBeGreaterThan(shows);
 
 	await page.goto(address({ ...from, ...to }));
 	const [still] = (await drawn(page)).drawn as [Buffer];

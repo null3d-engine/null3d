@@ -1570,7 +1570,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |slot, key| skins.sorted_pipeline(slot, key),
                 weighted,
                 moment,
@@ -1589,7 +1588,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
@@ -1612,7 +1610,6 @@ impl CpuCulledRenderer {
                     input.batches,
                     place,
                     RESIDENT,
-                    shadows.any(),
                     |slot, key| skins.sorted_pipeline(slot, key),
                     None,
                     None,
@@ -2650,7 +2647,7 @@ impl CpuCulledRenderer {
                     streamed,
                 },
             )?;
-            let shadowed = self.layouts_shadowed.any();
+            let shadowed = self.settings.object_shading();
             if self.shadow.is_none() && self.cascades_held && shadowed {
                 // Receivers of point and spot light shadows read the cascades too: none now.
                 let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
@@ -3492,6 +3489,11 @@ impl FrameBuilder for CpuCulledRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let shadows_switched = self.settings.update_object_shading(
+            &mut self.pipelines,
+            shadows.any(),
+            input.pipelines_built,
+        );
         let parallax_switched = self
             .settings
             .update_parallax(&mut self.pipelines, input.pipelines_built);
@@ -3503,6 +3505,7 @@ impl FrameBuilder for CpuCulledRenderer {
         };
         let objects_changed = particles_changed
             || clouds_switched
+            || shadows_switched
             || parallax_switched
             || input.structure_changed
             || !self.layout.built
