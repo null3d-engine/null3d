@@ -44,6 +44,8 @@ struct Uniforms {
     windRipple: f32,
     // How hard rain falls on the surface, from 0 for none to 1 for a downpour.
     rain: f32,
+    // The rate for each meter at which the water takes each color out of the light.
+    absorption: vec3f,
 }
 
 // The mirrored view of the scene above the water, which the reflection pass draws.
@@ -1231,6 +1233,9 @@ fn edge_foam(depth: f32, lift: f32, speed: f32, flecks: f32, change: f32, span: 
     return (1.0 - smoothstep(0.0, EDGE_FOAM_DEPTH, depth)) * max(washed, rubbed) * min(pixels, 1.0);
 }
 
+/// The depth of water, in meters, that the bend of the view nears as the bed falls away.
+const BEND_DEPTH: f32 = 0.3;
+
 /// The meters that a pixel covers where thin foam's lace has given way to its mean.
 const LACE_FAR: f32 = 0.06;
 
@@ -1336,7 +1341,11 @@ fn surface(input: SurfaceInput) -> Surface {
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
-    s.thickness = max(mix(depth, gap, material.viewPath * grazing), 0.02);
+    let colored = mix(depth, gap, material.viewPath * grazing);
+    // The bend follows the nearer of the bed and what stands before it, so it ends at every waterline,
+    // and it levels off with depth. A long bend would land on stones and boats from far around, and
+    // draw their outlines a second time.
+    let bent = BEND_DEPTH * (1.0 - exp(-min(depth, gap * abs(input.viewDirection.y)) / BEND_DEPTH));
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
@@ -1448,7 +1457,10 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = mix(s.baseColor, white, foam);
     s.baseColor = mix(s.baseColor, FOAM_MILK, 0.7 * milk * (1.0 - foam));
     // Milky water lets no light through from far down, so a stone on the bed draws no outline in it.
-    s.thickness = mix(s.thickness, MILK_DEPTH, milk);
+    let through = mix(colored, MILK_DEPTH, milk);
+    s.thickness = clamp(bent, 0.02, max(through, 0.02));
+    // The light takes the color of its whole way, past the part that bends the view.
+    s.transmissionColor = s.baseColor * exp(-material.absorption * max(through - s.thickness, 0.0));
     milk *= 0.4;
     // Foam scatters what falls on it, so no mirror and no glint shows on it close to the camera.
     s.roughness = mix(s.roughness, mix(0.6, 1.0, matte), foam);
@@ -1468,6 +1480,7 @@ fn surface(input: SurfaceInput) -> Surface {
         s.thickness = 0.05;
         s.transmission = mix(0.8, 1.0, window) * (1.0 - 0.9 * foam);
         s.baseColor = mix(vec3f(0.08, 0.16, 0.15), s.baseColor, window);
+        s.transmissionColor = s.baseColor;
         s.alpha = 1.0;
         return s;
     }

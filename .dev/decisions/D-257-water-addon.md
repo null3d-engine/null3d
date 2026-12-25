@@ -430,6 +430,29 @@ One surface color cannot do this. The engine tints the light that passes through
 - The water takes its depth from the ray's fall, which is exact in the middle of the view and a little short toward the edges.
 - `tests/image/ocean-body.spec.ts` checks every depth from 1 to 40 m over an even slope, on the three GPU paths. It also limits how hard each color bends on the screen from sand to deep blue. Over 0.2 and 0.5 m of water, it holds every pixel of a foaming sea between the clear water and thick foam.
 
+### The bend of the view levels off
+
+The surface bends the view of the bed. The engine reads a copy of the solid scene where the bent
+line of sight ends, and that copy holds only what the camera sees. The bend took the whole depth.
+Over a deep bed the line then landed on a stone from far around. The engine puts back the straight
+view at such a pixel, so the stone's outline showed a second time, and a round stone looked torn.
+
+The bend `b` now levels off with the depth `d`: `b = 0.3 * (1 - exp(-d / 0.3))`, in meters. The light
+still takes the color of the whole depth. In a river `d` is the smaller of the bed's depth and the
+gap to what stands before the bed. So the bend ends at every waterline, with no read of its own.
+
+| Option for a river | Verdict |
+| --- | --- |
+| Stop the ray where it meets the scene | Rejected: the edges of stones repeat behind them |
+| Choose the straight or the bent view pixel by pixel | Rejected: round boulders tear |
+| Fade from one to the other by the gap where the ray lands | Rejected: no visible gain over the limit |
+| A smooth limit on the bend | Chosen: it holds no hard choice |
+
+- A very faint line stays near a tall stone, where the bend still lands on it. The bend moved the
+  view up to 70 pixels in the test scene, and now moves it 16.
+- `tests/image/water-stones.spec.ts` draws two striped boxes in a river. Each stripe must show once,
+  in order, between its straight and its bent place.
+
 ## Caustics seen low across the water
 
 The caustics' ridges are about 7 mm wide at their sharpest, a power of 14 over the ridge noise. A

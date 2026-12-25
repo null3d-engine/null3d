@@ -414,6 +414,21 @@ describe('the bed that the water reads', () => {
 		water.destroy();
 	});
 
+	it('gives the surface the rate at which the tint takes each color out', () => {
+		const context = fakeContext('medium');
+		const water = waterOn(context, {
+			shapes: BEDDED,
+			bed: 'shape',
+			material: { attenuationColor: [0.5, 0.25, 1], attenuationDistance: 2 },
+		} as Partial<WaterOptions>);
+		const { uniforms } = context.shaderOptions.at(-1) as { uniforms: { absorption: number[] } };
+		// Half of the red is gone after two meters, a quarter of the green is left, and all of the blue.
+		expect(uniforms.absorption[0]).toBeCloseTo(Math.LN2 / 2, 6);
+		expect(uniforms.absorption[1]).toBeCloseTo(Math.LN2, 6);
+		expect(uniforms.absorption[2]).toBeCloseTo(0, 6);
+		water.destroy();
+	});
+
 	it('leaves the scene’s depth alone by default', () => {
 		const context = fakeContext('medium');
 		const water = waterOn(context, { shapes: BEDDED } as Partial<WaterOptions>);
