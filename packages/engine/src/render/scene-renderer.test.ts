@@ -326,6 +326,27 @@ describe('FrameReplay', () => {
 		expect(waits).toEqual([true, true, false, false]);
 	});
 
+	it('waits for new versions of what is drawn only until a frame of the wait has drawn', () => {
+		const { slots, backend, replay } = setup();
+		const waits: (boolean | undefined)[] = [];
+		(backend as { compileStep?: () => void }).compileStep = () =>
+			waits.push((backend as { waitForReplacements?: boolean }).waitForReplacements);
+		// Hidden objects' programs build on, so the wait itself lasts through every frame here.
+		Object.defineProperty(backend, 'holding', { value: false });
+		backend.building = true;
+		replay.prepare(1);
+		replay.replay(1, false);
+		replay.prepare(2);
+		replay.replay(2);
+		replay.prepare(3);
+		replay.replay(3);
+		Atomics.store(slots, Slot.PipelineHold, 4);
+		replay.prepare(4);
+		replay.replay(4);
+		replay.prepare(5);
+		expect(waits).toEqual([true, true, false, true, false]);
+	});
+
 	it('holds again for each new change, and never for the same one twice', () => {
 		const { slots, backend, replay } = setup();
 		replay.prepare(1);
