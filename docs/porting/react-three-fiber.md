@@ -223,7 +223,7 @@ Some parts behave differently:
 
 ## Adaptive quality
 
-drei's `<PerformanceMonitor>`, `<AdaptiveDpr>` and `<AdaptiveEvents>` measure the frame rate on the main thread, and the app lowers the pixel ratio. null3D has this built in. Its frame-budget governor runs in the engine, with no component. It is on by default on phones and tablets. It is off on desktops, so a desktop keeps the picture that the preset check settled on. To match an app that adapts on every device, call `quality.set({ governor: true })` in the setup ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor)). Remove the drei components, and do not build your own frame timer, because it would fight the governor.
+drei's `<PerformanceMonitor>`, `<AdaptiveDpr>` and `<AdaptiveEvents>` measure the frame rate on the main thread, and the app lowers the pixel ratio. null3D has this built in. Its frame-budget governor runs in the engine, with no component. It is on by default on phones and tablets. It is off on desktops, so a desktop keeps the picture that the calibration settled on. To match an app that adapts on every device, call `quality.set({ governor: true })` in the setup ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor)). Remove the drei components, and do not build your own frame timer, because it would fight the governor.
 
 | drei | null3D |
 | --- | --- |

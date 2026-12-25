@@ -43,6 +43,16 @@ export function threadRoles(mode: {
 	return threads;
 }
 
+/**
+ * True where one of the engine's `threads`, each with the roles that it runs as `threadRoles` gives
+ * them, runs both the sketch's step and the frame's draw.
+ */
+export function stepSharesDraw(threads: Iterable<readonly [string, readonly number[]]>): boolean {
+	for (const [, roles] of threads)
+		if (roles.includes(Role.Sketch) && roles.includes(Role.Render)) return true;
+	return false;
+}
+
 export const PHASE_NAMES = [
 	'update',
 	'commands',
@@ -91,6 +101,19 @@ export const GPU_TIMED_PASSES = PHASE_NAMES.length - 1;
 
 /** A GPU record's time for a part of the frame that the browser gave no timestamps for. */
 export const UNTIMED = -1;
+
+/** The ms by which a GPU timer's span may pass the wall time it fits in, for the clocks' rounding. */
+const GPU_SPAN_SLACK_MS = 2;
+
+/**
+ * True when a frame's GPU time, `gpuMs`, fits in `wallMs`, the wall time from before the GPU could
+ * begin the frame's work until the news that it had ended. A longer time cannot be the frame's, such
+ * as a span from a timestamp that the GPU left from an earlier frame, so the timer counts that frame
+ * as untimed.
+ */
+export function gpuTimeFits(gpuMs: number, wallMs: number): boolean {
+	return gpuMs <= wallMs + GPU_SPAN_SLACK_MS;
+}
 
 /** Records each ring holds: several seconds of frames, far longer than the page waits between drains. */
 export const RING_RECORDS = 1024;
@@ -207,7 +230,7 @@ export const DRAWING_STEPS = [
 export type DrawingStep = (typeof DRAWING_STEPS)[number];
 
 /**
- * Float64 index of the epoch time, in ms, at which the latest preset check or calibration began to
+ * Float64 index of the epoch time, in ms, at which the latest calibration began to
  * measure, or 0 before the first. That is when its wait for the scene ends: once the scene has
  * settled, or once the wait's time limit passes. A calibration can end there for a scene that still
  * loads, and then measures nothing.
@@ -216,11 +239,27 @@ const CHECK_MEASURES = TEXTURES_RESIDENT + 1;
 /** Float64 index of the epoch time of the first step of the start of the thread that draws. */
 const DRAWING_START = CHECK_MEASURES + 1;
 /**
+ * Float64 index of the report delay, in ms: the time from the submit of work that asks the GPU for
+ * nothing to the thread that draws learning that it is finished, or 0 before the thread measured
+ * it. Every GPU delay that the engine reads holds it, however little the frame asks of the GPU.
+ */
+const REPORT_MS = DRAWING_START + DRAWING_STEPS.length;
+/**
  * Float64 index of the number of draws that the first frame skipped because their pipelines were
  * still building.
  */
-const FIRST_FRAME_SKIPPED = DRAWING_START + DRAWING_STEPS.length;
-const HEADER_WORDS = 2 * (FIRST_FRAME_SKIPPED + 1);
+const FIRST_FRAME_SKIPPED = REPORT_MS + 1;
+/**
+ * Int32 word of the readers that want the GPU's frame times alone, such as the watch for lasting
+ * headroom: the GPU timer runs for them, while the other costly figures stay off.
+ */
+const GPU_TIMES = 2 * (FIRST_FRAME_SKIPPED + 1);
+/**
+ * Int32 word of the readers that want the GPU timer on every frame, such as a calibration's round,
+ * whose short window would hold too few of the sampled frames.
+ */
+const GPU_EVERY = GPU_TIMES + 1;
+const HEADER_WORDS = GPU_TIMES + 2;
 const WRITTEN = HEADER_WORDS;
 
 function recordsStart(rings: number): number {
@@ -287,6 +326,40 @@ export function sampleFrames(buffer: ArrayBufferLike, on: boolean): void {
 	sample(header, FIGURES, on);
 }
 
+/**
+ * Turns the GPU's frame times on or off for one reader that wants them alone. With `everyFrame`,
+ * the timer times every frame while the reader wants it, not one in `SAMPLED_EVERY`.
+ */
+export function sampleGpuTimes(buffer: ArrayBufferLike, on: boolean, everyFrame = false): void {
+	const header = new Int32Array(buffer, 0, HEADER_WORDS);
+	sample(header, GPU_TIMES, on);
+	if (everyFrame) sample(header, GPU_EVERY, on);
+}
+
+/**
+ * The most of a frame budget, in percent, that the report delay may take from each frame's delay. A
+ * measure that a busy thread lengthened would show the GPU room that it lacks; this bounds the
+ * error.
+ */
+export const REPORT_BUDGET_PERCENT = 10;
+
+/** The report delay that readers take from each frame's delay, for a frame budget of `budgetMs`. */
+export function reportWithin(reportMs: number, budgetMs: number): number {
+	const most = (budgetMs * REPORT_BUDGET_PERCENT) / 100;
+	return reportMs < most ? reportMs : most;
+}
+
+/**
+ * The GPU delay of a window's sums, in ms in all: their busy time less the report delay of each
+ * frame, within its share of the frame budget of `budgetMs`, at least 0. That leaves the time the
+ * frames waited for the GPU.
+ */
+export function gpuDelaySumMs(sums: Float64Array, reportMs: number, budgetMs: number): number {
+	const report = reportWithin(reportMs, budgetMs);
+	const delay = (sums[SUM_BUSY_MS] as number) - (sums[SUM_RECORDS] as number) * report;
+	return delay > 0 ? delay : 0;
+}
+
 /** Adds a reader to one of the header's counts of readers, or takes one away. */
 function sample(header: Int32Array, word: number, on: boolean): void {
 	if (on) Atomics.add(header, word, 1);
@@ -350,7 +423,7 @@ export function refreshRate(buffer: ArrayBufferLike): number {
 }
 
 /**
- * Records that a preset check or a calibration begins to measure, at the end of its wait for the
+ * Records that a calibration begins to measure, at the end of its wait for the
  * scene: once the scene has settled, or once the wait's time limit passes. A test page waits for
  * it, to act while the check measures.
  */
@@ -359,7 +432,7 @@ export function markCheckMeasures(buffer: ArrayBufferLike): void {
 		performance.timeOrigin + performance.now();
 }
 
-/** The epoch time at which the latest preset check or calibration began to measure, or 0 before. */
+/** The epoch time at which the latest calibration began to measure, or 0 before. */
 export function checkMeasuresAt(buffer: ArrayBufferLike): number {
 	return new Float64Array(buffer, 0, HEADER_WORDS / 2)[CHECK_MEASURES] as number;
 }
@@ -389,6 +462,25 @@ export class FrameRecorder {
 	 */
 	get measuring(): boolean {
 		return Atomics.load(this.views.header, MEASURING) !== 0;
+	}
+
+	/** True while any reader samples, or a reader wants the GPU's frame times alone. */
+	get timesGpu(): boolean {
+		const { header } = this.views;
+		return Atomics.load(header, MEASURING) !== 0 || Atomics.load(header, GPU_TIMES) !== 0;
+	}
+
+	/** True while a reader wants the GPU timer on every frame. */
+	get timesEveryFrame(): boolean {
+		return Atomics.load(this.views.header, GPU_EVERY) !== 0;
+	}
+
+	/**
+	 * True when the GPU timer times the drawn frame whose count from 0 is `drawn`: while a reader
+	 * wants GPU times, every frame where a reader asks for every one, else one in `every`.
+	 */
+	timesFrame(drawn: number, every: number): boolean {
+		return this.timesGpu && drawn % (this.timesEveryFrame ? 1 : every) === 0;
 	}
 
 	/**
@@ -516,6 +608,16 @@ export class FrameRecorder {
 	/** Records the display's refresh rate, which the thread that draws measures. */
 	setRefreshHz(hz: number): void {
 		this.views.times[REFRESH_HZ] = hz;
+	}
+
+	/** The report delay in ms that the thread that draws published, or 0 before it measured one. */
+	get reportMs(): number {
+		return this.views.times[REPORT_MS] as number;
+	}
+
+	/** Records the report delay, in ms, which the thread that draws measures. */
+	setReportMs(ms: number): void {
+		this.views.times[REPORT_MS] = ms;
 	}
 
 	/** Publishes a memory figure by its `MemoryFigure` place, for the frame figures on any thread. */
@@ -787,6 +889,11 @@ export class MetricsReader {
 		return this.views.times[REFRESH_HZ] as number;
 	}
 
+	/** The report delay in ms, or 0 before the thread that draws has measured it. */
+	get reportMs(): number {
+		return this.views.times[REPORT_MS] as number;
+	}
+
 	/**
 	 * Keeps the records that the rings still hold, without turning the costly timing on: the frames
 	 * of a hold, which the engine stepped before the page could read them.
@@ -898,6 +1005,14 @@ export class RefreshRate {
 	get hz(): number {
 		return this.times[REFRESH_HZ] as number;
 	}
+
+	/**
+	 * The report delay in ms, or 0 before the thread that draws has measured it: the part of each
+	 * GPU delay that is no wait for the GPU.
+	 */
+	get reportMs(): number {
+		return this.times[REPORT_MS] as number;
+	}
 }
 
 /**
@@ -937,6 +1052,10 @@ export class RingSums {
 	 * spanned a gap. The sums leave them out, apart from the longest busy time.
 	 */
 	spans = 0;
+	/** A busy time in ms past which a record of the sums counts in `late`; none by default. */
+	lateMs = Number.POSITIVE_INFINITY;
+	/** The window's records, of those that the sums hold, whose busy time passed `lateMs`. */
+	late = 0;
 	private readonly views: MetricsViews;
 	private next: number;
 	/** The greatest common divisor of `stepCounter`'s values over the records added, or 0. */
@@ -1019,6 +1138,7 @@ export class RingSums {
 			}
 			sums[SUM_RECORDS] = (sums[SUM_RECORDS] as number) + 1;
 			sums[SUM_BUSY_MS] = (sums[SUM_BUSY_MS] as number) + busy;
+			if (busy > this.lateMs) this.late++;
 			sums[SUM_INTERVAL_MS] = (sums[SUM_INTERVAL_MS] as number) + interval;
 			if (detail)
 				for (let k = 0; k < DETAIL_VALUES; k++)
@@ -1036,6 +1156,7 @@ export class RingSums {
 		this.laterRecords = 0;
 		this.laterSums = 0;
 		this.spans = 0;
+		this.late = 0;
 		this.step = 0;
 	}
 }
