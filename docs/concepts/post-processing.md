@@ -381,6 +381,7 @@ The [post-processing API](../api/post.md#ambient-occlusion) lists the settings a
 
 - It darkens only the ambient light, and the light that light maps add. Direct light and highlights keep their strength, so a surface in the sun keeps its sunlight in a corner, as in the real world.
 - Blended objects draw over the surfaces that ambient occlusion saw, so they take none.
+- A thin object far away, such as a blade of grass, covers only a texel or two. The horizon step cannot know which way that surface faces, so the texel takes the mean occlusion of the surfaces around it where that is brighter. Without this, short grass on open ground stands in dark dots. The floor of a narrow gap lies below the surfaces around it, so it keeps its shade.
 - The depth prepass leaves out masked surfaces and levels of detail while they fade, so ambient occlusion may see only what lies behind them. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
 
 ### Where ambient occlusion draws
