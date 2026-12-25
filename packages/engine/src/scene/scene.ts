@@ -6149,7 +6149,9 @@ export class Scene implements ViewHolder {
 				`${call}() got the intensity unit ${JSON.stringify(intensityUnit)}, and this light takes only '${LIGHT_UNITS[type]}'.`,
 			);
 		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
-		if (DEV && area) this.core.checkLeftOut('area_lights', call);
+		if (area) this.core.useLighting('area_lights', call);
+		else if (type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT)
+			this.core.useLighting('local_lights', call);
 		const directional = type === C.LIGHT_KIND_DIRECTIONAL;
 		const castShadows = options.castShadows === true;
 		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
@@ -6423,7 +6425,7 @@ export class Scene implements ViewHolder {
 	 * environment that was destroyed.
 	 */
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void {
-		if (DEV && environment) this.core.checkLeftOut('environment', 'scene.setEnvironment');
+		if (environment) this.core.useLighting('environment', 'scene.setEnvironment');
 		this.sceneEnvironment ??= new SceneEnvironment(this.core);
 		const lit = this.sceneEnvironment.lights;
 		this.sceneEnvironment.set(environment, options);
@@ -6447,7 +6449,7 @@ export class Scene implements ViewHolder {
 	 * lie below its max, and E1213 for an option that probes do not take.
 	 */
 	createReflectionProbe(options: ReflectionProbeOptions): ReflectionProbe {
-		if (DEV) this.core.checkLeftOut('environment', 'scene.createReflectionProbe');
+		this.core.useLighting('probes', 'scene.createReflectionProbe');
 		this.reflectionProbes ??= new ReflectionProbes(
 			this.core,
 			this.probeHost ?? { sendGenerator: () => {}, floatTargets: true, time: this.time },
@@ -6485,7 +6487,7 @@ export class Scene implements ViewHolder {
 	 * something that is not a texture, and E1101 for a texture that was destroyed.
 	 */
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
-		if (DEV && grid) this.core.checkLeftOut('environment', 'scene.setLightProbeGrid');
+		if (grid) this.core.useLighting('probes', 'scene.setLightProbeGrid');
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
 		this.lightingEdits++;
