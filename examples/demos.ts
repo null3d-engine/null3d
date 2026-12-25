@@ -198,9 +198,10 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
-		// Its fireflies are particles, its water mirrors the sky in a pass of its own, and every
-		// control and preset keeps to the sun, the sky's light, the environment and ambient occlusion.
-		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
+		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
+		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
+		// the screen shows.
+		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
 		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
 		// while the machine runs other work.

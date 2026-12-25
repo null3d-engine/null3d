@@ -49,7 +49,7 @@ describe('leaving lighting out of a shader', () => {
 			environment_radiance: 'vec3<f32>',
 			environment_irradiance: 'vec3<f32>',
 			probe_light: 'ProbeLight',
-			probe_grid_irradiance: 'vec3<f32>',
+			probe_grid_light: 'GridLight',
 			probe_surrounding: 'Surrounding',
 			screen_reflection: 'vec4<f32>',
 			screen_read: 'ScreenRead',
