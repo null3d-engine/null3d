@@ -4347,6 +4347,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			// page to pass. Both take the 8-bit path that the demo's own start takes.
 			...(demo.hdr === false ? ['hdr=off'] : []),
 			...(demo.momentTransparency ? ['moments=on'] : []),
+			...(demo.leaveOut ? [`leave-out=${demo.leaveOut.join(',')}`] : []),
 		];
 		return {
 			name: `demo-${demo.name}`,
