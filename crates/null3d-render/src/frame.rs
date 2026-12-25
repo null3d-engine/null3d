@@ -322,6 +322,10 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline has taken over from the old one since the last frame
+    /// recorded, as a lit one does when the soft edges of the sun's shadow arrive. The list stays
+    /// the same, and what it draws changes, so a still view starts its accumulation again.
+    pub pipelines_replaced: bool,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -345,13 +349,15 @@ impl FrameInput<'_> {
 /// path through the scene's structure and no instance batch row. An object that a dynamic update
 /// recomputed but that holds its pose did not change. The still-camera accumulation then
 /// compares the list and the arena to decide whether the frame changed at all (see
-/// [`crate::still`]). `enabled` is false where the page turns the accumulation off, such as in hold
+/// [`crate::still`]). A new version of a pipeline draws another picture from the same list, so it
+/// counts as a change too. `enabled` is false where the page turns the accumulation off, such as in hold
 /// mode and the image tests. A frame that loads only never settles, as it blends nothing into the
 /// history that it would count.
 pub(crate) fn settled(input: &FrameInput<'_>, enabled: bool) -> bool {
     enabled
         && input.draws
         && !input.structure_changed
+        && !input.pipelines_replaced
         && !input.scene.rows_changed().any()
         && !input.batches.changed()
 }
@@ -2301,8 +2307,8 @@ impl SceneSettings {
     }
 
     /// True when a custom effect, a group of joined effects, the fold into the final pass, a view's
-    /// full-screen pass or the custom tone curve draws with pipelines of `template`. A compute
-    /// pass's fragment form on WebGL2 is a full-screen pass of its view.
+    /// full-screen pass, the custom tone curve or the layer over the sky draws with pipelines of
+    /// `template`. A compute pass's fragment form on WebGL2 is a full-screen pass of its view.
     fn post_uses_template(&self, template: u32) -> bool {
         let joins = &self.effect_joins;
         self.effects
@@ -2314,6 +2320,9 @@ impl SceneSettings {
             || self
                 .tone_curve
                 .is_some_and(|curve| (curve..curve + 2).contains(&template))
+            || self
+                .sky_layer
+                .is_some_and(|layer| layer.template == template)
     }
 
     /// The sketch time and the seconds since the frame before.
@@ -3026,11 +3035,13 @@ impl SceneSettings {
         self.cloud_shadows().filter(|_| self.cloud_shading)
     }
 
-    /// How much of the light that the clouds scatter down the scene's environment gives back, from 0
-    /// to 1, which their shadows leave out.
-    pub(crate) fn clouds_in_sky_light(&self) -> f32 {
+    /// How much of the light that the clouds over a place `height` kilometres above the ground scatter
+    /// down the scene's environment gives back, from 0 to 1, which their shadows leave out.
+    pub(crate) fn clouds_in_sky_light(&self, height: f32) -> f32 {
         self.environment.map_or(0.0, |environment| {
-            let held = self.sky_maps.mean_of(environment.texture, scattered_in);
+            let held = self
+                .sky_maps
+                .mean_of(environment.texture, |sky| scattered_in(sky, height));
             held.unwrap_or(0.0) * environment.intensity.clamp(0.0, 1.0)
         })
     }
@@ -3088,8 +3099,14 @@ impl SceneSettings {
                 if let Some(shadows) = self.drawn_cloud_shadows() {
                     let [x, y, z, _] = self.sun_direction();
                     let clouded = self.clouded_sky();
-                    let scattered = self.clouds_in_sky_light();
-                    let left = sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered);
+                    let sun = [-x, -y, -z];
+                    // The grid's lowest probes stand at the ground whose light it bounces.
+                    let ground = clouded.unwrap_or_default().height_of(grid.origin[1]);
+                    // As in the shadow map, clouds of the scene's own stand for all that the sky draws.
+                    let from = if shadows.own.is_some() { 0.0 } else { ground };
+                    let scattered = self.clouds_in_sky_light(from);
+                    let marched = self.cloud_steps() > 0;
+                    let left = sun_left(shadows, clouded.as_ref(), sun, ground, scattered, marched);
                     for value in &mut suns[0].1[..3] {
                         *value *= left;
                     }
@@ -4002,8 +4019,8 @@ impl SceneSettings {
         let count = self.materials.len();
         if self.materials.take_destroyed() {
             let (materials, post) = (&self.materials, &*self);
-            // Effects, their joined shaders and the tone curve take templates of the same range
-            // as custom materials, so a template that they use stays.
+            // Effects, their joined shaders, the tone curve and the layer over the sky take
+            // templates of the same range as custom materials, so a template that they use stays.
             pipelines.release(|template| {
                 materials.custom_template_unused(template) && !post.post_uses_template(template)
             });
