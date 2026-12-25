@@ -44,6 +44,26 @@ const MOST_COVER = 0.1;
 /** The most of the card that may change for one degree of the camera's way. */
 const MOST_CHANGE = 0.06;
 
+/** The most that a card's own cast may change its light, as a share of it. */
+const MOST_OWN_SHADE = 0.02;
+/** The most light that may reach a card behind a wall, as a share of the light without the wall. */
+const MOST_BEHIND_WALL = 0.02;
+/**
+ * The most that a hand-over may leave the range between its mesh's light and its card's, as a share
+ * of the brighter one. While both draw, each takes some of the other's cast, so the light dips below
+ * the mesh's by about 8% under a low sun. That dip is the same for a card that shades itself, and
+ * such a card dips by about 15% under a high sun. The limit lies between the two, two points above
+ * the low sun's dip.
+ */
+const MOST_PUMP = 0.1;
+/** The ways that a surface reads the sun's shadow: near and far cascades, hard and soft edges. */
+const LOOKUPS: Record<string, string> = {
+	hard: 'show=shade',
+	soft: 'show=shade&soft=on',
+	far: 'show=shade&cascades=4&reach=600',
+	'far soft': 'show=shade&cascades=4&reach=600&soft=on',
+};
+
 /** The page's picture with these switches. */
 async function drawn(page: Page, gpu: string, switches: string) {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/impostor-outline-sketch.ts?${switches}`);
@@ -107,6 +127,14 @@ async function area(page: Page, gpu: string, switches: string): Promise<number> 
 	}
 	expect(sum).toBeGreaterThan(300);
 	return sum;
+}
+
+/** The light of the page's picture with these switches, added up and in linear steps of 255. */
+async function brightness(page: Page, gpu: string, switches: string): Promise<number> {
+	const { pixels, width, height } = await drawn(page, gpu, switches);
+	let sum = 0;
+	for (let at = 0; at < pixels.length; at += 4) sum += ((pixels[at] as number) / 255) ** 2.2;
+	return (255 * 100 * sum) / (width * height);
 }
 
 /** The pixels that the tree, or its shadow, covers in the page with these switches. */
@@ -275,6 +303,47 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			);
 			expect(card.dots).toBeLessThan(MOST_DOTS);
 			expect(differs(card, mesh)).toBeLessThan(MOST_SHADOW);
+		}
+	});
+
+	test(`impostor-outline: a card does not shade itself on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 4);
+		const failed: string[] = [];
+		for (const [name, lookup] of Object.entries(LOOKUPS))
+			for (const shape of ['cone', 'leafy'])
+				for (const sun of [5, 49]) {
+					const switches = `shape=${shape}&el=4&az=33&sunel=${sun}&${lookup}`;
+					const lit = await brightness(page, gpu, `${switches}&cast=off`);
+					const own = (await brightness(page, gpu, switches)) / lit;
+					// A wall just outside the tree, between it and the sun, shades all of the card.
+					const wall = (await brightness(page, gpu, `${switches}&wall=12`)) / lit;
+					console.log(
+						`OUTLINE ${gpu} shade ${name} ${shape} sun ${sun}: own cast ${own.toFixed(3)}, wall ${wall.toFixed(3)}`,
+					);
+					if (Math.abs(1 - own) > MOST_OWN_SHADE || wall > MOST_BEHIND_WALL)
+						failed.push(`${name} ${shape} ${sun}`);
+				}
+		expect(failed).toEqual([]);
+	});
+
+	test(`impostor-outline: a shaded tree hands over with no jump in its light on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 2);
+		for (const sun of [5, 49]) {
+			const switches = `show=shade&shape=cone&el=4&az=33&sunel=${sun}`;
+			const mesh = await brightness(page, gpu, `${switches}&as=mesh`);
+			const card = await brightness(page, gpu, switches);
+			const steps: number[] = [];
+			// The camera stands 120 meters away, and the switch passes over that distance.
+			for (const hand of [112, 115, 117, 119, 121, 123, 125, 128])
+				steps.push(await brightness(page, gpu, `${switches}&hand=${hand}`));
+			console.log(
+				`OUTLINE ${gpu} hand-over sun ${sun}: mesh ${mesh.toFixed(1)}, card ${card.toFixed(1)}, ${steps.map((s) => s.toFixed(1)).join(' ')}`,
+			);
+			const slack = MOST_PUMP * Math.max(mesh, card);
+			expect(Math.min(...steps)).toBeGreaterThan(Math.min(mesh, card) - slack);
+			expect(Math.max(...steps)).toBeLessThan(Math.max(mesh, card) + slack);
 		}
 	});
 }
