@@ -295,6 +295,8 @@ export async function calibratePreset(
 	let builtAtSwitch: QualityPreset | undefined;
 	/** The preset that the last trial or switch was of. */
 	let trying: QualityPreset | undefined;
+	/** The preset of the switch that runs, until it draws at play's rate. */
+	let switchingTo: QualityPreset | undefined;
 	/** The last preset that held its trial, or that an earlier run held. */
 	let lastHeld: QualityPreset | undefined;
 	/** Notes that the preset that runs held. */
@@ -363,6 +365,7 @@ export async function calibratePreset(
 	 */
 	const change = async (to: QualityPreset, check: PresetCheck, tries: number): Promise<Trial> => {
 		trying = to;
+		switchingTo = to;
 		const from = clock.now();
 		const builds = host.pipelinesStarted?.() ?? 0;
 		// A pipeline that a stall held counted as started when a frame first asked for it, so the
@@ -374,6 +377,7 @@ export async function calibratePreset(
 		});
 		const waitMs = Math.min(CHECK_SETTLE_WAIT_MS, Math.max(0, left() - trialMs));
 		if (!(await settle(clock, waitMs, settleIntervalMs(targetFps)))) return 'stopped';
+		switchingTo = undefined;
 		if (lost()) return 'lost';
 		const switchMs = Math.round(clock.now() - from);
 		const pipelines = Math.max(counted, (host.pipelinesStarted?.() ?? 0) - builds);
@@ -446,15 +450,22 @@ export async function calibratePreset(
 	};
 	/**
 	 * The end where frames stopped past the limit: the preset whose frames stopped misses, and the
-	 * last one that held stays, or else the one below the preset that stopped. Before the limit began,
-	 * nothing was measured, and the preset that runs stays.
+	 * last one that held stays, or else the one below the preset that stopped. A step down that
+	 * builds at its switch, as the calibration chose, is the safe way and no sign of a heavy preset,
+	 * so where its own switch ran past the limit, its preset stays. Before the limit began, nothing
+	 * was measured, and the preset that runs stays.
 	 */
 	const stalledEnd = (): PresetCheck => {
 		if (end === Number.POSITIVE_INFINITY) return at(host.preset);
 		times ??= { readingMs: Math.round(spentMs), warmUpMs: since() - Math.round(spentMs) };
+		const overrunMs = Math.max(0, Math.round(-left()));
+		if (builtAtSwitch !== undefined && switchingTo === builtAtSwitch) {
+			const check = at(builtAtSwitch);
+			return { ...check, times: { ...(check.times as CalibrationTimes), overrunMs } };
+		}
 		const stalled = trying ?? host.preset;
 		const check = at(lastHeld ?? lowered(stalled, 1));
-		return { ...check, times: { ...(check.times as CalibrationTimes), stalled } };
+		return { ...check, times: { ...(check.times as CalibrationTimes), stalled, overrunMs } };
 	};
 
 	const flow = async (): Promise<PresetCheck | undefined> => {

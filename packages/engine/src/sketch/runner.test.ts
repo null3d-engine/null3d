@@ -5867,7 +5867,7 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		'builds the target ahead once more when play built after its pass, before the climb switches to it',
+		'builds the target ahead once more for what play built after its pass, and once only while content streams',
 		async () => {
 			const control = controlViews(createControlBuffer(false));
 			Atomics.store(control.slots, Slot.WebglParallel, 1);
@@ -5886,15 +5886,25 @@ describe('SketchRunner and quality presets', () => {
 			const inner = runner as unknown as {
 				buildsAheadOf(preset: string): boolean;
 				aheadFrames: Map<string, number>;
+				queuePass(presets: readonly string[]): void;
+			};
+			const passes = new Set<number>();
+			const queuePass = inner.queuePass.bind(runner);
+			inner.queuePass = (presets) => {
+				if (metAt !== undefined && presets.length === 1) passes.add(asks);
+				queuePass(presets);
 			};
 			const aheadOf = inner.buildsAheadOf.bind(runner);
 			let metAt: number | undefined;
+			let asks = 0;
 			inner.buildsAheadOf = (preset) => {
 				// Low's trial met content that no pass saw, such as a part that arrived after the scene
 				// settled, and built a pipeline for it, before the climb asks whether Medium is built.
-				if (preset === 'medium' && metAt === undefined) {
-					metAt = inner.aheadFrames.get('medium');
+				// Content then keeps arriving while the climb waits, as in a scene that streams.
+				if (preset === 'medium') {
+					metAt ??= inner.aheadFrames.get('medium');
 					Atomics.add(control.slots, Slot.PipelinesStarted, 1);
+					asks++;
 				}
 				return aheadOf(preset);
 			};
@@ -5906,8 +5916,11 @@ describe('SketchRunner and quality presets', () => {
 				await play(runner, control, () => context.quality.preset === 'medium');
 				expect(context.quality.preset).toBe('medium');
 				expect(metAt).toBeGreaterThan(0);
-				// Medium's switch waited for a pass that built what Low met since the last one.
+				// Medium's switch waited for a pass that built what Low met since the last one, and the
+				// content that started during the wait held it for no second pass.
 				expect(inner.aheadFrames.get('medium')).toBeGreaterThan(metAt as number);
+				expect(asks).toBeGreaterThan(2);
+				expect(passes.size).toBe(1);
 			} finally {
 				stopDrawing();
 			}

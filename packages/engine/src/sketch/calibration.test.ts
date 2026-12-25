@@ -48,6 +48,7 @@ test('ends a short time past its limit when the frames of a trial stop, keeping 
 	expect(measured).toEqual(['low', 'medium']);
 	// The preset whose frames stopped counts as one that misses, and the result is final.
 	expect(result).toMatchObject({ endedAt: 'medium', times: { stalled: 'high', leftMs: 0 } });
+	expect(result?.times?.overrunMs).toBeGreaterThan(0);
 	expect(result?.unfinished).toBeUndefined();
 	// The calibration switches no more once it ended: the caller does so when frames come again.
 	expect(host.preset).toBe('high');
@@ -143,6 +144,24 @@ test('steps down from a preset that misses though the builds ahead outlast the l
 	expect(result?.times?.builtAtSwitch).toBe('medium');
 	expect(result?.endedAt).toBe('medium');
 });
+
+test('keeps the preset of a step down whose switch builds and runs past the limit, and records the overrun', async () => {
+	const { host, result, measured } = await calibrate({
+		start: 'high',
+		rates: { high: 20 },
+		prebuilt: ['low', 'medium'],
+		aheadUntil: CALIBRATION_LIMIT_MS * 2,
+		// The switch to Medium builds its pipelines in its frames, which stop until past the limit.
+		stallsOn: 'medium',
+	});
+	expect(host.restoreCalls).toEqual(['medium']);
+	expect(measured).toEqual(['high']);
+	// The step down was the calibration's own choice and the safe way, so its preset stays.
+	expect(result?.endedAt).toBe('medium');
+	expect(result?.times?.builtAtSwitch).toBe('medium');
+	expect(result?.times?.stalled).toBeUndefined();
+	expect(result?.times?.overrunMs).toBeGreaterThan(0);
+}, 10_000);
 
 test('switches once the target preset has built ahead, while the scene still builds its own content', async () => {
 	const aheadUntil = 3000;

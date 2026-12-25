@@ -1256,6 +1256,11 @@ export class SketchRunner {
 	private readonly aheadCovered = new Map<QualityPreset, number>();
 	/** The presets that the frames of the pass that runs built ahead. */
 	private readonly passPresets = new Set<QualityPreset>();
+	/**
+	 * For each preset that the calibration waits to switch to, the pipelines that the thread that
+	 * draws had started when that wait began. One pass that ends after then covers the wait.
+	 */
+	private readonly aheadWaitFrom = new Map<QualityPreset, number>();
 	/** The calibration of this start, once the start or the sketch asked for it. */
 	private calibration: Promise<boolean> | undefined;
 	/** True while a calibration runs. */
@@ -2200,6 +2205,8 @@ export class SketchRunner {
 		this.prebuildPresets();
 		const [{ checkStart }, calibration] = await loading;
 		const step = async (check: PresetCheck, to: QualityPreset, building?: () => boolean) => {
+			// The next wait for builds ahead is a new switch's.
+			this.aheadWaitFrom.clear();
 			this.switching = { building, drawFrame, requests: quality.presetRequests };
 			try {
 				await quality.step(check, to);
@@ -2621,18 +2628,23 @@ export class SketchRunner {
 	 * thread that draws has not taken the last one, or a pipeline that the preset's frames building
 	 * ahead created or drew with still builds. The builds of the scene's own content and of the other
 	 * presets do not count, apart from a pipeline that the preset shares with them. A pipeline that
-	 * started after the preset's last pass shows content that the pass did not see, as a part that
-	 * arrived during a trial, so one more pass of the preset builds what that content needs.
+	 * started after the preset's last pass, before the calibration began to wait for the switch to
+	 * it, shows content that the pass did not see, as a part that arrived during a trial, so one
+	 * more pass of the preset builds what that content needs. Content that starts during the wait
+	 * builds at the switch, as the scene's own content does, so a scene that streams on cannot hold
+	 * every switch.
 	 */
 	private buildsAheadOf(preset: QualityPreset): boolean {
 		if (this.probes.some((probe) => probe.preset === preset)) return true;
 		const frame = this.aheadFrames.get(preset);
 		if (frame === undefined) return false;
 		const { slots } = this.sketch.control;
-		if (
-			!this.prebuilding &&
-			this.aheadCovered.get(preset) !== Atomics.load(slots, Slot.PipelinesStarted)
-		) {
+		let waitFrom = this.aheadWaitFrom.get(preset);
+		if (waitFrom === undefined) {
+			waitFrom = Atomics.load(slots, Slot.PipelinesStarted);
+			this.aheadWaitFrom.set(preset, waitFrom);
+		}
+		if (!this.prebuilding && (this.aheadCovered.get(preset) ?? -1) < waitFrom) {
 			this.queuePass([preset]);
 			return true;
 		}

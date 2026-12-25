@@ -303,6 +303,12 @@ export interface CalibrationTimes {
 	 * the one below it where none held. Absent where the frames kept coming.
 	 */
 	stalled?: QualityPreset;
+	/**
+	 * The ms past the limit at which frames that had stopped ended the calibration: of the preset
+	 * that `stalled` names, or of a step down's switch that built at the switch, which keeps the
+	 * preset of that step. Absent where the frames kept coming.
+	 */
+	overrunMs?: number;
 }
 
 /**
