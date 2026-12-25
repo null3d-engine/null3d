@@ -55,7 +55,7 @@ from common import (  # noqa: E402
     PIXEL_PER_METER, Builder, Plant, arguments, blend_up, branch_phase, cells, close_up, crown_cards,
     dilate, export, fbm, frame_of, half, image, inside, leaf_color, leaf_mask, leaf_part, level_error, link,
     material, needle_atlas, normal_map, occlusion_of, orm, over, paint_leaf, paint_line, plant_reach, plant_top,
-    preview, rock_texture, smoothstep, sprig_atlas, stage, strip, tent, tube, value_noise,
+    preview, rock_texture, smoothstep, sprig_atlas, stage, strip, tent, tube, value_noise, window,
 )
 
 SEED = 20261011
@@ -2490,23 +2490,58 @@ MAPLE = dict(
 # each copy sets its hue while the leaves keep their light and shade; and the twigs' grey.
 MAPLE_PALE = ((0.97, 0.95, 0.92), (0.98, 0.93, 0.88), (0.95, 0.95, 0.86), (0.86, 0.83, 0.8))
 MAPLE_TWIG = (0.32, 0.28, 0.26)
+# A spray's leaves, and the length of a leaf's middle lobe as a share of the spray.
+MAPLE_SPRAY = dict(leaves=78, length=0.075)
 # The colors that the previews give the three kinds of copy, from the concept's maples: red,
 # orange and yellow.
 MAPLE_TINTS = {'red': (0.8, 0.18, 0.15), 'orange': (0.92, 0.45, 0.15), 'yellow': (0.94, 0.68, 0.19)}
 
 
+# A palmate leaf's lobes: each one's turn from the middle lobe, and its length as a share of it.
+MAPLE_LOBES = ((0.0, 1.0), (0.72, 0.88), (-0.72, 0.88), (1.45, 0.6), (-1.45, 0.6), (2.3, 0.3), (-2.3, 0.3))
+
+
 def maple_leaf(tile, middle, angle, length, tone, patch):
-    """A small palmate leaf: five pointed lobes from its middle, the middle one the longest."""
-    for turn, reach in ((0.0, 1.0), (0.75, 0.85), (-0.75, 0.85), (1.5, 0.55), (-1.5, 0.55)):
-        paint_leaf(tile, middle, angle + turn, length * reach, 0.38, tone, 0.0, patch, 0.55, 0.0)
+    """
+    A palmate leaf: pointed lobes from its middle, the middle one the longest. A light vein runs down
+    each lobe, the leaf darkens toward its rim, and a soft shadow falls on the leaves that it covers,
+    so each leaf reads as one of its own.
+    """
+    size = tile.shape[0]
+    drop = 0.12 * length
+    pad = 1.25 * length + drop + 2 / size
+    y0, y1, x0, x1 = window(size, middle, middle, pad)
+    if y1 <= y0 or x1 <= x0:
+        return
+    py, px = np.mgrid[y0:y1, x0:x1].astype(np.float32) / size
+    coverage = np.zeros_like(px)
+    shadow = np.zeros_like(px)
+    vein = np.zeros_like(px)
+    rim = np.ones_like(px)
+    along = np.zeros_like(px)
+    for turn, reach in MAPLE_LOBES:
+        lobe = length * reach
+        own, s, t = leaf_mask(px, py, middle, angle + turn, lobe, 0.27, 0.0, size / 2, 0.6)
+        coverage = np.maximum(coverage, own)
+        rim = np.where(own > 0, np.minimum(rim, np.abs(t)), rim)
+        along = np.where(own > 0, np.maximum(along, s * reach), along)
+        thin = np.exp(-((np.abs(t) / (0.05 + 0.12 * np.clip(s, 0, 1))) ** 2)) * (s > 0) * (s < 0.92)
+        vein = np.maximum(vein, thin * own)
+        # The shadow is a wider leaf whose rim fades out over its width, a little below the leaf.
+        under, _, across = leaf_mask(px, py, (middle[0], middle[1] - drop), angle + turn, lobe * 1.12, 0.42, 0.0, size / 2, 0.6)
+        shadow = np.maximum(shadow, under * np.clip(1.25 - np.abs(across), 0, 1))
+    spot = tile[y0:y1, x0:x1]
+    spot[..., :3] *= (1 - 0.42 * np.clip(shadow, 0, 1))[..., None]
+    shade = 0.86 + 0.12 * along + 0.16 * vein - 0.2 * smoothstep(0.55, 1.0, rim) + 0.2 * (patch[y0:y1, x0:x1] - 0.5)
+    over(spot, np.array(tone)[None, None] * shade[..., None], coverage)
 
 
 def maple_atlas(size, rng):
     """
     The maple's sprays in a 2 x 2 atlas: in each cell a twig from the bottom middle with a few side
-    twigs, and small pale palmate leaves along every twig, as a maple holds its leaves in flat
-    sprays. The leaves grow finer toward the twigs' ends, and yellower, so a spray's outer half reads
-    lighter than its inside.
+    twigs, and pale palmate leaves along every twig, as a maple holds its leaves in flat sprays. The
+    leaves grow yellower toward the twigs' ends, so a spray's outer half reads lighter than its
+    inside.
     """
     cell, offsets = cells(size)
     out = np.zeros((size, size, 4), np.float32)
@@ -2523,19 +2558,21 @@ def maple_atlas(size, rng):
             tip = (0.5 + side * (0.17 + 0.09 * rng.random()), min(t + 0.18 + 0.14 * rng.random(), 0.86))
             paint_line(tile, start, tip, 0.005, MAPLE_TWIG)
             twigs.append((start, tip))
-        for _ in range(130):
-            start, tip = twigs[int(rng.random() * len(twigs))]
-            along = 0.2 + 0.8 * rng.random()
-            middle = (start[0] + (tip[0] - start[0]) * along + rng.normal(0, 0.025),
-                      start[1] + (tip[1] - start[1]) * along + rng.normal(0, 0.025))
-            middle = tuple(float(v) for v in np.clip(middle, 0.1, 0.9))
-            angle = math.atan2(middle[1] - 0.1, middle[0] - 0.5) + rng.normal(0, 0.6)
-            tone = np.array(MAPLE_PALE[int(rng.random() * len(MAPLE_PALE))]) * (0.78 + 0.25 * rng.random())
+        for k in range(MAPLE_SPRAY['leaves']):
+            start, tip = twigs[k % len(twigs)]
+            along = 0.15 + 0.85 * rng.random()
+            middle = (start[0] + (tip[0] - start[0]) * along + rng.normal(0, 0.035),
+                      start[1] + (tip[1] - start[1]) * along + rng.normal(0, 0.035))
+            middle = tuple(float(v) for v in np.clip(middle, 0.12, 0.88))
+            angle = math.atan2(middle[1] - 0.1, middle[0] - 0.5) + rng.normal(0, 0.7)
+            # The leaves painted first lie below the others and see less light.
+            lies = k / MAPLE_SPRAY['leaves']
+            tone = np.array(MAPLE_PALE[int(rng.random() * len(MAPLE_PALE))]) * (0.7 + 0.16 * lies + 0.26 * rng.random())
             # The cell's top is a card's outer end, so a leaf's height up the cell sets how golden
             # it paints.
             golden = middle[1] ** 2
             tone = tone * np.array([1.0 - 0.1 * golden, 1.0 - 0.02 * golden, 1.0 - 0.6 * golden])
-            maple_leaf(tile, middle, angle, 0.045 + 0.022 * rng.random(), tone, patch)
+            maple_leaf(tile, middle, angle, MAPLE_SPRAY['length'] * (0.75 + 0.5 * rng.random()), tone, patch)
         out[oy:oy + cell, ox:ox + cell] = tile
     return dilate(out)
 

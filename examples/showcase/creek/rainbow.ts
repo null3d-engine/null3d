@@ -71,6 +71,11 @@ struct Uniforms {
 }
 
 const STEPS: i32 = 10;
+/// The distances from the eye, in meters, over which the spray starts to show a bow. The drops close by
+/// stand too far apart, and a bow over the near water would read as a stain on it.
+const NEAR: vec2f = vec2f(7.0, 14.0);
+/// How far past the lip a view from above starts to meet the spray under it, and sees all of it, in meters.
+const EDGE: vec2f = vec2f(0.4, 1.6);
 
 /// How thick the spray is at a point, from 0 to 1: thin beside the lip, wide and dense at the foot,
 /// in clouds that drift down and out with the water.
@@ -129,11 +134,13 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let ahead = -(camera.view * vec4f(dir, 0.0)).z;
     let solid = sceneDistance(input.fragCoord.xy / frame.resolution) / max(ahead, 0.05);
     var end = min(min(far.x, min(far.y, far.z)), solid);
-    // The creek's surface runs up to the lip and hides the spray below it from an eye above.
+    // The creek's surface runs up to the lip and hides the spray below it from an eye above. Its edge is
+    // uneven and the water bends over it, so the spray sets in softly past the lip.
     let level = material.levels.x - material.middle.y;
     let sinks = (level - at.y) / along.y;
-    if (sinks > 0.0 && at.y > level && at.x + sinks * along.x < material.column.x) {
-        end = min(end, sinks);
+    if (sinks > 0.0 && at.y > level) {
+        let past = at.x + sinks * along.x - material.column.x;
+        end = mix(min(end, sinks), end, smoothstep(EDGE.x, EDGE.y, past));
     }
     if (end <= start) {
         return vec4f(0.0);
@@ -142,8 +149,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let origin = eye + material.middle;
     var sent = 0.0;
     for (var k = 0; k < STEPS; k++) {
-        let p = origin + dir * (start + (f32(k) + 0.5) * step);
-        let thick = spray(p);
+        let away = start + (f32(k) + 0.5) * step;
+        let p = origin + dir * away;
+        let thick = spray(p) * smoothstep(NEAR.x, NEAR.y, away);
         if (thick > 0.004) {
             sent += thick * sunlit(p);
         }
