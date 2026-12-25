@@ -66,7 +66,7 @@ An orthographic camera's pixels do not shrink with distance. So its levels given
 
 A level given by its distance or its coverage measures to the nearest point of the bounding sphere, as its author set it. Turning the camera never changes a level. A camera inside the bounds, or near its middle, measures almost no distance, so the object keeps its full detail. A view with a camera of its own, such as a render pass, picks with that camera.
 
-Mirrors and the outline effect pick as the main camera does.
+The outline effect picks as the main camera does. A mirror measures distances from the main camera too, and counts the pixels of its own picture.
 
 The same threshold hides an object of a mesh with levels that has nothing left to show. A bound that covers fewer pixels than the threshold draws nothing, and the mesh's last level holds no geometry. [Small objects](#small-objects) gives the distance and the fade.
 
