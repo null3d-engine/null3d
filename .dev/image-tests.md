@@ -106,6 +106,8 @@ A browser test that judges a picture runs with the full shader set, as CI does: 
 
 Every browser test therefore fails when a page of it logs such a message. The failure names the page, and the word or the shader file. Such a picture is no candidate, so `bun run images:review` does not offer it. The check of the consoles is in one place, `tests/lib/browser-test.js`. `tests/tsconfig.playwright.json` gives that module to each test file that imports `@playwright/test`, so a new test needs nothing of its own. The runner for Safari, Firefox and phones hears no console. There, each page gives the messages with its result (`tests/pages/lib/result.ts`), and `imageProblems` in `tests/lib/images.ts` fails the picture and saves nothing.
 
+The same check hears the calls that WebGL2 refuses. The context skips such a call and draws on, so its draw is missing from the picture. In a development build, the engine asks the context for its errors whenever it reads a picture back, and the page logs them. This also works for a page whose worker draws, where the browser's own message reaches no test. To learn which call it was, open the page with `?threads=off` and read the console.
+
 Two cases need a line:
 
 - **A test that takes a shader away on purpose** names a part of the message. It imports `test` from `../lib/browser-test.js`, whose types hold the option: `test.use({ expectedLostDraws: ['0x00000124'] })`. Any other message still fails it, and so does a named message that does not come. A part that every message holds, such as an empty text, is refused.
