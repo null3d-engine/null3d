@@ -2475,22 +2475,24 @@ impl ParticlePass {
                 group_changed = true;
             }
             if group_changed {
+                // The block that moves with the view comes first: the WebGL2 backend gives a draw's
+                // offsets to a group's buffers in the order in which the group lists them.
                 list.push(
                     Op::CreateBindGroup,
                     &[
                         ids.group(index),
                         bind_layout::PARTICLE,
                         4,
-                        0,
-                        resource_kind::BUFFER,
-                        ids.values(index),
-                        0,
-                        (PARAM_FLOATS * 4) as u32,
                         1,
                         resource_kind::BUFFER,
                         ids.views(index),
                         0,
                         VIEW_WRITTEN_BYTES as u32,
+                        0,
+                        resource_kind::BUFFER,
+                        ids.values(index),
+                        0,
+                        (PARAM_FLOATS * 4) as u32,
                         2,
                         resource_kind::TEXTURE,
                         made.wind_pair.0,
