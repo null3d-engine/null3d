@@ -18,7 +18,7 @@ Every `materials.standard` option in section 1 is built, and the material shades
 
 ## 1. MeshStandardMaterial
 
-`MeshStandardMaterial` maps to `materials.standard`. Both follow the glTF metallic-roughness model with the same formulas, so values carry over.
+`MeshStandardMaterial` maps to `materials.standard`. Both follow the glTF metallic-roughness model, so values carry over. Rough surfaces in direct light look a little flatter, and brighter at the edge, because null3D's diffuse light follows the roughness too. Accept that difference when you compare the two.
 
 | three.js | null3D | Notes |
 | --- | --- | --- |
