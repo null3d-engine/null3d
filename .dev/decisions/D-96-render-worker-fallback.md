@@ -2,7 +2,7 @@
 
 Status: decided and built. Tasks: M2-K1 and M2-R23.
 
-Summary: The probe worker answers in 1.5 to 25 ms, and the engine starts of a page share its answer. A probe worker that gives no answer within 5 s gets a second one with a 10 s limit. Firefox can hold a new WebGL2 context for seconds. When the page draws, `engine.mode.renderFallback` and a development warning name the reason, and a failed WebGPU check keeps the worker's WebGL2.
+Summary: The probe worker answers in 1.5 to 25 ms. A worker whose script did not load gets a second copy, which the start waits for while the line is slow, and the engine starts of a page share its answer. A probe worker that gives no answer within 5 s gets a second one with a 10 s limit. Firefox can hold a new WebGL2 context for seconds. When the page draws, `engine.mode.renderFallback` and a development warning name the reason, and a failed WebGPU check keeps the worker's WebGL2.
 
 ## Question
 
@@ -54,28 +54,46 @@ A link that starts while an engine stops delays that engine's stop too. The next
 
 How the data was produced: a scratch page ran the same-canvas pages in frames, one after another, as the runner page does. It posted each result and its steps to a small server on a Mac. A worker linked one large shader at a chosen moment. The pages and scripts were not committed.
 
+### What a slow line does
+
+Safari fails a request that got no data for 60 s. On a line of 11 to 15 KB/s, the threaded core (537 KB) takes the bytes that the workers' scripts need. The table gives a page on an iPad 10 with iOS 27, through a cloud service's tunnel. The sizes are after Brotli:
+
+| Step | Time in the page |
+| --- | --- |
+| The page asks for the sketch worker (100 KB), the render worker (23 KB) and the probe worker (3 KB) | 19.5 s |
+| Safari fails all three, and the engine starts second copies | 79.5 s |
+| A limit of 10 s for a silent copy ends the start with E1405 | 89.5 s |
+| The sketch worker's second copy runs its script | 102.5 s |
+
+In another run on the same iPad the second copies loaded within 6 s. The probe worker had none, so the page drew on its own thread for the whole session.
+
+How the data was produced: `bun run devices:cloud` ran the `scene` test page's production build. The test server listed each request with its time and bytes, and the page's trail gave the workers' steps.
+
 ## Decision
 
 1. The first probe worker has 5 s. That is about 200 times the slowest answer measured, so only a stall reaches it. When the first probe worker gives no answer, a second one starts, with a 10 s limit. After a passing stall of up to about 15 s, a worker still draws.
 2. The limits stay short of the longest stall. The wait comes from the WebGL work that other contexts queued, which has no bound: one link took 14 to 54 s in the tests. A probe that truly hangs holds a page's first start for 15 s, and the page then draws. Only a GPU call that never returns causes that wait.
-3. A probe worker that fails to start is not tried again: its script will not load a second time either.
-4. The engine starts of a page share one probe answer for each power preference (`pageWorkerProbe` in `packages/engine/src/page/capabilities.ts`). The page sends the probe worker its power preference, so the worker tests the GPU that the engine draws with. A start that begins while a probe runs waits for that probe. A full answer serves every later start on the same GPU. A worker's abilities hold for the page's life, so a later start never waits behind another engine's shader work. It also saves later starts the probe's 40 to 100 ms.
-5. A failed probe is not kept, so the next start tries again after a passing stall. After a probe that hangs, a later start in that page waits 15 s again. A start that reuses a kept answer waits for no probe.
-6. A lost GPU drops the kept answer: the page's own loss, or a worker's that the engine reports as E1302. The next start then probes again.
-7. `CapabilityReport.worker` is either the worker's answer or a `WorkerProbeFailure`: `no-answer` or `failed-to-start`, with the reason in words. A failed WebGPU check goes in the answer's own `webgpuError` field, and the worker's WebGL2 result still counts.
-8. `engine.mode.renderFallback` names why the page draws: `no-answer`, `failed-to-start` or `no-surface`, where a worker has no context of the GPU path. It is null when the thread that draws is the one the options asked for. A development build warns once per page, with the reason.
-9. A test page whose engine fell back keeps its trail of steps in its result. The trail shows each probe worker's start and replies. A mode failure in the test runners names the reason too.
+3. A worker whose script did not load gets a second copy, the probe worker as the sketch and render workers do. The start waits for that copy as long as it has not failed. The wait ends only when the copy has sent nothing for 90 s in which none of the core's bytes arrived either. That is longer than Safari's own limit, so the browser's report of a failure comes first.
+4. A copy that failed after 10 s or more, while the core's bytes arrived, gets a further copy: the line is slow, and the script is not wrong. A copy that fails sooner was refused, so the start fails with E1405, or the page draws when it was the probe worker's. A probe worker whose script ran and threw gets no copy.
+5. The engine starts of a page share one probe answer for each power preference (`pageWorkerProbe` in `packages/engine/src/page/capabilities.ts`). The page sends the probe worker its power preference, so the worker tests the GPU that the engine draws with. A start that begins while a probe runs waits for that probe. A full answer serves every later start on the same GPU. A worker's abilities hold for the page's life, so a later start never waits behind another engine's shader work. It also saves later starts the probe's 40 to 100 ms.
+6. A failed probe is not kept, so the next start tries again after a passing stall. After a probe that hangs, a later start in that page waits 15 s again. A start that reuses a kept answer waits for no probe.
+7. A lost GPU drops the kept answer: the page's own loss, or a worker's that the engine reports as E1302. The next start then probes again.
+8. `CapabilityReport.worker` is either the worker's answer or a `WorkerProbeFailure`: `no-answer` or `failed-to-start`, with the reason in words. A failed WebGPU check goes in the answer's own `webgpuError` field, and the worker's WebGL2 result still counts.
+9. `engine.mode.renderFallback` names why the page draws: `no-answer`, `failed-to-start` or `no-surface`, where a worker has no context of the GPU path. It is null when the thread that draws is the one the options asked for. A development build warns once per page, with the reason.
+10. A test page whose engine fell back keeps its trail of steps in its result. The trail shows each probe worker's start and replies. A mode failure in the test runners names the reason too.
 
 ## Rejected options
 
 - One wait of 5 s, after which the page draws for the whole session. A passing stall then costs the page's thread for the session, against the rule.
+- A limit on the second copy that counts from its start. The line sets how long a download takes, so any limit that is short enough to help a dead copy fails a slow one.
 - A probe per engine start. A later start then waits behind the shader links of an engine that stopped a moment before. In the tests, 6 of 6 such pages failed with E1301.
 
 ## Consequences
 
-- `probeWorker` in `packages/engine/src/page/capabilities.ts` holds the limits. Its unit tests check the second worker, the failure after both limits and the start failure. A unit test of `chooseTier` checks that a WebGPU error keeps the worker's WebGL2.
+- `probeWorker` in `packages/engine/src/page/capabilities.ts` holds the limits. Its unit tests check the second worker, the failure after both limits, the copy of a script that did not load and the start failure. A unit test of `chooseTier` checks that a WebGPU error keeps the worker's WebGL2.
 - Unit tests of the shared probe check three things. Starts at once share one worker. A kept answer serves a later start until a lost GPU drops it. A failure is not kept.
 - The engine's browser tests check the reason and the warning where a worker cannot draw. A further test stalls the first probe worker and checks that a worker still draws.
+- A browser test for each of the probe, sketch and render workers refuses the first copy and holds the second for 15 s. A worker still draws.
 - The browser tests that stand in for the probe worker serve their script with the server's cross-origin isolation headers. Without them the worker never starts, and the page draws for that reason instead of the one the test means. The reason check catches that mix-up.
 - `docs/api/engine.md` lists `RenderFallback`, `WorkerProbeFailure` and the mode field.
 - A failure like the one in run 37580372008 shows its cause. The page's record holds the probe workers' steps, and the failure line names the reason.

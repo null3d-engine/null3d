@@ -123,7 +123,7 @@ describe('the float render target test', () => {
 });
 
 /** What each fake probe worker does, in the order the page starts them. */
-type ProbeBehavior = 'stalls' | 'answers' | 'fails';
+type ProbeBehavior = 'stalls' | 'answers' | 'fails' | 'throws';
 
 const ANSWER: WorkerProbe = {
 	requestAnimationFrame: true,
@@ -158,6 +158,10 @@ class FakeProbeWorker extends EventTarget {
 		setTimeout(() => {
 			// A script that did not load fails with a plain event and no message, as Firefox sends it.
 			if (behavior === 'fails') return this.dispatchEvent(new Event('error'));
+			if (behavior === 'throws')
+				return this.dispatchEvent(
+					Object.assign(new Event('error'), { message: 'the script threw' }),
+				);
 			this.onmessage?.({ data: 'loaded' });
 			if (behavior === 'answers') this.onmessage?.({ data: ANSWER });
 		}, 0);
@@ -198,11 +202,31 @@ describe('the worker probe', () => {
 		expect(counts).toMatchObject({ started: 2, terminated: 2 });
 	});
 
-	it('tries no second worker when the first fails to start', async () => {
+	it('starts a copy of a worker whose script did not load, so a worker still draws', async () => {
 		const counts = fakeProbeWorkers(['fails', 'answers']);
+		expect(await probeWorker([10, 20], 'low-power')).toEqual(ANSWER);
+		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+		// The copy tests the same GPU.
+		expect(counts.requests).toEqual([
+			{ powerPreference: 'low-power' },
+			{ powerPreference: 'low-power' },
+		]);
+	});
+
+	it('reports a start failure when the copy does not load either', async () => {
+		const counts = fakeProbeWorkers(['fails', 'fails', 'answers']);
 		expect(await probeWorker([10, 20])).toEqual({
 			failure: 'failed-to-start',
 			error: 'the probe worker failed to start',
+		});
+		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+	});
+
+	it('tries no copy of a worker whose script ran and threw', async () => {
+		const counts = fakeProbeWorkers(['throws', 'answers']);
+		expect(await probeWorker([10, 20])).toEqual({
+			failure: 'failed-to-start',
+			error: 'the script threw',
 		});
 		expect(counts).toMatchObject({ started: 1, terminated: 1 });
 	});
