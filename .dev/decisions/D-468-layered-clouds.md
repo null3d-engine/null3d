@@ -185,12 +185,11 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   shades both. It goes toward the one that gives the point more light. By the time of day, the two
   change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
   about a thousandth of the sun's light at sunset, so the change does not show. A march toward the sun alone reads the cloud below a point at night, and moonlight then
-  shines through the thickest cloud. With the sun near the horizon, a cloud takes the
-  glow along the horizon in place of the light straight up. That change ends with the sun 1.7
-  degrees down, as the sun's own light leaves the clouds. A later change makes the clouds go dark
-  and then turn red a second time. The glow of the sun's side comes through the cloud from there, so
-  the far side stays darker. It fades from sunset until the sun is 6 degrees down, when the earth's
-  shadow has risen over the clouds. The march holds every pixel's start still, so no
+  shines through the thickest cloud. By day and in the twilight, the sky's
+  light is the light straight up, so a cloud turns gray when the sun's own light leaves it. With the
+  sun from 1.7 to 6.9 degrees down, a cloud takes the glow along the horizon on the moon's side
+  instead, which lights it at night. The glow of the sunset's side stays out. Its red light reaches
+  only the lowest air by then, and it turns dark clouds red a second time. The march holds every pixel's start still, so no
   frame-to-frame pattern shows, and it places each soft edge where the field puts it: a refined
   crossing of the density's ramp, then short lit steps across the edge. A step that stays
   translucent is subdivided, so a ray that grazes a surface does not band.
