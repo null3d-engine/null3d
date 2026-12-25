@@ -69,7 +69,9 @@ The frame's values already hold the main directional light's direction and expos
 
 A reflection's view draws positions relative to the scene's camera, so their distance from the origin is not the way that the light takes. The light goes from the object to the mirror, and from there to the camera. The mirror's own surface takes the fog between the camera and the mirror. So the reflection takes only the fog behind the mirror, and the two together hide what the whole way hides.
 
-The shaders find where the view meets the mirror from the place of the camera's mirror image: the mirror stands halfway between the two. For exponential fog the second part of the way has a factor of its own. The other two curves need the way before the mirror too, because their factors do not multiply. The sky's air starts at the mirror in the same way. A view without a mirror pays one comparison.
+The shaders find where the view meets the mirror from the place of the camera's mirror image: the mirror stands halfway between the two. For exponential fog the second part of the way has a factor of its own. The other two curves need the way before the mirror too, because their factors do not multiply. The sky's air starts at the mirror in the same way. A view without a mirror pays up to three comparisons a pixel: one for the fog's factor, one for its color and one for the sky's air.
+
+A background made from a picture has no place in the world, so all of it takes the fog of the far plane's distance along the horizon. A reflection cannot use that one direction, because a level line never meets a level mirror. Each pixel's own direction gives the part of the distance up to the mirror, and the picture takes the rest.
 
 ### Where the fog mixes
 

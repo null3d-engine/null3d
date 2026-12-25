@@ -2,11 +2,13 @@
 //! polished floors show it.
 //!
 //! A mirror view draws from the camera's own place, and keeps positions relative to the camera, so
-//! the sun's shadows, the cascade that each surface reads and the fog work as in the camera's
-//! view. Its view matrix is the camera's, after the reflection across the plane, with x turned
-//! around. The reflection alone would reverse every triangle's winding. Turning x around reverses
-//! it back, so materials draw with their own pipelines. The image comes out mirrored across x, and
-//! a material reads it at the mirrored place on the screen (`null3d::reflection`).
+//! the sun's shadows and the cascade that each surface reads work as in the camera's view. The fog
+//! takes the place of the camera's mirror image too, so it counts only the way behind the mirror:
+//! the mirror's own surface shows the fog before it (D-74). Its view matrix is the camera's, after
+//! the reflection across the plane, with x turned around. The reflection alone would reverse every
+//! triangle's winding. Turning x around reverses it back, so materials draw with their own
+//! pipelines. The image comes out mirrored across x, and a material reads it at the mirrored place
+//! on the screen (`null3d::reflection`).
 //!
 //! The projection's near plane is the mirror's plane, as Eric Lengyel's oblique near-plane clipping
 //! makes it. The GPU clips everything below the plane, which the mirror must not show, at no cost

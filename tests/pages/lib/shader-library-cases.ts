@@ -2608,6 +2608,64 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		cases: samples((r) => new Inputs().setF(0, [r(), r()])),
 		expected: (i) => scalar(Math.max(i.f(0)[0], i.f(0)[1])),
 	},
+	// A background picture on the screen, seen by the camera and in a level mirror under it.
+	{
+		name: 'fog::fogged_picture',
+		cases: (random) =>
+			[FOG_CURVE_NONE, FOG_CURVE_LINEAR, FOG_CURVE_EXP2, FOG_CURVE_EXPONENTIAL].flatMap((curve) =>
+				[0, 1].flatMap((mirrored) =>
+					samples((r) => {
+						const [x, y, z] = unit(r);
+						return sceneFog(r, curve, 0)
+							.setF(3, [between(r, 0, 2), between(r, 1, 32), between(r, 0.2, 1), between(r, 0, 4)])
+							.setF(4, [x, Math.abs(y) + 0.3, z])
+							.setF(5, [between(r, 50, 500), ...values(r, 3, 0, 1)])
+							.setF(6, unit(r))
+							.setF(7, [0, mirrored * between(r, -4, -1), 0, mirrored]);
+					})(random),
+				),
+			),
+		expected: (i) => floats(foggedPicture(i)),
+	},
+	{
+		name: 'fog::way_start',
+		cases: samples((r) => mirroredFog(r, FOG_CURVE_EXPONENTIAL, 0)),
+		expected: (i) => floats(mirrorCrossing(i)),
+	},
+	{
+		name: 'fog::fog_path',
+		cases: (random) =>
+			[0, 0.02].flatMap((falloff) =>
+				samples((r) => sceneFog(r, FOG_CURVE_EXPONENTIAL, falloff).setF(5, [between(r, -20, 20)]))(
+					random,
+				),
+			),
+		expected: (i) => scalar(fogPathAt(xyz(i.f(4)), i) * Math.exp(-i.f(2)[2] * i.f(5)[0])),
+	},
+	{
+		name: 'fog::fog_behind',
+		cases: (random) =>
+			[FOG_CURVE_LINEAR, FOG_CURVE_EXP2, FOG_CURVE_EXPONENTIAL].flatMap((curve) =>
+				samples((r) => sceneFog(r, curve, 0).setF(5, [between(r, 0, 25), between(r, 0, 80)]))(
+					random,
+				),
+			),
+		expected: (i) => scalar(fogBehind(i, i.f(5)[0], i.f(5)[1])),
+	},
+	{
+		name: 'fog::fog_color_along',
+		cases: samples((r) =>
+			sceneFog(r, FOG_CURVE_EXPONENTIAL, 0)
+				.setF(3, [between(r, 0, 2), between(r, 1, 32), 0, between(r, 0, 4)])
+				.setF(6, unit(r)),
+		),
+		expected: (i) => floats(fogColorAlong(i, xyz(i.f(4)))),
+	},
+	{
+		name: 'fog::background_place',
+		cases: samples((r) => mirroredFog(r, FOG_CURVE_EXPONENTIAL, 0).setF(5, [between(r, 10, 500)])),
+		expected: (i) => floats(add(xyz(i.f(7)), backgroundPoint(i))),
+	},
 ];
 
 /** The change of the texture coordinates along `offset`, whose part out of the surface counts none. */
@@ -2769,28 +2827,40 @@ function mirroredFog(random: () => number, curve: number, falloff: number): Inpu
 		.setF(7, [...image, 1]);
 }
 
-/**
- * The fog that the way behind a mirror adds: the whole way from the camera to the mirror and on to
- * the point hides as much as the way to the mirror and this factor do together.
- */
-function mirroredFogFactor(i: Inputs): number {
-	const curve = i.u(1)[0];
-	const density = i.f(0)[3];
-	const [near, far, falloff] = i.f(2);
+/** Where the way from the camera to the case's point behind a mirror crosses the mirror. */
+function mirrorCrossing(i: Inputs): V3 {
 	const point = xyz(i.f(4));
 	const image = xyz(i.f(7));
 	const toCamera = scale(normalize(image), -1);
 	const [from, to] = [length(image) / 2, dot(point, toCamera) + length(image) / 2];
-	const surface = mix3(image, point, from / (from + to));
-	const way = add(point, scale(surface, -1));
-	const before = fogPathAt(surface, i);
-	const path = fogPathAt(way, i) * Math.exp(-falloff * surface[1]);
+	return mix3(image, point, from / (from + to));
+}
+
+/**
+ * The fog factor that `path` adds behind `before`: the two stretches together hide as much as one
+ * stretch of both lengths does.
+ */
+function fogBehind(i: Inputs, before: number, path: number): number {
+	const curve = i.u(1)[0];
+	const density = i.f(0)[3];
+	const [near, far] = i.f(2);
 	if (curve === FOG_CURVE_LINEAR)
 		return 1 - (1 - smooth(near, far, before + path)) / (1 - smooth(near, far, before));
 	if (curve === FOG_CURVE_EXP2)
 		return 1 - Math.exp(density * density * (before ** 2 - (before + path) ** 2));
 	if (curve === FOG_CURVE_EXPONENTIAL) return 1 - Math.exp(-density * path);
 	return 0;
+}
+
+/**
+ * The fog that the way behind a mirror adds: the whole way from the camera to the mirror and on to
+ * the point hides as much as the way to the mirror and this factor do together.
+ */
+function mirroredFogFactor(i: Inputs): number {
+	const surface = mirrorCrossing(i);
+	const way = add(xyz(i.f(4)), scale(surface, -1));
+	const path = fogPathAt(way, i) * Math.exp(-i.f(2)[2] * surface[1]);
+	return fogBehind(i, fogPathAt(surface, i), path);
 }
 
 /** The mean fog density along a ray whose rise times the falloff is `x`, as a share of the density at its start. */
@@ -2838,6 +2908,26 @@ function foggedBackground(i: Inputs): V3 {
 	const toward = Math.max(dot(normalize(relative), scale(xyz(i.f(6)), -1)), 0);
 	const fogged = add(xyz(i.f(0)), scale(xyz(i.f(7)), glow * toward ** exponent));
 	return mix3([r, g, b], fogged, backgroundShare(i));
+}
+
+/**
+ * A background picture's light after the fog. The whole way is the far distance, whatever the
+ * pixel's direction, and in a level mirror the picture takes the part of it behind the mirror.
+ */
+function foggedPicture(i: Inputs): V3 {
+	const share = i.f(3)[2];
+	const [far, r, g, b] = i.f(5);
+	const direction = xyz(i.f(4));
+	const depth = -i.f(7)[1] / 2;
+	const before = depth === 0 ? 0 : (depth * length(direction)) / direction[1];
+	return mix3([r, g, b], fogColorAlong(i, [0, 0, -1]), share * fogBehind(i, before, far - before));
+}
+
+/** The fog's color along `way`, with the case's gray sunlight. */
+function fogColorAlong(i: Inputs, way: V3): V3 {
+	const [glow, exponent, , light] = i.f(3);
+	const added = light * glow * Math.max(-dot(normalize(way), xyz(i.f(6))), 0) ** exponent;
+	return add(xyz(i.f(0)), [added, added, added]);
 }
 
 /** A premultiplied cloud's own light after the background's fog, and the opacity that it blends with. */

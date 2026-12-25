@@ -282,7 +282,7 @@ fn mie_phase(cos_theta: f32, g: f32) -> f32 {
     return 0.11936620731892151 * (1.0 - g2) * (1.0 + cos_theta * cos_theta) / ((2.0 + g2) * base * sqrt(base));
 }
 
-/// A color `c` at `relative`, its position relative to the camera, seen through the physical
+/// A color `c` at `position`, relative to the camera, seen through the physical
 /// sky's air. The air dims it by Rayleigh's and Mie's extinction along the ray, and adds the light
 /// that it scatters toward the camera from the sun, the moon and the sky. Each density falls
 /// exponentially with height, so each integrates exactly along the ray, as height fog does. Over a

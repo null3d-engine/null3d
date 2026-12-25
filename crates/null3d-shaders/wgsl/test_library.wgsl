@@ -491,6 +491,23 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 155u: { return scalar(null3d::relief::relief_shade(f[0].x, f[0].y, f[0].z)); }
         case 156u: { return scalar(null3d::relief::relief_foot(f[0].x, f[0].y)); }
 #endif
+#ifdef FOG
+        case 157u: {
+            // The mirror's place fills the last texel, so the sun's light is gray: one spare value.
+            return triple(null3d::fog::fogged_picture(
+                test_fog(u, f), f[5].yzw, f[4].xyz, f[5].x, f[6].xyz, vec3f(f[3].w)));
+        }
+        case 158u: { return triple(null3d::fog::way_start(f[7], f[4].xyz)); }
+        case 159u: { return scalar(null3d::fog::fog_path(test_fog(u, f), f[4].xyz, f[5].x)); }
+        case 160u: { return scalar(null3d::fog::fog_behind(test_fog(u, f), f[5].x, f[5].y)); }
+        case 161u: {
+            return triple(null3d::fog::fog_color_along(
+                test_fog(u, f), f[4].xyz, f[6].xyz, vec3f(f[3].w)));
+        }
+        case 162u: {
+            return triple(null3d::fog::background_place(test_fog(u, f), f[4].xyz, f[5].x));
+        }
+#endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
         default: { return whole(u[0]); }

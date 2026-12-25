@@ -2,9 +2,11 @@
 // helix with a width in meters, ?show=particles a dot that fades near the camera, ?show=lamp a wall
 // seen edge-on under a spot light that projects stripes, and ?show=cloth a sheet between the camera
 // and the floor, whose two sides take other light. ?show=fog, ?show=height-fog and ?show=air are a
-// ceiling of one color seen through fog, fog that thins with height and the sky's air. ?from=mirror draws the floor, and ?from=under
-// leaves it out and puts the camera at its own mirror image. That camera sees the true reflection,
-// upside down. ?from=lamp also leaves it out, and looks at the lit wall from the lamp's own place.
+// ceiling of one color seen through fog, fog that thins with height and the sky's air. ?show=picture
+// is a background made from a picture of one color, seen through fog. ?from=mirror draws the floor,
+// and ?from=under leaves it out and puts the camera at its own mirror image. That camera sees the
+// true reflection, upside down. ?from=lamp also leaves it out, and looks at the lit wall from the
+// lamp's own place.
 // ?ortho gives the camera no perspective, and turns it toward the floor's middle.
 import { createCloth } from '@null3d/cloth';
 import { type Camera, defineSketch, type SketchContext } from '@null3d/engine';
@@ -126,6 +128,15 @@ const SHOWS: Record<
 			density: DENSITY * (under ? folded / climb(-HEIGHT, CEILING) : 1),
 			heightFalloff: FALLOFF,
 		});
+		return undefined;
+	},
+	async picture({ scene, textures }, camera) {
+		// The far plane stands close, so the way to the floor is a large part of the way to it.
+		camera.setNearFar(0.1, 30);
+		const data = new Uint8Array(4 * 4 * 4);
+		for (let i = 0; i < data.length; i += 4) data.set([192, 64, 16, 255], i);
+		scene.setBackground(textures.fromData({ width: 4, height: 4, data, colorSpace: 'srgb' }));
+		scene.setFog({ color: '#4080c0', curve: 'exp2', density: 0.03, background: 1 });
 		return undefined;
 	},
 	async air(ctx) {
