@@ -3979,8 +3979,14 @@ async function startEngine(
 				highest: withinTier('ultra', tier),
 			});
 			calibrationStore = store;
+			// The calibration waits for the scene's pipelines, and its frames build those of the
+			// other presets ahead, so from its first report its stage counts the start's wait. The
+			// pipeline stage then ends with no last report, and the stages never go back.
 			calibration = new firstRunParts.CalibrationProgress(
-				(progress) => onProgress('calibration', progress),
+				(progress) => {
+					pipelineProgress?.stop();
+					onProgress('calibration', progress);
+				},
 				options.calibrationScreen === false ? undefined : options.canvas,
 				{
 					began: () => {
