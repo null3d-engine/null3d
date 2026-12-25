@@ -16,7 +16,7 @@ import { MAX_STEP_SECONDS } from '../../packages/engine/src/sketch/clock.ts';
 const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
 
 /**
- * The preset that the capture measures, which the address fixes, so no preset check runs. A check
+ * The preset that the capture measures, which the address fixes, so no calibration runs. A check
  * takes a time of its own, and the sketch's clock goes on: the capture would begin at another point
  * of the car's route on each machine, and late enough on a fast one to meet the car's drive out. A
  * software GPU draws Low, and Low still lights the floor with area lights.

@@ -9,7 +9,8 @@
 // switch moves the camera: `near` stands 10 m from the fall, `side` looks square across its path,
 // past the gap between the water and the wall, and `profile` sees it side-on from above, as the
 // concept's camera sees its left fall, and `lip` stands 7 m from the edge. `spray=0` leaves the
-// spray and mist out, and `stones=on` parts the water at two places on the edge.
+// spray and mist out, `stones=on` parts the water at two places on the edge, and `sides=two` asks for
+// the column's back and its front in two draws.
 import { defineSketch } from '@null3d/engine';
 import { createWater, createWaterfall } from '@null3d/water';
 
@@ -116,6 +117,7 @@ export default defineSketch(async (ctx) => {
 		// The cloud draws before the fall, so the fall vanishes itself where it sinks into it.
 		fadeBelow: CLOUD,
 		spray: SPRAY,
+		...(SWITCHES.get('sides') === 'two' && { material: { forceSinglePass: false } }),
 		...(SWITCHES.get('stones') === 'on' && {
 			stones: [
 				[-1, 0.5],

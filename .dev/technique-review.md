@@ -122,9 +122,9 @@ The extension points it uses are public, so other add-ons can use them too:
 
 ### Lighting, materials and environment light
 
-- null3D's highlight model is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does. For diffuse light null3D uses Lambert, and Call of Duty: WWII and OpenPBR [go further](aaa-surfaces.md#shading-models).
+- null3D's highlight model is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does. For diffuse light null3D uses a rough model that keeps its energy ([D-516](decisions/D-516-surface-light.md)), as Call of Duty: WWII and OpenPBR do.
 - three.js r186's environment atlas blurs each level less than its own GGX lobe. Filament, three.js r187 and null3D read the cube at `lod = (n − 1) r (2 − r)`. r187 adds no offset for the base level's own blur ([three.js PR #34645](https://github.com/mrdoob/three.js/pull/34645)).
-- r187's EON rough diffuse (`diffuseRoughness`) is Lambert at its default of 0, so default materials still compare strictly.
+- r187's EON rough diffuse (`diffuseRoughness`) is Lambert at its default of 0. null3D takes the diffuse roughness from `roughness`, so matte materials differ.
 - null3D keeps three.js's falloff formulas. No engine derives a light's range from its intensity.
 - Cone occlusion from GTAO's bent normal needs a bent normal, which the bitmask variant does not give. null3D uses Lagarde's specular occlusion with horizon fading.
 - Filament and Wicked Engine write prefiltered maps as `R11F_G11F_B10F`. Bevy ships its maps as `rgb9e5` KTX2 files with Zstandard (S-25), as null3D's asset tool does ([D-19](decisions/D-19-environment-maps.md)).

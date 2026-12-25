@@ -43,8 +43,8 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		why: "downloads the engine's own area light tables",
 	},
 	'packages/engine/src/scene/assets.ts': {
-		fetch: 1,
-		why: "reads a file that the sketch asked for again from the browser's cache",
+		fetch: 2,
+		why: "reads a file that the sketch asked for again from the browser's cache, and the build's list of a sketch's custom material files while marked work holds the first frame",
 	},
 	'packages/engine/src/scene/downloads.ts': {
 		fetch: 3,
@@ -53,6 +53,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 	'packages/engine/src/scene/word-builds.ts': {
 		fetch: 1,
 		why: "asks the page's own dev server for the shader builds that a frame needs; a built page holds them as files and never asks",
+	},
+	'packages/engine/src/shared/tasks.ts': {
+		fetch: 3,
+		why: "starts the download of the engine's own WebAssembly early, as of the KTX2 transcoder while marked work holds the first frame, and fetches it once more when that download failed",
 	},
 	'packages/engine/src/shared/wasm.ts': {
 		fetch: 1,

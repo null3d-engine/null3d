@@ -405,8 +405,9 @@ for (const mode of ENGINE_MODES)
 		await page.addInitScript(standInGamepad);
 		await page.addInitScript(watchCanvasCalls);
 		// The same page with the option on adds the listeners and captures the pointer, so the
-		// records below can see them.
-		const live = await open(page, mode);
+		// records below can see them. Both opens name a preset, so neither calibrates: a calibration
+		// adds visibility listeners of its own, and only a first run calibrates.
+		const live = await open(page, mode, 'preset=medium');
 		await page.mouse.move(40, 30);
 		await page.mouse.down();
 		await page.mouse.up();
@@ -423,7 +424,7 @@ for (const mode of ENGINE_MODES)
 		page.on('console', (message) => {
 			if (message.text().startsWith('null3D: ')) notes.push(message.text());
 		});
-		const state = await open(page, mode, 'noInput&relies');
+		const state = await open(page, mode, 'noInput&relies&preset=medium');
 		await expect.poll(async () => (await state()).frames).toBeGreaterThan(0);
 		await page.keyboard.press('KeyW');
 		await page.keyboard.press('Space');

@@ -36,7 +36,7 @@ The GPU compiles a pipeline once for each combination of its shader variant, its
 | `materials.shadowCatcher` | Only the shadows that fall on it, and nothing where the light reaches it |
 | `materials.decal` | The standard model, projected by a box onto the surfaces inside it |
 
-The standard material lights a surface with Lambert diffuse light and a GGX highlight. The cube map and the spherical harmonics of the environment give its light, and a table of split-sum terms weighs it. A term for light that bounces more than once keeps a rough surface's energy. The [`lit.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) shader draws it, with the terms in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl). [Materials](../api/materials.md) lists every option.
+The standard material lights a surface with diffuse light and a GGX highlight. The diffuse light follows Lambert's law on a smooth surface, and turns [flat and dry on a rough one](../api/materials.md#rough-surfaces). The cube map and the spherical harmonics of the environment give its light, and a table of split-sum terms weighs it. A term for light that bounces more than once keeps a rough surface's energy. The [`lit.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) shader draws it, with the terms in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl). [Materials](../api/materials.md) lists every option.
 
 ## Values cost almost nothing
 

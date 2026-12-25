@@ -110,10 +110,10 @@ The rectangle follows the render scale, as the camera's view does, so a lower sc
 Views draw on both GPU paths, in every thread mode.
 
 - A view draws: the shadows of the camera's view, the background, the environment's light, the material fog and the lights it sees. The camera's volumetric fog and outline are added to the whole image after the views draw, so they also reach a view's rectangle.
-- A view leaves out: [motion blur](../api/post.md#motion-blur), ambient occlusion and screen-space reflections, which draw only in the camera's view, and any object whose material shows a render pass's texture.
+- A view leaves out: [motion blur](../api/post.md#motion-blur), ambient occlusion and screen-space reflections, which draw only in the camera's view, and any object whose material shows the texture of a render pass that draws or reads the scene.
 - A view places no [labels](../api/ui.md#elements-on-the-page), which follow the active camera.
 
-A pass cannot read a target that another pass draws into, so keep such objects in the camera's view, or show the pass's texture on a screen in the world instead.
+A pass cannot read a target that another pass draws into, so keep such objects in the camera's view, or show the pass's texture on a screen in the world instead. A texture that is [ready before the scene draws](../api/render.md), such as the wind's, hides nothing: plants that sway show in every view.
 
 A scene and its passes share 32 views, the camera's included. Reflection probes take six while they capture. `scene.createView` throws [E1501](../errors/E1501.md) when no view is free, and the same error names the limit when a frame draws too many.
 

@@ -20,6 +20,7 @@ import { SHADING_CUSTOM_FIRST } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
 import type { PieceBuilds, ShaderPiece } from '../gpu/effect-join';
 import type { BuildFault, BuildsSender, CustomShader, ShaderSender } from '../shared/images';
+import { importOnceMore } from '../shared/import-once-more';
 
 /** The GPU path whose builds a page draws with. */
 export type ShaderTarget = 'wgsl' | 'glsl';
@@ -185,8 +186,9 @@ export class ShaderTemplates {
 	/**
 	 * Imports the set `set` of the builds of `template` that load on first use, which the thread
 	 * that draws asked for or which the template's first use sends, and sends it, or why it did not
-	 * load. A set that this thread imports or sent already is not sent again. A set that arrives
-	 * after a hot update of the template's shader belongs to the old shader, and goes nowhere.
+	 * load. A set whose download failed is imported once more first. A set that this thread imports
+	 * or sent already is not sent again. A set that arrives after a hot update of the template's
+	 * shader belongs to the old shader, and goes nowhere.
 	 */
 	answer(template: number, set: number): void {
 		let sent = this.sent.get(template);
@@ -205,7 +207,10 @@ export class ShaderTemplates {
 		const send = (builds: ShaderVariants | BuildFault | string) => {
 			if (this.later.get(template) === load) this.sendBuilds(template, set, builds);
 		};
-		load(target, set).then(send, (error: unknown) => send(messageOf(error)));
+		importOnceMore(() => load(target, set), 'the builds of a custom shader').then(
+			send,
+			(error: unknown) => send(messageOf(error)),
+		);
 	}
 
 	/** Sends `shader` under `template`, with the builds and pieces of the page's GPU path. */

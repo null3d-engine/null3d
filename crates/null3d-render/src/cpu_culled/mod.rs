@@ -2449,6 +2449,10 @@ impl CpuCulledRenderer {
                 ids::CLOUD_SAMPLER,
                 &mut self.cloud_noise_made,
             )?;
+        } else if !self.settings.keeps_sky_tiers()
+            && cloud_noise::release(list, ids::CLOUD_NOISE, &mut self.cloud_noise_made)?
+        {
+            self.background.forget_cloud_group();
         }
         physical_sky::record_frame(
             &mut self.physical_sky,
@@ -2763,7 +2767,7 @@ impl CpuCulledRenderer {
         let particles = &self.particles;
         let vertex_draws = self.settings.vertex_draws();
         let light_textures = &self.light_textures;
-        // A view leaves out the objects whose maps show a target that it does not read.
+        // A view leaves out the objects whose maps show a target that is not ready for it.
         let settings = &self.settings;
         let hidden_in = |view: ViewId| {
             let hidden_targets = settings.hidden_targets(view);

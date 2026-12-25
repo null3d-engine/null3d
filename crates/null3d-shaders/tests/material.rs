@@ -2238,7 +2238,11 @@ fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
-    assert!(wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")));
+    // The sun's light on that normal takes the shape of a rough surface too, which reads the view.
+    assert!(
+        wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")
+            && build.source.contains("dot(diffuse_normal, to_view"))
+    );
     let plain =
         compile_with(STRIPES, None, &[0, permutation::SKIN]).expect("the plain surface builds");
     let mut wgsl = plain
