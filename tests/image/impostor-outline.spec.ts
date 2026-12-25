@@ -326,7 +326,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		expect(failed).toEqual([]);
 	});
 
-	test(`impostor-outline: a shaded tree hands over with no jump in its light on ${gpu}`, async ({
+	test(`impostor-outline: a shaded tree's light stays between its mesh's and its card's at the hand-over on ${gpu}`, async ({
 		page,
 	}) => {
 		test.setTimeout(PAGE_MS * 2);
