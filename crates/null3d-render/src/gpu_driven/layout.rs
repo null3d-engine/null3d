@@ -1385,7 +1385,7 @@ impl Layout {
                 Drawn::Subsurface | Drawn::Tone if settings.only_casts(material) => true,
                 Drawn::Subsurface => !settings.scatters(material),
                 Drawn::Tone => !settings.keeps_display_color(material),
-                Drawn::Motion => settings.only_casts_at_every_level(scene.meshes()[slot], material),
+                Drawn::Motion => false,
             };
             if left_out {
                 return None;
@@ -1426,11 +1426,6 @@ impl Layout {
             let bits = batch.shadows();
             match drawn {
                 Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => None,
-                Drawn::Motion
-                    if settings.only_casts_at_every_level(batch.mesh(), batch.material()) =>
-                {
-                    None
-                }
                 Drawn::Scene | Drawn::Casters | Drawn::Motion => {
                     let bounds = if batch.unculled() {
                         UNCULLED_BOUNDS
@@ -1635,7 +1630,9 @@ impl Layout {
         );
         self.depthless = key_counts
             .iter()
-            .any(|&((pipeline, ..), _)| !pipeline.writes_depth());
+            .any(|&((pipeline, _, _, _, material, _), _)| {
+                !pipeline.writes_depth() && !settings.only_casts(material)
+            });
 
         if key_counts.len() as u32 >= MAX_BUCKETS {
             return Err(RecordError::TooManySources { limit: MAX_BUCKETS });
@@ -2714,8 +2711,10 @@ impl Layout {
     /// Uploads changed world matrices from a copy of the core's world buffers of this parity in the
     /// frame's upload arena, or every matrix after the layout changed. The copy islands the bytes
     /// from the sketch's next update: the page replays the list after the sketch may have moved the
-    /// live world arrays. While the motion pass draws, `changed` takes the byte ranges of the
-    /// matrix buffer that the frame writes.
+    /// live world arrays. `draws` says which scene slots some view or shadow map draws. While the
+    /// motion pass draws, `changed` takes the byte ranges of the matrix buffer that the frame
+    /// writes.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn upload_matrices(
         &self,
         list: &mut DrawList,
@@ -2723,6 +2722,7 @@ impl Layout {
         input: &FrameInput<'_>,
         parity: usize,
         everything: bool,
+        draws: impl Fn(usize) -> bool,
         mut changed: Option<&mut ChangedRanges>,
     ) -> Result<(), RecordError> {
         if (everything || input.snapshot.overflowed())
@@ -2761,7 +2761,8 @@ impl Layout {
                 continue;
             };
             if range.target == SCENE_TARGET {
-                let Some((start, count)) = drawn_rows(&self.home_buckets, range.start, range.count)
+                let Some((start, count)) =
+                    drawn_rows(&draws, self.home_buckets.len(), range.start, range.count)
                 else {
                     continue;
                 };

@@ -370,7 +370,7 @@ scene.createMesh({ mesh: geometry.plane({ width: 8, height: 6 }), material: hold
 
 ### Objects that only cast shadows
 
-Add `depthWrite: false` and `shadowSide: 'both'`, and the surface only casts shadows. An object with `castShadows` and such a material draws in the shadow maps, and costs nothing in the camera's passes, on every layer. Raycasts pass through it. Use it for a simple shape that casts the shadow of a detailed one.
+Add `depthWrite: false` and `shadowSide: 'both'` to an opaque material, and its surface only casts shadows. An object with `castShadows` and such a material draws in the shadow maps, and costs nothing in the camera's passes, on every layer. Raycasts pass through it. Use it for a simple shape that casts the shadow of a detailed one.
 
 ```ts
 // sketch.ts: a plain box that casts the shadow of a detailed crate, which casts none itself.

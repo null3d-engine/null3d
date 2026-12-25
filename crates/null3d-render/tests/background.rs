@@ -481,6 +481,31 @@ fn a_material_without_depth_writes_draws_over_the_sky_on_webgl2() {
     )));
 }
 
+/// Steps a world with a surface that only casts shadows, on either frame builder: no camera's pass
+/// draws it, so the sky still draws last, only where no object covers it.
+fn the_sky_draws_last_beside_a_surface_that_only_casts<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.add_object_with(&grid(2, 2), Shading::Unlit, feature::ONLY_CASTS);
+    let sky = background(BackgroundSource::Sky(Sky::default()));
+    let settings = world.renderer.settings_mut();
+    settings.set_background_source(Some(sky));
+    let commands = world.step(&mut mock, true);
+    let pipelines = box_pipelines(&commands, template::BACKGROUND_SKY, LAST);
+    assert_eq!(pipelines.len(), 1);
+}
+
+#[test]
+fn the_sky_draws_last_beside_a_surface_that_only_casts_on_webgpu() {
+    the_sky_draws_last_beside_a_surface_that_only_casts(World::new());
+}
+
+#[test]
+fn the_sky_draws_last_beside_a_surface_that_only_casts_on_webgl2() {
+    the_sky_draws_last_beside_a_surface_that_only_casts(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
 /// The render pipeline template of a sky layer: a page's own, as a custom effect's is.
 const LAYER: u32 = template::CUSTOM_FIRST;
 
