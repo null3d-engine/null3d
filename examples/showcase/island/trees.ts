@@ -1506,6 +1506,9 @@ export async function createTrees(
 		color: BANK_COLOR,
 		wind: wind.field,
 		camera,
+		// A device that draws directly takes no draw whose count the GPU writes once its first frame
+		// has drawn, and this grass arrives later than that. The page places the tufts itself there.
+		compute: !ctx.engine.capabilities.directDraws,
 	});
 	for (const batch of straw.batches) unmirrored(batch).setDrawRange(0, BANK_REACH);
 	ctx.quality.onChange(() => straw.fit(ctx.quality.preset));
