@@ -702,10 +702,15 @@ surface's, at most about 14 degrees. Closed foam also
 leaves its bubbles out of the normal. Steep bubbles turned from a low sun, and their folds showed as
 dark blue steps in white foam. `tests/image/water-foam-default.spec.ts` checks the river and the lake.
 
-**A slow stream shows some of both.** Between the two speeds the shader draws the flecks and the white
-water in full and mixes them by the speed. It first scaled the marks themselves by the speed. A weak
-mark draws almost no white water, yet it already cleared the flecks, so a stone near 0.2 m/s lost
-its foam. The same test holds the foam's light at six speeds.
+**A slow stream has the same foam, only less of it.** Any current draws white water, and its marks
+thin out toward a standstill, where half of them are left. So the cells stay crisp and break up into
+islands. Flecks held up to 0.12 m/s first, and gave way to white water up to 0.35 m/s. The blurred
+blots then lay beside crisp cells, and a slow stream looked foamier than a fast one. The flecks broken
+up by a net of lace read as curls. The same test holds the foam's light at six speeds.
+
+**The foam's border wanders.** The map's own shape showed as a straight side along a row of stones. So
+the current pushes the place where the shader reads the map from side to side, by up to 12 cm, on a
+slow noise. Still water keeps the map's own shape.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
