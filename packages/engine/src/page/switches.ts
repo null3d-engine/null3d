@@ -457,6 +457,12 @@ export interface Switches {
 	 */
 	digest: 'on' | 'fault' | undefined;
 	/**
+	 * True when ?bounce-counts=on, in a development build, has a held frame whose bounce light the
+	 * verdict measures in HDR color count the 8-bit path's estimate of it too, and publish both
+	 * counts with the held frame's facts, for the test that checks the estimate against the measure.
+	 */
+	bounceCounts: boolean;
+	/**
 	 * True when ?load-frames=on lets a frame run its resource commands without drawing while the
 	 * setup's textures still upload, false when ?load-frames=off stops it, and undefined for the
 	 * engine's own choice: on for every device, so the first drawn frame holds every map.
@@ -727,6 +733,7 @@ function readSwitches(params: SwitchValues): Switches {
 				: 'calls',
 		replayDelay: whole(params.get('replay-delay'), MAX_REPLAY_DELAY_MS),
 		digest: oneOf(params.get('digest'), ['on', 'fault'] as const),
+		bounceCounts: DEV && params.get('bounce-counts') === 'on',
 		loadFrames: onOff(params.get('load-frames')),
 	};
 }

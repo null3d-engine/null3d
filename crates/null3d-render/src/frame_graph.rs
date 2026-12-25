@@ -470,6 +470,9 @@ const AO_TARGETS: [&str; ao::STEPS] = ["aoDepth", "aoHorizon", "aoResult"];
 const BOUNCE_PASSES: [&str; bounce::STEPS] = ["BounceTrace", "BounceDenoise"];
 /// Screen-space bounce light's traced target, which only its denoise reads.
 const BOUNCE_RAW: &str = "bounceRaw";
+/// The 8-bit path's estimate of the bounce light, which its denoise writes and only the measure
+/// reads.
+const BOUNCE_ESTIMATE: &str = "bounceEstimate";
 /// The motion view's culling pass on WebGPU, and the buffer of its compacted instances and
 /// indirect draws.
 const MOTION_CULLING: &str = "MotionCulling";
@@ -1218,6 +1221,11 @@ pub(crate) struct FrameGraph {
     /// True once screen-space bounce light's pipelines, ambient occlusion's steps' and the color
     /// copy's are built.
     bounce_built: bool,
+    /// What the 8-bit path's estimate of the bounce light draws with while the page counts its
+    /// measure, and true once the estimate's pipelines, ambient occlusion's steps' and the color
+    /// copy's are built.
+    estimate: Option<BounceFrame>,
+    estimate_built: bool,
     /// The bounce light's measure, what it counts with while the page asks for it, and whether its
     /// pipeline is built.
     bounce_measure: BounceMeasure,
@@ -1573,6 +1581,8 @@ impl FrameGraph {
             bounce_ids: ids.bounce,
             bounce: None,
             bounce_built: false,
+            estimate: None,
+            estimate_built: false,
             bounce_measure: BounceMeasure::new(ids.bounce.measure),
             measure_frame: None,
             measure_built: false,
@@ -1838,7 +1848,7 @@ impl FrameGraph {
     /// The screen texture's grid as a share of the render size: the largest scale of the features
     /// that draw on it.
     fn screen_scale(&self) -> f32 {
-        let ao = if self.screen_draws() {
+        let ao = if self.screen_draws() || self.estimate_draws() {
             self.ao_scale
         } else {
             0.0
@@ -1883,12 +1893,25 @@ impl FrameGraph {
     /// Turns screen-space bounce light on with what its steps draw with, or off with `None`, for
     /// the next frames. The passes are declared again only when it turns on or off. The light
     /// draws on the screen texture's grid, which ambient occlusion's steps leave, so it keeps
-    /// those steps running too.
+    /// those steps running too. A frame of the 8-bit path's estimate turns the estimate on in its
+    /// place, which draws nothing that the picture shows.
     pub(crate) fn set_bounce(&mut self, frame: Option<BounceFrame>) {
-        if frame.is_some() != self.bounce.is_some() {
+        let (frame, estimate) = match frame {
+            Some(estimate) if estimate.estimate.is_some() => (None, Some(estimate)),
+            frame => (frame, None),
+        };
+        if frame.is_some() != self.bounce.is_some() || estimate.is_some() != self.estimate.is_some()
+        {
             self.declared = false;
         }
         self.bounce = frame;
+        self.estimate = estimate;
+    }
+
+    /// True while the 8-bit path's estimate of the bounce light runs for its measure: the page
+    /// counts the measure, and the estimate's pipelines are built.
+    fn estimate_draws(&self) -> bool {
+        self.estimate.is_some() && self.estimate_built
     }
 
     /// True while screen-space bounce light draws: the quality settings asked for it, and its
@@ -1909,7 +1932,8 @@ impl FrameGraph {
     /// the frame may still move between HDR color and the 8-bit path, so a still view does not
     /// count it as finished.
     pub(crate) fn bounce_measuring(&self) -> bool {
-        self.measure_frame.is_some_and(|frame| frame.run != 0) && self.bounce.is_some()
+        self.measure_frame.is_some_and(|frame| frame.run != 0)
+            && (self.bounce.is_some() || self.estimate.is_some())
     }
 
     /// True while a count of the bounce light's measure is on its way back.
@@ -1934,7 +1958,10 @@ impl FrameGraph {
     /// True while the frame copies the camera's opaque color: for surfaces that let light through,
     /// or for screen-space reflections and bounce light, which read it in the next frame.
     fn copy_wanted(&self) -> bool {
-        self.transmission_wanted || self.ssr.is_some() || self.bounce.is_some()
+        self.transmission_wanted
+            || self.ssr.is_some()
+            || self.bounce.is_some()
+            || self.estimate.is_some()
     }
 
     /// Writes the screen texture's grid and screen-space reflections' values into the camera's
@@ -2178,7 +2205,7 @@ impl FrameGraph {
         } else {
             0
         };
-        let ao = if self.screen_draws() || self.ssr_draws() {
+        let ao = if self.screen_draws() || self.ssr_draws() || self.estimate_draws() {
             AoPass::UPLOAD_BYTES
         } else {
             0
@@ -2188,7 +2215,7 @@ impl FrameGraph {
         } else {
             0
         };
-        let bounce = if self.bounce_draws() {
+        let bounce = if self.bounce_draws() || self.estimate_draws() {
             BouncePass::UPLOAD_BYTES
                 + if self.measure_frame.is_some() {
                     BounceMeasure::UPLOAD_BYTES
@@ -3935,9 +3962,11 @@ impl FrameGraph {
                 .creates(TAA_OPAQUE, Target::color(taa::FORMAT));
             self.add(copy, Role::Taa(taa::OPAQUE_STEP as u8));
         }
-        self.transmission_declared =
-            (self.transmission_draws() || self.ssr_draws() || self.bounce_draws())
-                && !views.is_empty();
+        self.transmission_declared = (self.transmission_draws()
+            || self.ssr_draws()
+            || self.bounce_draws()
+            || self.estimate_draws())
+            && !views.is_empty();
         if self.transmission_declared {
             // The copy reads the scene color and depth as the opaque pass and the debug lines
             // leave them, before the transparent pass draws into them. For screen-space
@@ -3955,6 +3984,9 @@ impl FrameGraph {
                 copy.optional().creates(TRANSMISSION_COLOR, target)
             };
             self.add(copy, Role::TransmissionCopy);
+            if self.estimate_draws() {
+                self.declare_estimate();
+            }
         }
         self.particle_depth_declared = self.particle_depth_draws() && !views.is_empty();
         if self.particle_depth_declared {
@@ -4749,6 +4781,49 @@ impl FrameGraph {
         }
     }
 
+    /// Declares the 8-bit path's estimate of the bounce light after the camera's color copy, which
+    /// it reads as the opaque pass left it. Where no prepass ran ambient occlusion's steps, the
+    /// depth copy takes the scene depth as the opaque pass left it, and the horizon step its
+    /// normals. The estimate takes the trace's place, and the denoise writes the estimate's own
+    /// target, which only the measure reads.
+    fn declare_estimate(&mut self) {
+        let no_clear = !self.gpu_culling;
+        let step = |name: &'static str, target: &'static str, format: u32| {
+            let pass = Pass::new(name, PassKind::Fullscreen).size(ao::SIZE);
+            if no_clear {
+                pass.creates_overwriting(target, Target::color(format))
+            } else {
+                pass.creates(target, Target::color(format))
+            }
+        };
+        if !self.screen_draws() {
+            self.ao_steps();
+            if !self.ssr_draws() {
+                let depth = step(AO_PASSES[0], AO_TARGETS[0], ao::FORMATS[0]);
+                self.add(depth.reads_so_far(SCENE_DEPTH), Role::Ao(0));
+            }
+            let horizon = step(AO_PASSES[1], AO_TARGETS[1], ao::FORMATS[1]);
+            self.add(horizon.reads(AO_TARGETS[0]), Role::Ao(1));
+        }
+        let trace = Pass::new(BOUNCE_PASSES[0], PassKind::Fullscreen)
+            .size(ao::SIZE)
+            .reads(AO_TARGETS[0])
+            .reads(AO_TARGETS[1])
+            .reads_so_far(TRANSMISSION_COLOR)
+            .creates(BOUNCE_RAW, Target::color(bounce::FORMAT).array());
+        self.add(trace, Role::Bounce(0));
+        let denoise = Pass::new(BOUNCE_PASSES[1], PassKind::Fullscreen)
+            .size(ao::SIZE)
+            .reads(BOUNCE_RAW)
+            .reads(AO_TARGETS[0])
+            .reads(AO_TARGETS[1])
+            .creates(
+                BOUNCE_ESTIMATE,
+                Target::color(bounce::FORMAT).array().shown(),
+            );
+        self.add(denoise, Role::Bounce(1));
+    }
+
     /// Declares the camera's weighted layer after its transparent pass (see [`crate::weighted`]).
     /// The weighted pass draws into its two sums with the scene's depth as its depth target. A
     /// scene of one sample lends its own depth. A multisampled scene's pass creates a depth target
@@ -5421,11 +5496,12 @@ impl FrameGraph {
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Fog, fog_built, FrameGraph::declare_again);
-        let steps_built = (self.screen_steps() || self.ssr.is_some()) && {
-            let steps = self.ao_steps();
-            steps.request_pipelines(pipelines);
-            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
-        };
+        let steps_built = (self.screen_steps() || self.ssr.is_some() || self.estimate.is_some())
+            && {
+                let steps = self.ao_steps();
+                steps.request_pipelines(pipelines);
+                pipelines.all_built(steps.pipeline_ids(), pipelines_built)
+            };
         let ssr_built = self.ssr.is_some()
             && {
                 let steps = self.ssr_steps();
@@ -5479,18 +5555,27 @@ impl FrameGraph {
                 self.declared = false;
             }
         }
-        let bounce_built = self.bounce.is_some()
-            && {
-                let steps = self.bounce_steps();
-                steps.request_pipelines(pipelines);
-                pipelines.all_built(steps.pipeline_ids(), pipelines_built)
+        for estimate in [false, true] {
+            let asked = if estimate {
+                self.estimate.is_some()
+            } else {
+                self.bounce.is_some()
+            };
+            let built = asked
+                && {
+                    let steps = self.bounce_steps();
+                    steps.request_pipelines(pipelines, estimate);
+                    pipelines.all_built(steps.pipeline_ids(estimate), pipelines_built)
+                }
+                && steps_built
+                && transmission_built;
+            let was = (self.bounce_draws(), self.estimate_draws());
+            if estimate {
+                self.estimate_built = built;
+            } else {
+                self.bounce_built = built;
             }
-            && steps_built
-            && transmission_built;
-        if bounce_built != self.bounce_built {
-            let was = self.bounce_draws();
-            self.bounce_built = bounce_built;
-            if self.bounce_draws() != was {
+            if (self.bounce_draws(), self.estimate_draws()) != was {
                 self.declared = false;
             }
         }
@@ -5500,7 +5585,7 @@ impl FrameGraph {
         // for it with the frames that count. A frame counts nothing until it is built.
         let counts = self.measure_frame.is_some_and(|frame| frame.run != 0);
         self.measure_built = self.measure_frame.is_some()
-            && self.bounce.is_some()
+            && (self.bounce.is_some() || self.estimate.is_some())
             && (pipelines_built != 0 || counts)
             && {
                 let id = self.bounce_measure.request_pipeline(pipelines);
@@ -6545,10 +6630,14 @@ impl FrameGraph {
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
         let screen = self.screen_draws();
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_built)) {
-            (true, _) => self.projection,
-            (false, Some(frame)) => frame.projection,
-            (false, None) => return Ok(()),
+        // The estimate runs the depth copy and the horizon step after the opaque pass, where no
+        // prepass ran them.
+        let estimate = self.estimate.filter(|_| !screen && self.estimate_draws());
+        let projection = match (screen, self.ssr.filter(|_| self.ssr_built), estimate) {
+            (true, ..) => self.projection,
+            (false, Some(frame), _) => frame.projection,
+            (false, None, Some(frame)) => frame.projection,
+            (false, None, None) => return Ok(()),
         };
         let (ao, contact) = if screen {
             (self.ao, self.contact)
@@ -6565,7 +6654,7 @@ impl FrameGraph {
         // The reflections' binding is an array of layers, so the blank array stands in while the
         // reflections draw none.
         let blank = self.ao_ids.blank;
-        let sources: StepSources = if screen {
+        let sources: StepSources = if screen || estimate.is_some() {
             let horizon = id(AO_TARGETS[1]);
             let trace = if reflects {
                 id(SSR_TARGETS[ssr::LEVELS])
@@ -6633,18 +6722,31 @@ impl FrameGraph {
         list: &mut DrawList,
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
-        self.bounce_measure.note_frame(self.bounce_draws());
-        let Some(frame) = self.bounce.filter(|_| self.bounce_draws()) else {
+        let estimating = self.estimate_draws();
+        let drawn = if self.bounce_draws() {
+            Some(false)
+        } else {
+            estimating.then_some(true)
+        };
+        self.bounce_measure.note_frame(drawn);
+        let Some(frame) =
+            (self.bounce.filter(|_| self.bounce_draws())).or(self.estimate.filter(|_| estimating))
+        else {
             return Ok(());
         };
         let id = |name: &str| {
             self.sampled_id(name)
                 .expect("each step of screen-space bounce light reads a planned texture")
         };
-        let screen = id(AO_TARGETS[ao::STEPS - 1]);
         let depth = id(AO_TARGETS[0]);
         let normals = id(AO_TARGETS[1]);
-        let mask = id(SURFACE_MASK);
+        // The estimate reads no surface term, as no prepass writes one, and the measure reads its
+        // own target: the depth copy stands in for the term.
+        let (screen, mask) = if estimating {
+            (id(BOUNCE_ESTIMATE), depth)
+        } else {
+            (id(AO_TARGETS[ao::STEPS - 1]), id(SURFACE_MASK))
+        };
         let copy = id(TRANSMISSION_COLOR);
         let raw = id(BOUNCE_RAW);
         let sources = [[depth, normals, copy, mask], [depth, normals, raw, mask]];
@@ -7102,7 +7204,10 @@ impl FrameGraph {
                     let opaque = passes.iter().any(|&pass| {
                         matches!(self.roles[pass.index()], Role::Opaque(ViewId::CAMERA))
                     });
-                    if opaque && let Some(measure) = self.measure_frame {
+                    if opaque
+                        && !self.estimate_draws()
+                        && let Some(measure) = self.measure_frame
+                    {
                         self.bounce_measure.record(list, measure.slot)?;
                     }
                     // The outline mask, the layers' targets and the skin pass's light start from
@@ -7193,6 +7298,7 @@ impl FrameGraph {
                                     list,
                                     usize::from(step),
                                     ao::corner(self.canvas, self.scale, self.screen_scale()),
+                                    self.estimate_draws(),
                                 )?,
                             Role::Effect(index) => {
                                 let unit = self.effect_units[usize::from(index)];
@@ -7282,6 +7388,15 @@ impl FrameGraph {
                     }
                     list.push(Op::EndRenderPass, &[])?;
                     self.make_transmission_levels(list, passes)?;
+                    // The estimate's measure counts the target that its denoise just wrote.
+                    if self.estimate_draws()
+                        && passes
+                            .iter()
+                            .any(|&pass| self.roles[pass.index()] == Role::Bounce(1))
+                        && let Some(measure) = self.measure_frame
+                    {
+                        self.bounce_measure.record(list, measure.slot)?;
+                    }
                     if swapped_step {
                         marks.push(step_start..list.len());
                     }
@@ -11693,6 +11808,7 @@ mod tests {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
             mirrors: Default::default(),
+            estimate: None,
         }));
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.sync(&[View::default(), inset]);
@@ -11724,6 +11840,7 @@ mod tests {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
             mirrors: Default::default(),
+            estimate: None,
         }));
         frames.request_pipelines(&mut PipelineCache::default(), 0, 0);
         frames.sync(&[View::default()]);
@@ -13359,6 +13476,7 @@ mod tests {
             bounce: crate::bounce::Bounce::default(),
             projection: (Mat4::default(), Mat4::default()),
             mirrors: Default::default(),
+            estimate: None,
         }));
         frames.request_pipelines(&mut pipelines, 1, 1);
         assert!(!frames.bounce_draws(), "the light waits for its pipelines");
@@ -13389,6 +13507,98 @@ mod tests {
             trace_at < copy_at,
             "the trace reads the copy that the frame before kept"
         );
+    }
+
+    /// On the 8-bit path the bounce light's measure counts an estimate in the trace's place: after
+    /// the opaque pass and its color copy, from the scene depth that the opaque pass left, with no
+    /// prepass. The measure reads the estimate's denoised target, so it records after the denoise.
+    #[test]
+    fn the_8_bit_path_measures_its_estimate_after_the_opaque_pass_and_its_copy() {
+        let canvas = (320, 180);
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, true);
+        frames.sync(&[View::default()]);
+        frames.set_ssr(None, 0.0);
+        frames.set_bounce(Some(BounceFrame {
+            bounce: crate::bounce::Bounce::default(),
+            projection: (Mat4::default(), Mat4::default()),
+            mirrors: Default::default(),
+            estimate: Some(crate::bounce::Estimate::new(Some(0), [0.0; 4])),
+        }));
+        frames.set_bounce_measure(Some(MeasureFrame {
+            slot: 1,
+            run: 1,
+            brightest: 1.0,
+        }));
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 1, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2, 2);
+        assert!(frames.bounce_measuring());
+        assert!(
+            !frames.bounce_draws(),
+            "the 8-bit path draws no bounce light"
+        );
+        frames.sync(&[View::default()]);
+        // The measure counts only the second frame in a row that draws the light.
+        drawn_frame(&mut frames, canvas);
+        frames.sync(&[View::default()]);
+        let (_prepared, recorded) = drawn_frame(&mut frames, canvas);
+        let names: Vec<String> = steps(&frames).into_iter().flatten().collect();
+        let at = |name: &str| names.iter().position(|step| step == name);
+        let opaque = at("Opaque").expect("the opaque pass draws");
+        let copy = at(TRANSMISSION_PASS).expect("the estimate declares the color copy");
+        let depth = at(AO_PASSES[0]).expect("the depth copy takes the opaque pass's depth");
+        let horizon = at(AO_PASSES[1]).expect("the horizon step makes the normals");
+        let trace = at(BOUNCE_PASSES[0]).expect("the estimate takes the trace's place");
+        let denoise = at(BOUNCE_PASSES[1]).expect("the estimate is denoised");
+        assert!(
+            opaque < copy && copy < trace && depth < horizon && horizon < trace && trace < denoise,
+            "{names:?}"
+        );
+        assert!(opaque < depth, "{names:?}");
+        assert!(
+            names.iter().all(|name| !name.starts_with("Prepass")),
+            "the estimate adds no prepass: {names:?}"
+        );
+        // The measure samples the estimate after its step, so it never lives in tile memory.
+        let graph = frames.graph();
+        let plan = graph.plan().unwrap();
+        let estimate = graph.find_resource(BOUNCE_ESTIMATE).unwrap();
+        let Some(Surface::Texture(index)) = plan.texture_of(estimate) else {
+            panic!("the estimate has a texture");
+        };
+        let usage = plan.textures()[index as usize].usage;
+        assert_eq!(usage & texture_usage::TRANSIENT_ATTACHMENT, 0);
+        assert_ne!(usage & texture_usage::TEXTURE_BINDING, 0);
+        // The denoise's pass stores the estimate, which the measure reads after it.
+        let denoise_step = plan
+            .steps()
+            .iter()
+            .find(|step| {
+                plan.attachments(step)
+                    .iter()
+                    .any(|attachment| attachment.resource == estimate)
+            })
+            .expect("the denoise draws into the estimate");
+        assert!(
+            plan.attachments(denoise_step)
+                .iter()
+                .all(|attachment| attachment.store == StoreOp::Store)
+        );
+        // The measure's count is copied out after the denoise's render pass and its own.
+        let commands: Vec<Op> = null3d_gpu::drawlist::decode(recorded.words())
+            .map(|command| command.unwrap().op)
+            .collect();
+        let count = commands
+            .iter()
+            .position(|op| *op == Op::CopyTextureToBuffer)
+            .expect("the measure copies its count out");
+        let passes_before = commands[..count]
+            .iter()
+            .filter(|op| **op == Op::BeginRenderPass)
+            .count();
+        assert_eq!(passes_before, denoise + 2, "{names:?}");
     }
 
     #[test]

@@ -3560,57 +3560,69 @@ describe('SketchRunner and the settled signal', () => {
 		expect(moves()).toEqual(['fxaa', 'msaa']);
 		expect(runs).toEqual([0, 1, 0]);
 		expect(viewMarks).toBe(1);
-		// A light that hides measures again once its new state has held and the gap has passed.
+		// A light that hides measures again once its new state has held and the gap has passed. The
+		// measure runs on the 8-bit path, so the canvas keeps MSAA through it.
+		const { verdict } = (scene.runner as unknown as { bounce: { verdict: { open: boolean } } })
+			.bounce;
+		const measuring = () => verdict.open;
+		const measures = () => runs.filter((run) => run > 0).length;
+		const known: ('fxaa' | 'msaa')[] = ['fxaa', 'msaa'];
 		scene.frames(MEASURE_GAP_MS);
 		lamp.setVisible(false);
 		scene.frames(RESETTLE_MS - 100);
-		expect(moves()).toEqual(['fxaa', 'msaa']);
+		expect(measuring()).toBe(false);
 		scene.frames(200);
-		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa']);
+		expect(measuring()).toBe(true);
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
-		const decided: ('fxaa' | 'msaa')[] = ['fxaa', 'msaa', 'fxaa', 'msaa'];
-		expect(moves()).toEqual(decided);
+		expect(measuring()).toBe(false);
+		expect(moves()).toEqual(known);
 		// Both of the light's states are known now, so it shows and hides with no measure.
+		const before = measures();
 		for (let k = 0; k < 4; k++) {
 			lamp.setVisible(k % 2 === 0);
 			scene.frames(MEASURE_GAP_MS + RESETTLE_MS);
 		}
-		expect(moves()).toEqual(decided);
+		expect(measures()).toBe(before);
 		// So does a scene that loads in place of the last, once it holds.
 		for (let k = 0; k < 3; k++) world.createGroup();
 		scene.frames(RESETTLE_MS + 100);
-		expect(moves()).toEqual([...decided, 'fxaa']);
+		expect(measuring()).toBe(true);
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
-		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
+		expect(measuring()).toBe(false);
 		expect(viewMarks).toBe(3);
 		// So does a light that the core finds moved past a step, once the gap has passed.
 		places = 2;
 		scene.frames(MEASURE_GAP_MS - 200);
-		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
+		expect(measuring()).toBe(false);
 		scene.frames(RESETTLE_MS + 200);
-		const moved: ('fxaa' | 'msaa')[] = [...decided, 'fxaa', 'msaa', 'fxaa'];
-		expect(moves()).toEqual(moved);
+		expect(measuring()).toBe(true);
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
-		expect(moves()).toEqual([...moved, 'msaa']);
-		// So does a view that the core finds changed as a whole, once the gap has passed.
+		expect(measuring()).toBe(false);
+		expect(moves()).toEqual(known);
+		// So does a view that the core finds changed as a whole, once the gap has passed. Its light
+		// shows, so the canvas moves to HDR color with FXAA once, at the verdict.
 		viewChanges = true;
 		scene.frames(MEASURE_GAP_MS - 200);
 		expect(viewChanges).toBe(false);
-		expect(moves()).toEqual([...moved, 'msaa']);
+		expect(measuring()).toBe(false);
 		scene.frames(RESETTLE_MS + 200);
-		expect(moves()).toEqual([...moved, 'msaa', 'fxaa']);
-		// A frame that shows the light keeps HDR color for good, through any later change.
+		expect(measuring()).toBe(true);
+		expect(moves()).toEqual(known);
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		land(160 * 90);
-		for (let k = 0; k < 6; k++) {
-			lamp.setVisible(k % 2 === 0);
-			scene.frames(MEASURE_GAP_MS + RESETTLE_MS);
-			land(0);
-		}
-		expect(moves()).toEqual([...moved, 'msaa', 'fxaa']);
+		expect(moves()).toEqual([...known, 'fxaa']);
+		// A change after it measures again in HDR color, which keeps FXAA through the measure and
+		// goes back to MSAA once, where the light adds nothing now.
+		lamp.setVisible(true);
+		scene.frames(MEASURE_GAP_MS + RESETTLE_MS);
+		expect(measuring()).toBe(true);
+		expect(moves()).toEqual([...known, 'fxaa']);
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
+		expect(moves()).toEqual([...known, 'fxaa', 'msaa']);
 	});
 
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
@@ -5960,6 +5972,13 @@ describe('SketchRunner and quality presets', () => {
 				const waits = when !== 'while it measures';
 				// Work that keeps the scene from settling, as a later stage that still loads does.
 				const busy = Promise.withResolvers<void>();
+				// Pipelines that keep building behind the frames, as the scene's later loads ask for
+				// them, hold the calibration's warm-up.
+				const drawing: FakeDrawing = {
+					presentedMs: 16,
+					completedMs: 16,
+					building: when === 'while it warms up',
+				};
 				let failing = false;
 				let checks = () => 0;
 				const { runner, control, context, updates, metrics, stopDrawing } = await start(
@@ -5972,13 +5991,6 @@ describe('SketchRunner and quality presets', () => {
 						calibrating: (_done, _total, preset, waiting) => {
 							if (!waiting) events.push(`tests ${preset}`);
 						},
-				// Pipelines that keep building behind the frames, as the scene's later loads ask for
-				// them, hold the calibration's warm-up.
-				const drawing: FakeDrawing = {
-					presentedMs: 16,
-					completedMs: 16,
-					building: when === 'while it warms up',
-				};
 						stall: () => events.push(`stall after ${checks()} checks`),
 						settledFailed: () => events.push(`settled fails after ${checks()} checks`),
 					},

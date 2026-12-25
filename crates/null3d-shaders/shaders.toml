@@ -629,14 +629,16 @@ shaders = ["ao", "ao_ms", "ssr", "ssr_reduce", "bounce"]
 # their hits, and `denoise` blurs it over a disk of taps that keeps to each texel's surface. Both
 # read ambient occlusion's depth copy and the horizon step's normals, so the feature loads with
 # them. `measure` counts the texels where the light can change the picture, for the choice between
-# MSAA and the bounce light on a device that keeps the 8-bit path for MSAA. The WebGL2 variants
-# count rows from the bottom.
+# MSAA and the bounce light on a device that keeps the 8-bit path for MSAA, and `estimate` takes the
+# trace's place there for the measure alone, bounding the light from the display's color. The WebGL2
+# variants count rows from the bottom.
 [shaders.bounce]
 file = "bounce.wgsl"
 by_device = true
 pipelines.trace = { vertex = "vs", fragment = "trace" }
 pipelines.denoise = { vertex = "vs", fragment = "denoise" }
 pipelines.measure = { vertex = "vs", fragment = "measure" }
+pipelines.estimate = { vertex = "vs", fragment = "estimate" }
 variants.webgpu = { targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 

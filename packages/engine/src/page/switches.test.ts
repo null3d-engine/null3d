@@ -73,6 +73,7 @@ describe('parseSwitches', () => {
 			gpuSamples: undefined,
 			replayDelay: undefined,
 			digest: undefined,
+			bounceCounts: false,
 			loadFrames: undefined,
 		});
 	});

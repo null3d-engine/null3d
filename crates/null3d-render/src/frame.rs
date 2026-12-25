@@ -2272,14 +2272,19 @@ impl SceneSettings {
     /// radiance to bounce, and the grid is the engine's global illumination, which already holds
     /// one bounce and replaces the environment's diffuse light.
     pub fn bounce(&self) -> Option<Bounce> {
-        (self.bounce_rays > 0
-            && self.canvas.scene_color.is_hdr()
-            && !self.debug_view.is_debug()
-            && self.probe_grid.is_none())
-        .then(|| Bounce {
-            rays: self.bounce_rays,
-            ..Bounce::default()
-        })
+        self.bounce_asked()
+            .filter(|_| self.canvas.scene_color.is_hdr())
+    }
+
+    /// Screen-space bounce light's settings while the quality settings ask for rays, no debug view
+    /// draws and the scene sets no light probe grid, on either path.
+    fn bounce_asked(&self) -> Option<Bounce> {
+        (self.bounce_rays > 0 && !self.debug_view.is_debug() && self.probe_grid.is_none()).then(
+            || Bounce {
+                rays: self.bounce_rays,
+                ..Bounce::default()
+            },
+        )
     }
 
     /// Sets the samples that each texel of screen-space bounce light gathers, from 0, which draws
@@ -2289,14 +2294,28 @@ impl SceneSettings {
     }
 
     /// What screen-space bounce light's steps draw with in a frame of a canvas of `canvas` pixels,
-    /// or `None` while it draws nothing or without a camera.
+    /// or `None` while it draws nothing or without a camera. On the 8-bit path, while the page
+    /// counts the light's measure, the frame holds the estimate of the light that HDR color would
+    /// draw, which the steps bound from the display's color for the measure alone.
     pub(crate) fn bounce_frame(
         &self,
         canvas: (u32, u32),
         scene: &SceneStorage,
         parity: usize,
     ) -> Option<BounceFrame> {
-        let bounce = self.bounce()?;
+        let (bounce, estimate) = match self.bounce() {
+            Some(bounce) => (bounce, None),
+            None => {
+                let counts = self.bounce_measure.is_some_and(|(run, _)| run != 0);
+                let bounce = self.bounce_asked().filter(|_| counts)?;
+                let curve = self.tone_curve().is_none();
+                let estimate = bounce::Estimate::new(
+                    curve.then_some(self.output.tone_mapping as u32),
+                    self.scene_vignette(),
+                );
+                (bounce, Some(estimate))
+            }
+        };
         let view = self.views.first()?;
         view.camera()?;
         let mut mirrors = [[0.0; 4]; bounce::MAX_MIRRORS];
@@ -2310,6 +2329,7 @@ impl SceneSettings {
             bounce,
             projection: self.camera_projection(canvas)?,
             mirrors,
+            estimate,
         })
     }
 

@@ -333,3 +333,15 @@ export const AntialiasOpen = 89;
  */
 export const FrameBuilt0 = 90;
 export const FrameBuilt1 = 91;
+/**
+ * Nonzero under the ?bounce-counts=on test switch of a development build: a held frame whose
+ * bounce light the verdict measures in HDR color also counts the 8-bit path's estimate of it.
+ */
+export const BounceCounts = 92;
+/**
+ * Under that switch, the held frame's counts, each one more than the texels counted, or 0 while
+ * none came: HDR color's measure and the 8-bit path's estimate, and the texels that each read.
+ */
+export const BounceHdrCount = 93;
+export const BounceEstimateCount = 94;
+export const BounceCountTexels = 95;

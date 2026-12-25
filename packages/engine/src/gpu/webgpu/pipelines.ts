@@ -126,6 +126,7 @@ import {
 	TEMPLATE_BACKGROUND_SKY,
 	TEMPLATE_BLOOM,
 	TEMPLATE_BOUNCE_DENOISE,
+	TEMPLATE_BOUNCE_ESTIMATE,
 	TEMPLATE_BOUNCE_MEASURE,
 	TEMPLATE_BOUNCE_TRACE,
 	TEMPLATE_CLOUD_MARCH,
@@ -1683,6 +1684,7 @@ export class Pipelines {
 			[TEMPLATE_BOUNCE_TRACE, 'bounce trace', shaders.bounce, 'trace', LAYOUT_BOUNCE],
 			[TEMPLATE_BOUNCE_DENOISE, 'bounce denoise', shaders.bounce, 'denoise', LAYOUT_BOUNCE],
 			[TEMPLATE_BOUNCE_MEASURE, 'bounce measure', shaders.bounce, 'measure', LAYOUT_BOUNCE],
+			[TEMPLATE_BOUNCE_ESTIMATE, 'bounce estimate', shaders.bounce, 'estimate', LAYOUT_BOUNCE],
 			[
 				TEMPLATE_EXPOSURE_LUMINANCE,
 				'exposure cells',

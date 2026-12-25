@@ -3513,6 +3513,7 @@ async function startEngine(
 		Atomics.store(slots, Slot.ReplayDelayMs, switches.replayDelay);
 	if (switches.digest)
 		Atomics.store(slots, Slot.DigestLists, switches.digest === 'fault' ? DIGEST_FAULT : DIGEST_ON);
+	if (DEV && switches.bounceCounts) Atomics.store(slots, Slot.BounceCounts, 1);
 	// Hold mode, a replay and the image tests draw each frame as it is: a still view there must not
 	// accumulate or rest, so a captured frame is the frame the sketch drew once.
 	if (
@@ -5131,7 +5132,8 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
-			if (switches.digest) publishHeldFacts(held.digests ?? [], slots, report);
+			if (switches.digest || switches.bounceCounts)
+				publishHeldFacts(held.digests ?? [], slots, report);
 			// A replay shows its last frame and draws no frame after it, so the scene is built and
 			// settled with that frame, which is drawn now.
 			if (replay !== undefined) {
@@ -5184,13 +5186,24 @@ async function startEngine(
  * Publishes, for the ?digest=on test switch, what an image test compares beside the held frame's
  * pixels as `window.__null3dHeldFacts`: the digests of the lists that the thread that draws
  * replayed, the anti-aliasing that the frames drew with, and the GPU's maker, lower case, as
- * WebGPU's adapter or the WebGL2 renderer names it.
+ * WebGPU's adapter or the WebGL2 renderer names it. Under ?bounce-counts=on it adds the bounce
+ * light's counts of the held frame: HDR color's measure, the 8-bit path's estimate and the texels
+ * that each read, -1 for a count that never came.
  */
 function publishHeldFacts(digests: string[], slots: Int32Array, report: CapabilityReport): void {
+	const count = (slot: number) => Atomics.load(slots, slot) - 1;
 	(globalThis as { __null3dHeldFacts?: unknown }).__null3dHeldFacts = {
 		digests,
 		antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
 		gpuVendor: (report.webgpu.adapterInfo?.vendor || report.webgl2.renderer || '').toLowerCase(),
+		...(DEV &&
+			Atomics.load(slots, Slot.BounceCounts) !== 0 && {
+				bounceCounts: {
+					hdr: count(Slot.BounceHdrCount),
+					estimate: count(Slot.BounceEstimateCount),
+					texels: Atomics.load(slots, Slot.BounceCountTexels),
+				},
+			}),
 	};
 }
 

@@ -4,14 +4,18 @@
  * with FXAA. Once the scene has loaded and drawn in HDR color for a while, the GPU measures what
  * the bounce light adds over a few frames. Where it adds nothing that the picture shows, the
  * device goes back to the 8-bit path with MSAA, and the bounce light, which that path cannot draw,
- * stays out. Where one frame shows it, the device keeps HDR color for the engine's life.
+ * stays out. Where one frame shows it, the device keeps HDR color.
  *
- * A measure shows FXAA while it runs, so the verdict measures again only what can have changed
- * the bounce light, and only once that change has held. A scene found negligible is measured
- * again after a change of its lighting state (the lights that give light, the environment, the
- * background or the sky layer), of the scene as a whole (`SceneComposition`), or of the view as a
- * whole (the core's `bounceViewChanged`), once the new state has held for `RESETTLE_MS` and
- * `MEASURE_GAP_MS` has passed since the last measure ended. A change of the engine's settings
+ * A later measure runs on the output that the device has, and only its answer moves the device, so
+ * one change moves the output at most once. On HDR color the measure is exact. On the 8-bit path
+ * the core estimates the light from the display's color instead, and the estimate errs only toward
+ * "shows": where it shows, the device moves to HDR color, and the next change measures there
+ * exactly, which can move it back. The verdict measures again only what can have changed the
+ * bounce light, and only once that change has held. A verdict is measured again after a change of
+ * the lighting state (the lights that give light, the environment, the background or the sky
+ * layer) or of the scene as a whole (`SceneComposition`), and one of negligible light also after a
+ * change of the view as a whole (the core's `bounceViewChanged`), once the new state has held for
+ * `RESETTLE_MS` and `MEASURE_GAP_MS` has passed since the last measure ended. A change of the engine's settings
  * that the light reads (the preset, the bounce light's setting, the probe grid or the screen's
  * light) is a deliberate step that never flashes, and it builds pipelines, so it is measured
  * again at once, as soon as the settle frames allow, and its builds land with the step. That holds
@@ -20,10 +24,11 @@
  * An object that comes or goes on its own changes none of it, and a light that flashes for less
  * than the hold never starts a measure. The verdict keeps the lighting states found negligible in
  * the scene and view as they stand, so a light that turns off and on again measures each state
- * once. A change during a measure that starts again ends it, and the device goes back to MSAA. A
- * scene that changes all the time is never measured again, and keeps MSAA.
+ * once. A change during a measure that starts again ends it, on the output that it ran on. A scene
+ * that changes all the time is never measured again, and keeps its output.
  */
 
+import { DEV } from '../errors/checks';
 import * as Slot from '../shared/slot';
 import type { HdrLightFacts } from './presets';
 import type { SceneComposition } from './scene-composition';
@@ -198,11 +203,12 @@ export interface FollowedValues {
 }
 
 /**
- * The most frames that the settled signal waits for the bounce light's verdict after the move to
- * HDR color for it: a scene whose lighting never stays the same is never measured, and settles
- * without the verdict.
+ * The most frames that the settled signal waits for the bounce light's verdict while it is open: a
+ * scene whose lighting never stays the same is never measured, and settles without the verdict.
  */
 const SETTLE_WAIT_FRAMES = 600;
+/** The held frames on the 8-bit path that draw before the test switch counts its estimate. */
+const ESTIMATE_WARM_FRAMES = 4;
 
 /**
  * The most frames that a held frame's first round draws while it waits for the core to count the
@@ -256,8 +262,14 @@ export class BounceVerdict {
 	private stepped = false;
 	/** True when the lighting, the scene or the view changed since the last measure ended. */
 	private moved = false;
-	/** The frames in a row that the measure's wait has settled for, in HDR color. */
+	/** The frames in a row that the measure's wait has settled for, on the verdict's output. */
 	private settled = 0;
+	/**
+	 * True while the verdict keeps HDR color: from the start, where the first verdict measures, and
+	 * after a verdict that the light shows. A measure that starts again runs on the output as it
+	 * stands, and only its answer moves it.
+	 */
+	private hdr = true;
 	/** The measured frames that found the bounce light negligible since the measure started. */
 	private quiet = 0;
 	/** True while the wait or the measure is one of a scene found negligible before. */
@@ -290,7 +302,8 @@ export class BounceVerdict {
 			this.moved = true;
 			this.stepped = false;
 		} else if (stepped && !this.moved) this.stepped = true;
-		if (this.state === 'shows') return false;
+		// A verdict of light that shows measures again only after a change since it.
+		if (this.state === 'shows' && !this.moved && !this.stepped) return false;
 		// A load is a change too: it starts the hold over, ends a measure that starts again, and
 		// keeps a step during it or after it to the hold and the gap.
 		if (!facts.loaded) {
@@ -299,9 +312,9 @@ export class BounceVerdict {
 			this.stepped = false;
 			return false;
 		}
-		if (this.state === 'negligible') {
+		if (this.state === 'negligible' || this.state === 'shows') {
 			// A step back to a state found negligible asks for no measure, now or at a later change.
-			if (this.quietStates.has(this.key)) {
+			if (this.state === 'negligible' && this.quietStates.has(this.key)) {
 				this.stepped = false;
 				return false;
 			}
@@ -310,13 +323,13 @@ export class BounceVerdict {
 				(facts.now - this.since < RESETTLE_MS || facts.now - this.ended < MEASURE_GAP_MS)
 			)
 				return false;
-			// The device moves to HDR color, which the settle frames then wait for.
+			// The device stays on its output, which the settle frames then wait for.
 			this.state = 'waiting';
 			this.again = true;
 			this.settled = 0;
 			return false;
 		}
-		if (!facts.hdr) {
+		if (facts.hdr !== this.hdr) {
 			this.hold();
 			return false;
 		}
@@ -350,7 +363,7 @@ export class BounceVerdict {
 
 	/** True while the device should draw in HDR color for the bounce light. */
 	get drawsHdr(): boolean {
-		return this.state !== 'negligible';
+		return this.hdr;
 	}
 
 	/** True until the verdict is reached: the device may still move between its two outputs. */
@@ -364,15 +377,17 @@ export class BounceVerdict {
 	 * one of them changes, so the device stays on its output.
 	 */
 	get answered(): boolean {
-		return (
-			this.state === 'shows' || (this.state === 'negligible' && this.quietStates.has(this.key))
-		);
+		if (this.state === 'negligible') return this.quietStates.has(this.key);
+		return this.state === 'shows' && !this.moved && !this.stepped;
 	}
 
-	/** Starts the hold of a new state over. A measure that starts again ends, back on MSAA. */
+	/**
+	 * Starts the hold of a new state over. A measure that starts again ends, on the output that it
+	 * ran on.
+	 */
 	private change(): void {
 		this.since = this.now;
-		if (this.again && this.open) this.end('negligible');
+		if (this.again && this.open) this.end(this.hdr ? 'shows' : 'negligible');
 		else this.hold();
 	}
 
@@ -398,6 +413,7 @@ export class BounceVerdict {
 	/** Ends the wait or the measure in `state`. */
 	private end(state: 'shows' | 'negligible'): void {
 		this.state = state;
+		this.hdr = state === 'shows';
 		this.again = false;
 		this.stepped = false;
 		this.moved = false;
@@ -439,7 +455,7 @@ export class BounceFollower {
 	 * light's measure can send back to the 8-bit path with MSAA.
 	 */
 	hdr = false;
-	/** The frames that the canvas has kept HDR color for the light with the verdict open. */
+	/** The frames in a row that the verdict has been open, on either output. */
 	private openFrames = 0;
 	/** The core's run of the measure, 0 while it does not measure, and the last. */
 	private measureRun = 0;
@@ -448,6 +464,13 @@ export class BounceFollower {
 	private measureSlot = 0;
 	/** The measure slot's value when the follower last took a count. */
 	private measuresLanded = 0;
+	/**
+	 * True while held frames count the 8-bit path's estimate of the light for the test switch that
+	 * checks it against HDR color's measure: they draw on that path, and measure each drawn frame.
+	 */
+	private estimating = false;
+	/** True once those frames have drawn long enough on the 8-bit path for its pipelines to build. */
+	private estimateCounts = false;
 
 	constructor(
 		private readonly scene: FollowedScene,
@@ -461,7 +484,7 @@ export class BounceFollower {
 	 * to a limit for a scene whose lighting never stays the same.
 	 */
 	get settling(): boolean {
-		return this.hdr && this.verdict.open && this.openFrames < SETTLE_WAIT_FRAMES;
+		return this.verdict.open && this.openFrames < SETTLE_WAIT_FRAMES;
 	}
 
 	/**
@@ -496,6 +519,10 @@ export class BounceFollower {
 	 * on, which switches to it in this frame, and decide in their own rounds (`heldRounds`).
 	 */
 	followHeld(hdr: boolean, drawn: boolean): boolean {
+		if (this.estimating) {
+			this.setMeasure(drawn && this.estimateCounts, true);
+			return false;
+		}
 		const drawsHdr = this.settle();
 		this.setMeasure(this.hdr && drawn && this.verdict.open, true);
 		return drawsHdr;
@@ -519,7 +546,7 @@ export class BounceFollower {
 	/** Counts the open frames, and returns the verdict's color, which the follower keeps. */
 	private settle(): boolean {
 		const { verdict } = this;
-		this.openFrames = this.hdr && verdict.open ? this.openFrames + 1 : 0;
+		this.openFrames = verdict.open ? this.openFrames + 1 : 0;
 		this.hdr = verdict.drawsHdr;
 		return this.hdr;
 	}
@@ -562,15 +589,13 @@ export class BounceFollower {
 	}
 
 	/**
-	 * Draws more of the first round's frames from `first` until one of them counts the bounce light,
-	 * then waits for the count, which every run of the same frames reaches alike, and decides on
-	 * it. Which frame counts depends on the recorded frames alone, so every run draws the same
-	 * frames. The core keeps two frames' lists, so each frame past the first two is recorded once
-	 * the thread that draws has taken the one before, whose list the new frame then reuses. Where
-	 * the light adds nothing that the picture shows, it records the held frames again on the 8-bit
-	 * path with MSAA, as a live page shows the scene once its switch has settled, and publishes
-	 * them. The first round's frames stay the held frames otherwise. Frame `published` is the last
-	 * that the thread that draws can take.
+	 * Draws more of the first round's frames from `first` until one of them counts the bounce light
+	 * (`heldCount`), and decides on the count, which every run of the same frames reaches alike.
+	 * Where the light adds nothing that the picture shows, it records the held frames again on the
+	 * 8-bit path with MSAA, as a live page shows the scene once its switch has settled, and
+	 * publishes them. The first round's frames stay the held frames otherwise, unless the test
+	 * switch that counts the 8-bit path's estimate drew frames after them. Frame `published` is the
+	 * last that the thread that draws can take.
 	 */
 	async heldRounds(host: HeldRoundHost, first: number, published: number): Promise<void> {
 		const { slots, core: glue } = this;
@@ -578,6 +603,41 @@ export class BounceFollower {
 			Atomics.store(slots, Slot.FramesPublished, last);
 			Atomics.notify(slots, Slot.FramesPublished);
 		};
+		const keeps = 'the held frame keeps HDR color with FXAA';
+		const measured = await this.heldCount(host, first, published, publish, keeps);
+		if (measured === undefined) return;
+		this.decideHeld(measured.measure);
+		const counts = DEV && Atomics.load(slots, Slot.BounceCounts) !== 0;
+		if (counts) await this.countEstimate(host, measured.measure, publish);
+		if (this.verdict.drawsHdr && !counts) return;
+		const from = host.frame();
+		let last = from;
+		if (
+			glue.readsLastFrame() !== 0 ||
+			glue.probesWaiting() !== 0 ||
+			glue.lightImagesWaiting() !== 0
+		)
+			last = host.frame();
+		Atomics.store(slots, Slot.HeldFrom, from);
+		publish(last);
+	}
+
+	/**
+	 * Draws more held frames after frame `published`, from frame `first` on, until one of them
+	 * counts the bounce light, then waits for the count. Which frame counts depends on the recorded
+	 * frames alone, so every run draws the same frames. The core keeps two frames' lists, so each
+	 * frame past the first two is recorded once the thread that draws has taken the one before,
+	 * whose list the new frame then reuses. Returns the count, or nothing after a warning that ends
+	 * with `failed`, what the held frame draws then.
+	 */
+	private async heldCount(
+		host: HeldRoundHost,
+		first: number,
+		published: number,
+		publish: (last: number) => void,
+		failed: string,
+	): Promise<{ measure: BounceMeasure } | undefined> {
+		const { slots, core: glue } = this;
 		let last = published;
 		while (glue.bounceMeasurePending() === 0 && last - first < HELD_MEASURE_FRAMES - 1) {
 			const frame = last;
@@ -585,9 +645,9 @@ export class BounceFollower {
 			if (!(await within(host, taken))) {
 				if (!host.stopped())
 					console.warn(
-						"null3D: the thread that draws did not take the held frames for the bounce light's measure, so the held frame keeps HDR color with FXAA",
+						`null3D: the thread that draws did not take the held frames for the bounce light's measure, so ${failed}`,
 					);
-				return;
+				return undefined;
 			}
 			last = host.frame();
 			publish(last);
@@ -598,22 +658,61 @@ export class BounceFollower {
 		if (measure === undefined) {
 			if (!host.stopped())
 				console.warn(
-					"null3D: the bounce light's measure of the held frame did not come back, so the held frame keeps HDR color with FXAA",
+					`null3D: the bounce light's measure of the held frame did not come back, so ${failed}`,
 				);
-			return;
+			return undefined;
 		}
-		this.decideHeld(measure);
-		if (this.verdict.drawsHdr) return;
-		const from = host.frame();
-		last = from;
-		if (
-			glue.readsLastFrame() !== 0 ||
-			glue.probesWaiting() !== 0 ||
-			glue.lightImagesWaiting() !== 0
-		)
-			last = host.frame();
-		Atomics.store(slots, Slot.HeldFrom, from);
-		publish(last);
+		return { measure };
+	}
+
+	/**
+	 * Under the test switch that checks the 8-bit path's estimate of the light against HDR color's
+	 * measure, draws held frames on the 8-bit path until one of them counts the estimate, and
+	 * publishes both counts, each one more than the texels counted, with the texels read.
+	 */
+	private async countEstimate(
+		host: HeldRoundHost,
+		hdr: BounceMeasure,
+		publish: (last: number) => void,
+	): Promise<void> {
+		const { slots, core: glue } = this;
+		Atomics.store(slots, Slot.BounceHdrCount, hdr.counted + 1);
+		Atomics.store(slots, Slot.BounceCountTexels, hdr.texels);
+		// A count of a later HDR color frame may still be on its way: it lands first, and a new run
+		// starts for the estimate, so no count of HDR color stands for it.
+		const drained = () => {
+			this.takeMeasure();
+			return glue.bounceMeasurePending() === 0 ? true : undefined;
+		};
+		if ((await within(host, drained)) === undefined) return;
+		this.setMeasure(false, true);
+		this.estimating = true;
+		this.estimateCounts = false;
+		try {
+			// The first frames on the 8-bit path ask for its pipelines, whose draws wait for them.
+			let last = host.frame();
+			publish(last);
+			for (let k = 0; k < ESTIMATE_WARM_FRAMES; k++) {
+				const frame = last;
+				if (
+					!(await within(host, () =>
+						Atomics.load(slots, Slot.FramesTaken) >= frame ? true : undefined,
+					))
+				)
+					return;
+				last = host.frame();
+				publish(last);
+			}
+			this.estimateCounts = true;
+			const from = host.frame();
+			publish(from);
+			const estimate = await this.heldCount(host, from, from, publish, 'it has no estimate');
+			if (estimate !== undefined)
+				Atomics.store(slots, Slot.BounceEstimateCount, estimate.measure.counted + 1);
+		} finally {
+			this.estimating = false;
+			this.estimateCounts = false;
+		}
 	}
 
 	/** Decides on one measure of a held frame, and marks what was measured. */
@@ -665,15 +764,15 @@ export class BounceFollower {
 
 	/**
 	 * The changes of the scene or of the camera's view as a whole so far, which the verdict
-	 * measures again after. Every few frames until the verdict is final, it also reads the core's
-	 * key of where the lights stand, and while the light is negligible it checks the view: only a
-	 * light found negligible measures again. An object that comes or goes on its own changes
+	 * measures again after. Every few frames it also reads the core's key of where the lights
+	 * stand, and while the light is negligible it checks the view: only a light found negligible
+	 * measures again after a change of the view. An object that comes or goes on its own changes
 	 * neither.
 	 */
 	private sceneChanges(): number {
 		const { state } = this.verdict;
 		if (this.scene.composition.changedAsWhole()) this.changes++;
-		if (state !== 'shows' && ++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
+		if (++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
 			this.viewCheckFrames = 0;
 			this.lightPlaces = this.core.bounceLightPlaces();
 			if (state === 'negligible' && this.core.bounceViewChanged(0) !== 0) this.changes++;
