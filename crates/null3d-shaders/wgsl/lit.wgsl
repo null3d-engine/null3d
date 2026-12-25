@@ -150,6 +150,9 @@ enable draw_index;
 #import null3d::ibl::{environment_irradiance, environment_radiance, has_environment}
 #ifdef PROBE_GRID
 #import null3d::probe_grid::{has_probe_grid, probe_grid_light}
+#ifdef TRANSLUCENCY
+#import null3d::probe_grid::{probe_grid_behind}
+#endif
 #endif
 #import null3d::ibl::{reflected_direction}
 #import null3d::lighting::{horizon_occlusion, indirect_specular, specular_occlusion}
@@ -2173,6 +2176,10 @@ struct Surrounding {
     // The environment's part of the radiance, and the share of the reflection that it answers for.
     sky: vec3f,
     sky_share: f32,
+#ifdef TRANSLUCENCY
+    // The irradiance on the back of a surface that lets light through.
+    behind: vec3f,
+#endif
 }
 
 /// The normal along which the surface reflects the light around it. An anisotropic lobe reflects
@@ -2206,6 +2213,15 @@ fn probe_surrounding(
     }
     var sky = radiance;
     var sky_share = 1.0;
+#ifdef TRANSLUCENCY
+    // The light through the point keeps the surface's own normal, whatever normal the sky's light
+    // takes.
+    let back = -radiance_normal;
+    var behind = vec3f(0.0);
+    if has_environment(env) {
+        behind = environment_irradiance(env, back);
+    }
+#endif
     // A decal modulates the surface under it, which reflects the probes already, so the decal
     // build reads none: that keeps its fragment stage within WebGL2's texture units.
 #ifndef DECAL
@@ -2214,18 +2230,30 @@ fn probe_surrounding(
 #ifdef CUSTOM_AMBIENT_NORMAL
         // The probes' irradiance takes the normal of the sky's light, as the environment's does,
         // and their reflection keeps the surface's own.
-        let local = probe_light(relative, reflected, normal, roughness);
+        let probe_normal = normal;
 #else
-        let local = probe_light(relative, reflected, radiance_normal, roughness);
+        let probe_normal = radiance_normal;
+#endif
+#ifdef TRANSLUCENCY
+        let local = probe_light(relative, reflected, probe_normal, roughness, back);
+#else
+        let local = probe_light(relative, reflected, probe_normal, roughness);
 #endif
         sky_share = 1.0 - local.weight;
         sky = radiance * sky_share;
         radiance = local.radiance + sky;
         irradiance = local.irradiance + irradiance * (1.0 - local.weight);
+#ifdef TRANSLUCENCY
+        behind = local.behind + behind * (1.0 - local.weight);
+#endif
     }
 #endif
     let strength = material_row.uv_u.w;
+#ifdef TRANSLUCENCY
+    return Surrounding(radiance * strength, irradiance * strength, sky * strength, sky_share * strength, behind * strength);
+#else
     return Surrounding(radiance * strength, irradiance * strength, sky * strength, sky_share * strength);
+#endif
 }
 
 /// True when a surface has light around it to read: the environment's, the probes', or both. A
@@ -2551,13 +2579,16 @@ fn light_surface(
 #else
     if has_surrounding() || mirrored > 0.0 {
 #endif
-        let strength = select(0.0, material_row.uv_u.w, has_environment(env));
-#ifdef CUSTOM_AMBIENT_NORMAL
         // The irradiance around the surface takes the normal of the sky's light, and the
         // reflection keeps the surface's own.
-        let around = probe_surrounding(relative, ambient_normal, reflection_normal(m, normal, to_view), to_view, m.roughness);
+#ifdef CUSTOM_AMBIENT_NORMAL
+        let sky_normal = ambient_normal;
 #else
-        let around = probe_surrounding(relative, normal, reflection_normal(m, normal, to_view), to_view, m.roughness);
+        let sky_normal = normal;
+#endif
+        let around = probe_surrounding(relative, sky_normal, reflection_normal(m, normal, to_view), to_view, m.roughness);
+#ifdef TRANSLUCENCY
+        var behind = around.behind;
 #endif
         // The bounce light's share takes the environment's diffuse light with it, so the two do not
         // count the same light twice.
@@ -2571,12 +2602,13 @@ fn light_surface(
             // `relative` is from this view's own camera, so a reflection's view reads its own place.
             let world = engine_frame.camera_world.xyz + relative;
             let reflected = reflected_direction(to_view, reflection_normal(m, normal, to_view), m.roughness);
-#ifdef CUSTOM_AMBIENT_NORMAL
-            let grid_light = probe_grid_light(engine_frame.probe_grid, world, ambient_normal, reflected, vertex_normal.y, environment_irradiance(env, ambient_normal), bounce_share);
-#else
-            let grid_light = probe_grid_light(engine_frame.probe_grid, world, normal, reflected, vertex_normal.y, environment_irradiance(env, normal), bounce_share);
-#endif
+            let environment = environment_irradiance(env, sky_normal);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share);
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
+#ifdef TRANSLUCENCY
+            let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
+            behind = mix(behind, grid_behind, grid_light.weight);
+#endif
             // Where the sky is closed off, the light of the surroundings takes the place of its
             // reflection. The reflection probes keep their share.
             if grid_light.open < 1.0 {
@@ -2606,7 +2638,7 @@ fn light_surface(
         environment_image.diffuse *= surrounding_diffuse;
 #endif
 #ifdef TRANSLUCENCY
-        back_indirect += environment_irradiance(env, -normal) * strength * occlusion * surrounding_diffuse;
+        back_indirect += behind * occlusion * surrounding_diffuse;
 #endif
 #ifdef COAT_SHEEN
         // The sheen takes its share of the environment's light, and the coat reflects it at its
@@ -2618,6 +2650,7 @@ fn light_surface(
         environment_image.diffuse *= share;
         environment_image.specular *= share;
 #endif
+        let strength = select(0.0, material_row.uv_u.w, has_environment(env));
         let coat_radiance = mix(coat_environment(env, to_view, strength), reflection.rgb, mirrored);
         layered_environment(coat_radiance, to_view, occlusion);
 #endif
