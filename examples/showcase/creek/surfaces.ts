@@ -161,8 +161,10 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     let broad = value3(p * 0.6);
     let fine = value3(p * 3.1);
-    let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
-    let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * material.growth;
+    // The mesh's green names the moss. A color that is almost black has no hue, so it names none.
+    let bright = max(tone.r, tone.g);
+    let hue = tone.b / max(bright, 1e-4);
+    let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * smoothstep(0.0, 0.004, bright) * material.growth;
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
     var ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
     // On a boulder its own marks and the slope decide, and small tufts and gaps break the edge. It thins out
