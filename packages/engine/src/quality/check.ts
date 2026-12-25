@@ -289,11 +289,17 @@ export interface CalibrationTimes {
 	 */
 	room?: RoomReading;
 	/**
-	 * The preset that the calibration did not switch to because the builds of the presets ahead
-	 * still ran when no trial fitted beside them any more: that switch would have built the
-	 * pipelines in its frames. Absent where every switch waited for them.
+	 * The heavier preset that the calibration did not climb to because its own builds ahead still
+	 * ran when no trial fitted beside them any more: that switch would have built the pipelines in
+	 * its frames. Absent where every climb waited for them.
 	 */
 	unbuilt?: QualityPreset;
+	/**
+	 * The lighter preset that a step down switched to while its builds ahead still ran, so that the
+	 * switch built its pipelines in its frames: a preset that missed would cost every frame of play.
+	 * Its round counts what the switch built. Absent where no step down built at its switch.
+	 */
+	builtAtSwitch?: QualityPreset;
 }
 
 /**

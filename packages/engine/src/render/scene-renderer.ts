@@ -40,9 +40,10 @@ export const BUILD_WAIT_LIMIT_MS = 300_000;
 interface SceneBackend {
 	/**
 	 * Starts the builds of the pipelines that the list creates at its front, and returns where its
-	 * rest starts. `ahead` marks a list that builds another preset's pipelines ahead.
+	 * rest starts. `ahead` marks a list that builds another preset's pipelines ahead, which the
+	 * frame `frame` holds.
 	 */
-	prepare(words: Uint32Array, start: number, end: number, ahead?: boolean): number;
+	prepare(words: Uint32Array, start: number, end: number, ahead?: boolean, frame?: number): number;
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
@@ -72,6 +73,11 @@ interface SceneBackend {
 	 * are not built: what the switch to its preset builds.
 	 */
 	readonly aheadUnbuilt: number;
+	/**
+	 * The oldest frame that builds another preset ahead, outside a stall's hold, with a pipeline
+	 * that still builds, or 0. Read it after `building`, which settles the builds that ended.
+	 */
+	aheadWaiting(): number;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -299,6 +305,8 @@ export class FrameReplay {
 	 */
 	prepare(frame: number): boolean {
 		const rest = this.restOf(frame);
+		// The builds ahead that remain as the last frame's read of `building` settled them.
+		Atomics.store(this.slots, Slot.AheadWaiting, this.backend.aheadWaiting());
 		const hold = Atomics.load(this.slots, Slot.PipelineHold);
 		if (frameAfter(hold, this.held) && frameReached(frame, hold)) {
 			this.held = hold;
@@ -479,6 +487,7 @@ export class FrameReplay {
 				start,
 				this.end,
 				frameBuildsAhead(this.slots, frame),
+				frame,
 			);
 			this.prepared = frame;
 		}

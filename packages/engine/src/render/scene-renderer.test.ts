@@ -28,6 +28,10 @@ function fakeBackend() {
 		holdBuilds: false,
 		holdAhead: false,
 		aheadUnbuilt: 0,
+		waiting: 0,
+		aheadWaiting() {
+			return this.waiting;
+		},
 		buildsCompiling: 0,
 		replayed: 0,
 		prepared: [] as number[],
@@ -144,6 +148,19 @@ describe('FrameReplay', () => {
 		Object.assign(backend, { building: false, pendingBuilds: 0, buildsCompiling: 0 });
 		replay.publishBuilds(0);
 		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(0);
+	});
+
+	it('publishes, as it prepares each frame, the oldest frame building ahead whose pipelines still build', () => {
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		const backend = fakeBackend();
+		const replay = new FrameReplay(backend, new WebAssembly.Memory({ initial: 1 }), control, {});
+		backend.waiting = 5;
+		replay.prepare(1);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(5);
+		backend.waiting = 0;
+		replay.prepare(1);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(0);
 	});
 
 	it('holds the builds of later frames until the GPU has finished the first one', async () => {

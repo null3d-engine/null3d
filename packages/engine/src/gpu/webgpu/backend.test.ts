@@ -453,6 +453,40 @@ describe('WebGPUBackend', () => {
 		expect([waits(dispatches(2)), waits(bundle)]).toEqual([false, false]);
 	});
 
+	it("names the oldest frame building ahead whose pipelines still build, and counts none of the scene's own", async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const ends: (() => void)[] = [];
+		const later = () =>
+			new Promise((resolve) => ends.push(() => resolve({ getBindGroupLayout: () => ({}) })));
+		device.createComputePipelineAsync = later as unknown as GPUDevice['createComputePipelineAsync'];
+		device.createRenderPipelineAsync = later as unknown as GPUDevice['createRenderPipelineAsync'];
+		// Frames 5 and 6 build Medium's compute pipeline and High's render pipeline ahead, and frame 7
+		// is the scene's own.
+		const medium = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(medium, 0, medium.length, true, 5);
+		const high = drawList([
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[3, G.TEMPLATE_INSTANCED_LIT, 0],
+			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		backend.prepare(high, 0, high.length, true, 6);
+		const own = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(own, 0, own.length, false, 7);
+		expect(ends).toHaveLength(3);
+		expect(backend.aheadWaiting()).toBe(5);
+		ends[0]?.();
+		await settle();
+		expect(backend.aheadWaiting()).toBe(6);
+		ends[1]?.();
+		await settle();
+		expect(backend.aheadWaiting()).toBe(0);
+		expect(backend.building).toBe(true);
+	});
+
 	it('holds the builds ahead after a stall until a list that does not build ahead sets them', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);

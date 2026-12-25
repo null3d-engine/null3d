@@ -1218,6 +1218,10 @@ export class SketchRunner {
 	private keepsSkyTiers = false;
 	/** The last frame that built another preset's pipelines ahead. */
 	private probeFrame = 0;
+	/** The preset whose pipelines the frame that records next builds ahead. */
+	private probePreset: QualityPreset | undefined;
+	/** The last frame that built each preset's pipelines ahead. */
+	private readonly aheadFrames = new Map<QualityPreset, number>();
 	/**
 	 * The pipelines that each preset's switch builds, as the frames of that preset counted them
 	 * while a stall held the builds ahead, for the presets whose frame ran under that hold.
@@ -2212,7 +2216,7 @@ export class SketchRunner {
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 			roomReading: () => this.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
-			aheadBuilding: () => this.prebuilding,
+			aheadBuilding: (preset) => this.buildsAheadOf(preset),
 			switchPipelines: (preset) => this.switchPipelines(preset),
 		};
 		return calibration.calibratePreset(host, {
@@ -2572,9 +2576,27 @@ export class SketchRunner {
 		// From a stall on, the thread that draws holds what the frame asks for, so the frame counts
 		// the pipelines of its preset's switch.
 		this.heldFrame = this.aheadStalled() ? probe.preset : undefined;
+		this.probePreset = probe.preset;
 		this.quality.buildAhead(probe.preset);
 		this.applyProbe(probe.settings);
 		return true;
+	}
+
+	/**
+	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record,
+	 * the thread that draws has not taken the last one, or a pipeline that such a frame, or one
+	 * before it, asked for still builds. The scene's own builds do not count.
+	 */
+	private buildsAheadOf(preset: QualityPreset): boolean {
+		if (this.probes.some((probe) => probe.preset === preset)) return true;
+		const frame = this.aheadFrames.get(preset);
+		if (frame === undefined) return false;
+		const { slots } = this.sketch.control;
+		const waiting = Atomics.load(slots, Slot.AheadWaiting);
+		return (
+			!frameReached(Atomics.load(slots, Slot.FramesTaken), frame) ||
+			(waiting !== 0 && !frameAfter(waiting, frame))
+		);
 	}
 
 	/**
@@ -4629,6 +4651,7 @@ export class SketchRunner {
 		// The frame after a frame that builds ahead records with the settings that run.
 		if (probe) {
 			this.probeFrame = frame;
+			this.aheadFrames.set(this.probePreset as QualityPreset, frame);
 			this.applyFrameSettings(this.quality.settings);
 			// The add-on features take the preset that runs again once no frame builds ahead.
 			if (this.probes.length === 0) this.quality.buildAhead(undefined);

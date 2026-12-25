@@ -5346,7 +5346,7 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		'tells the calibration that builds ahead run while frames that build ahead are queued or built',
+		"tells the calibration that a preset builds ahead until the thread that draws took its frame and built that frame's pipelines",
 		async () => {
 			const original = calibrationModule.calibratePreset;
 			let host: CheckHost | undefined;
@@ -5354,25 +5354,42 @@ describe('SketchRunner and quality presets', () => {
 				host = told;
 				return original(told, plan);
 			});
-			let runner: { prebuilding: boolean } | undefined;
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			let runner: { probes: { preset: string }[]; aheadFrames: Map<string, number> } | undefined;
 			try {
-				const control = controlViews(createControlBuffer(false));
-				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				Atomics.store(slots, Slot.WebglParallel, 1);
 				const started = await start(() => ({}), undefined, {
 					quality: FIRST_RUN,
 					drawing: { presentedMs: 16, completedMs: 16 },
 					control,
 				});
 				started.stopDrawing();
-				runner = started.runner as unknown as { prebuilding: boolean };
+				runner = started.runner as unknown as typeof runner;
 			} finally {
 				spy.mockRestore();
 			}
-			if (!runner) throw new Error('no runner');
-			for (const prebuilding of [true, false]) {
-				runner.prebuilding = prebuilding;
-				expect(host?.aheadBuilding?.()).toBe(prebuilding);
-			}
+			if (!runner || !host) throw new Error('no calibration ran');
+			const told = host;
+			const building = (preset: 'medium' | 'high') => told.aheadBuilding?.(preset);
+			runner.aheadFrames.clear();
+			// A frame queued to build Medium ahead.
+			runner.probes = [{ preset: 'medium' }];
+			expect([building('medium'), building('high')]).toEqual([true, false]);
+			runner.probes = [];
+			// Medium's frame is 5: not yet taken, then taken with its pipelines, or an older frame's,
+			// still building, then built, while a later frame's builds hold nothing of Medium.
+			runner.aheadFrames.set('medium', 5);
+			const at = (taken: number, waiting: number) => {
+				Atomics.store(slots, Slot.FramesTaken, taken);
+				Atomics.store(slots, Slot.AheadWaiting, waiting);
+				return building('medium');
+			};
+			expect(at(4, 0)).toBe(true);
+			expect(at(5, 5)).toBe(true);
+			expect(at(5, 3)).toBe(true);
+			expect(at(5, 0)).toBe(false);
+			expect(at(6, 6)).toBe(false);
 		},
 		scaledBudget(30_000),
 	);

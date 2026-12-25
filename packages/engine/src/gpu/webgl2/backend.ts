@@ -26,6 +26,7 @@ import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
+import { AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import type { DeviceShaderSet } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
@@ -610,6 +611,8 @@ export class WebGL2Backend implements ViewHolder {
 	aheadUnbuilt = 0;
 	/** The pipelines that `prepare` found not built in a list building ahead, reused between lists. */
 	private readonly unbuilt = new Set<number>();
+	/** The pipelines that lists building ahead asked for, which still build. */
+	private readonly aheadWaits = new AheadWaits();
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -884,7 +887,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * first draw waits for its compile. `ahead` marks a list that builds another preset's pipelines
 	 * ahead, whose compiles keep no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number, ahead = false): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false, frame = 0): number {
 		this.replayWord = -1;
 		this.creatingAhead = ahead;
 		let i = start;
@@ -898,12 +901,20 @@ export class WebGL2Backend implements ViewHolder {
 			this.creatingAhead = false;
 		}
 		if (!ahead && this.holdAhead && this.parked.size > 0) this.releaseAhead(words, i, end);
-		if (ahead && this.holdAhead) this.countUnbuilt(words, start, end);
+		if (ahead) {
+			this.countUnbuilt(words, start, end);
+			if (this.holdAhead) this.aheadUnbuilt = this.unbuilt.size;
+			else this.aheadWaits.note(this.unbuilt, frame);
+		}
 		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
 		return i;
 	}
 
-	/** Counts in `aheadUnbuilt` the pipelines that the list creates or draws with that are not built. */
+	aheadWaiting(): number {
+		return this.aheadWaits.oldest((id) => this.pipelines[id] === undefined || this.waits(id));
+	}
+
+	/** Gathers in `unbuilt` the pipelines that the list creates or draws with that are not built. */
 	private countUnbuilt(words: Uint32Array, start: number, end: number): void {
 		const unbuilt = this.unbuilt;
 		unbuilt.clear();
@@ -919,7 +930,6 @@ export class WebGL2Backend implements ViewHolder {
 				unbuilt.add(id);
 			i += header >>> 8;
 		}
-		this.aheadUnbuilt = unbuilt.size;
 	}
 
 	/**

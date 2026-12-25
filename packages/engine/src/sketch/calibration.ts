@@ -241,11 +241,12 @@ export async function calibratePreset(
 		losses = host.losses();
 		return losses !== before;
 	};
-	/**
-	 * The check that ends at `preset`, `unfinished` when its time ended with a preset to try, and
-	 * `unbuilt` the preset that it did not switch to while builds ahead ran.
-	 */
-	const at = (preset: QualityPreset, unfinished = false, unbuilt?: QualityPreset): PresetCheck => ({
+	/** The preset that a climb did not switch to while its builds ahead ran. */
+	let unbuilt: QualityPreset | undefined;
+	/** The lighter preset that a step down switched to while its builds ahead ran. */
+	let builtAtSwitch: QualityPreset | undefined;
+	/** The check that ends at `preset`, `unfinished` when its time ended with a preset to try. */
+	const at = (preset: QualityPreset, unfinished = false): PresetCheck => ({
 		from,
 		targetFps,
 		rounds: [...rounds],
@@ -258,6 +259,7 @@ export async function calibratePreset(
 				leftMs: Math.max(0, Math.round(left())),
 				...probed(),
 				...(unbuilt && { unbuilt }),
+				...(builtAtSwitch && { builtAtSwitch }),
 			},
 		}),
 	});
@@ -325,30 +327,24 @@ export async function calibratePreset(
 		built.add(to);
 		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
 	};
-	/**
-	 * Ends the calibration back at `to`, which drew before the preset that `found` is of, or before
-	 * `unbuilt`, which builds ahead still.
-	 */
-	const back = async (
-		to: QualityPreset,
-		found: Trial,
-		unbuilt?: QualityPreset,
-	): Promise<PresetCheck> => {
+	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */
+	const back = async (to: QualityPreset, found: Trial): Promise<PresetCheck> => {
 		// A new GPU device has no pipelines yet, so the switch then waits for them.
 		if (found === 'lost') await host.change(at(to), to);
 		else await host.back(at(to), to);
-		return at(to, found === 'untested', unbuilt);
+		return at(to, found === 'untested');
 	};
 	/**
-	 * Draws on while the builds of the other presets ahead run, where the builds run behind the
-	 * frames, so a switch builds nothing: a build at the switch is the freeze that the builds ahead
-	 * remove. Resolves with false once no trial fits beside the wait, and with undefined when the
-	 * engine stopped.
+	 * Draws on while the builds ahead of `to` run, where the builds run behind the frames, so the
+	 * switch to it builds nothing: a build at the switch is the freeze that the builds ahead remove.
+	 * The scene's own builds hold no switch. Resolves with false once the time left would no longer
+	 * hold a trial and `reserveMs` beside the wait, and with undefined when the engine stopped.
 	 */
-	const aheadBuilt = async (): Promise<boolean | undefined> => {
+	const aheadBuilt = async (to: QualityPreset, reserveMs = 0): Promise<boolean | undefined> => {
 		if (host.buildsAtSwitch?.() || !host.aheadBuilding) return true;
-		const building = () => host.aheadBuilding?.() === true || host.pipelinesBuilding?.() === true;
-		if (!(await drawWhile(clock, () => building() && left() >= trialMs))) return undefined;
+		const building = () => host.aheadBuilding?.(to) === true;
+		const fits = () => left() >= trialMs + reserveMs;
+		if (!(await drawWhile(clock, () => building() && fits()))) return undefined;
 		return !building();
 	};
 
@@ -405,9 +401,11 @@ export async function calibratePreset(
 	while (result !== 'holds') {
 		const lighter = lowered(current, 1);
 		if (lighter === current) return kept === current ? at(current) : back(kept, result);
-		const ready = await aheadBuilt();
+		// A preset that missed costs every frame of play, so a step down whose builds ahead outlast the
+		// wait switches anyway, and builds at the switch, with time left for its trial.
+		const ready = await aheadBuilt(lighter, switchBuildMs(lighter));
 		if (ready === undefined) return undefined;
-		if (!ready) return kept === current ? at(current, true, lighter) : back(kept, result, lighter);
+		if (!ready) builtAtSwitch = lighter;
 		const next = await change(lighter, at(lighter), TRIES);
 		if (next === 'stopped') return undefined;
 		// A lighter preset that never got its trial stays: the one before it is known to miss.
@@ -442,9 +440,12 @@ export async function calibratePreset(
 		// would freeze for a preset that no round measures.
 		const buildMs = host.buildsAtSwitch?.() ? switchBuildMs(next) : 0;
 		if (left() < trialMs + buildMs) return at(held, true);
-		const ready = await aheadBuilt();
+		const ready = await aheadBuilt(next);
 		if (ready === undefined) return undefined;
-		if (!ready) return at(held, true, next);
+		if (!ready) {
+			unbuilt = next;
+			return at(held, true);
+		}
 		const tried = await change(next, at(held), TRIES);
 		if (tried === 'stopped') return undefined;
 		if (tried !== 'holds') return back(held, tried);

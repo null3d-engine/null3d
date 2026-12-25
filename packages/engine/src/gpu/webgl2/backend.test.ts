@@ -746,6 +746,54 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
+	it("names the oldest frame building ahead whose programs still link, and counts none of the scene's own", async () => {
+		const programs: object[] = [];
+		const linked = new Set<unknown>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0]);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		for (let k = 0; k < 3; k++)
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		const create = (id: number, template: number) =>
+			Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
+			);
+		// Frames 5 and 6 build Medium and High ahead, and frame 7 is the scene's own.
+		// Each list's own programs, so that a test links one list's at a time.
+		const prepared = (list: Uint32Array, ahead: boolean, frame: number) => {
+			const from = programs.length;
+			backend.prepare(list, 0, list.length, ahead, frame);
+			return programs.slice(from);
+		};
+		const medium = prepared(create(5, G.TEMPLATE_CUSTOM_FIRST), true, 5);
+		const high = prepared(create(6, G.TEMPLATE_CUSTOM_FIRST + 1), true, 6);
+		prepared(create(7, G.TEMPLATE_CUSTOM_FIRST + 2), false, 7);
+		// Each read follows a read of `building`, which settles the compiles that ended.
+		const waiting = () => (backend.building, backend.aheadWaiting());
+		expect(waiting()).toBe(5);
+		for (const program of medium) linked.add(program);
+		expect(waiting()).toBe(6);
+		for (const program of high) linked.add(program);
+		expect(waiting()).toBe(0);
+		expect(backend.building).toBe(true);
+	});
+
 	it('keeps a held list waiting for the programs of its scene, and for builds ahead only where it draws with them', async () => {
 		const programs: object[] = [];
 		const linked = new Set<unknown>();

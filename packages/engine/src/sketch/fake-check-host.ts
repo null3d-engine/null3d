@@ -151,6 +151,8 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const lowerCalls: QualityPreset[] = [];
 	const restoreCalls: QualityPreset[] = [];
 	const backCalls: QualityPreset[] = [];
+	/** The clock at each switch that lowers or restores. */
+	const changedAt: number[] = [];
 	const held: QualityPreset[] = [];
 	const heard: PresetCheck[] = [];
 	/** The presets whose pipelines are built. */
@@ -175,6 +177,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		lowerCalls: QualityPreset[];
 		restoreCalls: QualityPreset[];
 		backCalls: QualityPreset[];
+		changedAt: number[];
 		held: QualityPreset[];
 		heard: PresetCheck[];
 		draws: number;
@@ -193,6 +196,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		lowerCalls,
 		restoreCalls,
 		backCalls,
+		changedAt,
 		held,
 		heard,
 		get draws() {
@@ -208,6 +212,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			// A step down before the check's end lowers; a step up, or the check's last one, restores.
 			const restores = check.endedAt !== undefined || presetIndex(to) > presetIndex(preset);
 			(restores ? restoreCalls : lowerCalls).push(to);
+			changedAt.push(clock);
 			heard.push(check);
 			preset = to;
 			builtAhead();
@@ -313,7 +318,10 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,
 		buildsAtSwitch: () => options.buildsAtSwitch === true,
-		...(options.aheadUntil !== undefined && { aheadBuilding }),
+		...(options.aheadUntil !== undefined && {
+			aheadBuilding: (to: QualityPreset) =>
+				aheadBuilding() && (options.prebuilt ?? []).includes(to),
+		}),
 	};
 	return host;
 }

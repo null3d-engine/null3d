@@ -225,6 +225,7 @@ export interface CacheStore {
 }
 
 export interface CalibrationTimes {
+	builtAtSwitch?: QualityPreset;
 	leftMs: number;
 	readingMs: number;
 	room?: RoomReading;

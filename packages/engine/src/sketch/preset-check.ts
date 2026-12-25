@@ -121,8 +121,11 @@ export interface CheckHost {
 	 * without parallel compiles.
 	 */
 	buildsAtSwitch?(): boolean;
-	/** True while frames that build other presets ahead are queued or their pipelines build. */
-	aheadBuilding?(): boolean;
+	/**
+	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits, or a pipeline
+	 * that such a frame asked for still builds. The scene's own builds do not count.
+	 */
+	aheadBuilding?(preset: QualityPreset): boolean;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */

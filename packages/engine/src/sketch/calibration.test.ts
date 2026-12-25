@@ -76,23 +76,43 @@ test('waits for the builds ahead before each switch, so no switch builds a pipel
 	expect(host.clock).toBeGreaterThan(aheadUntil);
 });
 
-test('switches to no preset whose builds ahead outlast the limit, and records which one', async () => {
-	// Up from Low that holds, and down from High that misses.
-	for (const [start, rates, unbuilt] of [
-		['low', {}, 'medium'],
-		['high', { high: 20 }, 'medium'],
-	] as const) {
-		const { host, result, measured } = await calibrate({
-			start,
-			rates,
-			prebuilt: ['low', 'medium', 'high'],
-			aheadUntil: CALIBRATION_LIMIT_MS * 2,
-		});
-		expect(measured).toEqual([start]);
-		expect(result).toMatchObject({ endedAt: start, unfinished: true });
-		expect(result?.times?.unbuilt).toBe(unbuilt);
-		expect([...host.restoreCalls, ...host.lowerCalls]).toEqual([]);
-	}
+test('climbs to no preset whose builds ahead outlast the limit, and records which one', async () => {
+	const { host, result, measured } = await calibrate({
+		prebuilt: ['medium', 'high'],
+		aheadUntil: CALIBRATION_LIMIT_MS * 2,
+	});
+	expect(measured).toEqual(['low']);
+	expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+	expect(result?.times?.unbuilt).toBe('medium');
+	expect(host.restoreCalls).toEqual([]);
+});
+
+test('steps down from a preset that misses though the builds ahead outlast the limit, and records the build', async () => {
+	const { host, result, measured } = await calibrate({
+		start: 'high',
+		rates: { high: 20 },
+		prebuilt: ['low', 'medium'],
+		aheadUntil: CALIBRATION_LIMIT_MS * 2,
+	});
+	// The step down waited while a trial and its build still fitted, then switched and built.
+	expect(host.restoreCalls).toEqual(['medium']);
+	expect(measured).toEqual(['high', 'medium']);
+	expect(result?.rounds[1]?.pipelines).toBeGreaterThan(0);
+	expect(result?.times?.builtAtSwitch).toBe('medium');
+	expect(result?.endedAt).toBe('medium');
+});
+
+test('switches once the target preset has built ahead, while the scene still builds its own content', async () => {
+	const aheadUntil = 3000;
+	// A game that streams content compiles one shader after another, from before the target preset
+	// has built ahead until after.
+	const chain = { fromMs: aheadUntil - 1000, eachMs: 500, count: 4, fps: 60 };
+	const { host, result } = await calibrate({ prebuilt: ['medium', 'high'], aheadUntil, chain });
+	expect(host.restoreCalls[0]).toBe('medium');
+	expect(host.changedAt[0]).toBeGreaterThanOrEqual(aheadUntil);
+	expect(host.changedAt[0]).toBeLessThan(aheadUntil + FRAME_MS);
+	expect(result?.rounds[1]).toMatchObject({ preset: 'medium', pipelines: 0 });
+	expect(result?.times?.unbuilt).toBeUndefined();
 });
 
 test('switches without a wait for the builds ahead where a preset builds at its switch', async () => {

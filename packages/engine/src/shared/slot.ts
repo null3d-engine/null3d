@@ -361,3 +361,9 @@ export const FirstSightHold = 94;
  * sketch thread sets it once, and the thread that draws ends it.
  */
 export const SightWarm = 95;
+/**
+ * The oldest frame that builds another preset's pipelines ahead, outside a stall's hold, with a
+ * pipeline that still builds, or 0: the thread that draws sets it as it prepares each frame. A
+ * preset's builds ahead have ended once its frame was taken and this is 0 or a later frame.
+ */
+export const AheadWaiting = 96;

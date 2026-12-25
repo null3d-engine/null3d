@@ -11,6 +11,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
+import { AheadWaits } from '../ahead-waits';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import type { DeviceShaderSet } from '../device-shaders';
 import {
@@ -340,6 +341,9 @@ export class WebGPUBackend {
 	 * builds, whichever list first asked for each.
 	 */
 	aheadUnbuilt = 0;
+	/** The render and compute pipelines that lists building ahead asked for, which still build. */
+	private readonly aheadRender = new AheadWaits();
+	private readonly aheadCompute = new AheadWaits();
 	/** The render and compute pipelines that `countUnbuilt` found, reused between lists. */
 	private readonly unbuiltRender = new Set<number>();
 	private readonly unbuiltCompute = new Set<number>();
@@ -1104,7 +1108,7 @@ export class WebGPUBackend {
 	 * nothing. `ahead` marks a list that builds another preset's pipelines ahead, whose builds keep
 	 * no held frame waiting unless it draws with them (`waitsFor`).
 	 */
-	prepare(words: Uint32Array, start: number, end: number, ahead = false): number {
+	prepare(words: Uint32Array, start: number, end: number, ahead = false, frame = 0): number {
 		this.replayWord = -1;
 		this.creatingAhead = ahead;
 		this.listAhead = ahead;
@@ -1123,14 +1127,23 @@ export class WebGPUBackend {
 		}
 		if (!ahead && this.holdAhead && (this.parked.length > 0 || this.parkedCompute.length > 0))
 			this.releaseAhead(words, i, end);
-		if (ahead && this.holdAhead) {
+		if (ahead) {
 			this.unbuiltRender.clear();
 			this.unbuiltCompute.clear();
 			this.countUnbuilt(words, start, end);
-			this.aheadUnbuilt = this.unbuiltRender.size + this.unbuiltCompute.size;
+			if (this.holdAhead) this.aheadUnbuilt = this.unbuiltRender.size + this.unbuiltCompute.size;
+			else {
+				this.aheadRender.note(this.unbuiltRender, frame);
+				this.aheadCompute.note(this.unbuiltCompute, frame);
+			}
 		}
 		if (this.listing.active && !(ahead && this.holdAhead)) this.buildAhead(words, i, end);
 		return i;
+	}
+
+	aheadWaiting(): number {
+		const render = this.aheadRender.oldest((id) => this.pendingRender.has(id));
+		return this.aheadCompute.oldest((id) => this.pendingCompute.has(id), render);
 	}
 
 	/**
