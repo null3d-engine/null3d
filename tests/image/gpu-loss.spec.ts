@@ -249,6 +249,23 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 	});
 }
 
+// A map from a file needs no copy, because the engine loads the file again.
+for (const [gpu, tier] of [
+	['webgpu', 'webgpu'],
+	['compat', 'webgpu-compat'],
+	['webgl2', 'webgl2'],
+] as const)
+	for (const from of ['file', 'progressive'] as const)
+		test(`a map from a file loads again after a GPU loss on ${tier}, ${from}`, async ({ page }) => {
+			await page.goto(`map-loss.html?gpu=${gpu}&copies=off&from=${from}`);
+			const result = await pageResult<MapResult>(page, 60_000);
+			expect(result.error).toBeUndefined();
+			expect(result.code).toBeNull();
+			expect(result.tier).toBe(tier);
+			expect(showsMap(result.before), `before ${result.before.join(', ')}`).toBe(true);
+			expect(showsMap(result.after), `after ${result.after.join(', ')}`).toBe(true);
+		});
+
 test('the engine draws on after a WebGL2 context loss in the middle of a frame', async ({
 	page,
 }) => {
