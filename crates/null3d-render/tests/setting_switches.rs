@@ -199,6 +199,13 @@ impl<B: FrameBuilder> Switching<B> {
         self.frame(true)
     }
 
+    /// Draws a frame of the same objects, which finds every build so far ready.
+    fn built(&mut self) -> Drawn {
+        self.world.pipelines_built = self.world.frame - 1;
+        self.late.clear();
+        self.frame(false)
+    }
+
     /// As [`Self::arrive`], where the files of the late builds of meshes that `gone` names did not
     /// load. Their next builds may be lost as well, until none that is new draws.
     fn lose(&mut self, gone: impl Fn(u32) -> bool) -> Drawn {
@@ -507,16 +514,9 @@ struct Arrival<B: FrameBuilder> {
     bit: u32,
 }
 
-/// The clouds' shadows and an area light come into a scene while the new build of its one object
-/// with a cut-out surface never loads. The change comes for every other object, and that one stays
-/// on the screen as it was.
-///
-/// The page asks for a file that did not load once for each GPU device. So another object that
-/// comes with the lost build draws as the first one, and a new device brings both to the change.
-fn a_light_comes_on_past_one_object_with_a_lost_build<B: FrameBuilder>(
-    world: impl Fn() -> World<B>,
-) {
-    let arrivals: [Arrival<B>; 2] = [
+/// The lights whose builds a scene without them does not hold.
+fn arrivals<B: FrameBuilder>() -> [Arrival<B>; 2] {
+    [
         Arrival {
             name: "the clouds' shadows",
             turn_on: |world| {
@@ -540,8 +540,19 @@ fn a_light_comes_on_past_one_object_with_a_lost_build<B: FrameBuilder>(
             },
             bit: permutation::AREA_LIGHTS,
         },
-    ];
-    for Arrival { name, turn_on, bit } in arrivals {
+    ]
+}
+
+/// The clouds' shadows and an area light come into a scene while the new build of its one object
+/// with a cut-out surface never loads. The change comes for every other object, and that one stays
+/// on the screen as it was.
+///
+/// The page asks for a file that did not load once for each GPU device. So another object that
+/// comes with the lost build draws as the first one, and a new device brings both to the change.
+fn a_light_comes_on_past_one_object_with_a_lost_build<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    for Arrival { name, turn_on, bit } in arrivals() {
         let mut world = world();
         let table = world.renderer.settings_mut().materials_mut();
         let cut_out = table.create(Shading::Lit, feature::ALPHA_MASK, [1.0; 4]);
@@ -600,6 +611,53 @@ fn a_light_comes_on_past_one_object_with_a_lost_build_on_webgpu() {
 #[test]
 fn a_light_comes_on_past_one_object_with_a_lost_build_on_webgl2() {
     a_light_comes_on_past_one_object_with_a_lost_build(webgl2);
+}
+
+/// Ambient occlusion goes off, and comes back in the frame that brings the builds of a new light. The
+/// builds that it left were made without the light, so the objects wait for new ones.
+fn a_setting_comes_back_as_a_light_comes_on<B: FrameBuilder>(world: impl Fn() -> World<B>) {
+    let on: Change = |settings| settings.set_ao_scale(0.5);
+    let off: Change = |settings| settings.set_ao_scale(0.0);
+    for Arrival { name, turn_on, bit } in arrivals() {
+        let mut switching = Switching::with(world(), |settings| {
+            settings.set_sun_shadow(None);
+            settings.set_ao_scale(0.5);
+        });
+        let (started, _) = switching.arrive();
+        // With the same lights, the setting comes back in one frame.
+        off(switching.world.renderer.settings_mut());
+        for _ in 0..3 {
+            switching.built();
+        }
+        on(switching.world.renderer.settings_mut());
+        assert_eq!(switching.built().0, started, "{name}: back at once");
+        off(switching.world.renderer.settings_mut());
+        for _ in 0..3 {
+            switching.built();
+        }
+
+        turn_on(&mut switching.world);
+        switching.frame(false);
+        switching.frame(false);
+        assert!(!switching.late.is_empty(), "{name}: asks for its builds");
+        on(switching.world.renderer.settings_mut());
+        switching.built();
+        switching.frame(false);
+        switching.frame(false);
+        switching.arrive();
+        let all = HashSet::from([true]);
+        assert_eq!(switching.takes(bit)[0], all, "{name}: comes on");
+    }
+}
+
+#[test]
+fn a_setting_comes_back_as_a_light_comes_on_on_webgpu() {
+    a_setting_comes_back_as_a_light_comes_on(World::new);
+}
+
+#[test]
+fn a_setting_comes_back_as_a_light_comes_on_on_webgl2() {
+    a_setting_comes_back_as_a_light_comes_on(webgl2);
 }
 
 /// While the objects keep the builds that read the shadow maps, the shadows' uniform holds no

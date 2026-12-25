@@ -1944,9 +1944,12 @@ impl SceneSettings {
         self.switches.step(wanted, at_once, pipelines_built, built)
     }
 
-    /// Notes that `frame` built the layouts again. See [`Switches::listed`].
+    /// Notes that `frame` built the layouts again. See [`Switches::listed`]. While the objects wait for
+    /// the builds of a light, the sky or relief, no build of before that change stands ready for a
+    /// setting that comes back.
     pub(crate) fn listed_builds(&mut self, frame: u32, same_objects: bool) {
-        self.switches.listed(frame, same_objects);
+        let same = same_objects && !self.object_shading.waits();
+        self.switches.listed(frame, same);
     }
 
     /// The builds that the opaque objects draw with, and the ones that a switch waits for.
