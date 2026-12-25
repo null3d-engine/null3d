@@ -2,7 +2,7 @@
 // cameras at fixed odd angles look at boxes, and any point of a box that lands in the picture must
 // keep that box.
 import { describe, expect, it } from 'bun:test';
-import type { Camera, SketchEngine } from '@null3d/engine';
+import type { Camera, SketchContext } from '@null3d/engine';
 import { boxesInView } from './in-view';
 
 /** The same odd numbers in each run, evenly spread from `from` to `to`. */
@@ -17,7 +17,8 @@ function spread(seed: number): (from: number, to: number) => number {
 describe('the test of a water’s boxes against the view', () => {
 	it('keeps every box that shows, and drops most that do not', () => {
 		const pick = spread(7);
-		const engine = { viewport: { width: 1600, height: 900, pixelRatio: 1 } } as SketchEngine;
+		const engine = { viewport: { width: 1600, height: 900, pixelRatio: 1 } };
+		const atRest = new Float64Array(2);
 		let dropped = 0;
 		let wrong = 0;
 		let kept = 0;
@@ -36,7 +37,8 @@ describe('the test of a water’s boxes against the view', () => {
 			const place = new Float64Array([pick(-10, 10), pick(1, 10), pick(-10, 10)]);
 			const fov = pick(20, 80);
 			const camera = { isOrthographic: false, parentObject: null, lensShift: [0, 0], fov };
-			const seen = boxesInView(camera as unknown as Camera, engine, box)(place, turn, 0, 0);
+			const context = { engine, scene: { shownCamera: camera } } as unknown as SketchContext;
+			const seen = boxesInView(camera as unknown as Camera, context, box)(place, turn, atRest);
 			const [x, y, z, w] = turn as unknown as [number, number, number, number];
 			const high = Math.tan((fov * Math.PI) / 360);
 			const wide = (high * 16) / 9;

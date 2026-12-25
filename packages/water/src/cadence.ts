@@ -48,15 +48,15 @@ export function cadenceRow(
  * frame while the camera moves or turns, so a moving view never shows a mirror of an older one.
  * `set` is the call that gives the pass its cadence, and the object is made once, at setup.
  *
- * `seen` tells whether the water may show from a camera's place and turn, after its last move, in
- * meters, and its last turn, in radians. While it says no, the reflection does not draw.
+ * `seen` tells whether the water may show from a camera's place and turn. Its third list holds the
+ * camera's last move, in meters, and its last turn, in radians. While it says no, the reflection does not draw.
  *
  * @category api/water
  */
 export function reflectionCadence(
 	camera: Camera | undefined,
 	set: (every: number) => void,
-	seen?: (place: Float64Array, turn: Float64Array, moved: number, turned: number) => boolean,
+	seen?: (place: Float64Array, turn: Float64Array, motion: Float64Array) => boolean,
 ): {
 	/** The cadence that the preset and the governor give, which a still camera keeps. */
 	budget(every: number): void;
@@ -83,6 +83,7 @@ export function reflectionCadence(
 	const pose = new Float64Array(3);
 	const turn = new Float64Array(4);
 	const held = new Float64Array(7);
+	const motion = new Float64Array(2);
 	return {
 		budget(next) {
 			every = next;
@@ -114,8 +115,9 @@ export function reflectionCadence(
 					same += part * (held[k + 3] as number);
 				}
 			}
-			const turned = still ? 0 : 2 * Math.acos(Math.min(Math.abs(same), 1));
-			const unseen = seen !== undefined && !seen(pose, turn, Math.sqrt(move), turned);
+			motion[0] = Math.sqrt(move);
+			motion[1] = still ? 0 : 2 * Math.acos(Math.min(Math.abs(same), 1));
+			const unseen = seen !== undefined && !seen(pose, turn, motion);
 			// Each cadence that the pass is given draws it once more, so hidden water gives none.
 			const changed = unseen !== hidden || (!unseen && !still !== moving);
 			moving = !still;

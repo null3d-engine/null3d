@@ -1,7 +1,7 @@
 // Whether a camera may see any of a water's boxes, for a mirror that need not draw while its water
 // lies outside the view. The test may keep a box that the view misses, and never drops one that it
 // shows.
-import type { Camera, PerspectiveCamera, SketchEngine } from '@null3d/engine';
+import type { Camera, PerspectiveCamera, SketchContext } from '@null3d/engine';
 
 /** The numbers of one box: its least x, y and z, then its greatest. */
 export const BOX = 6;
@@ -11,29 +11,31 @@ const ROOM = 0.02;
 const AHEAD = 2;
 
 /**
- * Makes the test of `boxes`, `BOX` numbers each, against the view of `camera` on the canvas of
- * `engine`. The answer is always true for a camera whose view the test cannot tell: one without
- * perspective, with a shifted lens or under a parent. The test makes its lists once, so a call
+ * Makes the test of `boxes`, `BOX` numbers each, against the view of `camera` on the sketch's
+ * canvas. The answer is always true for a camera whose view the test cannot tell: one that the
+ * canvas does not show, or one without perspective, with a shifted lens or under a parent. The test makes its lists once, so a call
  * makes no object.
  *
- * It takes the camera's place and its turn as a quaternion, and the size of its last move, in
- * meters, and of its last turn, in radians. The room round the view grows with both, so water that
+ * It takes the camera's place, its turn as a quaternion, and a list of its last move, in meters, and
+ * its last turn, in radians. The room round the view grows with both, so water that
  * comes into view has its mirror before it shows.
  */
 export function boxesInView(
 	camera: Camera,
-	engine: SketchEngine,
+	{ scene, engine }: Pick<SketchContext, 'scene' | 'engine'>,
 	boxes: Float64Array,
-): (place: Float64Array, turn: Float64Array, moved: number, turned: number) => boolean {
+): (place: Float64Array, turn: Float64Array, motion: Float64Array) => boolean {
 	/** The inward normals of the view's four sides, in the camera's space, then in the world's. */
 	const sides = new Float64Array(12);
-	return (place, turn, moved, turned) => {
+	return (place, turn, motion) => {
+		// The mirror draws for the camera that the canvas shows, whichever one this follows.
+		if (scene.shownCamera !== camera) return true;
 		if (camera.isOrthographic || camera.parentObject) return true;
 		const shift = camera.lensShift;
 		const { width, height } = engine.viewport;
 		if (shift[0] !== 0 || shift[1] !== 0 || !(width > 0 && height > 0)) return true;
 		const up = ((camera as PerspectiveCamera).fov * Math.PI) / 360;
-		const room = ROOM + AHEAD * turned;
+		const room = ROOM + AHEAD * (motion[1] as number);
 		const across = Math.atan((Math.tan(up) * width) / height) + room;
 		const above = up + room;
 		// Past a half turn a side's plane would cut into the view from behind.
@@ -57,7 +59,7 @@ export function boxesInView(
 			sides[side * 3 + 1] = b + w * ty + z * tx - x * tz;
 			sides[side * 3 + 2] = c + w * tz + x * ty - y * tx;
 		}
-		const reach = -AHEAD * moved;
+		const reach = -AHEAD * (motion[0] as number);
 		for (let box = 0; box < boxes.length; box += BOX) {
 			let seen = true;
 			for (let side = 0; side < 12 && seen; side += 3) {

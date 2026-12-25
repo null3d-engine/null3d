@@ -145,7 +145,7 @@ the bed at a point, and the current there.
 | `mesh` | `{ step, across, cell, reach }` | 2, 16, 2 and 1.36 | The meters between two cross sections along a river, the sections across it, a lake's grid cell, and how far past a river's half width its mesh reaches as a factor |
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
-| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While all of the water lies outside its view, the reflection does not draw. Without one, the cadence holds whatever the view does |
+| `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. While the canvas shows this camera and all of the water lies outside its view, the reflection does not draw. Without one, the cadence holds whatever the view does |
 | `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
@@ -251,7 +251,8 @@ While it is off, the surface skips the rings' work.
 
 ## The water object
 
-`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()`.
+`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()` and after the camera moves. A camera
+that jumps to the water later in the frame shows one picture with an old reflection.
 
 It follows the camera, so the reflection draws in every frame while the view moves or turns. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
 
@@ -307,6 +308,10 @@ and draw their outlines a second time. The color still follows the whole depth.
 water's surface, and removes it when the camera rises or leaves the water's outline. The effect reads each pixel's line of sight
 from the camera's near plane. A camera half under the water then splits the picture at the
 waterline.
+
+A lake's outline is its `shore`. The surface reaches a few meters past it, to meet the bank. Draw the
+shore where the water really ends: past it the camera counts as dry, also under the surface.
+
 It bends the light with the current's slow wobble, plays caustics over the bed, and swallows the
 light with distance into the water's own color.
 
