@@ -2796,6 +2796,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let bent = vec3f(broad.xy * 1.4 + fine.xy * 1.1 + pits.xy * 0.8, broad.z);
     let orm = textureSample(ormMap, ormMapSampler, input.uv).rgb;
     s.occlusion *= orm.r;
+    s.occlusionDirect = 1.0;
     s.roughness *= orm.g;
     s.metalness *= orm.b;
     // The mesh carries no tangents, so the frame across the stone comes from how its position and

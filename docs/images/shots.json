@@ -1194,7 +1194,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-particles.png"],
 		"alt": "A campfire in an autumn glade at dusk, with flames, embers, fireflies and fallen leaves.",
-		"caption": "Five particle systems in one sketch.",
+		"caption": "Four particle systems and leaves that settle, in one sketch.",
 		"files": [
 			"examples/particles/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-particles.png"

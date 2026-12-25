@@ -705,6 +705,12 @@ Height fog sums the fog along each line of sight. A view down into the mist then
 
 `background` mixes the scene's fog into the sky and the background, as if they stood at the camera's far plane. The haze over the land then runs on over the sky it meets, so a scene needs no haze sheet. The clouds and the layers of the sky take the same share, so far clouds fade into the haze. It runs from 0 to 1 and defaults to 0.
 
+A physical sky already has haze of its own, thick at the horizon and clear overhead. Fog that also covers the sky grays it:
+
+- Fog of even height is full at the far plane in every direction, so the whole sky takes the `background` share, the blue overhead included.
+- Keep `background` at 0, and take the fog's color from [`timeOfDay`](#time-of-day), so the haze over the land meets the sky's color. The atmosphere's `aerialPerspective` adds the air's haze to far objects and leaves the sky alone.
+- Where the land's edge must still blend into the sky, use `heightFalloff` with `background`. A view up leaves the fog early, so the sky overhead keeps its blue. It then takes a share of about `density / heightFalloff` where that is small: 0.05 takes about 5%.
+
 At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/environment.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
 
 The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code, with its curves in [fog.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl).

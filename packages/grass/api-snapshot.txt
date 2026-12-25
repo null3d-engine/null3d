@@ -15,6 +15,7 @@
 
 export interface Grass {
 	readonly batches: readonly InstanceBatch[];
+	destroy(): void;
 	readonly draws: readonly GrassDraw[];
 	fit(preset: QualityPreset): void;
 	setSwayDistance(distance: number): void;

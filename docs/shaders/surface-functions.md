@@ -86,7 +86,8 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `diffuseNormal` | `vec3f` | The unit normal that lights the sun's diffuse light and the ambient and hemisphere lights at the point, in world space. It starts as the input's normal; the specular and the light through the point keep `normal` ([A normal for the diffuse light](#a-normal-for-the-diffuse-light)) |
 | `ambientNormal` | `vec3f` | The unit normal that lights the sky's light alone at the point, in world space: the ambient and hemisphere lights and the environment's diffuse light. It starts as the input's normal; the sun keeps `diffuseNormal` ([A normal for the sky's light](#a-normal-for-the-skys-light)) |
 | `emissive` | `vec3f` | Light that the point gives off itself, added after lighting |
-| `occlusion` | `f32` | How much of the ambient light and the irradiance reaches the point, from 0 to 1 |
+| `occlusion` | `f32` | How much of the ambient light and the irradiance reaches the point, from 0 to 1. |
+| `occlusionDirect` | `f32` | How much `occlusion` also shades direct light, from 0 to 1. It starts at 0 ([Occlusion in direct light](#occlusion-in-direct-light)) |
 | `occlusionByMinimum` | `bool` | True to join `occlusion` with screen-space ambient occlusion by the smaller of the two, not by their product. It starts false ([Occlusion counted once](#occlusion-counted-once)) |
 | `irradiance` | `vec3f` | Baked light that reaches the point, such as a light map's, added to the ambient light |
 | `lobe` | `vec4f` | Four values for the material's own lobe function ([A material's own lobe](#a-materials-own-lobe)) |
@@ -196,7 +197,7 @@ const metal = materials.shader({ wgsl: worn, color: '#b0b4b8', textures: { detai
 - Sample a texture with the WGSL texture functions: `textureSample`, `textureSampleLevel`, `textureSampleBias`, `textureSampleGrad`, `textureGather` and `textureLoad`. `textureDimensions` and `textureNumLevels` work too. Pass the texture straight to the function. The engine keeps each texture as a layer of a texture array, so it adds the layer to each such call. A texture cannot go to a function of your own, so sample it where you need it.
 - `textureGather` draws on WebGPU alone: WebGL2's shader language has no gather, so a material that uses it fails to link there. Read the four texels with `textureLoad` where a material draws on both paths.
 - A texture array declares `var name: texture_2d_array<f32>;` instead, and the surface function picks the layer. Give the slot a texture of several layers, and each texture function takes the layer after the coordinates: `textureSampleLevel(facades, facadesSampler, uv, layer, 0.0)`.
-- The layer is the texture's own, from 0 to its depth less 1, so one array serves every facade or window in a set and the shader chooses one for each pixel. `textureNumLayers(name)` gives the number of layers. A texture array takes one map slot and one number of the uniforms, as a 2D texture does.
+- The layer is the texture's own, from 0 to its depth less 1, so one array serves every facade or window in a set and the shader chooses one for each pixel. `textureNumLayers(name)` gives the number of layers. A texture of one layer serves too, and its layer is 0. A texture array takes one map slot and one number of the uniforms, as a 2D texture does.
 - A vertex offset samples textures too, with `textureSampleLevel` or `textureLoad`, as WGSL allows in a vertex shader. A height map then moves each vertex.
 - Each texture's sampler takes the `wrap` and `filter` options of the texture. The `colorSpace` option says whether sampling turns sRGB colors into linear ones, as for the maps of a standard material.
 - Until a texture's image is on the GPU, sampling it gives white: `vec4f(1.0)`. So does a texture that the WGSL declares and the `textures` option does not give. Multiply by a texture, and the material draws with its own values until the image arrives.
@@ -314,8 +315,26 @@ fn surface(input: SurfaceInput) -> Surface {
 ```
 
 - `occlusionByMinimum` starts false, and the two multiply.
+- Leave `s.occlusionDirect` at 0 with it. The shadow maps already hold the shade of the shapes that such an occlusion comes from.
 - Where ambient occlusion does not draw, both ways give `s.occlusion`.
 - The engine compiles the choice into the material's builds alone, where its WGSL names the field. A material that does not name it pays nothing, and its builds stay as they were.
+
+## Occlusion in direct light
+
+`s.occlusion` leaves the sun and the lamps alone. Cracks and mortar joints are too small for a shadow map, so on scanned stone, wood and ground, let the occlusion shade direct light too:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = textureSample(ormMap, ormMapSampler, input.uv).r;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+```
+
+- 0 leaves direct light whole, and 1 gives the full shade. [Cracks in direct light](../api/materials.md#cracks-in-direct-light) says how much light a crack keeps, and what a map needs.
+- It dims the sun, every lamp, and the `irradiance` that a material's own `lobe` gets.
+- The engine compiles it into the material's builds alone, where its WGSL names the field. A material that does not name it pays nothing, and its builds stay as they were.
 
 ## A material's own lobe
 
@@ -338,7 +357,7 @@ fn lobe(input: LobeInput) -> vec3f {
 | `roughness` | `f32` | The surface's perceptual roughness, after the engine's filter |
 | `f0` | `vec3f` | The specular reflectance at normal incidence |
 | `specular` | `vec3f` | The specular radiance that the base lobe reflects from the light, before the layers |
-| `irradiance` | `vec3f` | The light's irradiance on the surface: the cosine, the color and the shadow |
+| `irradiance` | `vec3f` | The light's irradiance on the surface: the cosine, the color, the shadow and the shade of cracks |
 | `values` | `vec4f` | The four values that the surface function wrote to `s.lobe` |
 
 The surface function passes four values to the lobe through `s.lobe`, and the lobe reads them as `input.values`. Use them for what the lobe needs from the surface, such as a footprint, a mask or a random value. `defaultSurface` leaves them zero.

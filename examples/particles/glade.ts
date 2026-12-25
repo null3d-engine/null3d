@@ -51,8 +51,14 @@ function lump(rows = 18, columns = 28) {
 	return { positions, colors, indices, computeNormals: true };
 }
 
-/** Makes the glade. `crown` is the top of the birch by the fire, as x, height and z. */
-export function glade(ctx: SketchContext, crown: readonly [number, number, number]): void {
+/**
+ * Makes the glade, and returns the middles of the birches' crowns. `crown` is the top of the birch by
+ * the fire, as x, height and z.
+ */
+export function glade(
+	ctx: SketchContext,
+	crown: readonly [number, number, number],
+): (readonly [x: number, y: number, z: number])[] {
 	const { scene, geometry, materials, textures } = ctx;
 	const lumps = [lump(), lump(), lump()].map((arrays) => geometry.fromArrays(arrays));
 	// Grass with grain, strewn with fallen leaves that have darker midribs.
@@ -122,6 +128,7 @@ export function glade(ctx: SketchContext, crown: readonly [number, number, numbe
 	const cone = geometry.cone({ radius: 1, height: 1, radialSegments: 12 });
 	const fir = { mesh: cone, material: look('#1e3a22', 0.9, true), ...solid };
 	const bole = { mesh: stem, material: wood.material, ...solid };
+	const birches: (readonly [number, number, number])[] = [];
 	for (let i = 0; i < 34; i++) {
 		const [a, r, height] = [
 			math.randFloat(1.75, 6.35),
@@ -129,6 +136,7 @@ export function glade(ctx: SketchContext, crown: readonly [number, number, numbe
 			math.randFloat(3.4, 6),
 		];
 		const [x, h, z] = i === 0 ? crown : [Math.cos(a) * r, height, Math.sin(a) * r];
+		birches.push([x, h, z]);
 		scene.createMesh({ ...trunk, position: [x, h / 2, z], scale: [1, h, 1] });
 		for (let k = 0; k < 5; k++) {
 			const [c, s, size] = [Math.cos(k * 1.9 + i), Math.sin(k * 1.9 + i), 1.1 - k * 0.12];
@@ -152,4 +160,5 @@ export function glade(ctx: SketchContext, crown: readonly [number, number, numbe
 			scene.createMesh({ ...fir, position, scale: [width, tall * 0.42, width] });
 		}
 	}
+	return birches;
 }

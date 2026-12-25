@@ -262,7 +262,7 @@ class WebGPUSceneRenderer implements Renderer {
 	}
 
 	get building(): boolean {
-		return this.backend.building;
+		return this.frames.building;
 	}
 
 	get holding(): boolean {

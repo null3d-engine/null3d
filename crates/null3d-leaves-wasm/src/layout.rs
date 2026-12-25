@@ -1,0 +1,111 @@
+//! Where the leaves' block of 32-bit floats keeps each number. The add-on's `leaves-layout.ts`
+//! holds the same places, and a unit test compares the two.
+//!
+//! The block is the header, the lists that the page gives, the maps of the ground, and the leaves.
+//! It holds the whole state of the motion, so the module that made the start state and the module
+//! that goes on from it work on the same bits.
+
+/// The leaves that the block holds, and the most that move at once.
+pub const H_COUNT: usize = 0;
+pub const H_MOVING: usize = 1;
+/// The seed of the leaves' random numbers.
+pub const H_SEED: usize = 2;
+/// The leaves that fall from the crowns each second.
+pub const H_RATE: usize = 3;
+/// The least and the greatest length of a leaf, in meters.
+pub const H_SIZE: usize = 4;
+/// The ground's samples along each side, its near corner in x and z, and the meters between samples.
+pub const H_SIDE: usize = 6;
+pub const H_CORNER: usize = 7;
+pub const H_CELL: usize = 9;
+/// The step that the leaves are ready for, which is the first one that the sketch asks for. Steps
+/// count from the start of a round.
+pub const H_FIRST: usize = 10;
+/// How many crowns and stones the lists hold.
+pub const H_CROWNS: usize = 11;
+/// The share of the leaves that fall dry and brown.
+pub const H_DRY: usize = 12;
+pub const H_STONES: usize = 13;
+/// The darkest and the brightest shade of a leaf's color.
+pub const H_SHADE: usize = 14;
+/// How fast a leaf sinks through still air, in meters a second.
+pub const H_FALL: usize = 16;
+/// How high a leaf lies over the sampled ground, in meters.
+pub const H_RISE: usize = 17;
+/// The height under which a leaf is lost.
+pub const H_LOST: usize = 18;
+/// The step that the leaves stand at.
+pub const H_STEP: usize = 19;
+/// The leaves in use as the active list counts them.
+pub const H_ACTIVE: usize = 20;
+/// The wind's settings, then its ring of pushes and gusts.
+pub const H_AIR: usize = 21;
+/// Where each list and each map starts.
+pub const H_WATER_AT: usize = 56;
+pub const H_CROWN_AT: usize = 57;
+pub const H_COLOR_AT: usize = 58;
+pub const H_STONE_AT: usize = 59;
+pub const H_HEIGHT_AT: usize = 60;
+pub const H_FLOW_AT: usize = 61;
+pub const H_WET_AT: usize = 62;
+pub const H_SHELTER_AT: usize = 63;
+pub const H_NEAR_AT: usize = 64;
+pub const H_FILL_AT: usize = 65;
+pub const H_GUST_AT: usize = 66;
+pub const H_LEAF_AT: usize = 67;
+pub const H_ACTIVE_AT: usize = 68;
+/// The first leaf that lies in each cell of the ground, counted from 1.
+pub const H_HEAD_AT: usize = 69;
+/// The rounds of steps that are over since the sketch's start.
+pub const H_PAST: usize = 70;
+/// The length of the header. The lists follow it.
+#[cfg(test)]
+pub const HEADER: usize = 72;
+
+/// A water: its level, the strength of its long waves, and how far the wind lifts it.
+pub const WATER: usize = 3;
+/// A crown: its middle, its radius, and the first and the count of its colors.
+pub const CROWN: usize = 6;
+/// A color, in linear shares.
+pub const COLOR: usize = 3;
+/// A stone: its middle across the ground, its radius, its top, and where the block keeps the map of
+/// its surface, or 0 for a stone without one.
+pub const STONE: usize = 5;
+/// The samples along each side of a stone's map, which spans the square around the stone.
+pub const CAP: usize = 13;
+/// The ground's samples along each side of a gust's square, and the numbers that a square holds: the
+/// air's velocity across the ground, the leaves that lie there, and how strongly the page's
+/// gust blows.
+pub const SQUARE: usize = 8;
+pub const GUST: usize = 4;
+
+/// A leaf's place, velocity and turn, and its place and turn at the step before.
+pub const L_PLACE: usize = 0;
+pub const L_SPEED: usize = 3;
+pub const L_TURN: usize = 6;
+pub const L_LAST_PLACE: usize = 10;
+pub const L_LAST_TURN: usize = 13;
+/// What the leaf does, and the step since which it does it.
+pub const L_STATE: usize = 17;
+pub const L_SINCE: usize = 18;
+/// Its length, its color, and the height in a pile that it lies in, counted in leaves from 0.
+pub const L_SIZE: usize = 19;
+pub const L_COLOR: usize = 20;
+pub const L_LAYER: usize = 23;
+/// The strongest wind that the ordinary air brought to the ground as the leaf came to rest, in meters
+/// a second.
+pub const L_GRIP: usize = 24;
+/// Its own random number from 0 to 1.
+pub const L_CHANCE: usize = 25;
+/// The step of its birth.
+pub const L_BIRTH: usize = 26;
+/// How far it floats over the water's surface, at this step and the one before.
+pub const L_LIFT: usize = 27;
+pub const L_LAST_LIFT: usize = 28;
+/// The steps that it has looked for a free spot.
+pub const L_TRIES: usize = 29;
+/// The water that it floats on, counted from 1.
+pub const L_WATER: usize = 30;
+/// The next leaf that lies in the same cell, counted from 1.
+pub const L_NEXT: usize = 31;
+pub const LEAF: usize = 32;
