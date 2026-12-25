@@ -85,7 +85,7 @@ Then each frame copies the camera's opaque colors once and makes the blurred cop
 
 ## Light through thin surfaces
 
-A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it.
+A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it. It takes the shade of its place, as the light on the front does: the sun's and the lamps' shadows, the [light probe grid](environment.md#the-light-probe-grid) and the [reflection probes](environment.md#reflection-probes). So a leaf in a dark room stays dark.
 
 For glass and water, which do, use `transmission`.
 
