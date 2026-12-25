@@ -74,9 +74,9 @@ export const ImagesArrived = 23;
 /**
  * The newest frame whose pipelines are all built, with those of every frame before it, as the
  * thread that draws reports it. It is 0 before the first such frame, and again on each new GPU
- * device, and a frame that only loads never ends that 0. The frame builder reads it to draw again
- * what a frame drew while a pipeline still built, as a cached shadow map, whose skipped draws drew
- * nothing.
+ * device, and a frame that only loads never ends that 0 before a frame has drawn. The frame
+ * builder reads it to draw again what a frame drew while a pipeline still built, as a cached shadow
+ * map, whose skipped draws drew nothing.
  */
 export const PipelinesBuilt = 24;
 /**
