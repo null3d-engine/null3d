@@ -161,7 +161,7 @@ export interface CoreDevice extends SceneOutput {
 	depth: DepthMode;
 	/**
 	 * WebGL2: true to compile programs in the background where the context has
-	 * `KHR_parallel_shader_compile`, false to wait for each program's compile at its first draw.
+	 * `KHR_parallel_shader_compile`, false to compile them one at a time between frames.
 	 */
 	parallelCompile: boolean;
 	/** True when every shader's text gets a comment of its own, so the browser compiles it again. */

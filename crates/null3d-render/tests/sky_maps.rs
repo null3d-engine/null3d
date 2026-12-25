@@ -16,6 +16,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::environment::{Environment, EnvironmentUniform};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::GpuDrivenRenderer;
+use null3d_render::physical_sky::Atmosphere;
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::sky_maps::blend_stage;
 use null3d_render::view::{ViewFrame, ViewId};
@@ -317,7 +318,7 @@ fn filled_map(
         .sync(generator, taken);
     let commands = world.step(mock, false);
     assert_eq!(
-        stages(&commands).len(),
+        fill_commands(&commands).count(),
         count as usize,
         "the map fills whole"
     );
@@ -622,6 +623,72 @@ fn clouds_that_cast_shadows_dim_the_sun_that_a_probe_grid_bounces() {
     assert!((0.1..0.5).contains(&without_sky), "{without_sky}");
     let with_sky = bounced(true, 1.0) / open;
     assert!(with_sky < 0.5 * without_sky, "{with_sky} {without_sky}");
+}
+
+/// Under a half-closed physical sky whose sun sets before the map fills again, the scene's light
+/// takes the change of the sky's light once and the clouds' share once: together they come out as
+/// a map filled from the later sky gives them.
+#[test]
+fn a_sunset_under_clouds_dims_the_light_once_for_the_sun_and_once_for_the_clouds() {
+    let of = |degrees: f32| {
+        let [x, y, z] = sun_at(90.0 - degrees);
+        Background {
+            source: BackgroundSource::Atmosphere(Atmosphere {
+                sun_position: [x, y, z],
+                cloud_coverage: 0.5,
+                cloud_density: 1.0,
+                ..Atmosphere::default()
+            }),
+            ..sky([0.0, 1.0, 0.0])
+        }
+    };
+    let shadows = CloudShadows {
+        intensity: 1.0,
+        distance: 1000.0,
+        height: 1500.0,
+        own: None,
+    };
+    // The light at `to` degrees from a map that the sky at `from` degrees filled.
+    let lit = |from: f32, to: f32, shaded: bool| {
+        let mut world = World::new();
+        let mut mock = MockBackend::default();
+        filled_map(&mut world, &mut mock, of(from), STAGES);
+        let settings = world.renderer.settings_mut();
+        settings.set_cloud_shadows(shaded.then_some(shadows));
+        for _ in 0..4 {
+            world.step(&mut mock, false);
+        }
+        world
+            .renderer
+            .settings_mut()
+            .set_background_source(Some(of(to)));
+        world.step(&mut mock, false);
+        let light = camera_environment(world.renderer.view_frame(ViewId::CAMERA)).unwrap();
+        f64::from(light.sh[0][1] * light.params[1])
+    };
+    let mut shares = Vec::new();
+    // What the clouds leave of this sky's light, as `clouded_light` works it out for each sun.
+    let left = [0.682, 0.682, 0.707, 0.771, 0.892];
+    for to in [2.0, 0.0, -2.0, -4.0, -7.0] {
+        let (open, shaded) = (lit(2.0, to, false), lit(2.0, to, true));
+        let (open_filled, shaded_filled) = (lit(to, to, false), lit(to, to, true));
+        let (share, filled) = (shaded / open, shaded_filled / open_filled);
+        assert!(
+            (share / filled - 1.0).abs() < 0.02,
+            "{to}: {share} {filled}"
+        );
+        // The clear sky's change stands in for the clouds' own, which dim a little faster, so the
+        // light stays within twice the filled map's while the sky dims several hundredfold.
+        let followed = open / open_filled;
+        assert!((0.5..2.0).contains(&followed), "{to}: {followed}");
+        shares.push(share);
+    }
+    for (share, left) in shares.iter().zip(left) {
+        assert!(
+            (share - left).abs() < 0.01,
+            "the clouds take it once: {shares:?} {left}"
+        );
+    }
 }
 
 /// A clear sky that closes at once, and a closed one that clears, move the scene's light in even

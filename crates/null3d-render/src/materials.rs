@@ -240,7 +240,8 @@ impl Shading {
     }
 
     /// True when its shader is a whole shader of the sketch's, not built from the standard
-    /// material's template. Such a shader has no builds that skin in the vertex shader.
+    /// material's template. The skinning pass moves its vertices on WebGPU, and on WebGL2 the
+    /// matrix of each instance holds the vertex's skin.
     pub const fn is_full_shader(self) -> bool {
         matches!(self, Shading::Custom(custom) if !custom.row_values)
     }
@@ -2110,6 +2111,13 @@ impl MaterialTable {
             return Err(MaterialError::Unknown(id));
         }
         Ok(self.shading[id as usize])
+    }
+
+    /// True when `material`, a mesh's material id plus one, or 0 for none, draws with a whole shader
+    /// of the sketch's.
+    pub(crate) fn draws_whole_shader(&self, material: u32) -> bool {
+        self.shading(material.wrapping_sub(1))
+            .is_ok_and(Shading::is_full_shader)
     }
 
     /// The ids that materials have taken, destroyed ones included.

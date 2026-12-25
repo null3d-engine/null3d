@@ -12,6 +12,7 @@ import { PRODUCTION_BUILD_PAGES } from '../tests/lib/server.ts';
 import { acquirePageBuildLock, secondsSince } from './lib/build-cache.ts';
 import { refuseStaleCore } from './lib/core-sources.ts';
 import { refuseInQuietWindow } from './lib/quiet-window.ts';
+import { refuseStaleCompiler } from './lib/shader-modules.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -105,6 +106,7 @@ function mergeStaged(pages: readonly string[]): void {
 async function main(): Promise<void> {
 	refuseInQuietWindow('The test page build');
 	refuseStaleCore(root);
+	refuseStaleCompiler(root);
 	const pages = pagesToBuild(process.argv.slice(2));
 	// One batch of builds holds the machine's page-build lock, so another checkout's page build waits
 	// for the whole batch, merge included, rather than loading the machine beside it.

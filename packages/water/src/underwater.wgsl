@@ -6,30 +6,28 @@
 // at the waterline, as a real one does.
 #import null3d::noise::{value2}
 
+// Each scalar fills the slot that a vector leaves free, so the block holds all that an effect may.
 struct Uniforms {
     // The water's color, as the air's color at the horizon times the water's own share.
     tint: vec3f,
-    // How much of the light the water swallows for each meter along the view.
-    density: f32,
+    // How much of the red light the water swallows for each meter along the view. Green and blue
+    // follow below.
+    red: f32,
     // The light of the caustics, a linear color whose brightness is its strength.
     caustics: vec3f,
     // The height of the water's surface, in meters.
     level: f32,
-    // The height of the surface's long waves, as a factor of their base height.
-    waveAmplitude: f32,
-    // How fast the water swallows red, as a factor of the density. Green and blue follow below, each
-    // in a slot that the vectors leave free.
-    red: f32,
+    // The surface's waves at the camera: the height of the long waves, as a factor of their base
+    // height, and the height in meters and the phase of the wave that the wind lifts.
+    waves: vec3f,
+    green: f32,
     // The camera's lens shift, as twice its fractions of the view's width and height: where the
     // middle of the view lies, in the view's half sizes.
     shift: vec2f,
-    // The camera's position, and the world directions of its right, up and back axes.
-    eye: vec3f,
-    green: f32,
     // The current at the camera, in meters a second.
     current: vec2f,
-    // The tangent of half the camera's field of view.
-    lens: f32,
+    // The camera's position, and the world directions of its right, up and back axes.
+    eye: vec3f,
     blue: f32,
     up: vec3f,
     // The camera's near plane, in meters.
@@ -38,6 +36,8 @@ struct Uniforms {
     // How strongly the underside of the surface mirrors the bed outside the window overhead, from 0.
     mirror: f32,
     right: vec3f,
+    // The tangent of half the camera's field of view.
+    lens: f32,
 }
 
 /// How sharp the caustics' ridges are seen from under the water, as the surface draws them close up.
@@ -96,16 +96,16 @@ fn caustics(p: vec2f, t: f32, current: vec2f, ridge: f32) -> f32 {
     return (first * copies.z + second * copies.w) * (0.35 + 0.65 * value2(p * 0.8 + vec2f(t * 0.1, 0.0)));
 }
 
-/// The height of the water's surface at a point and time, from the long waves that move its
-/// vertices. The water's surface shader holds the same three waves first in its list, and carries
-/// the set with the current in the same way.
+/// The height of the water's surface at a point near the camera, from the long waves and the wind's
+/// wave that move its vertices. The water's surface shader holds the same three waves first in its
+/// list and carries the set with the current in the same way, and it holds the same wave of the wind.
 fn surface_height(p: vec2f, t: f32) -> f32 {
     let list = array<vec4f, 3>(
         vec4f(1.0, 0.15, 2.3, 0.9),
         vec4f(0.8, -0.6, 3.7, 0.7),
         vec4f(0.6, 0.8, 5.9, 0.5),
     );
-    var h = uniforms.level;
+    var h = uniforms.level + uniforms.waves.y * sin(dot(p, vec2f(0.7, 0.3)) * 0.5 + t * 2.0 + uniforms.waves.z);
     let speed = length(uniforms.current);
     let moving = speed > 1e-5;
     let carry = select(vec2f(0.0), uniforms.current / max(speed, 1e-5), moving);
@@ -114,7 +114,7 @@ fn surface_height(p: vec2f, t: f32) -> f32 {
         let w = list[k];
         let own = normalize(w.xy);
         let dir = select(own, vec2f(carry.x * own.x - carry.y * own.y, carry.y * own.x + carry.x * own.y), moving);
-        let amplitude = uniforms.waveAmplitude * 0.05 / w.z;
+        let amplitude = uniforms.waves.x * 0.05 / w.z;
         if moving {
             let run = w.z * speed * dot(carry, dir);
             let base = w.z * dot(dir, p);
@@ -132,7 +132,7 @@ fn surface_height(p: vec2f, t: f32) -> f32 {
 /// How far under the still level the surface itself may show at a distance, in meters: the depth of
 /// its deepest trough, and the error of the depth buffer.
 fn surface_slack(away: f32) -> f32 {
-    return uniforms.waveAmplitude * WAVE_DEPTH + DEPTH_ERROR * away;
+    return uniforms.waves.x * WAVE_DEPTH + uniforms.waves.y + DEPTH_ERROR * away;
 }
 
 /// The direction in the world of the line of sight through a place uv, and its share along the view.
@@ -330,7 +330,7 @@ fn effect(input: EffectInput) -> vec4f {
             wet += bed.a * share;
         }
     }
-    let fade = 1.0 - exp(-min(wet, 1e4) * uniforms.density * vec3f(uniforms.red, uniforms.green, uniforms.blue));
+    let fade = 1.0 - exp(-min(wet, 1e4) * vec3f(uniforms.red, uniforms.green, uniforms.blue));
     let filtered = color.rgb * vec3f(0.86, 0.97, 0.95);
     // A thin dark line where the waterline crosses the lens.
     let meniscus = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.004, gap));
