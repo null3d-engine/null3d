@@ -122,6 +122,7 @@ declare class Assets {
 	preload(urls: readonly (URL | string)[]): Promise<void>;
 	registerGltfExtension(handler: GltfExtensionHandler): () => void;
 	skyEnvironment(): Promise<Environment>;
+	starMapFromData(stars: Float32Array | Float64Array | readonly number[], options?: StarMapOptions): Promise<StarMap>;
 }
 export type { Assets };
 
@@ -147,6 +148,8 @@ export interface AtmosphereOptions {
 	ozone?: number;
 	rayleigh?: number;
 	showSunDisc?: boolean;
+	starMap?: StarMap;
+	starTurn?: readonly [number, number, number, number];
 	stars?: number;
 	sunIntensity?: number;
 	sunPosition?: readonly [number, number, number];
@@ -3130,6 +3133,23 @@ export interface StandardValues extends MaterialOptions {
 	uvTransform?: UvTransform;
 }
 
+export interface StarGlow {
+	data: ArrayLike<number>;
+	height: number;
+	width: number;
+}
+
+declare class StarMap {
+	get bytes(): number;
+	readonly count: number;
+	destroy(): void;
+}
+export type { StarMap };
+
+export interface StarMapOptions {
+	glow?: StarGlow;
+}
+
 export interface StartupProgress {
 	current?: TextureProgressCurrent;
 	done: number;
@@ -3332,6 +3352,7 @@ export interface TimeOfDay {
 export interface TimeOfDayAtmosphere {
 	moonIntensity: number;
 	moonPosition: [number, number, number];
+	starTurn: [number, number, number, number];
 	stars: number;
 	sunIntensity: number;
 	sunPosition: [number, number, number];
@@ -3341,6 +3362,8 @@ export interface TimeOfDayOptions {
 	heading?: number;
 	model?: 'analytic' | 'physical';
 	noonElevation?: number;
+	starLatitude?: number;
+	sunRightAscension?: number;
 }
 
 export type TimeOfDayPreset = 'afternoon' | 'blueHour' | 'goldenHour' | 'night';
@@ -4679,6 +4702,7 @@ declare const SHADER_FEATURES: readonly [
 	"skinning",
 	"sky",
 	"sprites",
+	"star_map",
 	"subsurface",
 	"taa",
 	"texcoords",

@@ -15,6 +15,7 @@ import {
 	type Environment,
 	type Lut,
 	type SketchContext,
+	type StarMap,
 	timeOfDay,
 } from '@null3d/engine';
 import { nightEyeTable, nightShare } from './night-eye';
@@ -181,6 +182,10 @@ const MINUTES_PER_DAY = 4 / 3;
 const EASE = 0.14;
 /** Seconds for the main light to go out most of the way before the other body takes it. */
 const HAND_OVER = 0.04;
+/** The seconds that the mapped stars take to fade in when their map arrives after the start. */
+const STARS_FADE = 2;
+/** The seconds from a failed download of the star map to the next try. */
+const STARS_RETRY = 30;
 /** The strength below which the main light counts as out, so the other body may take it. */
 const OUT = 0.01;
 /**
@@ -381,6 +386,19 @@ export interface StageOptions {
 	 * The default is 0, which makes no table.
 	 */
 	nightEye?: number;
+	/**
+	 * Makes a map of the real stars, such as `() => loadStars(ctx.assets)`. The stage asks for it at the
+	 * first hour whose sky shows stars, so a day downloads none. The stars go round once a day. Without
+	 * a map the sky scatters its own.
+	 */
+	starMap?: () => Promise<StarMap>;
+	/** The latitude whose stars the map shows, in degrees north. The default follows the sun's path. */
+	starLatitude?: number;
+	/**
+	 * The sun's place among the stars, in degrees, which sets the season of the map's night: 0 in March,
+	 * 90 in June, 180 in September and 270 in December. The default is 0.
+	 */
+	sunRightAscension?: number;
 	/** The minutes a whole day takes in Auto. The default is 4/3, a day in 80 seconds. */
 	minutesPerDay?: number;
 	/** The plain background color, in linear RGB, that shows while the sky is off. */
@@ -540,6 +558,7 @@ export function createMoods(
 		sunLight: 0,
 		moonLight: 0,
 		stars: 0,
+		starTurn: [0, 0, 0, 1] as [number, number, number, number],
 		clouds: cloudCoverage,
 		lamps: 0,
 		/** The share of night sight in the picture. */
@@ -602,6 +621,8 @@ export function createMoods(
 				moonPosition: current.moonPosition,
 				moonIntensity: 0,
 				stars: 0,
+				starMap: undefined as StarMap | undefined,
+				starTurn: current.starTurn,
 				cloudCoverage: 0,
 				time: 0,
 				...(options.clouds !== undefined && { clouds: options.clouds }),
@@ -669,8 +690,48 @@ export function createMoods(
 		blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
 	const sunAtHour = sunClock(sunHourAt);
 	/** The options and the values of the day's hour, written in place as Auto aims again every frame. */
-	const dayOptions = { heading, model: 'physical' as const };
+	const dayOptions = {
+		heading,
+		...(options.starLatitude !== undefined && { starLatitude: options.starLatitude }),
+		...(options.sunRightAscension !== undefined && {
+			sunRightAscension: options.sunRightAscension,
+		}),
+		model: 'physical' as const,
+	};
 	const day = timeOfDay(HOURS.Midday, dayOptions);
+
+	/** The star map once a look needs it. The sky shows no stars until the map is made. */
+	let starsArrive: Promise<void> | undefined;
+	/** The share of the mapped stars that shows, which rises once their map is there. */
+	let starsShown = options.starMap ? 0 : 1;
+	/** The seconds until the stage may ask for the map again after a failed download. */
+	let starsWait = 0;
+	let starsFailed = false;
+	const askStars = (): void => {
+		if (starsArrive || starsWait > 0 || !options.starMap) return;
+		const atStart = !started;
+		starsArrive = options.starMap().then(
+			(made) => {
+				look.background.atmosphere.starMap = made;
+				if (atStart) starsShown = 1;
+			},
+			(error: unknown) => {
+				// The night goes on without stars, and one report is enough for them all.
+				if (!starsFailed) console.error(error);
+				starsFailed = true;
+				starsWait = STARS_RETRY;
+				starsArrive = undefined;
+			},
+		);
+		// A scene that starts at night has settled only with its stars in the picture.
+		if (atStart) ctx.engine.settleAfter(starsArrive);
+	};
+	/** Asks for the star map while the sky needs it, and fades the stars in once it is there. */
+	const easeStars = (dt: number): void => {
+		starsWait = Math.max(0, starsWait - dt);
+		if (target.stars > 0) askStars();
+		if (look.background.atmosphere.starMap) starsShown = Math.min(1, starsShown + dt / STARS_FADE);
+	};
 
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
@@ -723,6 +784,13 @@ export function createMoods(
 		target.sunLight = day.atmosphere.sunIntensity * weather.light;
 		target.moonLight = day.atmosphere.moonIntensity * weather.light;
 		target.stars = day.atmosphere.stars * starScale;
+		if (target.stars > 0) askStars();
+		// A turn and its negative are one turn, so the target takes the one nearer to the look's own.
+		const turned = day.atmosphere.starTurn;
+		let along = 0;
+		for (let k = 0; k < 4; k++) along += (turned[k] as number) * (current.starTurn[k] as number);
+		const side = along < 0 ? -1 : 1;
+		for (let k = 0; k < 4; k++) target.starTurn[k] = (turned[k] as number) * side;
 		target.clouds = weather.cloud ?? cloudCoverage;
 		targetHours = hours;
 	};
@@ -782,6 +850,15 @@ export function createMoods(
 				share,
 			);
 		}
+		for (let k = 0; k < 4; k++)
+			current.starTurn[k] = blend(
+				current.starTurn[k] as number,
+				target.starTurn[k] as number,
+				share,
+			);
+		const [x, y, z, w] = current.starTurn;
+		const length = Math.hypot(x, y, z, w) || 1;
+		for (let k = 0; k < 4; k++) current.starTurn[k] = (current.starTurn[k] as number) / length;
 		easeLight(dt, share);
 		// Once every value sits on its target, the frame leaves the look alone: the chase is over and
 		// the scene already holds these values to within a step nothing can see.
@@ -825,6 +902,7 @@ export function createMoods(
 			current.sunPosition[k] = target.sunPosition[k] as number;
 			current.moonPosition[k] = target.moonPosition[k] as number;
 		}
+		for (let k = 0; k < 4; k++) current.starTurn[k] = target.starTurn[k] as number;
 		started = true;
 		source = nextSource;
 		apply();
@@ -836,7 +914,7 @@ export function createMoods(
 		const air = look.background.atmosphere;
 		air.sunIntensity = current.sunLight;
 		air.moonIntensity = current.moonLight;
-		air.stars = current.stars;
+		air.stars = current.stars * starsShown;
 		air.cloudCoverage = current.clouds;
 		air.time = clouds.time;
 		// The sky keeps its own call in every frame: its clouds drift with the time.
@@ -1018,11 +1096,16 @@ export function createMoods(
 				const hours = HOURS[mood];
 				if (targetHours !== hours) aimAt(hours);
 			}
+			easeStars(dt);
 			ease(dt);
 			apply();
 		},
 		async ready() {
-			await Promise.all([mood === 'Studio' ? askRoom() : skyArrives, nightTableArrives]);
+			await Promise.all([
+				mood === 'Studio' ? askRoom() : skyArrives,
+				nightTableArrives,
+				starsArrive,
+			]);
 		},
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;

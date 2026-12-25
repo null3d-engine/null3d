@@ -55,7 +55,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
 | Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds (`api/environment#layered-clouds`) |
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })`. Do not also dim the sun by hand (`api/environment#shadows-of-the-clouds`) |
-| Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
+| Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere. `starMap` draws real constellations (`api/environment#a-map-of-the-real-stars`) |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` (`api/environment#time-of-day`) |
 | Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` (`api/environment#fog`) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog (`api/environment#volumetric-fog`) |
