@@ -774,9 +774,13 @@ export class Pipelines {
 	 * The shader modules that the pipelines being built still need, with the number of descriptors
 	 * that hold each. A module is released once its last pipeline settles: each live module costs
 	 * about a megabyte in Safari's GPU process, whose budget is small. A prepared module that no
-	 * pipeline uses waits with a count of zero until the first drawn frame.
+	 * pipeline uses waits with a count of zero until the first drawn frame. Each entry keeps the
+	 * text that its module compiled, so the override scan reads that text without a second stub.
 	 */
-	private readonly modules = new Map<WgslShader, { module: GPUShaderModule; uses: number }>();
+	private readonly modules = new Map<
+		WgslShader,
+		{ module: GPUShaderModule; code: string; uses: number }
+	>();
 	/** The overrides that each shader's entry points read, by stage and entry point. */
 	private readonly overrideReads = new WeakMap<WgslShader, Map<string, ReadonlySet<number>>>();
 	/** The shaders that each descriptor holds, so building its pipeline releases them. */
@@ -2278,7 +2282,10 @@ export class Pipelines {
 		this.module(label, shader, false);
 	}
 
-	/** The ids of the overrides that `shader`'s `stage` entry point reads in the text that compiles. */
+	/**
+	 * The ids of the overrides that `shader`'s `stage` entry point reads in the text that compiles.
+	 * Call it after `module` has made the shader's module, whose text it scans.
+	 */
 	private reads(shader: WgslShader, stage: ShaderStage, entryPoint?: string): ReadonlySet<number> {
 		let byEntry = this.overrideReads.get(shader);
 		if (!byEntry) {
@@ -2288,7 +2295,8 @@ export class Pipelines {
 		const key = `${stage} ${entryPoint ?? ''}`;
 		let read = byEntry.get(key);
 		if (!read) {
-			read = overridesRead(leaveOut(shader.source, this.leftOut), stage, entryPoint);
+			const code = this.modules.get(shader)?.code ?? leaveOut(shader.source, this.leftOut);
+			read = overridesRead(code, stage, entryPoint);
 			byEntry.set(key, read);
 		}
 		return read;
@@ -2298,13 +2306,8 @@ export class Pipelines {
 	private module(label: string, shader: WgslShader, hold = true): GPUShaderModule {
 		let entry = this.modules.get(shader);
 		if (!entry) {
-			entry = {
-				module: this.device.createShaderModule({
-					label,
-					code: leaveOut(shader.source, this.leftOut),
-				}),
-				uses: 0,
-			};
+			const code = leaveOut(shader.source, this.leftOut);
+			entry = { module: this.device.createShaderModule({ label, code }), code, uses: 0 };
 			this.modules.set(shader, entry);
 		}
 		if (hold) entry.uses++;
@@ -2632,6 +2635,7 @@ export class Pipelines {
 			const color = (permutation & PERMUTATION_VERTEX_COLOR) !== 0 ? ' color' : '';
 			const shader = variantFor(this.skin, permutation, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('skinning', permutation);
+			const module = this.module('skin', shader);
 			const constants = readConstants(
 				this.floatSkinnedDirections ? { [NARROW_DIRECTIONS_ID]: 0 } : undefined,
 				() => this.reads(shader, 'compute', 'main'),
@@ -2640,7 +2644,7 @@ export class Pipelines {
 				{
 					label: `skin${tangent}${color}`,
 					layout: this.skinLayout,
-					compute: { module: this.module('skin', shader), entryPoint: 'main', constants },
+					compute: { module, entryPoint: 'main', constants },
 				},
 				shader,
 			);

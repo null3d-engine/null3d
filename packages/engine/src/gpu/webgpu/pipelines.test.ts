@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { scaledBudget } from '../../../../../tests/lib/run-budget.ts';
 import { everyWgslShader } from '../../../../../tests/lib/shader-builds.ts';
 import * as G from '../../generated/gpu';
@@ -7,6 +7,7 @@ import type { CustomShader } from '../../shared/images';
 import { LEFT_OUT_PARTS, type LeftOutPart } from '../../shared/left-out';
 import { locationOfAttribute } from '../vertex-format';
 import { engineTemplates } from '../webgl2/programs';
+import * as cut from './leave-out';
 import { leaveOut } from './leave-out';
 import { overridesRead, type ShaderStage } from './override-reads';
 import { COMPUTE_MAPS_BIT, Pipelines } from './pipelines';
@@ -551,6 +552,43 @@ describe('the override values of a pipeline', () => {
 			},
 			scaledBudget(120_000),
 		);
+
+	it(
+		'come from the text of one stub a shader, which its module compiles',
+		() => {
+			const stubs = spyOn(cut, 'leaveOut');
+			let modules = 0;
+			const device = {
+				...fakeDevice(),
+				createShaderModule: () => {
+					modules++;
+					return {};
+				},
+			} as unknown as GPUDevice;
+			const pipelines = new Pipelines(device, deviceShaders(), LEFT_OUT_PARTS);
+			pipelines.floatSkinnedDirections = true;
+			const format = plainVertexFormat();
+			let scanned = 0;
+			try {
+				for (const id of renderTemplates(pipelines)) {
+					const built = Object.values(pipelines.variants(id)).find(({ wgsl }) => wgsl);
+					if (!built) continue;
+					if (renderDescriptor(pipelines, id, built.permutation, format).vertex.constants)
+						scanned++;
+					// A second pipeline of the same shader reuses its module and its scan.
+					renderDescriptor(pipelines, id, built.permutation, format);
+				}
+				for (const { permutation, wgsl } of Object.values(SHADERS.skin ?? {}))
+					if (wgsl && pipelines.compute(G.TEMPLATE_SKIN, permutation).compute.constants) scanned++;
+				expect(scanned).toBeGreaterThan(0);
+				expect(modules).toBeGreaterThan(0);
+				expect(stubs).toHaveBeenCalledTimes(modules);
+			} finally {
+				stubs.mockRestore();
+			}
+		},
+		scaledBudget(60_000),
+	);
 
 	it("keeps a value from a custom material's vertex stage that does not read it", () => {
 		const source = [

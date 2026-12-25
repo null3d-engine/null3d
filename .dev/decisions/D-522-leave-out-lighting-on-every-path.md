@@ -72,8 +72,27 @@ Each phone ran two sets. The first loads the page as a visitor does. In the seco
 | Galaxy S24, Chrome 152, WebGL2, fresh shaders | 4.38 to 4.94 | 0.14 to 0.14 | 3.86 to 4.01 | 0.42 to 0.60 |
 
 - **Pixel 9.** In each of the 8 turns, this build's first frame's pipelines built 2.2 to 3.9 s sooner than main's in the same turn. A repeat of one address, 2 visits a side at the end of the first set, gave a first frame of 22.0 to 21.0 s, builds of 8.6 to 8.7 s and a settle of 10.7 to 7.9 s. So a repeat visit was no faster than a first one on either side.
-- **iPhone 17.** The pipeline builds of the first frame take about 0.1 s on both sides, with fresh shaders too, so this figure holds no compile on Safari, and the first frame and the settle time change less than the visits spread. The longest frame, one frame about a second after the first, is longer on this build in 7 of the 8 turns, by 0.1 s at the median. The cause is not known. The stubs' text work takes about 2 ms a module on a Mac, so it is not that.
-- **Galaxy S24.** Chrome on this phone takes WebGL2, where the programs compile in parallel, so the builds' figure holds no compile there either. Nothing changes beyond the visits' spread. The first set gave only 1 visit a side, 4.15 to 3.84 s to the first frame, before the cloud ended its session. This is BrowserStack's S24, not the S24+, and the page does not report its GPU.
+- **iPhone 17.** The pipeline builds of the first frame take about 0.1 s on both sides, with fresh shaders too, so this figure holds no compile on Safari.
+- **Galaxy S24.** Chrome on this phone takes WebGL2, where the programs compile in parallel, so the builds' figure holds no compile there either. The first set gave only 1 turn, before the cloud ended its session. This is BrowserStack's S24 (SM-S921B). Its earlier BrowserStack runs in the tested devices record name its GPU, the Xclipse 940 of the Exynos 2400, which the owner's S24+ (SM-S926B) has too.
+
+The differences in each turn, this build minus main, in seconds:
+
+| Phone and set | First frame | Settle after the first frame | Longest frame while loading |
+| --- | --- | --- | --- |
+| iPhone 17 | -0.06, +0.20, +0.02, +0.07 | +0.14, +0.31, +0.15, +0.29 | +0.02, +0.11, +0.09, +0.11 |
+| iPhone 17, fresh shaders | +0.05, -0.04, -0.00, -0.25 | +0.17, +0.46, -0.20, +0.14 | +0.16, +0.27, -0.10, +0.28 |
+| iPhone 17, fresh shaders, traced | -0.04, -0.01, -0.15, -0.01 | -0.23, +0.02, -0.18, -0.15 | -0.09, +0.01, -0.06, -0.07 |
+| Galaxy S24 | -0.31 | -0.39 | -0.20 |
+| Galaxy S24, fresh shaders | -0.16, -0.02, +1.45, -0.46 | -0.89, +0.10, +1.05, +0.68 | +0.03, -0.03, +0.33, -0.03 |
+
+Each side's range over the 12 iPhone turns: first frame 2.81 to 3.18 s on main and 2.73 to 3.13 s on this build; settle 1.75 to 2.62 s and 1.80 to 2.72 s; longest frame 0.45 to 0.91 s and 0.39 to 1.09 s. Over the 5 S24 turns: first frame 3.99 to 6.22 s and 3.83 to 6.07 s; longest frame 0.40 to 0.77 s and 0.37 to 0.73 s.
+
+- **The iPhone's settle and longest frame.** The first two sets came out longer on this build in 7 of 8 turns for both figures. The third set, traced, came out shorter in 3 of 4 for both. Over the 12 turns this build is longer in 8, by 0.08 s on average for the settle and 0.06 s for the longest frame. The third set recorded, in the thread that draws, each shader module and pipeline that it built, each queue submission and the time of each text edit. In every turn on both sides, the long frame is the gap between two submissions about 0.7 s after the first one. In it the thread asks for one pipeline, `mesh standard maps` (in two turns on main, `mesh shadow depth` too). That pipeline was ready 36 to 56 ms after the call on this build, and 48 to 104 ms on main. The stub and the override scan took 0.9 to 2.8 ms of that frame, and 15 to 34 ms over the whole load. So neither the text work nor the smaller module lengthens the frame. The rest of the gap holds no build that the thread asks for, on either side: the long frame is main's.
+- **The text work on the iPhone.** Safari shows no compile gain in the page, so on this phone the stubs and the override scan are a small net cost of a list. The scan needs the text that the module compiles, and it used to stub the shader's source again for that. Each module's record now keeps its stubbed text until the module is released, and the scan reads it. A timed pair of cold Creek visits, with fresh shaders on the iPhone 17, gave these figures per load:
+  - With the second stub: 57 stubs in 9.0 and 9.9 ms, and 11 scans in 9.5 and 8.5 ms, so 18.5 and 18.4 ms in all.
+  - With one stub a module: 46 stubs in 6.4 to 6.9 ms (three visits), and 11 scans in 7.7 to 10.8 ms, so 14.1 to 17.4 ms in all.
+  - Only 11 of the 57 stubs were repeats, so the change saves about 3 ms a load, not half. The rest is one stub a module and the scans, which a list needs.
+- **The S24's first frame and longest frame.** This build is later to the first frame in 1 of the 5 turns and has the longer longest frame in 2 of them. The fresh set's medians, 4.38 to 4.94 s and 0.42 to 0.60 s, rest on its third and fourth turns, where both sides slowed. Paired by turn, only the third turn is worse on this build, by 1.45 s and 0.33 s. With at most 2 of 5 turns worse, no trace is needed.
 - The page gives no total time of the compiles after the first frame. The settle time and the longest frame show that work.
 
 ## Look
