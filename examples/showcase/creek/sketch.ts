@@ -622,7 +622,8 @@ export default defineSketch(async (ctx) => {
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,
 						// White water in open shade is a pale grey blue, so its ropes and its froth show.
-						material: { color: '#dde6ea' },
+						// Its two faces hardly differ in color, so they draw as one program.
+						material: { color: '#dde6ea', forceSinglePass: true },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
 					});

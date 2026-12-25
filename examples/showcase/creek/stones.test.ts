@@ -95,3 +95,21 @@ test('where the tour looks along the water from low down, no rock and no foam of
 		expect(wakes(standing, random(43)).length).toBeGreaterThan(0);
 	}
 });
+
+test('a wake runs in strands with clear water between them, so it holds no wide patch of solid foam', () => {
+	const next = random(43);
+	const marks = wakes(rocksInCurrent(rockPlaces(), next), next);
+	const PATCH = 0.2;
+	/** True where a mark's own foam, without the reach past it, covers a point. */
+	const white = (x: number, z: number) =>
+		marks.some((mark) => (mark.x - x) ** 2 + (mark.z - z) ** 2 < mark.r ** 2);
+	const around = Array.from({ length: 8 }, (_, k) => [
+		PATCH * Math.cos((k * Math.PI) / 4),
+		PATCH * Math.sin((k * Math.PI) / 4),
+	]);
+	let patches = 0;
+	for (const { x, z } of marks)
+		if (around.every(([dx, dz]) => white(x + (dx as number), z + (dz as number)))) patches++;
+	expect(marks.length).toBeGreaterThan(0);
+	expect(patches / marks.length, 'the marks inside a solid patch').toBeLessThan(0.01);
+});
