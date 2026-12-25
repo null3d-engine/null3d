@@ -41,6 +41,43 @@ struct GridLight {
     open: f32,
     around: vec3f,
     weight: f32,
+#ifdef TRANSLUCENCY
+    // What reaches the back of a surface that lets light through: the light that the surroundings
+    // send there, and the share of the environment's light.
+    behind: vec3f,
+    behind_sky: f32,
+#endif
+}
+
+/// The blended coefficients and masks of the probes around a surface. The first coefficient is the
+/// same in each direction, and the others follow the y, z and x axes.
+struct GridSample {
+    even: vec3f,
+    upward: vec3f,
+    forward: vec3f,
+    sideways: vec3f,
+    mask: vec4f,
+}
+
+/// The light that the probes' surroundings send to a surface of unit normal `normal`.
+fn probe_sent(grid: ProbeGrid, probes: GridSample, normal: vec3f, live: bool) -> vec3f {
+    var bounce = probes.even * 0.886227;
+    bounce += probes.upward * (1.023328 * normal.y);
+    bounce += probes.forward * (1.023328 * normal.z);
+    bounce += probes.sideways * (1.023328 * normal.x);
+    let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
+    // A probe's few coefficients can send a surface that faces away from the light less than none,
+    // which would take light from the lamps around it.
+    return select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+}
+
+/// The share of the sky that a surface of unit normal `normal` sees, before its limits. A grid
+/// with a live bounce holds the sky by direction, so the share is linear in the normal. In any
+/// other, the tilt fades the sky's share as it wraps around the probe.
+fn probe_sky_seen(mask: vec4f, normal: vec3f, live: bool) -> f32 {
+    let tilt = min(1.0, 2.0 * (1.0 - mask.y));
+    let guess = mask.y * (1.0 + normal.y * tilt);
+    return select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
 }
 
 /// The share of the grid's light that a surface at world position `world` takes. It is 1 among
@@ -74,6 +111,8 @@ fn probe_grid_share(grid: ProbeGrid, world: vec3f) -> f32 {
 /// `level` is the upward part of the mesh's own unit normal. A level surface, such as a puddle,
 /// keeps more of the sky that it mirrors overhead.
 ///
+/// `back` is the unit normal of the back of a surface that lets light through.
+///
 /// Past the grid's box, the weight falls to 0, and the environment lights the surface alone.
 fn probe_grid_light(
     grid: ProbeGrid,
@@ -83,6 +122,9 @@ fn probe_grid_light(
     level: f32,
     environment: vec3f,
     covered: f32,
+#ifdef TRANSLUCENCY
+    back: vec3f,
+#endif
 ) -> GridLight {
     // The caller checks the grid is set, so this runs only where its light applies.
     let counts = grid.counts.xyz;
@@ -113,32 +155,22 @@ fn probe_grid_light(
     let c1 = vec3f(s0.w, s1.x, s1.y);
     let c2 = vec3f(s1.z, s1.w, s2.x);
     let c3 = vec3f(s2.y, s2.z, s2.w);
-    var bounce = s0.xyz * 0.886227;
-    bounce += c1 * (1.023328 * normal.y);
-    bounce += c2 * (1.023328 * normal.z);
-    bounce += c3 * (1.023328 * normal.x);
+    let probes = GridSample(s0.xyz, c1, c2, c3, mask);
     // The live environment's light, times the sky that the probes see: the baked bounce takes the
-    // grid's intensity and the sky its own, and the tilt fades the sky's share as it wraps around
-    // the probe. A probe that geometry encloses lends no light, so the walls do not leak.
-    //
-    // A grid with a live bounce holds the sky by direction, so the share is linear in the normal, and
-    // its probes light at their full strength.
+    // grid's intensity and the sky its own. A probe that geometry encloses lends no light, so the
+    // walls do not leak. The probes of a grid with a live bounce light at their full strength.
     let live = grid.origin.w > 1.5;
-    let tilt = min(1.0, 2.0 * (1.0 - mask.y));
-    let guess = mask.y * (1.0 + normal.y * tilt);
-    let seen = select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
+    let valid = select(saturate(mask.x), 1.0, live);
+    let seen = probe_sky_seen(mask, normal, live);
     let sky = environment * saturate(seen);
-    let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
-    // A probe's few coefficients can send a surface that faces away from the light less than none,
-    // which would take light from the lamps around it.
-    let sent = select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+    let sent = probe_sent(grid, probes, normal, live);
     // The screen's light first takes the place of the bounce, which comes from the directions where
     // the surface sees no sky. Only what it covers past those directions takes the sky's place. With
     // nothing covered, both stay whole.
     let open = saturate(seen);
     let keep_bounce = max(0.0, 1.0 - covered / max(1.0 - open, LEAST_SHARE));
     let keep_sky = min(1.0, (1.0 - covered) / max(open, LEAST_SHARE));
-    let irradiance = select(saturate(mask.x), 1.0, live) * (sent * keep_bounce + sky * grid.bounce_x.w * keep_sky);
+    let irradiance = valid * (sent * keep_bounce + sky * grid.bounce_x.w * keep_sky);
     // A reflection toward the ground takes the openness of the horizon under it. The direction keeps
     // its shorter length there, so the horizon's side fades out as the reflection turns straight
     // down, where it has no side.
@@ -161,5 +193,13 @@ fn probe_grid_light(
     around += 1.023328 * (c1 * reflected.y + c2 * reflected.z + c3 * reflected.x);
     let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
     let around_sent = max(around * around_light, vec3f(0.0)) * 0.318310;
-    return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
+    let open_share = select(1.0, reflected_open, live);
+    let weight = grid.bounce.w * probe_grid_share(grid, world);
+#ifdef TRANSLUCENCY
+    let behind = valid * probe_sent(grid, probes, back, live);
+    let behind_sky = valid * saturate(probe_sky_seen(mask, back, live)) * grid.bounce_x.w;
+    return GridLight(irradiance, open_share, around_sent, weight, behind, behind_sky);
+#else
+    return GridLight(irradiance, open_share, around_sent, weight);
+#endif
 }
