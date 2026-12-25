@@ -2,6 +2,8 @@
 // with the cells outside its shore left out. The current rides in the second texture coordinate, so
 // the surface shader drifts its ripples and its foam the way the water runs there.
 import { describe, expect, it } from 'bun:test';
+import { type FallSheet, fallSheet } from './fall';
+import { lipOut, type WaterLip } from './lip';
 import { bodyMesh } from './mesh';
 import { type RiverShape, type WaterShape, waterBody } from './shape';
 
@@ -320,5 +322,117 @@ describe('a lake’s mesh', () => {
 
 	it('takes no vertex colors when the water reads the scene’s depth', () => {
 		expect(meshOf(shape).colors).toBeUndefined();
+	});
+});
+
+describe('a river’s lip', () => {
+	const LIP: WaterLip = {
+		lip: [10, 0],
+		direction: [3, 0],
+		lipForm: [
+			[-2, 0],
+			[-1.3, 0.02],
+			[-1.1, -0.18],
+			[-0.7, -0.15],
+			[-0.62, 0],
+			[0.4, 0.05],
+			[0.55, -0.2],
+			[1.9, 0],
+		],
+	};
+	const river = (lips: RiverShape['lips']): RiverShape => ({
+		kind: 'river',
+		middle: [
+			[-10, 0],
+			[10, 0],
+		],
+		halfWidth: 2,
+		...(lips && { lips }),
+	});
+	/** The points of a mesh's edge, as [across, out], in order across. */
+	const inOrder = (points: [number, number][]) =>
+		points.sort((a, b) => a[0] - b[0]) as readonly [number, number][];
+	/** The river's last points: those within a notch of its end. */
+	const riverEdge = (shape: RiverShape) => {
+		const { positions } = meshOf(shape, 0, { step: 2, across: 5, reach: 1 });
+		const points: [number, number][] = [];
+		for (let v = 0; v < positions.length; v += 3)
+			if ((positions[v] as number) > 9.5)
+				points.push([positions[v + 2] as number, (positions[v] as number) - 10]);
+		return inOrder(points);
+	};
+
+	it('ends the river and starts the fall on one line, between their vertices too', () => {
+		const sheet: FallSheet = {
+			...LIP,
+			halfWidth: 2,
+			level: 0,
+			speed: 0.5,
+			drop: 12,
+			spread: 0,
+			mesh: { across: 7, down: 6 },
+		};
+		const fall = fallSheet(sheet);
+		const [places, times] = [fall.positions as Float32Array, fall.uvs as Float32Array];
+		const points: [number, number][] = [];
+		for (let v = 0; v < times.length / 2; v++)
+			if (times[v * 2 + 1] === 0)
+				points.push([places[v * 3 + 2] as number, (places[v * 3] as number) - 10]);
+		const [ofRiver, ofFall] = [riverEdge(river({ end: LIP })), inOrder(points)];
+		for (let across = -1.99; across < 2; across += 0.013) {
+			const line = lipOut(LIP.lipForm, across);
+			expect(lipOut(ofRiver, across)).toBeCloseTo(line, 5);
+			expect(lipOut(ofFall, across)).toBeCloseTo(line, 3);
+		}
+	});
+
+	it('keeps the river whole at the lip: every triangle faces up, and its area is the river’s', () => {
+		const mesh = meshOf(river({ end: LIP }), 0, { step: 2, across: 5, reach: 1 });
+		let area = 0;
+		for (let k = 0; k < mesh.indices.length / 3; k++) {
+			const [x, y, z] = normalOf(mesh, k);
+			expect(y).toBeGreaterThan(0);
+			area += Math.hypot(x, y, z) / 2;
+		}
+		let line = 0;
+		for (let k = 0; k < 4000; k++) line += lipOut(LIP.lipForm, -2 + (k + 0.5) / 1000) / 1000;
+		expect(area).toBeCloseTo(80 + line, 3);
+	});
+
+	it('takes a lip at the river’s source, whose water runs the other way', () => {
+		const start: WaterLip = { ...LIP, lip: [-10, 0], direction: [-1, 0] };
+		const { positions } = meshOf(river({ start }), 0, { step: 2, across: 5, reach: 1 });
+		let found = 0;
+		for (let v = 0; v < positions.length; v += 3) {
+			if ((positions[v] as number) > -9.5) continue;
+			found++;
+			// The right of water that runs toward -x is -z.
+			const across = -(positions[v + 2] as number);
+			expect(-(positions[v] as number) - 10).toBeCloseTo(lipOut(LIP.lipForm, across), 5);
+		}
+		expect(found).toBeGreaterThan(8);
+	});
+
+	it('draws the same mesh with a straight lip as with none', () => {
+		const straight = meshOf(river({ end: { lip: [10, 0], direction: [1, 0] } }));
+		const none = meshOf(river(undefined));
+		expect(straight.indices).toEqual(none.indices);
+		for (const [k, value] of straight.positions.entries())
+			expect(value).toBeCloseTo(none.positions[k] as number, 5);
+	});
+
+	it('refuses a lip that it cannot end on, and names the fault', () => {
+		const at = (lip: Partial<WaterLip>) => () => meshOf(river({ end: { ...LIP, ...lip } }));
+		expect(at({ direction: [-1, 0] })).toThrow(/point out of the river/);
+		expect(at({ direction: [0, 0] })).toThrow(/a direction/);
+		expect(at({ lipForm: [[0, -2.5]] })).toThrow(/before the mesh's next section/);
+		expect(
+			at({
+				lipForm: [
+					[1, 0],
+					[0, 0],
+				],
+			}),
+		).toThrow(/in order/);
 	});
 });
