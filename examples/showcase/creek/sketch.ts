@@ -65,7 +65,6 @@ import {
 	LEAF_LAYER,
 	LIPS,
 	streamHalf,
-	streamSlope,
 	streamZ,
 	UNREFLECTED_LAYER,
 	WATER,
@@ -79,7 +78,7 @@ import {
 	SPRAY,
 	sprayLight as sprayLightOf,
 } from './lights';
-import { createLips } from './lip';
+import { createLips, waterLip } from './lip';
 import { createCreekStage, STAGE, shaftsOf } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
@@ -654,24 +653,21 @@ export default defineSketch(async (ctx) => {
 	page.post('loading', 'Pouring the falls');
 	const falls: Waterfall[] = water
 		? await Promise.all(
-				[LIPS.west, LIPS.east].map((x) => {
-					const away = Math.sign(x);
-					return createWaterfall(ctx, {
-						lip: [x, streamZ(x)],
-						direction: [away, away * streamSlope(x)],
+				[LIPS.west, LIPS.east].map((x) =>
+					createWaterfall(ctx, {
+						...waterLip(x),
 						halfWidth: streamHalf(x) * FALL.width,
 						level: WATER,
 						speed: FALL.speed,
 						drop: FALL.drop,
 						spread: FALL.spread,
 						narrow: FALL.narrow,
-						apron: FALL.apron,
 						// Fine enough that the water turns over the lip as a curve.
 						mesh: { across: 48, down: 64 },
 						// The cloud draws before the falls, so each fall melts over its last third into the
 						// spray that climbs round its foot.
-						fadeBelow: CLOUD_TOP + FALL.melt,
-						fadeDepth: FALL.melt,
+						fadeBelow: CLOUD_TOP + FALL.melt.above + FALL.melt.over,
+						fadeDepth: FALL.melt.over,
 						clearDepth: FALL.clear,
 						clearColor: FALL.color,
 						stones: lipStones(x).map(({ along, size }) => [along, size] as const),
@@ -684,8 +680,8 @@ export default defineSketch(async (ctx) => {
 						material: { color: '#dde6ea', diffuseTransmission: 0.3 },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
-					});
-				}),
+					}),
+				),
 			)
 		: [];
 	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;

@@ -544,6 +544,51 @@ export function rapids(): Obstacle[] {
 	return marks;
 }
 
+/**
+ * The thin white threads that the water draws out as it speeds up toward each edge: how many to a lip,
+ * how far before the edge they start, in meters, the meters between the marks of one, the radius of its
+ * foam from least to most, the reach past it, how thick it is where it starts and on the edge, how far
+ * it closes into white water, and how far it strays across the creek on its way, in half widths.
+ */
+const RUNOUT = {
+	threads: 36,
+	starts: [0.5, 2.4],
+	step: 0.14,
+	radius: [0.012, 0.045],
+	reach: 0.08,
+	from: 0.3,
+	to: 0.9,
+	solid: 1,
+	stray: 0.12,
+} as const;
+
+/** The marks of the foam's threads before each edge, which run out over it with the fall. */
+export function runouts(): Obstacle[] {
+	const next = random(73);
+	const marks: Obstacle[] = [];
+	for (const lip of [LIPS.west, LIPS.east])
+		for (let thread = 0; thread < RUNOUT.threads; thread++) {
+			// The threads gather in strands, with clear water between them.
+			const across = 0.95 * (2 * next() - 1);
+			const stray = RUNOUT.stray * (next() - 0.5);
+			const length = math.lerp(RUNOUT.starts[0], RUNOUT.starts[1], next());
+			const radius = math.lerp(RUNOUT.radius[0], RUNOUT.radius[1], next() ** 2);
+			for (let back = length; back > 0; back -= RUNOUT.step) {
+				const t = 1 - back / length;
+				const x = lip - Math.sign(lip) * back;
+				marks.push({
+					x,
+					z: streamZ(x) + (across + stray * (1 - t)) * streamHalf(x),
+					r: radius,
+					reach: RUNOUT.reach,
+					strength: math.lerp(RUNOUT.from, RUNOUT.to, t),
+					solid: RUNOUT.solid,
+				});
+			}
+		}
+	return marks;
+}
+
 /** A rock in the current or at a lip, as it stands. */
 export interface CurrentRock extends StonePlace {
 	/** How far its top stands over the ground, as a share of its size. */
@@ -690,7 +735,7 @@ export function createStones(
 	const next = random(43);
 	const places = rockPlaces();
 	const rocks = rocksInCurrent(places, next);
-	const obstacles = [...rapids(), ...wakes(rocks, next)];
+	const obstacles = [...rapids(), ...wakes(rocks, next), ...runouts()];
 
 	/** Stands stones as copies of the three models, each as wide as its place says. */
 	const caster = boulderCaster(materials, scans);

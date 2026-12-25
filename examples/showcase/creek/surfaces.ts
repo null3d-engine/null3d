@@ -228,7 +228,7 @@ fn surface(input: SurfaceInput) -> Surface {
         var muted = mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.35);
         // Old growth lies in darker, browner patches through the fresh, and barely browns in a damp crack.
         let old = smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)) * (1.0 - 0.75 * material.crevices);
-        muted *= mix(vec3f(0.97, 0.9, 0.7), vec3f(0.72, 0.46, 0.55), old);
+        muted *= mix(vec3f(0.93, 0.93, 0.74), vec3f(0.72, 0.46, 0.55), old);
         // The hollows between the cushions of moss lie in shade.
         muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
         // On a boulder young tufts stand yellow among the old.

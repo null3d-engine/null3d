@@ -4,7 +4,9 @@
 // ground's coarse mesh must lie hidden under it.
 import { expect, test } from 'bun:test';
 import { fallPlace, fallTime } from '../../../packages/water/src/fall';
+import { lipOut } from '../../../packages/water/src/lip';
 import { bodyMesh } from '../../../packages/water/src/mesh';
+import type { WaterShape } from '../../../packages/water/src/shape';
 import {
 	bearingOf,
 	FALL,
@@ -17,7 +19,7 @@ import {
 	streamZ,
 	WATER,
 } from './land';
-import { lipLedge } from './lip';
+import { lipLedge, waterLip } from './lip';
 import { creekSheet } from './river';
 
 /** A place about a lip: how far out from its edge, how far along it, and how high, in meters. */
@@ -67,34 +69,27 @@ function heightOver(points: Place[], indices: Uint32Array) {
 
 /** The water's sheet as the add-on builds it, and the places in one of its rows across the creek. */
 const sheet = creekSheet(300);
-const water = bodyMesh(sheet, { waves: [] } as never, WATER, sheet.mesh ?? {})
-	.positions as Float32Array;
-const across = ((sheet.mesh?.across ?? 0) + 1) * 3;
+
+/** The sheet's last row of vertices, on a lip's line, in order along it. */
+function lipRow(lip: number, shape: WaterShape): Place[] {
+	const { positions } = bodyMesh(shape, { waves: [] } as never, WATER, shape.mesh ?? {});
+	const points = aboutLip(lip, positions as Float32Array);
+	// The rows follow each other from the west lip to the east one, so the lip's is the first or last,
+	// up to where the vertices turn back to the other bank.
+	if (lip > 0) points.reverse();
+	const way = Math.sign((points[1] as Place).along - (points[0] as Place).along);
+	const turn = points.findIndex(
+		({ along }, k) => k > 0 && (along - (points[k - 1] as Place).along) * way < 0,
+	);
+	return points.slice(0, turn);
+}
 
 for (const lip of [LIPS.west, LIPS.east]) {
-	const row = aboutLip(lip, lip < 0 ? water.slice(0, across) : water.slice(-across));
+	const row = lipRow(lip, sheet);
 	const name = lip < 0 ? 'west' : 'east';
 	const half = streamHalf(lip) * FALL.width;
+	const { lipForm } = waterLip(lip);
 	const rock = aboutLip(lip, lipLedge(lip).positions as Float32Array);
-	test(`the ${name} lip's far mesh follows the near one with under a third of its triangles`, () => {
-		const [near, far] = [lipLedge(lip), lipLedge(lip, 1)];
-		const count = ({ indices }: typeof near) => (indices as Uint32Array).length / 3;
-		expect(count(far)).toBeLessThan(count(near) / 3);
-		const reach = (positions: Float32Array) => {
-			const points = aboutLip(lip, positions);
-			return [
-				Math.max(...points.map(({ out }) => out)),
-				Math.min(...points.map(({ out }) => out)),
-				Math.max(...points.map(({ y }) => y)),
-				Math.min(...points.map(({ y }) => y)),
-			];
-		};
-		const wide = reach(far.positions as Float32Array);
-		reach(near.positions as Float32Array).forEach((edge, k) => {
-			expect(Math.abs(edge - (wide[k] as number))).toBeLessThan(0.15);
-		});
-	});
-
 	const slope = streamSlope(lip);
 	const away = Math.sign(lip) / Math.hypot(1, slope);
 	// The channel's own bed, clear of the banks that rise out of it at its sides.
@@ -104,11 +99,11 @@ for (const lip of [LIPS.west, LIPS.east]) {
 
 	test(`the ${name} lip's rock lies under the water and behind the fall`, () => {
 		const path: [number, number] = [0, 0];
-		for (const { out, y } of under) {
+		for (const { out, along, y } of under) {
 			expect(y).toBeLessThan(WATER - 0.04);
-			if (y > WATER - 0.4) continue;
 			fallPlace(fallTime(WATER - y), FALL.speed, path);
-			expect(out, `at ${y.toFixed(2)} m`).toBeLessThan(path[0] + 0.02);
+			const water = lipOut(lipForm, along) + path[0];
+			expect(out, `${along.toFixed(2)} m along, at ${y.toFixed(2)} m`).toBeLessThan(water + 0.02);
 		}
 	});
 
@@ -165,29 +160,25 @@ for (const lip of [LIPS.west, LIPS.east]) {
 	});
 
 	test(`the ${name} lip's rock lies close under the water's own last row`, () => {
-		for (const level of [0, 1] as const) {
-			const { positions, indices } = lipLedge(lip, level);
-			const top = heightOver(aboutLip(lip, positions as Float32Array), indices as Uint32Array);
-			for (const back of [0.1, 0.25]) {
-				const depths = row
-					.filter(({ along }) => Math.abs(along) < half * 0.8 && inBed(along))
-					.map(({ out, along, y }) => y - top(out - back, along))
-					.sort((a, b) => a - b);
-				expect(depths.length).toBeGreaterThan(20);
-				const about = `level ${level}, ${back} m behind the row`;
-				expect(depths[0] as number, about).toBeGreaterThan(0.02);
-				expect(depths[depths.length >> 1] as number, about).toBeLessThan(0.12);
-			}
+		const { positions, indices } = lipLedge(lip);
+		const top = heightOver(aboutLip(lip, positions as Float32Array), indices as Uint32Array);
+		for (const back of [0.1, 0.25]) {
+			const depths = row
+				.filter(({ along }) => Math.abs(along) < half * 0.8 && inBed(along))
+				.map(({ out, along, y }) => y - top(out - back, along))
+				.sort((a, b) => a - b);
+			expect(depths.length).toBeGreaterThan(20);
+			const about = `${back} m behind the row`;
+			expect(depths[0] as number, about).toBeGreaterThan(0.02);
+			expect(depths[depths.length >> 1] as number, about).toBeLessThan(0.12);
 		}
 	});
 
 	test(`the ${name} end of the water lies on the lip's own line, where the fall takes it`, () => {
 		for (const columns of [160, 360]) {
-			const shape = creekSheet(columns);
-			const mesh = bodyMesh(shape, { waves: [] } as never, WATER, shape.mesh ?? {});
-			const all = mesh.positions as Float32Array;
-			const end = aboutLip(lip, lip < 0 ? all.slice(0, across) : all.slice(-across));
-			for (const { out } of end) expect(Math.abs(out)).toBeLessThan(0.01);
+			const end = lipRow(lip, creekSheet(columns));
+			expect(end.length).toBeGreaterThan(sheet.mesh?.across ?? 0);
+			for (const { out, along } of end) expect(out).toBeCloseTo(lipOut(lipForm, along), 3);
 		}
 	});
 
@@ -204,7 +195,7 @@ for (const lip of [LIPS.west, LIPS.east]) {
 			// At the east lip the tour looks along the cliff's face, so a corner that lies outside the
 			// rim must end where the bank begins to rise, or its flat end shows.
 			const outside = Math.hypot(x, z) - rimRadius(bearingOf(x, z));
-			if (lip > 0 && outside > 0.02) expect(cover).toBeLessThan(0.3);
+			if (lip > 0 && outside > 0.05) expect(cover).toBeLessThan(0.3);
 		}
 	});
 

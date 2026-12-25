@@ -12,6 +12,7 @@ import {
 	streamSlope,
 	streamZ,
 } from './land';
+import { waterLip } from './lip';
 
 const { smoothstep } = math;
 
@@ -29,18 +30,22 @@ const WATER_AT_LIP = FALL.width;
  * the boulder there and does not stand out of the cliff's face beyond.
  */
 const LIP_TUCK = 0.13;
+/** The length of the sheet's step before each lip, in meters: longer than the lip's deepest notch. */
+const LIP_STEP = 0.4;
 /** The water's depth under its middle line, in meters: the mean bed that the creek cuts. */
 const STREAM_DEPTH = 0.62;
 
 /**
- * The water's sheet, in even columns from lip to lip. Its columns are its own, and its ends lie square
- * across the creek on the lips' straight edges.
+ * The water's sheet, in columns from lip to lip, even but for the one before each lip. Its columns are
+ * its own, and each end lies on the uneven line that the water leaves the lip on.
  */
 export function creekSheet(columns: number): WaterShape {
-	const xs = Array.from(
-		{ length: columns + 1 },
-		(_, k) => LIPS.west + ((LIPS.east - LIPS.west) * k) / columns,
+	const [first, last] = [LIPS.west + LIP_STEP, LIPS.east - LIP_STEP];
+	const inner = Array.from(
+		{ length: columns - 1 },
+		(_, k) => first + ((last - first) * k) / (columns - 2),
 	);
+	const xs = [LIPS.west, ...inner, LIPS.east];
 	/** The share of a lip's own shape that the sheet takes at `x`: whole on the edge, none upstream. */
 	const atLip = (x: number) => 1 - smoothstep(Math.min(x - LIPS.west, LIPS.east - x), 0.5, 2.5);
 	/** Half of what the sheet draws in on its north side at `x`, in half widths. */
@@ -76,5 +81,7 @@ export function creekSheet(columns: number): WaterShape {
 		bed: streamDepth,
 		// The columns are the sheet's own, and the bed ends the surface, so the mesh needs no shore band.
 		mesh: { step: 1e9, across: WATER_ROWS, reach: 1 },
+		// The water leaves on the same line as each fall takes it.
+		lips: { start: waterLip(LIPS.west), end: waterLip(LIPS.east) },
 	};
 }
