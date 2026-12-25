@@ -19,6 +19,7 @@ import {
 	STEEPEST,
 	streakField,
 	sunGlow,
+	TINT,
 	wallData,
 } from './clouds';
 import { CLOUD_TOP, FALL, LIPS, rimRadius, streamSlope, streamZ, WATER } from './land';
@@ -243,7 +244,7 @@ describe('the evening that each frame writes to the materials', () => {
 		const { clouds, frame, holding } = await drawn();
 		clouds.setClear(0);
 		const plain: CloudLight = { tone: [0, 0, 0], warm: [0, 0, 0], lit: 0 };
-		cloudLight(AIR, [0, 0, 0], [0.935, 0.93, 1.12], 0, plain);
+		cloudLight(AIR, [0, 0, 0], TINT, 0, plain);
 		const bare = () => {
 			for (const { values } of holding('tone')) {
 				for (let c = 0; c < 3; c++)
