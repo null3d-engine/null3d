@@ -14,7 +14,7 @@ import type {
 	Texture,
 } from '@null3d/engine';
 import cardsShader from './cards.wgsl';
-import type { OctahedralAtlas } from './octahedral';
+import { heightFit, type OctahedralAtlas } from './octahedral';
 
 /**
  * What `createImpostors` needs of the sketch: the scene, and the factories it draws with.
@@ -40,8 +40,9 @@ export interface ImpostorOptions {
 	readonly color: Texture;
 	/**
 	 * The surface of every view, in the same cells as `color`: red and green hold the octahedral
-	 * code of the normal in the object's frame, blue its depth from the view's front to its back,
-	 * and alpha its coverage. `bakeImpostorAtlas` writes one.
+	 * code of the normal in the picture's frame, blue its depth from the view's front to its back,
+	 * and alpha how far the texel lies from the view's outline: one half on it, more inside and less
+	 * outside. `bakeImpostorAtlas` writes one.
 	 */
 	readonly surface: Texture;
 	/** The cells of the atlases: the frames across and down. */
@@ -75,7 +76,10 @@ export interface ImpostorOptions {
 	 * 1, is a picture that fills its card.
 	 */
 	readonly room?: number;
-	/** The alpha under which a masked card draws nothing. The default is 0.5. */
+	/**
+	 * The outline value under which a masked card draws nothing. The default, 0.5, is the outline, and
+	 * a lower one widens the card's shape.
+	 */
 	readonly alphaCutoff?: number;
 	/** The layers every card is on, as a 32-bit mask. The default, 1, is layer 0. */
 	readonly layers?: number;
@@ -212,15 +216,18 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 	const room = options.room ?? 1;
 	// The picture's middle in the object's frame, as a share of the card's width and height, which
 	// the shader turns by each card's turn and scales with the card.
+	// The shares that the shader fits the views' heights with. A painted picture says nothing about
+	// its object, so its views keep their own heights.
+	const fit = options.room === undefined ? [0, 0] : heightFit(width / (room * height));
 	const offset = options.offset ?? [0, 0.5 * height, 0];
 	const material = ctx.materials.shader({
 		wgsl: cardsShader,
 		textures: { impostorColor: options.color, impostorSurface: options.surface },
 		uniforms: {
 			cells: [atlas.columns, atlas.rows, 0, depth],
-			// The card's picture: how much taller it is than the object's top, and three values
-			// the shader does not read.
-			picture: [room, 0, 0, 0],
+			// The card's picture: how much taller it is than the object's top, the two shares that
+			// fit the views' heights, and 1 for a card that blends over the scene.
+			picture: [room, fit[0] as number, fit[1] as number, options.alphaMode === 'blend' ? 1 : 0],
 			offset: [offset[0] / width, offset[1] / height, offset[2] / width, 0],
 		},
 		alphaMode: options.alphaMode ?? 'mask',
