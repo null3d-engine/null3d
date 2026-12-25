@@ -460,61 +460,116 @@ fn layer_top(i: u32) -> f32 {
     return select(values.cloud_layers[i].heights.y, values.cloud_layers[i].heights.z, values.cloud_layers[i].shape.w > 0.0);
 }
 
-/// The stretch of the light's way that the light march has to read, from height `h`: in `x` the way
-/// to the side of the layers around it, in `y` the way to the next layer above, 0 for none near, and
-/// in `z` the way through that layer. A point outside every layer starts at the next one, `w` away.
-fn light_slab(h: f32, r: f32, slope: f32) -> vec4f {
+/// The heights `span`, grown to hold every layer that meets it: the lowest base in `x` and the
+/// highest top in `y`. Each round joins the layers that meet the span so far, so a chain of layers
+/// that overlap joins in any order of the list.
+fn joined(span: vec2f) -> vec2f {
     let count = u32(values.layered.y);
-    var low = h;
-    var high = h;
-    var inside = false;
-    for (var i = 0u; i < count; i++) {
-        let heights = values.cloud_layers[i].heights;
-        if heights.w > 0.0 && heights.x <= high && layer_top(i) >= low {
-            inside = true;
-            low = min(low, heights.x);
-            high = max(high, layer_top(i));
+    var all = span;
+    for (var round = 0u; round < count; round++) {
+        let before = all;
+        for (var i = 0u; i < count; i++) {
+            let heights = values.cloud_layers[i].heights;
+            let top = layer_top(i);
+            if heights.w > 0.0 && heights.x <= all.y && top >= all.x {
+                all = vec2f(min(all.x, heights.x), max(all.y, top));
+            }
+        }
+        if all.x == before.x && all.y == before.y {
+            break;
         }
     }
-    let longest = LIGHT_REACH;
-    var own = longest;
-    if !inside && slope <= 0.0 {
-        return vec4f(own, 0.0, 0.0, 0.0);
-    }
-    let up = reach_height(max(high - h, 1e-4), r, slope);
-    if up > 0.0 {
-        own = min(own, up);
-    }
-    // A light from below leaves through the base. A ray that only grazes the base comes back into
-    // the cloud within the reach, so it counts as one that stays.
-    if slope * -2.0 * r > longest {
-        let down = reach_height(min(low - h, -1e-4), r, slope);
-        if down > 0.0 {
-            own = min(own, down);
-        }
-        return vec4f(own, 0.0, 0.0, 0.0);
-    }
+    return all;
+}
+
+/// The heights of the next layers over `height`: the lowest one that starts above it, with every
+/// layer that meets that one. Empty where there is none.
+fn next_above(height: f32) -> vec2f {
+    let count = u32(values.layered.y);
     var base = 1e9;
-    var top = 0.0;
     for (var i = 0u; i < count; i++) {
         let heights = values.cloud_layers[i].heights;
-        if heights.w > 0.0 && heights.x > high && heights.x < base {
-            base = heights.x;
-            top = layer_top(i);
+        if heights.w > 0.0 && heights.x > height {
+            base = min(base, heights.x);
         }
     }
-    if top <= base {
-        return vec4f(own, 0.0, 0.0, 0.0);
+    if base >= 1e9 {
+        return vec2f(0.0);
     }
-    let start = reach_height(base - h, r, slope);
-    if start <= 0.0 || start > longest {
-        return vec4f(own, 0.0, 0.0, 0.0);
+    return joined(vec2f(base));
+}
+
+/// The part of a light's way within `longest` that lies between the heights `span`, from height `h`
+/// under them: how far off it starts in `x`, and its length in `y`, 0 where the way never gets there.
+fn way_through(span: vec2f, h: f32, r: f32, slope: f32, longest: f32) -> vec2f {
+    let start = reach_height(span.x - h, r, slope);
+    if span.y <= span.x || start <= 0.0 || start > longest {
+        return vec2f(0.0);
     }
-    let end = reach_height(top - h, r, slope);
-    if !inside {
-        return vec4f(min(end - start, longest), 0.0, 0.0, start);
+    return vec2f(start, min(reach_height(span.y - h, r, slope), longest) - start);
+}
+
+/// The stretches of the light's way that the light march reads, each as its start and its length.
+struct LightWay {
+    /// The way to the side of the layers around the point, or through the next ones above a point
+    /// outside every layer.
+    own: vec2f,
+    /// The ways through the next two groups of layers above those, with a length of 0 for none near.
+    next: vec2f,
+    third: vec2f,
+}
+
+/// The light's way from height `h`, `r` kilometres from the planet's center, where `slope` is the
+/// cosine of its angle from straight up.
+fn light_way(h: f32, r: f32, slope: f32) -> LightWay {
+    let longest = LIGHT_REACH;
+    var way = LightWay(vec2f(0.0, longest), vec2f(0.0), vec2f(0.0));
+    var span = joined(vec2f(h));
+    if span.y > span.x {
+        let up = reach_height(max(span.y - h, 1e-4), r, slope);
+        if up > 0.0 {
+            way.own.y = min(longest, up);
+        }
+        // A light from below leaves through the base. A ray that only grazes the base comes back into
+        // the cloud within the reach, so it counts as one that stays.
+        if slope * -2.0 * r > longest {
+            let down = reach_height(min(span.x - h, -1e-4), r, slope);
+            if down > 0.0 {
+                way.own.y = min(way.own.y, down);
+            }
+            return way;
+        }
+    } else {
+        if slope <= 0.0 {
+            return way;
+        }
+        span = next_above(h);
+        // From a point outside every layer the reach counts from the first one.
+        let first = way_through(span, h, r, slope, longest);
+        if first.y <= 0.0 {
+            way.own.y = 0.0;
+            return way;
+        }
+        way.own = vec2f(first.x, min(reach_height(span.y - h, r, slope) - first.x, longest));
     }
-    return vec4f(own, start, min(end, longest) - start, 0.0);
+    let above = next_above(span.y);
+    way.next = way_through(above, h, r, slope, longest);
+    if way.next.y > 0.0 {
+        way.third = way_through(next_above(above.y), h, r, slope, longest);
+    }
+    return way;
+}
+
+/// The optical depth of the stretch `part` of the way from `p` toward `toward`, from one read of the
+/// field in its middle, as coarse as the stretch is long: a finer read would draw the outline of a
+/// cloud there as a sharp edge. 0 for a stretch without length.
+fn depth_through(part: vec2f, p: vec3f, toward: vec3f, camera: vec3f, footprint: f32) -> f32 {
+    if part.y <= 0.0 {
+        return 0.0;
+    }
+    let at = p + toward * (part.x + 0.5 * part.y);
+    let h = length(at) - values.air.ground.w;
+    return density_at((at - camera).xz, h, max(footprint, part.y), part.x, false).density * part.y;
 }
 
 /// The optical depth from `p`, relative to the planet's center, toward the unit direction
@@ -522,23 +577,28 @@ fn light_slab(h: f32, r: f32, slope: f32) -> vec4f {
 /// and coarser along the way, up to [`LIGHT_DEPTH_LIMIT`]. The steps grow along the way and together
 /// span the layer that the point stands in: longer steps would jump over a thin layer from some
 /// points and hit it from others, which draws hard edges on its base. A march that stops early
-/// counts no more than one that goes on, so no edge shows between the two. `camera` is the camera's
-/// place relative to the planet's center, which the field's places count from.
+/// counts no more than one that goes on, so no edge shows between the two. A near march gives each
+/// group of layers above one of its reads. `camera` is the camera's place relative to the planet's
+/// center, which the field's places count from.
 fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u32) -> f32 {
     let bottom = values.air.ground.w;
     let r = length(p);
-    let slab = light_slab(r - bottom, r, dot(p, toward) / r);
+    var way = light_way(r - bottom, r, dot(p, toward) / r);
     let near = steps == LIGHT_STEPS;
-    let reads = steps - select(0u, 1u, near && slab.y > 0.0);
+    if !near {
+        way.next.y = 0.0;
+        way.third.y = 0.0;
+    }
+    let reads = steps - select(0u, 1u, way.next.y > 0.0) - select(0u, 1u, way.third.y > 0.0);
     // The steps grow by one ratio: the full growth for the whole reach, and 1 for a short one.
     let count = f32(reads);
     let longest = select(LIGHT_REACH_FAR, LIGHT_REACH, near);
-    let reach = min(slab.x, longest);
+    let reach = min(way.own.y, longest);
     let even = LIGHT_EVEN * count;
     let ratio = pow(LIGHT_GROWTH, log2(max(reach / even, 1.0)) / log2(longest / even));
     let sum = select((pow(ratio, count) - 1.0) / (ratio - 1.0), count, ratio < 1.001);
     var depth = 0.0;
-    var travelled = slab.w;
+    var travelled = way.own.x;
     var stride = reach / sum;
     for (var k = 0u; k < reads; k++) {
         let at = p + toward * (travelled + stride * 0.5);
@@ -547,18 +607,13 @@ fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u
             density_at((at - camera).xz, h, max(footprint, stride * 0.25), travelled, false).density *
             stride;
         if depth >= LIGHT_DEPTH_LIMIT {
-            break;
+            return LIGHT_DEPTH_LIMIT;
         }
         travelled += stride;
         stride *= ratio;
     }
-    // One read stands for the next layer up, over the stretch that the light crosses in it.
-    if reads < steps && depth < LIGHT_DEPTH_LIMIT {
-        let at = p + toward * (slab.y + 0.5 * slab.z);
-        depth +=
-            density_at((at - camera).xz, length(at) - bottom, max(footprint, slab.z * 0.25), slab.y, false).density *
-            slab.z;
-    }
+    depth += depth_through(way.next, p, toward, camera, footprint);
+    depth += depth_through(way.third, p, toward, camera, footprint);
     return min(depth, LIGHT_DEPTH_LIMIT);
 }
 
