@@ -1813,8 +1813,7 @@ impl Layout {
             pipelines_in(pipelines, pipeline, material, targets, prepass)
         };
         // A bucket that fades with a build that can never draw leaves its levels to switch at once.
-        let fades_lost = pipelines.lacks_any() && !self.codes;
-        if fades_lost {
+        if pipelines.lacks_any() && !self.codes {
             drop_lost_fades(key_counts, |key, material| {
                 let (shading, _) = pipelines_of(pipelines, key, material);
                 pipelines.lacks(shading)
@@ -1838,12 +1837,6 @@ impl Layout {
             );
             let targets = next.targets(targets);
             let prepass = Prepass::DepthTemplate.if_on(next.prepass);
-            if fades_lost {
-                drop_lost_fades(&mut keys, |key, material| {
-                    let (shading, _) = pipelines_in(pipelines, key, material, targets, prepass);
-                    pipelines.lacks(shading)
-                });
-            }
             for &((pipeline, _, _, _, material, _), _) in &keys {
                 let pipeline = if index_instances && pipeline.reads_index() {
                     pipeline.by_index()
