@@ -197,10 +197,16 @@ that darkens itself.
    scene withdraw the claim. The caster reads the coverage from the direction toward the light,
    from the same three cells that the card blends, so the shadow does not step as the sun turns. A
    card that receives shadows (`receiveShadows: true`) moves its sun lookup to the surface that the
-   surface atlas's stored depth shows, along the view, scaled by the card's depth, so the card does
-   not darken itself: the visible surface then compares with its own cast as the mesh it stands for
-   would. The card leaves the contact shadows' march out, as a leaf card does, because the march
-   takes its flat quad for a solid wall. The vertex offset reads the frame's camera the way the lit
+   surface atlas's stored depth shows, along the view, scaled by the card's depth. Its own caster is
+   one flat sheet through the picture's middle, square to the sun, which leans over the lower half of
+   the crown under a high sun. So the lookup also moves along the sun's ray until it reads from in
+   front of that sheet, by the object's half depth at the most. The ray keeps the lookup at its place
+   in the shadow map, and it changes the depth alone. A caster in front of the sheet still shades
+   the card, and one behind the sheet, inside the object's bounds, is missed. The move reads nothing
+   more and holds no value of its own in the shader's group. It stays inside a cascade's depth range,
+   whose box reaches toward the sun by at least the shadow distance. The card leaves the contact
+   shadows' march out, as a leaf card does, because the march takes its flat quad for a solid wall.
+   The vertex offset reads the frame's camera the way the lit
    template does, so an orthographic cascade turns the card toward the light and a perspective
    camera turns it toward the eye.
 10. The hand-over moves a tree with one visible dither. `handOverToCards` ends the mesh batch's
@@ -356,25 +362,29 @@ that darkens itself.
     and that test allows 6 pixels. A tree with a bare trunk under a flat crown takes 49 views.
 19. The bake trims the stored normals and shades the color, and each plant sets its own strengths. A
     texel stores one normal for many leaves, so a card drew too bright with the sun behind the viewer
-    and too dark against it. And no part of a card shades another, so a high sun lit the whole
+    and too dark against it. And no part of a card shades another, so a high sun lights the whole
     crown, where the mesh's top leaves shade the others. `normalTrim` takes a share off each normal's part
     toward the viewer and one off its vertical part. `occlusion` darkens the color. Both act in the
     bake alone, so the shader reads nothing more.
 
     A browser test drew the Island's plants and their cards at the hand-over's size, under the
-    Island's own sun and sky, with shadows. The sun stood 49 degrees up at Midday and 5 at the Golden
-    hour. The mean brightness of the card against the plant's:
+    Island's own sun and sky, with shadows. The sun stood 49 degrees up at Midday, 38 in the
+    Afternoon and 5 at the Golden hour. The mean brightness of the card against the plant's:
 
     | Sun | Olive | Stone pine | Holm oak | Cypress |
     |---|---|---|---|---|
-    | Behind the viewer, Midday | 1.02 | 1.08 | 1.04 | 1.02 |
-    | Behind the viewer, Golden | 0.94 | 0.91 | 0.98 | 1.01 |
-    | Ahead of the viewer, Midday | 1.03 | 0.85 | 0.87 | 0.96 |
-    | Ahead of the viewer, Golden | 0.99 | 0.93 | 0.93 | 0.91 |
+    | Behind the viewer, Midday | 0.99 | 1.07 | 1.04 | 1.05 |
+    | Behind the viewer, Afternoon | 1.05 | 1.04 | 1.02 | 1.00 |
+    | Behind the viewer, Golden | 1.03 | 0.98 | 0.97 | 0.98 |
+    | Ahead of the viewer, Midday | 1.03 | 0.92 | 0.88 | 0.97 |
+    | Ahead of the viewer, Afternoon | 1.16 | 0.97 | 0.95 | 0.90 |
+    | Ahead of the viewer, Golden | 0.99 | 1.14 | 1.03 | 1.07 |
 
     The sky gives 23 to 40% of a plant's light when the sun stands behind the viewer. The stone
     pine's flat crown shades itself much more under a high sun than under a low one. One baked shade
-    cannot follow that, so its values sit between the two.
+    cannot follow that, so its values sit between the two. With the sun ahead, a card draws up to 16%
+    brighter than its plant. Leaves deep in the crown then face the sun with nothing to shade them,
+    and the olive shows a few bright texels low in its crown in the Afternoon.
 
 ## Ruled out
 
@@ -386,6 +396,11 @@ that darkens itself.
   climb.
 - A steeper edge in the shader, after the blend. It took 1 to 5% off the cover, and up to 12% off the
   pine's, but left the leaves that one view alone shows.
+- The baked occlusion in the color atlas's alpha, to dim the sun on leaves deep in the crown. It was
+  judged by its stored values alone, and no picture was drawn. 45% of the lowest quarter of the
+  olive's side views, mostly its trunk, fell in the range that dims, so the trunk would darken again.
+  A weight by leaf needs a second value, and no channel is free for it. The alpha would also lose its
+  coverage, and every card would need a new bake.
 - One texture for both atlases. The color needs sRGB and the surface needs linear, and the surface
   needs four channels. Packing them loses a color space or a channel.
 - Mip levels on either atlas. A mip level mixes adjacent cells.

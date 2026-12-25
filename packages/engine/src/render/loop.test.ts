@@ -324,6 +324,27 @@ describe('the hold loop', () => {
 		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(7);
 	});
 
+	it('uploads the textures sent before the held frame, and says so once each is done', async () => {
+		const { metrics, slots, drawn, prepared, renderer, reader } = setup();
+		const hold = new HoldLoop(slots, renderer, metrics);
+		const sent = [-9, -8];
+		for (const frame of sent) {
+			Atomics.store(slots, Slot.LoadFrame0 + (frame & 1), frame);
+			Atomics.store(slots, Slot.FramesPublished, frame);
+			await Bun.sleep(20);
+			expect(Atomics.load(slots, Slot.FramesTaken)).toBe(frame);
+		}
+		expect(drawn).toEqual(sent);
+		expect(prepared).toEqual([]);
+		expect(reader.firstFrameTime).toBe(0);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		const held = hold.drawHeld();
+		refresh(DISPLAY_HZ, 2);
+		await held;
+		expect(drawn).toEqual([...sent, 1]);
+		expect(reader.firstFrameTime).toBeGreaterThan(0);
+	});
+
 	it('draws both held frames when the later one records a newer plan', async () => {
 		const { metrics, slots, drawn, renderer } = setup();
 		const hold = new HoldLoop(slots, renderer, metrics);

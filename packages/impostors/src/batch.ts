@@ -132,6 +132,8 @@ export class ImpostorBatch {
 		readonly batch: InstanceBatch,
 		/** Writes the number of views that the material draws each card from into its uniforms. */
 		private readonly writeViews: (views: 1 | 3) => void,
+		/** Frees what only this batch's cards draw with: their quad and their material. */
+		private readonly free: () => void,
 	) {}
 
 	/** The number of cards. */
@@ -158,9 +160,13 @@ export class ImpostorBatch {
 		this.batch.markDirty(start, count);
 	}
 
-	/** Removes the cards and frees their rows, as an instance batch's `destroy`. */
+	/**
+	 * Removes the cards and frees their rows, their quad and their material. The atlases stay, since
+	 * other cards can draw with them. The cards are not valid after this.
+	 */
 	destroy(): void {
 		this.batch.destroy();
+		this.free();
 	}
 }
 
@@ -250,7 +256,8 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		// so the card takes the shadow map's shadows alone.
 		contactShadows: false,
 	});
-	const batch = ctx.scene.createInstances(ctx.geometry.fromArrays(QUAD), count, {
+	const quad = ctx.geometry.fromArrays(QUAD);
+	const batch = ctx.scene.createInstances(quad, count, {
 		material,
 		values: true,
 		...(options.layers !== undefined && { layers: options.layers }),
@@ -280,5 +287,12 @@ export function createImpostors(ctx: ImpostorContext, options: ImpostorOptions):
 		drawn === 1 ? 1 : 0,
 		depth,
 	];
-	return new ImpostorBatch(batch, (drawn) => material.setUniform('cells', cellValues(drawn)));
+	return new ImpostorBatch(
+		batch,
+		(drawn) => material.setUniform('cells', cellValues(drawn)),
+		() => {
+			quad.destroy();
+			material.destroy();
+		},
+	);
 }

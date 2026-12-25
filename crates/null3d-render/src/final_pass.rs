@@ -34,7 +34,7 @@ use crate::grading::Grading;
 use crate::local_exposure::LocalExposure;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
-use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::pipelines::{DepthBias, KeptPipeline, PipelineCache, PipelineKey};
 
 /// Bytes of the final pass's settings: the output settings, then the vignette's vector, the color
 /// grading table's two, the outline's two and the sharpening's one.
@@ -194,8 +194,8 @@ pub(crate) struct FinalPass {
     /// The first template of the custom tone curve that the pass draws with, or `None` for the
     /// pass's own curves.
     tone_curve: Option<u32>,
-    /// The fold build's pipeline, with its template and depth read, once a frame asked for it.
-    fold_pipeline: Option<(u32, bool, u32)>,
+    /// The fold build's pipeline, once a frame asked for it.
+    fold_pipeline: KeptPipeline,
     /// True while the frame's pass draws with the fold build.
     folds: bool,
     created: bool,
@@ -341,22 +341,15 @@ impl FinalPass {
         template: u32,
         multisampled: bool,
     ) -> u32 {
-        match self.fold_pipeline {
-            Some((t, ms, id)) if t == template && ms == multisampled => id,
-            _ => {
-                let key = PipelineKey {
-                    permutation: if multisampled {
-                        permutation::DEPTH_MULTISAMPLED
-                    } else {
-                        0
-                    },
-                    ..pipeline(false, false, Some(template), false)
-                };
-                let id = pipelines.id(key);
-                self.fold_pipeline = Some((template, multisampled, id));
-                id
-            }
-        }
+        let key = PipelineKey {
+            permutation: if multisampled {
+                permutation::DEPTH_MULTISAMPLED
+            } else {
+                0
+            },
+            ..pipeline(false, false, Some(template), false)
+        };
+        pipelines.keep(&mut self.fold_pipeline, key)
     }
 
     /// Bytes the pass may copy into a frame's arena: its settings.
@@ -628,7 +621,7 @@ impl FinalPass {
         let pipeline = if bloom {
             self.bloom_pipeline
         } else if self.folds {
-            self.fold_pipeline.map(|(_, _, id)| id)
+            self.fold_pipeline.map(|(_, id)| id)
         } else {
             self.pipeline
         }
