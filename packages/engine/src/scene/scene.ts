@@ -1899,6 +1899,7 @@ export class Mesh extends Object3D {
 		if (material !== this.material) this.scene.lightingEdits++;
 		this.material = material;
 		mesh?.drawnWith(material, counted ? 0 : 1, 'setMaterial');
+		if (DEV) this.scene.warnOfRestShape(this);
 	}
 
 	/**
@@ -4227,6 +4228,8 @@ export class Scene implements ViewHolder {
 	/** The core's table of morph weights, made again after the engine's memory grew. */
 	private morphTable: Float32Array = NO_FLOATS;
 	private morphGeneration = -1;
+	/** In development builds, the custom materials whose meshes at rest the console has named. */
+	private restShapes: WeakSet<Material> | undefined;
 
 	/** @internal */
 	constructor(
@@ -4682,7 +4685,24 @@ export class Scene implements ViewHolder {
 		this.morphView();
 		if (weights)
 			for (let k = 0; k < count; k++) this.morphTable[mesh.morphFirst + k] = weights[k] ?? 0;
+		if (DEV) this.warnOfRestShape(mesh);
 		return block;
+	}
+
+	/**
+	 * @internal In development builds, warns once for each custom material that draws a mesh with
+	 * morph targets on WebGL2: such a material has no build that moves the vertices by the targets,
+	 * and its WGSL cannot read the weights, so the mesh keeps its shape at rest.
+	 */
+	warnOfRestShape(mesh: Mesh): void {
+		const { material } = mesh;
+		if (!this.webgl2 || mesh.morphCount === 0 || !material) return;
+		if (material.shading < C.SHADING_CUSTOM_FIRST || this.restShapes?.has(material)) return;
+		this.restShapes ??= new WeakSet();
+		this.restShapes.add(material);
+		console.warn(
+			`null3D: ${mesh.describe()} has morph targets, and a custom material draws it at rest on WebGL2, where its WGSL cannot read the weights. Draw it with a standard or an unlit material, or pose it with joints.`,
+		);
 	}
 
 	/** @internal The weights of `mesh`'s block, copied, or none for a mesh without one. */
