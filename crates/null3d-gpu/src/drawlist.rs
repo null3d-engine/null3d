@@ -2417,6 +2417,10 @@ pub mod template {
     /// The map of the shadows that the layered clouds cast (see `null3d_render::cloud_shadow`): one
     /// triangle, from the map's own values and the group of the layered clouds' draw.
     pub const CLOUD_SHADOW_LAYERS: u32 = 125;
+    /// [`BACKGROUND_ATMOSPHERE`] with a map of the real stars. Its group has the layout
+    /// [`CLOUDS_ATMOSPHERE`](super::layout::CLOUDS_ATMOSPHERE), with the star map in the place of
+    /// the clouds' noise.
+    pub const BACKGROUND_ATMOSPHERE_STARS: u32 = 126;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2479,7 +2483,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 123] = [
+    pub const NAMES: [(&str, u32); 124] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2590,6 +2594,7 @@ pub mod template {
         ("BACKGROUND_CLOUD_LAYERS", BACKGROUND_CLOUD_LAYERS),
         ("CLOUD_MARCH_LAYERS", CLOUD_MARCH_LAYERS),
         ("CLOUD_SHADOW_LAYERS", CLOUD_SHADOW_LAYERS),
+        ("BACKGROUND_ATMOSPHERE_STARS", BACKGROUND_ATMOSPHERE_STARS),
         (
             "BACKGROUND_CLOUD_LAYERS_HISTORY",
             BACKGROUND_CLOUD_LAYERS_HISTORY,
@@ -2740,6 +2745,14 @@ pub mod groups {
             &[
                 &[layout::FRAME],
                 &[layout::ATMOSPHERE],
+                &[layout::INSTANCES],
+            ],
+        ),
+        (
+            template::BACKGROUND_ATMOSPHERE_STARS,
+            &[
+                &[layout::FRAME],
+                &[layout::CLOUDS_ATMOSPHERE],
                 &[layout::INSTANCES],
             ],
         ),

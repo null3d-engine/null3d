@@ -70,7 +70,7 @@ use crate::motion_blur::{self, BlurHistory, MotionBlur, MotionBlurFrame};
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
-use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
+use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass, StarMap};
 use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
@@ -1457,6 +1457,8 @@ pub struct SceneSettings {
     background: Option<Background>,
     /// The layer that an add-on draws over the background, from the template the page sent.
     sky_layer: Option<SkyLayer>,
+    /// The map of the real stars that the physical sky draws.
+    star_map: Option<StarMap>,
     /// The first GPU id of the ring of buffers that a sky map's light capture reads back into.
     sky_light_buffers: u32,
     /// The control slot that a capture raises once its coefficients are in engine memory.
@@ -1752,6 +1754,7 @@ impl SceneSettings {
             shared_map_units: 0,
             background: None,
             sky_layer: None,
+            star_map: None,
             sky_light_buffers: 0,
             sky_light_slot: 0,
             air: None,
@@ -3882,6 +3885,18 @@ impl SceneSettings {
             BackgroundSource::Atmosphere(_) => Some((self.atmosphere()?, intensity)),
             _ => None,
         }
+    }
+
+    /// Draws the physical sky's stars from a map, or scatters them without one, from the next frame
+    /// on.
+    pub fn set_star_map(&mut self, map: Option<StarMap>) {
+        self.star_map = map;
+    }
+
+    /// The physical sky's star map, while its texture lives.
+    pub(crate) fn star_map(&self) -> Option<StarMap> {
+        self.star_map
+            .filter(|map| self.textures.is_live(map.texture))
     }
 
     /// The sky whose clouds shade the scene, whatever draws it on this quality setting. The analytic

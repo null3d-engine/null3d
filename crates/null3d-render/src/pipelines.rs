@@ -586,6 +586,7 @@ pub fn built_by_or_first(created: u32, pipelines_built: u32) -> bool {
 /// such a pipeline must not read as still: its image changes with the clock alone.
 pub fn reads_frame_clock(template: u32) -> bool {
     template == template::BACKGROUND_ATMOSPHERE
+        || template == template::BACKGROUND_ATMOSPHERE_STARS
         || template == template::DEBUG_LIT_CHANNEL
         || template == template::DEBUG_LIT_CHANNEL_MAPS
         || template >= template::CUSTOM_FIRST
@@ -2091,6 +2092,7 @@ mod tests {
             ]
         );
         assert!(reads_frame_clock(template::BACKGROUND_ATMOSPHERE));
+        assert!(reads_frame_clock(template::BACKGROUND_ATMOSPHERE_STARS));
         assert!(reads_frame_clock(template::DEBUG_LIT_CHANNEL));
         assert!(reads_frame_clock(template::DEBUG_LIT_CHANNEL_MAPS));
         assert!(reads_frame_clock(template::CUSTOM_FIRST));
