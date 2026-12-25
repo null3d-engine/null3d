@@ -831,8 +831,13 @@ impl PipelineCache {
     /// pipeline's build and writes depth itself. It draws where its depth equals the target's too,
     /// so of two surfaces at one depth the later one shows, as after the prepass.
     pub fn alone(&mut self, shading: u32, depth: u32) -> u32 {
+        // A material that only casts shadows has neither pipeline, and a pair outside the prepass
+        // has no depth pipeline.
+        if depth == 0 {
+            return shading;
+        }
         let key = self.keys[shading as usize - 1];
-        if depth == 0 || key.state & state_flags::DEPTH_EQUAL == 0 {
+        if key.state & state_flags::DEPTH_EQUAL == 0 {
             return shading;
         }
         self.id(PipelineKey {
