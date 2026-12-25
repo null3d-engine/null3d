@@ -41,7 +41,7 @@ pixels = error × scale × render height / (2 × distance × tan(field of view /
 
 The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale.
 
-Each view counts the rows of its own picture. A reflection uses the camera's lens and distances with the height of its own texture, up to the height of the camera's picture. A scene pass uses its own camera and texture. A reflection probe's capture picks the levels that the camera's view would, because the coarse levels for its small faces would dim small lamps.
+Each view counts the rows of its own picture. A reflection uses the camera's lens and distances with the height of its own texture, up to the height of the camera's picture. It hides [small objects](#small-objects) by the camera's pixels, so a lamp that shows on the screen keeps its reflection. A scene pass uses its own camera and texture. A reflection probe's capture picks the levels that the camera's view would, because the coarse levels for its small faces would dim small lamps.
 
 So on a taller screen, or at a higher render scale, such a level switches in farther away.
 

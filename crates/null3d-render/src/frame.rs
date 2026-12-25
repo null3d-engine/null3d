@@ -3520,7 +3520,7 @@ impl SceneSettings {
     /// A view with a camera of its own picks by its own projection and draw height. Every other view
     /// picks by the main camera, as its positions are relative to it. The outline view matches the
     /// camera's picture. A mirror measures in its own pixels, but never finer than the camera's
-    /// view. An eye and an object on the same side of a mirror are never farther apart than the
+    /// view, and hides the small bounds that the camera's view hides. An eye and an object on the same side of a mirror are never farther apart than the
     /// mirrored eye and the object, so the camera's distance errs only toward more detail. A probe's
     /// capture view keeps the camera's measure, as it gathers light through faces of few pixels: a
     /// level of so few pixels is smaller than its mesh, and would dim a small lamp. Off while no
@@ -5886,8 +5886,9 @@ mod tests {
         shift: [0.0; 2],
     };
 
-    /// The rows that each of `views` counts its levels, its small bounds and its leaf cards in, for
-    /// a frame at render scale `scale`: the camera's view first, and the outline view last.
+    /// The rows that each of `views` counts its levels and its leaf cards in, for a frame at render
+    /// scale `scale`: the camera's view first, and the outline view last. A view with a camera of
+    /// its own hides small bounds by the same rows, and every other view by the camera's.
     fn level_rows(views: Vec<View>, scale: RenderScale) -> Vec<f32> {
         let mut renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
         let settings = renderer.settings_mut();
@@ -5909,6 +5910,12 @@ mod tests {
             .map(|id| {
                 let rule = settings.level_view(id, LEVEL_CANVAS);
                 assert_eq!(rule.cards, rule.factor, "cards count the same rows");
+                let view = settings.views().get(id.index());
+                let own =
+                    view.is_some_and(|view| view.mirrored().is_none() && view.camera().is_some());
+                let camera = settings.level_view(ViewId::CAMERA, LEVEL_CANVAS);
+                let bounds = if own { rule.factor } else { camera.factor };
+                assert_eq!(rule.bounds, bounds, "small bounds");
                 (rule.factor * 2.0).round()
             })
             .collect()
