@@ -658,6 +658,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * draws draw nothing.
 	 */
 	private readonly parked = new Map<number, Uint32Array>();
+	/** The preloaded builds that compile once the first frame is on the screen, by their template. */
+	private readonly forPlay: [template: number, permutation: number][] = [];
 	/**
 	 * While true, a pipeline that a list asks for in the background waits instead of starting to
 	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
@@ -1087,6 +1089,7 @@ export class WebGL2Backend implements ViewHolder {
 		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
 		if (this.swapsPending > 0) this.finishSwaps();
 		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
+		if (this.forPlay.length > 0 && this.firstDrawn && !this.holdBuilds) this.compileForPlay();
 		if (this.awaited.size > 0) this.checkAwaited();
 		this.queue.look();
 		if (this.steps && this.held()) this.compileQueued(true);
@@ -1481,17 +1484,14 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	/**
-	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
-	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
-	 * They compile in the background where the browser can. No frame waits for a program until a
-	 * pipeline takes it.
+	 * Takes `module`, a module that the page or the sketch preloaded, whose builds need `features`.
 	 *
-	 * A shader of the scene's objects stays uncompiled, whether it shades the objects, casts their
-	 * shadows or marks them. It has a build for each mix of a material's features, spread over the
-	 * files of features and of their mixes, a scene draws with a few of them, and the first frame
-	 * would wait for all of them. The frame that first draws one starts it, or `scene.warmUp()` before
-	 * that, as for any material. Sprites' builds compile ahead, so the first sprites draw at once, and
-	 * so does the build of particles with a map, which begin to draw once their map is live.
+	 * A program compiles once a pipeline asks for it, as a file holds a build for each mix of the
+	 * features and the scene draws with a few of them: the first frame would wait for all of them.
+	 * That holds for the shaders of the full-screen passes too, as the frame plan names the builds
+	 * that its passes draw with. A material's come with `scene.warmUp()`. Only the templates that
+	 * say so compile ahead of their pipelines (`GlslTemplate.early`), so the first of their objects
+	 * that a sketch adds during play draw at once.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -1501,11 +1501,24 @@ export class WebGL2Backend implements ViewHolder {
 			if (!variants) continue;
 			const list = Object.values(builds as ShaderVariants);
 			this.templates.forEach((template, id) => {
-				if (template?.shader !== variants || (template.objects && !template.early)) return;
-				for (const build of list)
-					if (build.glsl?.[template.pipeline]) this.compileEarly(id, build.permutation);
+				if (template?.shader !== variants || !template.early) return;
+				for (const { glsl, permutation } of list) {
+					if (!glsl?.[template.pipeline]) continue;
+					if (template.early === 'start') this.compileEarly(id, permutation);
+					else this.forPlay.push([id, permutation]);
+				}
 			});
 		}
+	}
+
+	/**
+	 * Starts to compile the preloaded builds whose first objects may come during play. Without
+	 * background compiles each would hold a frame, so there they wait for their pipelines.
+	 */
+	private compileForPlay(): void {
+		if (this.queue.background)
+			for (const [template, permutation] of this.forPlay) this.compileEarly(template, permutation);
+		this.forPlay.length = 0;
 	}
 
 	/**

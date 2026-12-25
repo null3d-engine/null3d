@@ -1154,7 +1154,8 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
-	it('compiles no preloaded build of a shader of the scene’s objects but that of particles with a map, and every build of a sprite and of a pass', async () => {
+	/** A backend whose preloaded `module` adds its shaders, and how many programs of each compiled. */
+	const preloading = async (background: boolean) => {
 		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
 		const builds = (name: string, count: number): ShaderVariants =>
 			Object.fromEntries(
@@ -1172,13 +1173,14 @@ describe('WebGL2Backend', () => {
 			unlit: builds('unlit', 2),
 			shadow_cutout: builds('cutout', 4),
 			sprite: builds('sprite', 2),
-			moment_smaa_edges: builds('pass', 3),
+			line: builds('line', 1),
+			bloom: builds('pass', 3),
 			particle: builds('plain particle', 1),
 			particle_map: builds('mapped particle', 1),
 		};
 		const loaded = await loadGlslShaders(0);
 		const { gl, log } = fakeContext(false, (name, args) =>
-			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+			background && name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
 				? { COMPLETION_STATUS_KHR: 0x91b1 }
 				: undefined,
 		);
@@ -1188,16 +1190,59 @@ describe('WebGL2Backend', () => {
 		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
 		log.length = 0;
 		backend.precompile(['bump'], module as unknown as FirstUseShaders);
-		const compiled = (name: string) =>
-			log.filter(([call, , text]) => call === 'shaderSource' && String(text).startsWith(name))
-				.length;
-		expect(compiled('maps')).toBe(0);
-		expect(compiled('unlit')).toBe(0);
-		expect(compiled('cutout')).toBe(0);
-		expect(compiled('sprite')).toBe(4);
-		expect(compiled('pass')).toBe(6);
-		expect(compiled('plain particle')).toBe(0);
-		expect(compiled('mapped particle')).toBe(2);
+		// Each program compiles a vertex and a fragment shader.
+		const compiled = () =>
+			Object.fromEntries(
+				['maps', 'unlit', 'cutout', 'sprite', 'line', 'pass', 'plain particle', 'mapped particle']
+					.map((name): [string, number] => [
+						name,
+						log.filter(([call, , text]) => call === 'shaderSource' && text === name).length / 2,
+					])
+					.filter(([, count]) => count > 0),
+			);
+		return { backend, compiled };
+	};
+
+	/** The list of a frame that creates a pipeline of `template`'s build `permutation`. */
+	const creates = (template: number, permutation: number, id: number) => {
+		const target = [G.FORMAT_CANVAS, G.FORMAT_NONE, 1, 0, 1, 0, 0];
+		const words = [id, template, permutation, ...target];
+		return new Uint32Array([G.OP_CREATE_RENDER_PIPELINE | ((words.length + 1) << 8), ...words]);
+	};
+
+	it('compiles for the first frame only the preloaded builds that its pipelines ask for, and particles with a map', async () => {
+		const { backend, compiled } = await preloading(true);
+		expect(compiled()).toEqual({ 'mapped particle': 1 });
+		// The frame plan blooms with one of the three builds that the file brought.
+		const list = creates(G.TEMPLATE_BLOOM, 1, 4);
+		backend.prepare(list, 0, list.length);
+		expect(compiled()).toEqual({ 'mapped particle': 1, pass: 1 });
+		backend.destroy();
+	});
+
+	it('compiles preloaded sprites and lines behind the first frame, so one that comes later draws at once', async () => {
+		const { backend, compiled } = await preloading(true);
+		// The renderer holds the builds back while the GPU still draws the first frame.
+		backend.holdBuilds = true;
+		backend.takeListing();
+		void backend.building;
+		expect(compiled()).toEqual({ 'mapped particle': 1 });
+		backend.holdBuilds = false;
+		void backend.building;
+		const ready = { 'mapped particle': 1, sprite: 2, line: 1 };
+		expect(compiled()).toEqual(ready);
+		const list = creates(G.TEMPLATE_LINE, 0, 5);
+		backend.prepare(list, 0, list.length);
+		expect(compiled()).toEqual(ready);
+		backend.destroy();
+	});
+
+	it('compiles no preloaded sprite or line ahead where a compile would hold a frame', async () => {
+		const { backend, compiled } = await preloading(false);
+		backend.takeListing();
+		void backend.building;
+		expect(compiled()).toEqual({ 'mapped particle': 1 });
+		backend.destroy();
 	});
 
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
