@@ -2604,6 +2604,7 @@ impl CpuCulledRenderer {
         let (culling, opaque, lines) = (&self.culling, &self.opaque, &self.lines);
         let blended_layer = self.graph.weighted_declared() || self.graph.moment_declared();
         let single_layer = self.graph.single_declared();
+        let copied = self.graph.transmission_copied();
         let (cascade_culling, cascade_draws) = (&self.cascade_culling, &self.cascade_draws);
         let (tile_culling, tile_draws) = (&self.tile_culling, &self.tile_draws);
         let (outline_culling, outline_draws) = (&self.outline_culling, &self.outline_draws);
@@ -2797,7 +2798,7 @@ impl CpuCulledRenderer {
                     )
                 }
                 Role::Transparent(view) if culling.frame(view).is_some() => {
-                    let rows = SortedRows::transparent(view, blended_layer, single_layer);
+                    let rows = SortedRows::transparent(view, blended_layer, single_layer, copied);
                     let at = opaque.sorted_records_at(view, layout);
                     let draws = ids::draws_group(view);
                     let light_slot = light_textures.slot(view);

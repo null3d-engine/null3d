@@ -3741,6 +3741,7 @@ impl GpuDrivenRenderer {
         let motion_state = &mut self.motion;
         let blended_layer = self.graph.weighted_declared() || self.graph.moment_declared();
         let single_layer = self.graph.single_declared();
+        let copied = self.graph.transmission_copied();
         let direct_draws = self.config.direct_draws;
         let direct = &self.direct;
         // A direct draw's instance count changes every frame, so the direct path records the
@@ -3883,7 +3884,7 @@ impl GpuDrivenRenderer {
                     background.record_cloud_step(list, ids::frame_group(ViewId::CAMERA), &[])
                 }
                 Role::Transparent(view) => {
-                    let rows = SortedRows::transparent(view, blended_layer, single_layer);
+                    let rows = SortedRows::transparent(view, blended_layer, single_layer, copied);
                     let frame = ids::frame_group(view);
                     // The camera's transparent pass draws after the copy of its opaque depth; a
                     // scene pass's view has no copy, so the graph gives it the blank texel.

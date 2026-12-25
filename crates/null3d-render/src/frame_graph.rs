@@ -3027,8 +3027,9 @@ impl FrameGraph {
     }
 
     /// True while the copy of the camera's opaque color draws: some object lets light through,
-    /// and the copy's pipeline is built. Until then such objects draw nothing either, as their
-    /// pipelines load from the same shader file.
+    /// and the copy's pipeline is built. Until then the camera's transparent pass leaves such
+    /// objects out (`SortedRows::leaves_out_transmission`): a pipeline of theirs can be built
+    /// before the copy's, and would draw them with nothing behind them.
     pub(crate) fn transmission_draws(&self) -> bool {
         self.transmission_wanted && self.transmission_built
     }
