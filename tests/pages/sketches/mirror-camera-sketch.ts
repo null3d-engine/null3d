@@ -1,8 +1,9 @@
 // What a mirror floor shows of the things that depend on where the camera stands. ?show=lines is a
 // helix with a width in meters, ?show=particles a dot that fades near the camera, ?show=lamp a wall
-// under a spot light that projects fine stripes, and ?show=cloth a level sheet whose two sides take
-// other light. ?from=mirror draws the floor, and ?from=under leaves it out and puts the camera at
-// its own mirror image. That camera sees the true reflection, upside down.
+// seen edge-on under a spot light that projects stripes, and ?show=cloth a level sheet whose two
+// sides take other light. ?from=mirror draws the floor, and ?from=under
+// leaves it out and puts the camera at its own mirror image. That camera sees the true reflection,
+// upside down. ?from=lamp also leaves it out, and looks at the lit wall from the lamp's own place.
 import { createCloth } from '@null3d/cloth';
 import { type Camera, defineSketch, type SketchContext } from '@null3d/engine';
 import { createParticles } from '@null3d/particles';
@@ -13,9 +14,16 @@ const AWAY = 3;
 /** The points of the helix, and its turns. */
 const POINTS = 90;
 const TURNS = 2;
-/** The texels across the lamp's picture, and the texels in each stripe. */
-const PICTURE = 256;
-const STRIPE = 4;
+/**
+ * The texels across the lamp's picture. Its stripes are two texels wide and lie level, so one step
+ * of blur makes them an even gray. The wall stands close to the camera and far from its mirror
+ * image: from the mirror image's distance most stripes blur away, and from the camera's they stay.
+ * It stands above the camera's height, so the picture under the horizon shows its reflection alone.
+ */
+const PICTURE = 128;
+
+/** Where the lamp stands. It shines along +x, on a wall several meters away. */
+const LAMP: [number, number, number] = [-5.2, HEIGHT + 0.4, 0.6];
 
 const mirrorWgsl = /* wgsl */ `
 #import null3d::reflection::{reflection_uv}
@@ -59,17 +67,18 @@ const SHOWS: Record<
 	async lamp({ scene, geometry, materials }) {
 		const data = new Uint8Array(PICTURE * PICTURE * 4);
 		for (let i = 0; i < PICTURE * PICTURE; i++) {
-			const light = Math.floor((i % PICTURE) / STRIPE) % 2 ? 255 : 0;
+			const row = Math.floor(i / PICTURE);
+			const light = (row & 3) === 1 || (row & 3) === 2 ? 255 : 0;
 			data.set([light, light, light, 255], i * 4);
 		}
 		scene.createMesh({
-			mesh: geometry.plane({ width: 6, height: 2 }),
+			mesh: geometry.box({ width: 0.02, height: 0.7, depth: 1 }),
 			material: materials.standard({ color: '#ffffff', roughness: 1 }),
-			position: [0, HEIGHT + 1.2, 0],
+			position: [0.8, LAMP[1], LAMP[2]],
 		});
 		scene.createSpotLight({
-			position: [0, HEIGHT + 1.2, 4],
-			direction: [0, 0, -1],
+			position: LAMP,
+			direction: [1, 0, 0],
 			range: 20,
 			angle: 0.6,
 			intensity: 40,
@@ -102,16 +111,16 @@ const SHOWS: Record<
 export default defineSketch(async (ctx) => {
 	const { scene, geometry, materials, textures, render } = ctx;
 	const params = new URL(import.meta.url).searchParams;
-	const under = params.get('from') === 'under';
-	const height = under ? -HEIGHT : HEIGHT;
+	const from = params.get('from');
+	const height = from === 'under' ? -HEIGHT : HEIGHT;
 	scene.setBackground('#000000');
 	const camera = scene.createPerspectiveCamera({
 		fov: 120,
-		position: [0, height, AWAY],
-		target: [0, height, 0],
+		position: from === 'lamp' ? LAMP : [0, height, AWAY],
+		target: from === 'lamp' ? [0, LAMP[1], LAMP[2]] : [0, height, 0],
 	});
 	scene.setActiveCamera(camera);
-	if (!under) {
+	if (from === 'mirror') {
 		const pass = render.addPass({
 			kind: 'reflection',
 			writes: 'mirror',
