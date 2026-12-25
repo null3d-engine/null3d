@@ -269,6 +269,8 @@ export class Drawing<R extends Recoverable> {
 		// thread reads the epoch first, so this comes before it.
 		Atomics.store(this.slots, Slot.PipelinesBuilt, 0);
 		Atomics.store(this.slots, Slot.FramePipelinesBuilt, 0);
+		// The new device gives its pipelines ids of its own and loads their files again.
+		this.slots.fill(0, Slot.PipelineLost0, Slot.PipelinesLostWaiting + 1);
 		Atomics.add(this.slots, Slot.GpuEpoch, 1);
 		this.loop = this.run(this.renderer, this.shown);
 		this.watch();

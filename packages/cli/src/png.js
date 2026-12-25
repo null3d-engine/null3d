@@ -2,7 +2,7 @@
 // images and diffs of image tests.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { encode } from 'fast-png';
 
 /**
@@ -208,6 +208,21 @@ function inflatedRows(png) {
 }
 
 /**
+ * The neighbour byte that PNG's Paeth filter reads: the one nearest to left plus above less corner.
+ *
+ * @param {number} left
+ * @param {number} above
+ * @param {number} corner
+ */
+function paeth(left, above, corner) {
+	const p = left + above - corner;
+	const pa = Math.abs(p - left);
+	const pb = Math.abs(p - above);
+	const pc = Math.abs(p - corner);
+	return pa <= pb && pa <= pc ? left : pb <= pc ? above : corner;
+}
+
+/**
  * Undoes the filters of the rows of one pass in place, and packs the rows together at the pass's
  * start, without their filter bytes. Each byte reads the bytes before it in its row and the row
  * above, which the loop has already undone, and a packed row ends before the next row's bytes.
@@ -242,11 +257,7 @@ function unfilter(bytes, from, rows, size, step) {
 				const left = i < step ? 0 : at(write + i - step);
 				const above = y === 0 ? 0 : at(up + i);
 				const corner = y === 0 || i < step ? 0 : at(up + i - step);
-				const p = left + above - corner;
-				const pa = Math.abs(p - left);
-				const pb = Math.abs(p - above);
-				const pc = Math.abs(p - corner);
-				bytes[write + i] = at(read + i) + (pa <= pb && pa <= pc ? left : pb <= pc ? above : corner);
+				bytes[write + i] = at(read + i) + paeth(left, above, corner);
 			}
 		else throw damaged(`a row gives filter type ${filter}, which no PNG uses`);
 	}
@@ -370,6 +381,82 @@ export function decodePngFile(bytes) {
  */
 export function encodePng({ width, height, data }) {
 	return encode({ width, height, data, channels: 4, depth: 8 });
+}
+
+/** How many row filters PNG has. Their types count from 0. */
+const ROW_FILTERS = 5;
+
+/**
+ * An image's rows with one filter on every row, each row after its filter's byte.
+ *
+ * @param {RgbaImage} image
+ * @param {number} filter
+ */
+function filteredRows({ width, height, data }, filter) {
+	const size = width * 4;
+	const out = new Uint8Array((size + 1) * height);
+	for (let y = 0; y < height; y++) {
+		const row = y * size;
+		const to = row + y + 1;
+		out[to - 1] = filter;
+		for (let i = 0; i < size; i++) {
+			const left = i < 4 ? 0 : byteAt(data, row + i - 4);
+			const above = y === 0 ? 0 : byteAt(data, row + i - size);
+			const corner = y === 0 || i < 4 ? 0 : byteAt(data, row + i - size - 4);
+			const guess =
+				filter === 0
+					? 0
+					: filter === 1
+						? left
+						: filter === 2
+							? above
+							: filter === 3
+								? (left + above) >> 1
+								: paeth(left, above, corner);
+			out[to + i] = byteAt(data, row + i) - guess;
+		}
+	}
+	return out;
+}
+
+/**
+ * One chunk of a PNG file: its length, its type, its contents and their check sum.
+ *
+ * @param {string} type
+ * @param {Uint8Array} contents
+ */
+function pngChunk(type, contents) {
+	const chunk = Buffer.alloc(contents.length + 12);
+	chunk.writeUInt32BE(contents.length, 0);
+	chunk.write(type, 4, 'latin1');
+	chunk.set(contents, 8);
+	chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + contents.length)), 8 + contents.length);
+	return chunk;
+}
+
+/**
+ * An image as the bytes of a small PNG file with the same pixels, for files that a page downloads.
+ * It packs the whole image with each row filter in turn and keeps the smallest result, so it takes
+ * several times as long as `encodePng`.
+ *
+ * @param {RgbaImage} image
+ * @returns {Uint8Array}
+ */
+export function encodeSmallPng(image) {
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(image.width, 0);
+	header.writeUInt32BE(image.height, 4);
+	// Eight bits a sample, in RGBA. The rest stays at zero: deflate, row filters, no interlacing.
+	header.set([8, 6], 8);
+	const packed = Array.from({ length: ROW_FILTERS }, (_, filter) =>
+		deflateSync(filteredRows(image, filter), { level: 9, memLevel: 9 }),
+	).reduce((best, next) => (next.length < best.length ? next : best));
+	return Buffer.concat([
+		Uint8Array.from(SIGNATURE),
+		pngChunk('IHDR', header),
+		pngChunk('IDAT', packed),
+		pngChunk('IEND', new Uint8Array(0)),
+	]);
 }
 
 /**

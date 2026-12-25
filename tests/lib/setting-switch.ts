@@ -35,6 +35,14 @@ const CHANNEL = 8;
 /** The share of pixels that may differ between two pictures of one state. */
 const MAX_DIFFERENT = 0.002;
 
+/** The address of the page that changes the settings of `sketch` on `tier`. */
+const addressOf = (tier: string, sketch: string, start: object, changed?: object) =>
+	`setting-switch.html?gpu=${tier}&${REFERENCE_PRESET_SWITCH}&${new URLSearchParams({
+		sketch,
+		from: JSON.stringify(start),
+		...(changed && { to: JSON.stringify(changed) }),
+	})}`;
+
 async function drawn(page: Page): Promise<SettingSwitchResult & { drawn: Buffer[] }> {
 	const found = await pageResult<SettingSwitchResult>(page, PAGE_LIMIT_MS);
 	expect(found.error).toBeUndefined();
@@ -47,14 +55,6 @@ async function drawn(page: Page): Promise<SettingSwitchResult & { drawn: Buffer[
 const reached = (page: Page, name: string) =>
 	page.waitForSelector(`body[data-stage=${name}]`, { timeout: PAGE_LIMIT_MS });
 const sendOn = (page: Page) => page.evaluate("dispatchEvent(new Event('go-on'))");
-
-/** The address of the page that changes the settings of `sketch` on `tier`. */
-const addressOf = (tier: string, sketch: string, start: object, changed?: object) =>
-	`setting-switch.html?gpu=${tier}&${REFERENCE_PRESET_SWITCH}&${new URLSearchParams({
-		sketch,
-		from: JSON.stringify(start),
-		...(changed && { to: JSON.stringify(changed) }),
-	})}`;
 
 /** Changes the settings on `tier` from `from` to `to`, and returns the shader files that it asks for. */
 export async function filesOfSwitch(
@@ -74,6 +74,37 @@ export async function filesOfSwitch(
 	await sendOn(page);
 	await drawn(page);
 	return files;
+}
+
+/**
+ * Changes the settings on `tier`, where the files that the change asks for are gone from the server.
+ * The scene keeps its picture, and the console warns once for each file's shaders.
+ */
+export async function switchWithFilesGone(
+	page: Page,
+	tier: 'webgpu' | 'compat' | 'webgl2',
+	{ sketch, from, to, files }: Required<Omit<SettingSwitch, 'shows'>>,
+): Promise<void> {
+	const warnings: string[] = [];
+	page.on('console', (message) => {
+		if (message.type() === 'warning') warnings.push(message.text());
+	});
+	await page.goto(addressOf(tier, sketch, from, to));
+	await reached(page, 'drawn');
+	const before = warnings.length;
+	await routeUntilEnded(page.context(), files, (route) => route.fulfill({ status: 404 }));
+	await sendOn(page);
+	await reached(page, 'switched');
+	await sendOn(page);
+	const [start, end] = (await drawn(page)).drawn as [Buffer, Buffer];
+	endRoutes(page);
+	expect(
+		differentShare(end, start, CHANNEL),
+		'the picture against the one before',
+	).toBeLessThanOrEqual(MAX_DIFFERENT);
+	const missed = warnings.slice(before).filter((text) => text.includes('could not download'));
+	expect(missed.length, 'the warnings of the missing files').toBeGreaterThan(0);
+	expect(new Set(missed).size, 'each warning comes once').toBe(missed.length);
 }
 
 /** Changes the settings on `tier` as `change` says, with the files that it asks for held back. */

@@ -251,6 +251,60 @@ fn a_pick_waits_for_its_pipelines_and_records_no_read_until_they_are_built() {
 }
 
 #[test]
+fn a_pick_whose_shader_file_does_not_load_leaves_the_answer_to_a_ray() {
+    let (webgpu, webgl2) = worlds();
+    check_lost_pick(webgpu, template::PICK);
+    check_lost_pick(webgl2, template::PICK);
+    let (webgpu, webgl2) = worlds();
+    check_lost_pick(webgpu, template::PICK_RESOLVE);
+    check_lost_pick(webgl2, template::PICK_RESOLVE);
+}
+
+/// Loses the pick's build of template `lost` while a pick waits for it. The next frame must still
+/// read, so no later pick waits behind this one, and say that its answer is not the GPU's.
+fn check_lost_pick<B: FrameBuilder>(mut world: World<B>, lost: u32) {
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    world.step(&mut mock, true);
+    let request = PickRequest {
+        x: 4.0,
+        y: 3.0,
+        ring: 0,
+        slot: SLOT,
+        destination: DESTINATION,
+    };
+    world.renderer.settings_mut().set_pick(request);
+    // No pipeline of the frame that asks is built yet.
+    let before = world.frame.wrapping_sub(1);
+    world.pipelines_built = before;
+    let asked = world.step(&mut mock, true);
+    let ids: Vec<u32> = operands(&asked, Op::CreateRenderPipeline)
+        .into_iter()
+        .filter(|words| words[1] == lost)
+        .map(|words| words[0])
+        .collect();
+    assert!(!ids.is_empty(), "the pick asks for the build");
+    for id in ids {
+        world.renderer.pipeline_lost(id);
+    }
+    world.pipelines_built = before;
+    let waiting = world.step(&mut mock, true);
+    assert!(
+        operands(&waiting, Op::ReadBuffer).is_empty(),
+        "the pick waits for its other build"
+    );
+    // The other build is ready, and the lost one never is.
+    world.pipelines_built = world.frame.wrapping_sub(1);
+    let answered = world.step(&mut mock, true);
+    assert_eq!(
+        operands(&answered, Op::ReadBuffer).len(),
+        1,
+        "the pick with a lost build of template {lost} reads"
+    );
+    assert!(world.renderer.settings().pick().is_none());
+    assert!(!world.renderer.pick_covers_scene(), "a ray answers instead");
+}
+
+#[test]
 fn a_masked_map_picks_with_the_template_that_tests_its_texels() {
     let mut world = World::build(GpuDrivenRenderer::new(RendererConfig::default()));
     let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);

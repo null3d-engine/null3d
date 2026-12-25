@@ -250,6 +250,8 @@ struct Engine {
     /// The register's figures as the page reads them: each area's reserved, used and peak bytes.
     memory_values: Box<[f64]>,
     structure_changed: bool,
+    /// True when a new version of a pipeline took over since the last recorded frame.
+    pipelines_replaced: bool,
     /// True when the last recorded frame rebuilt its draw tables.
     rebuilt: bool,
     /// The words that TypeScript writes a mesh's arrays into, for `createMeshFromArrays`.
@@ -429,6 +431,7 @@ impl Engine {
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
             pipelines_built,
+            pipelines_replaced: self.pipelines_replaced,
             draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -850,6 +853,7 @@ pub fn init_engine(
             }))
         },
         structure_changed: true,
+        pipelines_replaced: false,
         rebuilt: false,
         world_matrix: [0.0; 12],
         staging: Vec::new(),
@@ -1432,6 +1436,15 @@ pub fn record_frame(
     failed
 }
 
+/// Records a frame that only uploads textures. `apart` is 1 where the frames around it never draw.
+#[wasm_bindgen(js_name = recordLoads)]
+pub fn record_loads(frame: u32, apart: u32) -> u32 {
+    with_engine(|e| match e.renderer.record_loads(frame, apart != 0) {
+        Ok(()) => 0,
+        Err(error) => record_failure(error),
+    })
+}
+
 /// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
 fn record_whole_frame(
     frame: u32,
@@ -1466,6 +1479,7 @@ fn record_whole_frame(
         match recorded {
             Ok(rebuilt) => {
                 e.structure_changed = false;
+                e.pipelines_replaced = false;
                 e.rebuilt = rebuilt;
                 0
             }
@@ -1538,6 +1552,16 @@ pub fn draw_tables_rebuilt() -> bool {
 pub fn set_still_enabled(enabled: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_still_enabled(enabled);
+        0
+    });
+}
+
+/// Says that a new version of a pipeline has taken over from the old one on the thread that draws.
+/// The next recorded frame then starts the accumulation of a still view again.
+#[wasm_bindgen(js_name = pipelinesReplaced)]
+pub fn pipelines_replaced() {
+    with_engine(|e| {
+        e.pipelines_replaced = true;
         0
     });
 }
@@ -3948,6 +3972,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::MAX_ANISOTROPY => f64::from(textures.max_anisotropy()),
             texture_stat::MEMORY_BUDGET => bytes(textures.memory_budget()),
             texture_stat::MEMORY_FLOOR => bytes(textures.memory_floor()),
+            texture_stat::WAITING_BYTES => bytes(textures.waiting_bytes()),
             texture_stat::DROPPED_LEVELS => match textures.dropped_levels(handle) {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),
@@ -5125,7 +5150,7 @@ pub fn stage_frames(mesh: u32) -> u32 {
 /// threshold before the governor's raise, 0 for none.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
-/// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
+/// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
@@ -5137,9 +5162,7 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
             distance_bands: bands,
             governed,
         };
-        if e.renderer.settings_mut().set_level_quality(quality) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_level_quality(quality);
         0
     })
 }
@@ -6021,6 +6044,16 @@ pub fn set_software_occlusion(on: bool) -> u32 {
 pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     with_engine(|e| {
         e.renderer.gpu_frame_time(frame, micros);
+        0
+    })
+}
+
+/// Notes that the thread that draws can never build the render pipeline `id`, as its shader file did
+/// not load. The objects that need it then draw another way, where they can.
+#[wasm_bindgen(js_name = pipelineLost)]
+pub fn pipeline_lost(id: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.pipeline_lost(id);
         0
     })
 }

@@ -37,8 +37,8 @@ use crate::frame::{
     UploadArena, bucket_of, collect_bucket_keys, put_u32,
 };
 use crate::levels::{
-    BucketKey, StageWatches, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, StageWatches, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of, measured_fade_pipelines,
 };
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
@@ -46,6 +46,7 @@ use crate::pieces::Piece;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
 use crate::subsurface::skin_key;
+use crate::switches::Builds;
 use crate::tone_mask::tone_key;
 
 /// The data texture of a bucket's instances, as its draw record names it.
@@ -294,6 +295,8 @@ pub(super) struct Layout {
     pub(super) depthless: bool,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
+    /// The pipelines that the layout's buckets need once a waiting switch of builds draws.
+    coming: Vec<u32>,
     /// Bytes of one ring slot of draw records: the opaque draws' records, then room for the
     /// records of the transparent pass's draws, from [`Layout::sorted_records_at`] on.
     pub(super) draws_slot_bytes: u32,
@@ -324,6 +327,7 @@ impl Layout {
             vec_bytes(&self.cluster_buckets),
             vec_bytes(&self.drawn_slots),
             vec_bytes(&self.waiting),
+            vec_bytes(&self.coming),
         ] {
             use_.add(array);
         }
@@ -363,6 +367,7 @@ impl Layout {
         self.cluster_buckets.clear();
         self.batches.clear();
         self.waiting.clear();
+        self.coming.clear();
         self.room = CullRoom::default();
         self.material_views = 0;
         self.pick_views = 0;
@@ -372,6 +377,11 @@ impl Layout {
     /// they draw.
     pub(super) fn waiting(&self) -> &[u32] {
         &self.waiting
+    }
+
+    /// The pipelines that must be built before a waiting switch of builds draws.
+    pub(super) fn coming(&self) -> &[u32] {
+        &self.coming
     }
 
     pub(super) fn batch(&self, target: u32) -> Option<&BatchSlot> {
@@ -539,7 +549,11 @@ impl Layout {
                     } else {
                         material
                     };
-                    return Some((skin(caster, skinned), textures, page, mesh, material, group));
+                    let caster = match skinned {
+                        Some(slot) => skins.caster_key(slot, caster, pipeline),
+                        None => caster,
+                    };
+                    return Some((caster, textures, page, mesh, material, group));
                 }
                 Drawn::Outlined => {
                     let (every, _) = mask_keys(skin(pipeline, skinned));
@@ -739,15 +753,19 @@ impl Layout {
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
-        let fades = drawn == Drawn::Scene && settings.levels_fade();
+        let builds = settings.switches().drawn();
+        // The builds of the scene pass alone change: no other pass draws a fade or reads the prepass.
+        let next = settings.switches().next().filter(|_| drawn == Drawn::Scene);
+        let bands_fade = move |builds: Builds| drawn == Drawn::Scene && builds.bands;
+        let fades = bands_fade(builds);
         // A measured level fades when the governed threshold is high enough that its switch shows.
         // It is a level's own hand-over, so it draws in every layout whose builds can fade, as a
         // hand-set level does.
-        let measured_fades = settings.measured_levels_fade();
+        let measured_fades = builds.measured;
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
         let mut ranged_keys: Vec<BucketKey> = Vec::new();
-        if fades {
+        if fades || next.is_some_and(bands_fade) {
             for slot in 0..scene.capacity() as usize + 1 {
                 let [start, end] = scene
                     .draw_ranges()
@@ -766,6 +784,7 @@ impl Layout {
             ranged_keys.dedup();
         }
         let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let next_keys = next.map(|next| (next, key_counts.clone()));
         let whole = |material| settings.materials().draws_whole_shader(material);
         expand_level_keys(
             key_counts,
@@ -785,10 +804,47 @@ impl Layout {
             });
 
         // A caster's two pipelines draw into the cascades and into the tiles.
-        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| match drawn {
+        let pipelines_in = move |pipelines: &mut PipelineCache,
+                                 key: DrawKey,
+                                 targets: PassTargets,
+                                 prepass: Prepass| match drawn {
             Drawn::Casters => shadows.pipelines(pipelines, key),
             _ => pipelines.opaque(key, targets, prepass),
         };
+        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| {
+            pipelines_in(pipelines, key, targets, prepass)
+        };
+        // A bucket that fades with a build that can never draw leaves its levels to switch at once.
+        if pipelines.lacks_any() && !self.codes {
+            drop_lost_fades(key_counts, |key, _| {
+                let (shading, _) = pipelines_of(pipelines, key);
+                pipelines.lacks(shading)
+            });
+        }
+        self.coming.clear();
+        if let Some((next, mut keys)) = next_keys {
+            // The skinned objects that still wait for their first builds may appear with the switch.
+            let hidden = (0..self.scene_rows as usize).filter(|&slot| skins.hides(slot));
+            keys.extend(hidden.filter_map(any_key).map(|key| (key, 1)));
+            expand_level_keys(
+                &mut keys,
+                levels,
+                bands_fade(next),
+                next.measured,
+                self.codes,
+                whole,
+                ranged,
+                eligible,
+                &level_bucket,
+            );
+            let targets = next.targets(targets);
+            let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
+            for &((pipeline, ..), _) in &keys {
+                let (first, depth) = pipelines_in(pipelines, pipeline, targets, prepass);
+                self.coming
+                    .extend([first, depth].into_iter().filter(|&id| id != 0));
+            }
+        }
         if settings.lists_fades() {
             for (pipeline, _) in measured_fade_pipelines(key_counts, levels, whole) {
                 pipelines_of(pipelines, pipeline);

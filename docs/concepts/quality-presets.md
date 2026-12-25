@@ -317,6 +317,8 @@ A game can let the player pick a preset in a menu. The `quality.setPreset` call 
 
 A change of preset can change pipelines and render targets, and building them takes time. So the engine keeps the last frame on screen until the new preset's frame has every pipeline built, and the sketch's frames wait meanwhile. Switch presets at a menu or a loading screen, where the short wait does not show.
 
+A single setting that `quality.set` or the governor changes during play may need other shaders too. The scene then goes on with the old setting, and every object stays on screen, until the shaders for the new one are ready. If a shader file does not load, the objects that need it keep their old look, and the console shows a warning. Area lights, cloud shadows and relief change for the whole scene at once. If a shader file for one of them does not load, the whole scene goes on without that effect.
+
 ## The settings of each preset
 
 Each value is a starting point, which measurements on phones, tablets and desktops tune from release to release. A setting that changes "during play" takes a new value at any time. One that changes "with the preset" takes each new preset's value, from `quality.setPreset` and from the preset check, and `quality.set` does not take it. One that changes "at the start" is fixed while the engine runs: the preset that the engine starts with gives its value. The page's options replace the presets' values of all three kinds.

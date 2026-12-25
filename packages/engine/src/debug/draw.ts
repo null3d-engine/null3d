@@ -14,6 +14,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import type { DebugShaderName } from '../gpu/debug-shaders';
 import { linearToSrgb } from '../math/color';
 import { hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
@@ -163,6 +164,34 @@ function viewCode(view: string): number | undefined {
 	}
 }
 
+/** The debug shaders that draw the core's view `code`, as the shader manifest names them. */
+function shadersOf(code: number): readonly DebugShaderName[] {
+	switch (code) {
+		case C.DEBUG_VIEW_LIT:
+			return [];
+		case C.DEBUG_VIEW_MOTION:
+			return ['motion_view'];
+		case C.DEBUG_VIEW_LIGHT_MAP:
+		case C.DEBUG_VIEW_LIGHT_MAP_DIRECTION:
+		case C.DEBUG_VIEW_LIGHT_MAP_ZERO:
+			return ['light_map_view', 'light_map_view_maps'];
+		// A surface that the standard material does not shade draws the light-map views' marker.
+		case C.DEBUG_VIEW_LIGHT_MAP_WEIGHT:
+		case C.DEBUG_VIEW_ENVIRONMENT_SHARE:
+		case C.DEBUG_VIEW_SHADING_NORMAL:
+			return ['debug_lit_channel', 'debug_lit_channel_maps', 'light_map_view'];
+		default:
+			return ['debug_view'];
+	}
+}
+
+/** The most seconds that a view waits for its shaders, which a development server can leave unanswered. */
+const SHADER_SECONDS = 30;
+
+/** The error for a view that the engine does not show, because of `failure`. */
+const debugShaderError = (failure: string): EngineError =>
+	new EngineError('E1451', `${failure}. The engine keeps the view from before.`);
+
 /** The bits of the debug switches that give every metal's share of the environment's light. */
 const METAL_ENVIRONMENT = C.DEBUG_ROWS_METAL_ENVIRONMENT_OFF | C.DEBUG_ROWS_METAL_ENVIRONMENT_ON;
 
@@ -225,6 +254,20 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private rowSwitches = 0;
 	/** The view that the sketch last set, which the pixel probe gives back after its channels. */
 	private activeView: DebugViewName = 'lit';
+	/** The core's code of the view that it draws. */
+	private coreView: number = C.DEBUG_VIEW_LIT;
+	/** The debug shaders that the thread that draws holds. */
+	private readonly shaders = new Set<string>();
+	/** The load of the shaders that the view asked for last needs, until it ends. */
+	private viewLoad: Promise<void> | undefined;
+	/** Ends the wait of that load without its answer, for `reason`. */
+	private endWait: ((reason: string) => void) | undefined;
+	/** True once the sketch has ended, when no view loads any more. */
+	private ended = false;
+	/** True from a change of the core's debug view until a frame records with it. */
+	private viewChanged = false;
+	/** Why the view that the sketch asked for last does not show, when its shaders did not load. */
+	private viewError: EngineError | undefined;
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -243,10 +286,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	}
 
 	view(view: DebugViewName): void {
-		if (this.applyView(view)) {
-			this.activeView = view;
-			return;
-		}
+		if (this.applyView(view)) return;
 		throw new EngineError(
 			'E1213',
 			`debug.view() got ${JSON.stringify(view)}, which is not one of the engine's views (${ENGINE_DEBUG_VIEWS.map((name) => `'${name}'`).join(', ')}), and no add-on feature registers a view with that name.`,
@@ -258,13 +298,10 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	 * feature has registered yet: an add-on that registers it later starts it.
 	 */
 	requestView(view: string): void {
-		if (this.applyView(view)) {
-			this.activeView = view;
-			return;
-		}
+		if (this.applyView(view)) return;
 		// Store the name, so a feature that registers it during the sketch's setup starts it. The
 		// engine's own view must not stay set under an add-on's view, as when one is registered now.
-		this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+		this.setView(C.DEBUG_VIEW_LIT);
 		activateAddonDebugView(view);
 		this.activeView = view;
 	}
@@ -289,6 +326,8 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		const probe = DEV_BUILD ? await import('./probe') : undefined;
 		if (probe === undefined) throw new EngineError('E1213', RELEASE_PROBE_MESSAGE);
 		const runProbe = probe.probePixel;
+		// A view that still loads becomes the current one first, so the probe gives that one back.
+		while (this.viewLoad) await this.viewLoad;
 		const saved = this.activeView;
 		try {
 			return await runProbe(this.scene, x, y, {
@@ -301,7 +340,9 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 				channel: async (code) => {
 					// The frame loop may have taken a frame before the switch reached the renderer, so
 					// the first read draws the view before it. The second draws the channel.
-					this.core.glue.setDebugView(code);
+					this.setView(code);
+					await this.viewLoad;
+					if (this.viewError) throw this.viewError;
 					await read(x, y);
 					return read(x, y);
 				},
@@ -309,7 +350,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		} finally {
 			// A view that an add-on registered and then dropped cannot come back, so the materials
 			// draw rather than leave a channel showing.
-			if (!this.applyView(saved)) this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+			if (!this.applyView(saved)) this.setView(C.DEBUG_VIEW_LIT);
 		}
 	}
 
@@ -339,6 +380,94 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 		this.setRows((this.rowSwitches & ~METAL_ENVIRONMENT) | bits);
 	}
 
+	/**
+	 * The load of the shaders of the view that the sketch asked for last, or undefined when none
+	 * runs. The frames until then draw the view before it, and so do the next ones when it fails.
+	 */
+	get viewLoading(): Promise<void> | undefined {
+		return this.viewLoad;
+	}
+
+	/** True while the view that the sketch asked for last does not show, as it loads or failed to. */
+	get viewMissing(): boolean {
+		return this.viewLoad !== undefined || this.viewError !== undefined;
+	}
+
+	/** Why the view that the sketch asked for last does not show, or undefined when it shows. */
+	get viewFailed(): EngineError | undefined {
+		return this.viewError;
+	}
+
+	/**
+	 * Sets the core's debug view, which the next recorded frame draws, and then runs `shown`. A view
+	 * whose shaders the thread that draws lacks waits for them first. When they do not load, the
+	 * view stays as it is and the error is reported. A later call for the view asks for them again.
+	 */
+	private setView(code: number, shown?: () => void): void {
+		if (this.ended) return;
+		this.endWait?.('a later view replaced it');
+		const missing = shadersOf(code).filter((name) => !this.shaders.has(name));
+		const load = this.host.loadDebugShaders;
+		this.viewError = undefined;
+		if (missing.length === 0 || load === undefined) {
+			this.viewLoad = undefined;
+			this.showView(code, shown);
+			return;
+		}
+		const loading = this.answered(load(missing)).then((failure) => {
+			if (failure === undefined) for (const name of missing) this.shaders.add(name);
+			// A later call replaced this one.
+			if (this.viewLoad !== loading) return;
+			this.viewLoad = undefined;
+			if (failure === undefined) {
+				this.showView(code, shown);
+				return;
+			}
+			this.viewError = debugShaderError(failure);
+			this.host.failed?.(this.viewError);
+		});
+		this.viewLoad = loading;
+	}
+
+	/** The answer of `load`, or why there is none when the wait for it ends first. */
+	private answered(load: Promise<string | undefined>): Promise<string | undefined> {
+		return new Promise((resolve) => {
+			const end = (failure: string | undefined) => {
+				clearTimeout(timer);
+				if (this.endWait === end) this.endWait = undefined;
+				resolve(failure);
+			};
+			const timer = setTimeout(
+				end,
+				SHADER_SECONDS * 1000,
+				`the shader file of the debug view did not arrive within ${SHADER_SECONDS} seconds`,
+			);
+			this.endWait = end;
+			void load.then(end);
+		});
+	}
+
+	/** Ends the load of a view, as the sketch ends. Its answer then changes and reports nothing. */
+	end(): void {
+		this.ended = true;
+		this.viewLoad = undefined;
+		this.endWait?.('the sketch ended');
+	}
+
+	private showView(code: number, shown?: () => void): void {
+		if (code !== this.coreView) this.viewChanged = true;
+		this.coreView = code;
+		this.core.glue.setDebugView(code);
+		shown?.();
+	}
+
+	/** True once after each change of the debug view, for the frame that first draws the new one. */
+	takeViewChange(): boolean {
+		const changed = this.viewChanged;
+		this.viewChanged = false;
+		return changed;
+	}
+
 	/** Clears switch `bit` of the material rows for `on`, or sets it for false, for `call`. */
 	private switchRows(call: string, bit: number, on: boolean): void {
 		if (typeof on !== 'boolean')
@@ -359,14 +488,17 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 	private applyView(view: string): boolean {
 		const code = viewCode(view);
 		if (code !== undefined) {
-			this.core.glue.setDebugView(code);
-			activateAddonDebugView(undefined);
+			this.setView(code, () => {
+				activateAddonDebugView(undefined);
+				this.activeView = view as DebugViewName;
+			});
 			return true;
 		}
 		if (!hasAddonDebugView(view)) return false;
 		// An add-on draws its own view, so the engine's view must not stay set under it.
-		this.core.glue.setDebugView(C.DEBUG_VIEW_LIT);
+		this.setView(C.DEBUG_VIEW_LIT);
 		activateAddonDebugView(view);
+		this.activeView = view as DebugViewName;
 		return true;
 	}
 

@@ -5,8 +5,6 @@
 // and lights the slopes that the transform gives it.
 import {
 	type Camera,
-	type ColorInput,
-	color,
 	defineFeature,
 	FeatureHost,
 	type MeshArrays,
@@ -15,6 +13,7 @@ import {
 	type ShaderOptions,
 	type SketchContext,
 } from '@null3d/engine';
+import { absorption } from './absorption';
 import bandsFallbackShader from './bands.fallback.wgsl';
 import bandsShader from './bands.wgsl';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
@@ -111,7 +110,8 @@ export interface OceanOptions {
 	readonly body?: OceanBody;
 	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's own
-	 * cadence for the presets that it names.
+	 * cadence for the presets that it names. It counts while the camera stands still: a moving one
+	 * draws the reflection in every frame.
 	 */
 	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
 	/**
@@ -167,14 +167,12 @@ export interface Ocean {
 	setTransformEnabled(on: boolean): void;
 	/** @internal Draws the sea's surface or leaves it out, for a cost measurement. */
 	setSurfaceDrawn(on: boolean): void;
-	/** Removes the surface, the transform's passes, the reflection and the material. */
+	/** Removes the surface with its mesh, the transform's passes, the reflection and the material. */
 	destroy(): void;
 }
 
 /** The default meters of depth over which the water's own color takes over from the bed. */
 const BODY_DISTANCE = 12;
-/** The shortest distance over which the water may take its tint, in meters. */
-const SHORTEST_ATTENUATION = 1e-6;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */
 let reflections = 0;
 
@@ -236,23 +234,6 @@ function bodyValues(body: OceanBody | undefined): readonly [number, number, numb
 	if (!(distance > 0) || !Number.isFinite(distance))
 		throw new Error("@null3d/water: an ocean's body needs a distance above 0 meters");
 	return [color[0], color[1], color[2], distance];
-}
-
-/**
- * The rate for each meter at which water that keeps `tint` after `distance` meters takes a color out,
- * refused when the distance is too short for the shader to hold the rate.
- */
-function absorption(tint: ColorInput, distance: number): [number, number, number] {
-	if (distance > 0 && distance < SHORTEST_ATTENUATION)
-		throw new Error(
-			`@null3d/water: an ocean's attenuationDistance needs ${SHORTEST_ATTENUATION} meters or more`,
-		);
-	const kept: [number, number, number] =
-		typeof tint === 'object' ? [tint[0], tint[1], tint[2]] : color.fromHex([0, 0, 0], tint);
-	// Water with no distance absorbs nothing, as in the engine's own volume.
-	return kept.map((part) =>
-		distance > 0 ? -Math.log(Math.max(part, 1e-6)) / distance : 0,
-	) as typeof kept;
 }
 
 /**
@@ -388,9 +369,10 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			absorption: absorbs,
 		},
 	});
+	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
+	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
 	const mesh = scene.createMesh({
-		// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
-		mesh: geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false }),
+		mesh: grid,
 		material,
 		position: [0, level, 0],
 		receiveShadows: true,
@@ -471,6 +453,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		destroy() {
 			host.destroy();
 			mesh.destroy();
+			grid.destroy();
 			material.destroy();
 			render.removePass(reflection);
 			render.removePass(bandPass);

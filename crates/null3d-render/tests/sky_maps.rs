@@ -11,6 +11,7 @@ use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{Op, format, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::background::{Background, BackgroundSource, Sky};
+use null3d_render::cloud_layers::{CloudLayer, CloudLayers};
 use null3d_render::cloud_shadow::CloudShadows;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::environment::{Environment, EnvironmentUniform};
@@ -567,6 +568,57 @@ fn the_shadows_keep_the_scattered_light_that_the_environment_leaves_out() {
     assert_eq!(maps_drawn(2.0), 0, "an environment gives the light once");
 }
 
+/// Gives the scene a sun and a probe grid with a live bounce, whose lowest probes stand at `ground`.
+fn set_bounce(world: &mut World, ground: f32) {
+    let settings = world.renderer.settings_mut();
+    settings.set_sun([0.0, -0.447, 0.894], [3.0; 3]);
+    let textures = settings.textures_mut();
+    let volume = textures
+        .create_volume(2, 2, 12, format::RGBA16_FLOAT)
+        .unwrap();
+    textures.set_data(volume, 2, 2).unwrap().0.fill(0x3c00_3c00);
+    settings.set_probe_grid(Some(ProbeGrid {
+        texture: volume,
+        origin: [0.0, ground, 0.0],
+        spacing: [1.0; 3],
+        counts: [2, 2, 2],
+        intensity: 1.0,
+        environment_weight: 1.0,
+        live_bounce: true,
+        sees_sky: true,
+    }));
+}
+
+/// The sun's part of the grid's bounce, with or without the clouds' `shadows`, while the scene takes
+/// `intensity` of the light of the sky's map `texture`.
+fn bounced_sun(
+    world: &mut World,
+    mock: &mut MockBackend,
+    texture: Handle,
+    shadows: bool,
+    intensity: f32,
+) -> f32 {
+    let settings = world.renderer.settings_mut();
+    settings.set_cloud_shadows(shadows.then_some(CloudShadows {
+        intensity: 1.0,
+        distance: 1000.0,
+        height: 1500.0,
+        own: None,
+    }));
+    settings.set_environment(Some(Environment {
+        texture,
+        intensity,
+        rotation: [0.0; 3],
+        sh: [[0.0; 3]; 9],
+    }));
+    for _ in 0..4 {
+        world.step(mock, false);
+    }
+    // Only the directional lights change with the way that a surface faces.
+    let frame = world.renderer.view_frame(ViewId::CAMERA).unwrap();
+    frame.uniform.probe_grid.bounce_z[0]
+}
+
 /// The bounce of a probe grid takes the sun that the clouds let through, and counts the light that
 /// they scatter only as far as the environment does not give it.
 #[test]
@@ -579,50 +631,66 @@ fn clouds_that_cast_shadows_dim_the_sun_that_a_probe_grid_bounces() {
         stars.cloud_density = 1.0;
     }
     let (_, _, texture) = filled_map(&mut world, &mut mock, overcast, STAGES);
-    let settings = world.renderer.settings_mut();
-    settings.set_sun([0.0, -0.447, 0.894], [3.0; 3]);
-    let textures = settings.textures_mut();
-    let volume = textures
-        .create_volume(2, 2, 12, format::RGBA16_FLOAT)
-        .unwrap();
-    textures.set_data(volume, 2, 2).unwrap().0.fill(0x3c00_3c00);
-    settings.set_probe_grid(Some(ProbeGrid {
-        texture: volume,
-        origin: [0.0; 3],
-        spacing: [1.0; 3],
-        counts: [2, 2, 2],
-        intensity: 1.0,
-        environment_weight: 1.0,
-        live_bounce: true,
-        sees_sky: true,
-    }));
-    let mut bounced = |shadows: bool, intensity: f32| {
-        let settings = world.renderer.settings_mut();
-        settings.set_cloud_shadows(shadows.then_some(CloudShadows {
-            intensity: 1.0,
-            distance: 1000.0,
-            height: 1500.0,
-            own: None,
-        }));
-        settings.set_environment(Some(Environment {
-            texture,
-            intensity,
-            rotation: [0.0; 3],
-            sh: [[0.0; 3]; 9],
-        }));
-        for _ in 0..4 {
-            world.step(&mut mock, false);
-        }
-        // Only the directional lights change with the way that a surface faces.
-        let frame = world.renderer.view_frame(ViewId::CAMERA).unwrap();
-        frame.uniform.probe_grid.bounce_z[0]
-    };
+    set_bounce(&mut world, 0.0);
+    let mut bounced =
+        |shadows, intensity| bounced_sun(&mut world, &mut mock, texture, shadows, intensity);
     let open = bounced(false, 1.0);
     assert!(open > 0.1, "{open}");
     let without_sky = bounced(true, 0.0) / open;
     assert!((0.1..0.5).contains(&without_sky), "{without_sky}");
     let with_sky = bounced(true, 1.0) / open;
     assert!(with_sky < 0.5 * without_sky, "{with_sky} {without_sky}");
+}
+
+/// In a scene whose height 0 lies above a closed layer, a grid in the valley under the layer bounces
+/// as little sun as the same valley of a scene without an altitude, and a grid on the peak bounces
+/// all of it.
+#[test]
+fn a_probe_grid_bounces_the_sun_that_reaches_its_own_ground() {
+    let share = |altitude: f32, ground: f32, intensity: f32| {
+        let mut world = World::new();
+        let mut mock = MockBackend::default();
+        let mut clouds = CloudLayers {
+            on: true,
+            count: 1,
+            ..CloudLayers::default()
+        };
+        clouds.layers[0] = CloudLayer {
+            base: 1000.0,
+            thickness: 700.0,
+            coverage: 1.0,
+            density: 0.4,
+            ..CloudLayer::default()
+        };
+        let closed = Background {
+            source: BackgroundSource::Atmosphere(Atmosphere {
+                sun_position: [0.0, 500.0, -1000.0],
+                altitude,
+                clouds,
+                ..Atmosphere::default()
+            }),
+            ..sky([0.0, 1.0, 0.0])
+        };
+        let (_, _, texture) = filled_map(&mut world, &mut mock, closed, STAGES);
+        set_bounce(&mut world, ground);
+        let mut bounced = |shadows| bounced_sun(&mut world, &mut mock, texture, shadows, intensity);
+        let open = bounced(false);
+        assert!(open > 0.1, "{open}");
+        bounced(true) / open
+    };
+    let valleys = [0.0, 1.0].map(|intensity| {
+        let valley = share(0.0, 0.0, intensity);
+        assert!(valley < 0.5, "{intensity}: {valley}");
+        let below = share(3000.0, -3000.0, intensity);
+        assert!(
+            (below - valley).abs() < 1e-4,
+            "{intensity}: {below} {valley}"
+        );
+        assert_eq!(share(3000.0, 0.0, intensity), 1.0, "{intensity}");
+        valley
+    });
+    // The valley takes the light that the clouds over it scatter from the sky, and not here too.
+    assert!(valleys[1] < valleys[0] - 0.1, "{valleys:?}");
 }
 
 /// Under a half-closed physical sky whose sun sets before the map fills again, the scene's light

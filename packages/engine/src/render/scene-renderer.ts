@@ -12,7 +12,13 @@ import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
-import { controlViews, frameAfter, frameReached, Slot } from '../shared/control';
+import {
+	BEFORE_LOAD_FRAMES,
+	controlViews,
+	frameAfter,
+	frameReached,
+	Slot,
+} from '../shared/control';
 import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
@@ -44,13 +50,25 @@ interface SceneBackend {
 	 * the builds that wait.
 	 */
 	readonly holding: boolean;
+	/**
+	 * True while a new version of what the newest frame drew with builds, in a backend that does not
+	 * hold the frames for it. Read it after `building`.
+	 */
+	readonly replacing?: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/** The pipelines whose new version has taken over from the old one. */
+	readonly replaced: number;
 	/**
 	 * Set while the frames wait for builds: a backend that would skip a draw for a program that has
 	 * not started to build then builds it before the frame draws.
 	 */
 	waitForPrograms?: boolean;
+	/**
+	 * Set beside `waitForPrograms` until a frame has drawn: the frames then also wait for the new
+	 * versions of what they draw with. Later the old versions draw until each new one is there.
+	 */
+	waitForReplacements?: boolean;
 	/**
 	 * Set during a capture's replay, which draws no frame: a backend whose queue steps by the
 	 * frames' replays leaves its state as it was.
@@ -90,6 +108,8 @@ interface SceneBackend {
 	readonly gpuMemory: GpuMemory;
 	/** The backend's builds of joined effects' shaders. */
 	readonly joins: JoinedBuilds;
+	/** The render pipelines that can never be built, by id, which the frame replay takes out. */
+	readonly lostBuilds: number[];
 	/** Where the bytes of the draw lists' reads land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
 	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
@@ -170,8 +190,8 @@ export class FrameReplay {
 	private readonly views: MemoryViews;
 	private end = 0;
 	private readonly slots: Int32Array;
-	/** The newest frame whose pipelines started to build. */
-	private prepared = 0;
+	/** The newest frame whose pipelines started to build. The frames that only load come first. */
+	private prepared = BEFORE_LOAD_FRAMES;
 	/**
 	 * Where the rest of each list starts, after the pipelines it creates, by the parity of the
 	 * frame that the list holds.
@@ -242,15 +262,20 @@ export class FrameReplay {
 		return this.builtFirst;
 	}
 
-	/**
-	 * Gives the sketch thread each joined shader that failed, in a free place of its own. Those that
-	 * find no free place wait for a later frame.
-	 */
+	/** Gives the sketch thread each joined shader that failed. */
 	private reportFailedJoins(): void {
-		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
-			const template = this.failedJoins[0];
-			if (template === undefined) return;
-			if (Atomics.compareExchange(this.slots, place, 0, template) === 0) this.failedJoins.shift();
+		this.report(this.failedJoins, Slot.JoinFailed0, Slot.JoinFailed7);
+	}
+
+	/**
+	 * Gives the sketch thread each of `numbers`, in a free place of its own from `first` to `last`.
+	 * Those that find no free place wait for a later frame.
+	 */
+	private report(numbers: number[], first: number, last: number): void {
+		for (let place = first; place <= last; place++) {
+			const number = numbers[0];
+			if (number === undefined) return;
+			if (Atomics.compareExchange(this.slots, place, 0, number) === 0) numbers.shift();
 		}
 	}
 
@@ -270,6 +295,18 @@ export class FrameReplay {
 			for (const warning of this.backend.versionWarnings?.() ?? NO_WARNINGS) console.warn(warning);
 	}
 
+	/**
+	 * True while a pipeline is building. It first gives the sketch thread each pipeline that can
+	 * never be built, and how many of them still wait for a free place, so the sketch thread hears
+	 * of them no later than of the frame that has every pipeline built.
+	 */
+	get building(): boolean {
+		const { building, lostBuilds } = this.backend;
+		this.report(lostBuilds, Slot.PipelineLost0, Slot.PipelineLost7);
+		Atomics.store(this.slots, Slot.PipelinesLostWaiting, lostBuilds.length);
+		return building;
+	}
+
 	private publishState(building: boolean, started: number): void {
 		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
 		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
@@ -287,7 +324,10 @@ export class FrameReplay {
 			this.complete = false;
 			this.drewWaiting = false;
 		}
+		this.backend.waitForReplacements = !this.complete && !this.drewWaiting;
 		this.backend.compileStep?.();
+		// A view at rest replays no frame, and it must learn of a new version too.
+		Atomics.store(this.slots, Slot.PipelinesReplaced, this.backend.replaced);
 		this.backend.waitForPrograms = !this.complete;
 		this.restOf(frame);
 		// The frames stop waiting only here, before a frame, where the frame loop's read of the
@@ -450,8 +490,10 @@ export class FrameReplay {
 			// that waits does, and not for programs of hidden objects that a queue holds: before a
 			// frame has drawn, those wait for it, and the capture would wait for good.
 			const list = this.captureRange(frame);
-			if (list && !(this.backend.building && this.backend.holding)) return list;
-			if (!list && !this.backend.building) {
+			// It also waits for new versions of the pipelines that the frames draw with.
+			const waits = this.backend.building && (this.backend.holding || !!this.backend.replacing);
+			if (list && !waits) return list;
+			if (!list && !waits) {
 				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
 				if (stopped === 0) stoppedSince = undefined;
 				else {

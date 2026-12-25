@@ -600,6 +600,50 @@ fn a_sky_layer_draws_after_the_background_on_webgl2() {
     )));
 }
 
+/// Destroys a material while a sky layer draws, on either frame builder: the layer keeps its
+/// pipeline and draws in every frame. Once the layer is gone, the next material that goes lets the
+/// engine free that pipeline, so a layer that comes back gets a new one.
+fn a_sky_layer_keeps_its_pipeline<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.add_object(&grid(1, 1), Shading::Lit);
+    let settings = world.renderer.settings_mut();
+    settings.set_background_source(Some(background(BackgroundSource::Sky(Sky::default()))));
+    settings.set_sky_layer(Some(sky_layer(0.4, 1.0)), 0);
+    let materials = settings.materials_mut();
+    let [first, second] = [(); 2].map(|()| materials.create(Shading::Unlit, 0, [1.0; 4]).unwrap());
+    let layer = layer_pipelines(&world.step(&mut mock, true), LAST)[0];
+
+    let destroy = |world: &mut World<B>, material| {
+        let materials = world.renderer.settings_mut().materials_mut();
+        materials.destroy(material).unwrap();
+    };
+    destroy(&mut world, first);
+    for _ in 0..3 {
+        let commands = world.step(&mut mock, true);
+        assert!(
+            layer_pipelines(&commands, LAST).is_empty(),
+            "the layer in use loses its pipeline"
+        );
+        assert!(background_draw(&commands, layer, 1).is_some());
+    }
+
+    world.renderer.settings_mut().set_sky_layer(None, 0);
+    destroy(&mut world, second);
+    world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    settings.set_sky_layer(Some(sky_layer(0.4, 1.0)), 0);
+    let commands = world.step(&mut mock, true);
+    assert_eq!(layer_pipelines(&commands, LAST).len(), 1);
+}
+
+#[test]
+fn a_sky_layer_keeps_its_pipeline_when_a_material_goes() {
+    a_sky_layer_keeps_its_pipeline(World::new());
+    a_sky_layer_keeps_its_pipeline(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig::default(),
+    )));
+}
+
 #[test]
 fn an_analytic_stand_in_does_not_dim_the_layer() {
     let mut world = World::new();
