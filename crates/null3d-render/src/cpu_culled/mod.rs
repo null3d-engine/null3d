@@ -2763,7 +2763,7 @@ impl CpuCulledRenderer {
         let particles = &self.particles;
         let vertex_draws = self.settings.vertex_draws();
         let light_textures = &self.light_textures;
-        // A view leaves out the objects whose maps show a target that it does not read.
+        // A view leaves out the objects whose maps show a target that is not ready for it.
         let settings = &self.settings;
         let hidden_in = |view: ViewId| {
             let hidden_targets = settings.hidden_targets(view);

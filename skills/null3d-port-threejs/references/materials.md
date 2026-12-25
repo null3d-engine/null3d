@@ -18,7 +18,7 @@ Every `materials.standard` option in section 1 is built, and the material shades
 
 ## 1. MeshStandardMaterial
 
-`MeshStandardMaterial` maps to `materials.standard`. Both follow the glTF metallic-roughness model with the same formulas, so values carry over.
+`MeshStandardMaterial` maps to `materials.standard`. Both follow the glTF metallic-roughness model, so values carry over. Rough surfaces in direct light look a little flatter, and brighter at the edge, because null3D's diffuse light follows the roughness too. Accept that difference when you compare the two.
 
 | three.js | null3D | Notes |
 | --- | --- | --- |
@@ -91,6 +91,7 @@ glTF files with `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_tr
 Both become `materials.standard` with `metalness: 0`. The standard material adds a faint highlight, and keeps energy as `MeshStandardMaterial` does. So small differences are expected: accept them after a parity check, or tune.
 
 - Lambert: `roughness: 1`. Emissive and maps carry over.
+- Rough surfaces are lit more naturally than in three.js, so they look a little different. Accept that difference when you compare the two.
 - Phong: start from `roughness = (2 / (shininess + 2)) ** 0.25`. That converts Blinn-Phong shininess to a GGX roughness through the common Beckmann approximation; treat it as a starting point and tune with parity images. Typical values: shininess 30 becomes 0.5, shininess 100 about 0.37.
 - Phong `specular` color has no direct equivalent in a metalness workflow. Gray specular maps to roughness only; strongly colored specular needs a surface function.
 - `specularMap` (Phong) can become a roughness map: bright specular means low roughness. Convert offline.

@@ -6,7 +6,7 @@ summary: "Parameter-by-parameter conversion; color spaces; approximations."
 
 # Porting materials and textures
 
-Most three.js materials map to `materials.standard`, which follows the same glTF metallic-roughness model and the same formulas. So the values of a `MeshStandardMaterial` or a `MeshPhysicalMaterial` carry over. Lambert, Phong and Toon materials have no direct equivalent, so they become a standard material with converted values, or a surface function.
+Most three.js materials map to `materials.standard`, which follows the same glTF metallic-roughness model. The values of a `MeshStandardMaterial` or a `MeshPhysicalMaterial` carry over. Lambert, Phong and Toon materials have no direct equivalent, so they become a standard material with converted values, or a surface function.
 
 This page goes through each three.js material, then the texture settings, then four recipes. [Materials](../api/materials.md) describes the material options, [Material layers](../api/material-layers.md) the layer options, and [Color management](../concepts/color-management.md) explains the color spaces. The material factories are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
@@ -76,6 +76,7 @@ glTF files with the matching `KHR_materials_*` extensions load into these option
 Both become `materials.standard` with `metalness: 0`. The standard material keeps energy as `MeshStandardMaterial` does, so the look changes a little. Check the result with parity images, and tune.
 
 - Lambert: give `roughness: 1`. The emissive values and the maps carry over.
+- [Rough surfaces](../api/materials.md#rough-surfaces) are lit more naturally than in three.js, so they look a little different.
 - Phong: start from `roughness = (2 / (shininess + 2)) ** 0.25`. A shininess of 30 gives 0.5, and 100 gives about 0.37.
 - A Phong `specular` color has no equivalent in the metalness model. Gray specular maps to roughness alone. Strongly colored specular needs a surface function.
 - A Phong `specularMap` can become a roughness map, where bright specular means low roughness. Convert it offline.
