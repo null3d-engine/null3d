@@ -263,8 +263,9 @@ fn webgl2_draws_the_depth_prepass_of_a_morphed_object_with_its_morph_build() {
 }
 
 #[test]
-fn webgl2_draws_a_custom_material_on_a_morphed_mesh_at_rest() {
+fn webgl2_draws_a_custom_material_on_a_morphed_mesh_and_its_shadow_at_rest() {
     let mut world = webgl2(true, false);
+    cast_sun_shadows(&mut world);
     let custom = Shading::Custom(CustomShading {
         template: template::CUSTOM_FIRST,
         attributes: 0,
@@ -285,6 +286,12 @@ fn webgl2_draws_a_custom_material_on_a_morphed_mesh_at_rest() {
             .iter()
             .any(|&(t, p)| t == template::CUSTOM_FIRST && p & permutation::MORPH == 0)
     );
+    let casters: Vec<_> = builds
+        .iter()
+        .filter(|b| b.0 == template::SHADOW_DEPTH)
+        .collect();
+    assert!(!casters.is_empty());
+    assert!(casters.iter().all(|b| b.1 & permutation::MORPH == 0));
 }
 
 #[test]

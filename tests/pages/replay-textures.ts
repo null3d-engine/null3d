@@ -14,11 +14,12 @@ import {
 	type RenderTemplate,
 	readbackWebGL2,
 	readbackWebGPU,
-	SHADERS,
 	WebGL2Backend,
 	WebGPUBackend,
 } from '@null3d/engine/internal';
 import * as G from '../../packages/engine/src/generated/gpu';
+import { TEST_TEXTURES_SHADER as GLSL_SHADER } from '../../packages/engine/src/generated/shaders-test-textures-glsl';
+import { TEST_TEXTURES_SHADER as WGSL_SHADER } from '../../packages/engine/src/generated/shaders-test-textures-wgsl';
 import { TestMemory } from './lib/drawlist';
 import { run, toBase64 } from './lib/result';
 
@@ -540,7 +541,7 @@ async function drawWebGPU(memory: TestMemory, images: ImageBitmap[]): Promise<Dr
 		{ binding: 0, visibility: stage, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
 		{ binding: 1, visibility: stage, sampler: { type: 'comparison' } },
 	]);
-	const shader = SHADERS.test_textures;
+	const shader = WGSL_SHADER;
 	const templates: [number, RenderTemplate][] = [
 		[
 			TEMPLATE_SAMPLE,
@@ -596,7 +597,7 @@ async function drawWebGL2(memory: TestMemory, images: ImageBitmap[]): Promise<Dr
 	const shaders = await loadGlslShaders(0);
 	const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed');
 	backend.canvasTarget = { framebuffer, width: WIDTH, height: HEIGHT };
-	const shader = SHADERS.test_textures;
+	const shader = GLSL_SHADER;
 	const templates: [number, GlslTemplate][] = [
 		[TEMPLATE_SAMPLE, { shader, pipeline: 'sample' }],
 		[TEMPLATE_SOLID, { shader, pipeline: 'solid' }],
