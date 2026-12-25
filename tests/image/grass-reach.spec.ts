@@ -129,3 +129,13 @@ for (const [tier, cull] of WAYS)
 		const coarse = await draw(page, tier, `cull=${cull}&map=coarse`);
 		expect(shade(coarse, bare, 0, 20), 'the shade in a coarse map').toBe(0);
 	});
+
+for (const [tier, cull] of WAYS)
+	test(`a shadow map counts its own texels, not the picture's, on ${tier}, ${cull}`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		const bare = await draw(page, tier, `cull=${cull}&map=wide&shadow=0.1`);
+		const wide = await draw(page, tier, `cull=${cull}&map=wide`);
+		expect(shade(wide, bare, 0, 20), 'the shade in a large map').toBeGreaterThan(20_000);
+	});
