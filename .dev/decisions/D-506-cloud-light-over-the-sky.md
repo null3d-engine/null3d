@@ -39,9 +39,9 @@ The sky layer passes its color through `fogged_background` before the tone curve
 
 The 8-bit path has the sky in the target after the tone curve. A mix of two colors after the curve is darker and grayer than the curve of the mixed light, so half-opaque clouds before a bright sky drew gray. There the draw reads the sky's own light again and mixes it with the cloud's. It puts the mix through the tone curve and takes off the share of the sky that the blend keeps. The target then holds the color that the HDR path shows. This costs one more read of the sky for each pixel, on that path alone.
 
-The sky behind the clouds comes from the function that draws it, for each kind of sky. The analytic sky's clouds also take their soft light from it, times 2.1, since a cloud gathers light from the whole sky and not from one direction.
+The sky behind the clouds comes from the function that draws it, for each kind of sky. The analytic sky's clouds take their soft light from the same function, with one change: the air scatters as much light away from the sun as toward it, at twice the strength. The sky's own formula is much darker opposite the sun, and with it the clouds there would be nearly black under a low sun. One factor on that formula cannot cure this, because the loss follows the direction.
 
-A star or a moon behind a cloud is in the target and not in that read of the sky, so it keeps the plain blend.
+A star, a moon or the sun's disc behind a cloud is in the target and not in that read of the sky, so it keeps the plain blend.
 
 The division takes an opacity of at least 0.001. A pixel under that stays nearly clear, because the blend still uses its true opacity.
 

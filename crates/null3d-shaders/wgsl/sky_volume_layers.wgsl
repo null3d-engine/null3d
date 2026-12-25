@@ -658,9 +658,9 @@ fn cloud_slab(
         return;
     }
     var extinction = 0.5 * (a.density + b.density);
-    // A long slab reads its middle too. A thin sheet can lie wholly inside it, with clear air at
-    // both ends, and only the middle read finds it. The three reads give the slab's optical depth
-    // by Simpson's rule, which is fourth-order in the slab's length.
+    // A long slab reads its middle too, where a cloud can be thicker or thinner than at both ends.
+    // The three reads give the slab's optical depth by Simpson's rule, which is fourth-order in the
+    // slab's length.
     if length_km > 0.25 {
         let middle = field_along(ray, 0.5 * (t0 + t1));
         extinction = (a.density + 4.0 * middle.density + b.density) / 6.0;
