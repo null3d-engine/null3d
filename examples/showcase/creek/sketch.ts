@@ -51,7 +51,7 @@ import { isMood, type Mood, type MoodMix, moodMix, moodShare } from '../../lib/s
 import { createAir } from './air';
 import { createCliff } from './cliff';
 import { createClouds } from './clouds';
-import { createSedge, type Sedge } from './cover';
+import { createGrasses, type Grasses } from './cover';
 import { createFlora } from './flora';
 import { createGarden, GARDEN_FILES, lanternFlames, loadGarden } from './garden';
 import {
@@ -395,7 +395,7 @@ function createCreekWater(
 		// everywhere, as the concept's shallow creek does.
 		material: {
 			alphaMode: 'opaque',
-			attenuationColor: '#3f9aa8',
+			attenuationColor: '#7fb9c0',
 			attenuationDistance: 2.8,
 		},
 		// The stones' own trails carry the foam downstream both ways from the pool, so the map draws
@@ -565,12 +565,13 @@ export default defineSketch(async (ctx) => {
 		return { ...valley, plants: [...valley.plants, ...wallShrubs] };
 	};
 	let plants: Plants | undefined;
-	let sedge: Sedge | undefined;
+	let grasses: Grasses | undefined;
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
-			plants = createPlants(ctx, wind, planted(), await loadPlants(ctx), scans);
-			sedge = await createSedge(ctx, wind, camera);
+			const valley = planted();
+			plants = createPlants(ctx, wind, valley, await loadPlants(ctx), scans);
+			grasses = await createGrasses(ctx, valley, wind, camera);
 		} else
 			engine.settleAfter(
 				firstFrame
@@ -579,15 +580,10 @@ export default defineSketch(async (ctx) => {
 						// The plants join hidden, so their pipelines and their group's textures are ready
 						// before they show in one frame.
 						const collected = collectCreations(scene);
-						const made = createPlants(
-							withScene(ctx, collected.scene),
-							wind,
-							planted(),
-							models,
-							scans,
-						);
+						const valley = planted();
+						const made = createPlants(withScene(ctx, collected.scene), wind, valley, models, scans);
 						collected.hide();
-						sedge = await createSedge(ctx, wind, camera);
+						grasses = await createGrasses(ctx, valley, wind, camera);
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
 						plants = made;
@@ -659,7 +655,7 @@ export default defineSketch(async (ctx) => {
 		stones.fit(quality.preset);
 		land.setRelief(quality.settings.parallax && !WITHOUT.has('relief'));
 		clouds.fit(quality.preset);
-		sedge?.fit();
+		grasses?.fit();
 	};
 	fit();
 
@@ -970,8 +966,8 @@ export default defineSketch(async (ctx) => {
 			closeLens(here, lens === null && film.mode === 'auto' && !VIEW);
 			if (lens) post.set(lens);
 			water?.update();
-			// The sedge's blades are culled by the frame's own view.
-			sedge?.update();
+			// The grasses' blades are culled by the frame's own view.
+			grasses?.update();
 		},
 		onLateUpdate(dt) {
 			// The particles start where the frame's objects stand, after the wind's field has stepped.

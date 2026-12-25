@@ -23,7 +23,9 @@
 //! while one builds may skip its draws or dispatches, and its list still compares equal, so an
 //! object whose pipeline finished halfway through the accumulation, or a light whose clustering
 //! pass did, would stay faint in the converged image until the view moved. Such a frame starts the
-//! accumulation again instead (`PipelineCache::every_built`).
+//! accumulation again instead (`PipelineCache::every_built`). So does the first frame after a new
+//! version of a pipeline took over from the old one, whose picture the history holds
+//! (`FrameInput::pipelines_replaced`).
 
 use std::ops::Range;
 

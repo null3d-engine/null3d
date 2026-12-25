@@ -4,8 +4,9 @@
 // the engine's buffer for such writes, and so does an array of two layers. A third takes writes that
 // together are larger than the buffer, each with a copy after it. A fourth takes a new color before
 // each of three draws that sample it. The page gives each copy's value beside the one it must hold.
-import { loadGlslShaders, SHADERS, WebGL2Backend } from '@null3d/engine/internal';
+import { loadGlslShaders, WebGL2Backend } from '@null3d/engine/internal';
 import * as G from '../../packages/engine/src/generated/gpu';
+import { TEST_TEXTURES_SHADER } from '../../packages/engine/src/generated/shaders-test-textures-glsl';
 import { ReadSink } from '../../packages/engine/src/gpu/readback';
 import { ROUND_BYTES } from '../../packages/engine/src/gpu/webgl2/texture-rewrites';
 import { MemoryViews } from '../../packages/engine/src/shared/memory-views';
@@ -125,7 +126,7 @@ run('texture-rewrites', async () => {
 	const gl = canvas.getContext('webgl2');
 	if (!gl) throw new Error('no WebGL2 context');
 	const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
-	backend.defineTemplate(TEMPLATE_SAMPLE, { shader: SHADERS.test_textures, pipeline: 'sample' });
+	backend.defineTemplate(TEMPLATE_SAMPLE, { shader: TEST_TEXTURES_SHADER, pipeline: 'sample' });
 	const answers = new WebAssembly.Memory({ initial: 1 });
 	const slots = new Int32Array(8);
 	backend.readSink = new ReadSink(new MemoryViews(answers), slots);

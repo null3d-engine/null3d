@@ -84,8 +84,8 @@ export function createMoodSkies(
  */
 export const LANTERN_FIRE = {
 	color: [1, 0.5, 0.17],
-	light: 9,
-	range: 8,
+	light: 14,
+	range: 13,
 	flame: 14,
 	radius: 0.09,
 	burns: { Night: 0.75, Dusk: 0.85, Dawn: 0.2 },

@@ -17,6 +17,7 @@ import {
 	alongFlight,
 	bearingOf,
 	flights,
+	gravelPlace,
 	groundHeight,
 	LANDING,
 	LEDGE,
@@ -25,8 +26,11 @@ import {
 	rimRadius,
 	STAIRS,
 	statueYaw,
+	streamHalf,
+	streamZ,
 	TERRACE,
 } from './land';
+import { TREES, TRUNK } from './pines';
 import { mossy, TEXTURED_MOSS } from './stones';
 import {
 	boulderCaster,
@@ -202,7 +206,7 @@ const BOULDERS: readonly RockPlace[] = [
  * middle, in meters.
  */
 const HILL = {
-	groups: 22,
+	groups: 52,
 	group: [3, 5],
 	spread: 1.5,
 	reach: [TERRACE.top + 0.2, TERRACE.top + TERRACE.slope * 0.85],
@@ -240,7 +244,7 @@ const TERRACE_WALLS = {
  * Linear colors of the walls' stones: a grey that leans cool, so the rock texture's warm cast
  * leaves it grey, and moss over their tops and in the seams between them.
  */
-const TERRACE_TONES = { stone: [0.09, 0.094, 0.1], moss: TEXTURED_MOSS } as const;
+const TERRACE_TONES = { stone: [0.058, 0.0605, 0.064], moss: TEXTURED_MOSS } as const;
 
 /** True for a footprint that would lie on or beside a flight of steps. */
 const onStairs = (x: number, z: number, reach: number) =>
@@ -249,18 +253,58 @@ const onStairs = (x: number, z: number, reach: number) =>
 		return t > -0.15 && t < 1.15 && side < HILL.stairs + reach;
 	});
 
+/**
+ * The outcrops in the wood behind the creek: how many groups lie there, how far they keep from the
+ * water, and how far the wood reaches to each side of the garden's middle and back from it, in meters.
+ */
+const WOOD_ROCKS = { groups: 13, water: 2.5, across: 22, back: 24 } as const;
+
 /** The outcrops on the hill: groups of small copies of the big boulders, sunk deep so they read as bedrock. */
 function hillRocks(walls: readonly TerracePoint[][]): RockPlace[] {
+	const next = random(101);
+	return rockGroups(walls, HILL.groups, next, () => {
+		const bearing = next() * Math.PI * 2;
+		const out = HILL.reach[0] + (HILL.reach[1] - HILL.reach[0]) * Math.sqrt(next());
+		return [TERRACE.x + Math.cos(bearing) * out, TERRACE.z + Math.sin(bearing) * out];
+	});
+}
+
+/** The outcrops between the trees of the wood behind the creek, clear of the water, the gravel and the hill. */
+function woodRocks(walls: readonly TerracePoint[][]): RockPlace[] {
+	const next = random(107);
+	const clear = (x: number, z: number, reach: number) =>
+		streamZ(x) - z > streamHalf(x) + WOOD_ROCKS.water + reach &&
+		gravelPlace(x, z).edge > reach + 0.2 &&
+		Math.hypot(x - TERRACE.x, z - TERRACE.z) > HILL.reach[1];
+	return rockGroups(
+		walls,
+		WOOD_ROCKS.groups,
+		next,
+		() => [(next() * 2 - 1) * WOOD_ROCKS.across, -next() * WOOD_ROCKS.back],
+		clear,
+	);
+}
+
+/**
+ * Groups of small copies of the big boulders, sunk deep, about the points that `pick` gives, clear of
+ * the steps, the terrace, its walls and the mapped pines, and where `clear` holds for a rock's reach.
+ */
+function rockGroups(
+	walls: readonly TerracePoint[][],
+	groups: number,
+	next: () => number,
+	pick: () => readonly [number, number],
+	clear: (x: number, z: number, reach: number) => boolean = () => true,
+): RockPlace[] {
 	// A hill rock keeps off the terrace walls, wide enough for their back rows and stones' reach.
 	const band = TERRACE_WALLS.size[1] * (TERRACE_WALLS.back + TERRACE_WALLS.reach);
 	const onWall = (x: number, z: number, reach: number) =>
 		walls.some((wall) => wall.some((point) => Math.hypot(x - point.x, z - point.z) < reach + band));
-	const next = random(101);
+	const onPine = (x: number, z: number, reach: number) =>
+		TREES.some(([, px, pz, , size]) => Math.hypot(x - px, z - pz) < reach + TRUNK * size + 0.1);
 	const rocks: RockPlace[] = [];
-	for (let group = 0, tries = 0; group < HILL.groups && tries < HILL.groups * 40; tries++) {
-		const bearing = next() * Math.PI * 2;
-		const out = HILL.reach[0] + (HILL.reach[1] - HILL.reach[0]) * Math.sqrt(next());
-		const [gx, gz] = [TERRACE.x + Math.cos(bearing) * out, TERRACE.z + Math.sin(bearing) * out];
+	for (let group = 0, tries = 0; group < groups && tries < groups * 40; tries++) {
+		const [gx, gz] = pick();
 		const count = HILL.group[0] + Math.floor(next() * (HILL.group[1] - HILL.group[0] + 1));
 		const mine: RockPlace[] = [];
 		for (let k = 0; k < count; k++) {
@@ -272,7 +316,13 @@ function hillRocks(walls: readonly TerracePoint[][]): RockPlace[] {
 			if (!onTop(x, z) || Math.hypot(x, z) > rimRadius(bearingOf(x, z)) - reach - 0.5) continue;
 			if (Math.hypot(x - LANDING.x, z - LANDING.z) < HILL.landing + reach) continue;
 			if (Math.hypot(x - TERRACE.x, z - TERRACE.z) < LEDGE.long + reach + 0.3) continue;
-			if (onStairs(x, z, reach) || onWall(x, z, reach)) continue;
+			if (
+				onStairs(x, z, reach) ||
+				onWall(x, z, reach) ||
+				onPine(x, z, reach) ||
+				!clear(x, z, reach)
+			)
+				continue;
 			const sink = HILL.sink[0] + (HILL.sink[1] - HILL.sink[0]) * next();
 			mine.push({ model, x, z, yaw: next() * Math.PI * 2, size, sink });
 		}
@@ -619,7 +669,7 @@ export function gardenPlaces(): GardenPlaces {
 	// The rocks by hand stand first; the walls keep off them, and the hill's own rocks off the walls.
 	const fixed = [...BOULDERS, ...outcrops(ledge)].map(placeRock);
 	const walls = wallLines(ledge, [...fixed, ...ring]);
-	const rocks = [...fixed, ...hillRocks(walls).map(placeRock)];
+	const rocks = [...fixed, ...[...hillRocks(walls), ...woodRocks(walls)].map(placeRock)];
 	placeList = {
 		ledge,
 		statue: {

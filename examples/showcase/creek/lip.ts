@@ -43,7 +43,7 @@ const LEVELS = [
 /** How far the far mesh strays from the near one, in meters, which sets where it takes over. */
 const FAR_ERROR = 0.015;
 /** Linear colors of the lip's rock: wet and near black in the hollows, a dark warm grey on the ribs. */
-const WET = { deep: [0.03, 0.03, 0.027], proud: [0.105, 0.1, 0.086] } as const;
+const WET = { deep: [0.02, 0.02, 0.0185], proud: [0.062, 0.06, 0.053] } as const;
 
 const noise = new Noise(97);
 /** Rounds a height to steps, with a short slope between two of them, so their edges look worn. */
@@ -90,7 +90,7 @@ export function lipLedge(lip: number, level: 0 | 1 = 0): MeshArrays {
 		const side = smoothstep(wide - Math.abs(place), 0, LEDGE.sides * half);
 		const cut = Math.max(
 			0,
-			noise.value2(place * 1.9 + lip, 11) + 0.6 * noise.value2(place * 5.7, 23),
+			noise.value2(place * 1.9 + lip, 13) + 0.6 * noise.value2(place * 5.7, 23),
 		);
 		// The water has cut the notches, so the banks above it have none, and their outline stays round.
 		const dry = smoothstep(

@@ -7,6 +7,7 @@ import {
 	type MeshArrays,
 	math,
 	type QualityPreset,
+	type Quat,
 	quat,
 	type SketchContext,
 } from '@null3d/engine';
@@ -18,6 +19,7 @@ import {
 	groundHeight,
 	LIPS,
 	POOL,
+	restOn,
 	rimRadius,
 	streamCurrent,
 	streamHalf,
@@ -139,12 +141,12 @@ export interface MossTones {
 }
 
 /** Linear colors of the stones: dark, wet volcanic rock, and the yellow-olive moss that caps them. */
-const STONE_TONES: MossTones = { stone: [0.09, 0.084, 0.074], moss: [0.09, 0.1, 0.022] };
+const STONE_TONES: MossTones = { stone: [0.06, 0.057, 0.051], moss: [0.07, 0.086, 0.021] };
 /**
  * The linear color of moss on a mesh that wears the rock texture, which darkens and warms it: it
  * stands lighter and greener than it draws, so it draws as light as the ground's moss.
  */
-export const TEXTURED_MOSS = [0.135, 0.125, 0.04] as const;
+export const TEXTURED_MOSS = [0.086, 0.1, 0.03] as const;
 
 /**
  * Gives a rock's vertices colors: flecked stone, and moss where the rock faces up, in the creek's
@@ -180,9 +182,6 @@ export function mossy(
 	return withColors(arrays, colors);
 }
 
-/** A turn about y by an angle, as the four numbers of a quaternion. */
-const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
-
 /** How far from each lip the rocks stop, in meters, so the lips stay clear for the falls. */
 const LIP_CLEAR = 1.2;
 /**
@@ -194,10 +193,10 @@ const LIP_CLEAR = 1.2;
  */
 const LIP_STONES = {
 	stones: [
-		[-0.64, 0.44, 0.12],
-		[-0.2, 0.3, 0.07],
-		[0.24, 0.56, 0.32],
-		[0.74, 0.38, 0.14],
+		[-0.64, 0.39, 0.12],
+		[-0.2, 0.26, 0.035],
+		[0.24, 0.46, 0.235],
+		[0.74, 0.31, 0.125],
 	],
 	back: 1.15,
 	foot: 0.046,
@@ -409,18 +408,26 @@ function placeRocks(): StonePlace[] {
 	return places;
 }
 
-/** The pebbles on the bed and the shore: each one's place, size and turn, all inside the rim. */
-export function pebblePlaces(
-	count: number,
-): { x: number; z: number; size: number; turn: number }[] {
+/** A loose stone on the ground: its place, its size and the turn that lays it on the slope. */
+export interface LooseStone {
+	readonly x: number;
+	readonly z: number;
+	readonly size: number;
+	readonly rest: Quat;
+}
+
+/** The pebbles on the bed and the shore, all inside the rim. */
+export function pebblePlaces(count: number): LooseStone[] {
 	const next = random(47);
-	const places: { x: number; z: number; size: number; turn: number }[] = [];
+	const places: LooseStone[] = [];
 	while (places.length < count) {
 		const x = LIPS.west + 1 + (LIPS.east - LIPS.west - 2) * next();
 		const z = streamZ(x) + (next() * 2 - 1) * 1.3 * streamHalf(x);
 		const size = 0.04 + 0.11 * next() ** 2;
 		const turn = next() * Math.PI * 2;
-		if (fromStream(x, z) <= 1.25 && insideRim(x, z, size + 0.1)) places.push({ x, z, size, turn });
+		if (fromStream(x, z) > 1.25 || !insideRim(x, z, size + 0.1)) continue;
+		const rest = restOn(x, z, size, turn);
+		if (rest) places.push({ x, z, size, rest });
 	}
 	return places;
 }
@@ -442,13 +449,13 @@ const RAPIDS = {
 	places: 34,
 	across: 0.92,
 	breaks: 0.36,
-	links: [3, 22],
+	links: [5, 36],
 	step: 0.2,
 	radius: [0.04, 0.12],
 	reach: 0.34,
 	near: 0.9,
 	far: 0.35,
-	solid: 0.62,
+	solid: 0.8,
 } as const;
 
 /** The marks of the rapids' foam: a ragged white line at each step, and the tongues below it. */
@@ -465,7 +472,7 @@ export function rapids(): Obstacle[] {
 			const breaks = 0.5 + lines.value2(step * 1.3 + 9, across * 2.4);
 			if (breaks < RAPIDS.breaks) continue;
 			// Most of the line breaks for a short way, and a few places send a long tongue down.
-			const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next() ** 2.4));
+			const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next() ** 1.9));
 			const radius = math.lerp(RAPIDS.radius[0], RAPIDS.radius[1], next());
 			const drift = (next() - 0.5) * 0.03;
 			for (let k = 0; k < links; k++) {
@@ -480,7 +487,7 @@ export function rapids(): Obstacle[] {
 					reach: RAPIDS.reach,
 					strength: math.lerp(RAPIDS.near, RAPIDS.far, t),
 					// The water is white where it breaks, and opens into flecks down the tongue.
-					solid: RAPIDS.solid * (1 - 0.75 * t),
+					solid: RAPIDS.solid * (1 - 0.65 * t),
 				});
 			}
 		}
@@ -750,9 +757,9 @@ export function createStones(
 				layers: UNREFLECTED_LAYER,
 			});
 			const first = (shape * tints.length + tint) * capacity;
-			pebbles.slice(first, first + capacity).forEach(({ x, z, size, turn }, row) => {
+			pebbles.slice(first, first + capacity).forEach(({ x, z, size, rest }, row) => {
 				batch.positions.set([x, groundHeight(x, z) - size * 0.15, z], row * 3);
-				batch.rotations.set(yaw(turn), row * 4);
+				batch.rotations.set(rest, row * 4);
 				batch.scales.set([size, size, size], row * 3);
 			});
 			batch.markDirty();

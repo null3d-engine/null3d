@@ -68,6 +68,8 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     /// The newest frame that the thread that draws drew with every pipeline built, or `u32::MAX`
     /// for the frame being recorded, as when every pipeline is always built.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline took over before the next frame.
+    pub pipelines_replaced: bool,
     /// True when the frames that record next draw, false for frames that load only, whose draws
     /// and dispatches the thread that draws drops.
     pub draws: bool,
@@ -219,6 +221,7 @@ impl<B: FrameBuilder> World<B> {
             lights: Vec::new(),
             shadow_lights: Vec::new(),
             pipelines_built: u32::MAX,
+            pipelines_replaced: false,
             draws: true,
             light_table: None,
             render_scale: RenderScale::FULL,
@@ -351,6 +354,18 @@ impl<B: FrameBuilder> World<B> {
             .unwrap()
     }
 
+    /// Runs the core's part of the current frame, which then stops before it records, so none of its
+    /// changes reaches the GPU. Returns true when the next frame must rebuild the draw tables.
+    pub fn stop(&mut self) -> bool {
+        let frame = self.frame;
+        self.scene.begin_frame(frame);
+        self.scene.update_transforms(&self.jobs);
+        self.batches
+            .update(&self.jobs, frame, self.scene.cell_table_mut());
+        self.snapshot.record(frame, &self.scene, &self.batches);
+        self.renderer.skip(frame)
+    }
+
     /// Runs the core's part of the current frame, then culls and records its draw list. Returns
     /// true when the frame rebuilt the draw tables.
     pub fn record(&mut self, structure_changed: bool) -> bool {
@@ -410,6 +425,7 @@ impl<B: FrameBuilder> World<B> {
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),
             pipelines_built: built,
+            pipelines_replaced: self.pipelines_replaced,
             draws: self.draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
