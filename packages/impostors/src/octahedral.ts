@@ -165,6 +165,16 @@ function gridPlace(index: number, count: number, lone: number): number {
 	return count > 1 ? (index / (count - 1)) * 2 - 1 : lone;
 }
 
+/**
+ * @internal The object's half height and half width as shares of its picture's half height, from the
+ * card's half width as such a share. A bake's picture is as tall as the sphere that holds the
+ * bounds, so the width gives the height, and the bounds' half diagonal stands for a round crown's
+ * width by its mean side. A card fits the heights of its views with the two.
+ */
+export function heightFit(reach: number): readonly [number, number] {
+	return [Math.sqrt(Math.max(1 - reach * reach, 0)), reach * Math.SQRT1_2];
+}
+
 /** The grid line of `count` nearest the place `at` on the views' square. */
 function gridIndex(at: number, count: number): number {
 	return Math.min(count - 1, Math.max(0, Math.round((at * 0.5 + 0.5) * (count - 1))));

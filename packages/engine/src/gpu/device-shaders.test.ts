@@ -168,6 +168,17 @@ describe('DeviceShaderSet', () => {
 		]);
 	});
 
+	it('preloads the parallax builds, which are displacement builds too, without those of displacement', async () => {
+		const { load, settle } = loader();
+		const files = ['displacement', 'bump+displacement+parallax', 'displacement+parallax'];
+		const set = new DeviceShaderSet(start(), 0, load, files);
+		const heard: string[] = [];
+		set.onPreloaded((features) => heard.push(features.join(' and ')));
+		void set.preload(['parallax']);
+		await settle();
+		expect(heard).toEqual(['displacement and parallax']);
+	});
+
 	it('preloads the module of the builds that need several features once each of them is preloaded', () => {
 		const { asked, load } = loader();
 		const set = new DeviceShaderSet(start(), 0, load, FILES);
