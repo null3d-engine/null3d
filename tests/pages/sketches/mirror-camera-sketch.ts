@@ -1,12 +1,13 @@
 // What a mirror floor shows of the things that depend on where the camera stands. ?show=lines is a
 // helix with a width in meters, ?show=particles a dot that fades near the camera, ?show=lamp a wall
 // seen edge-on under a spot light that projects stripes, and ?show=cloth a sheet between the camera
-// and the floor, whose two sides take other light. ?show=fog, ?show=height-fog and ?show=air are a
-// ceiling of one color seen through fog, fog that thins with height and the sky's air. ?show=picture
-// is a background made from a picture of one color, seen through fog. ?from=mirror draws the floor,
-// and ?from=under leaves it out and puts the camera at its own mirror image. That camera sees the
-// true reflection, upside down. ?from=lamp also leaves it out, and looks at the lit wall from the
-// lamp's own place.
+// and the floor, whose two sides take other light. ?show=fog, ?show=linear-fog, ?show=height-fog,
+// ?show=air and ?show=thin-air are a ceiling of one color seen through fog, linear fog, fog that
+// thins with height, the sky's air, and the sky's air where it thins with height. ?show=picture is a
+// background made from a picture of one color, seen through fog. ?from=mirror draws the floor, and
+// ?from=under leaves it out and puts the camera at its own mirror image. That camera sees the true
+// reflection, upside down. ?from=lamp also leaves it out, and looks at the lit wall from the lamp's
+// own place.
 // ?ortho gives the camera no perspective, and turns it toward the floor's middle.
 import { createCloth } from '@null3d/cloth';
 import { type Camera, defineSketch, type SketchContext } from '@null3d/engine';
@@ -48,9 +49,21 @@ const CEILING = HEIGHT + 1;
 const FALLOFF = 0.6;
 const DENSITY = 0.08;
 
-/** The fog's density between two heights, added up over the climb. */
-const climb = (from: number, to: number): number =>
-	(Math.exp(-FALLOFF * from) - Math.exp(-FALLOFF * to)) / FALLOFF;
+/** The kilometers of one unit where the air thins, and its fall in one unit: 1/e in 8 km. */
+const KILOMETERS = 2;
+const AIR_FALLOFF = KILOMETERS / 8;
+
+/** The density between two heights of something that thins by `falloff`, added up over the climb. */
+const climb = (from: number, to: number, falloff: number): number =>
+	(Math.exp(-falloff * from) - Math.exp(-falloff * to)) / falloff;
+
+/**
+ * How much denser the haze must be for the camera under the floor. The way over the mirror runs down
+ * from the camera to the floor and up to the ceiling, so it meets thinner haze than the way from
+ * under the floor. At one height, one factor of the density makes the two alike.
+ */
+const folded = (falloff: number): number =>
+	(climb(0, HEIGHT, falloff) + climb(0, CEILING, falloff)) / climb(-HEIGHT, CEILING, falloff);
 
 /** Builds a level ceiling of one color, which no light changes. */
 function ceiling({ scene, geometry, materials }: SketchContext): void {
@@ -117,15 +130,17 @@ const SHOWS: Record<
 		ctx.scene.setFog({ color: '#4080c0', density: DENSITY });
 		return undefined;
 	},
+	async 'linear-fog'(ctx) {
+		ceiling(ctx);
+		// The fog starts before the floor and still lets the ceiling through, so both stretches count.
+		ctx.scene.setFog({ color: '#4080c0', curve: 'linear', near: 1, far: 16 });
+		return undefined;
+	},
 	async 'height-fog'(ctx, _camera, under) {
 		ceiling(ctx);
-		// The way over the mirror runs down from the camera to the floor and up to the ceiling, so it
-		// meets thinner fog than the way from under the floor. At one height, one factor of the density
-		// makes the two alike.
-		const folded = climb(0, HEIGHT) + climb(0, CEILING);
 		ctx.scene.setFog({
 			color: '#4080c0',
-			density: DENSITY * (under ? folded / climb(-HEIGHT, CEILING) : 1),
+			density: DENSITY * (under ? folded(FALLOFF) : 1),
 			heightFalloff: FALLOFF,
 		});
 		return undefined;
@@ -144,6 +159,22 @@ const SHOWS: Record<
 		// The sun overhead lights the air alike along a way up and a way down.
 		ctx.scene.setBackground({
 			atmosphere: { sunPosition: [0, 1, 0], haze: 0, cloudCoverage: 0, aerialPerspective: 2000 },
+		});
+		return undefined;
+	},
+	async 'thin-air'(ctx, _camera, under) {
+		ceiling(ctx);
+		// One unit is so long that the air thins between the floor and the ceiling. No sun lights the
+		// air, so it only dims the ceiling, and no haze leaves one falloff.
+		ctx.scene.setBackground({
+			atmosphere: {
+				sunIntensity: 0,
+				haze: 0,
+				cloudCoverage: 0,
+				metersPerUnit: KILOMETERS * 1000,
+				altitude: 2 * HEIGHT * KILOMETERS * 1000,
+				aerialPerspective: 4 * (under ? folded(AIR_FALLOFF) : 1),
+			},
 		});
 		return undefined;
 	},
