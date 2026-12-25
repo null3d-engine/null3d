@@ -9,7 +9,7 @@
 #import null3d::fog
 #import null3d::globals::Frame
 #import null3d::tonemap
-#import null3d::backdrop::{Backdrop}
+#import null3d::backdrop::{Backdrop, view_direction}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 // The background's values take the group that a sky's own values take, so every background's
@@ -22,6 +22,8 @@ struct VertexOut {
     @builtin(position) clip: vec4f,
     @location(0) uv: vec2f,
     @location(1) @interpolate(flat, either) layer: u32,
+    /// The way that the pixel looks in the world, which the fog up to a mirror follows.
+    @location(2) direction: vec3f,
 }
 
 @vertex
@@ -35,6 +37,7 @@ fn vs(@builtin(vertex_index) vertex: u32) -> VertexOut {
     out.clip = vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
     out.uv = corner;
     out.layer = vertex / 3u;
+    out.direction = view_direction(out.clip.xy, frame.view_proj, frame.camera_position);
     return out;
 }
 
@@ -44,12 +47,10 @@ fn vs(@builtin(vertex_index) vertex: u32) -> VertexOut {
 fn fs(in: VertexOut) -> @location(0) vec4f {
     let texel = textureSample(layers, layer_sampler, in.uv, in.layer);
     let light = backdrop.params.x * frame.output.exposure;
-    // A texture is a screen picture at the far plane, with no world direction of its own, so it
-    // takes the fog of a surface at that distance along the horizon, where the land meets it.
-    let fogged = null3d::fog::fogged_background(
+    let fogged = null3d::fog::fogged_picture(
         frame.fog,
         texel.rgb * light,
-        vec3f(0.0, 0.0, -1.0),
+        in.direction,
         frame.camera_range.y,
         frame.sun_direction.xyz,
         frame.sun_color.xyz,

@@ -32,6 +32,20 @@ export interface TimeOfDayOptions {
 	 */
 	noonElevation?: number;
 	/**
+	 * Where the sun stands among the stars, as its right ascension in degrees, which sets the
+	 * constellations that the night shows: 0 in March, 90 in June, 180 in September and 270 in
+	 * December. The default is 0.
+	 */
+	sunRightAscension?: number;
+	/**
+	 * The latitude whose stars the night shows, in degrees: 90 at the north pole, 0 at the equator
+	 * and -90 at the south pole. The pole of that half of the world stands as high as the latitude,
+	 * and the stars rise on the side where the sun rises. The sun and the moon keep their own path,
+	 * so at a northern latitude the noon sun stands on the pole's side of the sky. The default is the
+	 * latitude of the sun's path, which is south of the equator: -30 for the default `noonElevation`.
+	 */
+	starLatitude?: number;
+	/**
 	 * The sky that the light, the fog, the ambient light and the exposure match: `'analytic'`,
 	 * the analytic sky of `scene.setBackground({ sky })`, or `'physical'`, the physical sky of
 	 * `scene.setBackground({ atmosphere })`. The default is `'analytic'`.
@@ -56,6 +70,11 @@ export interface TimeOfDayAtmosphere {
 	moonIntensity: number;
 	/** The stars' brightness, rising from 0 as night falls. */
 	stars: number;
+	/**
+	 * The turn of a star map, which goes round once a day. With the default `starLatitude` the stars
+	 * keep their places by the sun and the moon through the day.
+	 */
+	starTurn: [number, number, number, number];
 }
 
 /**
@@ -253,7 +272,13 @@ export function timeOfDay(
 		throw new RangeError(
 			`timeOfDay() got ${String(time)}, which takes an hour from 0 to 24 or 'afternoon', 'goldenHour', 'blueHour' or 'night'.`,
 		);
-	const { heading = 0, noonElevation = Math.PI / 3, model: skyModelName = 'analytic' } = options;
+	const {
+		heading = 0,
+		noonElevation = Math.PI / 3,
+		sunRightAscension = 0,
+		starLatitude = noonElevation / DEGREE - 90,
+		model: skyModelName = 'analytic',
+	} = options;
 	const hour = ((hours % 24) + 24) % 24;
 	// The sun's path: a tilted circle that rises toward +X at 6 and stands toward -Z at noon.
 	const angle = ((hour - 6) / 12) * Math.PI;
@@ -298,6 +323,12 @@ export function timeOfDay(
 			smoothstep(MOON_SKY_RISE[0], MOON_SKY_RISE[1], elevation),
 		);
 	atmosphere.stars = nightfall;
+	starTurn(
+		atmosphere.starTurn,
+		heading,
+		Math.PI + starLatitude * DEGREE,
+		-angle - sunRightAscension * DEGREE,
+	);
 	if (skyModelName === 'physical') return physicalDay(hour, atmosphere, elevation, out);
 	fillAir(AIR_DAY, SKY_SUN, sky.turbidity, sky.rayleigh, sky.mieCoefficient);
 	const moonSky = elevation < 0 && nightfall < 1;
@@ -427,6 +458,7 @@ export function emptyTimeOfDay(): TimeOfDay {
 			moonPosition: [0, 0, 0],
 			moonIntensity: 0,
 			stars: 0,
+			starTurn: [0, 0, 0, 1],
 		},
 		skyIntensity: 0,
 		light: { direction: [0, 0, 0], color: [0, 0, 0], intensity: 0 },
@@ -704,6 +736,30 @@ function turn(out: Vec3, v: Vec3, angle: number): Vec3 {
 	out[1] = v[1];
 	out[2] = -s * x + c * z;
 	return out;
+}
+
+/**
+ * The quaternion that turns by `day` about the sky's pole, then tilts the pole by `tilt` about +X,
+ * then turns by `heading` about +Y, into `out`.
+ */
+function starTurn(
+	out: [number, number, number, number],
+	heading: number,
+	tilt: number,
+	day: number,
+): void {
+	const sinTilt = Math.sin(tilt / 2);
+	const cosTilt = Math.cos(tilt / 2);
+	const x = sinTilt * Math.cos(day / 2);
+	const y = -sinTilt * Math.sin(day / 2);
+	const z = cosTilt * Math.sin(day / 2);
+	const w = cosTilt * Math.cos(day / 2);
+	const s = Math.sin(heading / 2);
+	const c = Math.cos(heading / 2);
+	out[0] = c * x + s * z;
+	out[1] = c * y + s * w;
+	out[2] = c * z - s * x;
+	out[3] = c * w - s * y;
 }
 
 /** The unit direction with the heading of `v` about +Y and `degrees` of elevation, into `out`. */

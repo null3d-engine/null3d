@@ -186,6 +186,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads: 'with the first physical sky background (`atmosphere`)',
 		untilBuilt: 'The view shows the background color until the sky is built',
 	},
+	star_map: {
+		group: 'Sky and background',
+		downloads: 'with the first physical sky background with a star map (`atmosphere.starMap`)',
+		untilBuilt: 'The sky draws without stars until the map and its shaders are ready',
+	},
 	occlusion: {
 		group: 'Lights and shadows',
 		downloads: 'with the first opaque material while GPU occlusion culling runs on WebGPU',
