@@ -27,6 +27,8 @@ function fakeContext() {
 	const destroyed: string[] = [];
 	const shaders: { uniforms: Record<string, unknown> }[] = [];
 	const meshes: { mesh: { uvs: Float32Array } }[] = [];
+	/** The textures that the add-on made and has not destroyed. */
+	const textures = new Set<object>();
 	const ctx = {
 		time: { now: 0, dt: 1 / 60 },
 		scene: {
@@ -77,9 +79,15 @@ function fakeContext() {
 				};
 			},
 		},
-		textures: { fromData: () => ({ destroy() {} }) },
+		textures: {
+			fromData: () => {
+				const texture = { destroy: () => textures.delete(texture) };
+				textures.add(texture);
+				return texture;
+			},
+		},
 	};
-	return { ctx: ctx as unknown as SketchContext, buffers, destroyed, shaders, meshes };
+	return { ctx: ctx as unknown as SketchContext, buffers, destroyed, shaders, meshes, textures };
 }
 
 /** A creek 5 m wide that falls 16 m off a lip at (2, 3), running along +x. */
@@ -310,8 +318,11 @@ describe('a waterfall’s particle systems', () => {
 	});
 
 	it('removes its systems, and its sheet before the mesh and the material that it draws', async () => {
-		const { buffers, destroyed, fall } = await fallWith();
+		const { buffers, destroyed, textures, fall } = await fallWith();
+		// One picture for the puffs, and one for the drops of every emitter.
+		expect(textures.size).toBe(2);
 		fall.destroy();
+		expect(textures.size).toBe(0);
 		expect(buffers.every((record) => record.destroyed)).toBe(true);
 		expect(destroyed).toEqual(['object', 'mesh', 'material']);
 	});

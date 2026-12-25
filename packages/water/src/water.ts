@@ -791,6 +791,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			material.destroy();
 			junctionMap.destroy();
 			if (ownFoam) foamMap.destroy();
+			// The settings of still air belong to every water that no wind moves.
+			if (wind) airSettings.destroy();
 		},
 	};
 }

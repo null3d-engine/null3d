@@ -4,7 +4,7 @@
 // time alone, so the CPU does no work for it in a frame. The spray and the mist are particle
 // systems of the particles add-on, whose particles the GPU moves from their birth and age, so a
 // frame only steps their emitters. `fall.ts` places the emitters along the fall's path.
-import type { ParticleWindField, ShaderOptions, SketchContext } from '@null3d/engine';
+import type { ParticleWindField, ShaderOptions, SketchContext, Texture } from '@null3d/engine';
 import type { ParticleSystem, ParticleSystemOptions } from '@null3d/particles';
 import {
 	APRON,
@@ -379,6 +379,8 @@ export async function createWaterfall(
 
 	const end = fallTime(sheet.drop);
 	const emitters: Emitter[] = [];
+	/** The particles' textures, which every emitter of their kind shares. */
+	const sprites: Texture[] = [];
 	const light: [number, number, number] = [MIST_LIGHT[0], MIST_LIGHT[1], MIST_LIGHT[2]];
 	// The tint over each particle's life, one light throughout, which `setLight` changes in place.
 	const tint = { colorOverLife: [light, light] };
@@ -386,8 +388,11 @@ export async function createWaterfall(
 		// The particles add-on loads with the first fall that makes spray, so a page that draws only
 		// water loads none of it.
 		const { createParticles, particleTextures } = await import('@null3d/particles');
+		const puffs = particleTextures.smoke(textures);
+		const drops = particleTextures.glow(textures);
+		sprites.push(puffs.map, drops.map);
 		const common = {
-			...particleTextures.smoke(textures),
+			...puffs,
 			blending: 'normal' as const,
 			prewarm: true,
 			colorOverLife: tint.colorOverLife,
@@ -431,7 +436,7 @@ export async function createWaterfall(
 				// born inside the column hide in it; those outside show close up as spray.
 				return {
 					...base,
-					...particleTextures.glow(textures),
+					...drops,
 					capacity: room(place.rate, DROP_LIFE),
 					direction: [0, -0.2, 1],
 					spread: 1.4,
@@ -527,6 +532,7 @@ export async function createWaterfall(
 			mesh.destroy();
 			surface.destroy();
 			material.destroy();
+			for (const sprite of sprites) sprite.destroy();
 		},
 	};
 }
