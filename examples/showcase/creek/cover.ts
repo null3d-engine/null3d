@@ -189,14 +189,14 @@ export async function createGrasses(
 const LITTER = {
 	size: 2.6,
 	depth: 1.4,
-	area: 4.4,
+	area: 7.5,
 	blown: 1.45,
 	steepest: 0.6,
 	texels: 512,
 	leaves: 420,
 } as const;
 /** The brown that a fallen leaf dries to, in linear shares, and how far the fallen leaves have turned. */
-const DRIED = { tint: [0.2, 0.105, 0.05], share: 0.4 } as const;
+const DRIED = { tint: [0.15, 0.082, 0.042], share: 0.66 } as const;
 
 /** One scatter of leaves: its middle, its turn about up, its size and its maple's color. */
 export interface Scatter {

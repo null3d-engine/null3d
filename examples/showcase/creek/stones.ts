@@ -194,10 +194,10 @@ const LIP_CLEAR = 1.2;
  */
 const LIP_STONES = {
 	stones: [
-		[-0.64, 0.42, 0.13],
-		[-0.2, 0.28, 0.055],
-		[0.24, 0.5, 0.27],
-		[0.74, 0.34, 0.14],
+		[-0.64, 0.39, 0.12],
+		[-0.2, 0.26, 0.035],
+		[0.24, 0.46, 0.235],
+		[0.74, 0.31, 0.125],
 	],
 	back: 1.15,
 	foot: 0.046,
@@ -442,13 +442,13 @@ const RAPIDS = {
 	places: 34,
 	across: 0.92,
 	breaks: 0.36,
-	links: [3, 22],
+	links: [5, 36],
 	step: 0.2,
 	radius: [0.04, 0.12],
 	reach: 0.34,
 	near: 0.9,
 	far: 0.35,
-	solid: 0.62,
+	solid: 0.8,
 } as const;
 
 /** The marks of the rapids' foam: a ragged white line at each step, and the tongues below it. */
@@ -465,7 +465,7 @@ export function rapids(): Obstacle[] {
 			const breaks = 0.5 + lines.value2(step * 1.3 + 9, across * 2.4);
 			if (breaks < RAPIDS.breaks) continue;
 			// Most of the line breaks for a short way, and a few places send a long tongue down.
-			const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next() ** 2.4));
+			const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next() ** 1.9));
 			const radius = math.lerp(RAPIDS.radius[0], RAPIDS.radius[1], next());
 			const drift = (next() - 0.5) * 0.03;
 			for (let k = 0; k < links; k++) {
@@ -480,7 +480,7 @@ export function rapids(): Obstacle[] {
 					reach: RAPIDS.reach,
 					strength: math.lerp(RAPIDS.near, RAPIDS.far, t),
 					// The water is white where it breaks, and opens into flecks down the tongue.
-					solid: RAPIDS.solid * (1 - 0.75 * t),
+					solid: RAPIDS.solid * (1 - 0.65 * t),
 				});
 			}
 		}
