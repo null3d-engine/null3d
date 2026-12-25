@@ -10,7 +10,7 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 97;
+export const SLOT_COUNT = 110;
 /** Int32 values per input event record. */
 export const INPUT_EVENT_INTS = 8;
 /** Input events the ring holds, a power of two; older unread events are overwritten. */
@@ -203,9 +203,24 @@ export function frameReached(a: number, b: number): boolean {
 
 /**
  * True when the thread that draws takes `frame` without drawing it: a frame that the sketch thread
- * recorded to let the setup's texture uploads reach the GPU at the upload budget's pace. Reads the
- * slot of the frame's parity, so a later frame of that parity never matches an earlier one's mark.
+ * recorded to let the setup's texture uploads reach the GPU at the upload budget's pace, or to build
+ * other presets' pipelines ahead. Reads the slot of the frame's parity, so a later frame of that
+ * parity never matches an earlier one's mark.
  */
 export function frameLoadsOnly(slots: Int32Array, frame: number): boolean {
 	return Atomics.load(slots, Slot.LoadFrame0 + (frame & 1)) === frame;
+}
+
+/**
+ * True when `frame` builds other presets' pipelines ahead: a load-only frame whose creates no held
+ * frame waits for. Reads the slot of the frame's parity, as `frameLoadsOnly` does.
+ */
+export function frameBuildsAhead(slots: Int32Array, frame: number): boolean {
+	return Atomics.load(slots, Slot.BuildAheadFrame0 + (frame & 1)) === frame;
+}
+
+/** The index of the preset whose pipelines `frame` builds ahead, or -1 where it builds none. */
+export function aheadPresetOf(slots: Int32Array, frame: number): number {
+	if (!frameBuildsAhead(slots, frame)) return -1;
+	return Atomics.load(slots, Slot.BuildAheadPreset0 + (frame & 1));
 }

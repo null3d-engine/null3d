@@ -107,20 +107,26 @@ const pageTrail = (page: Page): Promise<string[]> =>
  * trail. Each wait lasts `stallMs`, and a wait in which the page noted no new step throws, with the
  * trail's last steps, the page's start reading and the tests that ran beside it. A page whose work
  * takes longer on a busy machine gets the time it needs. A stuck page fails at the end of the first
- * whole wait without a new step, so at most two waits after its last one.
+ * whole wait without a new step, so at most two waits after its last one. With `limitMs`, the
+ * whole wait ends there too, so a page that notes steps without end fails within the test's own
+ * time limit, with its trail, where that limit holds `limitMs`.
  */
-export async function pageResultWhileProgressing<T>(page: Page, stallMs: number): Promise<T> {
+export async function pageResultWhileProgressing<T>(
+	page: Page,
+	stallMs: number,
+	limitMs = Number.POSITIVE_INFINITY,
+): Promise<T> {
+	const end = Date.now() + limitMs;
 	let steps = -1;
 	for (;;) {
 		try {
-			return await pageResult<T>(page, stallMs);
+			return await pageResult<T>(page, Math.min(stallMs, end - Date.now()));
 		} catch (e) {
 			if (!(e instanceof errors.TimeoutError)) throw e;
 			const trail = await pageTrail(page);
-			if (trail.length <= steps)
-				throw new Error(
-					stallMessage(trail, stallMs, (e as { calibrationMs?: number }).calibrationMs),
-				);
+			const calibrationMs = (e as { calibrationMs?: number }).calibrationMs;
+			if (trail.length <= steps) throw new Error(stallMessage(trail, stallMs, calibrationMs));
+			if (Date.now() >= end) throw new Error(stallMessage(trail, stallMs, calibrationMs, limitMs));
 			steps = trail.length;
 		}
 	}

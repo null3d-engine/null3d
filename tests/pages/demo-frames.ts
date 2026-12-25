@@ -23,7 +23,7 @@ const SECONDS = Number(params.get('seconds') ?? 5);
 const SETTLE = Number(params.get('settle') ?? 0);
 /** How long the page waits for the scene to finish loading before it measures anyway. */
 const SETTLED_WAIT_MS = 30_000;
-/** How long the page waits for the preset check to end before it measures anyway. */
+/** How long the page waits for the calibration to end before it measures anyway. */
 const CHECK_WAIT_MS = 30_000;
 /**
  * The shadow shape that the page fixes at the engine's start, for a measurement: the cascade
@@ -134,9 +134,9 @@ run('demo-frames', async () => {
 	await engine.firstFrame;
 	const bytesBeforeFirstFrame = downloadedBytes();
 	progress('the first frame drew');
-	// The preset check measures the first frames of play, and a lowering rebuilds the scene's
-	// settings. Wait for it to end, so the measure covers the preset the session runs rather than
-	// the check's frames. Where no check runs, the wait ends at once.
+	// The calibration switches the preset, which rebuilds the scene's settings. Wait for it to end,
+	// so the measure covers the preset the session runs rather than the calibration's frames. Where
+	// no calibration runs, the wait ends at once.
 	await Promise.race([
 		engine.presetChecked,
 		new Promise((resolve) => setTimeout(resolve, CHECK_WAIT_MS)),

@@ -153,8 +153,14 @@ const FOLLOW_LIMIT: f32 = 1024.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MapSky {
     /// The analytic sky, whose light frames take times `gain`: 1, or the factor that matches the
-    /// analytic sky to the physical sky that it stands in for.
-    Analytic { sky: Sky, gain: f32 },
+    /// analytic sky to the physical sky that it stands in for. A stand-in carries in `matched` the
+    /// physical sky's mean light from its sun and from its moon, which the factor and the second
+    /// sky's weight match.
+    Analytic {
+        sky: Sky,
+        gain: f32,
+        matched: Option<(f32, f32)>,
+    },
     /// The physical sky, seen from `height` kilometers above the ground.
     Physical { atmosphere: Atmosphere, height: f32 },
 }
@@ -162,7 +168,11 @@ pub enum MapSky {
 impl MapSky {
     /// The analytic sky as it is.
     pub fn analytic(sky: Sky) -> Self {
-        Self::Analytic { sky, gain: 1.0 }
+        Self::Analytic {
+            sky,
+            gain: 1.0,
+            matched: None,
+        }
     }
 
     /// The core sky's cloud coverage, cloud density, cloud elevation and cloud scale, which a
@@ -232,14 +242,37 @@ impl MapSky {
     /// clouds' pattern.
     fn compares(&self, other: &Self, turn: f32, drift: f32, clouds: f32) -> bool {
         match (self, other) {
-            (Self::Analytic { sky: a, gain: ga }, Self::Analytic { sky: b, gain: gb }) => {
+            (
+                Self::Analytic {
+                    sky: a,
+                    gain: ga,
+                    matched: ma,
+                },
+                Self::Analytic {
+                    sky: b,
+                    gain: gb,
+                    matched: mb,
+                },
+            ) => {
+                // A stand-in's factor and second sky's weight match the mean light of its clouds,
+                // which moves as they drift, and the clouds' own step governs that drift. The
+                // physical light that the two match is what a stand-in compares in their place.
+                let lights = match (ma, mb) {
+                    (Some((sa, moon_a)), Some((sb, moon_b))) => {
+                        within(*sa, *sb, drift) && within(*moon_a, *moon_b, drift)
+                    }
+                    (None, None) => {
+                        within(a.second_sky_weight, b.second_sky_weight, drift)
+                            && within(*ga, *gb, drift)
+                    }
+                    _ => false,
+                };
                 same_direction(a.sun_position, b.sun_position, turn)
                     && within(rayleigh_coefficient(a), rayleigh_coefficient(b), drift)
                     && within(a.turbidity, b.turbidity, drift)
                     && within(a.mie_coefficient, b.mie_coefficient, drift)
                     && within(a.mie_directional_g, b.mie_directional_g, drift)
-                    && within(a.second_sky_weight, b.second_sky_weight, drift)
-                    && within(*ga, *gb, drift)
+                    && lights
                     && same_clouds(a, b, drift, clouds)
                     && (a.second_sky_weight <= 0.0
                         || same_direction(a.second_sun_position, b.second_sun_position, turn))
@@ -789,6 +822,14 @@ impl SkyMaps {
         }
     }
 
+    /// True while a fill of the physical sky runs on a map: its next stages name the panorama, which
+    /// must stay on the GPU until the fill ends, whatever the frames draw meanwhile.
+    pub(crate) fn reads_panorama(&self) -> bool {
+        self.maps
+            .iter()
+            .any(|map| matches!(map.fill, Some((_, MapSky::Physical { .. }, _, _))))
+    }
+
     /// True when a map of the physical sky starts a fill in this frame once it has the panorama:
     /// a map whose texture is ready, which no fill runs on, and whose sky has moved past the step
     /// that a map draws for, or has come to rest and the map does not hold it exactly.
@@ -839,10 +880,12 @@ impl SkyMaps {
     /// with its levels, or none for a texture that is not a full sky map. A map that a sky layer
     /// drew takes the light that its own texels gave, once a capture landed: the layer's light is
     /// part of the map, so the light and the reflections hold the same sky. A map of the physical
-    /// sky follows the sky's light in every frame, between its fills too.
+    /// sky follows the sky's light in every frame, between its fills too. A map of a stand-in
+    /// takes the factor of the sky as it is now ([`SkyMaps::live_gain`]).
     pub fn light(&self, texture: Handle) -> Option<(Sh, f32)> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
-        map.following(self.reading)
+        let (sh, gain) = map.following(self.reading)?;
+        Some((sh, self.live_gain(map).unwrap_or(gain)))
     }
 
     /// The mean of `value` over the skies that the light of the map in `texture` comes from, each by
@@ -852,6 +895,26 @@ impl SkyMaps {
     pub(crate) fn mean_of(&self, texture: Handle, value: impl Fn(&MapSky) -> f32) -> Option<f32> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
         map.mean_of(value)
+    }
+
+    /// The factor of the light that frames take from `map` now, where the sky that the map shows
+    /// and the sky as it is both stand in for the physical sky: the latter's. A stand-in's texels
+    /// and diffuse light leave the factor out, so frames apply it where they read the map, one
+    /// value a frame. The factor follows the mean light of the drifting clouds, and a change of it
+    /// alone fills no map, so the light never lags it by a cloud step.
+    fn live_gain(&self, map: &SkyMap) -> Option<f32> {
+        let stands_in = |sky: &MapSky| {
+            matches!(
+                sky,
+                MapSky::Analytic {
+                    matched: Some(_),
+                    ..
+                }
+            )
+        };
+        let (shown, ..) = map.shown.as_ref()?;
+        let sky = self.sky.as_ref()?;
+        (stands_in(shown) && stands_in(sky)).then(|| sky.gain())
     }
 
     /// Forgets every map's levels after the thread that draws replaced the GPU: each map fills
@@ -1296,6 +1359,29 @@ mod tests {
         map.shown = Some((sky, None, light));
         map.reading = sky.reading(Some(&model));
         assert_eq!(map.following(map.reading), Some((light, 1.0)));
+    }
+
+    /// A stand-in's factor follows the sky at each read of its map, and a change of the factor
+    /// alone fills nothing. A map of the analytic sky that stands in for nothing keeps its own.
+    #[test]
+    fn a_stand_ins_factor_follows_the_sky_at_each_read_and_fills_nothing() {
+        let texture = Handle::from_raw(1);
+        let stand_in = |gain| MapSky::Analytic {
+            sky: Sky::default(),
+            gain,
+            matched: Some((1.0, 0.0)),
+        };
+        let mut maps = SkyMaps::default();
+        maps.add(texture, 20, 17);
+        maps.maps[0].shown = Some((stand_in(0.0623), None, sh(1.0)));
+        maps.set_sky(stand_in(0.0723));
+        assert!(
+            stand_in(0.0623).near(&stand_in(0.0723)),
+            "the factor alone fills no map"
+        );
+        assert_eq!(maps.light(texture), Some((sh(1.0), 0.0723)));
+        maps.maps[0].shown = Some((MapSky::analytic(Sky::default()), None, sh(1.0)));
+        assert_eq!(maps.light(texture), Some((sh(1.0), 1.0)));
     }
 
     /// The light that frames draw with stays the shown fill's while a refresh runs, even once the
