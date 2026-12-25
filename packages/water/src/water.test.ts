@@ -221,9 +221,29 @@ describe('the water’s waves', () => {
 			'select(material.waveAmplitude, 1.0, k >= 3u)',
 		);
 		expect(wgslFunction(surface, 'vertexOffset')).toContain('material.waveAmplitude');
-		// The view from under the water scales its waterline with the same factor.
-		expect(wgslFunction(read('underwater.wgsl'), 'surface_height')).toContain(
-			'uniforms.waveAmplitude',
+		// The view from under the water takes both waves' heights at the camera from the page, and holds
+		// the wind's wave as the surface does.
+		const under = wgslFunction(read('underwater.wgsl'), 'surface_height');
+		expect(under).toContain('uniforms.waves.x * 0.05 / w.z');
+		expect(under).toContain(
+			'var h = uniforms.level + uniforms.waves.y * sin(dot(p, vec2f(0.7, 0.3)) * 0.5 + t * 2.0 + uniforms.waves.z)',
+		);
+	});
+
+	it('lifts its vertices by the steady air that the page works out, at the page’s height for it', () => {
+		const lifted = wgslFunction(read('water.wgsl'), 'vertexOffset');
+		// The grid's air stays out, since the page cannot read it.
+		expect(lifted).toContain(
+			'let air = wind_steady(air_reading(), vec3f(place.x, WIND_FULL_HEIGHT, place.z));',
+		);
+		expect(lifted).not.toContain('air_here');
+		expect(lifted).toContain('let along = dot(air.xz, vec2f(0.919, 0.394));');
+		expect(lifted).toContain(
+			'lift += material.waveAmplitude * 0.035 * length(air) * sin(dot(input.position.xz, vec2f(0.7, 0.3)) * 0.5 + frame.time * 2.0 + along);',
+		);
+		// The rest of the time that a gust was sent comes back from the slot that the page puts it in.
+		expect(wgslFunction(read('water.wgsl'), 'air_reading')).toContain(
+			'textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w)',
 		);
 	});
 
@@ -419,6 +439,7 @@ describe('the view from under the water', () => {
 		let height = start;
 		let removed = 0;
 		const asked: number[] = [];
+		const waves = [0, 0, 0];
 		const effects: { uniforms: Record<string, unknown> }[] = [];
 		const set: Record<string, unknown> = {};
 		const water = {
@@ -429,6 +450,7 @@ describe('the view from under the water', () => {
 				out[0] = 1;
 				out[1] = 0;
 				out[2] = 0;
+				out.set(waves, 3);
 			},
 		} as unknown as Water;
 		const camera = {
@@ -470,6 +492,7 @@ describe('the view from under the water', () => {
 			view,
 			time,
 			asked,
+			waves,
 			effects,
 			set,
 			camera: camera as unknown as { fov: number; lensShift: number[] },
@@ -483,11 +506,20 @@ describe('the view from under the water', () => {
 	it('swallows each color as the options say, mirrors the bed, and leaves the bed its own caustics', () => {
 		const plain = viewAt(0.5);
 		plain.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
-		expect(plain.effects[0]?.uniforms).toMatchObject({ red: 1, green: 1, blue: 1, mirror: 0 });
+		expect(plain.effects[0]?.uniforms).toMatchObject({
+			red: 0.07,
+			green: 0.07,
+			blue: 0.07,
+			mirror: 0,
+		});
 		expect(plain.effects[0]?.uniforms.caustics).not.toEqual([0, 0, 0]);
 		const deep = viewAt(0.5, 0, { absorption: [2, 0.8, 0.7], mirror: 1, bedCaustics: 0 });
 		deep.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
-		expect(deep.effects[0]?.uniforms).toMatchObject({ red: 2, green: 0.8, blue: 0.7, mirror: 1 });
+		expect(deep.effects[0]?.uniforms).toMatchObject({ mirror: 1 });
+		const swallowed = deep.effects[0]?.uniforms as Record<'red' | 'green' | 'blue', number>;
+		expect(swallowed.red).toBeCloseTo(0.07 * 2, 9);
+		expect(swallowed.green).toBeCloseTo(0.07 * 0.8, 9);
+		expect(swallowed.blue).toBeCloseTo(0.07 * 0.7, 9);
 		expect(deep.effects[0]?.uniforms.caustics).toEqual([0, 0, 0]);
 	});
 
@@ -504,6 +536,16 @@ describe('the view from under the water', () => {
 			refuse({ absorption: absorption as unknown as [number, number, number] }).toThrow(
 				'absorption',
 			);
+	});
+
+	it('hands the waves at the camera to its effect in every frame', () => {
+		const { view, waves, effects, set } = viewAt(0.5);
+		waves.splice(0, 3, 0.2, 0.01, 1);
+		view.update([1, 1, 1], [1, 1, 1]);
+		expect(effects[0]?.uniforms.waves).toEqual([0.2, 0.01, 1]);
+		waves.splice(0, 3, 0.3, 0.02, 2);
+		view.update([1, 1, 1], [1, 1, 1]);
+		expect(set.waves).toEqual([0.3, 0.02, 2]);
 	});
 
 	it('knows the depth of the deepest trough of its long waves', () => {

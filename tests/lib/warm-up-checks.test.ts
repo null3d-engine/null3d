@@ -38,6 +38,7 @@ function result(
 		depthPrepass: tier === 'webgl2',
 		afterPipelines: 0,
 		magenta: 100,
+		firstFrameSkippedDraws: 0,
 		failures: [],
 	};
 }
@@ -186,5 +187,14 @@ describe('warmUpProblems', () => {
 		expect(warmUpProblems(result(false, 29, 'high', 'webgpu', 'cinematic'), 'webgpu')).toEqual([
 			"the object's warm-up reported the preset 'cinematic', which this check has no pipeline count for on webgpu; it needs one of low, medium, high, ultra",
 		]);
+	});
+
+	it('refuses a first frame that skipped draws, so objects in view were missing', () => {
+		const skipped = { ...result(false, 29), firstFrameSkippedDraws: 3 };
+		expect(warmUpProblems(skipped, 'webgpu')).toEqual([
+			'the first frame skipped 3 draws, so objects in view were missing',
+		]);
+		const unmeasured = { ...result(false, 29), firstFrameSkippedDraws: null };
+		expect(warmUpProblems(unmeasured, 'webgpu')).toEqual(['the page measured no first frame']);
 	});
 });

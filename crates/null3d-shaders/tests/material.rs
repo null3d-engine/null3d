@@ -832,6 +832,14 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
             "webgl2_draw_index_tone_map",
             "webgl2_draw_index_tone_map_receive_shadows",
             "webgl2_receive_shadows",
+            "webgl2_skinned_draw_index_receive_shadows_skin",
+            "webgl2_skinned_draw_index_skin",
+            "webgl2_skinned_draw_index_tone_map_receive_shadows_skin",
+            "webgl2_skinned_draw_index_tone_map_skin",
+            "webgl2_skinned_receive_shadows_skin",
+            "webgl2_skinned_skin",
+            "webgl2_skinned_tone_map_receive_shadows_skin",
+            "webgl2_skinned_tone_map_skin",
             "webgl2_tone_map",
             "webgl2_tone_map_receive_shadows",
             "webgpu",
@@ -845,6 +853,29 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
     let wgsl = built.variants["webgpu"].wgsl.as_ref().expect("WGSL");
     assert_eq!(wgsl.pipelines["main"].vertex, "vs");
     assert_eq!(wgsl.pipelines["main"].fragment, "fs");
+}
+
+#[test]
+fn a_full_shader_that_takes_the_joints_itself_has_no_builds_for_skinned_meshes() {
+    let skin = null3d_gpu::drawlist::permutation::SKIN;
+    let skinned = |source: &str| {
+        let built = compile(source).expect("the full shader builds");
+        let held = built.variants.values().any(|b| b.permutation & skin != 0);
+        assert_eq!(built.permutations & skin != 0, held);
+        held
+    };
+    assert!(skinned(FULL));
+    let own = FULL.replace(
+        "    i: InstanceIn,\n",
+        "    @location(6) joints: vec4u,\n    i: InstanceIn,\n",
+    );
+    assert!(!skinned(&own));
+    // A varying at the same location is no vertex attribute.
+    let varying = FULL.replace(
+        "@location(1) color: vec4f,\n}",
+        "@location(6) color: vec4f,\n}",
+    );
+    assert!(skinned(&varying));
 }
 
 #[test]
@@ -2196,6 +2227,10 @@ const CROWN_LIT: &str = "fn surface(input: SurfaceInput) -> Surface {
 }
 ";
 
+/// The start of the arguments that light the sun's diffuse part by the surface's own normal, as both
+/// languages write the call.
+const SUN_ON_DIFFUSE_NORMAL: &str = "diffuse_normal, to_view";
+
 #[test]
 fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
     // A material that names the field lights its diffuse and ambient by it. The template's split
@@ -2207,17 +2242,17 @@ fn the_diffuse_normal_reaches_only_the_builds_that_name_it() {
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
-    assert!(wgsl.all(|build| build.source.contains("dot(diffuse_normal, to_sun)")));
+    assert!(wgsl.all(|build| build.source.contains(SUN_ON_DIFFUSE_NORMAL)));
     let plain =
         compile_with(STRIPES, None, &[0, permutation::SKIN]).expect("the plain surface builds");
     let mut wgsl = plain
         .variants
         .values()
         .filter_map(|variant| variant.wgsl.as_ref());
-    assert!(wgsl.all(
-        |build| !build.source.contains("dot(diffuse_normal, to_sun)")
-            && !build.source.contains("ambient_light(diffuse_normal)")
-    ));
+    assert!(
+        wgsl.all(|build| !build.source.contains(SUN_ON_DIFFUSE_NORMAL)
+            && !build.source.contains("ambient_light(diffuse_normal)"))
+    );
 }
 
 /// A surface that names a normal of its own for the sky's light, as a crown bent toward the open
@@ -2285,7 +2320,7 @@ fn the_ambient_normal_reaches_only_the_builds_that_name_it() {
     assert!(!sources.is_empty());
     for (name, source) in &sources {
         assert!(source.contains("ambient_normal"), "{name}");
-        assert!(!source.contains("dot(diffuse_normal, to_sun)"), "{name}");
+        assert!(!source.contains(SUN_ON_DIFFUSE_NORMAL), "{name}");
     }
     // The WGSL lights the ambient light and the light around the surface by the field.
     let webgpu = &named.variants["webgpu"].wgsl.as_ref().expect("WGSL").source;
@@ -2314,7 +2349,7 @@ fn the_ambient_normal_joins_the_diffuse_normal() {
     );
     let built = compile_with(&both, None, &[0]).expect("the surface with both normals builds");
     let webgpu = &built.variants["webgpu"].wgsl.as_ref().expect("WGSL").source;
-    assert!(webgpu.contains("dot(diffuse_normal, to_sun)"), "{webgpu}");
+    assert!(webgpu.contains(SUN_ON_DIFFUSE_NORMAL), "{webgpu}");
     assert!(webgpu.contains("ambient_light(ambient_normal"), "{webgpu}");
     assert!(!webgpu.contains("ambient_light(diffuse_normal"), "{webgpu}");
 }
@@ -2423,6 +2458,35 @@ fn the_transmission_color_reaches_only_the_builds_that_name_it() {
     assert_eq!(build_words(&named), build_words(&plain));
     for (name, source) in shading_sources(&plain) {
         assert!(!source.contains("transmissionColor"), "{name}");
+    }
+}
+
+/// A surface whose own joints hold back the sun's light.
+const OWN_SHADE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.sunlight = 0.5;
+    return s;
+}
+";
+
+#[test]
+fn the_surfaces_own_share_of_the_sun_reaches_only_the_builds_that_name_it() {
+    let words = shading_words();
+    let named = compile_with(OWN_SHADE, None, &words).expect("the surface with own shade builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert_eq!(
+            source.contains("own_share"),
+            name.contains("receive_shadows"),
+            "{name}"
+        );
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("own_share"), "{name}");
+        assert!(!source.contains("own_sunlight"), "{name}");
     }
 }
 

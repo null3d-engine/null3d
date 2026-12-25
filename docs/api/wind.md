@@ -136,6 +136,8 @@ Beyond its box the field carries on. The box sets the detail, not the field's ex
 
 The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push.
 
+`field.steadyAt(place, out)` gives a page the steady field at a ground place: `place` holds x, z and the time, and `out` takes the air's x and z. A page uses it to follow a surface that a shader moves by the steady field, as the water does.
+
 A page's pushes and its sent gust reach readers as [Costs and limits](#costs-and-limits) says.
 
 <details>
@@ -543,6 +545,8 @@ const leaf = ctx.materials.shader({
 ```
 
 The first three vectors hold the air's steady settings. They hold the base wind's speed, heading, ground sink and seed, the gust's strength, radius, wave number and speed, and the swirl's shape. A material takes them once, and again after `setBase` or a change to the air. The fourth, `sent`, holds the gust that the page sent last: its place, its strength and the time it was sent. Give it to the material again after each `wind.gust` call. The fifth, `surge`, holds the long gusts: their strength, the time from one to the next, their hold and their turn. Give it to the material again after `setSurges`.
+
+Uniforms hold these numbers in full. A half-float texture rounds the time of a sent gust to a second or more after an hour. A reader that keeps the settings in such a texture should split that time in two. The grass and the water put a multiple of 32 s in `sent`, and the rest in the last number of `swirl`, which the field leaves free. Their shaders add the two.
 
 The pass keeps two states, so the texture is an array. `layer` names the first layer of the newest state, which `field.texture.layer` gives. Give it to the material once and again in each frame, through `setUniform`. That call takes one number and allocates nothing.
 

@@ -2997,6 +2997,14 @@ pub const MAX_WORDS: usize = (u32::MAX / 4) as usize;
 pub struct DrawList {
     words: Vec<u32>,
     limit: usize,
+    /// True when a command recorded since the last clear creates a render or compute pipeline.
+    creates: bool,
+}
+
+/// True when `header`, a command's first word, is one that creates a pipeline.
+fn creates_pipeline(header: u32) -> bool {
+    let op = header & 0xff;
+    op == Op::CreateRenderPipeline as u32 || op == Op::CreateComputePipeline as u32
 }
 
 impl DrawList {
@@ -3010,12 +3018,20 @@ impl DrawList {
         Self {
             words: Vec::with_capacity(words.min(limit)),
             limit,
+            creates: false,
         }
     }
 
     /// Forgets every recorded command, keeping the buffer.
     pub fn clear(&mut self) {
         self.words.clear();
+        self.creates = false;
+    }
+
+    /// True when a command recorded since the last clear creates a render or compute pipeline. A
+    /// truncated list may hold none and still answer true.
+    pub fn creates_pipeline(&self) -> bool {
+        self.creates
     }
 
     /// Forgets the commands recorded after the first `len` words, a length that [`DrawList::len`]
@@ -3070,6 +3086,11 @@ impl DrawList {
     pub fn append(&mut self, words: &[u32]) -> Result<(), DrawListError> {
         self.make_room(words.len())?;
         self.words.extend_from_slice(words);
+        let mut at = 0;
+        while !self.creates && at < words.len() {
+            self.creates = creates_pipeline(words[at]);
+            at += ((words[at] >> 8) as usize).max(1);
+        }
         Ok(())
     }
 
@@ -3079,6 +3100,7 @@ impl DrawList {
         self.make_room(length)?;
         self.words.push(op as u32 | ((length as u32) << 8));
         self.words.extend_from_slice(operands);
+        self.creates |= creates_pipeline(op as u32);
         Ok(())
     }
 }
