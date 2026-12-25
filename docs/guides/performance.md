@@ -105,14 +105,14 @@ In a GPU-bound test on a Mac, Firefox's WebGPU path drew 15% fewer frames at a l
 
 </details>
 
-The engine checks a WebGL2 fence at its next frame callback, so there `gpuLatencyMs` rounds up to a frame interval. In Safari, a worker that draws with WebGPU waits for the GPU at the end of each frame, so there `gpuLatencyMs` stays near one frame interval. Some GPUs, such as Apple's, work on two frames at once, so a frame's `gpuMs` can be longer than the time between completed frames.
+The engine checks a WebGL2 fence at each frame callback and, after each submit, every tenth of the time between submits up to six tenths of it, after the report delay, so there `gpuLatencyMs` rounds up to the first check that found the frame finished. `gpuLatencyMs` holds the report delay on every GPU path: the time that the news of a finish takes, which `reportDelayMs` gives. The engine measures it before its first frame with work that asks the GPU for nothing. In Safari, a worker that draws with WebGPU waits for the GPU at the end of each frame, so there `gpuLatencyMs` stays near one frame interval. Some GPUs, such as Apple's, work on two frames at once, so a frame's `gpuMs` can be longer than the time between completed frames.
 
 ## Measure fairly
 
 - Measure a production build, as your users get it. Development builds check each call's arguments. In each frame they also check every static object, and a share of the rows of static batches. In the S2 benchmark on a MacBook Pro, the check of static objects cost about 0.06 ms per frame on WebGPU. It cost 0.03 ms on WebGL2. These checks grow with the scene, so a large scene pays more.
 - Know which build a page runs. `vite build` with the null3D plugin makes a production build, and so does the CDN build's production entry, `lib/index.js`. These run as development builds: the Vite dev server, `bunx @null3d/cli shot` and `test`, and the CDN build's development entry, `lib-dev/index.js`. So does engine code built without the null3D plugin, or with no bundler at all ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 - To compare null3D with three.js, time a production build of each engine, on the same page size and the same computer.
-- Start a measurement of steady play once `engine.presetChecked` has resolved. On a first visit the preset check runs in the first frames of play. It can lower the preset inside your window ([The preset check](../concepts/quality-presets.md#the-preset-check)). `bunx @null3d/cli bench frames` waits for it.
+- Start a measurement of steady play once `engine.presetChecked` has resolved. On a first run the calibration can change the preset after the first frame, inside your window ([The calibration](../concepts/quality-presets.md#the-calibration)). `bunx @null3d/cli bench frames` waits for it.
 - Let the sketch run for several seconds before you measure, so that the browser has optimized your per-frame code.
 - Keep the page visible, the screen unlocked and the display awake. Safari stops running a page while a Mac is locked.
 - Compare runs at the same display refresh rate. `refreshHz` records it with each measurement. Runs at 120 and at 144 frames per second differed by about 10% for both engines.
@@ -596,7 +596,7 @@ The engine starts one job worker for each logical core that the browser reports,
 ## Related pages
 
 - [The AAA look](aaa-look.md): the techniques to keep on while you remove other cost.
-- [Quality presets](../concepts/quality-presets.md): the presets, the preset check and the frame-budget governor.
+- [Quality presets](../concepts/quality-presets.md): the presets, the calibration and the frame-budget governor.
 - [Stats API](../api/stats.md): the stats overlay and frame measurement.
 - [Phones and tablets](phones.md): the budgets and tests on a phone.
 - [A fast start](start-time.md): the pipelines and the first frame.

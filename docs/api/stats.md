@@ -73,7 +73,7 @@ The overlay updates every tab on each refresh, so a tab shows current figures th
 
 ### The target
 
-The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the preset check and the quality governor defend. It is the display's refresh rate, at most 60 frames a second, unless the page's `targetFps` option asks for more. The `?fps=` switch caps it too. The engine still draws at the display's full rate when the GPU allows it.
+The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the calibration and the quality governor defend. It is the display's refresh rate, at most 60 frames a second, unless the page's `targetFps` option asks for more. The `?fps=` switch caps it too. The engine still draws at the display's full rate when the GPU allows it.
 
 So on a 120 Hz display the card reads `120 Hz ≥60 fps · 16.7 ms`: the engine draws up to 120 frames per second and defends 60. With `targetFps: 'display'`, the same card reads `120 fps · 8.3 ms`.
 
@@ -103,7 +103,7 @@ The engine starts job workers only as the work grows, so a small scene shows no 
 
 A work bar's parts are blue for your code, purple for the engine's work, and green for the GPU. The memory bar keeps those meanings: purple for the engine's memory, green for the GPU's textures and buffers, and blue for the page's JavaScript heap.
 
-A work bar's time is green below 80% of the target's interval, amber up to the interval, and red past it. The ring gauge in the header fills with the frame rate as a share of the target. It is green from 90% of the target, the share that a preset must hold in the preset check. It is amber from 75%, and red below. The timing is in [frame-target.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/frame-target.ts).
+A work bar's time is green below 80% of the target's interval, amber up to the interval, and red past it. The ring gauge in the header fills with the frame rate as a share of the target. It is green from 90% of the target, the share that a preset must hold in the calibration. It is amber from 75%, and red below. The timing is in [frame-target.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/frame-target.ts).
 
 <details>
 <summary>Technical details: the overlay's layout and keyboard use</summary>

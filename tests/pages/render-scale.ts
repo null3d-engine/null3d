@@ -26,7 +26,7 @@ run('render-scale', async () => {
 	const engine = await createEngine({
 		canvas,
 		sketch,
-		// A named preset skips the preset check, whose choice follows the machine's speed. A fast
+		// A named preset skips the calibration, whose choice follows the machine's speed. A fast
 		// desktop ends at Ultra, whose render scale never leaves the whole canvas in play, so its
 		// first lower scale makes the upscale's objects.
 		preset: 'medium',
