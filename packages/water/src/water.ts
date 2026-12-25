@@ -209,8 +209,8 @@ export interface WaterOptions {
 	/**
 	 * The camera that the reflection follows. While it moves or turns, the reflection draws in every
 	 * frame, so a moving view never shows a mirror of an older one; a still camera keeps the cadence
-	 * that the preset and the frame-budget governor give. While all of the water lies outside its view
-	 * the reflection does not draw. Without a camera the reflection keeps that cadence whether the
+	 * that the preset and the frame-budget governor give. While the canvas shows it and all of the
+	 * water lies outside its view, the reflection does not draw. Without a camera the reflection keeps that cadence whether the
 	 * view moves or not.
 	 */
 	readonly camera?: Camera;
@@ -684,7 +684,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const seen = camera
 		? boxesInView(
 				camera,
-				ctx.engine,
+				ctx,
 				surfaceBoxes(arrays, WAVE_ROOM * waveAmplitude * Math.max(1, ripple)),
 			)
 		: undefined;

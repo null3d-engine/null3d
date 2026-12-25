@@ -84,6 +84,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 			},
 		},
 		scene: {
+			shownCamera: undefined as unknown,
 			createMesh: (options: { mesh: unknown }) => {
 				meshes.push(options.mesh as MeshArrays);
 				// The sea moves its mesh about the camera, and hides it on request.
@@ -198,6 +199,11 @@ function fakeCamera(): {
 	};
 }
 
+/** Makes the canvas show `camera`, as `scene.setActiveCamera` does. */
+function show(context: ReturnType<typeof fakeContext>, camera: unknown): void {
+	(context.ctx.scene as unknown as { shownCamera: unknown }).shownCamera = camera;
+}
+
 /** A number as a half float holds it, for numbers that are not tiny. */
 function half(value: number): number {
 	if (value === 0) return 0;
@@ -299,6 +305,7 @@ describe('the reflection cadence', () => {
 	it('draws no reflection while the water lies outside the view, and draws it in the first frame that shows the water', () => {
 		const context = fakeContext('high');
 		const camera = fakeCamera();
+		show(context, camera);
 		const water = waterOn(context, { camera: camera as unknown as Camera });
 		const last = () => context.passEvery.at(-1)?.[1] as number;
 		// The river lies ahead of a camera that looks down minus z from behind it.
@@ -329,6 +336,7 @@ describe('the reflection cadence', () => {
 	it('draws the reflection some frames before a turn brings the water into view', () => {
 		const context = fakeContext('high');
 		const camera = fakeCamera();
+		show(context, camera);
 		const water = waterOn(context, { camera: camera as unknown as Camera });
 		camera.to(5, 1, 60);
 		const step = 0.03;
@@ -349,9 +357,28 @@ describe('the reflection cadence', () => {
 		water.destroy();
 	});
 
+	it('keeps drawing the reflection while the canvas shows another camera than the one it follows', () => {
+		const context = fakeContext('high');
+		const camera = fakeCamera();
+		show(context, camera);
+		const water = waterOn(context, { camera: camera as unknown as Camera });
+		const last = () => context.passEvery.at(-1)?.[1] as number;
+		camera.to(5, 1, 20);
+		camera.turnTo(Math.PI);
+		water.update();
+		water.update();
+		expect(last()).toBeGreaterThan(1e6);
+		// The canvas changes to a camera that may well see the water.
+		show(context, fakeCamera());
+		water.update();
+		expect(last()).toBe(1);
+		water.destroy();
+	});
+
 	it('keeps drawing the reflection where it cannot tell what the camera sees', () => {
 		const context = fakeContext('high');
 		const camera = fakeCamera();
+		show(context, camera);
 		camera.parentObject = {};
 		const water = waterOn(context, { camera: camera as unknown as Camera });
 		camera.to(5, 1, 20);
