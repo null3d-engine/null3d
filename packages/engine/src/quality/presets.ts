@@ -897,6 +897,25 @@ export function presetValue<K extends QualitySettingName>(
 const CAPPED_MIN_PIXEL_RATIO = 1;
 
 /**
+ * The key of the preset that add-on features follow while the engine builds another preset's
+ * shaders ahead, apart from the preset that runs. The sketch's own change handlers never hear of
+ * it, and nothing draws with it: the frames that build ahead draw nothing. The key is a registered
+ * symbol, so every copy of this module that a bundle holds gives the same key: a built page's
+ * sketch worker and the code that its add-ons import can each hold one.
+ */
+export const BUILD_AHEAD = Symbol.for('null3d.buildAhead');
+
+/**
+ * The preset that add-on features build ahead for, and the feature hosts that follow it and each
+ * step of the calibration.
+ */
+export interface BuildAhead {
+	/** The other preset, or undefined while the features follow the preset that runs. */
+	preset: QualityPreset | undefined;
+	readonly hosts: Set<() => void>;
+}
+
+/**
  * The `minPixelRatio` of a page or a sketch that names none, where it set the pixel ratio cap to
  * `cap`, or to no cap of its own with undefined. A cap below the preset's has already taken the
  * pixels that the author means to give up. A render scale on top of it would draw fewer than one

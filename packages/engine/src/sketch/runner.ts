@@ -64,6 +64,7 @@ import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import type { PresetCheck, RoomReading } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
+	BUILD_AHEAD,
 	lowestTierCuts,
 	lowestTierSettings,
 	presetIndex,
@@ -168,7 +169,6 @@ import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
 import type { CheckHost, PlayReading } from './preset-check';
 import {
-	BUILD_AHEAD,
 	type QualityStart,
 	type QualityUpdate,
 	RESTART_CHANGE,

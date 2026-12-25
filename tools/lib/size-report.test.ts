@@ -574,6 +574,25 @@ describe('checkStartFiles', () => {
 		);
 	});
 
+	it('refuses a module that only the sketch uses in a file of the start that does not run it', () => {
+		const runner = built('runner-R1.js', ['sketch/runner.ts', 'sketch/quality.ts']);
+		const parts = new Map([...found, ['page-sketch-runner.js', runner]]);
+		const start = ['page.js', 'page-text.js', 'page-deep.js'];
+		// The runner's own file, which the start loads where the sketch runs on the page, may hold it.
+		expect(
+			checkStartFiles([...files, runner], parts, mode([...start, 'page-sketch-runner.js'])),
+		).toEqual([]);
+		// A value that the page's start imports brings the module into the page's own file.
+		const hoisted = built('src-A1.js', ['page/engine.ts', 'quality/budget.ts'], page.text);
+		expect(() =>
+			checkStartFiles(
+				[hoisted, text, deep],
+				new Map([...found, ['page.js', hoisted]]),
+				mode(start),
+			),
+		).toThrow(/quality\/budget\.ts in page\.js \(src-A1\.js\) in pipelined/);
+	});
+
 	it('refuses a file that the report does not know, which may hold engine code', () => {
 		const glued = built('src-A1.js', ['page/engine.ts'], 'import{_}from"./null3d-G1.js"');
 		expect(() =>

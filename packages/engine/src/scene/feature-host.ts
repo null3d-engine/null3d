@@ -9,11 +9,11 @@
 // changes, never in a frame.
 
 import { EngineError } from '../errors/engine-error';
-import { presetIndex, type QualityPreset } from '../quality/presets';
+import { BUILD_AHEAD, type BuildAhead, presetIndex, type QualityPreset } from '../quality/presets';
 import { DEV } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, type FeatureStatsMessage } from '../shared/feature-stats';
 import type { Tier } from '../shared/tier';
-import { BUILD_AHEAD, type BuildAhead, type Quality, type QualityBudget } from '../sketch/quality';
+import type { Quality, QualityBudget } from '../sketch/quality';
 import { registerAddonDebugView, unregisterAddonDebugView } from './addon-debug-views';
 import {
 	type FeatureDescription,

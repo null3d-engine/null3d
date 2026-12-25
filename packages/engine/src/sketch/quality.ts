@@ -12,6 +12,8 @@ import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
 import type { CalibrationTiming, KnownSwitches, PresetCheck } from '../quality/check';
 import {
+	BUILD_AHEAD,
+	type BuildAhead,
 	capTextureMemory,
 	checkSettings,
 	defaultMinPixelRatio,
@@ -464,25 +466,6 @@ export class GameBudgets {
 }
 
 /** No change since the frame that last asked. */
-/**
- * The key of the preset that add-on features follow while the engine builds another preset's
- * shaders ahead, apart from the preset that runs. The sketch's own change handlers never hear of
- * it, and nothing draws with it: the frames that build ahead draw nothing. The key is a registered
- * symbol, so every copy of this module that a bundle holds gives the same key: a built page's
- * sketch worker and the code that its add-ons import can each hold one.
- */
-export const BUILD_AHEAD = Symbol.for('null3d.buildAhead');
-
-/**
- * The preset that add-on features build ahead for, and the feature hosts that follow it and each
- * step of the calibration.
- */
-export interface BuildAhead {
-	/** The other preset, or undefined while the features follow the preset that runs. */
-	preset: QualityPreset | undefined;
-	readonly hosts: Set<() => void>;
-}
-
 export const NO_CHANGE = 0;
 /** A change of settings that apply during play, which the change handlers hear of. */
 export const LIVE_CHANGE = 1;

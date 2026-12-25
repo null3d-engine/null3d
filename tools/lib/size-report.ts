@@ -1190,22 +1190,36 @@ const importedAtOnce = (text: string): string[] =>
 const BUNDLER_HELPER = /^(?:rolldown-runtime|preload-helper)-/;
 
 /**
+ * The modules that only the sketch's runner uses: the quality object that a sketch reads, and the
+ * budgets behind it. A start may hold them only in the files that run the sketch. A module of the
+ * page's start that imports a value from one of them brings the whole module into the start, even
+ * where the bundler drops the importer itself, so the check finds such a value at the build.
+ */
+export const SKETCH_ONLY_MODULES: readonly string[] = ['sketch/quality.ts', 'quality/budget.ts'];
+
+/** The parts that run the sketch, which alone may hold the modules that only the sketch uses. */
+const SKETCH_PARTS: ReadonlySet<string> = new Set(['sketch-worker.js', 'page-sketch-runner.js']);
+
+/**
  * Follows the imports of the files that each thread mode's download counts, and throws when one of
  * them loads a file that the download leaves out: every file that a start imports at once arrives
  * before the first frame. Returns the names of the bundler's own helper files that the starts load,
  * which no budget counts. Any other file that the report does not know stops the check too, since
  * it may hold engine code. A shared part that no other file of the start imports at once stops it
- * as well, since the download would count a file that loads later.
+ * as well, since the download would count a file that loads later. So does a module that only the
+ * sketch uses (`sketchOnly`) in a file of the start that does not run the sketch.
  */
 export function checkStartFiles(
 	files: readonly BuiltFile[],
 	found: ReadonlyMap<string, BuiltFile>,
 	downloads: readonly Download[] = DOWNLOADS,
+	sketchOnly: readonly string[] = SKETCH_ONLY_MODULES,
 ): string[] {
 	const byName = new Map(files.map((file) => [file.file, file]));
 	const partOf = new Map([...found].map(([part, file]) => [file.file, part]));
 	const problems = new Map<string, string[]>();
 	const unused = new Map<string, string[]>();
+	const misplaced = new Map<string, string[]>();
 	const helpers = new Set<string>();
 	const imports = new Map<string, string[]>();
 	/** The files that a file imports at once, read from its text the first time only. */
@@ -1228,6 +1242,13 @@ export function checkStartFiles(
 		const loaded = new Set(counted.filter((name) => !sharedFiles.has(name)));
 		for (const name of loaded) for (const next of importsOf(name)) loaded.add(next);
 		for (const name of sharedFiles) if (!loaded.has(name)) note(unused, name, mode);
+		for (const name of counted) {
+			if (SKETCH_PARTS.has(partOf.get(name) ?? '')) continue;
+			const sources = byName.get(name)?.sources ?? [];
+			for (const module of sketchOnly)
+				if (sources.includes(posix.join(ENGINE_SOURCE, module)))
+					note(misplaced, `${module} in ${partOf.get(name) ?? name} (${name})`, mode);
+		}
 		for (const name of counted) loaded.delete(name);
 		for (const name of loaded) {
 			if (BUNDLER_HELPER.test(name)) helpers.add(name);
@@ -1245,6 +1266,10 @@ export function checkStartFiles(
 	if (unused.size > 0)
 		throw new Error(
 			`the start's size counts shared files that no file of the start imports at once: ${listed(unused)}. Take each out of SHARED_START_PARTS in tools/lib/size-report.ts`,
+		);
+	if (misplaced.size > 0)
+		throw new Error(
+			`the start holds modules that only the sketch uses outside the files that run it: ${[...misplaced].map(([where, modes]) => `${where} in ${[...new Set(modes)].join('; ')}`).join(', ')}. A module of the start imports a value from one of them: move that value to a module that the start loads already`,
 		);
 	return [...helpers].sort();
 }
