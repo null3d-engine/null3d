@@ -289,6 +289,17 @@ impl From<DrawListError> for RecordError {
     }
 }
 
+/// The words that every index list has room for from the start, or all that its layout could list if
+/// that is less. So a small list takes no memory in play when its view sees a little more.
+pub(crate) const SHORT_LIST: u32 = 4096;
+
+/// The error of a list or table that memory could not grow for.
+pub(crate) fn out_of_memory(error: TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
+    }
+}
+
 /// What one frame of the scene looks like to a builder.
 pub struct FrameInput<'a> {
     /// The frame number, counting from 1.
