@@ -64,7 +64,8 @@ export interface TerrainMapsOptions {
 
 /**
  * The packed maps of a ground's layers, for the `maps` option of `createTerrain`. `terrainMaps`
- * makes them, and two textures of several layers that you packed yourself serve as well.
+ * makes them, and two textures that you packed yourself, with one layer for each layer of the
+ * ground, serve as well.
  *
  * @category api/terrain
  */
@@ -324,8 +325,7 @@ export function terrainMaps(
 			`terrainMaps() got the size ${size}, which is not a whole number from 4 to ${textures.maxSize}.`,
 		);
 	const bytes = size * size * 4;
-	// A texture of one layer is a plain texture, and the ground's material reads a texture array.
-	const depth = Math.max(layers.length, 2);
+	const depth = layers.length;
 	const color = new Uint8Array(bytes * depth);
 	const surface = new Uint8Array(bytes * depth);
 	// One reader serves every image, and maps with no image open none.

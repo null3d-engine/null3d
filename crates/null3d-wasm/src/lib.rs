@@ -4035,7 +4035,8 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 }
 
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
-// may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
+// may upload, the largest anisotropy, an upload of every waiting image in the next frame, or a
+// texture that a shader reads as a texture array.
 /// Changes one of the texture store's settings.
 #[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
@@ -4048,6 +4049,12 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
                 textures.set_memory_budget(u64::from(value) * 1024)
             }
             texture_option::KEEP_COPIES => textures.set_keep_copies(value != 0),
+            texture_option::READ_AS_ARRAY => {
+                match textures.read_as_array(Handle::from_raw(value)) {
+                    Ok(moved) => e.structure_changed |= moved,
+                    Err(error) => return texture_failure(error),
+                }
+            }
             _ => textures.upload_all_next_frame(),
         }
         0
