@@ -24,9 +24,10 @@
 // Below the whole render scale the frame draws a corner of targets as large as the canvas: their
 // first rows on WebGPU, and their last rows on WebGL2, whose rows count from the bottom.
 //
-// The phone path reads one depth sample, samples the history with four taps, and skips the opaque
-// comparison and the brightness weighting, so a device whose speed picked the Low preset pays less
-// per pixel. It draws the same picture, a little softer.
+// The phone path reads one depth sample of the pixel where the full path takes the nearest of
+// several, samples the history with four taps, and skips the opaque comparison and the brightness
+// weighting, so a device whose speed picked the Low preset pays less per pixel. Both paths also
+// read one depth sample of each neighbor. It draws the same picture, a little softer.
 #import null3d::color::{limit_hdr}
 #import null3d::fullscreen::{triangle}
 #import null3d::temporal::{TemporalBox, temporal_rgb, temporal_weight, temporal_widen, temporal_ycocg}
@@ -234,9 +235,9 @@ fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let phone = block.parity.w > 0.5;
     var history_weight = block.settings.x;
     var history = current;
-    // The history averages frames whose sub-pixel shifts cancel, so each of its pixels holds the
-    // light around its middle, whatever the shift of the frame that wrote it last. The lookup
-    // therefore goes from this pixel's middle to where that point lay, without either frame's shift.
+    // The history averages frames whose sub-pixel shifts nearly cancel, so each of its pixels
+    // holds the light close to its middle, whatever the shift of the frame that wrote it last. The
+    // lookup therefore goes from this pixel's middle to where that point lay, without either frame's shift.
     let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let last = block.reproject * vec4f(ndc, depth, 1.0);
     if (block.settings.y < 0.5 && last.w > 1e-6) {
