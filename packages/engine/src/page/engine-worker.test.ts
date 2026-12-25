@@ -2,17 +2,22 @@
 // reports, or that ends it, reaches the page's failure handler, and a stop waits for the worker's
 // answer. A request that the worker never answers fails once its wait has taken longer than the
 // limit, so that a thread that stopped taking messages gives the page a named error.
-import { beforeEach, expect, test } from 'bun:test';
+import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { otherVersion } from '../../../../tests/lib/other-version.ts';
 import type { EngineError } from '../errors/engine-error';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import {
+	missingVariantWarning,
+	receiveMissingVariants,
+	reportMissingVariant,
+} from '../gpu/variants';
 import { refusalText } from '../render/loss';
 import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
 import { Slot } from '../shared/control';
 import { SETUP_STARTED } from '../shared/texture-progress';
 import { VERSION } from '../shared/version';
-import type { WorkerReply } from '../workers/protocol';
+import { relayMissingVariants, type WorkerReply } from '../workers/protocol';
 import { EngineWorker, RETRY_REPLY_MS, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
@@ -710,4 +715,34 @@ test('a lost GPU reaches the page with the thread, the reason and the facts', ()
 	const facts = { cause: 'too-heavy', losses: 2, milliseconds: 2030 } as const;
 	fake.reply({ type: 'lost', role: 'render', reason: 'GPU hang', facts });
 	expect(lost).toEqual([['the render worker', 'GPU hang', facts]]);
+});
+
+test("a worker's missing variants reach the console, once for each shader that takes the joints", () => {
+	const { reply } = unstarted();
+	const page = globalThis as { __null3dMissingWords?: number[]; postMessage?: unknown };
+	const { postMessage } = page;
+	page.postMessage = (message: WorkerReply) => reply(message);
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		for (const role of ['sketch', 'render'] as const) {
+			relayMissingVariants(role);
+			reportMissingVariant('custom material 40', 0x40, true);
+			reportMissingVariant('custom material 41', 0x40, true);
+			reportMissingVariant('custom material 41', 0x42, true);
+			reportMissingVariant('engine template 7', 0x40);
+			reportMissingVariant('engine template 8', 0x40);
+		}
+		const said = warn.mock.calls.map(([text]) => String(text));
+		expect(said).toEqual([
+			missingVariantWarning('custom material 40', 0x40, true),
+			missingVariantWarning('custom material 41', 0x40, true),
+			missingVariantWarning('engine template 7', 0x40, false),
+		]);
+		expect(page.__null3dMissingWords).toContain(0x40);
+	} finally {
+		warn.mockRestore();
+		receiveMissingVariants();
+		page.postMessage = postMessage;
+		delete page.__null3dMissingWords;
+	}
 });

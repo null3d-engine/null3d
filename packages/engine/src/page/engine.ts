@@ -1005,12 +1005,17 @@ let warnedSwitches = false;
 /** The words that the loaded shader set lacks on this page, for a production build's check. */
 const missingWords = new Set<number>();
 
+/** What the page has warned of already: a missing word, or the shader that must change. */
+const missingCauses = new Set<number | string>();
+
 /**
- * Publishes a word that the loaded shader set lacks, once per word, and warns. A production
- * build's check reads `window.__null3dMissingWords`, which also holds the words in a release.
+ * Publishes a word that the loaded shader set lacks, and warns: once per word, or once for each
+ * shader that takes the joints itself, as each needs a change of its own. A production build's check reads `window.__null3dMissingWords`, which also holds the words in a release.
  */
 function publishMissingWord(pipeline: string, word: number, joints: boolean): void {
-	if (missingWords.has(word)) return;
+	const cause = joints ? pipeline : word;
+	if (missingCauses.has(cause)) return;
+	missingCauses.add(cause);
 	missingWords.add(word);
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
 		(a, b) => a - b,

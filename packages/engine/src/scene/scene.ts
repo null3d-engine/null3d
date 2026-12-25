@@ -1899,7 +1899,7 @@ export class Mesh extends Object3D {
 		if (material !== this.material) this.scene.lightingEdits++;
 		this.material = material;
 		mesh?.drawnWith(material, counted ? 0 : 1, 'setMaterial');
-		if (DEV) this.scene.warnOfRestShape(this);
+		this.scene.warnOfRestShape(this);
 	}
 
 	/**
@@ -4685,7 +4685,7 @@ export class Scene implements ViewHolder {
 		this.morphView();
 		if (weights)
 			for (let k = 0; k < count; k++) this.morphTable[mesh.morphFirst + k] = weights[k] ?? 0;
-		if (DEV) this.warnOfRestShape(mesh);
+		this.warnOfRestShape(mesh);
 		return block;
 	}
 
@@ -4695,6 +4695,7 @@ export class Scene implements ViewHolder {
 	 * and its WGSL cannot read the weights, so the mesh keeps its shape at rest.
 	 */
 	warnOfRestShape(mesh: Mesh): void {
+		if (!DEV) return;
 		const { material } = mesh;
 		if (!this.webgl2 || mesh.morphCount === 0 || !material) return;
 		if (material.shading < C.SHADING_CUSTOM_FIRST || this.restShapes?.has(material)) return;

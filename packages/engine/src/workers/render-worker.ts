@@ -7,7 +7,6 @@
 import { DEV } from '../errors/checks';
 import { messageOf } from '../errors/message';
 import {
-	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
@@ -23,6 +22,7 @@ import { DrawingHost } from './drawing-host';
 import {
 	type RendererRequest,
 	type RenderWorkerInit,
+	relayMissingVariants,
 	replyToPage,
 	replyWithCapture,
 	type ShaderPreload,
@@ -70,9 +70,7 @@ startWorker(
 					recordPermutations((word) =>
 						replyToPage({ type: 'recorded-word', role: 'render', word }),
 					);
-				receiveMissingVariants((pipeline, word, joints) =>
-					replyToPage({ type: 'missing-word', role: 'render', pipeline, word, joints }),
-				);
+				relayMissingVariants('render');
 				receiveUnavailableShaders((pipeline, reason) =>
 					replyToPage({ type: 'unavailable-shader', role: 'render', pipeline, reason }),
 				);
