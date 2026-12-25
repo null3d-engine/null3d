@@ -14,9 +14,11 @@ export interface LostDraw {
 
 /**
  * What the engine says when it draws without something: a shader that the build's list lacks, a
- * shader file that did not load, or a mesh that WebGL2 cannot animate.
+ * shader file that did not load, or a mesh that WebGL2 cannot animate. The file of the debug lines
+ * has an error of its own.
  */
-const LOST = /^null3D: .*(?:draws without it\b|the mesh stays out of the picture)/s;
+const LOST =
+	/^null3D: .*(?:draws without it\b|the mesh stays out of the picture)|E1451: the shader file of the debug drawing 'debug_lines'/s;
 
 /** True for a console message that says that the engine left something out of the picture. */
 export const saysLostDraw = (text: string): boolean => LOST.test(text);
@@ -32,26 +34,37 @@ export function lostDrawProblems(lost: readonly LostDraw[]): string[] {
 	return [...new Set(lost.map(({ page, text }) => `the picture of ${page} lacks a draw. ${text}`))];
 }
 
+/** Words that stand in the messages of every shader, so they name none. */
+const COMMON = 'null3D: the engine draws without it';
+
 /**
- * The messages that a test did not say it expects. A test names the ones that it causes on purpose
- * by a part of their text.
+ * What is wrong with the messages of a test that causes some on purpose, and names each by a part of
+ * its text: every other message, each named one that did not come, and each part that would hide
+ * every message.
  */
-export function unexpectedLostDraws(
-	lost: readonly LostDraw[],
-	expected: readonly string[],
-): LostDraw[] {
-	return lost.filter(({ text }) => !expected.some((part) => text.includes(part)));
+function unexpectedProblems(lost: readonly LostDraw[], expected: readonly string[]): string[] {
+	const named = (part: string) => !COMMON.includes(part.trim());
+	const parts = expected.filter(named);
+	return [
+		...lostDrawProblems(lost.filter(({ text }) => !parts.some((part) => text.includes(part)))),
+		...parts
+			.filter((part) => !lost.some(({ text }) => text.includes(part)))
+			.map((part) => `no page gave the message that the test expects: ${part}`),
+		...expected
+			.filter((part) => !named(part))
+			.map((part) => `expectedLostDraws holds ${JSON.stringify(part)}, which names no shader`),
+	];
 }
 
-/** The error of a test whose pages drew without something, or undefined when none did. */
+/** The error of a test whose pages drew without something that it did not name, or undefined. */
 export function lostDrawError(
 	lost: readonly LostDraw[],
 	expected: readonly string[] = [],
 ): Error | undefined {
-	const problems = lostDrawProblems(unexpectedLostDraws(lost, expected));
+	const problems = unexpectedProblems(lost, expected);
 	if (problems.length === 0) return undefined;
 	return new Error(
-		`${problems.join('\n')}\nThis run's shaders come from a list that is too short for the page (NULL3D_SHADER_PERMUTATIONS), or a file did not arrive. Build with the full set, as .dev/image-tests.md says under "Shaders that a run lacks". A test that causes the message on purpose names a part of it: test.use({ expectedLostDraws: ['...'] }).`,
+		`${problems.join('\n')}\nWhen a page lacks a draw, this run's shader list is too short for it (NULL3D_SHADER_PERMUTATIONS), or a file did not arrive. Build with the full set, as .dev/image-tests.md says under "Shaders that a run lacks". A test that causes the message on purpose names a part of it: test.use({ expectedLostDraws: ['...'] }).`,
 	);
 }
 
