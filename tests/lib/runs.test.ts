@@ -14,6 +14,7 @@ import {
 	loadsPrebuilt,
 	parseArgs,
 	planItems,
+	planShards,
 	QuietRecovery,
 	summaryLine,
 } from '../real-browsers.ts';
@@ -70,7 +71,7 @@ import {
 	repeatItems,
 	rerunsInNewTab,
 	runName,
-	shardItems,
+	splitItems,
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
@@ -679,7 +680,7 @@ describe('QuietRecovery', () => {
 	});
 });
 
-describe('shardItems', () => {
+describe('splitItems', () => {
 	/** A plan item whose check lists the items it needs. */
 	const item = (id: string, needs: string[] = []) => ({
 		id,
@@ -693,7 +694,7 @@ describe('shardItems', () => {
 		index: number,
 		count: number,
 		seconds: (planItem: { id: string }) => number = () => 1,
-	) => shardItems(plan, { index, count }, needsOf, seconds).map(({ id }) => id);
+	) => splitItems(plan, count, needsOf, seconds)[index - 1]?.map(({ id }) => id);
 
 	it('reads a shard written as <i>/<n>', () => {
 		expect(readShard('2/3')).toEqual({ index: 2, count: 3 });
@@ -1095,14 +1096,10 @@ describe('the checks plan', () => {
 		]);
 	});
 
-	/** The checks plan's shards in CI's Safari, as `--shard <i>/<count>` gives each. */
+	/** The checks plan's shards in CI's Safari. */
 	const shardsOf = (count: number, extra: readonly string[] = []) =>
-		Array.from(
-			{ length: count },
-			(_, i) =>
-				planItems(
-					parseArgs(['--shaders', 'sampled', ...extra, '--shard', `${i + 1}/${count}`, 'Safari']),
-				) ?? [],
+		(planShards(parseArgs(['--shaders', 'sampled', ...extra, 'Safari']), count) ?? []).map(
+			(shard) => shard ?? [],
 		);
 	const sampled = checksPlan({ shaders: 'sampled' });
 	const secondsOf = (shard: { id: string }[]) =>
@@ -1114,6 +1111,17 @@ describe('the checks plan', () => {
 		for (const count of [2, 3, 4, 5]) {
 			const shards = shardsOf(count);
 			for (const shard of shards) expect(shard[0]?.id).toBe('capabilities');
+			// A job asks for its own shard by number, and gets the same items.
+			for (const [at, shard] of shards.entries()) {
+				const asked = parseArgs([
+					'--shaders',
+					'sampled',
+					'--shard',
+					`${at + 1}/${count}`,
+					'Safari',
+				]);
+				expect(planItems(asked)).toEqual(shard);
+			}
 			const once = [shards[0] ?? [], ...shards.slice(1).map((shard) => shard.slice(1))];
 			expect(ids(once.flat())).toEqual(ids(sampled));
 			// The longest group is the shaders page's parts; each later shard adds the capabilities
@@ -1176,13 +1184,11 @@ describe('the checks plan', () => {
 		const minutes = shardsOf(count, ['--prebuilt', 'none']).map((shard) => secondsOf(shard) / 60);
 		expect(Math.max(...minutes)).toBeLessThanOrEqual(10);
 		// Firefox compiles every build of the shaders page, by its own measured times.
-		const firefox = Array.from(
-			{ length: firefoxCount },
-			(_, i) =>
-				planItems(
-					parseArgs(['--prebuilt', 'none', '--shard', `${i + 1}/${firefoxCount}`, 'Firefox']),
-				) ?? [],
-		).map((shard) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60);
+		const firefox = (
+			planShards(parseArgs(['--prebuilt', 'none', 'Firefox']), firefoxCount) ?? []
+		).map(
+			(shard = []) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60,
+		);
 		expect(Math.max(...firefox)).toBeLessThanOrEqual(10);
 	});
 
