@@ -82,9 +82,14 @@ fn the_mask_entry_of_a_cutting_build_drops_what_the_shading_drops() {
                     1,
                     "{entry} {name}: {fragment}"
                 );
-                // The entry drops fragments, itself or through the cut that the shading shares.
-                let cuts = fragment.contains("discard")
-                    || function_body(source, "cut_out_share").contains("discard");
+                // The entry drops fragments, itself or through the cut and the drop command that
+                // the shading shares.
+                let drops = |body: &str| {
+                    body.contains("discard")
+                        || body.contains("drop_where(")
+                            && function_body(source, "drop_where").contains("discard")
+                };
+                let cuts = drops(fragment) || drops(function_body(source, "cut_out_share"));
                 assert!(cuts, "{entry} {name}: {fragment}");
             }
             if let Some(programs) = &variant.glsl {
