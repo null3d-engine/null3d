@@ -220,7 +220,8 @@ fn cloud_planes(
         let medium = medium_at(air, (height + layer.x) * 0.5);
         let through = exp(-medium.extinction * (plane.x * motion.z));
         let seen = dot(through, vec3f(0.2126, 0.7152, 0.0722));
-        let hidden = cloud_disc_opacity(max(cosines.x, cosines.y), plane.y);
+        let disc = cloud_disc_opacity(max(cosines.x, cosines.y), plane.y);
+        let hidden = mix(plane.y, disc, glow);
         color = mix(color, mix(haze, cloud, seen), hidden);
     }
     let through_cloud = sun_light * cloud_glow(cosines.x, 1.0 - left, sent.x, cloud_slant(d.y, sun_toward.y))

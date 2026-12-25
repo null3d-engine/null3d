@@ -18,7 +18,7 @@
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CLOUD_REFLECTANCE, CloudField, CloudLight}
 #import null3d::cloud_volume::{cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
-#import null3d::cloud_volume::{cloud_ray, cloud_stored}
+#import null3d::cloud_volume::{cloud_nears_light, cloud_ray, cloud_stored}
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
@@ -74,10 +74,9 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
     let reflectance = 1.0 / CLOUD_REFLECTANCE;
     let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
     let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
-    let sun_cos = dot(direction, values.sun.xyz);
-    let moon_cos = dot(direction, values.moon.xyz);
     // Toward a light the march goes on through a cloud that the light still shines through.
-    let toward = max(sun_cos, moon_cos) > CLOUD_GLOW_NEAR;
+    let toward =
+        max(dot(direction, values.sun.xyz), dot(direction, values.moon.xyz)) > CLOUD_GLOW_NEAR;
     let light = CloudLight(
         values.sun.xyz,
         sun_light * (LIT_SHARE * reflectance),
@@ -91,7 +90,20 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
             vec4f(values.clouds.x, values.clouds.y, values.clouds.z, values.clouds.w),
             values.cloud_place.xy,
         );
-    let clouds = cloud_march(direction, light, field, steps, start, footprint);
+    return cloud_march(direction, light, field, steps, start, footprint);
+}
+
+/// `clouds` as [`clouds_toward`] gives them toward the unit `direction`, with the glow of the sun
+/// and the moon behind them. The glow stays with its light while the clouds drift, so the draw adds
+/// it, and the history holds the clouds alone.
+fn with_glow(clouds: vec4f, direction: vec3f) -> vec4f {
+    let sun_cos = dot(direction, values.sun.xyz);
+    let moon_cos = dot(direction, values.moon.xyz);
+    if max(sun_cos, moon_cos) <= CLOUD_GLOW_NEAR {
+        return clouds;
+    }
+    let sun_light = light_at_camera(values.sun.xyz, values.sun.w);
+    let moon_light = light_at_camera(values.moon.xyz, values.moon.w);
     // The clouds fade out at the horizon, and the glow fades with them.
     let fade = cloud_horizon_fade(direction.y, values.cloud_place.x);
     let opacity = clouds.w / max(fade, 1e-4);
@@ -138,7 +150,7 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let footprint = cloud_footprint(direction);
     let start = cloud_start(vec2u(in.clip.xy), 0u);
     let clouds = clouds_toward(direction, in.steps, start, footprint);
-    return blended(clouds, direction, in.clip.xy);
+    return blended(with_glow(clouds, direction), direction, in.clip.xy);
 }
 
 @vertex
@@ -147,20 +159,24 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 }
 
 /// The camera's cloud step: this frame's march at the pixel, with this frame's start, blended into
-/// the history, or the history alone at a pixel that the frame does not march.
+/// the history, or the history alone at a pixel that the frame does not march. Clouds that come near a light
+/// march in every frame.
 @fragment
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
-    if !cloud_marches(vec2u(position.xy)) {
+    let nears = cloud_nears_light(ray.center, values.sun.xyz, values.moon.xyz);
+    let turn = cloud_marches(vec2u(position.xy));
+    if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }
     let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);
     let clouds = clouds_toward(ray.direction, u32(values.view.w), start, ray.footprint);
-    return cloud_accumulate(clouds, ray.center, position.xy);
+    return cloud_accumulate(clouds, ray.center, position.xy, turn, nears);
 }
 
 /// The camera's draw over the sky: the clouds that the cloud step left at the pixel.
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
-    return blended(cloud_stored(in.clip.xy), normalize(in.direction), in.clip.xy);
+    let direction = normalize(in.direction);
+    return blended(with_glow(cloud_stored(in.clip.xy), direction), direction, in.clip.xy);
 }

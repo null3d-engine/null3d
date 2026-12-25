@@ -21,7 +21,8 @@ fn silver_lining(cos_theta: f32) -> f32 {
 /// `through` the air's transmittance along `d` to the top of the air, and `pixel` the width of a
 /// pixel in radians. `cloud_values`, `cloud_place`, `sun` and `moon` are the block's values of
 /// those names: a copy of the whole block would copy its array of cloud layers. `glow` is 1 for a
-/// view, whose clouds glow where a light stands behind them, and 0 for a map of the sky.
+/// view, whose clouds glow where a light stands behind them and hide its disc sooner than the sky,
+/// and 0 for a map of the sky.
 fn clouds(
     d: vec3f,
     sky: vec3f,
@@ -58,7 +59,8 @@ fn clouds(
     let moon = moon_light * moon_share;
     let cloud = zenith * mix(1.0, 1.6, shade) + sun + moon;
     let opacity = 1.0 - exp(depth * cloud_values.w * -12.0);
-    let alpha = cloud_disc_opacity(max(sun_cos, moon_cos), opacity) * cover.horizon_fade;
+    let hidden = mix(opacity, cloud_disc_opacity(max(sun_cos, moon_cos), opacity), glow);
+    let alpha = hidden * cover.horizon_fade;
     // The air between hides the cloud as it hides the sky behind: luminance of the transmittance.
     let seen = dot(through, vec3f(0.2126, 0.7152, 0.0722));
     // The layer's depth does not grow toward the horizon, so the glow needs no slant.

@@ -51,8 +51,9 @@ use crate::frame::{RecordError, UploadArena};
 use crate::physical_sky::table_hold;
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
-/// The format of the histories: the clouds' light, premultiplied by their opacity, then the
-/// opacity, before the intensity, the exposure and the fog, which the draw applies.
+/// The format of the histories: the clouds' light, premultiplied by their opacity, then the share
+/// of the light behind them that they let through. The draw applies the intensity, the exposure and
+/// the fog, and adds the glow of a sun or a moon behind the clouds.
 pub(crate) const FORMAT: u32 = format::RGBA16_FLOAT;
 
 /// The frames that a history averages before the step stops.

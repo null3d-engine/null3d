@@ -154,7 +154,7 @@ fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     let start = cloud_start(vec2u(position.xy), null3d::cloud_volume::cloud_values().sequence.x);
     let clouds = clouds_toward(ray.direction, u32(backdrop.layer.y), start, ray.footprint);
-    return cloud_accumulate(clouds, ray.center, position.xy);
+    return cloud_accumulate(clouds, ray.center, position.xy, true, false);
 }
 
 /// The camera's draw over the sky: the clouds that the cloud step left at the pixel.

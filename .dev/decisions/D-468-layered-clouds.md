@@ -208,9 +208,12 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   camera, so the old frames line up with the clouds. A still view keeps four frames while the boil
   or the towers move, because the history cannot reproject their shape change. Where this frame's
   opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
-  is born or dies does not trail. The boil counts toward a sky map's redraw, so a map does not
-  freeze while only the detail moves. The march runs in every frame while the clouds move, at about
-  the turning figure.
+  is born or dies does not trail. The glow of a light behind the clouds stays out of the history,
+  since the clouds drift and the light does not, so the draw adds it. The march stops early in a
+  thick cloud except near a light. Clouds that drift toward a light therefore take the share of
+  light that they let through from the frame's own march, not from the history. The boil counts
+  toward a sky map's redraw, so a map does not freeze while only the detail moves. The march runs in
+  every frame while the clouds move, at about the turning figure.
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
