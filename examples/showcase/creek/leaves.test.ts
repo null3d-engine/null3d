@@ -18,7 +18,8 @@ test('every maple with leaves drops some in its own color, from inside its crown
 		expect([at[0], at[2]]).toEqual([maple.x, maple.z]);
 		expect(at[1]).toBeGreaterThan(maple.y);
 		expect(radius).toBeGreaterThan(0);
-		expect(colors).toEqual([MAPLE_TINTS[maple.color as keyof typeof MAPLE_TINTS]]);
+		expect(colors?.[0]).toEqual(MAPLE_TINTS[maple.color as keyof typeof MAPLE_TINTS]);
+		expect(colors?.length, 'the colors that one maple sheds').toBeGreaterThan(2);
 	});
 });
 

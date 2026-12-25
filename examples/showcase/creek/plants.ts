@@ -33,17 +33,20 @@ import {
 } from './cover';
 import { coniferMap, leafMaps } from './foliage';
 import {
+	azalea,
 	clippedShrub,
 	fern,
 	hosta,
 	LEAFY_ERRORS,
 	LEAFY_SHAPES,
 	type LeafyLevel,
+	LOW_SHRUB_ERRORS,
 	SHRUB_ERRORS,
 	shrub,
 } from './fronds';
 import { mossyRock, type Scans } from './surfaces';
 import {
+	LOW_FORMS,
 	MOUND_ERRORS,
 	type PlantKind,
 	SIZES,
@@ -110,6 +113,8 @@ const GLOW = {
 	orange: { share: 0.45, color: [0.95, 0.26, 0.03] },
 	yellow: { share: 0.45, color: [0.95, 0.54, 0.05] },
 	plant: { share: 0.32, color: [0.3, 0.36, 0.05] },
+	azalea: { share: 0.16, color: [0.5, 0.15, 0.03] },
+	mound: { share: 0.24, color: [0.5, 0.2, 0.04] },
 } as const;
 
 /** The share of their strength at which the plants' files store their vertex colors. */
@@ -141,7 +146,7 @@ function standing({ x, z, yaw, lean }: Spot): QuatLike {
 const SWITCH = { fade: false } as const;
 
 /** The kinds of ground plant that are built in code. */
-type LeafyKind = 'fern' | 'hosta' | 'low-shrub' | 'clipped-shrub';
+type LeafyKind = 'fern' | 'hosta' | 'low-shrub' | 'clipped-shrub' | 'azalea' | 'autumn-clump';
 
 /**
  * The tints over the ferns' and the hostas' own colors, one to a copy, in linear shares: as built,
@@ -174,12 +179,32 @@ const CLIPPED_TINTS: readonly (readonly [number, number, number])[] = [
 	[0.092, 0.138, 0.04],
 	[0.2, 0.125, 0.03],
 ];
+/** The azaleas' autumn colors, in linear shares: a wine red to two of rust and ochre. */
+const AZALEA_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.16, 0.032, 0.026],
+	[0.22, 0.082, 0.022],
+	[0.26, 0.15, 0.03],
+	[0.19, 0.04, 0.026],
+	[0.25, 0.105, 0.024],
+	[0.2, 0.115, 0.028],
+];
+
+/** The autumn mounds' colors, in linear shares: wine red, rust, copper, gold and an olive. */
+const MOUND_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.2, 0.045, 0.028],
+	[0.3, 0.1, 0.025],
+	[0.36, 0.17, 0.03],
+	[0.35, 0.22, 0.035],
+	[0.18, 0.16, 0.03],
+];
 /** The tints of each kind of leafy plant. */
 const LEAFY_TINTS = {
 	fern: GROUND_TINTS,
 	hosta: GROUND_TINTS,
 	'low-shrub': SHRUB_TINTS,
 	'clipped-shrub': CLIPPED_TINTS,
+	azalea: AZALEA_TINTS,
+	'autumn-clump': MOUND_TINTS,
 } as const;
 
 /**
@@ -237,7 +262,7 @@ function moundsOfMoss(
 }
 
 /** The garden's ground plants that carry tufts over their body; the moss cushion is a body alone. */
-const TUFTED: readonly Exclude<PlantKind, LeafyKind>[] = ['rim-conifer', 'azalea', 'autumn-clump'];
+const TUFTED: readonly Exclude<PlantKind, LeafyKind>[] = ['rim-conifer'];
 /** The ground plants with a map of their own and no tint, from the garden's file. */
 const GARDEN_PLANTS: readonly Exclude<PlantKind, LeafyKind>[] = [...TUFTED, 'moss-cushion'];
 
@@ -408,22 +433,36 @@ export function createPlants(
 	createGroundStones(ctx, scans);
 	// The ferns, the hostas and the leafy shrubs share one material and one picture of leaves, so they
 	// build one set of programs.
-	const leafyMaterial = sway.material({
-		...SWAY.plant,
-		weight: 'height',
-		height: SIZES.fern.height,
-		roughness: 0.85,
-		translucency: GLOW.plant,
-		...leafMaps(ctx),
-		cutout: true,
-	});
-	glowing.push({ material: leafyMaterial as unknown as Translucent, share: GLOW.plant.share });
+	// They differ by the color of the light that passes alone.
+	const maps = leafMaps(ctx);
+	const leafyIn = (glow: (typeof GLOW)[keyof typeof GLOW]): Material => {
+		const material = sway.material({
+			...SWAY.plant,
+			weight: 'height',
+			height: SIZES.fern.height,
+			roughness: 0.85,
+			translucency: glow,
+			...maps,
+			cutout: true,
+		});
+		glowing.push({ material: material as unknown as Translucent, share: glow.share });
+		return material;
+	};
+	const leafyMaterial = leafyIn(GLOW.plant);
+	const redder: Partial<Record<LeafyKind, Material>> = {
+		azalea: leafyIn(GLOW.azalea),
+		'autumn-clump': leafyIn(GLOW.mound),
+	};
 	for (const { kind, build, errors } of [
 		{ kind: 'fern', build: fern, errors: LEAFY_ERRORS },
 		{ kind: 'hosta', build: hosta, errors: LEAFY_ERRORS },
-		{ kind: 'low-shrub', build: shrub, errors: SHRUB_ERRORS },
+		{ kind: 'low-shrub', build: shrub, errors: LOW_SHRUB_ERRORS },
 		{ kind: 'clipped-shrub', build: clippedShrub, errors: SHRUB_ERRORS },
+		{ kind: 'azalea', build: azalea, errors: SHRUB_ERRORS },
+		{ kind: 'autumn-clump', build: shrub, errors: LOW_SHRUB_ERRORS },
 	] as const) {
+		// An azalea and an autumn mound are lower and wider than the shrub whose shape they take.
+		const [wide, high] = LOW_FORMS[kind as keyof typeof LOW_FORMS] ?? [1, 1];
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
 		for (let shape = 0; shape < LEAFY_SHAPES; shape++) {
 			const mine = spots.filter((_, k) => k % LEAFY_SHAPES === shape);
@@ -440,7 +479,7 @@ export function createPlants(
 				SWITCH,
 			);
 			const batch = ctx.scene.createInstances(mesh, mine.length, {
-				material: leafyMaterial,
+				material: redder[kind] ?? leafyMaterial,
 				castShadows: true,
 				receiveShadows: true,
 				colors: true,
@@ -451,7 +490,7 @@ export function createPlants(
 				const shade = (0.8 + 0.35 * next()) * light;
 				batch.positions.set([x, y - 0.02, z], row * 3);
 				batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
-				batch.scales.set([size, size, size], row * 3);
+				batch.scales.set([size * wide, size * high, size * wide], row * 3);
 				batch.colors?.set([...tint.map((share) => share * shade), 1], row * 4);
 			});
 			markPlant(batch).markDirty();
@@ -465,28 +504,22 @@ export function createPlants(
 			moundsOfMoss(ctx, scans, spots, next);
 			continue;
 		}
-		// The garden's plants carry their own colors: an opaque body, and tufts cut from their
-		// cards. The tufts blend rather than test a cutoff: the shrubs' cut-out leaves cover a
-		// few pixels at the camera's distance, where a masked edge flickers as the camera moves.
-		// They write the depth of their solid part, so the lit fog stops at the leaf. They draw every
-		// card, so the ground cover keeps no card levels; the trees keep theirs.
-		// The conifer's needles are cut instead: their soft edges would cover its rim's whole width,
-		// and each would show the bright cloud where more needles stand behind it.
-		const needled = kind === 'rim-conifer';
+		// The conifer has an opaque body, and tufts cut from their cards: soft edges would cover its
+		// rim's whole width, and each would show the bright cloud where more needles stand behind it. It
+		// keeps no card levels; the trees keep theirs.
 		parts.forEach((part, k) => {
 			stand(
 				part,
 				spots,
 				swayingPart(
 					sway,
-					needled && k > 0 ? { ...part, maps: { ...part.maps, map: needles } } : part,
-					needled ? SWAY.shrubNeedles : SWAY.plant,
+					k > 0 ? { ...part, maps: { ...part.maps, map: needles } } : part,
+					SWAY.shrubNeedles,
 					k > 0,
-					k > 0 && !needled && 'depth',
 				),
 				{
 					colorOf: // The conifer's pale tips are held back to a green that sits in the garden's light.
-						() => (needled ? [0.6, 0.74, 0.56] : [1, 1, 1]),
+						() => [0.6, 0.74, 0.56],
 				},
 			);
 		});

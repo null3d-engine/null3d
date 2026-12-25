@@ -319,8 +319,8 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet * (1.0 - sunk));
     // Under the water a stone stays dark, wet rock with the scan's grain. A thin coat lies over it: pale
     // silt in the hollows of what faces up, olive algae round them, and a thick, pale silt on the sides,
-    // whose shade would else let the mirrored sky paint them one dark blue. The ripples' light plays over
-    // what faces up, and hardly on the sides. The foot lies in soft shade.
+    // whose shade would else let the mirrored sky paint them one dark blue. The foot lies in
+    // soft shade.
     if (sunk > 0.0) {
         let up = smoothstep(-0.1, 0.75, n.y);
         let patchy = value3(p * 2.3 + 47.0) + 0.5 * (value3(p * 8.0 + 13.0) - 0.5);
@@ -328,8 +328,7 @@ fn surface(input: SurfaceInput) -> Surface {
         let coat = mix(vec3f(0.3, 0.29, 0.22), mix(vec3f(0.07, 0.078, 0.042), vec3f(0.17, 0.155, 0.11), hollow), up);
         let laid = (1.0 - covered) * mix(0.6 + 0.35 * smoothstep(0.3, 0.7, patchy), 0.65 * smoothstep(0.3, 0.7, patchy + 0.3 * (hollow - 0.5)), up);
         var coated = mix(s.baseColor * mix(1.0, veins, 0.6), coat * veins, laid);
-        let at = p.xz + p.y * vec2f(0.8, 0.45);
-        coated *= ripple_light(at, material.water - p.y, max(length(dx), length(dy)), material.ripples * mix(0.3, 1.0, up), frame.time);
+        coated *= ripple_light(p, n, material.water - p.y, max(length(dx), length(dy)), material.ripples, engine_frame.sun_direction.xyz, frame.time);
         s.baseColor = mix(s.baseColor, coated * UNDER_WATER * (1.0 - 0.4 * low), sunk);
     }
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
