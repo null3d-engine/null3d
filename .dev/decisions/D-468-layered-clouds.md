@@ -184,15 +184,19 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   light from above and below light each point. One march of the light, toward the sun or the moon,
   shades both. It goes toward the one that gives the point more light. By the time of day, the two
   change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
-  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the sun alone reads the cloud below a point at night, and moonlight then
-  shines through the thickest cloud. By day and in the twilight, the sky's
-  light is the light straight up, so a cloud turns gray when the sun's own light leaves it. With the
-  sun from 1.7 to 6.9 degrees down, a cloud takes the glow along the horizon on the moon's side
-  instead, which lights it at night. The glow of the sunset's side stays out. Its red light reaches
-  only the lowest air by then, and it turns dark clouds red a second time. The march holds every pixel's start still, so no
-  frame-to-frame pattern shows, and it places each soft edge where the field puts it: a refined
-  crossing of the density's ramp, then short lit steps across the edge. A step that stays
-  translucent is subdivided, so a ray that grazes a surface does not band.
+  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the
+  sun alone reads the cloud below a point at night, and moonlight then shines through the thickest
+  cloud. The light march stops at an optical depth of 12 and counts no more than that. A lower stop
+  shows as a hard line inside a cloud: the light that scatters many times is still bright at a depth
+  of 4, and a march that stops there counts less cloud than its neighbor that goes one long step
+  further. By day and in the twilight, the sky's light is the light straight up, so a cloud turns
+  gray when the sun's own light leaves it. With the sun from 1.7 to 6.9 degrees down, a cloud takes
+  the glow along the horizon on the moon's side instead, which lights it at night. The glow of the
+  sunset's side stays out. Its red light reaches only the lowest air by then, and it turns dark
+  clouds red a second time. The march holds every pixel's start still, so no frame-to-frame pattern
+  shows, and it places each soft edge where the field puts it: a refined crossing of the density's
+  ramp, then short lit steps across the edge. A step that stays translucent is subdivided, so a ray
+  that grazes a surface does not band.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.
