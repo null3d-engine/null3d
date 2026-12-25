@@ -2,8 +2,9 @@
 // mesh does: crowns that grow into each other cut along their shapes, and an object shows in front
 // of a crown and hides inside it where it does with the mesh. The card's outline stays where the
 // flat picture puts it, from above and at the picture's edge too, and the depth pass and the color
-// pass keep the same pixels. A lamp's shadows see the flat card. The page draws two round crowns as
-// cards and as meshes. The spec needs no reference picture.
+// pass keep the same pixels. A mirror shows the crowns as it shows their meshes. A lamp's shadows see
+// the flat card. The page draws two round crowns as cards and as meshes. The spec needs no reference
+// picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -24,6 +25,13 @@ const VIEWS: Record<string, string> = {
 	above: 'el=89.9&az=20',
 	near: 'el=20&az=20&far=16',
 	edge: 'el=20&az=20&far=16&pan=0.8',
+};
+
+/** The views that show the crowns in a mirror below them. */
+const MIRROR_VIEWS: Record<string, string> = {
+	level: 'el=8&az=20',
+	climbing: 'el=25&az=70',
+	near: 'el=20&az=200&far=16',
 };
 
 type Counts = Record<'red' | 'green' | 'blue', number> & { mask: Uint8Array };
@@ -52,6 +60,11 @@ async function owners(page: Page, gpu: string, switches: string): Promise<Counts
 		count[owner] = (count[owner] as number) + 1;
 	}
 	return { red: count[1] as number, green: count[2] as number, blue: count[3] as number, mask };
+}
+
+/** The same picture's lower half, where a mirror shows the crowns. */
+function lowerHalf(counts: Counts): Counts {
+	return { ...counts, mask: counts.mask.subarray(counts.mask.length / 2) };
 }
 
 /** The pixels that both pictures cover with a crown, but not with the same one, as a share. */
@@ -99,6 +112,23 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			const off = outline(card, mesh);
 			console.log(
 				`DEPTH ${gpu} ${name}: other crown ${(100 * cut).toFixed(1)}%, outline off ${(100 * off).toFixed(1)}%`,
+			);
+			expect.soft(cut, `${name} cut`).toBeLessThan(0.05);
+			expect.soft(off, `${name} outline`).toBeLessThan(0.1);
+		}
+	});
+
+	test(`impostor-depth: a mirror shows the crowns as it shows their meshes on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 3);
+		for (const [name, view] of Object.entries(MIRROR_VIEWS)) {
+			const card = lowerHalf(await owners(page, gpu, `${view}&mirror=on`));
+			const mesh = lowerHalf(await owners(page, gpu, `${view}&mirror=on&as=mesh`));
+			const cut = swapped(card, mesh);
+			const off = outline(card, mesh);
+			console.log(
+				`DEPTH ${gpu} ${name} in a mirror: other crown ${(100 * cut).toFixed(1)}%, outline off ${(100 * off).toFixed(1)}%`,
 			);
 			expect.soft(cut, `${name} cut`).toBeLessThan(0.05);
 			expect.soft(off, `${name} outline`).toBeLessThan(0.1);
