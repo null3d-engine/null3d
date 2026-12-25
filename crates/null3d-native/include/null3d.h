@@ -428,6 +428,12 @@ uint32_t null3d_occludedEntries(uint32_t frame);
 uint32_t null3d_patchRanges(uint32_t frame);
 
 /**
+ * True when the last compiled frame stores the camera's multisampled color between render passes,
+ * as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave tile memory.
+ */
+bool null3d_sceneSamplesLeaveTiles(void);
+
+/**
  * True when the last recorded frame rebuilt its draw tables after a structure change.
  */
 bool null3d_drawTablesRebuilt(void);
@@ -2313,6 +2319,7 @@ uint32_t null3d_overlap(uint32_t kind, uint32_t layers);
 	X(visibleEntries) \
 	X(occludedEntries) \
 	X(patchRanges) \
+	X(sceneSamplesLeaveTiles) \
 	X(drawTablesRebuilt) \
 	X(setStillEnabled) \
 	X(setListsFades) \
