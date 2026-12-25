@@ -1184,8 +1184,9 @@ export class Post implements ViewHolder {
 
 	/** Turns ambient occlusion on with the settings that `ao` gives, or off with `false`. */
 	private setAo(ao: AoSettings | false, values: Float32Array): void {
-		if (DEV && ao !== false) this.core.checkLeftOut('screen_light', 'post.set');
-		this.ao = ao !== false;
+		if (ao !== false) this.core.useLighting('screen_light', 'post.set');
+		// Shaders without the screen's light would never read what the pass draws.
+		this.ao = ao !== false && !this.core.leftOut.includes('screen_light');
 		if (ao !== false) {
 			const { radius, thickness, distanceExponent, distanceFalloff, scale, samples, intensity } =
 				ao;
@@ -1210,8 +1211,9 @@ export class Post implements ViewHolder {
 
 	/** Turns screen-space reflections on with the settings that `ssr` gives, or off with `false`. */
 	private setSsr(ssr: SsrSettings | false, values: Float32Array): void {
-		if (DEV && ssr !== false) this.core.checkLeftOut('screen_light', 'post.set');
-		this.ssr = ssr !== false;
+		if (ssr !== false) this.core.useLighting('screen_reflections', 'post.set');
+		// Shaders without the screen's reflections would never read what the pass draws.
+		this.ssr = ssr !== false && !this.core.leftOut.includes('screen_reflections');
 		if (ssr !== false) {
 			const { intensity, maxDistance, thickness, maxRoughness } = ssr;
 			writeNumber(values, C.POST_VALUE_SSR_INTENSITY, intensity);
