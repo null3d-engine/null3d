@@ -19,6 +19,7 @@ import {
 } from '@null3d/engine';
 import { absorption } from './absorption';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
+import { BOX, boxesInView } from './in-view';
 import { type Junctions, junctions } from './junction';
 import { startWaterMath, waterMath } from './math-wasm';
 import { bodyMesh, type MeshDetail } from './mesh';
@@ -38,6 +39,9 @@ const RIPPLE = 1;
 const WAVE_AMPLITUDE = 1;
 /** The meters of the gap to the bed over which the water fades to nothing at a shore. */
 const SOFTNESS = 0.12;
+
+/** The height, in meters, by which the waves of a storm may lift or sink the surface at base height. */
+const WAVE_ROOM = 1.5;
 
 /** The long waves that move the water's vertices: each one's direction, wave number and speed. */
 export const LONG_WAVES = [
@@ -168,7 +172,8 @@ export interface WaterOptions {
 	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's
 	 * own cadence for the presets that it names. The frame-budget governor may still double it while
-	 * frames take too long. It is 2 on Low and Medium and 1 on High and Ultra.
+	 * frames take too long. It is 2 on Low and Medium and 1 on High and Ultra. It counts while the
+	 * `camera` stands still: a moving one draws the reflection in every frame.
 	 */
 	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
 	/**
@@ -204,8 +209,9 @@ export interface WaterOptions {
 	/**
 	 * The camera that the reflection follows. While it moves or turns, the reflection draws in every
 	 * frame, so a moving view never shows a mirror of an older one; a still camera keeps the cadence
-	 * that the preset and the frame-budget governor give. Without one the reflection keeps that
-	 * cadence whether the view moves or not.
+	 * that the preset and the frame-budget governor give. While all of the water lies outside its view
+	 * the reflection does not draw. Without a camera the reflection keeps that cadence whether the
+	 * view moves or not.
 	 */
 	readonly camera?: Camera;
 	/**
@@ -431,6 +437,25 @@ function meshArrayBytes(arrays: MeshArrays): number {
 	);
 }
 
+/** The boxes that hold each surface with waves up to `room` meters about its level. */
+function surfaceBoxes(surfaces: readonly MeshArrays[], room: number): Float64Array {
+	const boxes = new Float64Array(surfaces.length * BOX);
+	surfaces.forEach((surface, index) => {
+		const positions = surface.positions as Float32Array;
+		const box = boxes.subarray(index * BOX, (index + 1) * BOX);
+		box.fill(Number.POSITIVE_INFINITY, 0, 3).fill(Number.NEGATIVE_INFINITY, 3);
+		for (let at = 0; at < positions.length; at++) {
+			const axis = at % 3;
+			const value = positions[at] as number;
+			box[axis] = Math.min(box[axis] as number, value);
+			box[axis + 3] = Math.max(box[axis + 3] as number, value);
+		}
+		box[1] = (box[1] as number) - room;
+		box[4] = (box[4] as number) + room;
+	});
+	return boxes;
+}
+
 /** A texture of one black texel, which a water without a foam map samples. */
 function noFoam({ textures }: SketchContext): Texture {
 	return textures.fromData({
@@ -653,8 +678,17 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// the frame-budget governor doubles it while frames take too long. The stats overlay reads the
 	// cadence and the pass's share of a frame from the host's figures.
 	let every = 1;
-	// The reflection draws in every frame while the camera that it follows moves or turns.
-	const cadence = reflectionCadence(options.camera, (next) => render.setPassEvery(pass, next));
+	// The reflection draws in every frame while the camera that it follows moves or turns, and in none
+	// while every body lies outside that camera's view.
+	const { camera } = options;
+	const seen = camera
+		? boxesInView(
+				camera,
+				ctx.engine,
+				surfaceBoxes(arrays, WAVE_ROOM * waveAmplitude * Math.max(1, ripple)),
+			)
+		: undefined;
+	const cadence = reflectionCadence(camera, (next) => render.setPassEvery(pass, next), seen);
 	/** True while the `water-bounds` debug view draws. */
 	let debugBounds = false;
 	const host = new FeatureHost({

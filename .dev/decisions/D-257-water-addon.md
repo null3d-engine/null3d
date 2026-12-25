@@ -430,6 +430,18 @@ One surface color cannot do this. The engine tints the light that passes through
 - The water takes its depth from the ray's fall, which is exact in the middle of the view and a little short toward the edges.
 - `tests/image/ocean-body.spec.ts` checks every depth from 1 to 40 m over an even slope, on the three GPU paths. It also limits how hard each color bends on the screen from sand to deep blue. Over 0.2 and 0.5 m of water, it holds every pixel of a foaming sea between the clear water and thick foam.
 
+### No mirror for water out of view
+
+A garden pool costs a second draw of the scene, also when no pool shows. On Island's tour the pools
+lie outside the view for 22 of 27 seconds. So `createWater` tests the box of each body against the
+view of its `camera` in every frame, and gives the mirror no frame while every box lies outside.
+
+- The room round the view grows with the camera's last turn and move, and the frame that brings the
+  water back draws the mirror at once. No picture shows an old mirror.
+- A camera with no perspective, with a shifted lens or under a parent keeps the mirror drawing.
+- The sea has no such test. Its box was in view in each of 492 frames of the tour. A test for a sea
+  hidden behind houses would need an answer from the GPU, and that comes some frames late.
+
 ### The bend of the view levels off
 
 The surface bends the view of the bed. The engine reads a copy of the solid scene where the bent
