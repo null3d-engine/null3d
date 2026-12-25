@@ -200,7 +200,7 @@ use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
 use crate::particles::{DEPTH_COPY_FORMAT, ParticleDepthCopy};
 use crate::pick;
-use crate::pipelines::{PassTargets, PipelineCache, Prepass};
+use crate::pipelines::{BuildsAhead, PassTargets, PipelineCache, Prepass};
 use crate::scope;
 use crate::shadow_tiles;
 use crate::shadows::{CascadeDepth, MAX_CASCADES, ShadowFrame};
@@ -2864,6 +2864,8 @@ impl FrameGraph {
         &mut self,
         list: &mut DrawList,
         frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
     ) -> Result<bool, RecordError> {
         let Some(exposure) = self.exposure else {
             return Ok(false);
@@ -2872,7 +2874,7 @@ impl FrameGraph {
         if meter.path(exposure.meter) != crate::exposure::Meter::Histogram {
             return Ok(false);
         }
-        meter.create_compute_pipelines(list, frame)
+        meter.create_compute_pipelines(list, frame, builds, pipelines_built)
     }
 
     /// True while depth of field draws: the sketch turned it on on the HDR path, and its pipelines
@@ -5473,6 +5475,7 @@ impl FrameGraph {
         pipelines: &mut PipelineCache,
         pipelines_built: u32,
     ) {
+        self.compute.set_builds_ahead(pipelines.builds_ahead());
         let wanted = self.bloom_wanted();
         let final_bloom = self.final_pass.request_pipeline(pipelines, wanted);
         // While a view may accumulate, its passes ask for their pipelines once the first frame has
@@ -11200,7 +11203,11 @@ mod tests {
         // On, the histogram's compute pass runs just before the final pass's render pass, and the
         // final pass binds the meter's texel at binding 12.
         frames.set_exposure(Some(exposure_frame(Meter::Histogram)));
-        assert!(frames.create_exposure_pipelines(&mut list, 2).unwrap());
+        assert!(
+            frames
+                .create_exposure_pipelines(&mut list, 2, BuildsAhead::default(), 1)
+                .unwrap()
+        );
         frames.request_pipelines(&mut pipelines, 1);
         assert!(
             !frames.exposure_draws(),

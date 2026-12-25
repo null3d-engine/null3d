@@ -19,7 +19,7 @@ use null3d_gpu::drawlist::{
 
 use super::ids;
 use crate::frame::{RecordError, UploadArena, words_as_bytes};
-use crate::pipelines::built_by;
+use crate::pipelines::{BuildsAhead, Created};
 use crate::view::{MAX_VIEWS, ViewId};
 
 /// The most levels of a pyramid: enough for a render size of 65,536 pixels each way.
@@ -97,15 +97,15 @@ struct ViewPyramid {
 #[derive(Debug)]
 pub(super) struct Pyramids {
     views: [Option<ViewPyramid>; MAX_VIEWS],
-    /// The frame whose list created the pipelines, once it did.
-    pipelines_frame: Option<u32>,
+    /// Occlusion culling's pipelines.
+    pipelines: Created,
 }
 
 impl Default for Pyramids {
     fn default() -> Self {
         Self {
             views: [None; MAX_VIEWS],
-            pipelines_frame: None,
+            pipelines: Created::default(),
         }
     }
 }
@@ -118,8 +118,10 @@ impl Pyramids {
         &mut self,
         list: &mut DrawList,
         frame: u32,
+        builds: BuildsAhead,
+        pipelines_built: u32,
     ) -> Result<bool, RecordError> {
-        if self.pipelines_frame.is_some() {
+        if !(self.pipelines).wanted(frame, builds, pipelines_built) {
             return Ok(false);
         }
         for (id, template) in [
@@ -129,16 +131,14 @@ impl Pyramids {
         ] {
             list.push(Op::CreateComputePipeline, &[id, template, 0])?;
         }
-        self.pipelines_frame = Some(frame);
         Ok(true)
     }
 
     /// True once occlusion culling's pipelines are built: the thread that draws last drew every
     /// pipeline built in frame `pipelines_built`, or no frame was drawn yet, which waits for every
     /// pipeline.
-    pub(super) fn built(&self, pipelines_built: u32) -> bool {
-        self.pipelines_frame
-            .is_some_and(|frame| pipelines_built == 0 || built_by(frame, pipelines_built))
+    pub(super) fn built(&self, builds: BuildsAhead, pipelines_built: u32) -> bool {
+        self.pipelines.built(builds, pipelines_built)
     }
 
     /// Makes a view's pyramid for a canvas of `canvas` pixels, unless its buffers hold it, and

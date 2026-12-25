@@ -30,6 +30,7 @@ use crate::camera::Mat4;
 use crate::effects::{BLOCK, BLOCK_BYTES, Block, IDENTITY};
 use crate::frame::{RecordError, UploadArena};
 use crate::graph::{RenderScale, Size};
+use crate::pipelines::BuildsAhead;
 use crate::view::{Compute, MAX_VIEWS};
 
 /// The GPU objects of the compute passes, which the frame builder's id ranges set.
@@ -140,6 +141,10 @@ pub(crate) struct ComputePasses {
     created: bool,
     /// The template that each view's pipeline was made for, and its history flag.
     pipelines: [Option<(u32, bool)>; MAX_VIEWS],
+    /// The view places whose pipeline only a frame that builds ahead created.
+    ahead: [bool; MAX_VIEWS],
+    /// What the current frame may take for built.
+    builds: BuildsAhead,
     /// The block that each view's part of the buffer holds, or `None` before its upload.
     uploaded: [Option<Block>; MAX_VIEWS],
     /// What each view's groups bind, by the state that a group writes, or `None` before the group
@@ -179,6 +184,8 @@ impl ComputePasses {
             ids,
             created: false,
             pipelines: [None; MAX_VIEWS],
+            ahead: [false; MAX_VIEWS],
+            builds: BuildsAhead::default(),
             uploaded: [None; MAX_VIEWS],
             bound: [[None; 2]; MAX_VIEWS],
             viewed: [0; MAX_VIEWS],
@@ -264,8 +271,13 @@ impl ComputePasses {
         true
     }
 
+    /// Says what the frame that starts may take for built.
+    pub(crate) fn set_builds_ahead(&mut self, builds: BuildsAhead) {
+        self.builds = builds;
+    }
+
     /// Makes the buffer when the GPU lacks it, records the pipeline of the pass at view place
-    /// `place` when its template changed, uploads its block when it changed, and binds it to its
+    /// `place` when its template changed or the thread that draws may hold it, uploads its block when it changed, and binds it to its
     /// target in `target` when the group is new or the frame made the plan's textures again
     /// (`textures_made`). `drawn` is the pass's target size in texels, `canvas` the canvas's size
     /// and `scale` the render scale, `clock` the sketch time and the seconds since the frame
@@ -295,7 +307,10 @@ impl ComputePasses {
             self.created = true;
         }
         let pipeline = (pass.template, pass.history);
-        if self.pipelines[place] != Some(pipeline) {
+        let changed = self.pipelines[place] != Some(pipeline);
+        // The thread that draws may hold a pipeline that only a frame building ahead created.
+        let held = self.ahead[place] && self.builds.stalled && !self.builds.ahead;
+        if changed || held {
             list.push(
                 Op::CreateComputePipeline,
                 &[
@@ -309,6 +324,9 @@ impl ComputePasses {
                     ),
                 ],
             )?;
+            self.ahead[place] = self.builds.ahead;
+        }
+        if changed {
             self.pipelines[place] = Some(pipeline);
             self.bound[place] = [None; 2];
         }

@@ -613,6 +613,50 @@ describe('WebGPUBackend', () => {
 		expect(started).toEqual(['compute', 'compute']);
 	});
 
+	it('builds a held pipeline once a list of the scene creates it again, before any list draws with it', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const ends: (() => void)[] = [];
+		const built = { getBindGroupLayout: () => ({}) };
+		let starts = 0;
+		device.createComputePipelineAsync = (() => {
+			starts++;
+			return new Promise((resolve) => ends.push(() => resolve(built)));
+		}) as unknown as GPUDevice['createComputePipelineAsync'];
+		const create = (id: number) => drawList([G.OP_CREATE_COMPUTE_PIPELINE, id, G.TEMPLATE_CULL, 0]);
+		const early = create(2);
+		const late = create(3);
+		backend.prepare(early, 0, early.length, true);
+		backend.holdAhead = true;
+		backend.prepare(late, 0, late.length, true);
+		expect(starts).toBe(1);
+		expect(backend.building).toBe(true);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.building).toBe(false);
+		// The core cannot tell which of the two waits, so it creates both again: one build starts, and
+		// the pipeline that is there stays.
+		const again = Uint32Array.of(...early, ...late);
+		backend.prepare(again, 0, again.length);
+		expect(backend.building).toBe(true);
+		expect(backend.pendingBuilds).toBe(1);
+		expect(starts).toBe(2);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.building).toBe(false);
+		// A list building ahead that names it later counts nothing.
+		const sets = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 2],
+			[G.OP_SET_COMPUTE_PIPELINE, 3],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		backend.prepare(sets, 0, sets.length, true);
+		expect(backend.aheadUnbuilt).toBe(0);
+		expect(starts).toBe(2);
+	});
+
 	it('releases a held pipeline that only a bundle sets, once a list that does not build ahead runs that bundle', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
