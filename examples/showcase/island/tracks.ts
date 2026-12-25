@@ -135,12 +135,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let here = trodden(p);
     let slope = vec2f(trodden(p + vec2f(NEAR, 0.0)), trodden(p + vec2f(0.0, NEAR))) - here;
     // A print smaller than a pixel keeps its shade and gives up its slopes, so it does not glitter.
-    let far = 1.0 - smoothstep(0.02, 0.08, max(length(line1), length(line2)));
+    let texel = max(length(line1), length(line2));
+    let far = 1.0 - smoothstep(0.02, 0.08, texel);
     s.normal = normalize(input.normal - (across * slope.x + along * slope.y) * (SINK / NEAR) * far);
     let hole = clamp(-here, 0.0, 1.0);
     s.baseColor *= 1.0 - 0.22 * hole;
     s.occlusion = 1.0 - 0.45 * hole;
-    s.alpha = clamp(0.85 * smoothstep(0.02, 0.4, abs(here)), 0.0, 0.9);
+    // Farther off the prints melt into the sand between them, so the line draws no pale road.
+    s.alpha = 0.85 * smoothstep(0.02, 0.4, abs(here)) * (1.0 - 0.9 * smoothstep(0.04, 0.2, texel));
     return s;
 }
 `;

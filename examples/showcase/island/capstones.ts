@@ -22,8 +22,6 @@ export interface WallStone {
 	readonly sides: readonly [long: number, high: number, deep: number];
 	/** Which of the hewn forms it is. */
 	readonly form: number;
-	/** The side of its depth that lies in the wall: 1 or -1 for a corner stone, 0 for a cap. */
-	readonly inward: number;
 }
 
 /** A stone in the rubble's scan: its left and top edges and its sides, as shares of the picture. */
@@ -65,11 +63,7 @@ const LOW = 0.35;
 const CORNER = { high: [0.46, 0.14], long: [0.92, 0.22], short: [0.4, 0.1] } as const;
 /** How far a corner stone's face stands before the wall's, in meters: all but flush with it. */
 const STANDS_OUT = 0.018;
-/** How far a corner's mortar stands before the wall's face, so that it covers the wall's own stones. */
-const MORTAR_OUT = 0.004;
-/** How far a corner's mortar reaches past its stone into the wall, in meters. */
-const MORTAR_PAST = 0.08;
-/** How wide the mortar between two stones is, and how far it lies behind a cap's faces, in meters. */
+/** How wide the mortar between two cap stones is, and how far it lies behind their faces, in meters. */
 const JOINT = 0.02;
 const JOINT_DEEP = 0.05;
 /** How sharp a turn counts as a corner, as the cosine between its two ways. */
@@ -102,7 +96,6 @@ export function wallStones(run: readonly WallTop[]): WallStone[] {
 				lean: Math.atan(rise) + 0.08 * (share(225) - 0.5),
 				sides: [long - JOINT, high, between(CAP.deep, share(226))],
 				form: HALF_FORMS + Math.floor(share(227) * HALF_FORMS),
-				inward: 0,
 			});
 		}
 		const next = run[k + 2];
@@ -111,7 +104,10 @@ export function wallStones(run: readonly WallTop[]): WallStone[] {
 	return stones;
 }
 
-/** The stones that a corner is laid of, from the wall's top down to the road, or none on a soft bend. */
+/**
+ * The stones that a corner is laid of, from the wall's top down to the road, or none on a soft bend.
+ * Each fills its course, so only the wall's own joints show between them.
+ */
 function cornerStones(a: WallTop, at: WallTop, c: WallTop): WallStone[] {
 	const way = (p: WallTop): readonly [number, number] => {
 		const length = Math.hypot(p.x - at.x, p.z - at.z) || 1;
@@ -130,55 +126,40 @@ function cornerStones(a: WallTop, at: WallTop, c: WallTop): WallStone[] {
 		// The long side runs along one of the corner's two walls and starts at the other's outer face.
 		const [ux, uz] = ways[n % 2] as readonly [number, number];
 		const out = long / 2 - HALF - STANDS_OUT;
-		const outward = outside[n % 2] as number;
-		const aside = (HALF + STANDS_OUT - short / 2) * outward;
+		const aside = (HALF + STANDS_OUT - short / 2) * (outside[n % 2] as number);
 		stones.push({
 			x: at.x + ux * out - uz * aside,
 			y: y - high / 2,
 			z: at.z + uz * out + ux * aside,
 			yaw: Math.atan2(-uz, ux) + 0.006 * (share(236) - 0.5),
 			lean: 0.01 * (share(237) - 0.5),
-			sides: [long, high - JOINT, short],
+			sides: [long, high, short],
 			form: Math.floor(share(238) * HALF_FORMS),
-			inward: -outward,
 		});
 		y -= high;
 	}
 	return stones;
 }
 
-/**
- * The mortar that a stone lies in. A cap's fills the joints of its row, behind the stones' faces. A
- * corner stone's closes its whole course and reaches past the stone into the wall, just over the
- * wall's own face.
- */
+/** Whether a stone lies on the wall's top. The others stand in a corner. */
+export const isCap = ({ form }: WallStone): boolean => form >= HALF_FORMS;
+
+/** The mortar that a cap stone lies in: it fills the joints of the row and stays behind its faces. */
 export function mortarBed(stone: WallStone): WallStone {
-	const { inward, yaw } = stone;
 	const [long, high, deep] = stone.sides;
-	if (inward === 0)
-		return { ...stone, sides: [long + 2 * JOINT, high - 2 * JOINT_DEEP, deep - 2 * JOINT_DEEP] };
-	// It gives way at the two outer faces and gains at the two inner ones, so its middle moves inward.
-	const back = STANDS_OUT - MORTAR_OUT;
-	const move = (MORTAR_PAST + back) / 2;
-	const [ux, uz] = [Math.cos(yaw), -Math.sin(yaw)];
-	return {
-		...stone,
-		x: stone.x + (ux - uz * inward) * move,
-		z: stone.z + (uz + ux * inward) * move,
-		sides: [long + MORTAR_PAST - back, high + JOINT, deep + MORTAR_PAST - back],
-	};
+	return { ...stone, sides: [long + 2 * JOINT, high - 2 * JOINT_DEEP, deep - 2 * JOINT_DEEP] };
 }
 
 /**
  * A roughly hewn block, a meter on each side: a box with worn edges and uneven faces, which wear the
  * scanned stones of its form. `parts` is how many squares each of its sides is cut into, and `tone`
- * is its color. Mortar has even faces, and only its upright edges are worn, so that a course of it
- * meets the next without a gap.
+ * is its color.
  */
-export function hewnBlock(parts: number, form: number, tone: Color, mortar = false): Build {
+export function hewnBlock(parts: number, form: number, tone: Color): Build {
 	const cuts = FORMS[form] as (typeof FORMS)[number];
 	const b = build();
-	const uneven = mortar ? 0 : form < HALF_FORMS ? 0.03 : 0.05;
+	// A corner stone is dressed straighter than a cap, so its face stays before the wall's.
+	const [wear, uneven] = form < HALF_FORMS ? [30, 0.02] : [14, 0.05];
 	for (const axis of [0, 1, 2])
 		for (const end of [1, -1]) {
 			const first = b.positions.length / 3;
@@ -190,11 +171,9 @@ export function hewnBlock(parts: number, form: number, tone: Color, mortar = fal
 					at[(axis + 2) % 3] = ((j / parts) * 2 - 1) * end;
 					const [x, y, z] = at as [number, number, number];
 					// The corners wear back the most, and each place of a face stands its own way.
-					const worn = (x ** 14 + (mortar ? 0 : y ** 14) + z ** 14) ** (1 / 14);
+					const worn = (x ** wear + y ** wear + z ** wear) ** (1 / wear);
 					const dent = 1 - uneven * placeShare(x * 1.7 + 3, y * 2.3 + z * 5.1, 241 + form);
-					b.positions.push(
-						...at.map((part, k) => (part * dent) / (mortar && k === 1 ? 1 : worn) / 2),
-					);
+					b.positions.push(...at.map((part) => ((part / worn) * dent) / 2));
 					// Each face shows its stone upright, seen along the face's own axis.
 					const [across, down] = [axis === 0 ? z : x, axis === 1 ? z : -y];
 					const [left, top, wide, high] = cuts[axis as 0 | 1 | 2];

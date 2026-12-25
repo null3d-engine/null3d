@@ -56,7 +56,7 @@ const WET_STEPS = 720;
 const WET_ACROSS = 12;
 /** The linear color of the film that darkens the wet sand, and how much of the dry sand it hides. */
 const WET_FILM = [0.13, 0.075, 0.035] as const;
-const WET_DEPTH = 0.74;
+const WET_DEPTH = 0.34;
 /** How far the film reaches out under the thin water at the shore, in meters, so no dry strip shows there. */
 const WET_UNDER = 5;
 
@@ -274,8 +274,9 @@ interface ShoreFoam {
 }
 
 /**
- * The sand that the last waves left wet: a dark film on the beach, from the waterline up to a dry
- * edge of shallow arcs, one for each tongue of water that ran up and sank in.
+ * The sand that the last waves left wet: a thin shining film on the beach, from the waterline up to a
+ * dry edge of shallow arcs, one for each tongue of water that ran up and sank in. The ground below
+ * is dark of its own.
  */
 function wetSand(): MeshArrays {
 	const noise = new Noise(433);
@@ -445,6 +446,8 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 			alphaMode: 'blend',
 			depthWrite: false,
 			doubleSided: true,
+			// The ground's far blocks lie a little higher than its near ones, so the film draws in front.
+			depthBias: { constant: -4, slopeScale: -4 },
 		}),
 		castShadows: false,
 		receiveShadows: true,

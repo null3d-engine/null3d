@@ -4,7 +4,7 @@
 // banks reach into the ground, and scrub grows on the rock's ledges. The harbour stays deep at its quay.
 import { describe, expect, it } from 'bun:test';
 import { type Vec3, vec3 } from '@null3d/engine';
-import { mortarBed, wallStones } from './capstones';
+import { hewnBlock, isCap, mortarBed, STONE_FORMS, wallStones } from './capstones';
 import { cliffPatch, ledgeScrub } from './cliff-shape';
 import { QUAY_FROM, QUAY_TO, quayWallZ, SEA_LEVEL } from './island';
 import type { Build } from './kit';
@@ -225,27 +225,23 @@ describe('the stones and the rock of the banks', () => {
 		expect(stones.length).toBeGreaterThan(1000);
 		for (const stone of stones) {
 			const [long, high, deep] = stone.sides;
-			const { x, z, sides: bed } = mortarBed(stone);
+			if (!isCap(stone)) continue;
+			// It reaches past the stone along the row, and stays behind its faces.
+			const bed = mortarBed(stone).sides;
 			expect(Math.min(...bed)).toBeGreaterThan(0);
 			expect(bed[0]).toBeGreaterThan(long);
-			if (stone.inward === 0) {
-				expect(bed[1]).toBeLessThan(high);
-				expect(bed[2]).toBeLessThan(deep);
-				continue;
-			}
-			expect(bed[1]).toBeGreaterThan(high);
-			expect(bed[2]).toBeGreaterThan(deep);
-			// At both of the corner's outer faces the mortar lies a little behind the stone, by its own axes.
-			const [ux, uz] = [Math.cos(stone.yaw), -Math.sin(stone.yaw)];
-			const [along, aside] = [
-				(x - stone.x) * ux + (z - stone.z) * uz,
-				((z - stone.z) * ux - (x - stone.x) * uz) * stone.inward,
-			];
-			for (const behind of [along - (bed[0] - long) / 2, aside - (bed[2] - deep) / 2]) {
-				expect(behind).toBeGreaterThan(0.005);
-				expect(behind).toBeLessThan(0.02);
-			}
+			expect(bed[1]).toBeLessThan(high);
+			expect(bed[2]).toBeLessThan(deep);
 		}
+	});
+
+	it('have whole shapes that keep to their own meter', () => {
+		for (let form = 0; form < STONE_FORMS; form++)
+			for (const parts of [1, 4]) {
+				const { positions, uvs } = hewnBlock(parts, form, [1, 1, 1]);
+				expect([...positions, ...uvs].every(Number.isFinite)).toBe(true);
+				expect(Math.max(...positions.map(Math.abs))).toBeLessThanOrEqual(0.5);
+			}
 	});
 
 	it('hide every edge of the rock skin under the ground', () => {
