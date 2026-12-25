@@ -30,7 +30,7 @@ The engine's shading is strong. What it lacks is the layer between a tiling text
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Physically based highlight with energy compensation | Rough metal keeps its brightness, and light looks right at every angle | [Call of Duty: WWII](https://realtimerendering.com/advances/s2018/MaterialAdvancesInWWII-course_notes.pdf) | Yes: `crates/null3d-shaders/wgsl/lib/lighting.wgsl` | All | Low | General; metal most | Built: `materials.standard` |
 | Rough diffuse | Plaster, stone and clay look flatter and drier, and brighter when the sun is behind the viewer | [Call of Duty: WWII](https://realtimerendering.com/advances/s2018/MaterialAdvancesInWWII-course_notes.pdf). [EON](https://arxiv.org/abs/2410.18026) is the current form, and [OpenPBR](https://academysoftwarefoundation.github.io/OpenPBR/) uses it | No: Lambert only, in `lighting.wgsl` | All | Low: arithmetic only | High on plaster, stone and clay | Not in the engine. `materials.standard` has Lambert only |
-| Micro-shadowing | The sun leaves mortar joints, cracks and moss dark, though no shadow map can hold them | [Uncharted 4](https://www.advances.realtimerendering.com/other/2016/naughty_dog/NaughtyDog_TechArt_Final.pdf), [Call of Duty: WWII](https://realtimerendering.com/advances/s2018/MaterialAdvancesInWWII-course_notes.pdf) | No: not found. The occlusion map dims only light from all directions | All; no new texture | Low | High on every surface with an occlusion map | Not in the engine. The `aoMap` dims only the light from all directions |
+| Micro-shadowing | The sun leaves mortar joints, cracks and moss dark, though no shadow map can hold them | [Uncharted 4](https://www.advances.realtimerendering.com/other/2016/naughty_dog/NaughtyDog_TechArt_Final.pdf), [Call of Duty: WWII](https://realtimerendering.com/advances/s2018/MaterialAdvancesInWWII-course_notes.pdf) | Yes: `crack_light` in `lighting.wgsl`, from the occlusion map | All; no new texture | Low | High on scanned stone, wood and ground | Built: `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect` in a custom material |
 | Occlusion that fades at glancing angles | Dark cracks do not show on the edge of a shape, where real bumps hide them | [Uncharted 4](https://www.advances.realtimerendering.com/other/2016/naughty_dog/NaughtyDog_TechArt_Final.pdf) | No: not found | All | Low | Medium; moss and rock | Not in the engine |
 | Color-aware occlusion | Cracks in pale stone stay light and warm, because light bounces inside them. Plain occlusion turns them gray | [Call of Duty: WWII](https://realtimerendering.com/advances/s2018/MaterialAdvancesInWWII-course_notes.pdf); [Activision's GTAO paper](https://www.activision.com/cdn/research/Practical_Real_Time_Strategies_for_Accurate_Indirect_Occlusion_NEW%20VERSION_COLOR.pdf) | Partly: `lib/gtao.wgsl` has screen-space bounce light. No occlusion term uses the surface color | All | Low | High on white plaster | Not in the engine. Bounce light in screen space puts some color back |
 | Occlusion for highlights | Cracks and corners do not shine | [Call of Duty: WWII](https://realtimerendering.com/advances/s2018/MaterialAdvancesInWWII-course_notes.pdf) | Yes: Lagarde's term and horizon occlusion in `lighting.wgsl` | All | Low | General | Built: it needs an `aoMap` to work |
@@ -146,22 +146,21 @@ These lists are judgment, from the sources above. The first column gives the mos
 | Metal | A roughness map with real variation, since a flat number looks like plastic | Rust and stains that run down onto the wall, as decals | Anisotropy for brushed parts |
 | Plants | Light through leaves in `examples/lib/sway.ts`, and `anisotropy` on the loads | A tint for each plant and each leaf group, and occlusion inside the crown | Fuzz on far foliage; damp, darker ground under crowns |
 
-## The ten most valuable gaps, in order
+## The most valuable gaps, in order
 
 The order weighs visible gain against effort. It is a judgment.
 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
-| 1 | Micro-shadowing | The occlusion map shades the sun in cracks, and fades at glancing angles |
-| 2 | Shared masks for moss, dirt, lichen and wear | Surfaces show age. The masks come from slope, height, cavity and noise, with height-based blending |
-| 3 | Repeats that hide on standard materials | Walls, cliffs and roads get what [terrain layers](../docs/api/terrain.md#full-material-maps) have: shifted patches and a wider far tile |
-| 4 | One wetness function for every material | Porosity, filling by height and a waterline band work beyond the terrain |
-| 5 | Surface color in the occlusion term | Corners of pale walls stay warm, not gray |
-| 6 | Decals that change roughness, normal or darkness alone | Stains sink into the surface and do not cover it |
-| 7 | Rough diffuse light, such as EON | Plaster, stone and clay look dry |
-| 8 | A detail map on standard materials | Close surfaces keep a fine grain |
-| 9 | The roughness bake for maps made in code | Bumpy stone stays matt in the distance |
-| 10 | Mip levels that follow the camera | Large scenes with full maps stay within a fixed memory |
+| 1 | Shared masks for moss, dirt, lichen and wear | Surfaces show age. The masks come from slope, height, cavity and noise, with height-based blending |
+| 2 | Repeats that hide on standard materials | Walls, cliffs and roads get what [terrain layers](../docs/api/terrain.md#full-material-maps) have: shifted patches and a wider far tile |
+| 3 | One wetness function for every material | Porosity, filling by height and a waterline band work beyond the terrain |
+| 4 | Surface color in the occlusion term | Corners of pale walls stay warm, not gray |
+| 5 | Decals that change roughness, normal or darkness alone | Stains sink into the surface and do not cover it |
+| 6 | Rough diffuse light, such as EON | Plaster, stone and clay look dry |
+| 7 | A detail map on standard materials | Close surfaces keep a fine grain |
+| 8 | The roughness bake for maps made in code | Bumpy stone stays matt in the distance |
+| 9 | Mip levels that follow the camera | Large scenes with full maps stay within a fixed memory |
 
 ## How sure the facts are
 

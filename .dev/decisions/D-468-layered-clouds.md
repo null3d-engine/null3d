@@ -124,7 +124,7 @@ was removed too: it deepened the crevices only slightly and added cost to every 
 
 The march itself no longer dithers its starts. Each step reads the density at both of its ends
 and, where the step is long, in its middle, so a thin sheet that lies wholly inside a step is
-integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and two
+integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and eight
 bisections place the start of the density's ramp before a few short steps integrate the soft edge.
 A slab that the clouds leave translucent is read in four shorter pieces, within a per-ray budget,
 because a ray that grazes a surface stays in the edge for many steps; the light of each piece is
@@ -184,15 +184,45 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   light from above and below light each point. One march of the light, toward the sun or the moon,
   shades both. It goes toward the one that gives the point more light. By the time of day, the two
   change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
-  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the sun alone reads the cloud below a point at night, and moonlight then
-  shines through the thickest cloud. By day and in the twilight, the sky's
-  light is the light straight up, so a cloud turns gray when the sun's own light leaves it. With the
-  sun from 1.7 to 6.9 degrees down, a cloud takes the glow along the horizon on the moon's side
-  instead, which lights it at night. The glow of the sunset's side stays out. Its red light reaches
-  only the lowest air by then, and it turns dark clouds red a second time. The march holds every pixel's start still, so no
-  frame-to-frame pattern shows, and it places each soft edge where the field puts it: a refined
-  crossing of the density's ramp, then short lit steps across the edge. A step that stays
-  translucent is subdivided, so a ray that grazes a surface does not band.
+  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the
+  sun alone reads the cloud below a point at night, and moonlight then shines through the thickest
+  cloud. The light march stops at an optical depth of 12 and counts no more than that. A lower stop
+  shows as a hard line inside a cloud: the light that scatters many times is still bright at a depth
+  of 4, and a march that stops there counts less cloud than its neighbor that goes one long step
+  further. The march spreads its six reads, three past 40 km, over the light's way through the layer
+  around the point, up to 5 km. Each step is longer than the one before by one ratio, from even
+  steps in a thin layer to 1.6 over the full reach. Where the way meets layers above, each of the
+  next two groups of layers that overlap takes one of the six reads, as coarse as its stretch of the
+  way is long. So the order of the layers in the list changes nothing, and a third layer high above
+  shades the lowest. A sheet without thickness, such as cirrus, takes no read, so the layers above it
+  keep their shade. Steps of a fixed length jump over a thin deck from some points of its base and
+  hit it from others, and draw lighter patches with cut edges. Steps that double end in one of 2.5
+  km, longer than a tower is wide, and its one read draws the outline of a gap between two towers as
+  a pale square on a third. Against a march of 128 even steps, a dense low deck at noon is 0.8
+  levels of 255 off on average, and 5.0 with fixed lengths. Three layers over each other at noon are
+  3.1 off, where fixed lengths are 26.8, and no edge there is sharper than the fine march draws. A
+  finer read of the upper layers draws their outline as an edge twice as sharp. Dense cumulus with
+  towers at noon is 2.1 off, where it was 18.7. A storm cloud at noon is 5.2 off, where it was 4.1:
+  the one sky of the set that is clearly further off. Of fifteen other skies, fourteen are as near
+  as with fixed lengths or nearer, and one is 0.8 off where it was 0.7. The Sea of Cloud demo is 6.4
+  off, where it was 7.3: its largest tower shows a flatter shade on one half than the fine march
+  gives it. Eight reads bring it to 5.3, which does not pay for a third more reads. A smoother
+  density for the long steps puts more demo pixels off, up to 9.2. By day and in the twilight, the
+  sky's light is the light straight up, so a cloud turns gray when the sun's own light leaves it.
+  With the sun from 1.7 to 6.9 degrees down, a cloud takes the glow along the horizon on the moon's
+  side instead, which lights it at night. The glow of the sunset's side stays out. Its red light
+  reaches only the lowest air by then, and it turns dark clouds red a second time. The march holds
+  every pixel's start still, so no frame-to-frame pattern shows, and it places each soft edge where
+  the field puts it: a refined crossing of the density's ramp, then short lit steps across the edge.
+  The crossing takes a secant and eight halvings. With two halvings the edge lies tens of metres
+  off, and a low sun that lights only the lowest metres of a base draws ragged specks there. Finer
+  steps of the light march and a more exact height of each point were tried too, and the specks
+  stayed. A step that stays translucent is subdivided, so a ray that grazes a surface does not band.
+  `tests/image/cloud-light.spec.ts` counts the jumps between places six pixels apart. It finds 26 to
+  30 on the noon deck, over 220 with the lower stop and over 1,800 with the fixed lengths. It finds
+  at most 350 under a sun on the horizon, and over 4,000 with two halvings. The order of two layers
+  that overlap may change the shade by less than 1 level, and a third layer must darken the lowest
+  by a fifth, also with a thin sheet between them.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.
@@ -201,9 +231,10 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   frays over the last 20%. Each life brings a new tower to the cell, with its own place, width and
   height, so a dead tower is replaced instead of regrowing in place, and its footprint fades in at
   birth and out at death. Its surface breaks into lobes from the field's billow channel, and the
-  life pulses that carve three times, so the lobes swell and fray over a few seconds. The noise
-  erodes the column, so its sides and top billow. An old storm tower's top spreads into an anvil
-  whose spread stays inside its cell.
+  life pulses that carve three times, so the lobes swell and fray over a few seconds. Heads that
+  are too small for the march to draw add a small, even share to the extinction that a tower's
+  light reads. The noise erodes the column, so its sides and top billow. An old storm tower's top
+  spreads into an anvil whose spread stays inside its cell.
 - **The history.** The march shares the volumetric clouds' history and its step. While the layers
   draw, the history's source holds the camera's place in kilometers. A move of up to 1 km keeps a
   quarter of the history, as a turn does, and a longer jump starts it again. A drift moves the
@@ -264,6 +295,14 @@ Rejected:
   follow.
 - **A uniform block of its own.** WebGL2's second bind group has no free slot.
 - **A light volumetric tier on Medium.** The owner keeps Medium flat.
+- **A darker base.** A trial dimmed the sky's light at a point by the cloud that stands over it,
+  from the point's own density and its height in the layer. In a harbor scene at noon, the
+  undersides of the cumulus stand as bright as their tops, and the stronger of two trials made them
+  1 to 2% darker. Sunlight that has passed through the cloud lights them, and the trial left the
+  sun's light alone. The sky's light is also the blue part, so the undersides turned warmer, against
+  the real ones. A nearly closed cover lost 11% of its display level, which alone does not pay for
+  another rule. The same trial on the flat keys' march darkened thick parts by at most 13 of 255
+  levels.
 - **Layers in the analytic sky.** The analytic sky keeps today's tier, as the design says.
 
 ## Consequences

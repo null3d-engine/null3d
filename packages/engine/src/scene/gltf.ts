@@ -1205,6 +1205,8 @@ async function buildPrefab(
 		return lower;
 	};
 	const lights = data.lights.map(lightTemplate);
+	if (data.lights.some((light) => light.type !== 'directional'))
+		context.core.useLighting('local_lights', call);
 	/** Each light map that the file's `NEEDLE_lightmaps` registers, or undefined where it failed. */
 	const lightMaps = data.lightMaps.map((use) => (use < 0 ? undefined : textures[use]));
 	const rig = await makeRig(context, data, address, call);

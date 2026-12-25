@@ -15,6 +15,9 @@ interface PreloadResult {
 	first: string;
 	later: string;
 	acrossSkippedDraws: number;
+	/** The programs that linked in all, and across the switches of `backgrounds`. */
+	links: number;
+	acrossLinks: number;
 	failures: string[];
 }
 
@@ -57,7 +60,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		const after = events.slice(first + 1);
 		expect(after).toContain('mark:added');
 		expect(after.filter((event) => !event.startsWith('mark:'))).toEqual([]);
-		// On WebGL2 the preloaded features' programs compiled before the first frame, so the line
+		// On WebGL2 the preloaded lines' programs compiled right behind the first frame, so the line
 		// batch draws at once. On WebGPU its pipeline needs the scene's targets and the material's
 		// state, so it builds when the batch comes, and a frame may skip its draw. The skinned
 		// characters and bloom skip none on either path: their tests check that.
@@ -110,6 +113,22 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 		expect(result.acrossSkippedDraws).toBe(0);
 	});
 }
+
+// A background replaces the one before it at once, so a frame that waited for its program would show
+// the plain background color.
+test('preloaded backgrounds and decals draw at once when play switches to them on webgl2', async ({
+	page,
+}) => {
+	const { result } = await load(page, 'backgrounds&render=main', 'webgl2');
+	expect(result.error).toBeUndefined();
+	expect(result.failures).toEqual([]);
+	expect(result.links).toBeGreaterThan(0);
+	expect(result.acrossLinks).toBe(0);
+	expect(result.acrossSkippedDraws).toBe(0);
+	// The switches reached the screen.
+	const [first, later] = [result.first, result.later].map((image) => Buffer.from(image, 'base64'));
+	expect(differentShare(first as Buffer, later as Buffer, CHANNEL)).toBeGreaterThan(0.5);
+});
 
 test('a preload list that names an unknown feature fails the start with E1421', async ({
 	page,
