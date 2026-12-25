@@ -1248,6 +1248,14 @@ export class SketchRunner {
 	 * met content that the pass did not see, such as a mesh whose levels arrived later.
 	 */
 	private builtAhead = -1;
+	/**
+	 * For each preset, the pipelines that the thread that draws had started once the last pass that
+	 * built it ahead was built. The preset's builds ahead cover the scene only while that count
+	 * stands: a pipeline that started since shows content that its pass did not see.
+	 */
+	private readonly aheadCovered = new Map<QualityPreset, number>();
+	/** The presets that the frames of the pass that runs built ahead. */
+	private readonly passPresets = new Set<QualityPreset>();
 	/** The calibration of this start, once the start or the sketch asked for it. */
 	private calibration: Promise<boolean> | undefined;
 	/** True while a calibration runs. */
@@ -2488,8 +2496,15 @@ export class SketchRunner {
 		for (let k = from - 1; k >= 0; k--) lighter.push(k);
 		for (let k = from + 1; k <= presetIndex(calibrateTo); k++) heavier.push(k);
 		const order = this.aheadStalled() ? [...heavier, ...lighter] : [...lighter, ...heavier];
-		for (const k of order) {
-			const preset = QUALITY_PRESETS[k] as QualityPreset;
+		this.queuePass(order.map((k) => QUALITY_PRESETS[k] as QualityPreset));
+	}
+
+	/**
+	 * Queues a pass of builds ahead of `presets`, in that order, with a second frame for each where
+	 * an add-on hosts its own passes and builds run behind the frames.
+	 */
+	private queuePass(presets: readonly QualityPreset[]): void {
+		for (const preset of presets) {
 			const probe = { preset, settings: this.quality.stepSettings(preset) };
 			this.probes.push(probe);
 			if (this.quality[BUILD_AHEAD].hosts.size > 0 && !this.aheadStalled()) this.probes.push(probe);
@@ -2569,6 +2584,8 @@ export class SketchRunner {
 			this.prebuilding = false;
 			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 2);
 			this.builtAhead = Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted);
+			for (const preset of this.passPresets) this.aheadCovered.set(preset, this.builtAhead);
+			this.passPresets.clear();
 		}
 		// A preset that the player or the sketch picks leaves no calibration to switch.
 		if (this.quality.picked && !this.prebuilding) this.keepSkyTiers(false);
@@ -2577,6 +2594,7 @@ export class SketchRunner {
 		if (!probe || this.sketch.glue.pickWaiting() !== 0 || this.awaitsProbeGap()) return false;
 		this.countHeld();
 		this.probes.shift();
+		this.passPresets.add(probe.preset);
 		// From a stall on, the thread that draws holds what the frame asks for, so the frame counts
 		// the pipelines of its preset's switch.
 		this.heldFrame = this.aheadStalled() ? probe.preset : undefined;
@@ -2590,13 +2608,22 @@ export class SketchRunner {
 	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record, the
 	 * thread that draws has not taken the last one, or a pipeline that the preset's frames building
 	 * ahead created or drew with still builds. The builds of the scene's own content and of the other
-	 * presets do not count, apart from a pipeline that the preset shares with them.
+	 * presets do not count, apart from a pipeline that the preset shares with them. A pipeline that
+	 * started after the preset's last pass shows content that the pass did not see, as a part that
+	 * arrived during a trial, so one more pass of the preset builds what that content needs.
 	 */
 	private buildsAheadOf(preset: QualityPreset): boolean {
 		if (this.probes.some((probe) => probe.preset === preset)) return true;
 		const frame = this.aheadFrames.get(preset);
 		if (frame === undefined) return false;
 		const { slots } = this.sketch.control;
+		if (
+			!this.prebuilding &&
+			this.aheadCovered.get(preset) !== Atomics.load(slots, Slot.PipelinesStarted)
+		) {
+			this.queuePass([preset]);
+			return true;
+		}
 		return (
 			!frameReached(Atomics.load(slots, Slot.FramesTaken), frame) ||
 			(Atomics.load(slots, Slot.AheadWaiting) & (1 << presetIndex(preset))) !== 0

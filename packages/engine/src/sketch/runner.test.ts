@@ -5867,6 +5867,55 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'builds the target ahead once more when play built after its pass, before the climb switches to it',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			const { runner, context, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 }, control },
+			);
+			const inner = runner as unknown as {
+				buildsAheadOf(preset: string): boolean;
+				aheadFrames: Map<string, number>;
+			};
+			const aheadOf = inner.buildsAheadOf.bind(runner);
+			let metAt: number | undefined;
+			inner.buildsAheadOf = (preset) => {
+				// Low's trial met content that no pass saw, such as a part that arrived after the scene
+				// settled, and built a pipeline for it, before the climb asks whether Medium is built.
+				if (preset === 'medium' && metAt === undefined) {
+					metAt = inner.aheadFrames.get('medium');
+					Atomics.add(control.slots, Slot.PipelinesStarted, 1);
+				}
+				return aheadOf(preset);
+			};
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				grown();
+				await play(runner, control, () => context.quality.preset === 'medium');
+				expect(context.quality.preset).toBe('medium');
+				expect(metAt).toBeGreaterThan(0);
+				// Medium's switch waited for a pass that built what Low met since the last one.
+				expect(inner.aheadFrames.get('medium')).toBeGreaterThan(metAt as number);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'builds the heavier presets ahead again on the game call, and keeps the sky tiers until the end',
 		async () => {
 			const control = controlViews(createControlBuffer(false));
