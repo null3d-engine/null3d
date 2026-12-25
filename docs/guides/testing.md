@@ -506,7 +506,7 @@ Other switches measure what one engine saving costs.
 | `?derived-cache=off` | Turn the [cache of derived data](../api/assets.md#the-cache-of-derived-data) off, so every load makes its data again, as on a first visit: KTX2 files transcode, and `assets.cache` keeps nothing |
 | `?join=off` | Keep each custom effect in a pass of its own, with none joined into a group or folded into the final pass, to measure what joining saves |
 | `?prepass-color=load`, `?prepass-color=clear`, `?prepass-color=none` | Set how the depth prepass starts the stand-in color that it never draws, to compare the three on a device |
-| `?mirror-prepass=on` | Draw the [depth prepass](../concepts/quality-presets.md#the-depth-prepass) in the mirrors of [planar reflections](../api/render.md) too, to compare the time with it and without it. Both draw the same picture |
+| `?mirror-prepass=on` | Draw the [depth prepass](../concepts/quality-presets.md#the-depth-prepass) in the mirrors of [planar reflections](../api/render.md) too, to compare the time with it and without it. Both draw the same picture, apart from opaque custom shaders that use `discard` or write their own depth, which only the mirror without a prepass shows right |
 | `?instances=index` | On core WebGPU, read each culled instance by index from storage buffers instead of a copy of its matrix, to measure the two |
 | `?gl-timing`, `?gl-timing=sync` | Time each WebGL2 call on the thread that draws, for a benchmark page. `sync` waits for each call |
 | `?sketch-thread=main` | Run the sketch on the page's main thread, over the `sketchThread` option |
