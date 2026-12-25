@@ -973,6 +973,7 @@ describe('the checks plan', () => {
 					'gpu-buffers': '1.0 MiB',
 					'js-heap': '10.0 MiB',
 					'page-memory': 'Whole page, as the browser counts it: measuring',
+					rate: '60',
 					draws: '3',
 					triangles: '37',
 					objects: '6',

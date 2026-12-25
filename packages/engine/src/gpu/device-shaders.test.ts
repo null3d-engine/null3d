@@ -8,7 +8,8 @@ import {
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariant } from '../generated/shaders';
-import { DeviceShaderSet, ShaderLoadError } from './device-shaders';
+import { DeviceShaderSet } from './device-shaders';
+import { ShaderLoadError } from './shader-load-error';
 
 /** A WGSL build with the permutation word `permutation`. */
 const build = (permutation: number): ShaderVariant<'main'> => ({
@@ -165,6 +166,17 @@ describe('DeviceShaderSet', () => {
 			'late skinning',
 			'late hash and skinning',
 		]);
+	});
+
+	it('preloads the parallax builds, which are displacement builds too, without those of displacement', async () => {
+		const { load, settle } = loader();
+		const files = ['displacement', 'bump+displacement+parallax', 'displacement+parallax'];
+		const set = new DeviceShaderSet(start(), 0, load, files);
+		const heard: string[] = [];
+		set.onPreloaded((features) => heard.push(features.join(' and ')));
+		void set.preload(['parallax']);
+		await settle();
+		expect(heard).toEqual(['displacement and parallax']);
 	});
 
 	it('preloads the module of the builds that need several features once each of them is preloaded', () => {

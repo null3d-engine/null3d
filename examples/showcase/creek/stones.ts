@@ -92,6 +92,9 @@ const WAKE = {
  * stands over the ground, as a share of its size, in the stream and on the bank; the shares of them
  * that the largest and the middle boulder take; how far each tips, in radians at the most; and how
  * much deeper a copy of the largest boulder lies, in meters, as long as it stands `proud` of the water.
+ * Between the two x of `low.reach` only the stones that stand at least `low.clear` out of the water
+ * are there, since the camera comes down to the stream on that stretch and the lip's view looks over it:
+ * from low over the water a sunken boulder's shaded side reads as a hole in the stream.
  */
 const ROCKS = {
 	crown: { stream: [0.55, 0.78], bank: [0.4, 0.62] },
@@ -99,6 +102,7 @@ const ROCKS = {
 	tilt: 0.16,
 	deeper: 0.2,
 	proud: 0.25,
+	low: { reach: [8.5, 17.5], clear: 0.05 },
 } as const;
 
 const { smoothstep } = math;
@@ -157,24 +161,24 @@ const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
 /** How far from each lip the rocks stop, in meters, so the lips stay clear for the falls. */
 const LIP_CLEAR = 1.2;
 /**
- * The stones that stand on each lip's very edge and part the water: each one's place across the
+ * The stones that stand just behind each lip's edge and part the water: each one's place across the
  * creek, in half widths, its half width and how far its top stands over the water, in meters; and
- * how far back from the edge its middle lies, as a share of its size. Each copies the largest
+ * how far back from the edge its middle lies, as a share of its size, so none hangs over it. Each copies the largest
  * boulder, whose foot lies `foot` of its size under the model's own middle point, so at the least a
  * third of it is sunk in the bed.
  */
 const LIP_STONES = {
 	stones: [
-		[-0.64, 0.44, 0.19],
+		[-0.64, 0.44, 0.12],
 		[-0.2, 0.3, 0.07],
 		[0.24, 0.56, 0.32],
 		[0.74, 0.38, 0.14],
 	],
-	back: 0.75,
+	back: 1.15,
 	foot: 0.046,
 } as const;
 
-/** A stone on a lip's edge: where it stands and how far it reaches under the ground. */
+/** A stone at a lip's edge: where it stands and how far it reaches under the ground. */
 export interface LipStone {
 	readonly x: number;
 	readonly z: number;
@@ -187,7 +191,7 @@ export interface LipStone {
 	readonly foot: number;
 }
 
-/** The stones on a lip's edge, which runs square to the way that the creek leaves. */
+/** The stones at a lip's edge, which runs square to the way that the creek leaves. */
 export function lipStones(lip: number): LipStone[] {
 	const slope = streamSlope(lip);
 	const away = Math.sign(lip) / Math.hypot(1, slope);
@@ -268,6 +272,21 @@ const RIFFLES: readonly (readonly [number, number, number, number, number])[] = 
 	[11, 1.2, 6, 0.05, 0.85],
 	[12.9, 1, 5, 0.05, 0.85],
 	[14.8, 1.2, 6, 0.05, 0.85],
+];
+
+/**
+ * The stones that break the bare bank between the far row's end and the east lip: each one's x, its
+ * place across the creek in half widths, and its size. Some stand in the water's edge and some lie
+ * sunk in the slope over it.
+ */
+const EAST_BANK: readonly (readonly [number, number, number])[] = [
+	[19.0, -0.88, 0.34],
+	[19.32, -0.84, 0.22],
+	[19.62, -0.81, 0.15],
+	[19.12, -1.12, 0.36],
+	[19.5, -0.97, 0.18],
+	[19.4, -1.32, 0.26],
+	[18.95, -1.38, 0.24],
 ];
 
 /** True for a point that lies inside the rim by at least `margin` meters. */
@@ -354,6 +373,7 @@ export function rockPlaces(): StonePlace[] {
 		for (const across of [-0.45, 0.1, 0.55])
 			atLip(1.2 + 1.0 * next(), across + (next() - 0.5) * 0.15, 0.4 + 0.15 * next());
 	}
+	for (const [x, across, size] of EAST_BANK) add(x, across, size, 'bank');
 	return places;
 }
 
@@ -460,6 +480,8 @@ export function createStones(
 	bankModels: BankModels | Promise<BankModels>,
 ): {
 	clear(x: number, z: number): boolean;
+	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
+	setRipples(ripples: number): void;
 	fit(preset: QualityPreset): void;
 	obstacles: Obstacle[];
 } {
@@ -534,26 +556,33 @@ export function createStones(
 			model: 0 | 1 | 2;
 			y: number;
 			tilt: number;
+			/** True for a stone that is left out; it still takes its turn, so the others keep theirs. */
+			sunken?: boolean;
 		}[],
 		material: Material,
 	): void => {
 		for (const model of [0, 1, 2] as const) {
 			const part = models[model];
-			const mine = stones.filter((stone) => stone.model === model);
+			const mine = stones
+				.filter((stone) => stone.model === model)
+				.map((stone) => ({
+					...stone,
+					turn: quat.fromEuler(
+						quat.create(),
+						(next() * 2 - 1) * stone.tilt,
+						next() * Math.PI * 2,
+						(next() * 2 - 1) * stone.tilt,
+						'YXZ',
+					),
+				}))
+				.filter((stone) => !stone.sunken);
 			if (mine.length === 0) continue;
 			const batch = scene.createInstances(part.mesh, mine.length, {
 				material,
 				castShadows: true,
 				receiveShadows: true,
 			});
-			mine.forEach(({ x, y, z, size, tilt }, row) => {
-				const turn = quat.fromEuler(
-					quat.create(),
-					(next() * 2 - 1) * tilt,
-					next() * Math.PI * 2,
-					(next() * 2 - 1) * tilt,
-					'YXZ',
-				);
+			mine.forEach(({ x, y, z, size, turn }, row) => {
 				const { position, rotation, scale } = placedTurned(
 					part,
 					[x, y, z],
@@ -578,8 +607,10 @@ export function createStones(
 	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
 	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned rock and moss of
 	// the stream's stones, so both read as one stone.
+	const stone = boulderRock(materials, scans);
+	/** The ripples' light on the stones, written in place, so a change of hour allocates nothing. */
+	const light = { ripples: 0 };
 	const standModels = (models: BankModels): void => {
-		const stone = boulderRock(materials, scans);
 		const broken = rocks.map((place) => {
 			const model = place.top === undefined ? pickModel(ROCKS.mix) : 0;
 			const ground = groundHeight(place.x, place.z);
@@ -587,7 +618,9 @@ export function createStones(
 			const over = ground + place.size * place.crown - WATER;
 			const deeper = model === 0 ? math.clamp(over - ROCKS.proud, 0, ROCKS.deeper) : 0;
 			const y = ground - deeper + place.size * (place.crown - (BANK.modelTop[model] as number));
-			return { ...place, model, y, tilt: ROCKS.tilt };
+			const [from, to] = ROCKS.low.reach;
+			const sunken = place.x > from && place.x < to && over < ROCKS.low.clear;
+			return { ...place, model, y, tilt: ROCKS.tilt, sunken };
 		});
 		standCopies(models, broken, stone);
 		const bank = places
@@ -642,6 +675,11 @@ export function createStones(
 	return {
 		obstacles,
 		clear: stoneFootprints(places),
+		setRipples(ripples) {
+			if (ripples === light.ripples) return;
+			light.ripples = ripples;
+			stone.set(light);
+		},
 		fit(preset) {
 			for (const batch of pebbleBatches) batch.setActiveCount(Math.ceil(PEBBLES[preset] / 6));
 		},

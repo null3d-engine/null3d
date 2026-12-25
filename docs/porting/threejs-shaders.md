@@ -39,7 +39,7 @@ A custom material takes its WGSL in one `wgsl` option, as a template literal tag
 | Is a full-screen pass | `post.addEffect`, or `render.addPass({ kind: 'fullscreen' })` when it writes a target of its own ([Porting post-processing](threejs-postprocessing.md)) |
 | Draws into a texture for another material | A scene pass of `render.addPass` |
 
-A surface function keeps instancing, skinning, shadows, fog and both GPU paths. A full shader keeps instancing and both GPU paths. It gets no lighting, shadows, fog, uniforms or standard values, so use one only when a surface function cannot give the look.
+A surface function keeps instancing, skinning, shadows, fog and both GPU paths. A full shader keeps instancing, skinning and both GPU paths. It gets no lighting, shadows, fog, uniforms or standard values, so use one only when a surface function cannot give the look.
 
 ## GLSL to WGSL
 
