@@ -85,6 +85,15 @@ The command-line tool and the Vite plugin put no code in a page. Their packages 
 
 [`examples/addons/`](https://github.com/null3d-engine/null3d/tree/main/examples/addons) holds aurora, car-paint, facades, lens-kit, screens, traffic-lanes and weather. No package publishes them. Each builds on the engine's public API and implements its techniques in its own code, so it carries the engine's license and no third-party notice.
 
+## The demos' night sky
+
+The demos' night sky reads [`examples/lib/stars.bin`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/stars.bin), a list of 4,921 stars with their places, brightness and spectral types from [Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing). Wikidata's data is in the public domain (CC0 1.0), so the list carries no notice. No package holds it.
+
+The Milky Way in that sky is [`examples/lib/milky-way.jpg`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/milky-way.jpg). It is made from [Deep Star Maps](https://svs.gsfc.nasa.gov/3895), which plots just over 100 million stars from the Bright Star, Tycho-2 and UCAC3 star catalogs. The picture keeps only the glow between those stars. No package holds it.
+
+- Credit: NASA/Goddard Space Flight Center Scientific Visualization Studio.
+- Visualizers: Ernie Wright (USRA) and Tom Bridgman (Global Science and Technology, Inc.).
+
 ## Where the notices are
 
 Each package's `THIRD-PARTY-NOTICES.txt` holds the full text. The engine's copy is also at `node_modules/@null3d/engine/THIRD-PARTY-NOTICES.txt` after an install.

@@ -175,6 +175,8 @@ The [meshes-from-arrays demo](https://github.com/null3d-engine/null3d/blob/main/
 
 A reflection draws the scene's objects with their materials, and the scene's background: the color, texture, environment, cube map or sky that `scene.setBackground` sets. It draws the sun, its shadows where the camera's shadow cascades reach, the ambient and hemisphere lights, the environment's light and the fog.
 
+Fog and the sky's haze thicken along the whole way from the camera to the mirror and on to the object. The mirror's material adds the first part, so leave its `fog` on. The reflection adds the rest.
+
 It draws the point, spot and area lights that the mirrored view sees, as a scene pass does. A light casts its shadow in the reflection when the camera's view gives it one. A reflection leaves out what a scene pass leaves out ([What a scene pass draws](#what-a-scene-pass-draws)).
 
 <details>
@@ -187,6 +189,8 @@ Devices that draw 8-bit color apply the tone curve twice to a reflection, as to 
 ### Cost of a reflection
 
 A reflection draws the scene a second time. Its cost follows its pixels and the part of the scene that it sees. At half the render size each way it shades a quarter of the pixels. Each quality preset gives it a share of the render size. Low takes a quarter, Medium and High take half, and Ultra takes the whole size. When the engine lowers the render scale to keep up, the reflection's texture shrinks with it, so the reflection costs less too.
+
+The reflection picks its [levels of detail](../concepts/lod.md#how-the-engine-picks-a-level) for its own pixels. At half the render size it draws coarser levels than the camera's view, so it draws fewer triangles too. It leaves out a [small object](../concepts/lod.md#small-objects) only where the camera's view would, so a far lamp keeps its reflection. At the full render size it draws the levels that the camera would.
 
 On High and Ultra, a sky with volumetric clouds marches them again in each reflection that sees the sky. The march's cost follows the reflection's pixels, so a smaller `scale` cuts it.
 
@@ -259,7 +263,7 @@ fn effect(input: EffectInput) -> vec4f {
 | `size` | The texture's size in pixels, as `[width, height]`. | Give `size` or `scale` |
 | `scale` | The texture's size as a share of the render size each way: `1`, `0.5` or `0.25`. The texture shrinks and grows with the render scale. | 1, without `size` |
 | `input` | The image that the pass reads: `'sceneColor'`, the scene's color as the camera's passes leave it, before custom effects and bloom, or `'outlineMask'`, the [outline](post.md#outlines)'s mask. | None: transparent black |
-| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of several layers for a `var name: texture_2d_array<f32>;` declaration: textures from files or data, or other passes' textures from `textures.fromPass`. | None: white |
+| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of one or more layers for a `var name: texture_2d_array<f32>;` declaration: textures from files or data, or other passes' textures from `textures.fromPass`. | None: white |
 | `uniforms` | The first value of each field of the WGSL's `struct Uniforms`, by name. | 0 for each field |
 | `every` | The pass draws in one frame of every `every`, and the texture keeps its last image between. | 1: every frame |
 | `name` | The pass's name in `render.dumpGraph()` and errors. | `writes` |

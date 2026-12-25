@@ -857,6 +857,15 @@ mod tests {
         textures
     }
 
+    /// Loads a texture's file again, as the page does when the store asks for it.
+    fn load_again(h: &mut Harness, texture: Handle) {
+        assert_eq!(h.store.take_reload(), Some(texture));
+        let (level, hidden) = h.store.reload_of(texture).unwrap();
+        let [width, height] = h.store.slot(texture).unwrap().full;
+        h.image(hidden, width >> level, height >> level);
+        h.arrive(h.images.len() as u32);
+    }
+
     fn dropped(h: &Harness, textures: &[Handle]) -> Vec<u32> {
         textures
             .iter()
@@ -1474,6 +1483,63 @@ mod tests {
         h.frame();
         h.store.reset_gpu();
         assert_eq!(h.store.reload_of(texture), Some((0, Handle::NONE)));
+        load_again(&mut h, texture);
+        assert!(
+            h.store.ready_layer(texture).is_none(),
+            "nothing to draw yet"
+        );
+        for _ in 0..3 {
+            h.frame();
+        }
+        assert!(
+            h.store.ready_layer(texture).is_some(),
+            "the texture draws again"
+        );
+        assert_eq!(h.store.reload_of(texture), None);
+        assert_eq!(h.store.used_bytes().maps, layer_bytes(256, 256));
+    }
+
+    #[test]
+    fn a_progressive_image_draws_again_whenever_the_gpu_goes_away() {
+        // The GPU goes away before the first map is up, with the first map up, with the full chain
+        // up beside it, and long after the full chain took its place.
+        for frames in [0, 1, 2, 3, 8] {
+            let mut h = Harness::new();
+            let texture = h.texture(32, 32);
+            h.image(texture, 32, 32);
+            assert_eq!(h.store.set_progressive(texture, 1), Ok(1));
+            h.image(texture, 16, 16);
+            h.store.set_reloadable(texture).unwrap();
+            h.arrive(h.images.len() as u32);
+            for _ in 0..frames {
+                h.frame();
+            }
+            // The page tells the store which frame was drawn last before it tells it of the loss.
+            h.store.sync(h.images.len() as u32, h.frame);
+            h.store.reset_gpu();
+            let mut asked = 0;
+            for _ in 0..8 {
+                if h.store
+                    .reload_of(texture)
+                    .is_some_and(|(_, hidden)| hidden == Handle::NONE)
+                {
+                    load_again(&mut h, texture);
+                    asked += 1;
+                }
+                h.frame();
+            }
+            assert!(asked <= 1, "one load again after {frames} frames");
+            assert!(
+                h.store.ready_layer(texture).is_some(),
+                "after {frames} frames"
+            );
+            assert_eq!(h.store.reload_of(texture), None, "after {frames} frames");
+            assert_eq!(
+                h.store.used_bytes().maps,
+                layer_bytes(32, 32),
+                "the full chain after {frames} frames"
+            );
+        }
     }
 
     #[test]
