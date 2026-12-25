@@ -22,6 +22,7 @@ import {
 	CALIBRATION_SHORT_LOAD_MS,
 	type KnownSwitches,
 	type PresetCheck,
+	type PresetCheckRound,
 	RECALIBRATE_AGE_MS,
 	RECALIBRATE_BACK_OFFS,
 	RECALIBRATE_ROOM_MS,
@@ -607,7 +608,12 @@ export class CalibrationStore {
 		const switched = check.rounds.filter(
 			(round) => round.switchMs !== undefined && !kept.has(JSON.stringify(round)),
 		);
-		const cold = switched.filter((round) => !built.has(round.preset));
+		const cold: Pick<PresetCheckRound, 'switchMs' | 'pipelines'>[] = switched.filter(
+			(round) => !built.has(round.preset),
+		);
+		// A climb's switch that froze past the limit counts as a cold switch of at least its time.
+		const overran = check.times?.overranSwitch;
+		if (overran && !built.has(overran.preset)) cold.push(overran);
 		// Each preset that a round drew had its pipelines built, at a switch or at the start.
 		for (const round of check.rounds) built.add(round.preset);
 		const times = slowestSwitches(cold, live);

@@ -571,6 +571,29 @@ describe('CalibrationStore, calibrating again', () => {
 		]);
 	});
 
+	it("keeps the time of a climb's switch that froze past the limit as the slowest cold switch", () => {
+		const overran: PresetCheck = {
+			...CHECK,
+			rounds: [round('low')],
+			unfinished: true,
+			times: {
+				readingMs: 0,
+				warmUpMs: 0,
+				leftMs: 0,
+				overrunMs: 1000,
+				overranSwitch: { preset: 'medium', switchMs: 5000, pipelines: 10 },
+			},
+		};
+		const { storage } = memoryStorage();
+		const at = () => new CalibrationStore(GAME, { storage });
+		calibrate(at(), overran);
+		// Medium's build did not end, so it counts as no preset that the browser built.
+		expect(at().plan(NO_HISTORY, undefined, ENGINE)).toMatchObject({
+			calibrates: true,
+			switches: { built: ['low'], times: { switchMs: 5000, pipelineMs: 500 } },
+		});
+	});
+
 	it('hands a start that calibrates again or goes on the slowest stored switches', () => {
 		// Medium's switch built 2 pipelines in 833 ms, and High's 20 in 1.5 s.
 		const switched: PresetCheck = {

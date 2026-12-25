@@ -80,6 +80,29 @@ test('a page hidden during a trial for longer than the limit ends no calibration
 	expect(result?.times?.leftMs).toBeGreaterThan(0);
 }, 20_000);
 
+test('ends a climb whose switch builds and freezes past the limit unfinished at the held preset, and the next start skips it', async () => {
+	const climb = { buildsAtSwitch: true, stallsOn: 'medium' } as const;
+	const { host, result, measured } = await calibrate(climb);
+	expect(measured).toEqual(['low']);
+	// The build at the switch was the calibration's own choice, so Medium is untested, not stalled.
+	expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+	expect(result?.times?.stalled).toBeUndefined();
+	expect(result?.times?.overrunMs).toBeGreaterThan(0);
+	expect(result?.times?.overranSwitch?.preset).toBe('medium');
+	const switchMs = result?.times?.overranSwitch?.switchMs as number;
+	expect(switchMs).toBeGreaterThan(1000);
+	// It ended on time, though the switch's frames never came.
+	expect(host.now()).toBeLessThan(CALIBRATION_LIMIT_MS + 1000 + 500);
+	// The next start's estimate holds the stored time of that switch, so the climb stops before it.
+	const next = await calibrate(climb, {
+		switches: { built: [], times: { switchMs, pipelineMs: 0 } },
+	});
+	expect(next.measured).toEqual(['low']);
+	expect(next.result).toMatchObject({ endedAt: 'low', unfinished: true });
+	expect(next.host.restoreCalls).toEqual([]);
+	expect(next.result?.times?.overrunMs).toBeUndefined();
+}, 20_000);
+
 test('a first frame back that comes within a second of the return ends no calibration as stalled', async () => {
 	const { result, measured } = await hidden(400);
 	expect(result?.times?.stalled).toBeUndefined();

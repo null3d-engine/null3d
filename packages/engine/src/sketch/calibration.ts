@@ -297,6 +297,10 @@ export async function calibratePreset(
 	let trying: QualityPreset | undefined;
 	/** The preset of the switch that runs, until it draws at play's rate. */
 	let switchingTo: QualityPreset | undefined;
+	/** When the switch that runs began, on the calibration's clock. */
+	let switchFrom = 0;
+	/** The pipelines that the start counted for the switch that runs. */
+	let switchCounted = 0;
 	/** The last preset that held its trial, or that an earlier run held. */
 	let lastHeld: QualityPreset | undefined;
 	/** Notes that the preset that runs held. */
@@ -371,6 +375,8 @@ export async function calibratePreset(
 		// A pipeline that a stall held counted as started when a frame first asked for it, so the
 		// count that the start made for the preset gives what the switch builds.
 		const counted = host.switchPipelines?.(to) ?? 0;
+		switchFrom = from;
+		switchCounted = counted;
 		await host.change(check, to, () => {
 			tick();
 			return left() >= trialMs;
@@ -452,8 +458,11 @@ export async function calibratePreset(
 	 * The end where frames stopped past the limit: the preset whose frames stopped misses, and the
 	 * last one that held stays, or else the one below the preset that stopped. A step down that
 	 * builds at its switch, as the calibration chose, is the safe way and no sign of a heavy preset,
-	 * so where its own switch ran past the limit, its preset stays. Before the limit began, nothing
-	 * was measured, and the preset that runs stays.
+	 * so where its own switch ran past the limit, its preset stays. A climb's switch that builds at
+	 * the switch is the calibration's own choice too, and its build says nothing of play: the last
+	 * preset that held stays, the run is unfinished, and the switch's time goes to the store, so the
+	 * next start's estimate stops that climb. Only a trial, or a switch that builds nothing, counts
+	 * as stalled. Before the limit began, nothing was measured, and the preset that runs stays.
 	 */
 	const stalledEnd = (): PresetCheck => {
 		if (end === Number.POSITIVE_INFINITY) return at(host.preset);
@@ -462,6 +471,25 @@ export async function calibratePreset(
 		if (builtAtSwitch !== undefined && switchingTo === builtAtSwitch) {
 			const check = at(builtAtSwitch);
 			return { ...check, times: { ...(check.times as CalibrationTimes), overrunMs } };
+		}
+		const climbing = switchingTo;
+		if (
+			climbing !== undefined &&
+			lastHeld !== undefined &&
+			presetIndex(climbing) > presetIndex(lastHeld) &&
+			host.buildsAtSwitch?.() === true &&
+			!built.has(climbing)
+		) {
+			const check = at(lastHeld, true);
+			const overranSwitch = {
+				preset: climbing,
+				switchMs: Math.round(clock.now() - switchFrom),
+				...(switchCounted > 0 && { pipelines: switchCounted }),
+			};
+			return {
+				...check,
+				times: { ...(check.times as CalibrationTimes), overrunMs, overranSwitch },
+			};
 		}
 		const stalled = trying ?? host.preset;
 		const check = at(lastHeld ?? lowered(stalled, 1));

@@ -2142,9 +2142,11 @@ export class SketchRunner {
 			console.warn(`null3D could not calibrate the quality preset: ${messageOf(error)}`);
 		}
 		if (this.engineStopped) return false;
-		// Frames that stopped past the limit end the calibration before it switched to the preset to
-		// keep, which the frames then draw once they come again.
-		if (check?.times?.stalled && check.endedAt && check.endedAt !== this.quality.preset) {
+		// Frames that stopped past the limit, in a trial or in a climb's build at its switch, end the
+		// calibration before it switched to the preset to keep, which the frames then draw once they
+		// come again.
+		const cut = check?.times?.stalled !== undefined || check?.times?.overranSwitch !== undefined;
+		if (cut && check?.endedAt && check.endedAt !== this.quality.preset) {
 			this.switching = undefined;
 			this.quality
 				.step(check, check.endedAt)

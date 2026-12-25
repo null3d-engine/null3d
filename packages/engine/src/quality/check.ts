@@ -245,8 +245,8 @@ const positive = (value: unknown): number =>
  * before, so its fast switches never lower the times that the first, cold ones set. A time that is
  * not a finite number above 0 counts as none.
  */
-export function slowestSwitches(
-	rounds: readonly PresetCheckRound[],
+export function slowestSwitches<Switch extends Pick<PresetCheckRound, 'switchMs' | 'pipelines'>>(
+	rounds: readonly Switch[],
 	a?: SwitchTimes,
 ): SwitchTimes | undefined {
 	let switchMs = positive(a?.switchMs);
@@ -309,6 +309,14 @@ export interface CalibrationTimes {
 	 * preset of that step. Absent where the frames kept coming.
 	 */
 	overrunMs?: number;
+	/**
+	 * A climb's switch whose build at the switch froze the frames past the limit: its preset, the
+	 * ms that it had run when the calibration ended, and the pipelines that it built where the
+	 * start counted them. The calibration ends unfinished at the last preset that held, and the
+	 * store keeps the time as a cold switch's, so the next start's estimate holds it and that climb
+	 * stops before it freezes again. Absent where no climb's switch overran.
+	 */
+	overranSwitch?: { preset: QualityPreset; switchMs: number; pipelines?: number };
 }
 
 /**
