@@ -125,6 +125,7 @@ const KEPT_ARGUMENTS = new Set([
 	'drawDebugLines',
 	'setBounceRays',
 	'setContactSteps',
+	'pipelinesReplaced',
 ]);
 
 /** How the log shows a change of one of the core's texture settings. */
@@ -2553,6 +2554,21 @@ describe('SketchRunner', () => {
 			['setLightDefault', C.LIGHT_VALUE_SHADOW_MAP_SIZE, medium.shadowMapSize],
 			['setLightDefault', C.LIGHT_VALUE_HERO_SIZE, medium.heroTileSize],
 		]);
+	});
+
+	it('tells the core once, before the next frame records, that new versions of pipelines took over', async () => {
+		const { runner, calls, control } = await start(() => ({}));
+		const step = (time: number) => {
+			calls.length = 0;
+			runner.step(time);
+			return calls
+				.map(([name]) => name)
+				.filter((name) => /pipelinesReplaced|recordFrame/.test(`${name}`));
+		};
+		expect(step(0)).toEqual(['recordFrame']);
+		Atomics.store(control.slots, Slot.PipelinesReplaced, 2);
+		expect(step(1000 / 60)).toEqual(['pipelinesReplaced', 'recordFrame']);
+		expect(step(2000 / 60)).toEqual(['recordFrame']);
 	});
 
 	it('draws the frame being drawn at a range that the sketch fixes in its update', async () => {

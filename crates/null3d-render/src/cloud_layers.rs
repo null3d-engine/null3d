@@ -210,6 +210,31 @@ impl CloudLayers {
                     && moved(a) <= cells
             })
     }
+
+    /// True when the layers of `next` differ from these by more than a `share` of a full step: of a
+    /// kilometre or the value itself for heights and sizes, and of 1 for the other values. A layer
+    /// that is absent, or whose kind changes, counts by how much of the sky it hides, so one that
+    /// fades in from nothing takes no leap.
+    pub(crate) fn leaps_to(&self, next: &Self, share: f32) -> bool {
+        let hides = |layer: &CloudLayer| layer.coverage * layer.opacity > share;
+        let (from, to) = (self.drawn(), next.drawn());
+        self.seed != next.seed
+            || (0..from.len().max(to.len())).any(|k| match (from.get(k), to.get(k)) {
+                (Some(a), Some(b)) => {
+                    a.kind != b.kind && (hides(a) || hides(b))
+                        || (a.numbers().iter().zip(b.numbers()))
+                            .zip(CloudLayer::STEPS)
+                            .any(|((&x, y), step)| leaps(x, y, step, share))
+                }
+                (a, b) => a.or(b).is_some_and(hides),
+            })
+    }
+}
+
+/// True when `from` and `to` differ by more than a `share` of `step`, or of the larger of the two
+/// where that is more than the step.
+pub(crate) fn leaps(from: f32, to: f32, step: f32, share: f32) -> bool {
+    (from - to).abs() > share * from.abs().max(to.abs()).max(step)
 }
 
 /// The flat keys' cloud values that stand in for layered clouds where the analytic sky draws in
@@ -254,6 +279,9 @@ impl CloudLayer {
     pub(crate) fn tower_cell(&self) -> f32 {
         CELL_SIZES * self.size.max(1.0) * 1e-3
     }
+
+    /// The full step of each of [`Self::numbers`].
+    const STEPS: [f32; 9] = [1e3, 1e3, 1.0, 1.0, 1e3, 1.0, 1e3, 1.0, 1.0];
 
     /// The layer's numbers, in the order of the page's options.
     fn numbers(&self) -> [f32; 9] {

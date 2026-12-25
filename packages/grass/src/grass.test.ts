@@ -4,7 +4,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { QualityPreset, SketchContext } from '@null3d/engine';
 import type { WindField } from '@null3d/wind';
-import { createGrass, type GrassBladeShape, placeTufts, tuftMesh } from './grass';
+import {
+	CLUMP_HEIGHT,
+	createGrass,
+	type GrassBladeShape,
+	placeTufts,
+	type TuftMesh,
+	tuftMesh,
+} from './grass';
 
 /** A place that accepts every tuft: a flat ground. */
 const flat = () => 1;
@@ -12,6 +19,18 @@ const flat = () => 1;
 const steep = (x: number) => x * 2;
 /** The options of a small field. */
 const field = { height: flat, area: { x: 0, z: 0, size: 10 }, count: 100, seed: 3 };
+
+/** The first vertex of each blade of a tuft and the vertex of its tip, which stands on its middle. */
+function bladesOf({ colors }: TuftMesh) {
+	const blades: { first: number; tip: number }[] = [];
+	let first = 0;
+	for (let vertex = 0; vertex < colors.length / 3; vertex++)
+		if (colors[vertex * 3] === 0.5 && colors[vertex * 3 + 1] === 0.5) {
+			blades.push({ first, tip: vertex });
+			first = vertex + 1;
+		}
+	return blades;
+}
 
 describe('the grass placement', () => {
 	test('one seed places the same tufts, and another seed places others', () => {
@@ -44,6 +63,135 @@ describe('the grass placement', () => {
 		}
 	});
 
+	test('the tufts of one clump share its height and lean, and draw toward its middle', () => {
+		const wide = { ...field, count: 3000 };
+		const tufts = placeTufts(wide, 0, 3000);
+		const clumps = new Map<string, typeof tufts>();
+		for (const tuft of tufts) {
+			const key = `${tuft.leanX},${tuft.leanZ}`;
+			clumps.set(key, [...(clumps.get(key) ?? []), tuft]);
+		}
+		// Clumps stand half a meter apart, so a square of 10 meters holds about four hundred.
+		expect(clumps.size).toBeGreaterThan(300);
+		expect(clumps.size).toBeLessThan(530);
+		// The heights in a clump lie close together, and the clumps differ much more.
+		for (const clump of clumps.values()) {
+			const grown = clump.map((tuft) => tuft.height);
+			expect(Math.max(...grown) / Math.min(...grown)).toBeLessThan(1.55);
+		}
+		const heights = tufts.map((tuft) => tuft.height);
+		expect(Math.min(...heights)).toBeLessThan(0.45);
+		expect(Math.max(...heights)).toBeGreaterThan(1.55);
+		expect(tufts.every((tuft) => Math.hypot(tuft.leanX, tuft.leanZ) < 0.6)).toBe(true);
+		// A clump covers one patch of ground, tighter than its share of the field would be.
+		const spread = [...clumps.values()]
+			.filter((clump) => clump.length > 4)
+			.map((clump) => {
+				const mean = (axis: 'x' | 'z') =>
+					clump.reduce((sum, tuft) => sum + tuft[axis], 0) / clump.length;
+				const [x, z] = [mean('x'), mean('z')];
+				return Math.sqrt(
+					clump.reduce((sum, tuft) => sum + (tuft.x - x) ** 2 + (tuft.z - z) ** 2, 0) /
+						clump.length,
+				);
+			});
+		expect(Math.max(...spread)).toBeLessThan(0.3);
+	});
+
+	test('every shape of tuft grows in the same clumps, and a wider spacing makes fewer', () => {
+		const of = (options: typeof field & { clump?: number }, shape: number) =>
+			new Set(placeTufts({ ...options, count: 2000 }, shape, 2000).map((tuft) => tuft.leanX));
+		const [first, second] = [of(field, 0), of(field, 1)];
+		const shared = [...first].filter((lean) => second.has(lean)).length;
+		expect(shared).toBeGreaterThan(first.size * 0.8);
+		expect(of({ ...field, clump: 2 }, 0).size).toBeLessThan(first.size / 3);
+	});
+
+	test('a patch ends in a low rim, and its middle grows to full height', () => {
+		const tufts = placeTufts({ ...field, count: 6000, mask: (x) => x > 0 }, 0, 6000);
+		const mean = (from: number, to: number) => {
+			const band = tufts.filter((tuft) => tuft.x >= from && tuft.x < to);
+			return band.reduce((sum, tuft) => sum + tuft.height, 0) / band.length;
+		};
+		expect(mean(0, 0.1)).toBeLessThan(0.85 * mean(1, 4));
+	});
+
+	test('a wide clump bares no ground, and an endless one grows no clumps', () => {
+		const wide = { ...field, area: { x: 0, z: 0, size: 40 }, count: 16000 };
+		const bare = (clump: number) => {
+			const grown = placeTufts({ ...wide, clump }, 0, 16000);
+			const squares = new Set(grown.map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`));
+			return 1 - squares.size / 1600;
+		};
+		for (const clump of [2, 5, 20]) expect(bare(clump)).toBeLessThan(0.01);
+		expect(placeTufts({ ...field, clump: Number.POSITIVE_INFINITY }, 0, 100)).toEqual(
+			placeTufts({ ...field, clump: 0 }, 0, 100),
+		);
+	});
+
+	test('asks the mask only for ground inside the area', () => {
+		const mask = (x: number, z: number) => {
+			expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(5);
+			return true;
+		};
+		expect(placeTufts({ ...field, count: 4000, mask }, 0, 4000).length).toBe(4000);
+	});
+
+	test('a root lies where the blade list holds it, so each way to draw picks the same stems', () => {
+		/** A number as the half floats of the blade list's data hold it. */
+		const half = (value: number) => {
+			const step = 2 ** (Math.floor(Math.log2(Math.abs(value) || 1)) - 10);
+			return Math.round(value / step) * step;
+		};
+		for (const { x, z } of placeTufts({ ...field, area: { x: 300, z: 0, size: 40 } }, 0, 500))
+			for (const place of [x, z]) {
+				const whole = Math.round(place);
+				expect(half(whole) + half(place - whole)).toBe(place);
+			}
+	});
+
+	test('no root lies near the border of a square that the shader picks its stem by', () => {
+		for (const { x, z } of placeTufts({ ...field, area: { x: 300, z: 0, size: 40 } }, 0, 5000))
+			for (const place of [x, z]) {
+				// The shader rounds eighths of a meter, so a border lies halfway between two eighths.
+				const fromBorder = Math.abs(place * 8 - Math.floor(place * 8) - 0.5) / 8;
+				expect(fromBorder).toBeGreaterThan(0.0002);
+			}
+	});
+
+	test('no blade shows its lower end on a slope', () => {
+		const slope = 0.55;
+		const mesh = tuftMesh(101, 13, 3);
+		const blades = bladesOf(mesh);
+		let [ends, shown] = [0, 0];
+		for (const tuft of placeTufts({ ...field, height: (x) => slope * x }, 0, 400)) {
+			const { leanX, leanZ, size } = tuft;
+			const up = Math.sqrt(1 - leanX ** 2 - leanZ ** 2);
+			const [bendX, bendZ] = [leanX / (1 + up), leanZ / (1 + up)];
+			const [c, s] = [Math.cos(tuft.turn), Math.sin(tuft.turn)];
+			for (const { first } of blades)
+				for (const corner of [first, first + 1]) {
+					const at = corner * 3;
+					const [px = 0, py = 0, pz = 0] = mesh.positions.subarray(at, at + 3);
+					const [x, z] = [(c * px + s * pz) * size, (c * pz - s * px) * size];
+					const y = py * size * tuft.height;
+					const [across, rise] = [
+						x * (1 - leanX * bendX) + leanX * y - leanX * bendZ * z,
+						up * y - leanX * x - leanZ * z,
+					];
+					ends++;
+					if (tuft.y + rise > slope * (tuft.x + across)) shown++;
+				}
+		}
+		expect(ends).toBeGreaterThan(0);
+		expect(shown / ends).toBeLessThan(0.002);
+	});
+
+	test('a mown lawn has no clumps: each tuft stands upright at its own size', () => {
+		for (const tuft of placeTufts({ ...field, clump: 0 }, 0, 100))
+			expect([tuft.height, tuft.leanX, tuft.leanZ]).toEqual([1, 0, 0]);
+	});
+
 	test('steep ground grows no tufts', () => {
 		expect(placeTufts({ ...field, height: steep }, 0, 100).length).toBe(0);
 	});
@@ -59,17 +207,115 @@ describe('the grass placement', () => {
 });
 
 describe('the tuft mesh', () => {
-	test('a tuft holds the blades and segments that it was asked for', () => {
-		const blades = 2;
-		const segments = 3;
-		const perBlade = segments * 2 + 1;
-		const mesh = tuftMesh(7, blades, segments);
-		expect(mesh.positions.length).toBe(blades * perBlade * 3);
-		expect(mesh.normals.length).toBe(blades * perBlade * 3);
-		expect(mesh.colors?.length).toBe(blades * perBlade * 3);
-		// Two quads and a tip triangle for each blade.
-		expect(mesh.indices.length).toBe(blades * (2 * 6 + 3));
-		for (const value of mesh.positions) expect(Number.isFinite(value)).toBe(true);
+	test('a tuft takes the triangles of the blades that it was asked for', () => {
+		for (const segments of [1, 2, 3])
+			for (const lawn of [false, true]) {
+				const mesh = tuftMesh(7, 10, segments, undefined, lawn);
+				// A blade of three segments has two quads and a tip triangle.
+				expect(mesh.indices.length / 3).toBe(10 * (2 * segments - 1));
+				expect(mesh.normals.length).toBe(mesh.positions.length);
+				expect(Math.max(...mesh.indices)).toBe(mesh.positions.length / 3 - 1);
+				for (const value of mesh.positions) expect(Number.isFinite(value)).toBe(true);
+			}
+	});
+
+	test('blades keep a natural width, and a tuft holds more short ones than tall', () => {
+		for (const [lawn, most] of [
+			[false, 0.02],
+			[true, 0.012],
+		] as const) {
+			const mesh = tuftMesh(7, 13, 3, undefined, lawn);
+			const blades = bladesOf(mesh);
+			for (const { first, tip } of blades)
+				for (let at = first; at < tip; at++) {
+					const [x = 0, z = 0] = mesh.colors.subarray(at * 3, at * 3 + 2);
+					expect(2 * Math.hypot(x - 0.5, z - 0.5)).toBeLessThanOrEqual(most);
+				}
+			const short = blades.filter(({ first, tip }) => tip - first === 2);
+			expect(short.length).toBeGreaterThan(blades.length / 2);
+		}
+	});
+
+	test('each vertex holds its way from the middle of its blade, which the far tufts widen by', () => {
+		const mesh = tuftMesh(7, 1, 3);
+		const pair = (list: Float32Array, vertex: number, second: number) =>
+			[list[vertex * 3] ?? Number.NaN, list[vertex * 3 + second] ?? Number.NaN] as const;
+		const [left, right] = [pair(mesh.positions, 0, 2), pair(mesh.positions, 1, 2)];
+		const [toLeft, toRight] = [pair(mesh.colors, 0, 1), pair(mesh.colors, 1, 1)];
+		for (const axis of [0, 1] as const) {
+			expect(toLeft[axis] - 0.5).toBeCloseTo((left[axis] - right[axis]) / 2, 6);
+			expect(toRight[axis] - 0.5).toBeCloseTo((right[axis] - left[axis]) / 2, 6);
+		}
+		// The tip is one vertex, so it stands on the blade's middle.
+		expect(pair(mesh.colors, 6, 1)).toEqual([0.5, 0.5]);
+	});
+
+	test('blades start close together under the ground, fan out, and differ in height and width', () => {
+		const mesh = tuftMesh(7, 40, 3);
+		const vertex = (k: number) => {
+			const [x = 0, y = 0, z = 0] = mesh.positions.subarray(k * 3, k * 3 + 3);
+			return {
+				out: Math.hypot(x, z),
+				y,
+				x,
+				z,
+				straw: mesh.uvs1[k * 2] ?? Number.NaN,
+			};
+		};
+		const grown = bladesOf(mesh).map((blade) => {
+			const [left, right] = [vertex(blade.first), vertex(blade.first + 1)];
+			const tip = vertex(blade.tip);
+			return { left, right, tip, wide: Math.hypot(left.x - right.x, left.z - right.z) };
+		});
+		const spread = (list: number[]) => Math.max(...list) / Math.min(...list);
+		for (const { left, right } of grown) {
+			expect(Math.max(left.out, right.out)).toBeLessThan(0.1);
+			expect(Math.max(left.y, right.y)).toBeLessThan(-0.02);
+		}
+		expect(Math.max(...grown.map(({ tip }) => tip.out))).toBeGreaterThan(0.12);
+		expect(spread(grown.map(({ tip }) => tip.y))).toBeGreaterThan(2.5);
+		expect(spread(grown.map(({ wide }) => wide))).toBeGreaterThan(1.8);
+		// Each blade holds one measure of straw. A few are dead, and most are green.
+		for (const { left, right, tip } of grown)
+			expect([left.straw, right.straw]).toEqual([tip.straw, tip.straw]);
+		const dead = grown.filter(({ tip }) => tip.straw === 1).length;
+		expect(dead).toBeGreaterThan(0);
+		expect(dead).toBeLessThan(grown.length / 4);
+	});
+
+	test('each tuft holds one thin seed stem, marked in blue, taller than its blades', () => {
+		for (const seed of [101, 102, 103]) {
+			const mesh = tuftMesh(seed, 11, 3);
+			const tips = bladesOf(mesh).map(({ tip }) => tip * 3);
+			const height = (at: number) => mesh.positions[at + 1] ?? 0;
+			const stems = tips.filter((at) => mesh.colors[at + 2] === 1);
+			expect(stems).toHaveLength(1);
+			const rest = tips.filter((at) => mesh.colors[at + 2] === 0).map(height);
+			expect(height(stems[0] ?? 0)).toBeGreaterThan(Math.max(...rest));
+		}
+	});
+
+	test('the shaders keep room for the farthest blade of the tallest tuft', () => {
+		const read = (name: string, constant: string) => {
+			const source = readFileSync(new URL(name, import.meta.url), 'utf8');
+			return Number(new RegExp(`const ${constant}: f32 = ([\\d.]+);`).exec(source)?.[1]);
+		};
+		const reach = read('./grass.wgsl', 'TUFT_REACH');
+		const spread = 1 + 3 * read('./grass.wgsl', 'TUFT_SPREAD');
+		const options = { height: flat, area: { x: 0, z: 0, size: 200 }, count: 20000, seed: 3 };
+		const tufts = placeTufts(options, 0, 20000);
+		const tallest = Math.max(...tufts.map((tuft) => tuft.size * tuft.height));
+		const widest = Math.max(...tufts.map((tuft) => tuft.size));
+		for (const seed of [101, 102, 103, 104]) {
+			const { positions } = tuftMesh(seed, 13, 3);
+			for (let at = 0; at < positions.length; at += 3) {
+				const [x = 0, y = 0, z = 0] = positions.subarray(at, at + 3);
+				expect(Math.hypot(Math.hypot(x, z) * widest * spread, y * tallest)).toBeLessThan(reach);
+			}
+		}
+		const tile = read('./grass-blades.wgsl', 'TILE');
+		const radius = read('./grass-blades.wgsl', 'TILE_RADIUS');
+		expect(radius).toBeGreaterThanOrEqual((tile / 2) * Math.SQRT2 + reach);
 	});
 
 	test('one seed grows the same tuft', () => {
@@ -83,16 +329,15 @@ describe('the blade shape', () => {
 	const shape: GrassBladeShape = { widthAt: (t) => 0.012 * (1 - t * t), fold: 20 };
 
 	test('a shape gives the blades its width and its keel', () => {
-		const blades = 2;
-		const segments = 3;
-		const shaped = tuftMesh(7, blades, segments, shape);
+		const shaped = tuftMesh(7, 1, 3, shape);
 		// Three vertices across each row, one at the midrib, and one at the tip.
-		expect(shaped.positions.length).toBe(blades * (segments * 3 + 1) * 3);
-		expect(shaped.indices.length).toBe(blades * (2 * 2 * 6 + 2 * 3));
+		expect(shaped.positions.length).toBe((3 * 3 + 1) * 3);
+		expect(shaped.indices.length).toBe(2 * 2 * 6 + 2 * 3);
 		const at = (index: number) => shaped.positions[index] ?? Number.NaN;
 		// The collar's two sides span the shape's width at the root.
 		const span = Math.hypot(at(0) - at(6), at(1) - at(7), at(2) - at(8));
-		expect(span).toBeCloseTo(shape.widthAt(0), 5);
+		expect(span).toBeGreaterThan(0.74 * shape.widthAt(0));
+		expect(span).toBeLessThan(1.11 * shape.widthAt(0));
 		// The midrib sits between them and below, as the fold makes it.
 		expect(at(3)).toBeCloseTo((at(0) + at(6)) / 2, 5);
 		expect(at(4)).toBeLessThan(at(1));
@@ -109,14 +354,15 @@ describe('the blade shape', () => {
 		// The collar still spans the shape's width at the root, and its two sides stand level.
 		const at = (index: number) => mesh.positions[index] ?? Number.NaN;
 		const span = Math.hypot(at(0) - at(3), at(2) - at(5));
-		expect(span).toBeCloseTo(shape.widthAt(0), 5);
+		expect(span).toBeGreaterThan(0.74 * shape.widthAt(0));
+		expect(span).toBeLessThan(1.11 * shape.widthAt(0));
 		expect(at(1)).toBeCloseTo(at(4), 6);
 	});
 
 	test('grass with no shape draws the narrowing strip', () => {
-		const mesh = tuftMesh(7, 2, 3);
-		expect(mesh.positions.length).toBe(2 * (3 * 2 + 1) * 3);
-		expect(mesh.indices.length).toBe(2 * (2 * 6 + 3));
+		const mesh = tuftMesh(7, 1, 3);
+		expect(mesh.positions.length).toBe((3 * 2 + 1) * 3);
+		expect(mesh.indices.length).toBe(2 * 6 + 3);
 	});
 });
 
@@ -191,6 +437,21 @@ describe('the grass batches', () => {
 		expect(b.positions[1]).toBeCloseTo(1 - 0.02, 5);
 		for (let row = 0; row < b.count; row++)
 			expect(Number.isFinite(b.positions[row * 3 + 1] as number)).toBe(true);
+		// A row's matrix holds its clump: the blades' own length against their width gives its height,
+		// and its up direction gives the lean.
+		const tuft = placeTufts(field, 0, 125);
+		for (let row = 0; row < b.count; row++) {
+			const x = b.positions[row * 3] as number;
+			const placed = tuft.find((one) => Math.fround(one.x) === x);
+			if (!placed) throw new Error('a row stands where no tuft was placed');
+			const [wide, tall] = [b.scales[row * 3] as number, b.scales[row * 3 + 1] as number];
+			expect(tall / wide).toBeCloseTo(placed.height, 5);
+			const [qx, qy, qz, qw] = b.rotations.subarray(row * 4, row * 4 + 4) as unknown as number[];
+			if (qx === undefined || qy === undefined || qz === undefined || qw === undefined)
+				throw new Error('a row has no rotation');
+			expect(2 * (qx * qy - qw * qz)).toBeCloseTo(placed.leanX, 5);
+			expect(2 * (qy * qz + qw * qx)).toBeCloseTo(placed.leanZ, 5);
+		}
 		grass.fit('low');
 		expect(b.active).toBe(35);
 		grass.fit('medium');
@@ -302,11 +563,28 @@ describe('the grass batches', () => {
 			textures: Record<string, unknown>;
 		};
 		expect(options.uniforms.windStrength).toBe(0);
+		// Wild grass raises some seed stems, and its blades fold.
+		expect(options.uniforms).toMatchObject({ stems: 0.35, fold: 0.45, keel: 0 });
 		expect(options.uniforms.windBox).toBe(0);
 		// A tiny still texture for the field and its settings, so both GPU paths bind the same
 		// shapes whether or not a page gives a field.
 		expect(uploads.map((upload) => upload.width)).toEqual([1, 1]);
 		expect(Object.keys(options.textures).sort()).toEqual(['airSettings', 'wind']);
+	});
+	test('a mown lawn raises no stem, and a flat blade shows no fold', async () => {
+		const uniformsOf = async (options: Partial<Parameters<typeof createGrass>[1]>) => {
+			const { ctx, materials } = context('high');
+			await createGrass(ctx, { ...field, ...options });
+			return (materials[0] as { uniforms: Record<string, number> }).uniforms;
+		};
+		expect((await uniformsOf({ clump: 0 })).stems).toBe(0);
+		const widthAt = () => 0.01;
+		const flat = await uniformsOf({ blade: { widthAt, fold: 0 } });
+		expect([flat.fold, flat.keel]).toEqual([0, 0]);
+		// The mesh's normals hold a real keel already, so the shader only sharpens it.
+		const keeled = await uniformsOf({ blade: { widthAt, fold: 45 } });
+		expect(keeled.fold).toBeCloseTo(1, 6);
+		expect(keeled.keel).toBeCloseTo(1, 6);
 	});
 
 	test('WebGPU builds the blade list in a compute pass, which the shadows read', async () => {
@@ -388,11 +666,19 @@ describe('the grass batches', () => {
 		// Then the middle of the shifted view, across and up per unit along it.
 		expect(values[20]).toBeCloseTo((2 * 0.25 * 960) / 540, 12);
 		expect(values[21]).toBeCloseTo(-1, 12);
-		// The tuft data holds two texels for each tuft.
+		// The tuft data holds three texels for each tuft: its place and turn, the rest of its place
+		// and its size, and its clump.
 		const data = uploads.find((upload) => upload.width === 2048);
 		if (!data) throw new Error('the blade list wrote no tuft texture');
-		expect(data.height).toBe(Math.ceil((125 * 2) / 2048));
-		expect((data.data as Float32Array).length % 8).toBe(0);
+		expect(data.height).toBe(Math.ceil((125 * 3) / 2048));
+		const texels = data.data as Float32Array;
+		const first = placeTufts(field, 0, 125).find(
+			(tuft) => Math.fround(tuft.size) === texels[7] && Math.fround(tuft.turn) === texels[3],
+		);
+		if (!first) throw new Error('the first texels hold no placed tuft');
+		expect([...texels.subarray(8, 11)]).toEqual(
+			[first.height, first.leanX, first.leanZ].map(Math.fround),
+		);
 		grass.fit('low');
 		expect(uniformCalls.at(-1)?.[16]).toBe(35);
 	});
@@ -417,6 +703,9 @@ describe('the wind blocks of the grass shader', () => {
 		}
 		// The blade list and the draw both thin the far tufts by the same hash and share, so a
 		// change to one copy must reach the other.
+		// The draw reads how well a clump grows from the heights that the placement gives.
+		const heights = [...read('./grass.wgsl').matchAll(/const CLUMP_\w+: f32 = ([\d.]+);/g)];
+		expect(heights.map((match) => Number(match[1]))).toEqual([...CLUMP_HEIGHT]);
 		const density = block(read('./grass.wgsl'), 'tuft-density');
 		expect(density.length).toBeGreaterThan(0);
 		expect(block(read('./grass-blades.wgsl'), 'tuft-density')).toBe(density);
