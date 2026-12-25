@@ -446,7 +446,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	// Modules that both the page's start and the file loader carry, which the bundler puts in files
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
-	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-presets.js', module: 'quality/presets.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
 	{
@@ -537,6 +536,9 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page-sketch-runner.js',
 	},
 	{ name: 'page-first-run.js', module: 'page/calibration-store.ts', loadedBy: 'page.js' },
+	// The calibration's rules, which the calibration's own files on either thread share, load with
+	// the first of them.
+	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page-first-run.js' },
 	{
 		name: 'page-calibration-screen.js',
 		module: 'page/calibration-screen.ts',
@@ -852,6 +854,11 @@ export interface Download {
 	/** The parts that a page loads in this mode. */
 	parts: readonly string[];
 	/**
+	 * The parts among `parts` that count only because the start's other files import them at once:
+	 * small modules that many files share, which the bundler puts in files of their own.
+	 */
+	shared?: readonly string[];
+	/**
 	 * The start of the names of the shader parts that a page in this mode may load, one of them: the
 	 * mode's download counts the largest.
 	 */
@@ -938,6 +945,24 @@ const THREAD_MODES: readonly ThreadMode[] = [
 	},
 ];
 
+/**
+ * Small modules that many files share, which the bundler puts in files of their own that every
+ * page loads, since a file of the start imports each at once. The start-file check refuses one that
+ * no file of a start imports at once, so this list can neither leave a start file out nor count a
+ * file that loads later.
+ */
+const SHARED_START_PARTS: readonly string[] = [
+	'engine-error.js',
+	'page-message.js',
+	'page-gpu.js',
+	'page-presets.js',
+	'page-core.js',
+	'page-shader-features.js',
+	'page-control.js',
+	'page-half-float.js',
+	'page-worker-start.js',
+];
+
 /** The GPU paths: the name of each path's drawing parts, and the start of its shader parts' names. */
 const GPU_PATHS = [
 	{ name: 'WebGPU', part: 'webgpu', shaders: 'shaders-wgsl' },
@@ -955,21 +980,11 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 		shaders: path.shaders,
 		parts: [
 			...parts,
-			// Small modules that many files share, which the bundler puts in files of their own that
-			// every page loads.
-			'engine-error.js',
-			'page-message.js',
-			'page-gpu.js',
-			'page-check.js',
-			'page-presets.js',
-			'page-core.js',
-			'page-shader-features.js',
-			'page-control.js',
-			'page-half-float.js',
-			'page-worker-start.js',
+			...SHARED_START_PARTS,
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
 		],
+		shared: SHARED_START_PARTS,
 	})),
 );
 
@@ -1179,7 +1194,8 @@ const BUNDLER_HELPER = /^(?:rolldown-runtime|preload-helper)-/;
  * them loads a file that the download leaves out: every file that a start imports at once arrives
  * before the first frame. Returns the names of the bundler's own helper files that the starts load,
  * which no budget counts. Any other file that the report does not know stops the check too, since
- * it may hold engine code.
+ * it may hold engine code. A shared part that no other file of the start imports at once stops it
+ * as well, since the download would count a file that loads later.
  */
 export function checkStartFiles(
 	files: readonly BuiltFile[],
@@ -1189,6 +1205,7 @@ export function checkStartFiles(
 	const byName = new Map(files.map((file) => [file.file, file]));
 	const partOf = new Map([...found].map(([part, file]) => [file.file, part]));
 	const problems = new Map<string, string[]>();
+	const unused = new Map<string, string[]>();
 	const helpers = new Set<string>();
 	const imports = new Map<string, string[]>();
 	/** The files that a file imports at once, read from its text the first time only. */
@@ -1199,24 +1216,35 @@ export function checkStartFiles(
 		imports.set(name, names);
 		return names;
 	};
-	for (const { mode, parts, shaders } of downloads) {
+	const note = (list: Map<string, string[]>, name: string, mode: string) =>
+		list.set(name, [...(list.get(name) ?? []), mode]);
+	for (const { mode, parts, shaders, shared = [] } of downloads) {
 		const shaderParts = [...found.keys()].filter(
 			(part) => part.startsWith(shaders) && !isFirstUseShaderPart(part) && !isCombosPart(part),
 		);
 		const counted = [...parts, ...shaderParts].flatMap((part) => found.get(part)?.file ?? []);
-		const loaded = new Set(counted);
+		const sharedFiles = new Set(shared.flatMap((part) => found.get(part)?.file ?? []));
+		// The files that the start's own files reach, the shared files among them only by import.
+		const loaded = new Set(counted.filter((name) => !sharedFiles.has(name)));
 		for (const name of loaded) for (const next of importsOf(name)) loaded.add(next);
+		for (const name of sharedFiles) if (!loaded.has(name)) note(unused, name, mode);
 		for (const name of counted) loaded.delete(name);
 		for (const name of loaded) {
 			if (BUNDLER_HELPER.test(name)) helpers.add(name);
-			else problems.set(name, [...(problems.get(name) ?? []), mode]);
+			else note(problems, name, mode);
 		}
 	}
+	const listed = (list: Map<string, string[]>) =>
+		[...list]
+			.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
+			.join(', ');
 	if (problems.size > 0)
 		throw new Error(
-			`the start loads files that its size does not count: ${[...problems]
-				.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
-				.join(', ')}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
+			`the start loads files that its size does not count: ${listed(problems)}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
+		);
+	if (unused.size > 0)
+		throw new Error(
+			`the start's size counts shared files that no file of the start imports at once: ${listed(unused)}. Take each out of SHARED_START_PARTS in tools/lib/size-report.ts`,
 		);
 	return [...helpers].sort();
 }

@@ -385,7 +385,7 @@ export function presetTablesPage(text: PageText): string {
 	return `${generatedFrontMatter(PRESET_TABLES_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Quality presets](quality-presets.md) explains how the engine chooses and calibrates a preset. Each setting below links to the page that explains it. The engine's own [constants](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) make these tables; the chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts) and the calibration's times and waits in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts).
+> [Quality presets](quality-presets.md) explains how the engine chooses and calibrates a preset. Each setting below links to the page that explains it. The engine's own [constants](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) make these tables; the chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), the calibration's times and waits in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts), and its time limit and the target frame rate in [target.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/target.ts).
 
 ## Starting preset of each device
 

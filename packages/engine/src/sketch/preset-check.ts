@@ -21,6 +21,7 @@ import {
 	type PresetCheckRound,
 	type RoomReading,
 	raiseTarget,
+	roomAbove,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
 import {
@@ -376,6 +377,15 @@ export class PlayReading {
 		if (timed > 0 && timed < CHECK_GPU_SAMPLES && completed < this.frames * 2) return undefined;
 		this.stop();
 		return roundOf(this.host, this.presented, this.completed, this.sketch, this.gpu);
+	}
+
+	/**
+	 * The reading of the room for the next preset up, once the frames are read: whether their round
+	 * leaves room for a preset that must hold `targetFps`.
+	 */
+	readRoom(targetFps: number): RoomReading | undefined {
+		const round = this.take();
+		return round && { round, targetFps, found: roomAbove(round, targetFps) };
 	}
 
 	/** Puts the GPU's timer back to play's rate, once. */

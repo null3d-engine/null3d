@@ -563,6 +563,17 @@ describe('checkStartFiles', () => {
 		]);
 	});
 
+	it('refuses a shared part that no other file of the start imports at once, as it loads later', () => {
+		const parts = ['page.js', 'page-text.js', 'page-deep.js', 'page-late.js'];
+		const shared = (names: string[]) => [
+			{ mode: 'pipelined', parts, shaders: 'shaders-wgsl', shared: names },
+		];
+		expect(checkStartFiles(files, found, shared(['page-deep.js']))).toEqual([]);
+		expect(() => checkStartFiles(files, found, shared(['page-deep.js', 'page-late.js']))).toThrow(
+			/page-late\.js \(late-L1\.js\) in pipelined/,
+		);
+	});
+
 	it('refuses a file that the report does not know, which may hold engine code', () => {
 		const glued = built('src-A1.js', ['page/engine.ts'], 'import{_}from"./null3d-G1.js"');
 		expect(() =>

@@ -20,7 +20,7 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
-import { maxTargetFps, type PresetCheck, type TargetFps } from '../quality/check';
+import type { PresetCheck } from '../quality/check';
 import {
 	afterCrashes,
 	antialiasChoice,
@@ -50,6 +50,7 @@ import {
 	type QualityPreset,
 	targetFpsOption,
 } from '../quality/presets';
+import { maxTargetFps, type TargetFps } from '../quality/target';
 import type { DrawingSetup } from '../render/draw';
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { GpuErrorKind } from '../render/loss';

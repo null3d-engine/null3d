@@ -61,13 +61,7 @@ import {
 } from '../page/limits';
 import type { SketchAddresses } from '../page/start-files';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
-import {
-	CALIBRATION_LIMIT_MS,
-	checkTargetFps,
-	type PresetCheck,
-	type RoomReading,
-	roomAbove,
-} from '../quality/check';
+import type { PresetCheck, RoomReading } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
@@ -81,6 +75,7 @@ import {
 	SKETCH_SETTINGS,
 	tierRestoreSettings,
 } from '../quality/presets';
+import { CALIBRATION_LIMIT_MS, checkTargetFps } from '../quality/target';
 import type { Assets, Downloads, GltfExtensionHandler, ProgressHandler } from '../scene/assets';
 import type { DerivedCache } from '../scene/derived-cache';
 import type { FetchFile } from '../scene/downloads';
@@ -2304,16 +2299,13 @@ export class SketchRunner {
 	 * nothing ahead.
 	 */
 	private readRoom(): void {
-		const round = this.roomReading?.take();
-		if (!round) return;
-		this.roomReading = undefined;
-		const target = checkTargetFps(
-			refreshRate(this.metrics) || this.setupRefreshHz,
-			this.sketch.maxTargetFps,
+		const read = this.roomReading?.readRoom(
+			checkTargetFps(refreshRate(this.metrics) || this.setupRefreshHz, this.sketch.maxTargetFps),
 		);
-		const found = roomAbove(round, target);
-		this.room = found ? 'room' : 'none';
-		this.roomRead = { round, targetFps: target, found };
+		if (!read) return;
+		this.roomReading = undefined;
+		this.room = read.found ? 'room' : 'none';
+		this.roomRead = read;
 		if (!this.buildsAhead()) return;
 		this.queueProbes(this.sketch.quality.calibrateTo);
 		this.prebuildAgain = this.prebuilding && this.calibratesSettled;

@@ -12,7 +12,7 @@
 import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '../../quality/settings.js';
 import { EngineError } from '../errors/engine-error';
 import type { Tier } from '../shared/tier';
-import type { TargetFps } from './check';
+import type { TargetFps } from './target';
 
 /** Bytes in a mebibyte. */
 export const MIB = 1024 * 1024;

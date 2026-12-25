@@ -35,13 +35,13 @@ import {
 	METAL_ENVIRONMENT_MODES,
 } from '../debug/view-names';
 import { EngineError } from '../errors/engine-error';
-import type { TargetFps } from '../quality/check';
 import {
 	QUALITY_PRESETS,
 	QUALITY_SETTINGS,
 	type QualityPreset,
 	type QualitySettings,
 } from '../quality/presets';
+import type { TargetFps } from '../quality/target';
 import { DEV } from '../shared/dev';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
