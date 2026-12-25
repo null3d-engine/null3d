@@ -106,21 +106,23 @@ const SEA_MAIN_LIGHT = 0.0435;
 /**
  * The light of the sea of cloud on the picture at an hour, at the stage's exposure: what the sky's
  * air gives it, and what the sun or the moon does; and how many times the twilight lifts the air's
- * light. The eye's own adaptation is left out.
+ * light; and its blue against its brightness. The eye's own adaptation is left out.
  */
 function seaThroughNight() {
 	const { stage, last } = staged();
 	const luminance = (c: readonly number[]) =>
 		0.2126 * (c[0] as number) + 0.7152 * (c[1] as number) + 0.0722 * (c[2] as number);
 	const air: [number, number, number] = [0, 0, 0];
-	const dusk = { share: 0, dim: 0, sea: 0 };
+	const dusk = { share: 0, warmth: 0, dim: 0, sea: 0 };
 	return (hour: number) => {
 		stage.setHour(hour);
 		for (let k = 0; k < 240; k++) stage.update(1 / 60);
 		seaAir(stage.airColor, twilight(stage.sunToward[1], dusk), 1, air);
 		const sky = last.exposure * luminance(air);
 		const main = last.exposure * SEA_MAIN_LIGHT * luminance(stage.light.color);
-		return { sky, main, light: sky + main, lift: dusk.sea };
+		const light = sky + main;
+		const blue = last.exposure * (air[2] + SEA_MAIN_LIGHT * (stage.light.color[2] as number));
+		return { sky, main, light, lift: dusk.sea, blue: blue / light };
 	};
 }
 
@@ -157,6 +159,17 @@ test('the sea of cloud fades through dusk as slowly as the garden, and reaches n
 	const moonlit = sea(19.4).light;
 	for (let hour = 18.4; hour < 19.45; hour += 0.1)
 		expect(sea(hour).light, `the sea at ${hour.toFixed(1)} h`).toBeGreaterThan(moonlit * 0.95);
+});
+
+test('the sea of cloud turns from gold to violet evenly while the sun sets', () => {
+	const sea = seaThroughNight();
+	let before = sea(17.6).blue;
+	for (let hour = 17.65; hour < 18.4; hour += 0.05) {
+		const { blue } = sea(hour);
+		expect(Math.abs(blue - before), `the turn to ${hour.toFixed(2)} h`).toBeLessThan(0.33);
+		before = blue;
+	}
+	expect(before, 'the violet').toBeGreaterThan(1.5);
 });
 
 test('after the twilight the climbing moon alone lights the sea of cloud, a little more each hour', () => {

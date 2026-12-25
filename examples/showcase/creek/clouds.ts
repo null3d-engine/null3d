@@ -114,6 +114,10 @@ const TINT = [0.935, 0.93, 1.12] as const;
 const CLEAR_TINT = [0.97, 1, 1.04] as const;
 /** The air's hue over the sea in twilight, at a luminance of one: the violet of the sky's horizon. */
 const TWILIGHT_AIR = [1.107, 0.907, 1.6] as const;
+/** The same light round sunset, at the same luminance: the warm glow that the low sun leaves. */
+const SUNSET_AIR = [1.8, 0.833, 0.3] as const;
+/** The sun's heights, as sines, between which the twilight on the sea turns from warm to violet. */
+const SUNSET_AIR_FADES = [-0.03, 0.045] as const;
 /**
  * The cloud's own light. `tone` is the color of the air on it, greyed a little toward its brightness
  * and cast a faint lilac, since a cloud is never as blue as the sky at the horizon. `warm` is what the
@@ -892,6 +896,8 @@ const SEA_LIFT_AT = { first: -0.045, step: 0.0225 } as const;
 export interface Twilight {
 	/** How much of its violet the sky and the sea take, whole from sunset until the sky darkens. */
 	share: number;
+	/** How much of the sunset's warmth its light on the sea of cloud keeps, from 0 to 1. */
+	warmth: number;
 	/** How bright its layer over the sky is. */
 	dim: number;
 	/** How many times the horizon's air lights the sea of cloud. */
@@ -908,6 +914,7 @@ export function twilight(height: number, out: Twilight): Twilight {
 	const depth = Math.max(0, -height);
 	const lasts = 1 - smooth(depth, TWILIGHT_END[0], TWILIGHT_END[1]);
 	out.share = (1 - smooth(height, 0, GLOW_START)) * lasts;
+	out.warmth = smooth(height, SUNSET_AIR_FADES[0], SUNSET_AIR_FADES[1]);
 	out.dim = Math.exp(-depth / 0.13);
 	const at = (-height - SEA_LIFT_AT.first) / SEA_LIFT_AT.step;
 	const from = Math.min(SEA_LIFT.length - 2, Math.max(0, Math.floor(at)));
@@ -918,7 +925,9 @@ export function twilight(height: number, out: Twilight): Twilight {
 
 /**
  * The air's linear color that lights the sea of cloud, written into `out`: the horizon's own, turned
- * to the twilight's violet and raised by what the twilight sky gives. `outdoors` is 0 in the studio.
+ * to the twilight's hue and raised by what the twilight sky gives. The twilight starts as warm as the
+ * low sun's light that it takes over from, and then turns violet, so the sea changes its color
+ * evenly while the sun sets. `outdoors` is 0 in the studio.
  */
 export function seaAir(
 	air: readonly [number, number, number],
@@ -929,8 +938,10 @@ export function seaAir(
 	const luminance = luminanceOf(air);
 	const violet = dusk.share * outdoors;
 	const lit = math.lerp(1, dusk.sea, outdoors);
-	for (let c = 0; c < 3; c++)
-		out[c] = math.lerp(air[c] as number, luminance * (TWILIGHT_AIR[c] as number), violet) * lit;
+	for (let c = 0; c < 3; c++) {
+		const hue = math.lerp(TWILIGHT_AIR[c] as number, SUNSET_AIR[c] as number, dusk.warmth);
+		out[c] = math.lerp(air[c] as number, luminance * hue, violet) * lit;
+	}
 }
 
 /** The cloud sea round the cliff, and what each frame and preset change on it. */
@@ -1184,7 +1195,7 @@ export async function createClouds(
 	const light: CloudLight = { tone: [0, 0, 0], warm: [0, 0, 0], lit: 0 };
 	const { tone, warm } = light;
 	// The sky's evening values, kept and written in place, so a frame allocates nothing.
-	const dusk: Twilight = { share: 0, dim: 1, sea: 1 };
+	const dusk: Twilight = { share: 0, warmth: 0, dim: 1, sea: 1 };
 	const glow: SunGlow = { share: 0, sunk: 0 };
 	// The billow map follows the preset: its texels at each size are built once and kept, so a
 	// preset that changes back and forth builds nothing again.
