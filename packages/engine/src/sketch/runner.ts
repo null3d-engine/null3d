@@ -43,6 +43,7 @@ import {
 	TEXTURE_STAT_WAITING,
 } from '../generated/core';
 import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
+import { holdsHdr } from '../gpu/scene-color';
 import type { EngineCapabilities } from '../page/engine';
 import type {
 	HoldDump,
@@ -1419,7 +1420,7 @@ export class SketchRunner {
 		};
 		this.post = new Post(
 			this.core,
-			device.effectsSceneColor !== FORMAT_CANVAS,
+			holdsHdr(device.effectsSceneColor),
 			device.occlusionTargets,
 			materials.shaders,
 			templates,
@@ -1439,7 +1440,7 @@ export class SketchRunner {
 			device.webgl2,
 		);
 		// A pass's target has the scene color's format: 8-bit color only on the 8-bit path.
-		textures.passFormat = device.sceneColor === FORMAT_CANVAS ? 'rgba8unorm' : 'rgba16float';
+		textures.passFormat = holdsHdr(device.sceneColor) ? 'rgba16float' : 'rgba8unorm';
 		this.ui = new Ui(
 			controlLabels(slots.buffer),
 			scene,
@@ -3444,14 +3445,14 @@ export class SketchRunner {
 			this.bloomOn = on;
 			this.governor.setBloom(on, this.bloomSetting);
 		}
-		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
+		if (holdsHdr(this.canvasSceneColor)) return false;
 		const { quality } = this;
 		const blur = quality.settings.subsurfaceSamples > 0 && quality.chose('subsurfaceSamples');
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
 		// it again.
 		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
-		if (this.output.effectsSceneColor === FORMAT_CANVAS) return false;
+		if (!holdsHdr(this.output.effectsSceneColor)) return false;
 		this.effectsHdr = true;
 		return this.setOutput(this.output, 'post.set');
 	}

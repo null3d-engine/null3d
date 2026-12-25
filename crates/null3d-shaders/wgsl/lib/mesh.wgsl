@@ -981,6 +981,7 @@ fn finish_exposed_material(m: Material, c: vec3f, pixel: vec2f) -> vec4f {
             c,
             pixel,
             frame.occlusion.y,
+            frame.output.flags,
             frame.target_size.xy,
             frame.vignette,
         );

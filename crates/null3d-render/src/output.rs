@@ -206,6 +206,9 @@ impl OutputUniform {
     /// The flag that makes the final pass bring each pixel's surroundings toward middle gray by
     /// local exposure.
     pub const LOCAL_EXPOSURE: u32 = 1 << 12;
+    /// The flag that tells the scene shaders of the 8-bit path that their target encodes sRGB
+    /// itself, so they write light.
+    pub const TARGET_ENCODES: u32 = 1 << 13;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.
@@ -282,7 +285,7 @@ impl SceneColor {
     /// 8-bit path for any other.
     pub const fn from_format(code: u32) -> Self {
         match code {
-            format::RGBA16_FLOAT | format::RG11B10_UFLOAT => Self {
+            format::RGBA16_FLOAT | format::RG11B10_UFLOAT | format::RGBA8_UNORM_SRGB => Self {
                 format: code,
                 truncates: false,
             },
@@ -303,7 +306,23 @@ impl SceneColor {
 
     /// True for HDR color, which the final pass tone maps.
     pub const fn is_hdr(self) -> bool {
-        self.format != format::CANVAS
+        self.format != format::CANVAS && !self.encodes()
+    }
+
+    /// True for the 8-bit path's target that encodes sRGB itself. It holds display color, which a
+    /// shader writes and reads as light, so smoothed edges and blends average light.
+    pub const fn encodes(self) -> bool {
+        self.format == format::RGBA8_UNORM_SRGB
+    }
+
+    /// The permutation bits of a pass that copies the scene color into linear color: only encoded
+    /// display color takes a decode.
+    pub const fn copy_permutation(self) -> u32 {
+        if self.encodes() {
+            0
+        } else {
+            self.permutation()
+        }
     }
 
     /// True when the scene color is the packed small float format and the device writes it by
@@ -339,7 +358,12 @@ impl SceneColor {
         let [r, g, b] = if self.is_hdr() {
             exposed
         } else {
-            output.tone_mapping.apply(exposed).map(linear_to_srgb)
+            let display = output.tone_mapping.apply(exposed);
+            if self.encodes() {
+                display
+            } else {
+                display.map(linear_to_srgb)
+            }
         };
         [r, g, b, 1.0]
     }

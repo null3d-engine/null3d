@@ -50,6 +50,9 @@ const SMALL_SCENE_COLOR: u32 = 1024u;
 /// The flag that tells the scene shaders that the device writes the packed small float format by
 /// rounding toward zero, so the dither adds the half step that the conversion takes away.
 const SCENE_COLOR_TRUNCATES: u32 = 2048u;
+/// The flag that tells the scene shaders of the 8-bit path that their target encodes sRGB itself.
+/// They then write light, and the samples of a smoothed edge average as light does.
+const TARGET_ENCODES: u32 = 8192u;
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone
 /// mapping, the exposed color is clipped at 1.
@@ -88,6 +91,16 @@ fn dither(pixel: vec2f) -> f32 {
 /// Encodes linear color from 0 to 1 as sRGB for an 8-bit target, and dithers it.
 fn encode(c: vec3f, pixel: vec2f) -> vec3f {
     return linear_to_srgb(c) + dither(pixel);
+}
+
+/// Display color `c`, linear from 0 to 1, as a scene shader of the 8-bit path writes it: encoded and
+/// dithered for the canvas, or for a target that encodes sRGB itself, as light. The dither is one
+/// step of the encoded color, so in light it grows with the color as the curve's slope does.
+fn encode_scene(c: vec3f, pixel: vec2f, flags: u32) -> vec3f {
+    if (flags & TARGET_ENCODES) != 0u {
+        return c + dither(pixel) * (2.0 * sqrt(c) + 0.08);
+    }
+    return encode(c, pixel);
 }
 
 /// The vignette's factor at `pixel` of a picture of `size` pixels, for the intensity, size,
@@ -171,7 +184,7 @@ fn finish(
     let limited = limit_hdr(c);
 #ifdef TONE_MAP
     let shaded = limited * vignette(vignette_place(pixel, target_height), size, shape);
-    return vec4f(encode(tone_map(shaded, settings), pixel), 1.0);
+    return vec4f(encode_scene(tone_map(shaded, settings), pixel, settings.flags), 1.0);
 #else
     return vec4f(scene_color_write(limited, pixel, settings), 1.0);
 #endif
@@ -185,13 +198,14 @@ fn finish_unmapped(
     c: vec3f,
     pixel: vec2f,
     target_height: f32,
+    flags: u32,
     size: vec2f,
     shape: vec4f,
 ) -> vec4f {
     let limited = limit_hdr(c);
 #ifdef TONE_MAP
     let shaded = limited * vignette(vignette_place(pixel, target_height), size, shape);
-    return vec4f(encode(shaded, pixel), 1.0);
+    return vec4f(encode_scene(saturate(shaded), pixel, flags), 1.0);
 #else
     return vec4f(limited, 1.0);
 #endif

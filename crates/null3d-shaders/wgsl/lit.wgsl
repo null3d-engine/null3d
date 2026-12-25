@@ -258,7 +258,7 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::refraction::{transmitted_light}
 #ifdef TONE_MAP
 #import null3d::fog::{fog_factor}
-#import null3d::tonemap::{encode, tone_map, vignette, vignette_place}
+#import null3d::tonemap::{encode_scene, tone_map, vignette, vignette_place}
 #endif
 #endif
 #ifdef TRANSLUCENCY
@@ -2996,7 +2996,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 #else
     let display = toned + through * share * (1.0 - fog);
 #endif
-    let finished = vec4f(encode(saturate(display), pixel.xy), 1.0);
+    let finished = vec4f(encode_scene(saturate(display), pixel.xy, engine_frame.output.flags), 1.0);
 #else
     let finished = finish_exposed_material(
         material_row,

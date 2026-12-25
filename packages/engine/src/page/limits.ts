@@ -12,12 +12,14 @@ import * as C from '../generated/core';
 import {
 	FORMAT_CANVAS,
 	FORMAT_RG11B10_UFLOAT,
+	FORMAT_RGBA8_UNORM_SRGB,
 	FORMAT_RGBA16_FLOAT,
 	PERMUTATION_DRAW_INDEX,
 	PERMUTATION_HALF,
 	PERMUTATION_TONE_MAP,
 	SIZE_MAX_MATERIALS,
 } from '../generated/gpu';
+import { holdsHdr } from '../gpu/scene-color';
 import type { DrawPathProbe, DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { QualitySettings } from '../quality/presets';
 import type { Tier } from '../render/renderer';
@@ -449,7 +451,7 @@ export function sceneColorFormat(
 ): number {
 	if (!hdr) return FORMAT_CANVAS;
 	if (tier === 'webgl2' && !webgl2DrawsHdr(report.webgl2, antialias)) return FORMAT_CANVAS;
-	if (tier === 'webgpu-compat' && antialias === 'msaa') return FORMAT_CANVAS;
+	if (tier === 'webgpu-compat' && antialias === 'msaa') return FORMAT_RGBA8_UNORM_SRGB;
 	const small =
 		tier === 'webgl2'
 			? webgl2Draws(report.webgl2.floatRenderTargets?.r11fG11fB10f, antialias)
@@ -485,10 +487,10 @@ export function effectsOutput(
 	options: Pick<DeviceOptions, 'hdr' | 'transparent' | 'antialias' | 'sceneFormat'>,
 ): { sceneColor: number; antialias: AntialiasMode } {
 	const start = sceneColorFormat(tier, report, options);
-	if (start !== FORMAT_CANVAS || options.antialias !== 'msaa')
+	if (holdsHdr(start) || options.antialias !== 'msaa')
 		return { sceneColor: start, antialias: options.antialias };
 	const sceneColor = sceneColorFormat(tier, report, { ...options, antialias: 'fxaa' });
-	return { sceneColor, antialias: sceneColor === FORMAT_CANVAS ? 'msaa' : 'fxaa' };
+	return { sceneColor, antialias: holdsHdr(sceneColor) ? 'fxaa' : 'msaa' };
 }
 
 /**
@@ -560,7 +562,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		msaa: sceneOutput(tier, report, { ...options, antialias: 'msaa' }),
 	};
 	const output = outputs[options.antialias];
-	const toneMap = output.sceneColor === FORMAT_CANVAS ? PERMUTATION_TONE_MAP : 0;
+	const toneMap = holdsHdr(output.sceneColor) ? 0 : PERMUTATION_TONE_MAP;
 	const half = halfPrecision(tier, report, options.half);
 	const common = {
 		parallelCompile: options.parallelCompile,

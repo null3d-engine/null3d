@@ -4,8 +4,8 @@
 // batch is made, when bloom or ambient occlusion turns on. The thread that draws then downloads
 // the file while the sketch builds the objects, so they wait less for their pipelines.
 
-import { FORMAT_CANVAS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
+import { holdsHdr } from '../gpu/scene-color';
 import type { CoreDevice } from '../page/limits';
 import type { QualitySettings } from '../quality/presets';
 import { GENERATORS_PRELOAD, type PreloadSender, SUN_JOIN_PRELOAD } from '../shared/images';
@@ -31,7 +31,7 @@ export function passFeatures({ tier, device, settings }: PassFacts): ShaderFeatu
 	const features: ShaderFeature[] = [];
 	if (tier !== 'webgl2' && device.gpuOcclusion && !device.directDraws) features.push('occlusion');
 	const bounces = settings().bounceRays > 0 && !device.leaveOut.includes('screen_light');
-	if (bounces && device.sceneColor !== FORMAT_CANVAS) features.push('ao', 'color_copy');
+	if (bounces && holdsHdr(device.sceneColor)) features.push('ao', 'color_copy');
 	return features;
 }
 

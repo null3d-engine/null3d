@@ -9,9 +9,10 @@ import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
-import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
+import { PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
+import { holdsHdr } from '../gpu/scene-color';
 import {
 	missingVariantWarning,
 	receiveMissingVariants,
@@ -65,7 +66,7 @@ import type { DrawingPreload, EarlyStart, Renderer, Tier } from '../render/rende
 import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { type Build, type CoreGlue, coreUrls, loadGlue, startCore } from '../shared/core';
+import { type Build, type CoreGlue, loadGlue, startCore } from '../shared/core';
 import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
 import { encodeFrame } from '../shared/frame-image';
@@ -3733,12 +3734,12 @@ async function startEngine(
 	// The sketch asks for a video's frames from its setup, before the page registers the video, so
 	// the calls wait for the code and then run in the order that the page and the sketch made them.
 	let videoSupport: PageVideos | undefined;
-	let videoSupportLoading: Promise<void> | undefined;
+	let _videoSupportLoading: Promise<void> | undefined;
 	let videoSupportStopped = false;
 	const videoCalls: (() => void)[] = [];
 	const loadVideoSupport = (): void => {
 		if (videoSupport || videoSupportStopped) return;
-		videoSupportLoading ??= import('./videos').then(({ PageVideos }) => {
+		_videoSupportLoading ??= import('./videos').then(({ PageVideos }) => {
 			if (videoSupportStopped) return;
 			videoSupport = new PageVideos(sendToSketch);
 			for (const call of videoCalls.splice(0)) call();
@@ -4361,7 +4362,7 @@ async function startEngine(
 					? Object.keys(report.webgl2.extensions).filter((n) => report.webgl2.extensions[n])
 					: report.webgpu.features,
 			limits: tier === 'webgl2' ? {} : report.webgpu.limits,
-			hdr: device.sceneColor !== FORMAT_CANVAS,
+			hdr: holdsHdr(device.sceneColor),
 			halfPrecision: (device.shaderBits & PERMUTATION_HALF) !== 0,
 			maxInstances: maxInstances(device),
 			maxMaterials: SIZE_MAX_MATERIALS,

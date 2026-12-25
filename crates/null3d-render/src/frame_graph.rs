@@ -1497,7 +1497,7 @@ impl FrameGraph {
             gpu_culling,
             light_depth: false,
             scene_color,
-            resolves: !scene_color.is_hdr() && antialias == Antialias::Msaa,
+            resolves: scene_color.format() == format::CANVAS && antialias == Antialias::Msaa,
             scales: false,
             asked_scale: RenderScale::FULL,
             two_step_declared: false,
@@ -1721,7 +1721,7 @@ impl FrameGraph {
         self.scene_color = scene_color;
         self.canvas_alpha = transparent;
         self.samples = antialias.samples();
-        self.resolves = !scene_color.is_hdr() && antialias == Antialias::Msaa;
+        self.resolves = scene_color.format() == format::CANVAS && antialias == Antialias::Msaa;
         self.final_pass.set_mode(scene_color, antialias);
         self.output_pass.set_mode(scene_color, antialias);
         self.still_pass
@@ -5573,7 +5573,7 @@ impl FrameGraph {
         let ao_built = steps_built && self.screen_steps();
         self.note_built(BuiltGroup::Screen, ao_built, FrameGraph::declare_again);
         self.note_built(BuiltGroup::Bloom, built, FrameGraph::bloom_switched);
-        let permutation = self.scene_color.permutation();
+        let permutation = self.scene_color.copy_permutation();
         let transmission_built = self.copy_wanted() && {
             // WebGL2 has no multisampled textures: its backend gives the copy a copy of one sample.
             let multisampled = self.gpu_culling && self.samples > 1;
@@ -5728,7 +5728,10 @@ impl FrameGraph {
         }
         // The views that this frame declares, not the ones declared last frame: a view that appears
         // first in this frame, such as a reflection probe's capture views, asks for its copy now.
-        let (format, permutation) = (self.view_target_format(), self.scene_color.permutation());
+        let (format, permutation) = (
+            self.view_target_format(),
+            self.scene_color.copy_permutation(),
+        );
         self.view_copy_built = match self.view_copies.as_mut() {
             Some(copies) if views.len() > 1 => {
                 let id = copies.request_pipeline(pipelines, format, permutation);

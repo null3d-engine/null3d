@@ -182,7 +182,10 @@ pub(crate) struct FinalPass {
     resolve: bool,
     /// True when the scene color holds high dynamic range color, which the pass tone maps.
     hdr: bool,
-    /// The flags of the pass's settings: whether the scene color holds display color.
+    /// True when the scene color encodes sRGB itself. The pass reads its display color as light, so
+    /// it encodes the color and applies no tone curve.
+    encodes: bool,
+    /// The flags of the pass's settings: whether the scene color holds encoded display color.
     flags: u32,
     /// The pipeline's id in the builder's cache, once the pass has asked for it.
     pipeline: Option<u32>,
@@ -259,7 +262,12 @@ impl FinalPass {
             fxaa: antialias == Antialias::Fxaa,
             resolve: false,
             hdr,
-            flags: if hdr { 0 } else { OutputUniform::DISPLAY_COLOR },
+            flags: if scene_color.format() == format::CANVAS {
+                OutputUniform::DISPLAY_COLOR
+            } else {
+                0
+            },
+            encodes: scene_color.encodes(),
             pipeline: None,
             bloom_pipeline: None,
             present: None,
@@ -472,7 +480,11 @@ impl FinalPass {
     fn settings(&self, inputs: &FinalInputs, flags: u32) -> (FinalUniform, Bound) {
         let ids = self.ids;
         let output = Output {
-            tone_mapping: inputs.tone_mapping,
+            tone_mapping: if self.encodes {
+                ToneMapping::None
+            } else {
+                inputs.tone_mapping
+            },
             exposure: 1.0,
         };
         let mut settings = FinalUniform {

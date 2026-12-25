@@ -5237,6 +5237,9 @@ impl SceneSettings {
                 output_uniform.flags |= OutputUniform::SCENE_COLOR_TRUNCATES;
             }
         }
+        if self.canvas.scene_color.encodes() {
+            output_uniform.flags |= OutputUniform::TARGET_ENCODES;
+        }
         let uniform = FrameUniform {
             view_proj,
             view: camera.view,
