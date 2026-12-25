@@ -11,6 +11,7 @@ import {
 	type QuatLike,
 	quat,
 	type SketchContext,
+	type Texture,
 } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import {
@@ -299,6 +300,8 @@ export interface PlantModels {
 		{ readonly wood: Part; readonly leaves: Part; readonly bodies?: Part }
 	>;
 	readonly plants: Record<Exclude<PlantKind, LeafyKind>, readonly Part[]>;
+	/** The tiled picture of the maples' bark, with its height in alpha. */
+	readonly bark: Texture;
 }
 
 /** The planting's model files, which a scene may download ahead of `loadPlants`. */
@@ -306,6 +309,7 @@ export const PLANT_FILES = {
 	pines: sampleUrl('sources/showcase/creek-pines/pines.glb'),
 	maples: sampleUrl('sources/showcase/creek-maples/maples.glb'),
 	garden: sampleUrl('sources/showcase/creek-garden-plants/garden.glb'),
+	bark: sampleUrl('sources/materials/creek-bark/maple-bark.ktx2'),
 } as const;
 
 /**
@@ -316,11 +320,12 @@ export async function loadPlants(
 	{ assets }: SketchContext,
 	options: LoadGltfOptions = {},
 ): Promise<PlantModels> {
-	const [pines, maples, garden] = await Promise.all(
-		[PLANT_FILES.pines, PLANT_FILES.maples, PLANT_FILES.garden].map((file) =>
-			assets.loadGltf(file, options),
-		),
-	);
+	const [pines, maples, garden, bark] = await Promise.all([
+		assets.loadGltf(PLANT_FILES.pines, options),
+		assets.loadGltf(PLANT_FILES.maples, options),
+		assets.loadGltf(PLANT_FILES.garden, options),
+		assets.loadTexture(PLANT_FILES.bark, { ...options, wrap: 'repeat', anisotropy: 8 }),
+	]);
 	const pine = partsOf(pines);
 	const maple = partsOf(maples);
 	const ground = partsOf(garden);
@@ -345,6 +350,7 @@ export async function loadPlants(
 			maple: { wood: maple('maple-wood'), leaves: maple('maple-leaves') },
 		} as PlantModels['trees'],
 		plants,
+		bark,
 	};
 }
 
@@ -432,7 +438,10 @@ export function createPlants(
 		PlantModels['trees'][TreeKind],
 	][]) {
 		const spots = valley.trees.filter((spot) => spot.kind === kind);
-		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
+		// The maple's file holds a plain bark, so close by its wood takes a picture. The pines' files hold
+		// their plates.
+		const look = kind === 'maple' ? { ...SWAY.wood, bark: models.bark } : SWAY.wood;
+		stand(wood, spots, swayingPart(sway, wood, look, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
 		if (kind !== 'maple') {
 			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles), { colorOf: () => PINE_TINT });
