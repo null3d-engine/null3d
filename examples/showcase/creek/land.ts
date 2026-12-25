@@ -18,6 +18,8 @@ export const WATER = 0;
 export const UNREFLECTED_LAYER = 2;
 /** The layer of what only the sun sees: the hidden copies that cast the boulders' shadows. */
 export const CASTER_LAYER = 4;
+/** The layer of the settled leaves, which the camera and the sun see and the water's reflection leaves out. */
+export const LEAF_LAYER = 8;
 /** The mean radius of the cliff's top, in meters. */
 export const RIM = 26;
 /** The height of the cloud sea's highest tops, in meters: about twelve meters under the rim. */

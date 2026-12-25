@@ -17,6 +17,7 @@
 // later residency group, so their textures upload after the land's, and the bar under the demo's
 // title counts them. A held frame, a replay and `?grown` start the downloads with the setup and wait
 // for them, so their first frame shows the finished garden.
+
 import {
 	type Camera,
 	defineSketch,
@@ -24,6 +25,7 @@ import {
 	type QualityPreset,
 	type SketchContext,
 } from '@null3d/engine';
+import type { Leaves } from '@null3d/particles';
 import {
 	createUnderwater,
 	createWater,
@@ -60,6 +62,7 @@ import {
 	cameraFloor,
 	createLand,
 	FALL,
+	LEAF_LAYER,
 	LIPS,
 	streamHalf,
 	streamSlope,
@@ -67,6 +70,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { createSettledLeaves } from './leaves';
 import { createCloseLens } from './lens';
 import {
 	createLanternFire,
@@ -475,7 +479,7 @@ export default defineSketch(async (ctx) => {
 	const maps = grownFirst ? await Promise.all([sky, assets.builtinEnvironment('room')]) : undefined;
 	const sun = scene.createDirectionalLight({
 		castShadows: tierCastShadows,
-		layers: SUN_LAYERS | CASTER_LAYER,
+		layers: SUN_LAYERS | CASTER_LAYER | LEAF_LAYER,
 		// Two cascades over a wider distance: one box fitted to the camera dropped casters at its
 		// edge as the camera moved, which made the shadows under the trees change.
 		shadow: {
@@ -497,7 +501,7 @@ export default defineSketch(async (ctx) => {
 		near: 0.05,
 		// Past the cloud's dome, which carries the sea of cloud to the horizon.
 		far: 2000,
-		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER | PLANT_LAYER,
+		layers: 1 | UNREFLECTED_LAYER | LEAF_LAYER | EFFECT_LAYER | PLANT_LAYER,
 		// The camera takes the route's opening pose at once, so even a frame drawn before the
 		// route's first step shows the opening view, never the origin inside the far bank.
 		position: WIDE,
@@ -604,6 +608,28 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 			);
+	// The maples' leaves lie on the ground and ride the creek. They come with the garden's plants.
+	let leaves: Leaves | undefined;
+	if (water && !WITHOUT.has('plants') && !WITHOUT.has('leaves')) {
+		if (grownFirst) leaves = await createSettledLeaves(ctx, placeValley(), water, wind.field);
+		else
+			engine.settleAfter(
+				firstFrame.then(async () => {
+					const collected = collectCreations(scene);
+					const settled = createSettledLeaves(
+						withScene(ctx, collected.scene),
+						placeValley(),
+						water,
+						wind.field,
+					);
+					const made = await settled;
+					collected.hide();
+					await scene.warmUp();
+					collected.show();
+					leaves = made;
+				}),
+			);
+	}
 	const underwater = water && createUnderwater(ctx, camera, water, UNDER_WATER);
 	// A fall at each lip, where the creek's sheet ends: it leaves with the creek's own width, drops
 	// close to the rock under the lip and into the cloud. It lies past the water's edge, so the
@@ -647,8 +673,7 @@ export default defineSketch(async (ctx) => {
 		: [];
 	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;
 	const flora = await createFlora(ctx);
-	// The bare garden has no crowns yet, so no leaves fall; the mist still drifts.
-	const air = await createAir(ctx, [], wind.field);
+	const air = await createAir(ctx);
 	// The creek, the falls, the wind and the leaves, which the page's speaker button starts.
 	const sound = createCreekSound(ctx, camera, wind);
 	const fit = () => {
@@ -972,6 +997,7 @@ export default defineSketch(async (ctx) => {
 		onLateUpdate(dt) {
 			// The particles start where the frame's objects stand, after the wind's field has stepped.
 			flora.update();
+			leaves?.update();
 			air.update();
 			clouds.step();
 			for (const fall of falls) fall.update();
