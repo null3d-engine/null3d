@@ -345,9 +345,8 @@ describe('assets impostor', () => {
 			'square-impostor.json',
 		);
 		const atlas = octahedralAtlas(9);
-		// The file's version needs the offset, which every current bake writes.
 		expect(file.version).toBe(IMPOSTOR_FILE_VERSION);
-		expect(file.version).toBe(4);
+		expect(file.version).toBe(5);
 		expect(file.atlas).toEqual(atlas);
 		expect(file.texels).toBe(8);
 		expect(file.color).toBe('square-impostor-color.png');

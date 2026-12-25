@@ -71,6 +71,18 @@ describe('ShaderPreloads', () => {
 		expect(sent).toEqual([['coverage']]);
 	});
 
+	it('asks for the parallax builds of a displaced material alone, where the settings draw them', () => {
+		const sent: (readonly string[])[] = [];
+		const preloads = new ShaderPreloads((features) => sent.push(features));
+		preloads.setUsable('parallax', false);
+		preloads.needDisplacement(true);
+		expect(sent).toEqual([['displacement']]);
+		preloads.setUsable('parallax', true);
+		preloads.needDisplacement(true);
+		preloads.needDisplacement(true);
+		expect(sent).toEqual([['displacement'], ['parallax']]);
+	});
+
 	it('asks for nothing when a feature that no list named turns usable', () => {
 		const sent: (readonly string[])[] = [];
 		const preloads = new ShaderPreloads((features) => sent.push(features));
