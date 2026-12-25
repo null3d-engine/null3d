@@ -139,6 +139,12 @@ A mesh skips the arena. The mesh pages keep every vertex and index in blocks of 
 
 A copy that is not a buffer write, such as a data texture's rows, still takes one block. A large one takes the smallest free large block that holds it. When none does, the arena frees the large blocks that are too small. Its new block is an eighth larger than the copy, so the same copy a little larger next frame still fits.
 
+Textures leave the heap during the setup. Once the texels that wait pass one frame's upload budget, the runner publishes a frame that only uploads (`SketchRunner.sendTexels`), and another while more wait. The store frees the texels once the thread that draws has taken a later frame. Each such frame keeps to the budget, so a slow GPU gets the setup's textures in steps. The setup never waits for one, and its end stops them: the frame loop then uploads the rest.
+
+Hold mode and a replay draw only their last frames, so the lists of the frames before never reach the GPU. There the store takes texture work from the upload frames alone until the first frame that draws. That frame's reset then keeps the textures. The upload frames count below frame 1, so the held frame has the same number however many the network's timing gave. A scene whose texels stay under one budget takes none of this path. `?load-frames=off` turns it off.
+
+A page that keeps texture copies, as phones do by default, sends the texels early too, but its heap keeps them ([D-164](decisions/D-164-keep-texture-copies.md)). A page without copies that loses the GPU during the setup loses the maps it has sent, as it does during play.
+
 A heap that refuses a block makes the frame stop with E1109. A frame of 800,000 splats makes two large copies whose sizes change a little every frame. An arena that made each new block at its copy's exact size and kept the blocks it outgrew reached 391 MiB in the splats demo.
 
 The engine's memory then failed after about 20 seconds; with the reuse it holds 113 to 153 MiB ([D-298](decisions/D-298-real-scan-splats.md)).

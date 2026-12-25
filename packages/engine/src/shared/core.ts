@@ -172,6 +172,12 @@ export interface CoreGlue extends CoreErrors {
 		draws: number,
 	): number;
 	/**
+	 * Records a frame that only uploads textures, before the scene has a frame to draw. `apart` is 1
+	 * where the frames around it never draw, which then leave the textures alone until the frame that
+	 * uploads everything.
+	 */
+	recordLoads(frame: number, apart: number): number;
+	/**
 	 * The index list entries that a recorded frame draws, where the path culls on the CPU, or
 	 * `CORE_NOT_COUNTED` where the GPU culls.
 	 */
@@ -1593,6 +1599,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'updateBatches',
 	'cullFrame',
 	'recordFrame',
+	'recordLoads',
 	'visibleEntries',
 	'occludedEntries',
 	'patchRanges',

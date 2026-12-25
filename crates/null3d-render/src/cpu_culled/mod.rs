@@ -3707,6 +3707,11 @@ impl FrameBuilder for CpuCulledRenderer {
         Ok(())
     }
 
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError> {
+        self.lists
+            .record_loads(frame, self.settings.textures_mut(), apart)
+    }
+
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
         self.settings.set_still(self.lists.still());
         let forecast = self.upload_bound() + LinesPass::upload_bytes(&input.lines);

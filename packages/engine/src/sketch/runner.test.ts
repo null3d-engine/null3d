@@ -484,7 +484,7 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 };
 
 /** Calls of the test glue whose answers a test gives. */
-type GlueAnswers = Partial<Record<keyof CoreGlue, (field: number) => number>>;
+type GlueAnswers = Partial<Record<keyof CoreGlue, (...operands: number[]) => number>>;
 
 /**
  * The core's texture figures while `waiting()` textures wait to upload, in the residency groups
@@ -3011,6 +3011,89 @@ describe('SketchRunner', () => {
 		);
 		stopDrawing();
 		expect(drawing.overwritten).toEqual([]);
+	});
+
+	describe('sending texels during the setup', () => {
+		const TEXTURE = 8 * 8 * 4;
+		/** A core whose load-only frames upload one texture each, and the frames it recorded. */
+		function textureCore(perFrame = TEXTURE) {
+			const state = { waiting: 0, last: 0, loads: [] as number[][] };
+			let made = 0;
+			const answers: GlueAnswers = {
+				createTexture: () => ++made,
+				setTextureData: () => {
+					state.waiting += TEXTURE;
+					return LINES_AT - TEXTURE;
+				},
+				textureStat: (field) => {
+					if (field === C.TEXTURE_STAT_WAITING_BYTES) return state.waiting;
+					if (field === C.TEXTURE_STAT_WAITING) return state.waiting > 0 ? 1 : 0;
+					if (field === C.TEXTURE_STAT_LAST_FRAME_BYTES) return state.last;
+					if (field === C.TEXTURE_STAT_UPLOAD_BUDGET) return 2 * TEXTURE;
+					return field === C.TEXTURE_STAT_MAX_SIZE ? 4096 : 0;
+				},
+				recordLoads: (frame, apart) => {
+					state.loads.push([frame, apart]);
+					state.last = Math.min(state.waiting, perFrame);
+					state.waiting -= state.last;
+					return 0;
+				},
+			};
+			return { state, answers };
+		}
+		const data = new Uint8Array(TEXTURE);
+		const textures = (count: number) => async (context: SketchContext) => {
+			for (let k = 0; k < count; k++) {
+				context.textures.fromData({ width: 8, height: 8, data });
+				await Bun.sleep(5);
+			}
+			await Bun.sleep(40);
+			return {};
+		};
+
+		it('starts once a full upload budget waits, and leaves the rest to the frame loop', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const { stopDrawing, runner } = await start(textures(4), undefined, { drawing, answers });
+			stopDrawing();
+			expect(state.loads).toEqual([
+				[1, 0],
+				[2, 0],
+				[3, 0],
+			]);
+			expect(state.waiting).toBe(TEXTURE);
+			expect(runner.step(0)).toBe(4);
+		});
+
+		it('sends nothing for a scene of less than one budget, or once a frame failed', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const small = textureCore();
+			(await start(textures(1), undefined, { drawing, answers: small.answers })).stopDrawing();
+			expect(small.state.loads).toEqual([]);
+			const failing = textureCore();
+			let failed = 0;
+			failing.answers.recordLoads = () => ++failed;
+			(await start(textures(4), undefined, { drawing, answers: failing.answers })).stopDrawing();
+			expect(failed).toBe(1);
+		});
+
+		it('keeps the number of the held frame however many frames loaded', async () => {
+			for (const count of [1, 4]) {
+				const drawing = { presentedMs: 16, completedMs: 16 };
+				const { state, answers } = textureCore();
+				const { control, stopDrawing } = await start(textures(count), undefined, {
+					drawing,
+					answers,
+					holdSeconds: 0.05,
+				});
+				stopDrawing();
+				expect(state.loads.every(([frame, apart]) => (frame as number) < 0 && apart === 1)).toBe(
+					true,
+				);
+				expect(state.waiting).toBe(count === 1 ? TEXTURE : 0);
+				expect(Atomics.load(control.slots, Slot.HeldFrame)).toBe(4);
+			}
+		});
 	});
 
 	it('records the scene again when the GPU is lost while the setup waits for its pipelines', async () => {
