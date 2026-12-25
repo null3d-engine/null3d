@@ -365,6 +365,13 @@ struct ComputeBlock {
 - The block holds the render size in `size.xy` and the canvas size in `size.zw`. It holds the sketch time in `clock.x` and the seconds since the frame before in `clock.y`. `inverseProjection` is the inverse of the camera's projection, `u0` to `u7` are the eight vectors of `values`, and `drawn.xy` is the texture's size in texels. It is the same block that a full-screen pass gives its WGSL.
 - The storage texture is read as an array of one layer, as every pass texture is sampled. Write layer 0.
 - Group 1 binds the `textures` option in the order that the array gives it. A texture array sits at each binding from 0, then each one's sampler after every texture, then the displacement map's array and sampler. A texture that the option leaves out samples as white.
+- Read each texture from the layer that the engine gives you, not from layer 0. Textures of one size share a texture array, so yours can lie in any layer of it. The block's last numbers hold the layers, from the end: `u7.w` for the first texture and `u7.z` for the second, down to `u6.z` for the sixth. Leave those numbers out of `values`. For a texture of several layers, add your own layer to the number. It is -1 while the texture is not on the GPU, so let the pass write nothing then:
+
+  ```wgsl
+  let layer = i32(block.u7.w);
+  if (layer < 0) { return; }
+  let texel = textureLoad(source, vec2i(id.xy), layer, 0);
+  ```
 
 ### Reading the texture in the same frame
 
