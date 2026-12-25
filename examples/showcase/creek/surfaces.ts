@@ -67,7 +67,7 @@ const mossyRockWgsl = /* wgsl */ `
 #import null3d::ground::{ground_away, ground_distance, ground_height, ground_normal, ground_reach, ground_share, ground_strongest, ground_tint, ground_turn, ground_weights}
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, ripples: f32, foot: f32, groundBase: f32, groundArea: vec4f }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, ripples: f32, foot: f32, drowned: f32, groundBase: f32, groundArea: vec4f }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -245,8 +245,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // The sun fades out by the stone's own shape before the edge of its lit side. Past that edge the
     // scan's veins would each catch the light and fray it into fringes.
     s.faceShade = 1.0;
-    // How close the ground lies, from 0 to 1 where the stone meets it.
+    // How close the ground lies, from 0 to 1 where the stone meets it, and how much of it lies on the stone.
     var low = 0.0;
+    var covered = 0.0;
     if (material.foot > 0.0) {
         let at = p.xz * material.groundArea.zw + material.groundArea.xy;
         let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
@@ -276,9 +277,10 @@ fn surface(input: SurfaceInput) -> Surface {
             }
             // Nothing lies on a side that leans out over the ground, and raked gravel climbs no stone.
             let loose = smoothstep(0.05, 0.4, cover.w) * smoothstep(0.15, 0.35, p.y - material.water);
-            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.15, 0.25, n.y) * (1.0 - loose);
+            let climbs = ground_share(away, reach, laid.a, rock.a, 0.3) * smoothstep(-0.15, 0.25, n.y) * (1.0 - loose) * (1.0 - material.drowned * smoothstep(-0.06, 0.0, p.y - material.water));
             let t = laidDetail.xy * 2.0 - 1.0;
             let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
+            covered = climbs;
             color = mix(color, tint * laid.rgb, climbs);
             roughness = mix(roughness, max(laidDetail.z, 0.72), climbs);
             occlusion = mix(occlusion, laidDetail.w, climbs);
@@ -290,6 +292,8 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
     var wet = material.wet;
+    // Gravel under the water keeps the tone of the bed that it runs on from.
+    wet *= 1.0 - covered * smoothstep(-0.02, 0.02, material.water - p.y);
     // A stone at the water is wet in a band over it, with an uneven edge, and dry above that.
     if (material.splash > 0.0) {
         let line = material.splash * (0.35 + 1.3 * value3(vec3f(p.x * 2.3, 0.0, p.z * 2.3) + 41.0));
@@ -322,7 +326,7 @@ fn surface(input: SurfaceInput) -> Surface {
         let patchy = value3(p * 2.3 + 47.0) + 0.5 * (value3(p * 8.0 + 13.0) - 0.5);
         let hollow = 1.0 - smoothstep(0.25, 0.75, rock.a + 0.5 * (fine - 0.5));
         let coat = mix(vec3f(0.3, 0.29, 0.22), mix(vec3f(0.07, 0.078, 0.042), vec3f(0.17, 0.155, 0.11), hollow), up);
-        let laid = mix(0.6 + 0.35 * smoothstep(0.3, 0.7, patchy), 0.65 * smoothstep(0.3, 0.7, patchy + 0.3 * (hollow - 0.5)), up);
+        let laid = (1.0 - covered) * mix(0.6 + 0.35 * smoothstep(0.3, 0.7, patchy), 0.65 * smoothstep(0.3, 0.7, patchy + 0.3 * (hollow - 0.5)), up);
         var coated = mix(s.baseColor * mix(1.0, veins, 0.6), coat * veins, laid);
         let at = p.xz + p.y * vec2f(0.8, 0.45);
         coated *= ripple_light(at, material.water - p.y, max(length(dx), length(dy)), material.ripples * mix(0.3, 1.0, up), frame.time);
@@ -379,6 +383,8 @@ export interface MossyRock {
 	readonly ledges?: number;
 	/** How high the ground's own moss, litter and gravel climb the rock's foot, in meters: 0 for none. */
 	readonly foot?: number;
+	/** 1 for a rock that the ground climbs only below the water, 0 for one that it climbs everywhere. */
+	readonly drowned?: number;
 	/**
 	 * Which faces cast the rock's shadow. The lit faces of a stone on the ground cast too, so its
 	 * shadow starts at its very foot and leaves no bright line.
@@ -408,6 +414,7 @@ export const mossyRock = (
 		worn = 0,
 		splash = 0,
 		foot = 0,
+		drowned = 0,
 		shadowSide = foot > 0 ? 'both' : 'auto',
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
@@ -440,6 +447,7 @@ export const mossyRock = (
 			splash,
 			ripples: 0,
 			foot,
+			drowned,
 			...scans.ground.uniforms,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail, ...scans.ground.textures },
