@@ -143,7 +143,7 @@ A page's pushes and its sent gust reach readers as [Costs and limits](#costs-and
 
 A live frame runs the steps that the sketch time owes, up to a few. Each cycle pulls the air toward an analytic field of place and time. It injects the pushes and the gust, and keeps the eddies with vorticity confinement. It solves the pressure, and takes the pressure's slope out of the air. A wake therefore lasts after the body that made it has gone, and a gust sent upwind crosses the scene.
 
-A hitch is a frame longer than a fifteenth of a second, for example a garbage collection or a first shader build. So is every slow frame of a page that chooses its own preset, because the preset check then does not run.
+A hitch is a frame longer than a fifteenth of a second, for example a garbage collection or a first shader build. So is every slow frame of a page that chooses its own preset, because no calibration then runs.
 
 </details>
 

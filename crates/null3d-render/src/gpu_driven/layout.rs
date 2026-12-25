@@ -43,8 +43,8 @@ use crate::frame::{
     grown_size, joined_rows, words_as_bytes,
 };
 use crate::levels::{
-    BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, FadeListing, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of,
 };
 use crate::materials::feature;
 use crate::meshes::MeshStorage;
@@ -712,6 +712,8 @@ pub(super) struct Layout {
     skin_firsts_rows: u32,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
+    /// The pipelines that measured levels fade with, as the last build listed them.
+    pub(super) fades: FadeListing,
     /// Bucket records in the culling shader's layout.
     pub(super) bucket_records: Vec<u32>,
     /// True when a bucket draws without writing depth, so a background drawn after the objects
@@ -764,6 +766,7 @@ impl Layout {
             vec_bytes(&self.skinned),
             vec_bytes(&self.skin_firsts),
             vec_bytes(&self.waiting),
+            vec_bytes(self.fades.array()),
             vec_bytes(&self.bucket_records),
         ] {
             use_.add(array);
@@ -1022,6 +1025,7 @@ impl Layout {
         self.first_piece_draw = 0;
         self.skinned.clear();
         self.waiting.clear();
+        self.fades.clear();
         self.indirect_template.clear();
         self.bucket_records.clear();
         self.material_views = 0;
@@ -1658,11 +1662,18 @@ impl Layout {
                 }
             }
         };
-        if settings.lists_fades() && !self.index_instances {
-            for (pipeline, material) in measured_fade_pipelines(key_counts, levels) {
-                pipelines_of(pipelines, pipeline, material);
-            }
-        }
+        // A layout that indexes its instances lists none of those fades.
+        let listed: &[(BucketKey, u32)] = if self.index_instances {
+            &[]
+        } else {
+            key_counts
+        };
+        (self.fades).list(
+            settings.lists_fades(),
+            listed,
+            levels,
+            |pipeline, material| pipelines_of(pipelines, pipeline, material),
+        );
         self.waiting.clear();
         for slot in 0..scene_rows {
             if !skinning.hides(slot) {

@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'bun:test';
 import {
-	CHECK_COMFORT_SHARE,
 	CHECK_GAIN_SHARE,
 	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
+	CLIMB_COST_RATIO,
 	checkTargetFps,
+	frameCostMs,
 	frameRate,
-	holdsComfortably,
 	holdsTarget,
 	improved,
 	maxTargetFps,
+	type PresetCheckRound,
 	raiseTarget,
+	roomAbove,
 	roundRate,
 } from './check';
 
@@ -85,19 +87,6 @@ describe('the preset check', () => {
 		expect(roundRate(round(60, 30))).toBe(30);
 	});
 
-	it('holds a target comfortably only within the upward trial’s share of it', () => {
-		const round = (presentedFps: number, completedFps: number) => ({
-			preset: 'high' as const,
-			presentedFps,
-			completedFps,
-		});
-		const edge = 60 * CHECK_COMFORT_SHARE;
-		expect(holdsComfortably(round(60, 60), 60)).toBe(true);
-		expect(holdsComfortably(round(60, edge), 60)).toBe(true);
-		expect(holdsComfortably(round(60, edge - 0.1), 60)).toBe(false);
-		expect(holdsComfortably(round(57, 57), 60)).toBe(false);
-	});
-
 	it('calls a lowering meaningful only when it gains the share more than before', () => {
 		const round = (fps: number) => ({
 			preset: 'high' as const,
@@ -108,5 +97,49 @@ describe('the preset check', () => {
 		expect(improved(before, round(25 * (1 + CHECK_GAIN_SHARE)))).toBe(true);
 		expect(improved(before, round(25 * (1 + CHECK_GAIN_SHARE) - 0.1))).toBe(false);
 		expect(improved(before, round(24))).toBe(false);
+	});
+});
+
+describe('the room for the next preset up', () => {
+	const round = (given: Partial<PresetCheckRound>): PresetCheckRound => ({
+		preset: 'low',
+		presentedFps: 60,
+		completedFps: 60,
+		...given,
+	});
+
+	it('leaves no room where Low just holds the target, as on the Galaxy S24+ in Creek', () => {
+		// Low held 30.1 fps against 30, and Medium then drew at 11.7 fps.
+		const low = round({ presentedFps: 30.1, completedFps: 30.1, gpuDelayMs: 50.9, cpuMs: 7.5 });
+		expect(frameCostMs(low)).toBe(50.9);
+		expect(roomAbove(low, 30)).toBe(false);
+	});
+
+	it("leaves room where Low's GPU work is half the frame, as on the iPhone 17", () => {
+		// Low's timer read 16.1 ms against 33.3 ms at 30 fps, and Medium then drew at 27 fps.
+		const low = round({ completedFps: 51.9, gpuMs: 16.1, gpuDelayMs: 18.5, cpuMs: 0.8 });
+		expect(frameCostMs(low)).toBe(16.1);
+		expect(roomAbove(low, 30)).toBe(true);
+	});
+
+	it("draws Low's line at the step's measured ratio: just over it stops, just under it climbs", () => {
+		// At 30 fps a round holds at 27 fps, so Medium holds up to 37.0 ms a frame, and Low has room
+		// up to 37.0 ms divided by the least ratio of Medium's cost to Low's.
+		// The least ratio that phones measured was 1.36, and the rule keeps a margin under it.
+		expect(CLIMB_COST_RATIO.low).toBe(1.25);
+		expect(roomAbove(round({ gpuMs: 29.4 }), 30)).toBe(true);
+		expect(roomAbove(round({ gpuMs: 29.8 }), 30)).toBe(false);
+		// The S24+'s Low cost, by its GPU delay, sits far past the line.
+		expect(roomAbove(round({ presentedFps: 30, completedFps: 30, gpuDelayMs: 47.5 }), 30)).toBe(
+			false,
+		);
+	});
+
+	it('takes the larger of the GPU and the CPU work, and the frame time without a GPU figure', () => {
+		expect(frameCostMs(round({ gpuDelayMs: 5, cpuMs: 12 }))).toBe(12);
+		expect(frameCostMs(round({ presentedFps: 40, completedFps: 50 }))).toBe(25);
+		// A Medium round, whose step up has no measured ratio, needs only to hold.
+		expect(roomAbove(round({ preset: 'medium', gpuMs: 30 }), 30)).toBe(true);
+		expect(roomAbove(round({ preset: 'medium', gpuMs: 40 }), 30)).toBe(false);
 	});
 });

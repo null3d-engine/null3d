@@ -87,7 +87,7 @@ for (const { gpu, switches } of CASES) {
 	const name = switches ? `${gpu} with ${switches.slice(1)}` : gpu;
 	test(`a still view rests and a change draws at once, on ${name}`, async ({ page }) => {
 		test.setTimeout(180_000);
-		// ?target-fps=1 keeps the frame-budget governor and the preset check from lowering the render
+		// ?target-fps=1 keeps the frame-budget governor and the calibration from lowering the render
 		// scale while the test measures: a lower scale resets the accumulation and draws the view
 		// again, which would count as frames to rest that the still view never took.
 		let delayed = false;

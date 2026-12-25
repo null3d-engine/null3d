@@ -40,7 +40,10 @@
 // failure. A step that changes nothing stays. A gap between frames is a pause, and starts the
 // windows again, unless a frame was drawing through it: a frame that the GPU or the thread that
 // draws held for `GAP_MS` or more counts as a frame of its length and fills the windows it spans,
-// so a page that draws a few frames a second is judged like any other. A device that draws on the
+// so a page that draws a few frames a second is judged like any other. A frame or a window that
+// waited on the scene's load, or on a pipeline build that a frame started, is a pause too: the wait
+// says nothing of the setting. A run of build pauses lasts a few seconds at most, so a scene that
+// keeps building still has a governor. A device that draws on the
 // CPU keeps the whole render scale once a step below it failed: its two-step upscale costs about
 // what the smaller scene saves (D-237). A shadow step happens only where the scene has a light
 // that casts shadows, and only where the step changes what the frame draws: the far cascades
@@ -66,18 +69,21 @@
 
 import { SHADOW_CASTERS_CASCADE_MASK, SHADOW_CASTERS_TILES } from '../generated/core';
 import {
+	gpuDelaySumMs,
 	RefreshRate,
 	RingSums,
 	SUM_BUSY_MS,
 	SUM_INTERVAL_MS,
 	SUM_LONGEST_BUSY_MS,
 	SUM_RECORDS,
+	sampleGpuTimes,
 } from '../shared/metrics';
 import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
-import { CHECK_MAX_FPS, checkTargetFps } from './check';
+import type { HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
+import { CHECK_MAX_FPS, checkTargetFps, ROOM_PERCENT, WINDOW_MS } from './target';
 
 /** The longest interval between two draws of a far shadow cascade, in frames. */
 export const LONGEST_FAR_INTERVAL = QUALITY_SETTINGS.farCascadeInterval.values.max;
@@ -142,8 +148,6 @@ const OCCLUSION_STEPS = 2;
 const CONTACT_STEPS = 1;
 const FOG_STEPS = 1;
 
-/** How long one window of frames lasts, in ms. */
-export const WINDOW_MS = 250;
 /** The stretch of frames that a step down judges, in ms: the last second, as the reports count. */
 export const DROP_AFTER_MS = 1000;
 /** The windows of that stretch. */
@@ -186,23 +190,30 @@ export const GRACE_MS = 2000;
  * this share of the gap or more.
  */
 export const GAP_MS = 500;
+/**
+ * The longest run of frames that start pipeline builds that the governor takes as a pause, in ms.
+ * A frame that starts a build waits on it, which says nothing of the setting. A scene that keeps
+ * building, as a compile queue of a minute on a slow phone does, would leave the governor blind
+ * through its builds, heat included, so after this time the builds count as play until
+ * `BUILD_QUIET_MS` pass with none.
+ */
+export const BUILD_PAUSE_MS = 3000;
+/**
+ * A time with no new build that ends a run of build pauses, in ms: two seconds, so the governor
+ * judges at least one whole second between them, as a step down needs. Builds that come more
+ * often than this, as streamed content with new materials does, add up to one run, which
+ * `BUILD_PAUSE_MS` bounds.
+ */
+export const BUILD_QUIET_MS = 2 * DROP_AFTER_MS;
 /** The share of a gap, in percent, that the busiest frame of it must fill to count as a held frame. */
 export const HELD_FRAME_PERCENT = 50;
 /** A GPU delay of this percentage of the budget or more means that frames queue on the GPU. */
 export const QUEUED_PERCENT = 200;
 /**
- * Frames have room when their mean time since the room started is within this percentage of the
- * budget, and each window's GPU delay is within `ROOM_DELAY_PERCENT`. The mean covers the whole
- * stretch, not each window: where callbacks come from a timer that does not divide the display's
- * period, as in Safari's workers, every 15th frame or so waits two callbacks, and a quarter second
- * holds one or two such gaps. Window by window, the frames at the full rate then measured 97% to
- * 105% of the budget.
- */
-export const ROOM_PERCENT = 102;
-/**
  * A GPU delay within this percentage of the budget means that the GPU finishes each frame within
- * about one. A WebGL2 fence's time rounds up to the next frame callback, so a lower figure would
- * never show room there.
+ * about one. A WebGL2 frame that finishes after the last early check of its fence, at six tenths of
+ * the time between submits, shows at the next frame callback, so a lower figure would show no room
+ * for such frames there.
  */
 export const ROOM_DELAY_PERCENT = 125;
 /**
@@ -223,7 +234,10 @@ const MICROSECONDS_PER_SECOND = 1_000_000;
 export const WINDOW_END = 0;
 /** The window's frame time: the longer of the mean presented and completed intervals, in µs. */
 export const FRAME_US = 1;
-/** The mean time from a frame's submit until the GPU finished it, in µs, or 0 when none finished. */
+/**
+ * The mean time from a frame's submit until the GPU finished it, less the report delay, in µs, or 0
+ * when none finished: the time that the frame waited for the GPU.
+ */
 export const GPU_DELAY_US = 2;
 /** The frame budget: the interval of the target frame rate, in µs. */
 export const BUDGET_US = 3;
@@ -677,9 +691,9 @@ export class Governor {
 
 	/**
 	 * Forgets the frames before `from`, a time in whole ms: no step before it, and no window over or
-	 * under the budget yet. The frame loop calls it after a pause and while the scene loads, and
-	 * through `startGrace` at the first frame. It never moves the first judgement earlier: a stall
-	 * within the grace or the wait after a step leaves the rest of it.
+	 * under the budget yet. The frame loop calls it after a pause and while the scene loads or builds
+	 * pipelines, and through `startGrace` at the first frame. It never moves the first judgement
+	 * earlier: a stall within the grace or the wait after a step leaves the rest of it.
 	 */
 	restart(from: number): void {
 		const { state } = this;
@@ -1083,6 +1097,11 @@ export class Governor {
 		return true;
 	}
 
+	/** True while every setting of the preset applies: no step taken, and no tier entered. */
+	get full(): boolean {
+		return !this.lowest && this.level() === 0;
+	}
+
 	/** The level that the frames draw at: the scale's steps, the budgets' and the steps past the scale. */
 	private level(): number {
 		return Math.min(LEVELS - 1, this.scaleSteps() + this.budgetLevel + this.steps);
@@ -1269,12 +1288,20 @@ export interface GovernorScene {
 	hasLevels(): boolean;
 	/** True while the scene loads, as when textures wait to upload: the governor takes no step. */
 	loading(): boolean;
+	/** The pipelines that the thread that draws has started to build, counting up. */
+	pipelinesStarted(): number;
+	/**
+	 * True while a pipeline build runs. The watch for lasting headroom starts its stretch again
+	 * then, since frames whose draws wait on the build can be light; the governor still judges.
+	 */
+	pipelinesBuilding(): boolean;
 }
 
 /**
  * The governor in the frame loop: it sums the presented and completed frames that the metrics
  * rings receive, and hands each window's figures to the governor. Its target follows the display's
- * refresh rate, from the rate that the thread that draws measured before the engine's own load.
+ * refresh rate, from the rate that the thread that draws measured before the engine's own load and
+ * the full rate at least.
  * A GPU that falls behind slows the frame callbacks, which then read as a slower display, so the
  * target falls to a slower reading only when the GPU finished each frame within the target's own
  * period: the GPU had room for the target, so the display or the browser set the slower rate, as a
@@ -1285,18 +1312,32 @@ export class GovernorLoop {
 	readonly now = new Float64Array(1);
 	private readonly presented: RingSums;
 	private readonly completed: RingSums;
+	/** The GPU's frame times, which the loop sums for the watch for lasting headroom. */
+	private readonly gpuTimes: RingSums;
 	private readonly refresh: RefreshRate;
-	/** The highest frame rate the governor aims for, in hertz, as the preset check's target allows. */
+	/** The highest frame rate the governor aims for, in hertz, as the calibration's target allows. */
 	private readonly maxTargetHz: number;
 	/** True once a completion record has come: the engine's first frames leave none. */
 	private completionsSeen = false;
 	/**
-	 * Whether the scene loaded at the last frame, and at the frame before it. A held frame that
-	 * began while the scene loaded, or at the frame that saw the load end and so carried its
-	 * uploads, belongs to the load.
+	 * Whether the scene loaded or built pipelines at the last frame, and at the frame before it. A
+	 * held frame that began then, or at the frame that saw the load end and so carried its uploads,
+	 * belongs to the load.
 	 */
 	private loadingBefore = false;
 	private loadingTwoBefore = false;
+	/**
+	 * The count of pipelines started that the last frame read, or -1 before the first, then the
+	 * start of the run of frames that started builds and the last such frame, in ms on the frame
+	 * loop's clock, or -1 with no run.
+	 */
+	private readonly builds = new Float64Array([-1, -1, -1]);
+	/**
+	 * True when a frame of the window started a pipeline build or ran while one built, and when the
+	 * governor paused for one.
+	 */
+	private builtInWindow = false;
+	private pausedInWindow = false;
 	/**
 	 * The window's start and the last frame's time, in ms, or -1 before the first frame, then the
 	 * origin of the governor's clock on the frame loop's clock.
@@ -1304,6 +1345,11 @@ export class GovernorLoop {
 	private readonly times = new Float64Array([-1, -1, 0]);
 	/** The refresh rate that the target follows, in hertz, or 0 before the first reading. */
 	private readonly targetHz = new Float64Array(1);
+	/** The watch for lasting headroom, which reads the windows while the governor is off too. */
+	private headroom: HeadroomWatch | undefined;
+	private readonly metrics: ArrayBufferLike;
+	/** Whether the governor judged the last frame, so a switch starts as at the first frame. */
+	private judged = true;
 
 	/**
 	 * `maxTargetHz` is the highest target: 60 by default, the page's `targetFps` setting, infinity
@@ -1321,17 +1367,30 @@ export class GovernorLoop {
 		// windows leave it out wherever it lands, and the frame counts once.
 		this.presented = new RingSums(metrics, Role.Render, false, -1, false, GAP_MS);
 		this.completed = new RingSums(metrics, Role.Completion, false, -1, false, GAP_MS);
+		this.gpuTimes = new RingSums(metrics, Role.Gpu);
 		this.refresh = new RefreshRate(metrics);
+		this.metrics = metrics;
 		this.maxTargetHz = maxTargetHz;
 	}
 
 	/**
 	 * Starts the target at `hz`, the refresh rate that the thread that draws measured before the
-	 * engine's own load, such as at the end of the sketch's setup. A rate of 0, not measured yet,
-	 * leaves the target to the first reading.
+	 * engine's own load, such as at the end of the sketch's setup, and at the full rate at least. A
+	 * phone slows its display under a still loading screen, so a slower rate read then says nothing
+	 * of play; the target falls to a slower display's rate in play, while the GPU keeps up.
 	 */
 	startTarget(hz: number): void {
-		if (hz > 0) this.targetHz[0] = Math.max(this.targetHz[0] as number, hz);
+		const full = checkTargetFps(0, this.maxTargetHz);
+		this.targetHz[0] = Math.max(this.targetHz[0] as number, hz, full);
+	}
+
+	/**
+	 * Sets the target at `hz`, the rate that a calibration measured the presets against, so play
+	 * starts at the rate that its preset was chosen for. A faster display raises it at once, as
+	 * ever.
+	 */
+	takeTarget(hz: number): void {
+		this.targetHz[0] = checkTargetFps(hz, this.maxTargetHz);
 	}
 
 	/**
@@ -1346,38 +1405,68 @@ export class GovernorLoop {
 	}
 
 	/**
+	 * Gives the windows to `watch` too, until it tells, or `undefined` to stop. The GPU times its
+	 * frames for the watch while it watches, where the device has a timer.
+	 */
+	watchHeadroom(watch: HeadroomWatch | undefined): void {
+		if ((watch !== undefined) !== (this.headroom !== undefined))
+			sampleGpuTimes(this.metrics, watch !== undefined);
+		this.headroom = watch;
+		this.gpuTimes.add();
+		this.gpuTimes.clear();
+		this.completed.lateMs =
+			watch?.lateMs(this.budgetUs(), this.refresh.reportMs) ?? Number.POSITIVE_INFINITY;
+	}
+
+	/**
 	 * Takes in the frames since the last call, and judges them at the end of each window. The
-	 * frame loop writes the frame's clock reading into `now` first. While the governor is off, it
-	 * does nothing. `resumed` says that the page showed again since the last call, which explains
-	 * a long gap and is no frame of the page's.
+	 * frame loop writes the frame's clock reading into `now` first. While the governor is off, only
+	 * the watch for headroom reads the windows, and without one the loop does nothing. `resumed`
+	 * says that the page showed again since the last call, which explains a long gap and is no
+	 * frame of the page's.
 	 */
 	frame(resumed = false): void {
-		const { times, presented, completed, governor } = this;
-		// Off, the governor judges nothing. Turned on again, it starts as at the first frame.
-		if (!governor.on) {
+		const { times, presented, completed, governor, headroom } = this;
+		const judges = governor.on;
+		// Off, the governor judges nothing. Turned on or off, it starts as at the first frame.
+		if (judges !== this.judged) {
+			this.judged = judges;
+			times[1] = -1;
+		}
+		if (!judges && !headroom) {
 			times[1] = -1;
 			return;
 		}
 		const now = this.now[0] as number;
 		presented.add();
 		completed.add();
+		if (headroom) this.gpuTimes.add();
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) + completed.spans > 0)
 			this.completionsSeen = true;
-		const loading = this.scene.loading();
+		const built = this.startedBuild(now);
+		const paused = built && this.buildPause(now);
+		if (built || this.scene.pipelinesBuilding()) this.builtInWindow = true;
+		if (paused) this.pausedInWindow = true;
+		const loading = this.scene.loading() || paused;
 		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
 		this.loadingTwoBefore = this.loadingBefore;
 		this.loadingBefore = loading;
 		const last = times[1] as number;
 		times[1] = now;
-		if (last < 0) governor.startGrace(this.clock(now) + GRACE_MS);
-		else if (now - last >= GAP_MS) {
+		if (last < 0) {
+			if (judges) governor.startGrace(this.clock(now) + GRACE_MS);
+			headroom?.restart();
+		} else if (now - last >= GAP_MS) {
+			headroom?.restart();
 			// The first frame after a pause, or after a frame that took as long. A pause starts the
 			// windows again; a frame that was drawing through the gap counts as a frame of its
-			// length, which the governor judges (D-237). A gap of the load is a pause: the frame
-			// waited on the load, not on the setting.
-			const gap = now - last;
-			const held = !heldByLoad && this.heldFrame(gap, resumed);
-			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
+			// length, which the governor judges (D-237). A gap of the load or of a pipeline build is
+			// a pause: the frame waited on the load or the build, not on the setting.
+			if (judges) {
+				const gap = now - last;
+				const held = !heldByLoad && this.heldFrame(gap, resumed);
+				governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
+			}
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;
 			const casters = this.scene.shadowCasters();
@@ -1392,27 +1481,84 @@ export class GovernorLoop {
 			const done = completed.sums;
 			const shownFrames = shown[SUM_RECORDS] as number;
 			const doneFrames = done[SUM_RECORDS] as number;
-			// A window while the scene loads is a pause too, so a step on trial still ends at the
-			// trial's bound when no second can be judged.
-			if (loading) governor.gap(this.clock(now));
-			else if (shownFrames > 0) {
+			// A window while the scene loads or starts pipeline builds is a pause too, so a step on
+			// trial still ends at the trial's bound when no second can be judged.
+			if (loading || this.pausedInWindow) {
+				if (judges) governor.gap(this.clock(now));
+				headroom?.restart();
+			} else if (shownFrames > 0) {
 				const window = governor.window;
 				const shownMs = (shown[SUM_INTERVAL_MS] as number) / shownFrames;
 				const doneMs = doneFrames > 0 ? (done[SUM_INTERVAL_MS] as number) / doneFrames : 0;
-				const delayMs = doneFrames > 0 ? (done[SUM_BUSY_MS] as number) / doneFrames : 0;
+				// The delay leaves out the time that the news of each finish takes, which is no wait for
+				// the GPU.
+				const delayMs =
+					doneFrames > 0
+						? gpuDelaySumMs(done, this.refresh.reportMs, this.budgetUs() / 1000) / doneFrames
+						: 0;
 				// A window in which the GPU finished no frame says nothing of its delay.
 				this.followRefresh(doneFrames > 0 ? delayMs : Number.POSITIVE_INFINITY);
 				window[WINDOW_END] = this.clock(now);
 				window[FRAME_US] = Math.round(Math.max(shownMs, doneMs) * 1000);
 				window[GPU_DELAY_US] = Math.round(delayMs * 1000);
 				window[BUDGET_US] = this.budgetUs();
-				governor.judge();
+				if (judges) governor.judge();
+				// A window with a build shows no headroom, also once the governor judges builds.
+				const gpu = this.gpuTimes.sums;
+				if (this.builtInWindow) headroom?.restart();
+				else
+					headroom?.judge(
+						now,
+						window[FRAME_US] as number,
+						window[GPU_DELAY_US] as number,
+						window[BUDGET_US] as number,
+						governor.full,
+						doneFrames,
+						completed.late,
+						Math.round((gpu[SUM_BUSY_MS] as number) * 1000),
+						gpu[SUM_RECORDS] as number,
+					);
+				if (headroom?.told) this.watchHeadroom(undefined);
 			}
 		}
 		// A new window starts at this frame.
 		times[0] = now;
+		this.builtInWindow = false;
+		this.pausedInWindow = false;
 		presented.clear();
 		completed.clear();
+		this.gpuTimes.clear();
+		if (this.headroom)
+			completed.lateMs = this.headroom.lateMs(this.budgetUs(), this.refresh.reportMs);
+	}
+
+	/**
+	 * True when the thread that draws started a pipeline build since the last frame, at `now`. The
+	 * count catches a build that started and ended between two frames. A build in the background
+	 * that started earlier does not count: the frames go on meanwhile.
+	 */
+	private startedBuild(now: number): boolean {
+		const { builds } = this;
+		const started = this.scene.pipelinesStarted();
+		const seen = builds[0] as number;
+		builds[0] = started;
+		if (seen < 0 || started === seen) return false;
+		// A time with no build ends the run of frames that started builds.
+		if ((builds[2] as number) < 0 || now - (builds[2] as number) >= BUILD_QUIET_MS) builds[1] = now;
+		builds[2] = now;
+		return true;
+	}
+
+	/**
+	 * True when the governor takes the frame at `now`, which started a build, as a pause. A build is
+	 * never a sign that the setting is too heavy: a frame that waits on one, such as the first frame
+	 * of the lowest tier on WebGL2, which turns the depth prepass off and so needs other pipelines,
+	 * says nothing of the setting, and the loop takes it as a frame of the scene's load. A run of
+	 * such frames pauses the governor for `BUILD_PAUSE_MS` at most, so a scene that keeps building
+	 * still has a governor.
+	 */
+	private buildPause(now: number): boolean {
+		return now - (this.builds[1] as number) < BUILD_PAUSE_MS;
 	}
 
 	/**

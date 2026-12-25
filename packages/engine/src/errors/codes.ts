@@ -410,6 +410,7 @@ const DOCS = {
 		cases: [
 			"The message may quote a failed import of a table of shared shader paragraphs. An older build's module names a fixed table file, so a deploy that mixes builds can pair it with a table from another build. The browser reports that the module does not provide an export that it imports, such as AREA_LIGHTS_SHARED_126.",
 			'The message may name a bound texture that does not exist. The draw-list words and the binding table then come from two engine builds, and a dependency cache served an older build beside a newer one.',
+			'The message may say that the engine could not download the shaders that a pipeline needs. The engine imports a shader file that did not load once more, after half a second, and the console notes it. Firefox and Safari download the file again then. Chrome keeps the failed download, so its second import fails at once. The error comes when both imports fail.',
 		],
 		fixCases: [
 			"If an older build's page shows this, rebuild it with this version of the plugin. That version names each table after its content, so the page cannot ask for an old table. A cache purge also removes the old files.",
@@ -562,7 +563,7 @@ const DOCS = {
 	E1424: {
 		title: 'Custom shader builds not downloaded',
 		cause:
-			"A file that holds a custom shader's builds did not download, so the engine draws no new frames. The server answered with an error, sent another file in its place, such as a web page, or the connection broke off.",
+			"A file that holds a custom shader's builds did not download, so the engine draws no new frames. The server answered with an error, sent another file in its place, such as a web page, or the connection broke off. The engine imports such a file once more, after half a second, before it reports this error.",
 		example:
 			'E1424: the builds of a custom shader did not load: Failed to fetch dynamically imported module: https://example.com/assets/material-glsl-3-4c1d2e9a5b6f7081-Bx3kQ9.js.',
 		details:
@@ -585,7 +586,7 @@ const DOCS = {
 	E1427: {
 		title: 'Scene swap refused',
 		cause:
-			"engine.swapScene() was called when the engine could not replace its scene: another swap of the engine still ran, the engine was paused, the preset check still measured the scene, or the engine ran hold mode, a replay or a recording, whose scene is the one it draws. A swap also fails when the new sketch's setup throws; the engine then draws an empty scene, and the call rejects with the setup's error.",
+			"engine.swapScene() was called when the engine could not replace its scene: another swap of the engine still ran, the engine was paused, the calibration still measured the scene, or the engine ran hold mode, a replay or a recording, whose scene is the one it draws. A swap also fails when the new sketch's setup throws; the engine then draws an empty scene, and the call rejects with the setup's error.",
 		example:
 			'E1427: engine.swapScene() found another swap of this engine still running. Wait for the one before it to settle.',
 	},
@@ -666,7 +667,7 @@ const DOCS = {
 	E1448: {
 		title: 'Named work failed',
 		cause:
-			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. `engine.sceneBuilt` rejects at once. A preset check or a calibration that measures holds the rejection of `engine.settled` until it ends, and one that still waits for the scene to settle stops at the failure.",
+			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. `engine.sceneBuilt` rejects at once. A calibration that measures holds the rejection of `engine.settled` until it ends, and one that still waits for the scene to settle stops at the failure.",
 		example:
 			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
 		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],

@@ -136,6 +136,7 @@ use crate::frame_graph::{
 };
 use crate::fullscreen::FullscreenIds;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
+use crate::levels::FadeListing;
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MeshMoves, MeshSlot, MeshStorage, Packing};
@@ -2287,6 +2288,10 @@ impl CpuCulledRenderer {
                 ids::CLOUD_SAMPLER,
                 &mut self.cloud_noise_made,
             )?;
+        } else if !self.settings.keeps_sky_tiers()
+            && cloud_noise::release(list, ids::CLOUD_NOISE, &mut self.cloud_noise_made)?
+        {
+            self.background.forget_cloud_group();
         }
         physical_sky::record_frame(
             &mut self.physical_sky,
@@ -3268,6 +3273,16 @@ impl FrameBuilder for CpuCulledRenderer {
         let skinned_appear =
             self.skins
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
+        // A raise of the levels' threshold that waits for the pipelines that measured levels fade
+        // with takes effect once the scene's layout listed them and they, and the casters', are
+        // built.
+        let fades_built = FadeListing::all_built(
+            &self.layout.fades,
+            &self.casters.fades,
+            &self.pipelines,
+            input.pipelines_built,
+        );
+        let fades_switched = self.settings.set_fades_built(fades_built);
         // The lit templates switch to or from their builds that shade area lights.
         let area_switched = self
             .settings
@@ -3283,6 +3298,7 @@ impl FrameBuilder for CpuCulledRenderer {
             || input.structure_changed
             || !self.layout.built
             || area_switched
+            || fades_switched
             || shadows != self.layouts_shadowed
             || wanted.outlines != self.layouts_outlined
             || wanted.scatters != self.layouts_scattered

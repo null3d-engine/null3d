@@ -110,7 +110,13 @@ export type { PointerLockOptions } from './page/pointer-lock';
 export { startWithFallback } from './page/start-fallback';
 export type { DepthMode, LatencyMode, SketchThread } from './page/switches';
 export type { VideoOptions } from './page/videos';
-export type { PresetCheck, PresetCheckRound, PresetCheckTiming, TargetFps } from './quality/check';
+export type {
+	CalibrationTimes,
+	PresetCheck,
+	PresetCheckRound,
+	RoomReading,
+	TargetFps,
+} from './quality/check';
 export type { DeviceHints, DeviceKind } from './quality/chooser';
 export { deviceKind } from './quality/chooser';
 export { readDeviceHints } from './quality/device-hints';
@@ -494,6 +500,7 @@ export {
 } from './shared/version';
 export type {
 	ResidentOptions,
+	SettleOptions,
 	SketchCallbacks,
 	SketchContext,
 	SketchDefinition,

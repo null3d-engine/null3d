@@ -16,7 +16,7 @@
 use null3d_core::levels::{Card, Switch};
 use null3d_gpu::drawlist::{permutation, template};
 
-use crate::pipelines::DrawKey;
+use crate::pipelines::{DrawKey, PipelineCache};
 
 /// What makes a bucket in both frame builders: its pipeline's key, its material's map group, the
 /// page of its mesh's first part, its mesh (or level key), its material, and one more field of
@@ -491,6 +491,64 @@ pub(crate) fn measured_fade_pipelines<'a>(
             && (level > 0 || levels.may_pick(key.3, key.0.permutation)))
         .then(|| (fade_key(*key).0, key.4))
     })
+}
+
+/// The pipelines that measured levels fade with, which a layout asks for without drawing with
+/// them while the settings list those fades, and whether its last build asked. A raise of the
+/// levels' threshold waits until they are built ([`FadeListing::all_built`]).
+#[derive(Debug, Default)]
+pub(crate) struct FadeListing {
+    waiting: Vec<u32>,
+    listed: bool,
+}
+
+impl FadeListing {
+    /// Forgets the list, for a layout that draws nothing until it is built again.
+    pub fn clear(&mut self) {
+        self.waiting.clear();
+        self.listed = false;
+    }
+
+    /// The list's array, for the layout's count of its memory.
+    pub fn array(&self) -> &Vec<u32> {
+        &self.waiting
+    }
+
+    /// Lists the pipelines of the fades that [`measured_fade_pipelines`] gives for `keys` while
+    /// `lists`, with `ids` giving the one or two pipeline ids of each fade's key and material: 0
+    /// for none. Without `lists`, the list is empty and counts as not made.
+    pub fn list(
+        &mut self,
+        lists: bool,
+        keys: &[(BucketKey, u32)],
+        levels: &Levels,
+        mut ids: impl FnMut(DrawKey, u32) -> (u32, u32),
+    ) {
+        self.waiting.clear();
+        self.listed = lists;
+        if !lists {
+            return;
+        }
+        for (pipeline, material) in measured_fade_pipelines(keys, levels) {
+            let (first, second) = ids(pipeline, material);
+            (self.waiting).extend([first, second].into_iter().filter(|&id| id != 0));
+        }
+    }
+
+    /// True once the scene's layout listed its fades and every pipeline of `scene`'s list and of
+    /// `casters`' is built, as `pipelines` says of the newest frame whose pipelines are built.
+    pub fn all_built(
+        scene: &Self,
+        casters: &Self,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        scene.listed
+            && pipelines.all_built(
+                scene.waiting.iter().chain(&casters.waiting).copied(),
+                pipelines_built,
+            )
+    }
 }
 
 /// What a bucket key says of its level of detail: the level's switch value and measure, and the

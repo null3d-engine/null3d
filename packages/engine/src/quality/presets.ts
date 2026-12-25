@@ -12,12 +12,7 @@
 import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '../../quality/settings.js';
 import { EngineError } from '../errors/engine-error';
 import type { Tier } from '../shared/tier';
-import {
-	PRESET_CHECK_TIMINGS,
-	type PresetCheckRound,
-	type PresetCheckTiming,
-	type TargetFps,
-} from './check';
+import type { TargetFps } from './target';
 
 /** Bytes in a mebibyte. */
 export const MIB = 1024 * 1024;
@@ -352,7 +347,7 @@ export const QUALITY_SETTINGS = {
 	// The frame-budget governor (governor.ts), which lowers the live settings above when frames take
 	// too long and raises them again when they have time to spare. No preset turns it on: the page
 	// does on phones and tablets, which slow down as they heat up (chooser.ts). A desktop keeps the
-	// picture that the preset check settled on, so a busy moment costs frames and not quality (D-474).
+	// picture that the calibration settled on, so a busy moment costs frames and not quality (D-474).
 	governor: {
 		presets: [false, false, false, false],
 		changes: 'live',
@@ -888,14 +883,6 @@ export function lowered(preset: QualityPreset, steps: number): QualityPreset {
 	return QUALITY_PRESETS[Math.max(0, presetIndex(preset) - steps)] ?? 'low';
 }
 
-/**
- * The preset that the preset check lowers to after `round` missed its target: the next lighter
- * preset. A check lowers at most one step from the preset it started with.
- */
-export function presetAfterMiss(round: PresetCheckRound): QualityPreset {
-	return lowered(round.preset, 1);
-}
-
 /** A setting's value on a preset, on the GPU path `tier`, or on WebGPU without it. */
 export function presetValue<K extends QualitySettingName>(
 	name: K,
@@ -908,6 +895,28 @@ export function presetValue<K extends QualitySettingName>(
 
 /** The floor of a page that caps the pixel ratio itself: one device pixel per CSS pixel. */
 const CAPPED_MIN_PIXEL_RATIO = 1;
+
+/**
+ * The key of the preset that add-on features follow while the engine builds another preset's
+ * shaders ahead, apart from the preset that runs. The sketch's own change handlers never hear of
+ * it, and nothing draws with it: the frames that build ahead draw nothing. The key is a registered
+ * symbol, so every copy of this module that a bundle holds gives the same key: a built page's
+ * sketch worker and the code that its add-ons import can each hold one.
+ */
+export const BUILD_AHEAD = Symbol.for('null3d.buildAhead');
+
+/**
+ * The preset that add-on features build ahead for, and the feature hosts that follow it and each
+ * step of the calibration.
+ */
+export interface BuildAhead {
+	/** The other preset, or undefined while the features follow the preset that runs. */
+	preset: QualityPreset | undefined;
+	readonly hosts: Set<() => void>;
+}
+
+/** Each meter of automatic exposure, by its code in the core. */
+export const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
 
 /**
  * The `minPixelRatio` of a page or a sketch that names none, where it set the pixel ratio cap to
@@ -1021,7 +1030,7 @@ export function startValues(settings: QualitySettings): Partial<QualitySettings>
 }
 
 /**
- * The settings of a start on `from` that the preset check moved to `to`: `to`'s values, with
+ * The settings of a start on `from` that the calibration moved to `to`: `to`'s values, with
  * `from`'s for the settings fixed at the start, and the values in `options` where the page's
  * options give them. These are the settings that the check's steps leave, so a start that reuses
  * an earlier check runs them from its first frame.
@@ -1135,19 +1144,6 @@ export function targetFpsOption(value: unknown): TargetFps | undefined {
 	throw new EngineError(
 		'E1213',
 		`createEngine() got ${quoted(value)} for targetFps, which is not 'display' or a whole number from 1 up.`,
-	);
-}
-
-/**
- * When the preset check measures, as `createEngine`'s `presetCheck` option names it, or undefined
- * for no choice. Throws E1213 for a value that names no timing.
- */
-export function presetCheckOption(value: unknown): PresetCheckTiming | undefined {
-	if (value === undefined || (PRESET_CHECK_TIMINGS as readonly unknown[]).includes(value))
-		return value as PresetCheckTiming | undefined;
-	throw new EngineError(
-		'E1213',
-		`createEngine() got ${quoted(value)} for presetCheck, which is not ${listOf(PRESET_CHECK_TIMINGS.map((name) => `'${name}'`))}.`,
 	);
 }
 

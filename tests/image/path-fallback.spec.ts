@@ -17,7 +17,7 @@ interface StartResult {
 /**
  * The longest that a page may go without noting a new step, in ms, and the time of a wait that ends
  * with the steps it got through. A start on a software GPU builds its pipelines slowly, and the
- * preset check may build more after a start in the lowest tier, so a result waits while the page
+ * calibration may build more after a start in the lowest tier, so a result waits while the page
  * notes steps. A page that stops noting them fails after a whole wait.
  */
 const WAIT = 30_000;
