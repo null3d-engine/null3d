@@ -1119,13 +1119,14 @@ def _furthest(objects, surface, limit=200):
     return worst, where
 
 
-def measured_error(fine, coarse):
+def measured_error(fine, coarse, fine_house, coarse_house):
     """
-    The greatest distance in either direction between the two levels' surfaces, in meters, and the
-    part that sets it.
+    The greatest distance from either level's part to the other level's whole house, in meters, and
+    the part that sets it. What a level leaves out lies on another part's surface, such as a glazing
+    bar on its pane, so the measure is how far the house's shape moves there.
     """
-    fine_surface = np.concatenate([_triangles_of(o) for o in fine])
-    coarse_surface = np.concatenate([_triangles_of(o) for o in coarse])
+    fine_surface = np.concatenate([_triangles_of(o) for o in fine_house])
+    coarse_surface = np.concatenate([_triangles_of(o) for o in coarse_house])
     up = _furthest(fine, coarse_surface)
     down = _furthest(coarse, fine_surface)
     return up if up[0] >= down[0] else down
@@ -1144,7 +1145,7 @@ def measure(levels):
             coarse = [o for o in levels[index] if o.name == f'{part.name}-{index}']
             if not coarse:
                 break
-            error, _ = measured_error([part], coarse)
+            error, _ = measured_error([part], coarse, levels[0], levels[index])
             # Round up, so the file never claims a level closer than it draws, and keep them rising.
             own.append(max(math.ceil(error * 200) / 200, own[-1] + 0.005 if own else 0.005))
         errors[part.name] = tuple(own)

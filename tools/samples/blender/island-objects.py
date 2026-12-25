@@ -316,9 +316,13 @@ def main():
             name = f'{model}-{part}'
             made = [reduced(whole, count, name if k == 0 else f'{name}-{k}')
                     for k, count in enumerate(counts)]
+            # A gap shows in a solid part's outline however small its share of the surface is, while a
+            # few leaves that move far do not show.
+            share = 0.95 if source in CUTOUT or model in CLUMP else None
             errors = []
             for low in made[1:]:
-                errors.append(max(errors[-1] + 0.0005 if errors else 0.0005, level_error(low, made[0])))
+                found = level_error(low, made[0], share=share)
+                errors.append(max(errors[-1] + 0.0005 if errors else 0.0005, found))
             levels[name] = tuple(errors)
             print(f'ISLAND-OBJECTS {name}: {triangles_of(whole)} to '
                   f'{[triangles_of(o) for o in made]}, errors {levels[name]}')

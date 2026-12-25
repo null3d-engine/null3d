@@ -5876,8 +5876,8 @@
 				},
 				{
 					"path": "sources/showcase/island/shrubs.glb",
-					"bytes": 273284,
-					"sha256": "542b5f2e50466a9d24792910b4bab8a80cccfe05572416d9714106771668b971"
+					"bytes": 301964,
+					"sha256": "3a7cf3c40d0f2ceadb347ce7dde6253923edf7ce168c8c9d6d006a0f0adc5c9c"
 				},
 				{
 					"path": "sources/showcase/island/stone-pine-card-color.png",
@@ -5896,8 +5896,8 @@
 				},
 				{
 					"path": "sources/showcase/island/trees.glb",
-					"bytes": 2839056,
-					"sha256": "7138478081350c18e21bb010b0d3d2239b32a120344cef74bb030011889969a6"
+					"bytes": 3052220,
+					"sha256": "0bad64cf1deefa3652177a13cbc2e9513d0d40b7d348b4b6fec83f8239fe5785"
 				}
 			]
 		},
@@ -7252,15 +7252,15 @@
 			"files": [
 				{
 					"path": "sources/showcase/island-houses/houses.glb",
-					"bytes": 4252184,
-					"sha256": "837a1365b2b87d82e48c8689296f3ed43629179cc9a45af303b7ddab4facf690"
+					"bytes": 4252188,
+					"sha256": "671c5ff6537d0a85c4d84e327567e51c932c4c575eb4c3ab6cf71a8bc5169c67"
 				}
 			]
 		},
 		{
 			"id": "showcase/island-props",
 			"title": "Island harbour and beach props",
-			"purpose": "The harbour and beach props of the engine's island showcase scene: a sailing yacht with a coachroof, mast, boom and furled sail, an open fishing boat with thwarts and an outboard, three irregular boulders, a canvas parasol, a timber sun lounger and a harbour bench, with painted gelcoat, teak, canvas, metal, glazing and stone textures",
+			"purpose": "The harbour and beach props of the engine's island showcase scene: a sailing yacht with a coachroof, mast, boom and furled sail, an open fishing boat with thwarts and an outboard, five boulders and broken stones, a canvas parasol, a timber sun lounger and a harbour bench, with painted gelcoat, teak, canvas, metal, glazing and stone textures",
 			"authors": [
 				{
 					"name": "null3D contributors"
@@ -7271,7 +7271,7 @@
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/island-props.py",
 			"fetched": "2026-12-23",
-			"changes": "Built in Blender 5.3 by tools/samples/blender/island-props.py in the engine repository, with every texture painted by the script: white gelcoat, golden teak planks with the grain along each board, woven canvas, brushed metal, dark glazing and weathered stone. The yacht, the fishing boat and the three boulders carry two lower levels of detail with their measured surface error, 0.40 m and 0.80 m. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/island-props.ts.",
+			"changes": "Built in Blender 5.3 by tools/samples/blender/island-props.py in the engine repository, with every texture painted by the script: white gelcoat, golden teak planks with the grain along each board, woven canvas, brushed metal, dark glazing and weathered stone. The yacht, the fishing boat and the five stones carry two lower levels of detail with their measured surface error, 0.40 m and 0.80 m. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/island-props.ts.",
 			"dir": "sources/showcase/island-props",
 			"origin": {
 				"kind": "blender",
@@ -7280,8 +7280,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/island-props/props.glb",
-					"bytes": 332316,
-					"sha256": "3f92282cda4a1b60f2a57bd69d6ea4a2a20968de22d4ca636aa92ebebdfdf034"
+					"bytes": 502404,
+					"sha256": "e2b56a77835ccacc7c3d10fc3a8919e8cf110f0884aa1557482f54802895b1be"
 				}
 			]
 		},
@@ -7996,8 +7996,8 @@
 				},
 				{
 					"path": "sources/showcase/island-objects/objects.glb",
-					"bytes": 2578500,
-					"sha256": "1c191309618520e0a67d2e1b70c8ef0276c1632004c74ba209141837828e36fb"
+					"bytes": 2578496,
+					"sha256": "1f1e280970517a71ff08f4f078bb8d6a1cf7429608828aa96b8a59c923ffac97"
 				}
 			]
 		},

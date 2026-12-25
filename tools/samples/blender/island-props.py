@@ -1,5 +1,5 @@
 # Builds the island showcase scene's harbour and beach props in Blender: a sailing yacht, an open
-# fishing boat, three boulders, a beach parasol, a sun lounger and a harbour bench. Everything comes
+# fishing boat, five boulders, a beach parasol, a sun lounger and a harbour bench. Everything comes
 # from this script and a fixed seed: the forms and every texture, which numpy paints. Nothing is
 # downloaded.
 #
@@ -9,7 +9,7 @@
 # `bun tools/samples/blender/island-props.ts <folder>` runs it and optimizes the file for the scene.
 #
 # It writes one binary glTF file, `props.glb`, with a node for each material of each prop. The yacht,
-# the fishing boat and the three boulders carry two lower levels of detail (MSFT_lod); the small
+# the fishing boat and the five boulders carry two lower levels of detail (MSFT_lod); the small
 # props do not need any. The scene draws each node as an instance batch over its copies, so the
 # harbour's many boats and the coast's thousands of stones cost a few draw calls.
 #
@@ -26,15 +26,17 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, noise
+from mathutils.kdtree import KDTree
 
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
-    Builder, arguments, at_distance, export, fbm, frame_of, half, image, material, normal_map,
+    Builder, arguments, at_distance, export, fbm, frame_of, half, image, link, material, normal_map,
     occlusion_of, orm, smoothstep, stage, value_noise,
 )
 
@@ -114,10 +116,14 @@ def glazing_texture(size, rng):
 def stone_texture(size, rng):
     """Weathered sea stone: broad tones, dark cracks, a fine grain and a little pale lichen."""
     broad = fbm(size, size, 4, 4, rng, 6)
-    cracks = 1 - smoothstep(0.0, 0.035, np.abs(fbm(size, size, 6, 6, rng, 4) - 0.5))
+    # A crack opens in some places and closes in others, so no line runs on over the whole stone.
+    open_here = smoothstep(0.5, 0.72, fbm(size, size, 5, 5, rng, 3))
+    cracks = open_here * (1 - smoothstep(0.0, 0.05, np.abs(fbm(size, size, 6, 6, rng, 4) - 0.5)))
+    pits = smoothstep(0.62, 0.8, fbm(size, size, 34, 34, rng, 3))
+    chips = fbm(size, size, 14, 14, rng, 4)
     grain = value_noise(size, size, 256, 256, rng)
-    height = broad * 1.4 - cracks * 0.5 + grain * 0.12
-    tone = 0.30 + 0.32 * broad - 0.14 * cracks + 0.07 * grain
+    height = broad * 1.4 + chips * 0.55 - cracks * 0.2 - pits * 0.28 + grain * 0.08
+    tone = 0.27 + 0.26 * broad + 0.16 * chips - 0.03 * cracks - 0.1 * pits + 0.06 * grain
     warm = fbm(size, size, 3, 3, rng, 3)
     colour = np.dstack([
         tone * (0.80 + 0.20 * warm),
@@ -151,7 +157,7 @@ def make_materials(rng):
         'stone': material(
             'props-stone',
             image('props-stone', stone_colour),
-            image('props-stone-normal', half(normal_map(stone_height, 1.2)), 'Non-Color'),
+            image('props-stone-normal', half(normal_map(stone_height, 2.2)), 'Non-Color'),
             image('props-stone-orm', half(orm(occlusion_of(stone_height, 8), stone_rough)),
                   'Non-Color'),
             roughness=1.0,
@@ -594,68 +600,145 @@ def skiff(model, detail):
 # ---------------------------------------------------------------------------------------------
 
 
-def rock(model, detail, height, radius, stretch_x, stretch_z, lean):
+# The triangles of a stone at each level of detail.
+ROCK_TRIANGLES = (2200, 480, 110)
+# The sides of the square of stone that the texture covers, in meters.
+ROCK_TILE = 1.2
+
+
+def broken_stone(seed, size, planes, blunt):
     """
-    An irregular stone: lumpy rings from a broad base to a low broken top, closed above and below.
-    The origin is the stone's lowest point, so a copy stands on the ground it is placed on. Each
-    ring shifts its angle and its place, so no facet runs the whole height and the stone never
-    reads as a turned shape.
+    A stone that waves have worn, at full detail, as an object in the scene's axes, and the tone of
+    each of its points. Planes cut a ball into broken faces. The soft minimum of their distances and
+    the ball's own radius wears every edge and tip round, by more as `blunt` grows, and two sizes of
+    noise roughen it. It fills the box of `size` exactly and stands on y = 0.
+    """
+    rng = np.random.default_rng(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=6, radius=1)
+    ways = np.array([v.co for v in bm.verts])
+    normals = rng.normal(size=(planes, 3))
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    # A level cut above and one below make the stone lie as a slab broken from its bed does.
+    normals[0], normals[1] = (0.12, 0.98, -0.09), (0, -1, 0)
+    depths = rng.uniform(0.5, 0.82, planes)
+    facing = np.maximum(ways @ normals.T, 1e-3)
+    # The ball stands a little inside the planes' corners, so no corner runs out to a point.
+    reach = np.column_stack([depths / facing, np.full(len(ways), 0.98)])
+    radius = -blunt * np.log(np.exp(-np.minimum(reach, 6) / blunt).sum(axis=1))
+    offset = Vector(rng.uniform(-50, 50, 3))
+    rough = np.array([
+        0.07 * noise.fractal(Vector(w) * 1.7 + offset, 1.0, 2.0, 3)
+        + 0.014 * noise.ridged_multi_fractal(Vector(w) * 4.5 + offset, 1.0, 2.0, 4, 1.0, 2.0)
+        for w in ways
+    ])
+    points = ways * (radius + rough)[:, None]
+    low, high = points.min(axis=0), points.max(axis=0)
+    points = (points - low) / (high - low) * np.array(size)
+    points -= np.array([size[0] / 2, 0, size[2] / 2])
+    for v, co in zip(bm.verts, points):
+        v.co = co
+    mesh = bpy.data.meshes.new('stone-full')
+    bm.to_mesh(mesh)
+    links = np.array([[e.verts[0].index, e.verts[1].index] for e in bm.edges])
+    bm.free()
+    mesh.update()
+    # Dirt lies in the hollows and the worn edges are paler: how far a point stands in or out from
+    # the ground about it says which it is.
+    away = np.array([v.normal for v in mesh.vertices])
+    mean, count = points.copy(), np.ones(len(points))
+    for _ in range(12):
+        total = mean.copy()
+        count[:] = 1
+        for a, b in ((0, 1), (1, 0)):
+            np.add.at(total, links[:, a], mean[links[:, b]])
+            np.add.at(count, links[:, a], 1)
+        mean = total / count[:, None]
+    out = ((points - mean) * away).sum(axis=1)
+    out = np.clip((out - np.median(out)) / (2 * out.std()), -1, 1)
+    return bpy.data.objects.new('stone-full', mesh), 0.84 + np.where(out < 0, 0.34, 0.12) * out
+
+
+def reduced(full, triangles):
+    """The points and the triangles of a stone, cut down to about a number of triangles."""
+    link(full)
+    cut = full.modifiers.new('reduce', 'DECIMATE')
+    cut.ratio = triangles / len(full.data.polygons)
+    graph = bpy.context.evaluated_depsgraph_get()
+    mesh = bpy.data.meshes.new_from_object(full.evaluated_get(graph))
+    full.modifiers.remove(cut)
+    bpy.context.scene.collection.objects.unlink(full)
+    mesh.calc_loop_triangles()
+    made = ([v.co.copy() for v in mesh.vertices], [tuple(t.vertices) for t in mesh.loop_triangles])
+    bpy.data.meshes.remove(mesh)
+    return made
+
+
+def rock(model, detail, seed, size, planes, blunt):
+    """
+    An irregular stone whose origin is its lowest point, so a copy stands on the ground it is placed
+    on. Every level takes its normals from the full stone, so the light runs smoothly over the faces
+    of the plainer ones. The texture lies on each side from the way that the side faces.
     """
     stone = model.shape('stone', 'stone')
-    rings_n, sides = {0: (6, 8), 1: (4, 6), 2: (3, 5)}[detail]
-    levels = {
-        6: (0.0, 0.16, 0.36, 0.58, 0.78, 0.90),
-        4: (0.0, 0.26, 0.58, 0.90),
-        3: (0.0, 0.46, 0.90),
-    }[rings_n]
-    phase = 0.6
-    rings = []
-    for r, t in enumerate(levels):
-        profile = (1 - t**2.2) ** 0.42
-        shift_x = radius * 0.08 * math.sin(r * 1.7 + 0.5)
-        shift_z = radius * 0.06 * math.cos(r * 2.1 + 0.2)
+    full, tone = broken_stone(seed, size, planes, blunt)
+    points, triangles = reduced(full, ROCK_TRIANGLES[detail])
+    full.data.update()
+    corners = KDTree(len(full.data.vertices))
+    for k, v in enumerate(full.data.vertices):
+        corners.insert(v.co, k)
+    corners.balance()
+    normals, tones = [], []
+    for p in points:
+        near = corners.find_n(p, 7)
+        n = sum((full.data.vertices[k].normal for _, k, _ in near), Vector((0, 0, 0))).normalized()
+        normals.append(tuple(n))
+        # Broad patches of the stone are a little darker or paler than the rest.
+        patch = 0.07 * noise.noise(p * 1.9 + Vector((seed, 0, 0)))
+        tones.append(float(np.mean([tone[k] for _, k, _ in near])) + patch)
+    made = {}
+    for ids in triangles:
+        # The smooth normals choose the side, so one rough face does not turn its texture alone.
+        n = [sum(normals[k][axis] for k in ids) for axis in range(3)]
+        side = max(range(3), key=lambda axis: abs(n[axis]))
+        u, v = ((2, 1), (0, 2), (0, 1))[side]
         row = []
-        for k in range(sides):
-            a = TAU * k / sides + phase + r * 0.35
-            lump = (1 + 0.24 * math.sin(2 * a + 0.7) + 0.14 * math.sin(3 * a + 2.1)
-                    + 0.09 * math.sin(5 * a + 0.3) + 0.05 * math.sin(7 * a + 1.1))
-            rr = radius * profile * lump
-            x = math.cos(a) * rr * stretch_x + shift_x + lean[0] * t * t
-            z = math.sin(a) * rr * stretch_z + shift_z + lean[1] * t * t
-            y = height * t + 0.05 * height * math.sin(3 * a + r * 0.9) * (1 - t) ** 1.5
-            row.append(Vector((x, y, z)))
-        rings.append(row)
-    centre = Vector((lean[0] * 0.25, height * 0.38, lean[1] * 0.25))
-    top = Vector((lean[0], height * 0.985, lean[1]))
-
-    def tone(a, b):
-        return 0.72 + (((a * 37 + b * 91 + 17) % 100) / 100) * 0.28
-
-    for r in range(len(rings) - 1):
-        for k in range(sides):
-            k2 = (k + 1) % sides
-            face_out(stone, [rings[r][k], rings[r][k2], rings[r + 1][k2], rings[r + 1][k]],
-                     centre, WHITE, 1.2, tone(k, r))
-    for k in range(sides):
-        k2 = (k + 1) % sides
-        face_out(stone, [rings[-1][k], rings[-1][k2], top], centre, WHITE, 1.2, tone(k, 9))
-        face_out(stone, [rings[0][k2], rings[0][k], Vector((0, 0, 0))], centre, WHITE, 1.2,
-                 tone(k, 1) * 0.75)
+        for k in ids:
+            if (k, side) not in made:
+                p = points[k]
+                made[k, side] = stone.vertex(
+                    tuple(p), (p[u] / ROCK_TILE + side * 0.37, p[v] / ROCK_TILE), (tones[k],) * 3, normals[k]
+                )
+            row.append(made[k, side])
+        stone.builder.face(*row)
+    data = full.data
+    bpy.data.objects.remove(full)
+    bpy.data.meshes.remove(data)
 
 
 def rock_a(model, detail):
     """A broad squat boulder."""
-    rock(model, detail, 1.05, 0.95, 1.12, 1.0, (0.10, -0.05))
+    rock(model, detail, 11, (2.4, 1.5, 1.95), 9, 0.05)
 
 
 def rock_b(model, detail):
-    """A long low ledge stone."""
-    rock(model, detail, 0.78, 1.10, 1.45, 0.82, (-0.15, 0.08))
+    """A long stone, worn at both ends."""
+    rock(model, detail, 29, (2.75, 1.3, 1.75), 8, 0.06)
 
 
 def rock_c(model, detail):
-    """A taller angular stone."""
-    rock(model, detail, 1.55, 0.74, 0.96, 1.08, (0.12, 0.10))
+    """A tall block with a broken face."""
+    rock(model, detail, 47, (1.85, 1.9, 1.9), 10, 0.045)
+
+
+def rock_d(model, detail):
+    """A low stone that the waves have rolled round."""
+    rock(model, detail, 61, (2.5, 1.25, 2.1), 4, 0.2)
+
+
+def rock_e(model, detail):
+    """A blunt wedge."""
+    rock(model, detail, 83, (2.05, 1.6, 2.3), 7, 0.055)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -736,6 +819,8 @@ FORMS = (
     ('rock-a', rock_a, ('stone',), True),
     ('rock-b', rock_b, ('stone',), True),
     ('rock-c', rock_c, ('stone',), True),
+    ('rock-d', rock_d, ('stone',), True),
+    ('rock-e', rock_e, ('stone',), True),
     ('parasol', parasol, ('canvas', 'pole'), False),
     ('lounger', lounger, ('frame', 'fabric'), False),
     ('bench', bench, ('timber', 'iron'), False),
@@ -936,7 +1021,7 @@ def shoot(near, shots):
         frame_shot(group, os.path.join(shots, f'{form}.png'), (-0.6, 0.42, 0.68),
                    max(3.2, 2.0 * max(width, depth, high[1] - low[1])),
                    target=(middle[0], max(0.5, middle[1]), middle[2]), size=(820, 620))
-    at_distance([near['rock-a'], near['rock-b'], near['rock-c']],
+    at_distance([near[f'rock-{k}'] for k in 'abcde'],
                 os.path.join(shots, 'rocks-row.png'), 22, 1.2)
     # The harbour front: a yacht and a fishing boat at the range a visitor meets them, with a bench.
     at_distance([near['yacht'], near['skiff'], near['bench']],
@@ -976,15 +1061,17 @@ def main():
         levels_by_form[form] = levels
         everything += [o for level in levels for o in level]
     # The measured error of each lower level, from the nearest level's surface, sets where a view
-    # switches to it. Round up, so the file never claims a level closer than it draws.
-    errors = [0.0, 0.0]
+    # switches to it. Each form has its own, so a small stone does not wait for a yacht's mast. Round
+    # up, so the file never claims a level closer than it draws, and keep them rising.
+    errors = {}
     for form, levels in levels_by_form.items():
         if len(levels) == 3:
-            measured, lines = measure(levels, form)
+            (first, second), lines = measure(levels, form)
             notes += lines
-            errors = [max(a, b) for a, b in zip(errors, measured)]
-    errors = [math.ceil(value * 20) / 20 for value in errors]
-    note(f'ISLAND-PROPS level errors: {errors[0]:.2f} m, {errors[1]:.2f} m')
+            first = math.ceil(first * 200) / 200
+            second = max(math.ceil(second * 200) / 200, first + 0.005)
+            for part in levels[0]:
+                errors[part.name] = (first, second)
     report = export(os.path.join(out, 'props.glb'), everything, set(), errors)
     for form, _, _, _ in FORMS:
         parts = sorted(k for k in report if k.startswith(f'{form}-'))

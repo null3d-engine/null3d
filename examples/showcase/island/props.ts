@@ -1,4 +1,4 @@
-// The island's harbour and beach props: a sailing yacht, an open fishing boat, three boulders, a
+// The island's harbour and beach props: a sailing yacht, an open fishing boat, five boulders, a
 // beach parasol, a sun lounger and a harbour bench. A script builds them in Blender
 // (tools/samples/blender/island-props.py), and the asset tool optimizes them, so they load as a
 // developer ships models: quantized meshes and KTX2 textures. They live in the sample-assets
@@ -20,6 +20,8 @@ export const PROP_FORMS = {
 	'rock-a': ['stone'],
 	'rock-b': ['stone'],
 	'rock-c': ['stone'],
+	'rock-d': ['stone'],
+	'rock-e': ['stone'],
 	parasol: ['canvas', 'pole'],
 	lounger: ['frame', 'fabric'],
 	bench: ['timber', 'iron'],
@@ -31,11 +33,11 @@ export type PropForm = keyof typeof PROP_FORMS;
 /** A part name that some form builds. */
 export type PropPartName = (typeof PROP_FORMS)[PropForm][number];
 
-/** The forms with two lower levels of detail. The small props need none. */
-export const LEVELED_FORMS: readonly PropForm[] = ['yacht', 'skiff', 'rock-a', 'rock-b', 'rock-c'];
-
 /** The boulder forms, in the file's order. */
-export const ROCK_FORMS = ['rock-a', 'rock-b', 'rock-c'] as const;
+export const ROCK_FORMS = ['rock-a', 'rock-b', 'rock-c', 'rock-d', 'rock-e'] as const;
+
+/** The forms with two lower levels of detail. The small props need none. */
+export const LEVELED_FORMS: readonly PropForm[] = ['yacht', 'skiff', ...ROCK_FORMS];
 
 /** The one file that holds every prop. */
 export const PROPS_MODEL = sampleUrl('sources/showcase/island-props/props.glb');
@@ -114,12 +116,6 @@ export interface PropOptions {
 	/** Adds a tint per copy. */
 	readonly colors?: boolean;
 	/**
-	 * A factor on each axis that multiplies every copy's row scale, for a form that must stand at
-	 * the size of the code-built form it replaces rather than the size of its file. It leaves the
-	 * copy's place alone, and so its seat on the ground.
-	 */
-	readonly fit?: readonly [number, number, number];
-	/**
 	 * How far a copy stands below its row, in meters at a scale of 1, for a form whose origin is
 	 * its base that takes a code-built form's place: a stone stands at the ground, while the
 	 * code-built stone's origin lay above it.
@@ -165,7 +161,6 @@ export function standProp(
 ): InstanceBatch {
 	const material =
 		typeof options.material === 'function' ? options.material(part) : options.material;
-	const [fx, fy, fz] = options.fit ?? [1, 1, 1];
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material: material ?? part.material,
 		...(options.colors ? { colors: true } : {}),
@@ -186,13 +181,13 @@ export function standProp(
 		if (stand.scale)
 			batch.scales.set(
 				[
-					part.scale[0] * stand.scale[0] * fx,
-					part.scale[1] * stand.scale[1] * fy,
-					part.scale[2] * stand.scale[2] * fz,
+					part.scale[0] * stand.scale[0],
+					part.scale[1] * stand.scale[1],
+					part.scale[2] * stand.scale[2],
 				],
 				row * 3,
 			);
-		else batch.scales.set([scale[0] * fx, scale[1] * fy, scale[2] * fz], row * 3);
+		else batch.scales.set(scale, row * 3);
 		if (options.colors && stand.color) batch.colors?.set(stand.color, row * 4);
 	});
 	batch.markDirty();
@@ -207,11 +202,6 @@ export interface ModelOptions extends PropOptions {
 	readonly skins?: Readonly<Partial<Record<PropPartName, Material>>>;
 	/** The parts whose copies take a tint from their stands. */
 	readonly tint?: readonly PropPartName[];
-	/**
-	 * A factor on each axis for each form, which brings that form to the size of the code-built
-	 * form it replaces. A form that the table leaves out takes the size of its file.
-	 */
-	readonly fits?: Readonly<Partial<Record<PropForm, readonly [number, number, number]>>>;
 }
 
 /**
@@ -226,7 +216,6 @@ export function standModel(
 ): InstanceBatch[] {
 	const made: InstanceBatch[] = [];
 	if (stands.length === 0) return made;
-	const fit = options.fits?.[model.form];
 	try {
 		for (const name of options.parts ?? PROP_FORMS[model.form]) {
 			const part = model.parts[name];
@@ -235,7 +224,6 @@ export function standModel(
 				standProp(ctx, part, stands, {
 					...options,
 					colors: (options.tint ?? []).includes(name),
-					...(fit && { fit }),
 					...(options.skins?.[name] && { material: options.skins[name] }),
 				}),
 			);

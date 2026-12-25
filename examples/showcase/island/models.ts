@@ -76,6 +76,8 @@ export interface Plants {
 	readonly species: Record<Species, Plant>;
 	/** The cypress, or undefined while the loaded trees file has none. */
 	readonly cypress: Plant | undefined;
+	/** The oleander's leaves with pale flowers, or undefined while the loaded shrubs file has none. */
+	readonly paleOleander: Part | undefined;
 }
 
 /** The figures that the build wrote beside a model's cards: their grid and each plant's card. */
@@ -301,6 +303,7 @@ export async function loadPlants(ctx: SketchContext, load?: LoadGltfOptions): Pr
 	return {
 		species,
 		cypress: await optionalPlant(ctx, tree, 'cypress', treeFigures, load),
+		paleOleander: optionalModelPart(shrub, 'oleander-pale-leaves'),
 	};
 }
 
