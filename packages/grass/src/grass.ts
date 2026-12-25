@@ -189,6 +189,8 @@ export interface Grass {
 	 * view. Call it once in each frame, before the frame draws.
 	 */
 	setWindLayer(field: WindField): void;
+	/** Removes the grass with its draws, its blade lists, its meshes and its materials. */
+	destroy(): void;
 }
 
 /**
@@ -617,6 +619,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	const shares: number[] = [];
 	const capacities: number[] = [];
 	const passes: GradedPass[] = [];
+	/** What the grass made and frees, in the order that the engine frees it: a draw before its parts. */
+	const own: { destroy(): void }[] = [];
 	const compute = options.compute !== false && ctx.engine.capabilities.tier !== 'webgl2';
 	const high = Math.max(1, Math.floor(options.count));
 	for (let shape = 0; shape < shapes; shape++) {
@@ -676,21 +680,19 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 				}),
 			});
 			draws.push({ material: draw.material });
+			own.push(draw, texture);
 		} else {
 			const material = ctx.materials.shader({ ...materialOptions(), wgsl: grassShader });
-			const batch = ctx.scene.createInstances(
-				// The wind bends the blades in the shader, and the field thins by distance itself.
-				ctx.geometry.fromArrays({
-					...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
-					levels: false,
-				}),
-				rows.length,
-				{
-					material,
-					castShadows: true,
-					receiveShadows: true,
-				},
-			);
+			// The wind bends the blades in the shader, and the field thins by distance itself.
+			const mesh = ctx.geometry.fromArrays({
+				...tuftMesh(101 + shape, blades, segments, options.blade, spacingOf(options) === 0),
+				levels: false,
+			});
+			const batch = ctx.scene.createInstances(mesh, rows.length, {
+				material,
+				castShadows: true,
+				receiveShadows: true,
+			});
 			const positions = batch.positions;
 			const rotations = batch.rotations;
 			const scales = batch.scales;
@@ -701,6 +703,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			});
 			batch.markDirty();
 			draws.push({ batch, material });
+			own.push(batch, material, mesh);
 		}
 		shares.push(shapeHigh);
 	}
@@ -780,6 +783,13 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		fit,
 		setSwayDistance,
 		setWindLayer,
+		destroy() {
+			// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
+			for (const { pass } of passes) ctx.render.removePass(pass);
+			for (const part of own) part.destroy();
+			// The settings of still air belong to every grass that no wind moves.
+			if (held) airSettings.destroy();
+		},
 	};
 }
 
