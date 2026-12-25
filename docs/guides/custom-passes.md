@@ -556,6 +556,7 @@ const water = materials.unlit({ map: textures.fromPass(field) });
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.
+- A compute shader reads a texture of one layer at the layer that the block names: `u7.w` for the first texture, `u7.z` for the second. Another texture of the same size can hold layer 0. See [what the shader declares](../api/render.md#what-the-shader-declares).
 - The storage texture is read as an array of one layer, so the shader writes layer 0.
 - WebGL2 has no compute shaders. Give the pass a `fallback` that does the same work for each pixel, or leave it out and let the call throw on WebGL2.
 - Change the values with `render.setPassUniforms(pass, values)`.
