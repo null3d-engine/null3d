@@ -61,16 +61,16 @@ import {
 } from '../page/limits';
 import type { SketchAddresses } from '../page/start-files';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
-import type { PresetCheck, RoomReading } from '../quality/check';
+import type { PresetCheck } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	BUILD_AHEAD,
+	EXPOSURE_METERS,
 	lowestTierCuts,
 	lowestTierSettings,
 	presetIndex,
 	presetSettings,
 	presetValue,
-	QUALITY_PRESETS,
 	type QualityPreset,
 	type QualitySettings,
 	SKETCH_SETTINGS,
@@ -157,6 +157,7 @@ import {
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 import { slotChange, slotChangeOrRecheck } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
+import type { AheadHost, BuildsAhead } from './builds-ahead';
 import { FixedClock, FrameClock, holdSteps } from './clock';
 import type {
 	ResidentOptions,
@@ -167,13 +168,8 @@ import type {
 } from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
-import type { CheckHost, PlayReading } from './preset-check';
-import {
-	type QualityStart,
-	type QualityUpdate,
-	RESTART_CHANGE,
-	SketchQuality,
-} from './quality';
+import type { CheckHost } from './preset-check';
+import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
 
@@ -194,11 +190,6 @@ export type PagePoster = (type: string, data: unknown, transfer?: Transferable[]
  * own error; at 1024 this table was still the limit.
  */
 const MAX_BATCHES = 512;
-/**
- * The frames that the GPU finishes after the first builds ahead would start, which the start reads
- * first to judge whether the preset that runs leaves room for the next one up.
- */
-const ROOM_READ_FRAMES = 15;
 /**
  * How long a held frame waits for the tasks that the sketch queued before it. A task answers
  * between frames, and a hold runs its frames with no frame loop, so the held frame waits here or
@@ -568,8 +559,6 @@ function checkSettleOptions(options: unknown): void {
 
 /** How often a wait for a control slot checks it, where the control block is not shared memory. */
 const SLOT_POLL_MS = 4;
-/** Each meter of automatic exposure, by its code in the core. */
-const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
 
 /**
  * While a reader shows the frame figures, the first frame that samples publishes the memory
@@ -1190,77 +1179,19 @@ export class SketchRunner {
 	private switching: PresetSwitch | undefined;
 	/** True while the calibration's frames only build pipelines or read the display's rate. */
 	private drawsNothing = false;
-	/**
-	 * The other presets whose pipelines the next frames build ahead of the calibration, one frame
-	 * for each. A sketch with add-on features takes two: the first gives them the preset's settings,
-	 * so they make its passes as the frame ends, and the second records those passes.
-	 */
-	private readonly probes: { preset: QualityPreset; settings: QualitySettings }[] = [];
 	/** True when the sketch starts the calibration itself, with `calibrateOnCall`. */
 	private calibratesOnCall = false;
 	/** True once this start queued the other presets' builds, or found that it builds none. */
 	private prebuildQueued = false;
 	/**
-	 * True from the queue of those builds until every frame up to the last of them has its pipelines
-	 * built. Setup frames then hold for no build, so the scene's uploads go on meanwhile.
+	 * The builds ahead of the other presets that the calibration can try, once their module has
+	 * loaded. Only a start that may build ahead loads it (`prebuildPresets`).
 	 */
-	private prebuilding = false;
-	/**
-	 * True while the other presets get a second pass of builds ahead once the work that the sketch
-	 * named and the full textures have arrived: they can add materials, and so pipelines, that the
-	 * first pass did not see.
-	 */
-	private prebuildAgain = false;
-	/**
-	 * True while the core keeps the GPU objects of the sky tiers that only other presets draw, from
-	 * the builds ahead until the calibration ends, so its switch finds them made.
-	 */
-	private keepsSkyTiers = false;
-	/** The last frame that built another preset's pipelines ahead. */
-	private probeFrame = 0;
-	/** The preset whose pipelines the frame that records next builds ahead. */
-	private probePreset: QualityPreset | undefined;
-	/** The last frame that built each preset's pipelines ahead. */
-	private readonly aheadFrames = new Map<QualityPreset, number>();
-	/**
-	 * The pipelines that each preset's switch builds, as the frames of that preset counted them
-	 * while a stall held the builds ahead, for the presets whose frame ran under that hold.
-	 */
-	private readonly heldPipelines = new Map<QualityPreset, number>();
-	/**
-	 * The preset of the last frame that a stall held, until that frame has drawn and its count is
-	 * taken.
-	 */
-	private heldFrame: QualityPreset | undefined;
-	/**
-	 * Whether the preset that runs leaves room for the next one up, as the frames of the load read
-	 * before the first builds ahead: `reading` until they are read, then `room` or `none`. A start
-	 * without that room builds nothing ahead.
-	 */
-	private room: 'reading' | 'room' | 'none' | undefined;
-	/** The reading of those frames, once its module has loaded. */
-	private roomReading: PlayReading | undefined;
-	/** What the room's reading found, once it ended, for the calibration's result. */
-	private roomRead: RoomReading | undefined;
-	/**
-	 * The pipelines that the thread that draws had started to build once the last pass of builds
-	 * ahead was built, or -1 before one. Frames of the preset that runs that build more after it
-	 * met content that the pass did not see, such as a mesh whose levels arrived later.
-	 */
-	private builtAhead = -1;
-	/**
-	 * For each preset, the pipelines that the thread that draws had started once the last pass that
-	 * built it ahead was built. The preset's builds ahead cover the scene only while that count
-	 * stands: a pipeline that started since shows content that its pass did not see.
-	 */
-	private readonly aheadCovered = new Map<QualityPreset, number>();
-	/** The presets that the frames of the pass that runs built ahead. */
-	private readonly passPresets = new Set<QualityPreset>();
-	/**
-	 * For each preset that the calibration waits to switch to, the pipelines that the thread that
-	 * draws had started when that wait began. One pass that ends after then covers the wait.
-	 */
-	private readonly aheadWaitFrom = new Map<QualityPreset, number>();
+	private ahead: BuildsAhead | undefined;
+	/** True while the module of the builds ahead loads. */
+	private aheadPending = false;
+	/** The load of the module of the builds ahead, once a start that calibrates began it. */
+	private aheadModule: Promise<typeof import('./builds-ahead')> | undefined;
 	/** The calibration of this start, once the start or the sketch asked for it. */
 	private calibration: Promise<boolean> | undefined;
 	/** True while a calibration runs. */
@@ -1589,6 +1520,10 @@ export class SketchRunner {
 		const firstFrame = this.armFirstFrame();
 		this.currentFirstFrame = firstFrame;
 		this.askStallProbe();
+		// A start that calibrates fetches the module of the builds ahead while the scene loads, so the
+		// builds wait for no download once the first frame has drawn.
+		if (!holdsFrames && this.sketch.quality.calibrateTo !== undefined && !this.quality.picked)
+			this.loadAhead().catch(() => {});
 		this.context = {
 			get data() {
 				return runner.contextData;
@@ -2045,10 +1980,15 @@ export class SketchRunner {
 		this.calibrating = true;
 		this.calibratesSettled = false;
 		// The content that the game loaded before its call can need pipelines that no build ahead saw,
-		// so a call during play builds the other presets ahead again, and the calibration waits.
-		if (asked && this.setUp && this.prebuildQueued && this.buildsAhead()) {
-			this.prebuildAgain = false;
-			this.queueProbes(this.sketch.quality.calibrateTo);
+		// so a call during play builds the other presets ahead again, and the calibration waits. Builds
+		// that could not begin before, as for a scene that missed a part until a swap replaced it,
+		// begin now, with the reading of the room first.
+		if (asked && this.setUp && this.prebuildQueued) {
+			if (this.ahead) this.ahead.rebuild();
+			else {
+				this.prebuildQueued = false;
+				this.prebuildPresets();
+			}
 		}
 		// The page hears at once of a call during play, while the scene still loads.
 		if (asked) this.sketch.calibrating?.(0, CALIBRATION_LIMIT_MS, quality.preset, true);
@@ -2060,7 +2000,7 @@ export class SketchRunner {
 			})
 			.finally(() => {
 				this.calibrating = false;
-				this.keepSkyTiers(false);
+				this.ahead?.end();
 				this.failSettled();
 			});
 		return this.calibration;
@@ -2207,8 +2147,6 @@ export class SketchRunner {
 		this.prebuildPresets();
 		const [{ checkStart }, calibration] = await loading;
 		const step = async (check: PresetCheck, to: QualityPreset, building?: () => boolean) => {
-			// The next wait for builds ahead is a new switch's.
-			this.aheadWaitFrom.clear();
 			this.switching = { building, drawFrame, requests: quality.presetRequests };
 			try {
 				await quality.step(check, to);
@@ -2252,10 +2190,10 @@ export class SketchRunner {
 			pipelinesBuilding: () =>
 				Atomics.load(this.sketch.control.slots, Slot.PipelinesCompiling) !== 0,
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
-			roomReading: () => this.roomRead,
+			roomReading: () => this.ahead?.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
-			aheadBuilding: (preset) => this.buildsAheadOf(preset),
-			switchPipelines: (preset) => this.switchPipelines(preset),
+			aheadBuilding: (preset) => this.ahead?.buildsAheadOf(preset) === true,
+			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),
 		};
 		return calibration.calibratePreset(host, {
 			highest: calibrateTo ?? quality.highest,
@@ -2291,73 +2229,118 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Queues the builds of the pipelines of the other presets that the calibration can try, those
+	 * Begins the builds of the pipelines of the other presets that the calibration can try, those
 	 * below the one that runs and those above it up to the calibration's ceiling, on a start that
-	 * calibrates, once the pipelines of the preset that runs are built. One frame for each preset
-	 * records with that preset's settings, and draws nothing, so its targets and pipelines are
-	 * created. The core keeps every pipeline that it created, so the calibration's switch to such a
-	 * preset then finds its pipelines built. A scene whose
-	 * calibration waits for later work gets a second pass once that work has arrived, and a game's
-	 * own call to calibrate one more. Pipelines must build in the background: on WebGPU always, on
-	 * WebGL2 only with parallel compiles, since a program that compiles in the frame would stop the
-	 * thread that draws.
+	 * calibrates, once the pipelines of the preset that runs are built. Their module, which such a
+	 * start alone fetches while its scene loads, reads the frames of the preset that runs, and
+	 * builds ahead only where that preset leaves room for the next one up. The core keeps every pipeline that it created,
+	 * so the calibration's switch to such a preset then finds its pipelines built. Pipelines must
+	 * build in the background: on WebGPU always, on WebGL2 only with parallel compiles, since a
+	 * program that compiles in the frame would stop the thread that draws.
 	 */
 	private prebuildPresets(): void {
-		if (this.prebuildQueued || this.holdsFrames) return;
-		this.prebuildQueued = true;
-		if (!this.buildsAhead()) return;
-		this.room = 'reading';
+		if (this.prebuildQueued || this.holdsFrames || this.aheadPending) return;
+		if (!this.mayBuildAhead()) {
+			this.prebuildQueued = true;
+			return;
+		}
+		if (this.ahead) {
+			this.prebuildQueued = true;
+			this.ahead.start();
+			return;
+		}
+		this.aheadPending = true;
+		this.loadAhead()
+			.then(({ BuildsAhead }) => {
+				this.ahead = new BuildsAhead(this.aheadHost());
+			})
+			.catch((error) => {
+				this.prebuildQueued = true;
+				console.warn(`null3D could not load the builds ahead: ${messageOf(error)}`);
+			})
+			.finally(() => {
+				this.aheadPending = false;
+				this.prebuildPresets();
+			});
+	}
+
+	/**
+	 * True when this start may build the other presets ahead, as far as the runner knows: it
+	 * calibrates and has found no preset, its scene lacks no part, and its pipelines build in the
+	 * background. The builds ahead also wait for the room that the preset that runs leaves.
+	 */
+	private mayBuildAhead(): boolean {
+		return (
+			this.sketch.quality.calibrateTo !== undefined &&
+			!this.calibrated &&
+			!this.quality.picked &&
+			!this.lacksPart() &&
+			this.buildsInBackground()
+		);
+	}
+
+	/** Loads the module of the builds ahead, once for the start. */
+	private loadAhead(): Promise<typeof import('./builds-ahead')> {
+		this.aheadModule ??= import('./builds-ahead');
+		return this.aheadModule;
+	}
+
+	/** True from a pass of builds ahead until the thread that draws built it. */
+	private get prebuilding(): boolean {
+		return this.ahead?.prebuilding === true;
+	}
+
+	/** What the builds ahead ask of this runner. */
+	private aheadHost(): AheadHost {
 		const runner = this;
-		const host = {
-			metrics: this.metrics,
+		const { glue } = this.sketch;
+		return {
+			slots: this.sketch.control.slots,
+			glue,
+			get calibrateTo() {
+				return runner.sketch.quality.calibrateTo;
+			},
 			get preset() {
 				return runner.quality.preset;
 			},
-			maxTargetFps: this.sketch.maxTargetFps,
-			stepSharesDraw: stepSharesDraw(this.sketch.threads),
+			get picked() {
+				return runner.quality.picked;
+			},
+			get calibratesSettled() {
+				return runner.calibratesSettled;
+			},
+			reading: {
+				metrics: this.metrics,
+				get preset() {
+					return runner.quality.preset;
+				},
+				maxTargetFps: this.sketch.maxTargetFps,
+				stepSharesDraw: stepSharesDraw(this.sketch.threads),
+			},
+			mayBuild: () => this.mayBuildAhead(),
+			stalled: () => this.aheadStalled(),
+			addonPasses: () => this.quality[BUILD_AHEAD].hosts.size > 0,
+			grown: () =>
+				!this.calibrating &&
+				!this.quality.picked &&
+				this.sketch.quality.calibrateTo !== undefined &&
+				this.settleHolds === 0 &&
+				this.allFullResident &&
+				this.residency.loads === 0 &&
+				this.textures.waitingFullGroups === 0,
+			targetFps: () =>
+				checkTargetFps(refreshRate(this.metrics) || this.setupRefreshHz, this.sketch.maxTargetFps),
+			stepSettings: (preset) => this.quality.stepSettings(preset),
+			buildAhead: (preset) => this.quality.buildAhead(preset),
+			prepare: (settings, preset) => {
+				this.followAntialias(settings, preset);
+				this.applyPresetSizes(settings);
+				return this.core.callValues();
+			},
+			setReflectionScale: (scale) => this.setReflectionScale(scale),
+			setLevelQuality: (lodFade) => this.setLevelQuality(lodFade),
+			refused: () => this.report(coreFailure(glue, 'the calibration')),
 		};
-		void import('./preset-check').then(({ PlayReading }) => {
-			this.roomReading = new PlayReading(host, ROOM_READ_FRAMES);
-		});
-	}
-
-	/**
-	 * Reads the frames of the preset that runs after the first builds ahead would start, and once
-	 * they are read, queues those builds where the preset leaves room for the next one up
-	 * (`roomAbove`). Without that room, the calibration tries no heavier preset, and the start builds
-	 * nothing ahead.
-	 */
-	private readRoom(): void {
-		const read = this.roomReading?.readRoom(
-			checkTargetFps(refreshRate(this.metrics) || this.setupRefreshHz, this.sketch.maxTargetFps),
-		);
-		if (!read) return;
-		this.roomReading = undefined;
-		this.room = read.found ? 'room' : 'none';
-		this.roomRead = read;
-		if (!this.buildsAhead()) return;
-		this.queueProbes(this.sketch.quality.calibrateTo);
-		this.prebuildAgain = this.prebuilding && this.calibratesSettled;
-	}
-
-	/**
-	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
-	 * its pipelines build in the background, and the preset that runs left room for the next one up
-	 * once read (`readRoom`). Once a build ahead stalled a frame, in this start or, as the page's
-	 * note says, an earlier one, the frames of the other presets build nothing and only count what
-	 * each preset's switch will build.
-	 */
-	private buildsAhead(): boolean {
-		if (
-			this.room === 'reading' ||
-			this.room === 'none' ||
-			this.sketch.quality.calibrateTo === undefined ||
-			this.calibrated ||
-			this.quality.picked ||
-			this.lacksPart()
-		)
-			return false;
-		return this.buildsInBackground();
 	}
 
 	/**
@@ -2498,99 +2481,10 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Queues one frame for each other preset that the calibration can try: the lighter ones that a
-	 * step down tries, nearest first, then the heavier ones up to `calibrateTo`. The core keeps the
-	 * sky tiers that those presets draw until the calibration ends. Once a frame stalled while
-	 * pipelines built ahead, in this start or, as the page stored it, an earlier one, each frame
-	 * builds nothing and counts the pipelines that its preset's switch builds: where builds stall, as
-	 * WebKit's do, each preset builds at its switch, and the calibration needs to know how long.
-	 * A frame that builds ahead draws nothing, so it lists only the pipelines that no frame created
-	 * before it. The heavier presets then come first, nearest first, as the climb reaches them: a
-	 * pipeline that several of them share counts for the one whose switch builds it, and a step down
-	 * needs no count.
-	 */
-	private queueProbes(calibrateTo: QualityPreset | undefined): void {
-		if (calibrateTo === undefined) return;
-		const from = presetIndex(this.quality.preset);
-		const lighter: number[] = [];
-		const heavier: number[] = [];
-		for (let k = from - 1; k >= 0; k--) lighter.push(k);
-		for (let k = from + 1; k <= presetIndex(calibrateTo); k++) heavier.push(k);
-		const order = this.aheadStalled() ? [...heavier, ...lighter] : [...lighter, ...heavier];
-		this.queuePass(order.map((k) => QUALITY_PRESETS[k] as QualityPreset));
-	}
-
-	/**
-	 * Queues a pass of builds ahead of `presets`, in that order, with a second frame for each where
-	 * an add-on hosts its own passes and builds run behind the frames.
-	 */
-	private queuePass(presets: readonly QualityPreset[]): void {
-		for (const preset of presets) {
-			const probe = { preset, settings: this.quality.stepSettings(preset) };
-			this.probes.push(probe);
-			if (this.quality[BUILD_AHEAD].hosts.size > 0 && !this.aheadStalled()) this.probes.push(probe);
-		}
-		this.prebuilding = this.probes.length > 0;
-		if (this.prebuilding) {
-			this.keepSkyTiers(true);
-			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 1);
-		}
-	}
-
-	/** Tells the core whether to keep the GPU objects of the sky tiers in frames that skip them. */
-	private keepSkyTiers(keep: boolean): void {
-		if (this.keepsSkyTiers === keep) return;
-		this.keepsSkyTiers = keep;
-		this.sketch.glue.setKeepSkyTiers(keep);
-	}
-
-	/**
-	 * Queues the second pass of builds ahead once the scene has the work that the sketch named and
-	 * every full texture, before a calibration has begun. The core keeps the pipelines of the first
-	 * pass, so this one builds only those of what arrived since.
-	 */
-	private prebuildGrown(): void {
-		const { calibrateTo } = this.sketch.quality;
-		if (
-			!this.prebuildAgain ||
-			this.prebuilding ||
-			this.calibrating ||
-			this.quality.picked ||
-			calibrateTo === undefined ||
-			this.settleHolds !== 0 ||
-			!this.allFullResident ||
-			this.residency.loads !== 0 ||
-			this.textures.waitingFullGroups !== 0
-		)
-			return;
-		this.prebuildAgain = false;
-		this.queueProbes(calibrateTo);
-	}
-
-	/**
-	 * Queues one more pass of builds ahead while the calibration waits to measure, when frames of
-	 * the preset that runs started pipeline builds after the last pass was built: they met content
-	 * that the pass did not see, which the other presets draw with their own pipelines. The core
-	 * keeps the pipelines of the passes before, so a pass that meets nothing new builds nothing,
-	 * and the passes end.
-	 */
-	private prebuildMet(): void {
-		if (
-			this.prebuilding ||
-			this.builtAhead < 0 ||
-			Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted) === this.builtAhead ||
-			!this.buildsAhead()
-		)
-			return;
-		this.queueProbes(this.sketch.quality.calibrateTo);
-	}
-
-	/**
-	 * Applies the settings of the next preset whose pipelines this frame builds ahead, and returns
-	 * true when the frame does so: it then draws nothing. A frame whose GPU pick waits must draw, so
-	 * the build waits for the next frame. A scene whose calibration waits for the work that the
-	 * setup named, or for the sketch's call, queues the builds once the first frame of play has its
-	 * pipelines. `built` is the newest frame whose pipelines are built.
+	 * Gives the frame to the builds ahead, and returns true when it builds another preset ahead: it
+	 * then draws nothing. A scene whose calibration waits for the work that the setup named, or for
+	 * the sketch's call, begins those builds once the first frame of play has its pipelines. `built`
+	 * is the newest frame whose pipelines are built.
 	 */
 	private takeProbe(built: number): boolean {
 		if (
@@ -2600,142 +2494,7 @@ export class SketchRunner {
 			(this.calibratesSettled || this.calibratesOnCall)
 		)
 			this.prebuildPresets();
-		if (this.room === 'reading') this.readRoom();
-		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame)) {
-			this.prebuilding = false;
-			Atomics.store(this.sketch.control.slots, Slot.BuildingAhead, 2);
-			this.builtAhead = Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted);
-			for (const preset of this.passPresets) this.aheadCovered.set(preset, this.builtAhead);
-			this.passPresets.clear();
-		}
-		// A preset that the player or the sketch picks leaves no calibration to switch.
-		if (this.quality.picked && !this.prebuilding) this.keepSkyTiers(false);
-		this.prebuildGrown();
-		const probe = this.probes[0];
-		if (!probe || this.sketch.glue.pickWaiting() !== 0 || this.awaitsProbeGap()) return false;
-		this.countHeld();
-		this.probes.shift();
-		this.passPresets.add(probe.preset);
-		// From a stall on, the thread that draws holds what the frame asks for, so the frame counts
-		// the pipelines of its preset's switch.
-		this.heldFrame = this.aheadStalled() ? probe.preset : undefined;
-		this.probePreset = probe.preset;
-		this.quality.buildAhead(probe.preset);
-		this.applyProbe(probe.settings, probe.preset);
-		return true;
-	}
-
-	/**
-	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record, the
-	 * thread that draws has not taken the last one, or a pipeline that the preset's frames building
-	 * ahead created or drew with still builds. The builds of the scene's own content and of the other
-	 * presets do not count, apart from a pipeline that the preset shares with them. A pipeline that
-	 * started after the preset's last pass, before the calibration began to wait for the switch to
-	 * it, shows content that the pass did not see, as a part that arrived during a trial, so one
-	 * more pass of the preset builds what that content needs. Content that starts during the wait
-	 * builds at the switch, as the scene's own content does, so a scene that streams on cannot hold
-	 * every switch.
-	 */
-	private buildsAheadOf(preset: QualityPreset): boolean {
-		if (this.probes.some((probe) => probe.preset === preset)) return true;
-		const frame = this.aheadFrames.get(preset);
-		if (frame === undefined) return false;
-		const { slots } = this.sketch.control;
-		let waitFrom = this.aheadWaitFrom.get(preset);
-		if (waitFrom === undefined) {
-			waitFrom = Atomics.load(slots, Slot.PipelinesStarted);
-			this.aheadWaitFrom.set(preset, waitFrom);
-		}
-		if (!this.prebuilding && (this.aheadCovered.get(preset) ?? -1) < waitFrom) {
-			this.queuePass([preset]);
-			return true;
-		}
-		return (
-			!frameReached(Atomics.load(slots, Slot.FramesTaken), frame) ||
-			(Atomics.load(slots, Slot.AheadWaiting) & (1 << presetIndex(preset))) !== 0
-		);
-	}
-
-	/**
-	 * True while the thread that draws has not yet drawn the frame after the last frame that built
-	 * ahead. A build that holds the frames back shows in the gap before that frame, so one frame
-	 * builds ahead at a time, and from a stall on, the thread that draws holds the builds that the
-	 * frames still queued ask for. The thread counts the frame taken before it draws it, so the wait
-	 * lasts until it takes the frame after that one.
-	 */
-	private awaitsProbeGap(): boolean {
-		if (this.probeFrame === 0) return false;
-		const taken = Atomics.load(this.sketch.control.slots, Slot.FramesTaken);
-		return !frameReached(taken, nextFrame(nextFrame(this.probeFrame)));
-	}
-
-	/**
-	 * Adds the count of the last held frame to its preset's, once that frame drew: the pipelines
-	 * that it asked for that are not built. A frame that builds ahead draws nothing, so it lists
-	 * only the pipelines that do not exist yet, and a later pass of the same preset lists only those
-	 * of the work that arrived since.
-	 */
-	private countHeld(): void {
-		const preset = this.heldFrame;
-		if (!preset || this.awaitsProbeGap()) return;
-		this.heldFrame = undefined;
-		this.heldPipelines.set(
-			preset,
-			(this.heldPipelines.get(preset) ?? 0) +
-				Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead),
-		);
-	}
-
-	/**
-	 * The pipelines that the switch to `preset` builds, where a frame of that preset counted them
-	 * under a stall's hold, or undefined where none did.
-	 */
-	private switchPipelines(preset: QualityPreset): number | undefined {
-		this.countHeld();
-		return this.heldPipelines.get(preset);
-	}
-
-	/**
-	 * Gives the core, for one frame, the settings of another preset that decide which targets and
-	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
-	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
-	 * loads nothing that the scene does not load already. The anti-aliasing mode is the one that
-	 * the preset would draw with at its switch.
-	 */
-	private applyProbe(settings: QualitySettings, preset: QualityPreset): void {
-		this.followAntialias(settings, preset);
-		this.applyPresetSizes(settings);
-		const { glue } = this.sketch;
-		this.core.callValues()[0] = settings.shadowCascadeBlend;
-		if (
-			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
-			glue.setShadowQuality(
-				settings.shadowFilter,
-				settings.farCascadeInterval,
-				settings.followMovingCasters,
-			) !== 0 ||
-			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
-			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||
-			glue.setSsrQuality(Math.round(settings.ssrScale * FULL_SCALE), settings.ssrSteps) !== 0 ||
-			glue.setBounceRays(settings.bounceRays) !== 0 ||
-			glue.setContactSteps(settings.contactShadowSteps) !== 0 ||
-			glue.setDofTaps(settings.dofSamples) !== 0 ||
-			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
-			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
-			glue.setFogSlices(settings.fogSlices) !== 0 ||
-			glue.setFogHalvings(0) !== 0 ||
-			this.setReflectionScale(settings.reflectionScale) !== 0 ||
-			glue.setProbeSize(settings.probeSize) !== 0 ||
-			glue.setAreaLightCap(settings.areaLights) !== 0 ||
-			glue.setLightFit(settings.lightFit ? 1 : 0) !== 0 ||
-			this.setLevelQuality(settings.lodFade) !== 0 ||
-			glue.setPhysicalSky(settings.physicalSky) !== 0 ||
-			glue.setCloudSteps(settings.cloudSteps) !== 0 ||
-			glue.setParallax(settings.parallax) !== 0 ||
-			glue.setMomentTransparency(settings.momentTransparency) !== 0 ||
-			glue.setSoftParticles(settings.softParticles) !== 0
-		)
-			this.report(coreFailure(glue, 'the calibration'));
+		return this.ahead?.take(built) ?? false;
 	}
 
 	/** Makes the promise that the current setup's `ctx.engine.firstFrame` gives, and returns it. */
@@ -2889,9 +2648,10 @@ export class SketchRunner {
 	 * not part of this: it asks before it measures, and `engine.settled` waits for the check to end.
 	 */
 	private sceneSettled(): boolean {
-		this.prebuildMet();
+		this.ahead?.met();
 		if (
 			this.prebuilding ||
+			this.aheadPending ||
 			this.residency.loads !== 0 ||
 			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0
 		)
@@ -4730,11 +4490,10 @@ export class SketchRunner {
 		const recorded = glue.recordFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		// The frame after a frame that builds ahead records with the settings that run.
 		if (probe) {
-			this.probeFrame = frame;
-			this.aheadFrames.set(this.probePreset as QualityPreset, frame);
+			const last = this.ahead?.recorded(frame);
 			this.applyFrameSettings(this.quality.settings, this.quality.preset);
 			// The add-on features take the preset that runs again once no frame builds ahead.
-			if (this.probes.length === 0) this.quality.buildAhead(undefined);
+			if (last) this.quality.buildAhead(undefined);
 		}
 		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();
@@ -4784,7 +4543,8 @@ export class SketchRunner {
 		if (this.loadFrames || loadsOnly) {
 			Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
 			Atomics.store(slots, Slot.BuildAheadFrame0 + parity, probe ? frame : 0);
-			const preset = probe && this.probePreset ? presetIndex(this.probePreset) : -1;
+			const aheadOf = probe ? this.ahead?.probePreset : undefined;
+			const preset = aheadOf ? presetIndex(aheadOf) : -1;
 			Atomics.store(slots, Slot.BuildAheadPreset0 + parity, preset);
 		}
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);

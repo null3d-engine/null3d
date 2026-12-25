@@ -915,6 +915,9 @@ export interface BuildAhead {
 	readonly hosts: Set<() => void>;
 }
 
+/** Each meter of automatic exposure, by its code in the core. */
+export const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
+
 /**
  * The `minPixelRatio` of a page or a sketch that names none, where it set the pixel ratio cap to
  * `cap`, or to no cap of its own with undefined. A cap below the preset's has already taken the

@@ -168,6 +168,12 @@ test('ends a climb whose switch builds and freezes past the limit unfinished at 
 	expect(next.result).toMatchObject({ endedAt: 'low', unfinished: true });
 	expect(next.host.restoreCalls).toEqual([]);
 	expect(next.result?.times?.overrunMs).toBeUndefined();
+	// A switch to a preset that the browser built already builds nothing, so its frozen frames are
+	// the preset's own: it stalled, and the store keeps no switch time for it.
+	const warm = await calibrate(climb, { switches: { built: ['medium'] } });
+	expect(warm.result).toMatchObject({ endedAt: 'low', times: { stalled: 'medium' } });
+	expect(warm.result?.unfinished).toBeUndefined();
+	expect(warm.result?.times?.overranSwitch).toBeUndefined();
 }, 20_000);
 
 test('a first frame back that comes within a second of the return ends no calibration as stalled', async () => {

@@ -341,7 +341,7 @@ function roundOf(
 }
 
 /** What a reading of the preset that runs needs of its host. */
-type RoundHost = Pick<CheckHost, 'metrics' | 'preset' | 'maxTargetFps' | 'stepSharesDraw'>;
+export type RoundHost = Pick<CheckHost, 'metrics' | 'preset' | 'maxTargetFps' | 'stepSharesDraw'>;
 
 /**
  * A reading of the preset that runs, from the frames that play draws anyway, such as those of the

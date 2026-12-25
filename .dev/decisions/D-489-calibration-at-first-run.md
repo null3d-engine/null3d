@@ -298,6 +298,7 @@ Each of these costs one lighter start for nothing, or leaves a heavy preset in p
 ## Consequences
 
 - `sketch/calibration.ts`, `quality/check.ts` (times, and the waits of a calibration again) and `quality/chooser.ts` (`calibrationCeiling`).
+- `sketch/builds-ahead.ts`: the builds ahead of the other presets, and the reading of the room that decides them. Only a start that calibrates loads it.
 - `quality/headroom.ts`: the watch for lasting headroom. The governor's loop reads its windows for the watch also while the governor is off, on a start that watches.
 - `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates. `page/first-run.ts` holds the store, the progress report and the play note together, and the page loads it only in a game that asks for a calibration. Without that file, a start reads no result, calibrates nothing and runs the device's preset, which can be heavier than the stored one. It stores nothing, so the next start finds the result again.
 - `page/play-note.ts`: the note of a game in front of the player. `page/first-run.ts` holds it too.

@@ -535,6 +535,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'quality/headroom.ts',
 		loadedBy: 'page-sketch-runner.js',
 	},
+	{
+		name: 'page-builds-ahead.js',
+		module: 'sketch/builds-ahead.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
 	{ name: 'page-first-run.js', module: 'page/calibration-store.ts', loadedBy: 'page.js' },
 	// The calibration's rules, which the calibration's own files on either thread share, load with
 	// the first of them.
@@ -728,6 +733,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-headroom.js',
 		module: 'quality/headroom.ts',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-builds-ahead.js',
+		module: 'sketch/builds-ahead.ts',
 		loadedBy: 'sketch-worker.js',
 	},
 	{ name: 'sketch-worker-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'sketch-worker.js' },

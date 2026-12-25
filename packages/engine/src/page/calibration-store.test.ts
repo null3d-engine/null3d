@@ -561,6 +561,8 @@ describe('CalibrationStore, calibrating again', () => {
 		first.at.markRoom();
 		const next = start();
 		expect([next.preset, next.plan.calibrates]).toEqual(['medium', true]);
+		// The sketch gets the ceiling, as at a first run, so it builds the other presets ahead.
+		expect(calibrationStart(next.at, next.plan, true, 'high').calibrateTo).toBe('high');
 		again(next.at, 'high');
 		const after = start();
 		// At the ceiling, play watches for no headroom, and the mark is gone.
@@ -839,6 +841,7 @@ describe('CalibrationStore, calibrating again', () => {
 		for (let k = 1; k < RECALIBRATE_STARTS; k++) expect(start(1).plan.calibrates).toBe(false);
 		const old = start(age);
 		expect([old.preset, old.plan.calibrates]).toEqual(['medium', true]);
+		expect(calibrationStart(old.at, old.plan, true, 'high').calibrateTo).toBe('high');
 		again(old.at, 'low');
 		// The new result's age and starts count from its calibration.
 		for (let k = 1; k < RECALIBRATE_STARTS; k++) expect(start(2 * age).plan.calibrates).toBe(false);
