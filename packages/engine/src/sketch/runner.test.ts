@@ -6142,6 +6142,66 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'reads the room first on the game call where the builds ahead loaded but could not begin',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			Atomics.store(slots, Slot.WebglParallel, 1);
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, timedFrom: 0 };
+			let aheadFrom = 0;
+			const { runner, context, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing,
+					control,
+					answers: {
+						recordFrame: () => {
+							if (aheadFrom === 0 && Atomics.load(slots, Slot.BuildingAhead) !== 0)
+								aheadFrom = Atomics.load(slots, Slot.FramesPublished) + 1;
+							return 0;
+						},
+					},
+				},
+			);
+			const inside = runner as unknown as {
+				ahead?: unknown;
+				aheadModule?: Promise<typeof aheadModule>;
+			};
+			// The module's download outlasts the start's chance to build ahead, as where the scene
+			// lost a part meanwhile.
+			let arrive = () => {};
+			inside.aheadModule = new Promise((resolve) => {
+				arrive = () => resolve(aheadModule);
+			});
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 20);
+				Atomics.store(slots, Slot.WebglParallel, 0);
+				arrive();
+				frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				expect([inside.ahead !== undefined, aheadFrom, drawing.timedFrom]).toEqual([true, 0, 0]);
+				// Once the builds can begin, the game's call reads the room before it builds ahead.
+				Atomics.store(slots, Slot.WebglParallel, 1);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				expect(aheadFrom).toBeGreaterThan(0);
+				expect(drawing.timedFrom).toBeGreaterThan(0);
+				expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'builds the heavier presets ahead again on the game call, and keeps the sky tiers until the end',
 		async () => {
 			const control = controlViews(createControlBuffer(false));
