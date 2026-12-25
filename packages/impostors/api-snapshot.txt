@@ -84,6 +84,7 @@ export interface ImpostorBakeOptions {
 	readonly keep?: number;
 	readonly max: readonly [number, number, number];
 	readonly min: readonly [number, number, number];
+	readonly normalTrim?: NormalTrim;
 	readonly occlusion?: number;
 	readonly occlusionReach?: number;
 	readonly parts: readonly ImpostorBakePart[];
@@ -156,6 +157,11 @@ export interface LoadedImpostorAtlas {
 	readonly surface: Texture;
 }
 
+export interface NormalTrim {
+	readonly up?: number;
+	readonly viewer?: number;
+}
+
 export interface OctahedralAtlas {
 	readonly columns: number;
 	readonly rows: number;
@@ -196,6 +202,7 @@ export { ImpostorBake } from '@null3d/impostors';
 export { ImpostorBakeMap } from '@null3d/impostors';
 export { ImpostorBakeOptions } from '@null3d/impostors';
 export { ImpostorBakePart } from '@null3d/impostors';
+export { NormalTrim } from '@null3d/impostors';
 export { OctahedralAtlas } from '@null3d/impostors';
 export { bakeImpostorAtlas } from '@null3d/impostors';
 export { frameDirection } from '@null3d/impostors';
