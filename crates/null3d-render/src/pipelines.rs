@@ -1327,6 +1327,28 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_build_never_counts_as_built_until_a_new_device_loads_it_again() {
+        let mut cache = PipelineCache::default();
+        let mut list = DrawList::with_capacity(256);
+        let lost = cache.id(lit(0).in_pass(TARGETS));
+        let other = cache.id(lit(0).in_pass(PassTargets {
+            permutation: 0,
+            ..TARGETS
+        }));
+        cache.create_new(&mut list, 5).unwrap();
+        cache.lose(lost);
+        for pipelines_built in [0, 5, 9] {
+            assert!(!cache.built(lost, pipelines_built));
+            assert!(cache.built(other, pipelines_built));
+            assert!(cache.all_settled([lost, other].into_iter(), pipelines_built));
+        }
+        cache.forget();
+        assert!(!cache.lacks_any());
+        cache.create_new(&mut list, 11).unwrap();
+        assert!(cache.built(lost, 11));
+    }
+
+    #[test]
     fn every_pipeline_is_built_once_a_frame_drew_after_the_newest_one_came() {
         let mut cache = PipelineCache::default();
         let mut list = DrawList::with_capacity(256);
