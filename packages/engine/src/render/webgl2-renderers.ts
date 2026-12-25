@@ -61,6 +61,12 @@ export function webgl2Renderer(
 	);
 }
 
+/** The part of a captured frame that names the calls that WebGL2 refused, in a development build. */
+function refusedSince(gl: WebGL2RenderingContext): Pick<CapturedFrame, 'refused'> {
+	const refused = DEV ? refusedCalls(gl) : undefined;
+	return refused ? { refused } : {};
+}
+
 class WebGL2Renderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent = false;
@@ -110,15 +116,11 @@ class WebGL2Renderer implements Renderer {
 		record.addPhase(Phase.Replay, performance.now() - start);
 	}
 
-	async capture(input: FrameInput): Promise<{
-		width: number;
-		height: number;
-		pixels: Uint8Array;
-		frame: number;
-	}> {
+	async capture(input: FrameInput): Promise<CapturedFrame> {
 		this.clear(input.background);
 		const { width, height } = this.canvas;
-		return { width, height, pixels: readbackWebGL2(this.gl, width, height), frame: input.frame };
+		const pixels = readbackWebGL2(this.gl, width, height);
+		return { width, height, pixels, frame: input.frame, ...refusedSince(this.gl) };
 	}
 
 	simulateLoss(): void {
@@ -305,8 +307,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
-		const refused = DEV ? refusedCalls(gl) : undefined;
-		return { width, height, pixels, frame: list.frame, ...(refused && { refused }) };
+		return { width, height, pixels, frame: list.frame, ...refusedSince(gl) };
 	}
 
 	simulateLoss(): void {

@@ -13,7 +13,7 @@ import { ImageTable, loadDebugWith, receiveImages } from '../shared/images';
 import { headerTimes } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
 import type { SketchRunner } from '../sketch/runner';
-import type { CapturedFrame } from '../workers/protocol';
+import type { CapturedFrame, CapturedImage } from '../workers/protocol';
 import { runDirectLoop } from './direct-loop';
 import { emptySceneInput, type FramePacing, HoldLoop, type LoopFault, runRenderLoop } from './loop';
 import { Drawing } from './recovery';
@@ -211,6 +211,12 @@ export async function captureFrame(
  * Draws the next frame offscreen, as `captureFrame` does, and encodes it as a PNG file, as
  * `encodeFrame` describes.
  */
-export async function captureImage(drawing: Drawing<Renderer>, slots: Int32Array): Promise<Blob> {
-	return encodeFrame(await captureFrame(drawing, slots), drawing.renderer.transparent);
+export async function captureImage(
+	drawing: Drawing<Renderer>,
+	slots: Int32Array,
+): Promise<CapturedImage> {
+	const frame = await captureFrame(drawing, slots);
+	const { refused } = frame;
+	const image = await encodeFrame(frame, drawing.renderer.transparent);
+	return { image, ...(refused && { refused }) };
 }
