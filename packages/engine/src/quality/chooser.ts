@@ -72,8 +72,9 @@ export function gpuOcclusionChoice(
 /**
  * The page's anti-aliasing mode on a kind of device: its own where it made one, else MSAA on a phone
  * or tablet that draws with full WebGPU and has transient attachments. Its samples stay in tile
- * memory there, so MSAA costs little at every preset, and it keeps thin lines that FXAA breaks
- * (D-498). `undefined` leaves the mode to the preset.
+ * memory there, so MSAA costs little at every preset, and it keeps thin lines that FXAA breaks.
+ * Low leaves it for FXAA once a frame copies its scene in the middle, which takes the samples out of
+ * tile memory (D-498). `undefined` leaves the mode to the preset.
  */
 export function antialiasChoice(
 	kind: DeviceKind,

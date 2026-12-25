@@ -407,6 +407,8 @@ A phone or tablet with full WebGPU and transient attachments draws with MSAA on 
 | Pixel 9 (Mali-G715) | 5.7 ms, 5.8 ms | 8.5 ms, 8.6 ms | 13.9 ms, 15.7 ms |
 | Pixel 10 (PowerVR D-Series) | 9.6 ms, 9.6 ms | 16.0 ms, 16.5 ms | 27.0 ms, 27.7 ms |
 
+Such a device draws Low with FXAA once a frame copies its scene in the middle. That happens while an object that lets light through draws, a blended object whose material reads the scene's depth draws, a decal draws, or particles fade near the surfaces behind them. A material that no object takes changes nothing. The frame then draws the camera's scene in two render passes, and MSAA's samples leave tile memory between them. The engine reads the split from the frame's compiled render graph, which stores the multisampled scene color between the two passes. On a Pixel 9 in Chrome, Creek at Low, whose water and clouds make the copy, took 75 to 79 ms of GPU time per frame with MSAA and 58 to 59 ms with FXAA. The switch holds for the rest of the run, and the presets from Medium up keep MSAA. `engine.quality.antialias` says which mode the frames draw with, and the `antialias` option keeps the mode that the page gives.
+
 A phone on WebGL2 or in compatibility mode keeps FXAA on Low. Pass `antialias: 'msaa'` there when the scene has thin lines, and measure the frame rate on the phone. MSAA's samples can take memory on those paths. Pass `antialias: 'fxaa'` when a scene full of edges needs the last milliseconds on a phone.
 
 [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) compares the modes, and gives the `antialias` option and the cases that move the mode.

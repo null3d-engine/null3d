@@ -1,8 +1,9 @@
 // High-contrast edges for the anti-aliasing tests: thin white bars at shallow angles on a black
 // background, where a frame without anti-aliasing shows stair steps, and a lit box whose sunlit
 // faces are far brighter than white, where the HDR path matters. The page's 'move' message moves
-// the box a little, once, for the still-camera test: the scene changes for one frame. Its 'scale'
-// message fixes the render scale at the value it carries.
+// the box a little, once, for the still-camera test: the scene changes for one frame. Its 'add'
+// message adds a green box whose coat needs a shader build that no other object uses, so its
+// pipeline builds while the view accumulates. Its 'scale' message fixes the render scale at the value it carries.
 import { defineSketch, type Quat } from '@null3d/engine';
 import { applySketchSwitches } from '../lib/sketch-switches';
 
@@ -40,6 +41,12 @@ export default defineSketch(({ scene, materials, geometry, page, quality }) => {
 	});
 	page.onMessage((message, data) => {
 		if (message === 'move') box.setPosition(3.6, 0.2, 0);
+		if (message === 'add')
+			scene.createMesh({
+				mesh: geometry.box({ width: 1, height: 1, depth: 1 }),
+				material: materials.standard({ color: '#000000', emissive: '#40ff40', clearcoat: 1 }),
+				position: [-4.2, -2.6, 0],
+			});
 		if (message === 'scale')
 			quality.set({ minRenderScale: data as number, maxRenderScale: data as number });
 	});

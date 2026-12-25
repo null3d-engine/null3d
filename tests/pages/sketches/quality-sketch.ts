@@ -6,10 +6,22 @@
 // that moment. With ?calibrate=call in its own address, it leaves the calibration of a first run to
 // the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
 // that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
-// ends. With ?scene=grid, a light probe grid lights the scene, which takes the place of the bounce
-// light. With ?scene=scatter, a box has a material that scatters, and the bounce light is off.
+// ends. When the page sends 'glass', it adds a box that lets light through, which makes each frame
+// copy its scene, and answers 'glass'. With the message's data 'unused', it makes a glass material, a
+// material that reads the scene's depth and a decal material, which no object takes, so no frame
+// copies its scene. With ?scene=grid, a light probe grid lights the scene, which takes the place of
+// the bounce light. With ?scene=scatter, a box has a material that scatters, and the bounce light
+// is off.
 import { bakeProbes, defineSketch } from '@null3d/engine';
 
+/** A surface function that fades with the scene's depth behind it. */
+const DEPTH_WGSL = /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.alpha = 1.0 - sceneDepth(input.fragCoord.xy / frame.resolution);
+    return s;
+}
+`;
 const params = new URL(import.meta.url).searchParams;
 const calibrate = params.get('calibrate');
 const lightScene = params.get('scene');
@@ -76,6 +88,21 @@ export default defineSketch(
 			if (name === 'budget') textures.setUploadBudget(data as number);
 			if (name === 'calibrate') void measure();
 			if (name === 'now') page.post('now', state());
+			if (name === 'glass') {
+				const material = materials.standard({ transmission: 1 });
+				if (data === 'unused') {
+					materials.shader({
+						wgsl: DEPTH_WGSL,
+						sceneInputs: ['sceneDepth'],
+						alphaMode: 'blend',
+						depthWrite: false,
+					});
+					materials.decal({ color: '#b05a28' });
+				} else {
+					scene.createMesh({ mesh: geometry.box(), material });
+				}
+				page.post('glass', null);
+			}
 			if (name === 'pick')
 				void quality
 					.setPreset(data as Parameters<typeof quality.setPreset>[0])

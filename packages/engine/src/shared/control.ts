@@ -10,7 +10,7 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 88;
+export const SLOT_COUNT = 89;
 /** The `DigestLists` slot's value that asks the thread that draws for its lists' digests. */
 export const DIGEST_ON = 1;
 /** The value that asks for the digests after a change to one byte of the first buffer upload. */

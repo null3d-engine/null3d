@@ -42,6 +42,8 @@ export interface WarmUpResult {
 	afterPipelines: number;
 	/** Pixels of the added object's color in the capture. */
 	magenta: number;
+	/** Draws that the first frame skipped, or null when the page measured no first frame. */
+	firstFrameSkippedDraws: number | null;
 	failures: string[];
 }
 
@@ -118,6 +120,11 @@ const screenReadsDepth = (tier: string, preset: string, antialias: string | unde
  */
 export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): string[] {
 	const problems = result.failures.map((code) => `the engine failed with ${code}`);
+	if (result.firstFrameSkippedDraws === null) problems.push('the page measured no first frame');
+	else if (result.firstFrameSkippedDraws > 0)
+		problems.push(
+			`the first frame skipped ${result.firstFrameSkippedDraws} draws, so objects in view were missing`,
+		);
 	// A page that names no tier of its own is the one that the run asked for.
 	const tier = result.tier in FIRST_FRAME_PIPELINES ? result.tier : gpu;
 	// A WebGPU device that draws directly culls on the CPU, so it builds the direct path's set, in

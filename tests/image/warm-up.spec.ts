@@ -1,8 +1,8 @@
 // Pipelines build before play and never during it: a scene of ten pipelines warms up in its setup,
 // and an object added during play waits for its warm-up before it shows. The first frame builds the
-// pipelines that it draws with; the engine's others build behind it, before play. On every GPU tier
-// and in every thread mode, and on WebGL2 without background compiles and without Atomics.waitAsync
-// too.
+// pipelines that it draws with, and skips no draw of an object in view; the engine's others build
+// behind it, before play. On every GPU tier and in every thread mode, and on WebGL2 without
+// background compiles and without Atomics.waitAsync too.
 import { expect, test } from '@playwright/test';
 import { ENGINE_MODES, THREADED_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';

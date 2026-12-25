@@ -1,9 +1,10 @@
 // Starts the engine with the ten pipelines of the pipelines sketch, whose setup warms the scene up,
 // in the mode and on the GPU path that the switches ask for. It measures play, then asks the sketch
 // to add an object that needs a new pipeline, which the sketch warms up before it shows the object.
-// It reports what each measurement built, and whether the capture shows the new object. Load it
-// with `?check=fresh` and `?builds=fresh`, so the preset check measures this start and the first
-// frame builds every pipeline itself: the plans and the image test do.
+// It reports what each measurement built, the draws that the first frame skipped, and whether the
+// capture shows the new object. Load it with `?check=fresh` and `?builds=fresh`, so the preset
+// check measures this start and the first frame builds every pipeline itself: the plans and the
+// image test do.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -78,6 +79,7 @@ run('warm-up', async () => {
 		depthPrepass,
 		afterPipelines: after.pipelines,
 		magenta,
+		firstFrameSkippedDraws: settling.load.firstFrameSkippedDraws,
 		failures,
 	};
 });
