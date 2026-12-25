@@ -422,6 +422,7 @@ describe('the memory of a surface that goes', () => {
 			texture: {},
 			size: 64,
 			air: { base: still, gust: still, swirl: still, sent: still, surge: still },
+			steadyAt() {},
 		} as unknown as WaterWind;
 		for (let round = 0; round < 3; round++) {
 			const water = waterOn(context, { shapes: [RIVER, RIVER], wind });
