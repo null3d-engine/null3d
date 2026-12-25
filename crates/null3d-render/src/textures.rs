@@ -829,6 +829,9 @@ pub struct TextureStore {
     /// True while hidden full chains wait for the engine's first frame: the frame draws every
     /// reduced first map, and the full chains upload after it.
     hold_full_chains: bool,
+    /// True while only load-only frames upload, so the store knows what the GPU holds however many
+    /// other frames record lists that never draw.
+    apart: bool,
     max_anisotropy: u32,
     /// True when a map became ready or stopped drawing since the last check.
     layers_changed: bool,
@@ -867,6 +870,7 @@ impl TextureStore {
             unbudgeted: false,
             keep_copies: false,
             hold_full_chains: false,
+            apart: false,
             max_anisotropy: DEFAULT_MAX_ANISOTROPY,
             layers_changed: false,
             stats: UploadStats::default(),
@@ -2209,7 +2213,51 @@ impl TextureStore {
     /// Records the frame's texture work: arrays made, grown or shrunk, textures that move to a
     /// smaller array, releases, uploads within the budget, mip levels, samplers and bind groups.
     /// Returns true when it made a bind group again, which render bundles that bind it must see.
+    /// While load-only frames upload apart, it records nothing until a frame uploads everything,
+    /// which ends that.
     pub fn record(&mut self, list: &mut DrawList, frame: u32) -> Result<bool, RecordError> {
+        if self.apart && !self.unbudgeted {
+            return Ok(false);
+        }
+        self.record_work(list, frame)?;
+        self.apart = false;
+        self.create_groups(list)
+    }
+
+    /// Records the texture work alone, for a frame that only loads. With `apart`, the lists of the
+    /// other frames never draw, so they leave the textures alone, and the hidden full chains wait
+    /// for the first one that draws. The frame makes no bind group, as nothing draws with one, and a
+    /// group may bind a target that no frame has made yet. A frame that fails leaves its list empty,
+    /// so the store no longer knows what the GPU holds, and the next reset starts every texture again.
+    pub fn record_loads(
+        &mut self,
+        list: &mut DrawList,
+        frame: u32,
+        apart: bool,
+    ) -> Result<(), RecordError> {
+        self.apart |= apart;
+        self.record_work(list, frame)
+            .inspect_err(|_| self.apart = false)
+    }
+
+    /// The bytes of the texels in engine memory that the next frame can start to upload.
+    pub fn waiting_bytes(&self) -> u64 {
+        self.queue
+            .iter()
+            .filter_map(|&handle| self.slot(handle).ok())
+            .filter(|slot| slot.owner == Handle::NONE)
+            .map(|slot| match slot.state {
+                State::Queued {
+                    source: Source::Data { slot } | Source::Region { slot, .. },
+                    ..
+                } => std::mem::size_of_val(&self.data[slot as usize][..]) as u64,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Records everything but the bind groups.
+    fn record_work(&mut self, list: &mut DrawList, frame: u32) -> Result<(), RecordError> {
         self.recorded = frame;
         for &(id, _) in &self.retired {
             list.push(Op::DestroyTexture, &[id])?;
@@ -2228,8 +2276,7 @@ impl TextureStore {
         for &(id, layer) in &self.finished {
             list.push(Op::GenerateMipmaps, &[id, layer])?;
         }
-        self.create_samplers(list)?;
-        self.create_groups(list)
+        self.create_samplers(list)
     }
 
     /// Makes a GPU texture of `capacity` layers for an array, under its other texture id when it
@@ -2541,7 +2588,7 @@ impl TextureStore {
             // the first view's first maps is up, so the first drawn frame draws every reduced
             // chain.
             if slot.owner != Handle::NONE {
-                if self.hold_full_chains {
+                if self.hold_full_chains || self.apart {
                     continue;
                 }
                 let owner = self.slot(slot.owner).ok();
@@ -2853,6 +2900,19 @@ impl TextureStore {
     /// images the thread still holds, or whose data the store still holds, upload again from the
     /// start; the rest wait for new texels.
     pub fn reset_gpu(&mut self) {
+        if self.apart {
+            // The GPU holds what the load-only frames made. Only the render graph's targets are new.
+            for index in 0..self.arrays.len() {
+                let array = &mut self.arrays[index];
+                if let Some((view, _)) = array.pass {
+                    array.pass = Some((view, None));
+                    array.capacity = u32::from(array.live > 0);
+                    self.forget_groups_of(index as u32);
+                }
+            }
+            self.layers_changed = true;
+            return;
+        }
         self.retired.clear();
         for array in &mut self.arrays {
             array.capacity = 0;
@@ -3052,6 +3112,104 @@ mod tests {
                 .collect();
             (commands, groups)
         }
+    }
+
+    /// Records and replays one load-only frame, and returns the texel bytes that it uploads.
+    fn load(h: &mut Harness, apart: bool) -> u32 {
+        let taken = h.frame;
+        h.frame = null3d_core::frames::next_frame(h.frame);
+        h.list.clear();
+        h.store.sync(h.arrived, taken);
+        h.store.record_loads(&mut h.list, h.frame, apart).unwrap();
+        h.gpu.replay(h.list.words()).unwrap();
+        h.store.stats().last_frame_bytes
+    }
+
+    #[test]
+    fn load_only_frames_upload_within_the_budget_and_free_the_texels_as_they_go() {
+        let mut h = Harness::new();
+        h.store.set_budget(16 * 16 * 4);
+        let textures: Vec<Handle> = (0..6)
+            .map(|_| {
+                let texture = h.store.create(data_desc(16, 16, 1)).unwrap();
+                fill(&mut h.store, texture, 16, 16);
+                texture
+            })
+            .collect();
+        let group = h.store.group_id(textures[0]).unwrap();
+        let bytes = u64::from(h.store.budget());
+        for up in 1..=6 {
+            assert_eq!(h.store.waiting_bytes(), (7 - up) * bytes);
+            assert_eq!(load(&mut h, false), bytes as u32);
+            // The texels of the last two uploads stay, as a list that reads them may still run.
+            assert_eq!(data_held(&h.store), (8 - up).min(6) as usize);
+        }
+        assert_eq!(h.store.waiting_bytes(), 0);
+        // The next full frame uploads nothing, and makes the group.
+        let (commands, made) = h.frame();
+        assert!(ops(&commands, Op::WriteTexture).is_empty());
+        assert!(bound_texture(&commands, group).is_some() && made);
+        assert!(!h.frame().1);
+        for texture in textures {
+            assert!(h.store.ready_layer(texture).is_some());
+        }
+    }
+
+    #[test]
+    fn a_frame_that_never_draws_leaves_textures_to_the_load_only_frames() {
+        let mut h = Harness::new();
+        let sent = h.store.create(data_desc(4, 4, 1)).unwrap();
+        fill(&mut h.store, sent, 4, 4);
+        for _ in 0..3 {
+            load(&mut h, true);
+        }
+        assert_eq!(data_held(&h.store), 0, "the GPU alone holds the texels");
+        // Frames that record while nothing draws take no texture work.
+        let late = h.store.create(data_desc(4, 4, 1)).unwrap();
+        fill(&mut h.store, late, 4, 4);
+        for _ in 0..3 {
+            assert!(ops(&h.frame().0, Op::WriteTexture).is_empty());
+        }
+        // The first frame that draws starts the other GPU objects again and uploads the rest.
+        h.store.reset_gpu();
+        assert!(h.store.ready_layer(sent).is_some());
+        h.store.upload_all_next_frame();
+        assert_eq!(ops(&h.frame().0, Op::WriteTexture).len(), 1);
+        assert!(h.store.ready_layer(sent).is_some() && h.store.ready_layer(late).is_some());
+        // From then on, frames do their own texture work, and a lost GPU takes the textures.
+        h.store.reset_gpu();
+        assert_eq!(h.store.ready_layer(sent), None);
+    }
+
+    #[test]
+    fn load_only_frames_leave_a_group_that_binds_a_target_to_the_frame_that_draws() {
+        let mut h = Harness::new();
+        let pass = h.store.create_pass(3, 8, 8, format::RGBA16_FLOAT).unwrap();
+        let group = h.store.group_id(pass).unwrap();
+        // A frame that never draws planned the target, so no list that ran made it.
+        h.store.set_pass_target(3, Some(900), true);
+        for _ in 0..2 {
+            let map = h.store.create(data_desc(4, 4, 1)).unwrap();
+            fill(&mut h.store, map, 4, 4);
+            load(&mut h, true);
+        }
+        h.store.reset_gpu();
+        h.store.upload_all_next_frame();
+        let white = bound_texture(&h.frame().0, group);
+        assert!(white.is_some_and(|id| id != 900));
+    }
+
+    #[test]
+    fn a_load_only_frame_that_failed_makes_the_next_reset_start_every_texture_again() {
+        let mut h = Harness::new();
+        let map = h.store.create(data_desc(4, 4, 1)).unwrap();
+        fill(&mut h.store, map, 4, 4);
+        let mut full = DrawList::with_limit(1, 1);
+        assert!(h.store.record_loads(&mut full, 1, true).is_err());
+        h.store.reset_gpu();
+        h.store.upload_all_next_frame();
+        let commands = h.frame().0;
+        assert!(!ops(&commands, Op::CreateTexture).is_empty());
     }
 
     /// The texture that a group binds in its first slot, by the group's GPU id.

@@ -216,8 +216,16 @@ export class StagingRing {
 			slot = this.create(fitting);
 		}
 		slot.free = false;
+		try {
+			this.bytes = new Uint8Array(slot.buffer.getMappedRange());
+		} catch {
+			// A device that is gone takes its mapped memory with it, before the engine hears of the
+			// loss. The recovery that follows makes a new ring.
+			this.slots.splice(this.slots.indexOf(slot), 1);
+			this.drop(slot);
+			return false;
+		}
 		this.slot = slot;
-		this.bytes = new Uint8Array(slot.buffer.getMappedRange());
 		this.used = 0;
 		return true;
 	}
