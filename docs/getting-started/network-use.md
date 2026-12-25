@@ -20,6 +20,7 @@ The engine downloads its own files from the address where the page serves them. 
 | The sketch module that the page passes | At `createEngine` |
 | A feature's shader module | On the first use of that feature |
 | The KTX2, meshopt and Draco decoders | On the first file that needs one |
+| The glTF loader, the KTX2 transcoder, the build's list of the sketch's custom material files, and those files | While work that `settleAfter` marks with `beforeFirstFrame` holds the first frame on a browser whose pipeline builds stall it. A build without custom materials writes no list, and the page asks for none |
 | The area light tables | On the first rectangle or tube light |
 | A feature's first-use code module, such as a decoder's wrapper or a pass's setup | On the first use of that feature |
 
@@ -45,7 +46,7 @@ The engine downloads only the addresses that you give it ([downloads.ts](https:/
 - The `downloads` option of `defineSketch` downloads the files that it names, as soon as the sketch's module has loaded. In [hold mode](../guides/testing.md#hold-mode), and while the engine records or replays a session, each file downloads only when the setup loads it. So every run stays the same.
 - `@null3d/sound` downloads the sound files that the sketch names, each once, when the sound starts. It downloads its own mixer module, about 17 KB, from beside its code at the same time. So the files do not wait for the mixer.
 - `@null3d/splats` downloads the SPZ file that you pass. A streamed cloud is fetched as its index and then only the chunk files that the view asks for, so a large cloud appears without the whole file. It contacts no other address for the cloud.
-- The terrain, wind and splats add-ons each load a task module and a WebAssembly file from beside their own code on first use. The wind, water and particles add-ons also load their scene-math WebAssembly modules from beside their own code on first use; the wind task and scene math share one module. The files come from the same origin as the add-on.
+- The terrain, wind, splats, cloth and particles add-ons each load a task module and a WebAssembly file from beside their own code on first use. The wind, water and particles add-ons also load their scene-math WebAssembly modules from beside their own code on first use; the wind task and scene math share one module. The files come from the same origin as the add-on.
 
 A demo that loads a model makes these same calls. The file's address is the demo's choice.
 

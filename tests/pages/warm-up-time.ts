@@ -1,11 +1,11 @@
 // Times the start of a sketch, as a loading screen covers it: from createEngine until the first frame
 // is on screen, the part of it that the GPU pipelines take, and createEngine's own time, which on a
-// first visit holds the preset check that runs after the first frame. ?sketch= names the sketch module from
+// first visit holds the calibration that runs after the first frame. ?sketch= names the sketch module from
 // the server's root, with the sketch's own query after it. The canvas fills the window at the pixel
 // ratio of the preset that the engine chooses, as an app's does. The engine reads its own switches:
 // ?gpu=, the thread mode's, ?shaders=fresh, which makes the browser compile every shader again
 // instead of reusing what it compiled before, and ?check=fresh, which measures the preset again
-// instead of taking the stored result of an earlier preset check, both as on a first visit.
+// instead of taking the stored result of an earlier calibration, both as on a first visit.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 

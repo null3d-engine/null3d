@@ -117,13 +117,14 @@ export class VertexDraw<Wgsl extends string | CompiledWgsl = string | CompiledWg
 		return this;
 	}
 
-	/** Frees the draw and its object. A second call does nothing. */
+	/** Frees the draw, its object and its material. A second call does nothing. */
 	destroy(): void {
 		if (!this.live) return;
 		this.live = false;
 		this.core.glue.destroyVertexDraw(this.id);
 		this.object.scene.vertexDraws--;
 		this.object.destroy();
+		if (this.material.live) this.material.destroy();
 	}
 }
 

@@ -41,6 +41,8 @@ pixels = error × scale × render height / (2 × distance × tan(field of view /
 
 The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale.
 
+Each view counts the rows of its own picture. A reflection uses the camera's lens and distances with the height of its own texture, up to the height of the camera's picture. It hides [small objects](#small-objects) by the camera's pixels, so a lamp that shows on the screen keeps its reflection. A scene pass uses its own camera and texture. A reflection probe's capture picks the levels that the camera's view would, because the coarse levels for its small faces would dim small lamps.
+
 So on a taller screen, or at a higher render scale, such a level switches in farther away.
 
 When the frame-budget governor, which phones and tablets run by default, lowers the render scale, coarser levels draw. When frames still take too long, the governor doubles this threshold and the shadow maps' threshold together, twice at most. `quality.set({ governorLevels: false })` keeps it from doing so ([The frame-budget governor](quality-presets.md#the-frame-budget-governor)).
@@ -64,7 +66,7 @@ An orthographic camera's pixels do not shrink with distance. So its levels given
 
 A level given by its distance or its coverage measures to the nearest point of the bounding sphere, as its author set it. Turning the camera never changes a level. A camera inside the bounds, or near its middle, measures almost no distance, so the object keeps its full detail. A view with a camera of its own, such as a render pass, picks with that camera.
 
-Mirrors and the outline effect pick as the main camera does.
+The outline effect picks as the main camera does. A mirror measures distances from the main camera too, and counts the pixels of its own picture.
 
 The same threshold hides an object of a mesh with levels that has nothing left to show. A bound that covers fewer pixels than the threshold draws nothing, and the mesh's last level holds no geometry. [Small objects](#small-objects) gives the distance and the fade.
 
@@ -88,7 +90,7 @@ await rock.buildLevels(); // resolves with the levels once they are in
 
 Each level about halves the triangles of the level above, down to a few dozen. It keeps its measured error, so it switches in at once where the error covers less than the `lodThreshold` setting's pixels. The threshold is live. The [frame-budget governor](quality-presets.md#the-frame-budget-governor), which lowers quality when frames run late, can raise it to 4 or 8 pixels, where such a switch shows.
 
-A measured level then fades, as [Fading between levels](#fading-between-levels) describes.
+A measured level then fades, as [Fading between levels](#fading-between-levels) describes. Where the governor runs, the engine builds the pipelines of those fades after the first frame, without drawing with them, so the first frame never waits for them. A raise that would start the fades waits until they are built. So a fading band never draws with a pipeline that is still building. In a browser whose builds hold the frames back, as Safari's do, or on WebGL2 without background compiles, those builds would freeze the load on their own. There the raise asks for them itself and keeps the old levels until they are built, on every start.
 
 The levels name the mesh's own vertices, so they cost indices alone. The mesh keeps its vertex and triangle order, so raycasts and `updateVertices` see the mesh as it was made. The [geometry page](../api/geometry.md#levels-of-detail) gives the `levels` option, which turns the plan off or on. It also names the meshes that plan none.
 

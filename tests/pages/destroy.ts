@@ -13,7 +13,7 @@ run('destroy', async () => {
 		const sketch = new URL('./sketches/destroy-sketch.ts', import.meta.url);
 		sketch.searchParams.set('mode', mode);
 		// The preset is fixed, as the engine's other comparison pages fix it: an engine that chooses its
-		// own runs the preset check and can settle on another preset than the other engine's, which
+		// own runs the calibration and can settle on another preset than the other engine's, which
 		// changes the pixels that the test compares.
 		const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1, preset: 'low' });
 		const failures: string[] = [];

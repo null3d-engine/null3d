@@ -55,7 +55,7 @@ bun add @null3d/engine @null3d/impostors
 
 The batch draws as any batch does, on WebGPU and WebGL2.
 
-The card cuts out at its outline, which the surface atlas stores as distances. The atlas has no mipmaps, so a far card reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
+The card cuts out at its outline, which the surface atlas stores as distances. A far card reads the atlases' mipmaps, down to the level where a view is 32 pixels a side. Smaller levels would thin the crown, so a card less than about 32 pixels tall reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
 
 The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
@@ -156,7 +156,7 @@ Cards receive shadow-map shadows only; contact shadows leave them out.
 
 A card's caster is one flat sheet through the middle of the picture, square to the sun. Under a high sun the sheet leans, and it would shade the lower half of the crown that the card shows. So the card reads the sun's shadow from in front of its sheet. The lookup moves along the sun's ray, by half the object's `depth` at the most. It stays at the same place in the shadow map, so a wall or a hill between the tree and the sun still shades the card.
 
-An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. The shadows of point and spot lights read the card's own plane.
+An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. Nor does an object just in front of the sheet, in the thin gap that the lookup skips, such as a sign in the middle of the crown. The shadows of point and spot lights read the card's own plane.
 
 A mesh does take the cast of a flat sheet. Let the sheet stand in only for trees that draw as cards, or the lower half of the mesh darkens.
 
@@ -213,9 +213,11 @@ const bake = bakeImpostorAtlas({
   min: [-1.2, 0, -1.1],
   max: [1.1, 7.4, 1.3],
 });
-const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', mipmaps: false });
-const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipmaps: false });
+const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', mipmaps: true });
+const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipmaps: true });
 ```
+
+Give both atlases mipmaps, as here. Without them, a far card reads single texels, and leaves that catch a low sun sparkle.
 
 The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
 
@@ -263,7 +265,7 @@ import { loadImpostorAtlas } from '@null3d/impostors';
 const pine = await loadImpostorAtlas(assets, 'trees/pine-impostor.json');
 ```
 
-The images load from the JSON file's folder, with no mipmaps. The color atlas loads in sRGB, and the surface atlas loads linear. The files hold the same texels as a bake in the sketch, for the same model, grid and texels. The loader throws when the JSON file is not an impostor atlas file. It also throws for a version of the format that the package does not read. Bake the model again with the command of the same version. If your own JSON file describes the atlases, store the `version` of the bake's file in it, and pass that number to `checkImpostorVersion` before you load the images.
+The images load from the JSON file's folder, with their mipmaps. The color atlas loads in sRGB, and the surface atlas loads linear. The files hold the same texels as a bake in the sketch, for the same model, grid and texels. The loader throws when the JSON file is not an impostor atlas file. It also throws for a version of the format that the package does not read. Bake the model again with the command of the same version. If your own JSON file describes the atlases, store the `version` of the bake's file in it, and pass that number to `checkImpostorVersion` before you load the images.
 
 The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
 
@@ -350,19 +352,19 @@ card's apparent size needs. Two numbers decide the picture:
   across wants 32 to 64 texels a cell, and one 215 pixels across wants about 128 to 256. The atlas
   grows with the square of the texels, and each object takes two atlases.
 
-More views cost memory and download, and no time in the frame: the card reads three views from any grid. This is one plant at 128 texels a cell. The download is the two PNG files of the Island's stone pine, the smallest, and cypress, the largest:
+More views cost memory and download, and no time in the frame: the card reads three views from any grid. This is one plant at 128 texels a cell, both atlases with their mipmaps. The download is the two PNG files of the Island's stone pine, the smallest, and cypress, the largest:
 
 | Views | GPU memory | Download |
 |---|---|---|
-| 25, five by five | 3.1 MB | 0.30 to 0.67 MB |
-| 49, seven by seven | 6.1 MB | 0.58 to 1.29 MB |
+| 25, five by five | 4.2 MB | 0.30 to 0.67 MB |
+| 49, seven by seven | 8.2 MB | 0.58 to 1.29 MB |
 
 An atlas holds at most 4,096 texels a side: the grid's columns (or rows) times the texels. A larger bake throws a `RangeError`. The package's calls throw a `RangeError` for input out of range, with no engine error code.
 
 <details>
 <summary>Technical details: the Island's card budget</summary>
 
-The Island's five plants bake their full meshes at 128 texels a cell and four samples a side. The stone pine and the olive take seven by seven views, because their trunks are thin and their leaves loose. The other three take five by five. That is about 21.6 MB of texture for all five.
+The Island's five plants bake their full meshes at 128 texels a cell and four samples a side. The stone pine and the olive take seven by seven views, because their trunks are thin and their leaves loose. The other three take five by five. That is about 28.8 MB of texture for all five.
 
 </details>
 
@@ -389,8 +391,8 @@ const bake = bakeImpostorAtlas({
   min,
   max,
 });
-const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', wrap: 'clamp', mipmaps: false });
-const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap: 'clamp', mipmaps: false });
+const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', wrap: 'clamp', mipmaps: true });
+const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap: 'clamp', mipmaps: true });
 // Stand the copies with the bake's own figures:
 // createImpostors(ctx, { color, surface, atlas: bake.atlas, positions, size: bake.size,
 //   room: bake.room, depth: bake.depth, offset: bake.offset, roughness: bake.roughness })
@@ -461,7 +463,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 - A card is one quad. The whole batch draws in one draw. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
 - A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
 - A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
-- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. These are the times of a repeated bake. A page's first bake takes longer, because the browser has not optimized the code yet: about 0.07 seconds for 25 views and 0.14 for 49. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.
+- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel, and a third more for their mipmaps. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. These are the times of a repeated bake. A page's first bake takes longer, because the browser has not optimized the code yet: about 0.07 seconds for 25 views and 0.14 for 49. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.
 - A card that stands far away needs fewer texels and fewer views. Lower both for a phone's memory and its bake time.
 
 <details>

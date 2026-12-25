@@ -3,8 +3,7 @@
 // each checkpoint found, and the failures that the engine heard.
 //
 // The preset is fixed, as the engine's other measurement pages fix it. An engine that chooses its
-// own preset starts on a heavier one and runs the preset check, which lowers it a moment after the
-// setup. Its memory climbs into the heavier preset's room, and the heap never gives a page back, so
+// own preset runs the calibration, which can switch it right after the setup. Its memory climbs into the heavier preset's room, and the heap never gives a page back, so
 // the engine settles at the larger of the two presets' sizes. How long that settling takes follows
 // how fast the machine draws, so on a slow machine it can still be going when the first checkpoint
 // comes, and the memory then reads larger at the last one. This page measures what loading and

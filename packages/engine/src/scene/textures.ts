@@ -29,6 +29,7 @@ import {
 	TEXTURE_MAX_DEPTH,
 	TEXTURE_OPTION_MAX_ANISOTROPY,
 	TEXTURE_OPTION_MEMORY_BUDGET_KIB,
+	TEXTURE_OPTION_READ_AS_ARRAY,
 	TEXTURE_OPTION_UPLOAD_BUDGET,
 	TEXTURE_PREMULTIPLIED_ALPHA,
 	TEXTURE_STAT_BUDGET_EPOCH,
@@ -653,6 +654,11 @@ export class Texture {
 	 */
 	get layer(): number {
 		return this.textures.layerOf(this);
+	}
+
+	/** @internal Gives the texture storage of its own, for a shader that names its layer. */
+	readAsArray(call: string): void {
+		this.textures.readsAsArray(this, call);
 	}
 
 	/**
@@ -1982,6 +1988,20 @@ export class Textures {
 		return this.stat(TEXTURE_STAT_HELD_BACK_LEVELS, texture.handle);
 	}
 
+	/**
+	 * @internal Gives a texture of one layer storage of its own, for a shader that reads it as a
+	 * texture array and so names its layer.
+	 */
+	readsAsArray(texture: Texture, call: string): void {
+		const { core } = this;
+		core.check(
+			core.glue.setTextureOption(TEXTURE_OPTION_READ_AS_ARRAY, texture.handle),
+			call,
+			undefined,
+			true,
+		);
+	}
+
 	/** @internal */
 	layerOf(texture: Texture): number {
 		return this.core.glue.textureLayer(texture.handle);
@@ -2052,13 +2072,19 @@ export class Textures {
 				() => this.finishReload(),
 				(error: unknown) => {
 					// A texture destroyed meanwhile took its hidden texture with it, and an engine that
-					// stopped meanwhile took every texture: its core belongs to no sketch any more.
-					if (!this.core.stopped && this.reloaders.get(handle) === file) {
+					// stopped meanwhile took every texture: its core belongs to no sketch any more. A
+					// GPU lost meanwhile took the hidden texture too, and the engine asks for the file
+					// again, so this load's failure says nothing about the file.
+					if (
+						!this.core.stopped &&
+						this.reloaders.get(handle) === file &&
+						this.stat(TEXTURE_STAT_RELOAD_TEXTURE, handle) === target.handle
+					) {
 						this.reloaders.delete(handle);
 						this.core.glue.failTextureReload(handle);
 						if (DEV)
 							console.warn(
-								`The engine could not load a texture's file again, so the texture keeps the mip levels it holds: ${error instanceof Error ? error.message : String(error)}`,
+								`The engine could not load a texture's file again, so the texture draws without the mip levels that it lacks: ${error instanceof Error ? error.message : String(error)}`,
 							);
 					}
 					this.finishReload();

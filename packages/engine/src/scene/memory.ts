@@ -9,6 +9,7 @@
 // copy of the core for the next engine, which sketch code that outlives the engine must never
 // reach.
 
+import { DEV } from '../errors/checks';
 import { coreFailure } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import { CALL_VALUE_COUNT } from '../generated/core';
@@ -53,6 +54,12 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	/** The lighting whose code the materials' shaders leave out. */
 	leftOut: readonly LeftOutPart[] = [];
 
+	/** The kinds of lighting that the sketch has used so far, which development builds keep. */
+	readonly usedLighting = new Set<LeftOutPart>();
+
+	/** The left-out kinds that a production build has reported once. */
+	private readonly reportedLeftOut = new Set<LeftOutPart>();
+
 	/**
 	 * `movedAddress` is the address of the core's count of moves of viewed arrays, or 0 for a core
 	 * whose arrays move only when the memory grows.
@@ -67,13 +74,21 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.moved = this.movedCount();
 	}
 
-	/** Throws E1449 when `call` uses lighting that the page left out. Call it inside `if (DEV)`. */
-	checkLeftOut(part: LeftOutPart, call: string): void {
-		if (this.leftOut.includes(part))
-			throw new EngineError(
-				'E1449',
-				`${call}() needs the lighting '${part}', which createEngine()'s leaveOut names.`,
-			);
+	/**
+	 * Notes that `call` uses the lighting `part`. Where the page left it out, development builds
+	 * throw E1449 and other builds report it once as a console error and draw without it.
+	 */
+	useLighting(part: LeftOutPart, call: string): void {
+		if (DEV) this.usedLighting.add(part);
+		if (!this.leftOut.includes(part)) return;
+		const error = new EngineError(
+			'E1449',
+			`${call}() needs the lighting '${part}', which createEngine()'s leaveOut names.`,
+		);
+		if (DEV) throw error;
+		if (this.reportedLeftOut.has(part)) return;
+		this.reportedLeftOut.add(part);
+		console.error(error);
 	}
 
 	/** True once the engine has stopped. */

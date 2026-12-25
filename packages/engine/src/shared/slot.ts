@@ -208,8 +208,9 @@ export const InputOff = 62;
  */
 export const WebglCompiling = 41;
 /**
- * Nonzero when the WebGL2 context that the engine draws with has `KHR_parallel_shader_compile`, for
- * the development probe of the two-step pass.
+ * Nonzero when the WebGL2 context that the engine draws with compiles its programs in the
+ * background with `KHR_parallel_shader_compile`. The calibration of a first run builds the heavier
+ * presets' programs ahead only then, and the development probe of the two-step pass reads it.
  */
 export const WebglParallel = 42;
 /**
@@ -297,37 +298,105 @@ export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
 /**
+ * The count of the page's readings of the display's rate, each from a block of its own frame
+ * callbacks, whether or not the reading changed the display's period. A reader that waits for two
+ * more readings knows that the period then comes from callbacks after it began to wait.
+ */
+export const DisplayReadings = 85;
+/**
+ * The frames that stalled while the presets' pipelines built ahead, as WebKit's builds hold the
+ * frames back, and the stall that the probe before the first frame found (`StallProbe`): the thread
+ * that draws counts them, and the page sets 1 at the start where its note counted enough stalls for
+ * this sketch. While nonzero, the frames of the other presets build nothing ahead and only count the
+ * pipelines that each would build (`PipelinesHeldAhead`), and each preset's pipelines build at its
+ * switch, behind the frame that stays on the screen.
+ */
+export const BuildsAheadStall = 86;
+/** 1 while the calibration builds the other presets' pipelines ahead, 2 once a pass of them ended. */
+export const BuildingAhead = 87;
+/**
+ * The probe of the builds' stalls before the first frame: 1 where the sketch may build presets
+ * ahead, so the thread that draws times work that asks the GPU for nothing while the first frame
+ * waits for its pipelines; 2 once such work reported late, a stall that nothing showed, or once a
+ * frame stalled past the probe's line while the presets built ahead. The page then stores its note
+ * of stalls at once.
+ */
+export const StallProbe = 88;
+/**
+ * The longest wait of the probe's work beyond the thread's own work in that time, in whole ms
+ * rounded up, so a probe that ran reads at least 1. 0 while no probe ran.
+ */
+export const StallProbeMs = 89;
+/**
+ * The frame that builds other presets' pipelines ahead, by frame parity, or 0: a load-only frame
+ * that the sketch thread records for the builds ahead, which a held frame does not wait for. The
+ * load-only frames that pace the setup's texture uploads carry no such mark.
+ */
+export const BuildAheadFrame0 = 90;
+export const BuildAheadFrame1 = 91;
+/**
+ * The pipelines that the last frame building another preset ahead under a stall's hold
+ * (`BuildsAheadStall`) creates or draws with that are not built, whichever frame first asked for
+ * each: what the switch to its preset builds.
+ */
+export const PipelinesHeldAhead = 92;
+/**
+ * The pipelines that the thread that draws compiles now, from the start of each build to its end
+ * or failure, or 0 once none has ended for a stuck build's time (`STUCK_BUILD_MS`). Unlike
+ * `PipelinesPending`, it leaves out the pipelines that wait for their shader file or a hold, so a
+ * file that never arrives keeps no measurement waiting, and so does a compile that never ends.
+ */
+export const PipelinesCompiling = 93;
+/**
+ * 1 while a live start holds back its first sight: until nothing has been shown, where builds stall
+ * the frames (`BuildsAheadStall`), the thread that draws takes each frame as a load-only one, so the
+ * pipelines that the scene's loads add build behind the page's loading screen and none after the
+ * first frame shows. The sketch thread sets it at the start, and clears it once the work that the
+ * sketch named has ended and no load runs or pipeline builds.
+ */
+export const FirstSightHold = 94;
+/**
+ * A bit for each preset, by index, with a pipeline that still builds among those that the
+ * preset's frames building ahead, outside a stall's hold, created or drew with: the thread that
+ * draws sets it as it prepares each frame. A preset's builds ahead have ended once the thread that
+ * draws took its last such frame and its bit is clear.
+ */
+export const AheadWaiting = 95;
+/** The index of the preset whose pipelines the frame in `BuildAheadFrame0` builds ahead. */
+export const BuildAheadPreset0 = 96;
+export const BuildAheadPreset1 = 97;
+/**
  * The newest frame whose own pipelines are built, as the thread that draws reports it, which
  * `scene.warmUp` waits for. Until the first frame is on screen, it counts only the pipelines that
  * the frames draw with, so a setup's warm-up waits for what the first frame draws, and not for the
  * pipelines that build behind it. After that it follows `PipelinesBuilt`. It is 0 before the first
  * such frame, and again on each new GPU device.
  */
-export const FramePipelinesBuilt = 85;
+export const FramePipelinesBuilt = 98;
 /**
  * The number of the error that stopped the newest frame before it recorded a list, such as 1109, or
  * 0 while the newest frame recorded one.
  */
-export const FrameStopped = 86;
+export const FrameStopped = 99;
 /**
  * The ids of render pipelines that can never be built, as their shader file did not load, as the
  * thread that draws reports them, or 0 for a free place. The sketch thread takes each in the step
  * that sees the frame's pipelines as built, and the core then draws those objects another way.
  */
-export const PipelineLost0 = 87;
-export const PipelineLost1 = 88;
-export const PipelineLost2 = 89;
-export const PipelineLost3 = 90;
-export const PipelineLost4 = 91;
-export const PipelineLost5 = 92;
-export const PipelineLost6 = 93;
-export const PipelineLost7 = 94;
+export const PipelineLost0 = 100;
+export const PipelineLost1 = 101;
+export const PipelineLost2 = 102;
+export const PipelineLost3 = 103;
+export const PipelineLost4 = 104;
+export const PipelineLost5 = 105;
+export const PipelineLost6 = 106;
+export const PipelineLost7 = 107;
 /** How many more such pipelines the thread that draws holds, which found no free place. */
-export const PipelinesLostWaiting = 95;
+export const PipelinesLostWaiting = 108;
 /**
  * The pipelines whose new version has taken over from the old one, as a lit one's does when the
  * soft edges of the sun's shadow arrive. The thread that draws counts them on its GPU device. A
  * change starts the accumulation of a still view again, because the same draw list now draws another
  * picture.
  */
-export const PipelinesReplaced = 96;
+export const PipelinesReplaced = 109;

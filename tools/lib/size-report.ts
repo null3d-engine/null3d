@@ -330,14 +330,15 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * the first table, the sprite code with the first sprite batch, and the line code with the first
  * line batch. The code of a feature draw, and of the instance draw that a compute pass fills, loads
  * in the thread that runs the sketch with the first call that makes one.
- * The preset check loads after the first frame, in the thread that runs the sketch, so no download
+ * The calibration loads after the first frame, in the thread that runs the sketch, so no download
  * before the first frame counts it. The calibration of a first run loads in that thread too, and its
  * card on the page, where the page asks for one and the browser holds no result. The store of the
  * calibration's result, the report of its progress and the note of a running game load on the page
- * at each start that asks for a calibration. The stats overlay loads on the page when the sketch
- * first asks for it, and the frame figures that it and `debug.frameStats` read load with it, or in
- * the thread that runs the sketch at the first call of `debug.frameStats`. No download counts them
- * either.
+ * at each start that asks for a calibration. The watch for lasting headroom loads in the thread
+ * that runs the sketch, at a start whose stored calibration asks for it. The stats overlay loads on
+ * the page when the sketch first asks for it, and the frame figures that it and `debug.frameStats`
+ * read load with it, or in the thread that runs the sketch at the first call of `debug.frameStats`.
+ * No download counts them either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
  * the errors' messages load in each thread at its first error, so a page that measures and throws
  * nothing downloads neither.
@@ -416,6 +417,9 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	},
 	{ name: 'page-gltf.js', module: 'scene/gltf.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-assets.js', module: 'scene/assets.ts', loadedBy: 'page-sketch-runner.js' },
+	// The limits of a loaded file are shared by the asset, glTF, KTX2 and baked-light loaders, so the
+	// bundler writes them to a file of their own, which loads beside the asset loader.
+	{ name: 'page-file-limits.js', module: 'scene/file-limits.ts', loadedBy: 'page-assets.js' },
 	{ name: 'page-baked-light.js', module: 'scene/baked-light.ts', loadedBy: 'page-assets.js' },
 	{
 		// The payload figures and the error type are shared modules: the bundler writes them to files
@@ -445,7 +449,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	// Modules that both the page's start and the file loader carry, which the bundler puts in files
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
-	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-presets.js', module: 'quality/presets.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
 	{
@@ -479,6 +482,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'page-builtin-environments.js',
 		module: 'scene/builtin-environments.ts',
+		loadedBy: 'page-assets.js',
+		onFirstCall: true,
+	},
+	// The maker of a star map loads with the first map.
+	{
+		name: 'page-star-map.js',
+		module: 'scene/star-map.ts',
 		loadedBy: 'page-assets.js',
 		onFirstCall: true,
 	},
@@ -530,7 +540,20 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'sketch/calibration.ts',
 		loadedBy: 'page-sketch-runner.js',
 	},
+	{
+		name: 'page-headroom.js',
+		module: 'quality/headroom.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
+	{
+		name: 'page-builds-ahead.js',
+		module: 'sketch/builds-ahead.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
 	{ name: 'page-first-run.js', module: 'page/calibration-store.ts', loadedBy: 'page.js' },
+	// The calibration's rules, which the calibration's own files on either thread share, load with
+	// the first of them.
+	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page-first-run.js' },
 	{
 		name: 'page-calibration-screen.js',
 		module: 'page/calibration-screen.ts',
@@ -568,6 +591,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	},
 	{ name: 'sketch-worker-gltf.js', module: 'scene/gltf.ts', loadedBy: 'sketch-worker.js' },
 	{ name: 'sketch-worker-assets.js', module: 'scene/assets.ts', loadedBy: 'sketch-worker.js' },
+	{
+		name: 'sketch-worker-file-limits.js',
+		module: 'scene/file-limits.ts',
+		loadedBy: 'sketch-worker-assets.js',
+	},
 	{
 		name: 'sketch-worker-baked-light.js',
 		module: 'scene/baked-light.ts',
@@ -648,6 +676,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		onFirstCall: true,
 	},
 	{
+		name: 'sketch-worker-star-map.js',
+		module: 'scene/star-map.ts',
+		loadedBy: 'sketch-worker-assets.js',
+		onFirstCall: true,
+	},
+	{
 		name: 'sketch-worker-panorama.js',
 		module: 'scene/panorama.ts',
 		loadedBy: 'sketch-worker.js',
@@ -710,6 +744,16 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-calibration.js',
 		module: 'sketch/calibration.ts',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-headroom.js',
+		module: 'quality/headroom.ts',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-builds-ahead.js',
+		module: 'sketch/builds-ahead.ts',
 		loadedBy: 'sketch-worker.js',
 	},
 	{ name: 'sketch-worker-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'sketch-worker.js' },
@@ -836,6 +880,11 @@ export interface Download {
 	/** The parts that a page loads in this mode. */
 	parts: readonly string[];
 	/**
+	 * The parts among `parts` that count only because the start's other files import them at once:
+	 * small modules that many files share, which the bundler puts in files of their own.
+	 */
+	shared?: readonly string[];
+	/**
 	 * The start of the names of the shader parts that a page in this mode may load, one of them: the
 	 * mode's download counts the largest.
 	 */
@@ -922,6 +971,24 @@ const THREAD_MODES: readonly ThreadMode[] = [
 	},
 ];
 
+/**
+ * Small modules that many files share, which the bundler puts in files of their own that every
+ * page loads, since a file of the start imports each at once. The start-file check refuses one that
+ * no file of a start imports at once, so this list can neither leave a start file out nor count a
+ * file that loads later.
+ */
+const SHARED_START_PARTS: readonly string[] = [
+	'engine-error.js',
+	'page-message.js',
+	'page-gpu.js',
+	'page-presets.js',
+	'page-core.js',
+	'page-shader-features.js',
+	'page-control.js',
+	'page-half-float.js',
+	'page-worker-start.js',
+];
+
 /** The GPU paths: the name of each path's drawing parts, and the start of its shader parts' names. */
 const GPU_PATHS = [
 	{ name: 'WebGPU', part: 'webgpu', shaders: 'shaders-wgsl' },
@@ -939,21 +1006,11 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 		shaders: path.shaders,
 		parts: [
 			...parts,
-			// Small modules that many files share, which the bundler puts in files of their own that
-			// every page loads.
-			'engine-error.js',
-			'page-message.js',
-			'page-gpu.js',
-			'page-check.js',
-			'page-presets.js',
-			'page-core.js',
-			'page-shader-features.js',
-			'page-control.js',
-			'page-half-float.js',
-			'page-worker-start.js',
+			...SHARED_START_PARTS,
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
 		],
+		shared: SHARED_START_PARTS,
 	})),
 );
 
@@ -1159,20 +1216,36 @@ const importedAtOnce = (text: string): string[] =>
 const BUNDLER_HELPER = /^(?:rolldown-runtime|preload-helper)-/;
 
 /**
+ * The modules that only the sketch's runner uses: the quality object that a sketch reads, and the
+ * budgets behind it. A start may hold them only in the files that run the sketch. A module of the
+ * page's start that imports a value from one of them brings the whole module into the start, even
+ * where the bundler drops the importer itself, so the check finds such a value at the build.
+ */
+export const SKETCH_ONLY_MODULES: readonly string[] = ['sketch/quality.ts', 'quality/budget.ts'];
+
+/** The parts that run the sketch, which alone may hold the modules that only the sketch uses. */
+const SKETCH_PARTS: ReadonlySet<string> = new Set(['sketch-worker.js', 'page-sketch-runner.js']);
+
+/**
  * Follows the imports of the files that each thread mode's download counts, and throws when one of
  * them loads a file that the download leaves out: every file that a start imports at once arrives
  * before the first frame. Returns the names of the bundler's own helper files that the starts load,
  * which no budget counts. Any other file that the report does not know stops the check too, since
- * it may hold engine code.
+ * it may hold engine code. A shared part that no other file of the start imports at once stops it
+ * as well, since the download would count a file that loads later. So does a module that only the
+ * sketch uses (`sketchOnly`) in a file of the start that does not run the sketch.
  */
 export function checkStartFiles(
 	files: readonly BuiltFile[],
 	found: ReadonlyMap<string, BuiltFile>,
 	downloads: readonly Download[] = DOWNLOADS,
+	sketchOnly: readonly string[] = SKETCH_ONLY_MODULES,
 ): string[] {
 	const byName = new Map(files.map((file) => [file.file, file]));
 	const partOf = new Map([...found].map(([part, file]) => [file.file, part]));
 	const problems = new Map<string, string[]>();
+	const unused = new Map<string, string[]>();
+	const misplaced = new Map<string, string[]>();
 	const helpers = new Set<string>();
 	const imports = new Map<string, string[]>();
 	/** The files that a file imports at once, read from its text the first time only. */
@@ -1183,24 +1256,46 @@ export function checkStartFiles(
 		imports.set(name, names);
 		return names;
 	};
-	for (const { mode, parts, shaders } of downloads) {
+	const note = (list: Map<string, string[]>, name: string, mode: string) =>
+		list.set(name, [...(list.get(name) ?? []), mode]);
+	for (const { mode, parts, shaders, shared = [] } of downloads) {
 		const shaderParts = [...found.keys()].filter(
 			(part) => part.startsWith(shaders) && !isFirstUseShaderPart(part) && !isCombosPart(part),
 		);
 		const counted = [...parts, ...shaderParts].flatMap((part) => found.get(part)?.file ?? []);
-		const loaded = new Set(counted);
+		const sharedFiles = new Set(shared.flatMap((part) => found.get(part)?.file ?? []));
+		// The files that the start's own files reach, the shared files among them only by import.
+		const loaded = new Set(counted.filter((name) => !sharedFiles.has(name)));
 		for (const name of loaded) for (const next of importsOf(name)) loaded.add(next);
+		for (const name of sharedFiles) if (!loaded.has(name)) note(unused, name, mode);
+		for (const name of counted) {
+			if (SKETCH_PARTS.has(partOf.get(name) ?? '')) continue;
+			const sources = byName.get(name)?.sources ?? [];
+			for (const module of sketchOnly)
+				if (sources.includes(posix.join(ENGINE_SOURCE, module)))
+					note(misplaced, `${module} in ${partOf.get(name) ?? name} (${name})`, mode);
+		}
 		for (const name of counted) loaded.delete(name);
 		for (const name of loaded) {
 			if (BUNDLER_HELPER.test(name)) helpers.add(name);
-			else problems.set(name, [...(problems.get(name) ?? []), mode]);
+			else note(problems, name, mode);
 		}
 	}
+	const listed = (list: Map<string, string[]>) =>
+		[...list]
+			.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
+			.join(', ');
 	if (problems.size > 0)
 		throw new Error(
-			`the start loads files that its size does not count: ${[...problems]
-				.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
-				.join(', ')}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
+			`the start loads files that its size does not count: ${listed(problems)}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
+		);
+	if (unused.size > 0)
+		throw new Error(
+			`the start's size counts shared files that no file of the start imports at once: ${listed(unused)}. Take each out of SHARED_START_PARTS in tools/lib/size-report.ts`,
+		);
+	if (misplaced.size > 0)
+		throw new Error(
+			`the start holds modules that only the sketch uses outside the files that run it: ${[...misplaced].map(([where, modes]) => `${where} in ${[...new Set(modes)].join('; ')}`).join(', ')}. A module of the start imports a value from one of them: move that value to a module that the start loads already`,
 		);
 	return [...helpers].sort();
 }
@@ -1215,9 +1310,10 @@ export function checkStartFiles(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 196,291 bytes of WebGL2's
- * pipelined start, the largest, it leaves 65,853 bytes of room. The figure is not a target, and the
- * first trim that wins bytes back takes them.
+ * for a crossing while the trims run beside it. The calibration at a game's first run took WebGL2's
+ * pipelined start, the largest, to 263,165 bytes, so the figure rose under the standing permission
+ * and leaves 3,075 bytes of room (D-14). The figure is not a target, and the first trim that wins
+ * bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
  * keeps them out of the start. This trim still pays the line back:
@@ -1231,7 +1327,7 @@ export function checkStartFiles(
  * bytes, so 460 KB leaves about 1.6 KB of room for another machine's build. The owner's standing
  * ruling lets this figure rise without waiting (D-460).
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 260 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file

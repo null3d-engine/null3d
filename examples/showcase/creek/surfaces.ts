@@ -319,6 +319,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // streaks have only a dull sheen.
     s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
     s.occlusion = occlusion;
+    s.occlusionDirect = 1.0;
     return s;
 }
 `;

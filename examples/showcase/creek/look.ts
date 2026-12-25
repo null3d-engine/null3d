@@ -3,6 +3,7 @@
 // one place and a test can hold them.
 import type { DirectionalLight, Environment, SketchContext } from '@null3d/engine';
 import { createMoods, type Stage, type StageMap, type StageOptions } from '../../lib/stage';
+import { loadStars } from '../../lib/stars';
 import { CLOUD_TOP } from './land';
 
 /**
@@ -94,5 +95,13 @@ export function createCreekStage(
 ): Stage {
 	ctx.post.set({ toneMapping: TONE_CURVE });
 	const volumetric = gardenShafts ? GARDEN_SHAFTS : CREEK_SHAFTS;
-	return createMoods(ctx, sun, sky, room, { ...STAGE, backgroundFog, volumetric });
+	return createMoods(ctx, sun, sky, room, {
+		...STAGE,
+		backgroundFog,
+		volumetric,
+		// The sky of an autumn night at the creek's latitude.
+		starMap: () => loadStars(ctx.assets),
+		starLatitude: 35,
+		sunRightAscension: 215,
+	});
 }

@@ -121,8 +121,9 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds ([Layered clouds](../api/environment.md#layered-clouds)) |
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })` ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
+| True constellations | Nights with a clear, dark sky | `starMap` in the atmosphere, from `assets.starMapFromData` ([A map of the real stars](../api/environment.md#a-map-of-the-real-stars)) |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
-| Haze and height fog | Every outdoor scene, for distance and scale | `scene.setFog` ([Fog](../api/environment.md#fog)) |
+| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
 
@@ -131,6 +132,8 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Technique | When to use it | Setting |
 | --- | --- | --- |
 | Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` ([Texture maps](../api/materials.md#texture-maps)) |
+| Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky ([Rough surfaces](../api/materials.md#rough-surfaces)) |
+| Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere ([Cracks in direct light](../api/materials.md#cracks-in-direct-light)) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model ([Textures](../api/textures.md#options)) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` ([Relief](../api/materials.md#relief)) |
 | Roughness kept in the distance | Every model with a normal map | `bunx @null3d/cli assets optimize` ([The roughness bake](assets-pipeline.md#the-roughness-bake)) |
@@ -175,6 +178,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Mirror images of what is in view | Wet stone, polished floors and water | `post.set({ ssr: {} })` ([Screen-space reflections](../api/post.md#screen-space-reflections)) |
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
+| Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 
@@ -186,7 +190,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table ([Color grading](../api/post.md#color-grading)) |
 | Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | A `lut` from `assets.lutFromData` that changes the dim colors but not the orange of lamplight, with `lutIntensity` rising as the light leaves the sky. Copy [night-eye.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/night-eye.ts) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
-| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
+| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
@@ -248,6 +252,7 @@ Compare the scene with a photograph of a similar place. Ask these questions of a
 5. Are repeats hidden?
 6. Do the lens effects go unnoticed until you look for them?
 7. Do leaves, water and shiny edges stay calm when the camera moves?
+8. At noon, does sunlit white measure about 200 to 225 of 255, and is the 99th percentile above 200? If not, raise the exposure ([Local exposure](../api/post.md#local-exposure)).
 
 ## Related pages
 

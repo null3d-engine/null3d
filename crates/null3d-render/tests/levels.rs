@@ -3,19 +3,22 @@
 
 mod common;
 
-use common::{World, base_sphere, count, grid};
+use common::{LENS, World, base_sphere, count, grid};
+use null3d_core::handle::Handle;
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{
     Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
-    LightLens, NO_LINK, Picked, Switch, fade_values,
+    LightLens, MEASURED_FADE_FROM, NO_LINK, Picked, Switch, fade_values,
 };
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{Op, permutation, template, vertex};
+use null3d_gpu::drawlist::{Op, format, permutation, template, vertex};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality};
 use null3d_render::geometry::Geometry;
 use null3d_render::levels::LevelError;
 use null3d_render::materials::{Shading, feature};
+use null3d_render::mirror::Mirror;
+use null3d_render::view::{View, ViewTarget};
 
 /// The masked pipelines that a frame of `world` created.
 fn masked_pipelines(world: &World) -> usize {
@@ -265,6 +268,8 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
     give_levels(&mut named, 0b110);
     let mut crisp = World::new();
     give_levels(&mut crisp, 0b110 << 16);
+    // The raise's first frame builds the fades' pipelines, and the next one takes the raise.
+    measured.record(true);
     let above = indirect_draws(&mut measured);
     let naming = indirect_draws(&mut named);
     let at_once_gpu = indirect_draws(&mut crisp);
@@ -333,6 +338,68 @@ fn lists_the_governed_fades<B: FrameBuilder>(new: impl Fn() -> World<B>, draw: O
 fn a_recording_asks_for_the_fading_pipelines_that_the_governor_turns_on_and_draws_none() {
     lists_the_governed_fades(World::new, Op::DrawIndexedIndirect);
     lists_the_governed_fades(cpu_world, Op::DrawIndexed);
+}
+
+/// Checks that `new`'s world, with the fades listed after its first frame, holds a governed raise
+/// at the threshold where measured levels would start to fade until the pipelines that they fade
+/// with are built. The frame that takes the raise creates no fading pipeline, so no fading band
+/// draws with a pipeline that is still building.
+fn holds_a_raise_until_the_fades_are_built<B: FrameBuilder>(new: impl Fn() -> World<B>, draw: Op) {
+    let mut world = new();
+    give_levels(&mut world, 0b110 << 16);
+    world.record(true);
+    // The thread that draws has drawn the first frame, and the pipelines of later ones build.
+    world.pipelines_built = world.frame;
+    world.frame += 1;
+    world.renderer.settings_mut().set_lists_fades(true);
+    let (listed, _) = fading_pipelines(&mut world, draw);
+    assert!(!listed.is_empty());
+    let raise = LevelQuality {
+        threshold: 4.0,
+        governed: true,
+        ..LevelQuality::default()
+    };
+    world.renderer.settings_mut().set_level_quality(raise);
+    let threshold = |world: &World<B>| world.renderer.settings().level_quality().threshold;
+    for _ in 0..3 {
+        world.frame += 1;
+        world.record(true);
+        assert_eq!(threshold(&world), MEASURED_FADE_FROM);
+    }
+    world.frame += 1;
+    world.pipelines_built = u32::MAX;
+    let (created, draws) = fading_pipelines(&mut world, draw);
+    assert_eq!(threshold(&world), 4.0);
+    assert!(created.is_empty());
+    assert!(draws > 0);
+    // Without the page's list, as where builds stall the frames, the raise lists the fades
+    // itself, and holds until they are built.
+    let mut unlisted = new();
+    give_levels(&mut unlisted, 0b110 << 16);
+    unlisted.record(true);
+    unlisted.pipelines_built = unlisted.frame;
+    unlisted.renderer.settings_mut().set_level_quality(raise);
+    assert_eq!(threshold(&unlisted), MEASURED_FADE_FROM);
+    unlisted.frame += 1;
+    let (asked, _) = fading_pipelines(&mut unlisted, draw);
+    assert_eq!(asked, listed);
+    for _ in 0..3 {
+        unlisted.frame += 1;
+        unlisted.record(true);
+        assert_eq!(threshold(&unlisted), MEASURED_FADE_FROM);
+    }
+    unlisted.frame += 1;
+    unlisted.pipelines_built = u32::MAX;
+    let (created, draws) = fading_pipelines(&mut unlisted, draw);
+    assert_eq!(threshold(&unlisted), 4.0);
+    assert!(created.is_empty());
+    assert!(draws > 0);
+}
+
+#[test]
+fn a_governed_raise_waits_for_the_fading_pipelines_that_the_layouts_list() {
+    holds_a_raise_until_the_fades_are_built(World::new, Op::DrawIndexedIndirect);
+    holds_a_raise_until_the_fades_are_built(cpu_world, Op::DrawIndexed);
 }
 
 #[test]
@@ -1239,7 +1306,7 @@ fn a_bias_divides_the_switch_of_one_object() {
 fn the_culling_shader_hides_under_the_threshold_only_a_mesh_with_levels() {
     let cull = include_str!("../../null3d-shaders/wgsl/cull.wgsl");
     let decision = cull
-        .split("let hide = 2.0 * s.radius * factor;")
+        .split("let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);")
         .nth(1)
         .and_then(|rest| rest.split("return out;").next())
         .expect("the culling shader decides whether a source hides");
@@ -1532,6 +1599,7 @@ fn shader_pick(
     range: DrawRange,
     bias: f32,
     whole: f32,
+    bounds: f32,
     orthographic: bool,
     band: f32,
     p11: f32,
@@ -1612,7 +1680,7 @@ fn shader_pick(
             past = distance_for(&buckets[level as usize]) / switch(&buckets[level as usize]) - 1.0;
         }
     }
-    let hide = 2.0 * radius * factor;
+    let hide = 2.0 * radius * (bounds / bias);
     let small = buckets[home as usize].next != 0 && hide > 0.0 && hide < error;
     let hidden = small || distance < range.start || distance > range.end;
     let hide_past = if small { error / hide - 1.0 } else { 0.0 };
@@ -1816,8 +1884,9 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
         } else {
             camera.with_cards(height, rng.range(2.0, 40.0))
         };
-        let rule = match rng.word() % 3 {
+        let rule = match rng.word() % 4 {
             0 => camera,
+            3 => camera.at_share(rng.range(0.1, 1.0)),
             1 => LevelRule::for_light(
                 &camera,
                 LightLens::Parallel {
@@ -1870,6 +1939,7 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             range,
             bias,
             rule.factor,
+            rule.bounds,
             rule.orthographic,
             rule.band,
             rule.p11,
@@ -1927,7 +1997,7 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "return bucket.value * scale * factor;",
         "return bucket.value * scale / bias;",
         "return radius * p11 / (bucket.value * bias);",
-        "let hide = 2.0 * s.radius * factor;",
+        "let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);",
         "append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);",
     ] {
         assert!(
@@ -2052,4 +2122,61 @@ fn a_shadow_view_picks_a_casters_level_in_its_own_texels() {
             .any(|&(indices, _)| indices == indices_of(&world, levels[0])),
         "a cascade draws the first lower level: {drawn:?}"
     );
+}
+
+/// The copies of the ball's base mesh and of its two lower levels that a frame draws on the WebGL2
+/// path, for the world of [`give_levels`] with the ball 2.5 m away. `extra` makes a view beside the
+/// camera's, from the camera, whose target a texture shows.
+fn levels_with(extra: impl FnOnce(Handle) -> Option<View>) -> [u32; 3] {
+    let mut world = cpu_world();
+    let [fine, coarse] = give_levels(&mut world, 0);
+    ball_at(&mut world, 2.5);
+    let camera = world.camera;
+    if let Some(view) = extra(camera) {
+        let settings = world.renderer.settings_mut();
+        let id = settings.add_view(view).unwrap();
+        settings
+            .textures_mut()
+            .create_pass(id.index() as u32, 64, 64, format::RGBA16_FLOAT)
+            .unwrap();
+    }
+    world.record(true);
+    let drawn = draws(&world);
+    [BALL, fine, coarse].map(|mesh| {
+        drawn
+            .iter()
+            .filter(|&&(indices, _)| indices == indices_of(&world, mesh))
+            .map(|&(_, copies)| copies)
+            .sum()
+    })
+}
+
+/// Level 1 switches in past 3.1 m at the canvas's 360 rows and past 1.6 m at half of them, and
+/// level 2 past 1.6 m at a tenth. So the ball 2.5 m away draws its base level in the camera's view,
+/// whatever another view does, and the level that its own rows ask for in the other view.
+#[test]
+fn a_mirror_and_a_scene_pass_pick_levels_in_their_own_pixels() {
+    assert_eq!(levels_with(|_| None), [1, 0, 0]);
+    let share = |halvings| ViewTarget {
+        whole: true,
+        halvings,
+        ..ViewTarget::default()
+    };
+    let sized = |width, height| ViewTarget {
+        size: Some((width, height)),
+        ..ViewTarget::default()
+    };
+    let floor = Mirror::new([0.0, 1.0, 0.0], [0.0, -0.6, 0.0]).unwrap();
+    for (target, drawn) in [
+        (share(0), [2, 0, 0]),
+        (share(1), [1, 1, 0]),
+        (share(2), [1, 1, 0]),
+        (sized(1280, 720), [2, 0, 0]),
+        (sized(64, 36), [1, 0, 1]),
+    ] {
+        let mirror = View::mirror(floor, Some(target.halvings), None).with_target(target);
+        assert_eq!(levels_with(|_| Some(mirror)), drawn, "a mirror: {target:?}");
+        let pass = |camera| Some(View::new(camera, LENS, u32::MAX).with_target(target));
+        assert_eq!(levels_with(pass), drawn, "a scene pass: {target:?}");
+    }
 }

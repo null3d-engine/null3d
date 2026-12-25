@@ -130,6 +130,7 @@ import {
 	skippedForImages,
 	skippedPath,
 } from './gpu-paths.ts';
+import { type HeadroomCheck, headroomProblems } from './headroom-check.ts';
 import { borrowedRun, type HarnessDirs, type ImageRun, imageProblems } from './images.ts';
 import { JITTER_TABLE_HEAD, jitterRows, saveJitterResult } from './jitter-checks.ts';
 import { type Ktx2Result, ktx2FormatsNote, ktx2Problems } from './ktx2-checks.ts';
@@ -142,7 +143,7 @@ import {
 	objectGrowthProblems,
 } from './object-growth.ts';
 import { type OcclusionS6Check, occlusionS6Plan, saveOcclusionS6Images } from './occlusion-s6.ts';
-import { fallbackSeconds, measuredSeconds } from './page-times.ts';
+import { pageTime } from './page-times.ts';
 import {
 	HEAVY_SPHERES,
 	heavyCheckProblems,
@@ -253,7 +254,7 @@ export type Check =
 	/** The fading-leaves page: whether the driver builds the plants' shader that cuts out and fades leaves. */
 	| { kind: 'fading-leaves'; tier: Tier }
 	| { kind: 'quality' }
-	/** The quality page with a scene too heavy for the GPU: the preset check lowers the preset. */
+	/** The quality page with a scene too heavy for the GPU: the calibration lowers the preset. */
 	| { kind: 'preset-check' }
 	/** A change of preset that needs a new pipeline draws no frame without it. */
 	| { kind: 'preset-change'; tier: Tier }
@@ -273,6 +274,8 @@ export type Check =
 			variant?: string;
 			/** A showcase scene's sustained run, which must hold its target frame rate. */
 			sustained?: true;
+			/** What a run from a stored calibration result must show of lasting headroom. */
+			headroom?: HeadroomCheck;
 	  }
 	/** The visual page of a benchmark scene: its shadow figures and frames, on one GPU path. */
 	| { kind: 'visual'; tier: Tier; scene: BenchScene }
@@ -463,6 +466,14 @@ export interface BenchSwitches {
 	 * page's row of the summary.
 	 */
 	variant?: string;
+	/**
+	 * The stored calibration result that a null3D page starts from: one at Low, written by the page,
+	 * or `kept`, the one that an earlier page of the same scene left. Its figures then say whether play
+	 * marked lasting headroom.
+	 */
+	stored?: 'low' | 'kept';
+	/** What the run from a stored result must show of lasting headroom. */
+	headroom?: HeadroomCheck;
 }
 
 /** The reflection pass's sizes that S1's `reflection` switch takes. */
@@ -476,7 +487,7 @@ export type ReflectionSize = 'quarter' | 'half' | 'full';
 export function benchItem(
 	id: string,
 	page: BenchPageKind,
-	{ seconds, n, jobs, capture, reflection, variant }: BenchSwitches = {},
+	{ seconds, n, jobs, capture, reflection, variant, stored, headroom }: BenchSwitches = {},
 	scene: BenchScene = 's1',
 ): PlanItem<Check> {
 	const switches = [
@@ -484,6 +495,7 @@ export function benchItem(
 			value === undefined ? [] : [`${name}=${value}`],
 		),
 		...(capture ? ['capture'] : []),
+		...(stored ? [`stored-preset=${stored}`] : []),
 		...(variant ? [variant] : []),
 	];
 	const tier = gpuApiOfPage(page);
@@ -499,6 +511,7 @@ export function benchItem(
 			...(jobs !== undefined && { jobs }),
 			...(reflection && { reflection }),
 			...(variant && { variant }),
+			...(headroom && { headroom }),
 		},
 	};
 }
@@ -1274,7 +1287,7 @@ const OVERLOAD_QUEUES = [undefined, 'off'] as const;
  * The GPU-bound page on each GPU path, in the default thread mode, with each ?queue= setting. The
  * run's summary gives, for each, the presented and completed rates at the load that overloaded the
  * GPU, and the frames that waited on the GPU. Then the quality page with the GPU-bound scene, which
- * the preset check must find too heavy for the preset that the engine chose.
+ * the calibration must find too heavy for the preset that the engine chose.
  */
 export function overloadPlan(): PlanItem<Check>[] {
 	return [
@@ -2839,6 +2852,187 @@ export function skywayStallPlan(): PlanItem<Check>[] {
 	];
 }
 
+/** Fresh loads of each GPU path in the calibration plan, unless the plan names another number. */
+const CALIBRATION_RUNS = 3;
+/** How long a load of the calibration plan may take: Creek's load on a weak phone included. */
+const CALIBRATION_TIMEOUT_SECONDS = 540;
+
+/** The seconds of the plain reading that each calibration page takes of the preset that runs. */
+const PLAIN_SECONDS = 5;
+
+/**
+ * The target of the calibration loads near the pass line. On the Pixel 9 with core WebGPU, Creek
+ * draws Low far above its pass line, Medium a few per cent above it and High below it, so a climb
+ * shows whether short rounds tell a preset that only just holds from one that misses.
+ */
+const NEAR_LINE_FPS = 9;
+
+/**
+ * The warm-up and the measured seconds of a run from a stored result: play twice as long as the
+ * stretch of lasting headroom that marks a result. The governor's climb back to the top at the start
+ * and a restart of the stretch late in play then still leave time for a mark.
+ */
+const HEADROOM_SECONDS = 30;
+
+/**
+ * The seconds that Creek plays from a stored result at Low once its scene settled: twice the
+ * stretch of lasting headroom, as for the phone town.
+ */
+const CREEK_PLAY_SECONDS = 60;
+
+/**
+ * The switches of a light page, where Low leaves clear headroom on a phone: the phone town at a
+ * quarter of its pixels.
+ */
+const LIGHT_SWITCHES = 'maxPixelRatio=0.5';
+
+/**
+ * The calibration of Creek's first run on each GPU path, for D-489: each load is a cold load of the
+ * page's production build, with fresh shaders and a fresh calibration, as a first visit is. It reports
+ * the first frame, when the calibration began and ended, each switch and the preset that it chose, on
+ * core WebGPU, in compatibility mode and on WebGL2. Each load then reads the chosen preset plainly once
+ * the scene settled. Low and Medium fixed by the address, with the governor off, give the plain rates
+ * that the calibration's rounds should match. Loads on core WebGPU with a target near the pass line
+ * of a phone's presets show whether its rounds tell them apart, which the runner selects by name for
+ * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 60 s of play,
+ * and then at Medium with the governor off: the run fails when the mark and Medium's rate disagree.
+ * The town at a quarter of its pixels, where Low leaves clear headroom, must set the mark, and the
+ * start after it must find that marked result stored and calibrate again from Low. Creek starts from
+ * a stored result at Low on core WebGPU and on WebGL2, plays once its scene settled, and the next
+ * start reports the preset that it then runs: a Galaxy S24+ whose owner saw Creek stay at Low,
+ * though Medium held, is the case. The capabilities page comes first, so a device without core
+ * WebGPU skips that path.
+ */
+export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
+	return [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...Array.from({ length: runs }, (_, k) =>
+			pageItem(
+				`calibration-creek-near-line-webgpu-${k + 1}`,
+				'demo-calibration',
+				{ kind: 'probe', tier: 'webgpu' },
+				{
+					switches: [
+						'gpu=webgpu',
+						'demo=creek',
+						'check=fresh',
+						'shaders=fresh',
+						`target-fps=${NEAR_LINE_FPS}`,
+						`measure=${PLAIN_SECONDS}`,
+					],
+					timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+					load: { kind: 'cold', key: runnerKey(`calibration-near-line-webgpu-${k + 1}`) },
+				},
+			),
+		),
+		...(['webgpu', 'compat', 'webgl2'] as const).flatMap((path) =>
+			Array.from({ length: runs }, (_, k) =>
+				pageItem(
+					`calibration-creek-${path}-${k + 1}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path === 'webgl2' ? 'webgl2' : 'webgpu' },
+					{
+						switches: [
+							`gpu=${path}`,
+							'demo=creek',
+							'check=fresh',
+							'shaders=fresh',
+							`measure=${PLAIN_SECONDS}`,
+						],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key: runnerKey(`calibration-${path}-${k + 1}`) },
+					},
+				),
+			),
+		),
+		...(['webgpu', 'webgl2'] as const).flatMap((path) =>
+			(['low', 'medium'] as const).map((preset) =>
+				pageItem(
+					`calibration-creek-fixed-${preset}-${path}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path },
+					{
+						switches: [
+							`gpu=${path}`,
+							'demo=creek',
+							`preset=${preset}`,
+							'governor=off',
+							'render-scale=1',
+							`measure=${PLAIN_SECONDS}`,
+						],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key: runnerKey(`calibration-fixed-${preset}-${path}`) },
+					},
+				),
+			),
+		),
+		...(['webgpu', 'webgl2'] as const).flatMap((path) => {
+			const key = runnerKey(`calibration-creek-stored-${path}`);
+			const switches = [`gpu=${path}`, 'demo=creek', `storage=stored-${path}`];
+			return [
+				pageItem(
+					`calibration-creek-stored-low-${path}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path },
+					{
+						switches: [...switches, 'stored-preset=low', `play=${CREEK_PLAY_SECONDS}`],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key },
+					},
+				),
+				pageItem(
+					`calibration-creek-stored-next-${path}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path },
+					{
+						switches: [...switches, `measure=${PLAIN_SECONDS}`],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'warm', key },
+					},
+				),
+			];
+		}),
+		...(['null3d-webgpu', 'null3d-webgl2'] as const).flatMap((page) => {
+			const low = `calibration-headroom-s4-${page}`;
+			return [
+				benchItem(low, page, { seconds: HEADROOM_SECONDS, stored: 'low' }, 's4'),
+				benchItem(
+					`calibration-headroom-s4-medium-${page}`,
+					page,
+					{
+						seconds: PLAIN_SECONDS,
+						variant: 'preset=medium&governor=off',
+						headroom: { kind: 'agrees', with: low },
+					},
+					's4',
+				),
+				benchItem(
+					`calibration-headroom-light-${page}`,
+					page,
+					{
+						seconds: HEADROOM_SECONDS,
+						variant: LIGHT_SWITCHES,
+						stored: 'low',
+						headroom: { kind: 'marks' },
+					},
+					's4',
+				),
+				benchItem(
+					`calibration-headroom-light-next-${page}`,
+					page,
+					{
+						seconds: PLAIN_SECONDS,
+						variant: LIGHT_SWITCHES,
+						stored: 'kept',
+						headroom: { kind: 'recalibrates' },
+					},
+					's4',
+				),
+			];
+		}),
+	];
+}
+
 /** The showcase demos that the demos plan measures. */
 const MEASURED_DEMOS = ['skyway', 'island', 'showroom'] as const;
 
@@ -3400,7 +3594,7 @@ const SOAK_START_SECONDS = 180;
 /**
  * The soak and recovery test. First the scene page loses its GPU on purpose in each thread mode on
  * each GPU path, and must draw the whole scene again on a new device. Each run fixes its preset,
- * because the image it compares is drawn in hold mode, which skips the start-up preset check: a slow
+ * because the image it compares is drawn in hold mode, which skips the start-up calibration: a slow
  * device that lowered the preset would draw other anti-aliasing and fail the picture. Then each of
  * `scenes` plays for `minutes` on each GPU path, from the benchmark pages' production build,
  * measured once a minute: the run's summary gives the GPU losses that the engine recovered from, the
@@ -3467,8 +3661,8 @@ export function warmUpSketches(): { scene: string; sketch: string }[] {
 
 /**
  * The warm-up time test: each benchmark scene and each demo starts on each GPU path, first as on a
- * first visit, with fresh shaders that the browser must compile and a preset check that measures
- * again. Then it starts with the shaders as they ship and the stored preset check, the last time
+ * first visit, with fresh shaders that the browser must compile and a calibration that measures
+ * again. Then it starts with the shaders as they ship and the stored calibration, the last time
  * reusing what the browser compiled. Each load reports how long the pipelines held up the first
  * frame, and how long the first frame took to show.
  */
@@ -3619,6 +3813,48 @@ export const recordPlan = (): PlanItem<Check>[] => [
 	},
 ];
 
+/**
+ * Creek's first and repeat visits on WebGPU, for D-489: each first visit is a cold load with fresh
+ * shaders and a fresh calibration, and the repeat visit after it loads the same address again, as a
+ * player's return does. It takes the files from the browser's cache, and the notes that the first
+ * visit stored under the page's address, its calibration's result and its builds' stalls among them.
+ * The page reports the first frame, the calibration's start and end, and when the scene settled,
+ * where a loading overlay leaves.
+ */
+export function calibrationVisitsPlan({
+	runs = CALIBRATION_RUNS,
+}: PlanSettings = {}): PlanItem<Check>[] {
+	return [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...Array.from({ length: runs }, (_, k) => {
+			const key = runnerKey(`calibration-visit-${k + 1}`);
+			const switches = ['gpu=webgpu', 'demo=creek', `storage=visit-${k + 1}`];
+			return [
+				pageItem(
+					`calibration-visit-first-${k + 1}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: 'webgpu' },
+					{
+						switches: [...switches, 'check=fresh', 'shaders=fresh'],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key },
+					},
+				),
+				pageItem(
+					`calibration-visit-repeat-${k + 1}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: 'webgpu' },
+					{
+						switches,
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key },
+					},
+				),
+			];
+		}).flat(),
+	];
+}
+
 export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanItem<Check>[]>> = {
 	record: recordPlan,
 	checks: checksPlan,
@@ -3668,6 +3904,8 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	sky: skyPlan,
 	aurora: auroraPlan,
 	demos: demosPlan,
+	calibration: calibrationPlan,
+	'calibration-visits': calibrationVisitsPlan,
 	'showroom-shadow': showroomShadowPlan,
 	'showroom-fps': showroomFpsPlan,
 	skyway: skywayPlan,
@@ -3928,36 +4166,15 @@ export function itemsTogether(item: PlanItem<Check>): string[] {
 	return itemsNeeded(item.check);
 }
 
-/**
- * About how long the slow pages of the checks plan take in Safari on CI's Mac, for pages that the
- * measured table (`page-times.ts`) does not hold yet. The shaders page's parts grow with the shader
- * set: a shard's parts take 122 and 143 seconds, each compiled first in its shard (run
- * 39291513923). The WebGPU pages of the same names skip there.
- */
-const SLOW_PAGE_SECONDS: readonly (readonly [RegExp, number])[] = [
-	[/^shaders-/, 120],
-	[/^image-compare-battle-(null3d|threejs)-webgl2$/, 25],
-	[/^image-demo-creek-webgl2-/, 22],
-	[/restarts/, 20],
-];
-
-/** The mean time of every other page, for a browser that the measured table does not hold. */
+/** The time that every page counts in a browser whose pages CI does not time, in seconds. */
 const PAGE_SECONDS = 2.5;
 
 /**
- * About how long a page takes in `browser` on CI, by which the shards split a plan: its measured
- * time when it is a slow page there, else the rules above for a page new to the table, else the
- * time of the browser's other pages. In run 40046196327 the rules alone modelled Safari's shards
- * at 2.0 to 9.4 minutes, where their pages took up to 12.6, and every Firefox shard at about 17,
- * where they took 6.1 to 11.4. With the measured table, the split models both at about 9.
+ * About how long a page takes in `browser` on CI, by which the shards split a plan
+ * (`page-times.ts`).
  */
 export function expectedSeconds({ id }: { id: string }, browser = 'Safari'): number {
-	return (
-		measuredSeconds(id, browser) ??
-		SLOW_PAGE_SECONDS.find(([pattern]) => pattern.test(id))?.[1] ??
-		fallbackSeconds(browser) ??
-		PAGE_SECONDS
-	);
+	return pageTime(id, browser)?.seconds ?? PAGE_SECONDS;
 }
 
 /**
@@ -4595,6 +4812,9 @@ export function judge(
 				...(frames > 0 && !timed ? ['the run recorded no CPU time'] : []),
 				...(jobs ? [jobs] : []),
 				...(frames > 0 && check.sustained ? sustainedProblems(result) : []),
+				...(frames > 0 && check.headroom
+					? headroomProblems(check.headroom, result, (id) => context?.resultOf(id))
+					: []),
 			];
 		}
 		case 'hold':
@@ -4781,12 +5001,12 @@ interface QualityResult {
 	hints: DeviceHints;
 }
 
-/** The preset that the engine chose from the device, before the preset check could lower it. */
+/** The preset that the engine chose from the device, before the calibration could lower it. */
 const chosenPreset = ({ mode }: QualityResult) => mode.presetCheck?.from ?? mode.preset;
 
 /**
  * Checks that the engine chose the preset that the chooser gives for the device hints and the GPU
- * path it reported, and notes the preset, the hints and what the preset check measured, so each
+ * path it reported, and notes the preset, the hints and what the calibration measured, so each
  * device's choice is on record.
  */
 function qualityProblems(result: QualityResult, context?: JudgeContext): string[] {
@@ -4795,8 +5015,8 @@ function qualityProblems(result: QualityResult, context?: JudgeContext): string[
 	const expected = choosePreset({ wanted: 'auto', hints, crashedStarts: mode.crashedStarts }, tier);
 	const memory = hints.deviceMemoryGB === null ? 'no memory reading' : `${hints.deviceMemoryGB} GB`;
 	const check = mode.presetCheck
-		? `the preset check measured ${mode.presetCheck.rounds.map(roundText).join(', then ')}, against a target of ${mode.presetCheck.targetFps}`
-		: 'no preset check';
+		? `the calibration measured ${mode.presetCheck.rounds.map(roundText).join(', then ')}, against a target of ${mode.presetCheck.targetFps}`
+		: 'no calibration';
 	context?.note?.(
 		`quality preset ${chosen} on ${tier} for a ${deviceKind(hints)} (${hints.coarsePointer ? 'coarse' : 'fine'} pointer, smaller screen edge ${hints.screenMinEdge} px, ${memory}, ${mode.crashedStarts} crashed starts); ${check}; ${mode.preset} runs`,
 	);
@@ -5231,7 +5451,7 @@ export function tabMemorySummary(
 }
 
 /**
- * The soaks as a Markdown table: for each scene on each GPU path, the preset that ran and what the preset check
+ * The soaks as a Markdown table: for each scene on each GPU path, the preset that ran and what the calibration
  * measured, the minutes measured, the GPU losses that the engine recovered from and when, the
  * median and lowest frame rates of a minute, the growth of the WebAssembly memory, and the
  * engine's failures. Undefined when the plan has no soaks.

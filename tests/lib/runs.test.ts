@@ -14,6 +14,7 @@ import {
 	loadsPrebuilt,
 	parseArgs,
 	planItems,
+	planShards,
 	QuietRecovery,
 	summaryLine,
 } from '../real-browsers.ts';
@@ -70,7 +71,7 @@ import {
 	repeatItems,
 	rerunsInNewTab,
 	runName,
-	shardItems,
+	splitItems,
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
@@ -396,6 +397,26 @@ describe('waitForRunners', () => {
 		});
 	});
 
+	it('runs a page once more in a new runner page, in any browser, when its sketch module did not arrive', () => {
+		const url = 'https://bs-local.com:7174/__null3d/load/cold/k/assets/demo/sketch-BGh1mHOA.js';
+		const hint =
+			"Pass the sketch as new URL('./sketch.ts', import.meta.url), so that the bundler ships the module and the engine finds it.";
+		// The cloud iPhone 17 failed two visits so in run 20261224-054633-calibration-visits.
+		const safari = `E1410: the sketch module ${url} did not load: Importing a module script failed. ${hint}`;
+		const firefox = `E1410: the sketch module ${url} did not load: error loading dynamically imported module: ${url}. ${hint}`;
+		const chrome = `E1410: the sketch module ${url} did not load: Failed to fetch dynamically imported module: ${url}. ${hint}`;
+		for (const browser of ['Firefox', 'Chrome', 'Safari'])
+			for (const problem of [safari, firefox, chrome])
+				expect(rerunsInNewTab(browser, ['another problem', problem])).toBe(true);
+		// A sketch module whose own code threw would throw again in a new runner page.
+		expect(
+			rerunsInNewTab('Chrome', [
+				`E1410: the sketch module ${url} did not load: TypeError: setup is not a function. ${hint}`,
+			]),
+		).toBe(false);
+		expect(unloadedModule([safari])).toEqual({ url });
+	});
+
 	it('runs a page once more in a new runner page on iOS, whatever the browser is called', () => {
 		// Chromium on iOS names itself Chrome, but its memory is WebKit's.
 		const iphone = {
@@ -679,7 +700,7 @@ describe('QuietRecovery', () => {
 	});
 });
 
-describe('shardItems', () => {
+describe('splitItems', () => {
 	/** A plan item whose check lists the items it needs. */
 	const item = (id: string, needs: string[] = []) => ({
 		id,
@@ -693,12 +714,21 @@ describe('shardItems', () => {
 		index: number,
 		count: number,
 		seconds: (planItem: { id: string }) => number = () => 1,
-	) => shardItems(plan, { index, count }, needsOf, seconds).map(({ id }) => id);
+	) => splitItems(plan, count, needsOf, seconds)[index - 1]?.map(({ id }) => id);
 
 	it('reads a shard written as <i>/<n>', () => {
 		expect(readShard('2/3')).toEqual({ index: 2, count: 3 });
 		for (const text of ['0/2', '3/2', '1', '1/2/3', 'a/b', undefined])
 			expect(readShard(text)).toBeNull();
+	});
+
+	it('refuses an item whose time is not above 0, by name', () => {
+		const plan = ['a', 'b'].map((id) => item(id));
+		for (const time of [0, -1, Number.NaN, undefined, '3'] as number[])
+			for (const count of [1, 2])
+				expect(() => shardIds(plan, 1, count, ({ id }) => (id === 'b' ? time : 1))).toThrow(
+					'the page b counts',
+				);
 	});
 
 	it('deals the items out evenly, in the order of the plan', () => {
@@ -911,28 +941,35 @@ describe('the checks plan', () => {
 		};
 		expect(judge(quality.check, result('medium'), NONE_MISSING, context)).toEqual([]);
 		expect(notes).toEqual([
-			'quality preset medium on webgpu for a tablet (coarse pointer, smaller screen edge 834 px, no memory reading, 0 crashed starts); the preset check measured medium at 60 frames per second, against a target of 60; medium runs',
+			'quality preset medium on webgpu for a tablet (coarse pointer, smaller screen edge 834 px, no memory reading, 0 crashed starts); the calibration measured medium at 60 frames per second, against a target of 60; medium runs',
 		]);
 		expect(judge(quality.check, result('high'), NONE_MISSING, context)).toEqual([
 			'the engine chose the high preset, where the chooser gives medium',
 		]);
 
-		// The heavy scene's page: the check must lower the chosen preset.
+		// The heavy scene's page: the calibration must lower the chosen preset.
 		const heavy = overloadPlan().find((item) => item.id === 'preset-check');
-		if (!heavy) throw new Error('the plan lacks the preset check page');
+		if (!heavy) throw new Error('the plan lacks the calibration page');
 		expect(heavy.path).toBe('/tests/pages/quality.html?spheres=32768&check=fresh');
 		const lowered = result('medium', [round('medium', 20), round('low', 25)]);
 		expect(judge(heavy.check, lowered, NONE_MISSING, context)).toEqual([]);
 		expect(judge(heavy.check, result('medium'), NONE_MISSING, context)).toEqual([
-			'the check kept medium without trying a lighter preset',
+			'the calibration kept medium without trying a lighter preset',
 		]);
-		// A phone starts at Low, which the engine does not check.
+		// A phone starts at Low, where a calibration that misses twice stays.
 		const phone = {
-			...result('low'),
-			mode: { preset: 'low', presetCheck: null, crashedStarts: 0 },
+			...result('low', [round('low', 20), round('low', 21)]),
 			hints: { ...tablet, screenMinEdge: 412 },
 		};
 		expect(judge(heavy.check, phone, NONE_MISSING, context)).toEqual([]);
+		expect(
+			judge(
+				heavy.check,
+				{ ...phone, mode: { ...phone.mode, presetCheck: null } },
+				NONE_MISSING,
+				context,
+			),
+		).toEqual(['the engine did not calibrate the preset it chose']);
 	});
 
 	it("checks the stats overlay and the sketch's frame figures on both GPU paths", () => {
@@ -1095,14 +1132,10 @@ describe('the checks plan', () => {
 		]);
 	});
 
-	/** The checks plan's shards in CI's Safari, as `--shard <i>/<count>` gives each. */
+	/** The checks plan's shards in CI's Safari. */
 	const shardsOf = (count: number, extra: readonly string[] = []) =>
-		Array.from(
-			{ length: count },
-			(_, i) =>
-				planItems(
-					parseArgs(['--shaders', 'sampled', ...extra, '--shard', `${i + 1}/${count}`, 'Safari']),
-				) ?? [],
+		(planShards(parseArgs(['--shaders', 'sampled', ...extra, 'Safari']), count) ?? []).map(
+			(shard) => shard ?? [],
 		);
 	const sampled = checksPlan({ shaders: 'sampled' });
 	const secondsOf = (shard: { id: string }[]) =>
@@ -1114,6 +1147,17 @@ describe('the checks plan', () => {
 		for (const count of [2, 3, 4, 5]) {
 			const shards = shardsOf(count);
 			for (const shard of shards) expect(shard[0]?.id).toBe('capabilities');
+			// A job asks for its own shard by number, and gets the same items.
+			for (const [at, shard] of shards.entries()) {
+				const asked = parseArgs([
+					'--shaders',
+					'sampled',
+					'--shard',
+					`${at + 1}/${count}`,
+					'Safari',
+				]);
+				expect(planItems(asked)).toEqual(shard);
+			}
 			const once = [shards[0] ?? [], ...shards.slice(1).map((shard) => shard.slice(1))];
 			expect(ids(once.flat())).toEqual(ids(sampled));
 			// The longest group is the shaders page's parts; each later shard adds the capabilities
@@ -1154,7 +1198,7 @@ describe('the checks plan', () => {
 		return end < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + end);
 	};
 
-	it("keeps each of CI's shards at or under 10 minutes of pages in Safari and in Firefox", () => {
+	it("splits CI's shards under 10 minutes of pages in Safari and in Firefox, each page in one", () => {
 		// The real-browser job's own lines: other jobs have shard lists of their own. Its shards
 		// leave out the pages of the prebuilt job.
 		const job = workflowJob('real-browsers');
@@ -1173,17 +1217,31 @@ describe('the checks plan', () => {
 		const count = shardCount('real-browsers');
 		const firefoxCount = shardCount('real-browsers-firefox');
 		expect(firefoxCount).toBeGreaterThan(0);
-		const minutes = shardsOf(count, ['--prebuilt', 'none']).map((shard) => secondsOf(shard) / 60);
+		const safari = shardsOf(count, ['--prebuilt', 'none']);
+		const minutes = safari.map((shard) => secondsOf(shard) / 60);
 		expect(Math.max(...minutes)).toBeLessThanOrEqual(10);
 		// Firefox compiles every build of the shaders page, by its own measured times.
-		const firefox = Array.from(
-			{ length: firefoxCount },
-			(_, i) =>
-				planItems(
-					parseArgs(['--prebuilt', 'none', '--shard', `${i + 1}/${firefoxCount}`, 'Firefox']),
-				) ?? [],
-		).map((shard) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60);
-		expect(Math.max(...firefox)).toBeLessThanOrEqual(10);
+		const firefox = (
+			planShards(parseArgs(['--prebuilt', 'none', 'Firefox']), firefoxCount) ?? []
+		).map((shard = []) => shard);
+		const firefoxMinutes = firefox.map(
+			(shard) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60,
+		);
+		expect(Math.max(...firefoxMinutes)).toBeLessThanOrEqual(10);
+		// Each page runs in one of its browser's shards, and in no other. The capabilities page starts
+		// them all.
+		for (const [shards, all] of [
+			[safari, sampled],
+			[firefox, checksPlan({ shaders: 'all' })],
+		] as const) {
+			const ran = shards.flat().map(({ id }) => id);
+			const due = all.filter((item) => !loadsPrebuilt(item)).map(({ id }) => id);
+			const repeats = Array.from({ length: shards.length - 1 }, () => 'capabilities');
+			expect(ran.sort()).toEqual([...due, ...repeats].sort());
+			// No shard holds the pages that a browser skips today and may draw tomorrow.
+			const most = Math.max(...shards.map((shard) => shard.length));
+			expect(most).toBeLessThan((4 * ran.length) / shards.length);
+		}
 	});
 
 	it("runs every page that loads the load pages job's builds in CI's prebuilt shard, and no other", () => {

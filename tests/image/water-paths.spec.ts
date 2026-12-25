@@ -80,3 +80,16 @@ test('a stone on the edge opens a gap in the falling water below it', async ({ p
 	// The rest of the fall, far below the stones, stays as it is.
 	expect(apart(whole, parted, [380, 520, 580, 540], 24)).toBeLessThan(0.1);
 });
+
+test('the front of a fall covers its back, with no squares where the two sides take turns', async ({
+	page,
+}) => {
+	test.setTimeout(240_000);
+	// Two draws lay the near side of the column over the far side from anywhere. One draw follows the
+	// order of the mesh's triangles, and the two sides then take turns on top.
+	const fall = await draw(page, 'webgpu', 'waterfall-sketch.ts?view=near&spray=0');
+	const two = await draw(page, 'webgpu', 'waterfall-sketch.ts?view=near&spray=0&sides=two');
+	const share = apart(fall, two, [0, 0, WIDTH, HEIGHT], 6);
+	console.log(`a fall and its two sides in two draws: ${(share * 100).toFixed(2)}% apart`);
+	expect(share).toBeLessThan(0.002);
+});

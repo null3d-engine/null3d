@@ -3,6 +3,7 @@
 // straight place and the place where light that bends at the surface puts it, so the bend is near zero
 // at the waterline and never larger than the stripe's own depth asks. A ball under water that finds its
 // bed in the picture's depth must also show each band once, from above and from low over the water.
+// The water's color belongs to what the view shows there: a stone, or the bed.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -107,6 +108,89 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 		if (wrong.length > 0) console.log(`${tier}: ${wrong.join('; ')}`);
 		expect(wrong).toEqual([]);
 	});
+
+for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
+	test(`water takes one color over a sunken stone and a bare bed, whichever way it finds its bed, on ${tier}`, async ({
+		page,
+	}) => {
+		test.setTimeout(240_000);
+		const { x, z, top } = PILLARS[1];
+		const [column, row] = pixelOf(throughWater([x, top, z])).map(Math.round) as [number, number];
+		const places = [
+			{ name: 'the stone', query: '', at: [[column, row]] },
+			{
+				name: 'the bed from low over the water',
+				query: '&plain',
+				at: [-40, 0, 40].map((down) => [WIDTH / 2, HEIGHT / 2 + down]),
+			},
+		];
+		for (const { name, query, at } of places) {
+			const shape = await draw(page, tier, `?tint=shape${query}`);
+			const scene = await draw(page, tier, `?tint=scene${query}`);
+			for (const [left, down] of at as [number, number][]) {
+				const start = (down * WIDTH + left) * 4;
+				const [described, seen] = [shape, scene].map((picture) =>
+					Array.from(picture.subarray(start, start + 3)),
+				) as [number[], number[]];
+				console.log(`${tier}: ${name} at ${left},${down} is ${described} and ${seen}`);
+				for (const c of [0, 1, 2])
+					expect(Math.abs((described[c] as number) - (seen[c] as number))).toBeLessThan(6);
+			}
+		}
+	});
+
+/**
+ * The change of the share of light from one pixel to the next that marks a second image. A rough pixel
+ * on a ball's own rim blends with the bed, and changes it by about a third.
+ */
+const JUMP = 0.45;
+/** The views of the balls that color their water, and the meters over which the color takes hold. */
+const COLORED = [
+	{ name: 'from high over it', query: 'balls=high', clear: 1 },
+	{ name: 'from low over it', query: 'balls=low', clear: 1 },
+	{ name: "along a low view's whole way", query: 'balls=low&along', clear: 4 },
+] as const;
+
+for (const { name, query, clear } of COLORED)
+	for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
+		test(`water colors a ball evenly ${name}, on ${tier}`, async ({ page }) => {
+			test.setTimeout(240_000);
+			const bare = await draw(page, tier, `?${query}`);
+			const colored = await draw(page, tier, `?${query}&tint=scene&clear=${clear}`);
+			// The share of the ball's light that the water lets through changes little from one pixel to
+			// the next. A second image of the ball, in the color of the bed's depth, ends in a jump.
+			let columns = 0;
+			let worst = 0;
+			for (const { x } of BALLS) {
+				const middle = WIDTH / 2 + (x * HEIGHT) / 2 / Math.tan((FOV * Math.PI) / 360) / 4;
+				for (let beside = -50; beside <= 50; beside++) {
+					const column = Math.round(middle + beside);
+					let last = 0;
+					let above = 0;
+					let shown = 0;
+					let jump = 0;
+					let since = 0;
+					for (let y = 0; y < HEIGHT; y++) {
+						const at = (y * WIDTH + column) * 4;
+						const [red, blue] = [bare[at] as number, bare[at + 2] as number];
+						const flat = Math.abs(red - above) <= 3;
+						above = red;
+						since++;
+						if (red < 35 || blue > 40 || !flat || ++shown <= 6) continue;
+						const share = (colored[at] as number) / red;
+						if (last > 0 && since < 8) jump = Math.max(jump, Math.abs(share - last));
+						last = share;
+						since = 0;
+					}
+					worst = Math.max(worst, jump);
+					if (jump > JUMP) columns++;
+				}
+			}
+			console.log(
+				`${tier} ${query}: ${columns} columns with a jump, the largest ${worst.toFixed(3)}`,
+			);
+			expect(columns).toBeLessThan(10);
+		});
 
 for (const view of ['high', 'low'] as const)
 	for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
