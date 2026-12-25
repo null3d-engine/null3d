@@ -577,6 +577,11 @@ pub struct PipelineCache {
     created_in: Vec<u32>,
     /// The ids of created pipelines that the cache released, which the next list destroys.
     released: Vec<u32>,
+    /// The shader builds, by template and permutation, that the thread that draws cannot make, as
+    /// their file did not load. A pipeline of one draws nothing.
+    lost: Vec<(u32, u32)>,
+    /// True when a build was lost since [`Self::take_lost`] last looked.
+    more_lost: bool,
 }
 
 /// The template of a released key, which no pipeline has, so no key asks for it again.
@@ -676,7 +681,23 @@ impl PipelineCache {
     /// cuts keeps its samples, and a fragment hidden behind one that wrote pays no light. Only the
     /// WebGPU prepass takes it, whose pass keeps a color; a pair whose depth the prepass cannot
     /// draw the same way keeps out, as without `masked`.
+    ///
+    /// A pair whose builds for the prepass are lost keeps out of it, and shades at any depth.
     pub fn opaque_with(
+        &mut self,
+        key: DrawKey,
+        targets: PassTargets,
+        prepass: Prepass,
+        masked: bool,
+    ) -> (u32, u32) {
+        let (shading, depth) = self.after_prepass_with(key, targets, prepass, masked);
+        if depth != 0 && (self.lacks(shading) || self.lacks(depth)) {
+            return (self.id(key.in_pass(targets)), 0);
+        }
+        (shading, depth)
+    }
+
+    fn after_prepass_with(
         &mut self,
         key: DrawKey,
         targets: PassTargets,
@@ -765,15 +786,16 @@ impl PipelineCache {
     /// each frame waits for its pipelines, so every pipeline draws then. After that, a draw whose
     /// pipeline is still building, or waits for its shader file, draws nothing. A pass that must
     /// not draw nothing, such as one that writes the whole canvas, keeps to the pipelines it had
-    /// until its new ones are built.
+    /// until its new ones are built. A lost pipeline never draws, so such a pass stays off.
     pub fn built(&self, id: u32, pipelines_built: u32) -> bool {
         let index = id as usize - 1;
-        pipelines_built == 0
-            || (index < self.created
-                && self
-                    .created_in
-                    .get(index)
-                    .is_some_and(|&frame| built_by(frame, pipelines_built)))
+        !self.lacks(id)
+            && (pipelines_built == 0
+                || (index < self.created
+                    && self
+                        .created_in
+                        .get(index)
+                        .is_some_and(|&frame| built_by(frame, pipelines_built))))
     }
 
     /// True when a pipeline that the cache holds reads the frame's clock from the frame's values,
@@ -782,6 +804,41 @@ impl PipelineCache {
         self.keys
             .iter()
             .any(|key| key.template != RELEASED && reads_frame_clock(key.template))
+    }
+
+    /// Notes that the thread that draws can never build the pipeline `id`, nor another one of its
+    /// shader's build.
+    pub fn lose(&mut self, id: u32) {
+        let Some(key) = self.keys.get((id as usize).wrapping_sub(1)) else {
+            return;
+        };
+        let build = (key.template, key.permutation);
+        if key.template != RELEASED && !self.lost.contains(&build) {
+            self.lost.push(build);
+            self.more_lost = true;
+        }
+    }
+
+    /// True once after builds were lost, so that the layouts pick other pipelines.
+    pub fn take_lost(&mut self) -> bool {
+        std::mem::take(&mut self.more_lost)
+    }
+
+    /// True when any build is lost.
+    pub fn lacks_any(&self) -> bool {
+        !self.lost.is_empty()
+    }
+
+    /// True when the pipeline `id` can never draw, because its shader's build is lost.
+    pub fn lacks(&self, id: u32) -> bool {
+        self.keys
+            .get((id as usize).wrapping_sub(1))
+            .is_some_and(|key| self.lost.contains(&(key.template, key.permutation)))
+    }
+
+    /// True when no pipeline of `ids` still builds: each draws, by [`Self::built`], or is lost.
+    pub fn all_settled(&self, mut ids: impl Iterator<Item = u32>, pipelines_built: u32) -> bool {
+        ids.all(|id| self.lacks(id) || self.built(id, pipelines_built))
     }
 
     /// True when every pipeline of `ids` draws, by [`Self::built`].
@@ -816,6 +873,7 @@ impl PipelineCache {
     pub fn forget(&mut self) {
         self.created = 0;
         self.released.clear();
+        self.lost.clear();
     }
 }
 

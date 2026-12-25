@@ -234,7 +234,7 @@ class WebGL2SceneRenderer implements Renderer {
 	/** True while a pipeline is building, and while the context is lost, which builds nothing. */
 	get building(): boolean {
 		try {
-			return this.backend.building;
+			return this.frames.building;
 		} catch (error) {
 			this.lostDuring(error);
 			return true;

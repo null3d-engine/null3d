@@ -176,7 +176,7 @@ impl Skins {
     ) -> bool {
         let skinned = self.span.is_some();
         self.gate.open_when_built(skinned, pipelines_built, || {
-            pipelines.all_built(waiting, pipelines_built)
+            pipelines.all_settled(waiting, pipelines_built)
         })
     }
 

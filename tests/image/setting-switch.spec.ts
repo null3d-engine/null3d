@@ -1,9 +1,14 @@
 // Quality settings that swap the objects' shader builds during play, each both ways, on every GPU
 // tier that draws them: contact shadows and bounce light, which add the depth prepass, the prepass
 // itself, and the fade at the edges of a distance band. The shader files that a change asks for
-// come late, and no object may go missing meanwhile.
+// come late, and no object may go missing meanwhile. Where the files are gone for good, the scene
+// keeps its picture.
 import { test } from '@playwright/test';
-import { SWITCH_TEST_LIMIT_MS, switchWithFilesHeld } from '../lib/setting-switch.ts';
+import {
+	SWITCH_TEST_LIMIT_MS,
+	switchWithFilesGone,
+	switchWithFilesHeld,
+} from '../lib/setting-switch.ts';
 
 const PLAIN = { governor: false, contactShadowSteps: 0, bounceRays: 0, lodFade: false } as const;
 const TIERS = ['webgpu', 'compat', 'webgl2'] as const;
@@ -39,6 +44,10 @@ for (const { name, on, files, tiers, shows } of SETTINGS)
 		test(`objects keep drawing while ${name} turns on during play on ${tier}`, async ({ page }) => {
 			test.setTimeout(SWITCH_TEST_LIMIT_MS);
 			await switchWithFilesHeld(page, tier, { sketch, from: PLAIN, to: on, files, shows });
+		});
+		test(`the picture stays where the files of ${name} are gone on ${tier}`, async ({ page }) => {
+			test.setTimeout(SWITCH_TEST_LIMIT_MS);
+			await switchWithFilesGone(page, tier, { sketch, from: PLAIN, to: on, files });
 		});
 		test(`objects keep drawing while ${name} turns off during play on ${tier}`, async ({
 			page,

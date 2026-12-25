@@ -6729,7 +6729,7 @@ impl FrameGraph {
         arena: &mut UploadArena,
     ) -> Result<(), RecordError> {
         let screen = self.screen_draws();
-        let projection = match (screen, self.ssr.filter(|_| self.ssr_built)) {
+        let projection = match (screen, self.ssr.filter(|_| self.ssr_draws())) {
             (true, _) => self.projection,
             (false, Some(frame)) => frame.projection,
             (false, None) => return Ok(()),

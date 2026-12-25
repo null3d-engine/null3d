@@ -299,3 +299,18 @@ export const LowestTier = 84;
  * 0 while the newest frame recorded one.
  */
 export const FrameStopped = 85;
+/**
+ * The ids of render pipelines that can never be built, as their shader file did not load, as the
+ * thread that draws reports them, or 0 for a free place. The sketch thread takes each in the step
+ * that sees the frame's pipelines as built, and the core then draws those objects another way.
+ */
+export const PipelineLost0 = 86;
+export const PipelineLost1 = 87;
+export const PipelineLost2 = 88;
+export const PipelineLost3 = 89;
+export const PipelineLost4 = 90;
+export const PipelineLost5 = 91;
+export const PipelineLost6 = 92;
+export const PipelineLost7 = 93;
+/** How many more such pipelines the thread that draws holds, which found no free place. */
+export const PipelinesLostWaiting = 94;

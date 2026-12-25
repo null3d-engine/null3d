@@ -1993,19 +1993,16 @@ impl GpuDrivenRenderer {
             .set_bounce(settings.bounce_frame(input.canvas, input.scene, input.parity()));
         // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
         // builds, and the passes that fit them, until the layouts' new pipelines are built.
-        let coming = (self.layout.coming().iter())
-            .chain(self.casters.coming())
-            .chain(self.outlined.coming())
-            .chain(self.moving.coming())
-            .chain(self.scattering.coming())
-            .chain(self.tone.coming())
-            .copied();
+        let coming = self.layout.coming().iter().copied();
+        // The layouts pick other pipelines for the objects whose builds were lost.
+        let lost = self.pipelines.take_lost();
         let at_once = input.pipelines_built == 0 || !self.layout.built;
         let builds_switched = self.settings.step_switches(
             self.graph.wants_prepass(),
             self.graph.wants_surface_mask(),
             at_once,
-            || self.pipelines.all_built(coming, input.pipelines_built),
+            input.pipelines_built,
+            || !lost && self.pipelines.all_settled(coming, input.pipelines_built),
         );
         let switches = self.settings.switches();
         self.graph
@@ -2027,7 +2024,7 @@ impl GpuDrivenRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
-        let upload_everything = particles_changed
+        let objects_changed = particles_changed
             || clouds_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
@@ -2038,12 +2035,14 @@ impl GpuDrivenRenderer {
             || scatters != self.layouts_scattered
             || tones != self.layouts_toned
             || motion != self.layouts_moving
-            || builds_switched
+            || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
             || self.settings.feature_instances().readiness() != self.feature_readiness;
+        let upload_everything = objects_changed || builds_switched;
         if upload_everything {
+            self.settings.listed_builds(input.frame, !objects_changed);
             self.feature_readiness = self.settings.feature_instances().readiness();
             let limit = max_sources(self.config.storage_binding_bytes);
             // The direct path runs no cluster pass, so its layouts draw no tree.
@@ -4724,6 +4723,10 @@ impl FrameBuilder for GpuDrivenRenderer {
 
     fn gpu_frame_time(&mut self, frame: u32, micros: u32) {
         self.check.time(frame, micros);
+    }
+
+    fn pipeline_lost(&mut self, id: u32) {
+        self.pipelines.lose(id);
     }
 
     fn set_occlusion_read_slot(&mut self, slot: u32) {

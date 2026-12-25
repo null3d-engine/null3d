@@ -1271,6 +1271,7 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		replayFrom(backend, words, from);
 		expect(backend.counts.drawCalls).toBe(0);
 		expect(backend.counts.skippedDraws).toBe(2);
+		expect(backend.lostBuilds).toEqual([words[1] as number]);
 		// The report of a refused shader of the engine waits a moment for a loss that would explain it.
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		expect(reports).toEqual([
@@ -1650,6 +1651,7 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 		replayFrom(backend, words, from);
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(reports).toEqual([['engine template final, its pick build', G.PERMUTATION_BLOOM]]);
+		expect(backend.lostBuilds).toEqual([1]);
 	});
 
 	it('skips an engine pass whose shader the loaded set lacks, and reports the shader name', async () => {
@@ -1722,6 +1724,7 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 		replayGroup(backend, group);
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(apart).toEqual([group]);
+		expect(backend.lostBuilds).toEqual([]);
 		// The general report says that the engine draws without the shader, which is wrong here.
 		expect(reports).toEqual([]);
 		warn.mockRestore();
@@ -1780,6 +1783,7 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 		expect(backend.building).toBe(false);
 		replayFrom(backend, words, from);
 		expect(backend.counts.skippedDraws).toBe(1);
+		expect(backend.lostBuilds).toEqual([1]);
 		expect(reports).toEqual([
 			[
 				'engine template mesh lit',

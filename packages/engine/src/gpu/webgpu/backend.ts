@@ -265,6 +265,8 @@ export class WebGPUBackend {
 	private readonly images: ImageTable;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
+	/** The render pipelines that can never be built, by id, until the frame replay reports them. */
+	readonly lostBuilds: number[] = [];
 	private readonly ownsImages: boolean;
 	/** The sampler that mip levels read the level before them with. */
 	private mipSampler: GPUSampler | undefined;
@@ -1767,6 +1769,7 @@ export class WebGPUBackend {
 				: this.pipelines.describe(template, words[a + 2] as number);
 			reportMissingVariant(name, error.word);
 			if (joined) this.joins.failed(template, error);
+			else this.lostBuilds.push(words[a] as number);
 			return null;
 		}
 	}
@@ -1808,6 +1811,7 @@ export class WebGPUBackend {
 		if (compute) this.computePipelines[id] = null;
 		else this.renderPipelines[id] = null;
 		if (joined) this.joins.failed(template, error);
+		else if (!compute) this.lostBuilds.push(id);
 		return true;
 	}
 
@@ -1844,6 +1848,7 @@ export class WebGPUBackend {
 				this.builds--;
 				// A pipeline destroyed meanwhile is no loss.
 				if (this.renderPipelines[build.id] !== null) return;
+				this.lostBuilds.push(build.id);
 				const { name, reason, refused } = this.explain(error, build.template, build.permutation);
 				this.reportRefused(refusalText(name, reason), refused);
 			},
