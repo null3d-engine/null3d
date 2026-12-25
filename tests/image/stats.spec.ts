@@ -486,7 +486,7 @@ for (const gpu of ['webgpu', 'webgl2'])
 				readbacks: after.readbacks - before.readbacks,
 			};
 		};
-		// The engine's start-up preset check measures frames on its own, and on a slow GPU that
+		// The engine's start-up calibration measures frames on its own, and on a slow GPU that
 		// measurement still runs after the card is ready; the timer samples while any measurement
 		// runs, so the count waits for the first window that shows none.
 		let quiet = await counted();

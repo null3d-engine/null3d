@@ -4,8 +4,9 @@
 // layered clouds from the ground: a cumulus layer with towers, a storm tower's layer and a cirrus
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
 // spheres. `?mode=up` looks straight up at a layer about as deep as one step of the march, which
-// must draw whole. `?fog=full` adds fog that hides the background, and
-// `?layer=cover` an add-on's sky layer that covers the whole sky. The step count comes from the page's
+// must draw whole. `?fog=full` adds fog that hides the background, and `?layer=cover` an add-on's sky
+// layer that covers the whole sky. In `?mode=sky`, `?away=0.035` turns the camera from the sun and
+// puts the sun that high, and `?clear` leaves the clouds out. The step count comes from the page's
 // `?cloudSteps=` switch, which the manifest sets for each tier, so a GPU path whose preset stops at
 // Medium draws the tier too.
 import { type CloudLayers, defineFeature, defineSketch, timeOfDay } from '@null3d/engine';
@@ -13,10 +14,12 @@ import cover from './sky-layer-light.wgsl';
 
 const params = new URL(import.meta.url).searchParams;
 const mode = params.get('mode') ?? 'sky';
+/** The height of the sun behind the camera, as a share of its distance, or 0 for the usual sun ahead. */
+const away = Number(params.get('away') ?? 0);
 
 /** The sky that the tests draw: a low sun and a broken deck of cloud above the camera. */
 const SKY = {
-	sunPosition: [0.35, 0.22, -0.9] as [number, number, number],
+	sunPosition: [0.35, away || 0.22, -0.9] as [number, number, number],
 	turbidity: 6,
 	rayleigh: 2,
 	mieCoefficient: 0.005,
@@ -100,7 +103,7 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 			near: 0.1,
 			far: 100,
 			position: [0, 0, 0],
-			target: TARGETS[mode] ?? [0, 0.28, -1],
+			target: TARGETS[mode] ?? [0, 0.28, away ? 1 : -1],
 		}),
 	);
 	const layered = LAYERED[mode];
@@ -109,7 +112,11 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 	// `timeOfDay`, as the physical sky's own tests take them.
 	const day = physical ? timeOfDay('goldenHour', { heading: 2.2 }) : undefined;
 	const clouds = layered ? { ...layered, time: 1200 } : PHYSICAL_CLOUDS;
-	scene.setBackground(day ? { atmosphere: { ...day.atmosphere, ...clouds } } : { sky: SKY });
+	scene.setBackground(
+		day
+			? { atmosphere: { ...day.atmosphere, ...clouds } }
+			: { sky: params.has('clear') ? { ...SKY, cloudCoverage: 0 } : SKY },
+	);
 	// Fog that hides the whole background, whose color every cloud must then take.
 	if (params.get('fog') === 'full')
 		scene.setFog({ color: '#8fa3b8', density: 1, background: 1, sunGlow: 0 });

@@ -1566,12 +1566,16 @@ pub fn pipelines_replaced() {
     });
 }
 
-/// Says whether the page records its shader list: the frames then also ask for the pipelines that
-/// measured levels of detail fade with once the governor raises their threshold.
+/// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
+/// the governor raises their threshold, and draw nothing with them: while the page records its
+/// shader list, and after the first frame of a governed start whose builds do not stall its frames.
+/// A raise asks for them itself. A change builds the draw tables again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
-        e.renderer.settings_mut().set_lists_fades(lists);
+        if e.renderer.settings_mut().set_lists_fades(lists) {
+            e.structure_changed = true;
+        }
         0
     });
 }
@@ -4035,7 +4039,8 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 }
 
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
-// may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
+// may upload, the largest anisotropy, an upload of every waiting image in the next frame, or a
+// texture that a shader reads as a texture array.
 /// Changes one of the texture store's settings.
 #[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
@@ -4048,6 +4053,12 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
                 textures.set_memory_budget(u64::from(value) * 1024)
             }
             texture_option::KEEP_COPIES => textures.set_keep_copies(value != 0),
+            texture_option::READ_AS_ARRAY => {
+                match textures.read_as_array(Handle::from_raw(value)) {
+                    Ok(moved) => e.structure_changed |= moved,
+                    Err(error) => return texture_failure(error),
+                }
+            }
             _ => textures.upload_all_next_frame(),
         }
         0
@@ -6274,6 +6285,16 @@ pub fn set_physical_sky(on: bool) -> u32 {
 pub fn set_cloud_steps(steps: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_cloud_steps(steps);
+        0
+    })
+}
+
+/// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+/// that draw neither; else the first such frame frees them.
+#[wasm_bindgen(js_name = setKeepSkyTiers)]
+pub fn set_keep_sky_tiers(keep: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_keep_sky_tiers(keep);
         0
     })
 }

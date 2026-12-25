@@ -100,6 +100,19 @@ A test that compares two of its own frames rather than a reference, as `showcase
 
 A page that compares the live frames of two engines waits for the levels of detail that its meshes made in code plan on the job workers. Their levels arrive after a time that differs from engine to engine, so two engines can draw one view at different levels, and the frames differ with nothing else changed. A held frame waits for them already. A live page awaits each such mesh's `buildLevels()` before the frames that it compares. Without that wait, the GPU occlusion page, which compares the room with culling and without it, finds 900 to 1,350 differing pixels in its first views in about half of its runs, also with culling off on both sides.
 
+## Shaders that a run lacks
+
+A browser test that judges a picture runs with the full shader set, as CI does: no CI workflow names a shader list. A run with `NULL3D_SHADER_PERMUTATIONS` builds only the words of that list. The examples' list holds the words of the demos and the comparisons, not those of the test pages. The engine then draws without the pipelines that it has no shader for, and says so only on the console. The picture lacks an object, and nothing in it shows why.
+
+Every browser test therefore fails when a page of it logs such a message. The failure names the page, and the word or the shader file. Such a picture is no candidate, so `bun run images:review` does not offer it. The check of the consoles is in one place, `tests/lib/browser-test.js`. `tests/tsconfig.playwright.json` gives that module to each test file that imports `@playwright/test`, so a new test needs nothing of its own. The runner for Safari, Firefox and phones hears no console. There, each page gives the messages with its result (`tests/pages/lib/result.ts`), and `imageProblems` in `tests/lib/images.ts` fails the picture and saves nothing.
+
+Two cases need a line:
+
+- **A test that takes a shader away on purpose** names a part of the message. It imports `test` from `../lib/browser-test.js`, whose types hold the option: `test.use({ expectedLostDraws: ['0x00000124'] })`. Any other message still fails it, and so does a named message that does not come. A part that every message holds, such as an empty text, is refused.
+- **A test that starts a browser of its own** calls `lostDraws.watch(browser)` from the same module.
+
+Do not add a test page's word to `examples/shader-permutations.txt`, and do not record the test pages into it. The website ships that list, and each word that no demo draws with makes its download larger.
+
 ## The feature demos
 
 Each demo in `examples/` is a sketch that the examples page runs live and the manifest holds at one time. These rules keep the held frame and the live page in step:

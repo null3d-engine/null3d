@@ -5,7 +5,7 @@
 // warning: here that warning fails the test, as does a card that shows an error or lets the scene
 // show through.
 //
-// The page names the preset, as a returning visitor's stored preset check does: the check of a
+// The page names the preset, as a returning visitor's stored calibration does: the check of a
 // first visit holds back the frames that only load while the first view's textures upload, so a
 // start without a preset is not the start that most visits make.
 //
@@ -17,6 +17,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, expect, type Page, test } from '@playwright/test';
 import { DEMOS } from '../../examples/demos.ts';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
+import { lostDraws } from '../lib/browser-test.js';
 
 /** The preset that every demo starts at. */
 const PRESET = 'medium';
@@ -86,6 +87,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			// GPU, the browser that had shown the terrain demo on WebGL2 opened no new context for the
 			// next test in the same worker, which timed out before it started.
 			const browser = await chromium.launch({ ...launchOptions, headless });
+			lostDraws.watch(browser);
 			try {
 				const page = await browser.newPage({
 					baseURL,

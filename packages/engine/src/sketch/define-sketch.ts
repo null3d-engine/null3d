@@ -18,6 +18,7 @@ import type { Geometry, Materials } from '../scene/resources';
 import type { Scene } from '../scene/scene';
 import type { Textures } from '../scene/textures';
 import type { GpuState } from '../shared/gpu-state';
+import { IMPORT_RETRY_WAIT_MS } from '../shared/import-once-more';
 import { violationFor, watchPolicy } from '../shared/policy';
 import type { Input } from './input';
 import type { Quality } from './quality';
@@ -130,6 +131,9 @@ export interface SketchEngine {
 	 * for the setup. In hold mode and a replay, it resolves once the engine has stepped the sketch
 	 * to the last frame, which no later frame follows, so work that it starts never changes the
 	 * frames that those modes show. It never resolves when the engine stops first.
+	 *
+	 * Where work named with `settleAfter(work, { beforeFirstFrame: true })` holds the first frame
+	 * back, it resolves once the first frame's pipelines are built, and that frame does not show yet.
 	 */
 	readonly firstFrame: Promise<void>;
 	/**
@@ -167,11 +171,15 @@ export interface SketchEngine {
 	 *
 	 * A failure of work named before the scene settled also gives the calibration of a first run no
 	 * result, and the next start tries again, unless that calibration has already switched the
-	 * preset. A preset check or a calibration that measures holds the rejection of `engine.settled`
+	 * preset. A calibration that measures holds the rejection of `engine.settled`
 	 * until it ends. One that still waits for the scene to settle stops at the failure, with no
 	 * result.
+	 *
+	 * With `{ beforeFirstFrame: true }`, the work also holds the first frame back where the browser's
+	 * pipeline builds stall the frames, as Safari's do on a first visit (`SettleOptions`). Throws
+	 * E1213 in a development build for an option that it does not take.
 	 */
-	settleAfter(work: PromiseLike<unknown>): void;
+	settleAfter(work: PromiseLike<unknown>, options?: SettleOptions): void;
 	/**
 	 * Calls `handler` with `'lost'` as soon as the sketch's thread learns that the GPU went away,
 	 * and with `'ready'` once the GPU has finished the first frame after it, as
@@ -185,6 +193,33 @@ export interface SketchEngine {
 	 * function that removes the handler.
 	 */
 	onGpuChange(handler: (state: GpuState) => void): () => void;
+}
+
+/**
+ * The options of `ctx.engine.settleAfter(work, options)`.
+ *
+ * @category api/sketch
+ */
+export interface SettleOptions {
+	/**
+	 * True to hold the first frame back for the work and the pipeline builds that it starts, where
+	 * the browser's builds stall the frames. A probe while the first frame waits for its pipelines
+	 * finds such a stall, as an earlier start's note does. The sketch's `engine.firstFrame` then
+	 * resolves once the first frame's pipelines are built, and that frame does not show yet, so work
+	 * that waits for it, such as later downloads, starts behind the page's loading screen. The first
+	 * frame shows once no such work runs and, for a short quiet time, no pipeline builds, so a load
+	 * that creates pipelines just after the last build ended is still held. It shows 45 seconds after
+	 * the first frame's pipelines are built whatever still runs. Mark the work whose builds would
+	 * freeze play on a phone, such as models that join after the first frame. While a mark holds the
+	 * first frame where builds stall, the engine also starts downloading its glTF loader, its KTX2
+	 * transcoder and the sketch's custom materials, so models that load after the first frame find
+	 * them. The transcoder compiles once the first frame's pipelines are built. A mark counts while
+	 * the first frame is held, after the sketch's `engine.firstFrame` resolved too, and a new setup
+	 * of `engine.swapScene` starts with no mark. A development build warns of a mark made once the
+	 * first frame has shown. Elsewhere, and for work that does not set it, the first frame shows as
+	 * soon as its pipelines are built.
+	 */
+	beforeFirstFrame?: boolean;
 }
 
 /**
@@ -322,8 +357,8 @@ export interface SketchOptions {
 	/**
 	 * True when the sketch starts the calibration of a first run itself, with
 	 * `ctx.quality.calibrate()`. A game that opens with a menu sets it: the engine would otherwise
-	 * measure the menu, which is lighter than play. It has no effect on a page whose `presetCheck`
-	 * is not `first-run`. The default is false.
+	 * measure the menu, which is lighter than play. It has no effect on a page that fixes the
+	 * preset. The default is false.
 	 */
 	calibrateOnCall?: boolean;
 	/**
@@ -410,9 +445,6 @@ function isSketchDefinition(value: unknown): value is SketchDefinition {
 /** The directives that can block a module's download. */
 const SCRIPT_DIRECTIVES = /^(script-src|worker-src|default-src)/;
 
-/** How long the loader waits before it imports a sketch module that did not load once more, in ms. */
-const RETRY_WAIT_MS = 500;
-
 /** The query parameter that gives a sketch module a fresh address for its second import. */
 const RETRY_PARAM = 'null3d-retry';
 
@@ -475,7 +507,7 @@ async function importAgain(
 	url: string,
 	first: unknown,
 	load: ModuleImport,
-	{ step, retryWaitMs = RETRY_WAIT_MS }: SketchLoadOptions,
+	{ step, retryWaitMs = IMPORT_RETRY_WAIT_MS }: SketchLoadOptions,
 ): Promise<{ default?: unknown }> {
 	const reason = reasonOf(first);
 	const failed = (e: unknown) =>
