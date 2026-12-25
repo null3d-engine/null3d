@@ -31,7 +31,7 @@
 import { DEV } from '../errors/checks';
 import * as Slot from '../shared/slot';
 import type { HdrLightFacts } from './presets';
-import type { SceneComposition } from './scene-composition';
+import { type ComposedScene, followComposition, type SceneComposition } from './scene-composition';
 
 /** One frame's measure of the bounce light, as the GPU counts it on the screen texture's grid. */
 export interface BounceMeasure {
@@ -122,8 +122,8 @@ export interface LitLight {
 	readonly colorSteps: number;
 }
 
-/** The scene that a verdict follows. */
-export interface FollowedScene {
+/** The scene that a verdict follows, with the objects and batches that come and go. */
+export interface FollowedScene extends ComposedScene {
 	/** The changes so far of what lights the scene. */
 	readonly lightFacts: number;
 	/** The lights that give light. */
@@ -133,8 +133,6 @@ export interface FollowedScene {
 	readonly litBackground: unknown;
 	/** The install of the sky layer that draws, or 0 for none. */
 	readonly skyLayerKey: number;
-	/** The scene's changes as a whole. */
-	readonly composition: SceneComposition;
 }
 
 /** Mixes `seed` into a 32-bit key. */
@@ -224,6 +222,8 @@ export interface HeldRoundHost {
 	stopped(): boolean;
 	/** Records one more frame at the held frame's time, and returns its number. */
 	frame(): number;
+	/** Reports a failure of the rounds, which leave the held frames as they stand. */
+	report(error: unknown): void;
 }
 
 /**
@@ -471,13 +471,17 @@ export class BounceFollower {
 	private estimating = false;
 	/** True once those frames have drawn long enough on the 8-bit path for its pipelines to build. */
 	private estimateCounts = false;
+	/** The objects and batches that come and go, which find a change of the scene as a whole. */
+	private readonly composition: SceneComposition;
 
 	constructor(
 		private readonly scene: FollowedScene,
 		private readonly core: FollowedCore,
 		private readonly slots: Int32Array,
 		private readonly values: FollowedValues,
-	) {}
+	) {
+		this.composition = followComposition(scene);
+	}
 
 	/**
 	 * True while the canvas may still move between HDR color and the 8-bit path for the light, up
@@ -589,6 +593,28 @@ export class BounceFollower {
 	}
 
 	/**
+	 * Publishes the held frames from `first` to `frame` for the thread that draws, with `held` as
+	 * the session's frame, and measures the bounce light in their rounds (`heldRounds`), which
+	 * record their frames through `host`. The first round needs two frames, so a single held frame
+	 * gets a second one at the same time. The rounds' slot stays raised until they end.
+	 */
+	publishHeld(host: HeldRoundHost, held: number, first: number, frame: number): void {
+		const { slots } = this;
+		const last = frame === first ? host.frame() : frame;
+		Atomics.store(slots, Slot.HeldRound, 1);
+		Atomics.store(slots, Slot.HeldFrame, held);
+		Atomics.store(slots, Slot.HeldFrom, first);
+		Atomics.store(slots, Slot.FramesPublished, last);
+		Atomics.notify(slots, Slot.FramesPublished);
+		void this.heldRounds(host, first, last)
+			.catch((error: unknown) => host.report(error))
+			.finally(() => {
+				Atomics.store(slots, Slot.HeldRound, 0);
+				Atomics.notify(slots, Slot.HeldRound);
+			});
+	}
+
+	/**
 	 * Draws more of the first round's frames from `first` until one of them counts the bounce light
 	 * (`heldCount`), and decides on the count, which every run of the same frames reaches alike.
 	 * Where the light adds nothing that the picture shows, it records the held frames again on the
@@ -597,7 +623,7 @@ export class BounceFollower {
 	 * switch that counts the 8-bit path's estimate drew frames after them. Frame `published` is the
 	 * last that the thread that draws can take.
 	 */
-	async heldRounds(host: HeldRoundHost, first: number, published: number): Promise<void> {
+	private async heldRounds(host: HeldRoundHost, first: number, published: number): Promise<void> {
 		const { slots, core: glue } = this;
 		const publish = (last: number) => {
 			Atomics.store(slots, Slot.FramesPublished, last);
@@ -771,7 +797,7 @@ export class BounceFollower {
 	 */
 	private sceneChanges(): number {
 		const { state } = this.verdict;
-		if (this.scene.composition.changedAsWhole()) this.changes++;
+		if (this.composition.changedAsWhole()) this.changes++;
 		if (++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
 			this.viewCheckFrames = 0;
 			this.lightPlaces = this.core.bounceLightPlaces();
@@ -785,7 +811,7 @@ export class BounceFollower {
 	 * is one against them.
 	 */
 	private markMeasured(): void {
-		this.scene.composition.mark();
+		this.composition.mark();
 		this.core.bounceViewChanged(1);
 	}
 }

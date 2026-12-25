@@ -10,7 +10,7 @@ import {
 	RESETTLE_MS,
 	SETTLE_FRAMES,
 } from './bounce-verdict';
-import { SceneComposition } from './scene-composition';
+import { type ComposedScene, followComposition, SceneComposition } from './scene-composition';
 
 /** The milliseconds of one frame at 60 frames a second. */
 const FRAME_MS = 16;
@@ -617,21 +617,22 @@ describe('the verdict under a page whose lighting or view changes', () => {
 });
 
 describe('the change of a scene as a whole', () => {
-	/** A composition whose mark holds `count` objects, with their numbers. */
-	const marked = (count: number): { composition: SceneComposition; serials: number[] } => {
+	/** A composition whose mark holds `count` objects, with the objects. */
+	const marked = (count: number): { composition: SceneComposition; items: object[] } => {
 		const composition = new SceneComposition();
-		const serials = Array.from({ length: count }, () => composition.add());
+		const items = Array.from({ length: count }, () => ({}));
+		for (const item of items) composition.add(item);
 		expect(composition.changedAsWhole()).toBe(false);
-		return { composition, serials };
+		return { composition, items };
 	};
 
 	it('never counts one object that comes or goes, even in a scene of one or two', () => {
 		for (const count of [0, 1, 2, 10, 1000]) {
-			const { composition, serials } = marked(count);
-			composition.add();
+			const { composition, items } = marked(count);
+			composition.add({});
 			expect(composition.changedAsWhole()).toBe(false);
 			if (count === 0) continue;
-			composition.remove(serials[0] as number);
+			composition.remove(items[0] as object);
 			expect(composition.changedAsWhole()).toBe(false);
 		}
 	});
@@ -639,8 +640,10 @@ describe('the change of a scene as a whole', () => {
 	it('counts nothing for shots that come and go, however many', () => {
 		const { composition } = marked(20);
 		for (let k = 0; k < 10_000; k++) {
-			const shot = composition.add();
-			const other = composition.add();
+			const shot = {};
+			const other = {};
+			composition.add(shot);
+			composition.add(other);
 			expect(composition.changedAsWhole()).toBe(false);
 			composition.remove(shot);
 			composition.remove(other);
@@ -649,29 +652,88 @@ describe('the change of a scene as a whole', () => {
 	});
 
 	it('counts a level that loads in place of the last', () => {
-		const { composition, serials } = marked(40);
-		for (const serial of serials) composition.remove(serial);
-		for (let k = 0; k < 30; k++) composition.add();
+		const { composition, items } = marked(40);
+		for (const item of items) composition.remove(item);
+		for (let k = 0; k < 30; k++) composition.add({});
 		expect(composition.changedAsWhole()).toBe(true);
 		// The mark moves to the new level, so the next shot counts nothing.
-		composition.add();
+		composition.add({});
 		expect(composition.changedAsWhole()).toBe(false);
 	});
 
 	it('draws the line at half of the marked objects gone and at more new objects than marked', () => {
 		{
-			const { composition, serials } = marked(40);
-			for (const serial of serials.slice(0, 20)) composition.remove(serial);
+			const { composition, items } = marked(40);
+			for (const item of items.slice(0, 20)) composition.remove(item);
 			expect(composition.changedAsWhole()).toBe(false);
-			composition.remove(serials[20] as number);
+			composition.remove(items[20] as object);
 			expect(composition.changedAsWhole()).toBe(true);
 		}
 		{
 			const { composition } = marked(40);
-			for (let k = 0; k < 40; k++) composition.add();
+			for (let k = 0; k < 40; k++) composition.add({});
 			expect(composition.changedAsWhole()).toBe(false);
-			composition.add();
+			composition.add({});
 			expect(composition.changedAsWhole()).toBe(true);
+		}
+	});
+
+	it('finds the same changes from a count of the live objects as from one that followed every object', () => {
+		/** A scene's slot tables, which reuse a freed slot, with a batch in two slots. */
+		type Item = { destroyedFrame: number };
+		let seed = 7;
+		const random = () => {
+			seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+			return seed / 2 ** 32;
+		};
+		for (let run = 0; run < 200; run++) {
+			const objects: (Item | undefined)[] = [];
+			const batches: (Item | undefined)[] = [];
+			const scene: ComposedScene = {
+				lightingObjects: objects,
+				lightingBatches: batches,
+				watcher: undefined,
+			};
+			const always = new SceneComposition();
+			const live: Item[] = [];
+			const add = () => {
+				const item: Item = { destroyedFrame: -1 };
+				const batch = random() < 0.3;
+				const table = batch ? batches : objects;
+				const free = table.findIndex((slot) => slot === undefined || slot.destroyedFrame !== -1);
+				const at = free >= 0 && random() < 0.5 ? free : table.length;
+				table[at] = item;
+				if (batch) table[at + 1000] = item;
+				live.push(item);
+				always.add(item);
+				scene.watcher?.add(item);
+			};
+			const remove = () => {
+				const item = live.splice(Math.floor(random() * live.length), 1)[0];
+				if (item === undefined) return;
+				always.remove(item);
+				scene.watcher?.remove(item);
+				item.destroyedFrame = 1;
+			};
+			/** Adds and removes objects at random, a level's worth now and then. */
+			const steps = (count: number) => {
+				for (let k = 0; k < count; k++) {
+					const level = random() < 0.02;
+					const many = level ? Math.floor(random() * 60) : 1;
+					for (let n = 0; n < many; n++) (random() < 0.55 ? add : remove)();
+				}
+			};
+			steps(Math.floor(random() * 80));
+			const followed = followComposition(scene);
+			expect(scene.watcher).toBe(followed);
+			for (let check = 0; check < 40; check++) {
+				expect(followed.changedAsWhole()).toBe(always.changedAsWhole());
+				if (random() < 0.2) {
+					followed.mark();
+					always.mark();
+				}
+				steps(Math.floor(random() * 20));
+			}
 		}
 	});
 });

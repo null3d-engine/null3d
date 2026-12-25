@@ -4156,9 +4156,9 @@ export class SketchRunner {
 
 	/**
 	 * Publishes the held frames from `first` to `frame` for the thread that draws, with `held` as
-	 * the session's frame. Where the canvas keeps HDR color for the bounce light alone, the frames
-	 * measure the light, and a second round may follow (`secondHeldRound`). `atHeldTime` puts the clock back at the
-	 * held frame's time, for frames that are no frames of the session.
+	 * the session's frame. Where the canvas keeps HDR color for the bounce light alone, the bounce
+	 * light's verdict code publishes them and measures the light in rounds of its own. `atHeldTime`
+	 * puts the clock back at the held frame's time, for frames that are no frames of the session.
 	 */
 	private publishHeld(
 		held: number,
@@ -4167,51 +4167,28 @@ export class SketchRunner {
 		mode: 'hold' | 'replay',
 		atHeldTime: () => void,
 	): void {
-		const { slots } = this.sketch.control;
-		const rounds = this.bounce?.heldMeasures === true;
-		let last = frame;
-		if (rounds && last === first) {
-			atHeldTime();
-			last = this.heldFrame(mode);
-		}
-		Atomics.store(slots, Slot.HeldRound, rounds ? 1 : 0);
-		Atomics.store(slots, Slot.HeldFrame, held);
-		Atomics.store(slots, Slot.HeldFrom, first);
-		Atomics.store(slots, Slot.FramesPublished, last);
-		Atomics.notify(slots, Slot.FramesPublished);
-		if (rounds) void this.secondHeldRound(first, last, mode, atHeldTime);
-	}
-
-	/**
-	 * Runs the held frames' measure rounds that the bounce light's verdict code runs, from frame
-	 * `first`, with frame `published` the last that the thread that draws can take. Each frame that
-	 * a round adds is recorded at the held frame's time.
-	 */
-	private async secondHeldRound(
-		first: number,
-		published: number,
-		mode: 'hold' | 'replay',
-		atHeldTime: () => void,
-	): Promise<void> {
-		const { slots } = this.sketch.control;
-		try {
-			await this.bounce?.heldRounds(
+		const { bounce } = this;
+		if (bounce?.heldMeasures) {
+			bounce.publishHeld(
 				{
 					stopped: () => this.engineStopped,
 					frame: () => {
 						atHeldTime();
 						return this.heldFrame(mode);
 					},
+					report: (error) => this.report(error),
 				},
+				held,
 				first,
-				published,
+				frame,
 			);
-		} catch (error) {
-			this.report(error);
-		} finally {
-			Atomics.store(slots, Slot.HeldRound, 0);
-			Atomics.notify(slots, Slot.HeldRound);
+			return;
 		}
+		const { slots } = this.sketch.control;
+		Atomics.store(slots, Slot.HeldFrame, held);
+		Atomics.store(slots, Slot.HeldFrom, first);
+		Atomics.store(slots, Slot.FramesPublished, frame);
+		Atomics.notify(slots, Slot.FramesPublished);
 	}
 
 	/** Records one frame at the held frame's time that runs no sketch code, as hold mode does. */

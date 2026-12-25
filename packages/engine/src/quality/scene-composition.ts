@@ -1,6 +1,13 @@
 // Finds a change of the scene as a whole, as a level that loads in place of another makes, for the
-// bounce light's verdict (`bounce-verdict.ts`), which measures again after one. The scene counts
-// its objects here on every device, and the verdict's own code loads only where it decides.
+// bounce light's verdict (`bounce-verdict.ts`), which measures again after one. It loads with the
+// verdict's code, only where the verdict decides, and counts the scene's live objects when it
+// starts to follow the scene.
+
+/** What follows the objects and batches of a scene that come and go. */
+export interface SceneWatcher {
+	add(item: object): void;
+	remove(item: object): void;
+}
 
 /**
  * The share of the objects alive at the last mark that must be gone, or the share of them that new
@@ -23,7 +30,9 @@ export const SCENE_CHANGE_LEAST = 2;
  * moves the mark. Objects that come and go between two marks, such as shots and effects, count for
  * nothing once they are gone. Each step costs a compare.
  */
-export class SceneComposition {
+export class SceneComposition implements SceneWatcher {
+	/** Each object's number, in the order that they came. */
+	private readonly serials = new WeakMap<object, number>();
 	/** The objects made so far, which numbers each one, and those alive. */
 	private made = 0;
 	private live = 0;
@@ -33,14 +42,17 @@ export class SceneComposition {
 	private gone = 0;
 	private markedOnce = false;
 
-	/** Notes an object that comes, and returns its number, which `remove` takes back. */
-	add(): number {
+	/** Notes an object that comes. */
+	add(item: object): void {
+		this.serials.set(item, this.made++);
 		this.live++;
-		return this.made++;
 	}
 
-	/** Notes the object numbered `serial` going. */
-	remove(serial: number): void {
+	/** Notes an object going. One that never came counts nothing. */
+	remove(item: object): void {
+		const serial = this.serials.get(item);
+		if (serial === undefined) return;
+		this.serials.delete(item);
 		this.live--;
 		if (serial < this.markedMade) this.gone++;
 	}
@@ -67,4 +79,32 @@ export class SceneComposition {
 		this.markedLive = this.live;
 		this.gone = 0;
 	}
+}
+
+/** One object or batch of a scene's slot tables, live until its destroy. */
+interface SceneItem {
+	readonly destroyedFrame: number;
+}
+
+/** The scene whose objects and batches a composition follows. */
+export interface ComposedScene {
+	/** Every object slot and every batch slot: undefined where none lives, a batch in several. */
+	readonly lightingObjects: readonly (SceneItem | undefined)[];
+	readonly lightingBatches: readonly (SceneItem | undefined)[];
+	watcher: SceneWatcher | undefined;
+}
+
+/**
+ * Starts to follow the objects and batches of `scene` that come and go, and returns the count. It
+ * counts those alive first, in the order of their slots. Their order among themselves never
+ * matters, since a mark holds them all, and the first check marks the scene before it compares.
+ * So the count finds the same changes as one that followed the scene from its first object.
+ */
+export function followComposition(scene: ComposedScene): SceneComposition {
+	const composition = new SceneComposition();
+	const items = new Set([...scene.lightingObjects, ...scene.lightingBatches]);
+	for (const item of items)
+		if (item !== undefined && item.destroyedFrame === -1) composition.add(item);
+	scene.watcher = composition;
+	return composition;
 }

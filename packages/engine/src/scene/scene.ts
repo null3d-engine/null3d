@@ -36,7 +36,7 @@ import {
 import type { EulerOrder, Mat4Like, QuatLike, Vec3Like } from '../math/types';
 import { transformQuat } from '../math/vec3';
 import { rowLimitWarning } from '../page/limits';
-import { SceneComposition } from '../quality/scene-composition';
+import type { SceneWatcher } from '../quality/scene-composition';
 import { controlViews, createControlBuffer, nextFrame } from '../shared/control';
 import { importOnce } from '../shared/import-once';
 import type { Animator, SceneAnimations } from './animation';
@@ -1150,8 +1150,6 @@ export const LIGHT_SHINE_GROUND = 4;
 export class Object3D implements Described {
 	/** @internal */
 	destroyedFrame = -1;
-	/** @internal The object's number in the scene's count of objects that come and go. */
-	serial = 0;
 	/**
 	 * @internal The row of the scene arrays that the object's calls read and write: its slot, or,
 	 * once it is destroyed, row 0, which no object has. So a call on a destroyed object never
@@ -1560,9 +1558,7 @@ export class Object3D implements Described {
 		// The core checks the handle's generation, so a second destroy frees no other object, even
 		// once the slot's generations have come round.
 		this.scene.command(C.COMMAND_DESTROY, this.handle, 0, 0, 'destroy');
-		if (this.destroyedFrame === -1) {
-			this.scene.composition.remove(this.serial);
-		}
+		if (this.destroyedFrame === -1) this.scene.watcher?.remove(this);
 		this.destroyedFrame = this.scene.frame;
 		if (this instanceof Light) this.scene.noteLight(this);
 		this.scene.lightingEdits++;
@@ -3162,8 +3158,6 @@ export class InstanceBatch implements ViewHolder {
 	};
 	/** @internal */
 	destroyedFrame = -1;
-	/** @internal The batch's number in the scene's count of objects that come and go. */
-	serial = 0;
 	/** @internal The batch's pointer event handlers, from its first `on`. */
 	pointerListeners: PointerListeners | undefined = undefined;
 	/**
@@ -3477,7 +3471,7 @@ export class InstanceBatch implements ViewHolder {
 		}
 		this.scene.forgetListeners(this);
 		if (this.face) this.scene.forgetListeners(this.face);
-		if (this.destroyedFrame === -1) this.scene.composition.remove(this.serial);
+		if (this.destroyedFrame === -1) this.scene.watcher?.remove(this);
 		this.destroyedFrame = this.scene.frame;
 		this.scene.lightingEdits++;
 		// The next read of the arrays asks the core for them again, and the core refuses a
@@ -4213,8 +4207,11 @@ export class Scene implements ViewHolder {
 	private skyLayerInstalls = 0;
 	/** @internal The install of the sky layer that draws, or 0 for none. */
 	skyLayerKey = 0;
-	/** @internal The objects and batches that come and go, which find a change of the scene as a whole. */
-	readonly composition = new SceneComposition();
+	/**
+	 * @internal What follows the objects and batches that come and go, which finds a change of the
+	 * scene as a whole, once the bounce light's verdict has loaded it, or none.
+	 */
+	watcher: SceneWatcher | undefined = undefined;
 	/** @internal The environment that lit the scene last, or none. */
 	litEnvironment: Environment | null = null;
 	/** @internal The background's source that lit the scene last, or none. */
@@ -4735,7 +4732,7 @@ export class Scene implements ViewHolder {
 	private remember(object: Object3D): void {
 		this.objectSlots[object.slot] = object;
 		this.lightingEdits++;
-		object.serial = this.composition.add();
+		this.watcher?.add(object);
 		if (object instanceof Light) this.noteLight(object);
 		const { name } = object;
 		if (!name) return;
@@ -4764,7 +4761,7 @@ export class Scene implements ViewHolder {
 		this.batchSlots[batch.id & SLOT_MASK] = batch;
 		for (const part of batch.parts) this.batchSlots[part & SLOT_MASK] = batch;
 		this.lightingEdits++;
-		batch.serial = this.composition.add();
+		this.watcher?.add(batch);
 	}
 
 	/**
