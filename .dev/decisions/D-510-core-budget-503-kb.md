@@ -34,6 +34,46 @@ How the data was produced: `bun tools/build-wasm.ts` built each shape in the bra
 
 Main's figures come from the GPU check's prepared build of bbc067294. Each shape passed the same Rust tests and clippy. Small changes move the figure by about 350 bytes in either direction.
 
+## Growth with the lighting work
+
+The lighting, cloud and motion work for the Creek and Island scenes takes the core files over 503 KB. The figures are KB after Brotli.
+
+| Core | Main at 91b4d792f | The shared branch at 21d178445 | At 9fbc10ae3 | At 9fbc10ae3, with the savings below |
+| --- | --- | --- | --- | --- |
+| Several threads, WebGPU | 501.3 | 517.6 | 521.0 | 518.5 |
+| One thread, WebGPU | 500.8 | 516.6 | 520.5 | 517.8 |
+| Several threads, WebGL2 | 496.8 | 512.5 | 514.3 | 512.1 |
+| One thread, WebGL2 | 495.9 | 511.7 | 513.1 | 510.6 |
+
+What grew, in KB before compression, between main at 810af0d1d and the shared branch at eb7f866c9:
+
+| Part | WebGPU | WebGL2 |
+| --- | --- | --- |
+| The function that records a frame's draws, with every pass built into it | 29.2 | 30.7 |
+| Rust's own library, mostly the sort and the exact square root | 5.9 | 4.1 |
+| The physical sky | 3.5 | 3.5 |
+| The clouds' shadows | 2.9 | 2.9 |
+| The frame graph | 1.8 | 1.8 |
+| The frame's own work | 1.6 | 2.3 |
+| The light under clouds | 0.8 | 0.8 |
+| Temporal anti-aliasing | 0.6 | 0.6 |
+| The motion pass | 0.5 | 0.5 |
+| The whole file | 51.3 | 54.1 |
+
+The savings that cost no speed are in:
+
+- The motion blur sorts the areas of a frame's views with a short insertion sort. A frame has at most 31 areas, one for each extra view. A sort of 3 mixed areas takes 18 to 19 ns, against 18 to 21 ns with the library's sort. 31 areas in reverse order take 1,004 ns, against 61 ns, once a frame.
+- Three distances use a plain square root. Two of them have sides of at most 1, so their squares cannot overflow. The third turns infinite where it would overflow, and the code already reads that as too far.
+
+Two larger savings stay as options:
+
+| Option | What it can save | Why it is not taken now |
+| --- | --- | --- |
+| Split the function that records the draws, so each pass is a function of its own | Under 1 KB for the passes that are easy to move. More needs a new design of the function | It runs in every frame, and only a quiet machine can show that the CPU time stays the same |
+| Load the code of rare passes when a scene first asks for them | Up to the size of those passes: the clouds' shadows, the light under clouds and the physical sky take about 7 KB before compression | The first frame that asks waits for a download, and the core becomes more than one file |
+
+One shared function for the draw lists' growth was tried. The compiler made the same bytes, so it saves nothing.
+
 ## Look
 
 No look changes. This is a download-size gate, and the same bytes draw the same picture.
