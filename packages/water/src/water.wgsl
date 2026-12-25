@@ -488,12 +488,19 @@ const CAUSTIC_MEAN: f32 = 0.077;
 
 /// The speeds of the current, in meters a second, between which a stone starts to break it into white
 /// water by itself.
-const FOAM_RUNS: vec2f = vec2f(0.12, 0.35);
+const FOAM_RUNS: vec2f = vec2f(0.0, 0.05);
 /// How far the strands of white water stand over the surface, in meters.
 const WHITE_HEIGHT: f32 = 0.06;
 /// The bubbles of white water close to the camera, to the meter: the wide holes of its lace, the
 /// bubbles in the lace's walls, and the finest.
 const BUBBLES: vec3f = vec3f(18.0, 60.0, 130.0);
+/// The share of its marks that white water keeps in the slowest stream, and grows from as the current
+/// runs.
+const FOAM_CALM: f32 = 0.5;
+/// The speed of the current, in meters a second, from which its white water keeps its whole marks.
+const FOAM_FULL: f32 = 0.5;
+/// How far a current's sideways push spreads the foam's border, from one side to the other, in meters.
+const FOAM_SWAY: f32 = 0.24;
 /// How far to each side the map is read for the side of a stone that a point lies on, in meters.
 const FOAM_REACH: f32 = 0.2;
 /// How many times longer than wide a hole is in slow water and in fast water.
@@ -1493,7 +1500,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
     // behind the stones and thins to scattered flecks further off.
-    let foamUv = (p - material.foamOrigin) / material.foamSize;
+    // A current pushes the foam's sides in and out, so a wake along a row of stones has no straight edge.
+    let sways = (value2(p * 2.1 + vec2f(0.11, 0.07) * frame.time) - 0.5) * FOAM_SWAY * min(1.0, 4.0 * current.z * share);
+    let foamUv = (p + vec2f(-current.y, current.x) * sways - material.foamOrigin) / material.foamSize;
     let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rgb;
     let near = marks.r;
     var flecks = foam_flecks(p, current.xy * current.z, frame.time, footprint);
@@ -1525,8 +1534,8 @@ fn surface(input: SurfaceInput) -> Surface {
     var milk = 0.0;
     var matte = 0.0;
     var foamTilt = vec2f(0.0);
-    // One share of white water holds in any water. The other comes as far as the current runs, and
-    // the flecks leave as fast, so a slow stream shows some of both.
+    // One share of white water holds in any water. The other holds in any stream, thinner in a slow one,
+    // where little water breaks. Still water has flecks in its place.
     // White water takes the whole wake from the flecks, so its thin end breaks into threads and never
     // into a haze of both.
     var marked = 0.0;
@@ -1534,8 +1543,9 @@ fn surface(input: SurfaceInput) -> Surface {
     var comes = 0.0;
     if material.foamSolid > 0.0 {
         let runs = smoothstep(FOAM_RUNS.x, FOAM_RUNS.y, current.z * share);
-        marked = max(marks.g, marks.b);
-        taken = max(marks.g, min(marks.r, 4.0 * marks.b));
+        let breaks = marks.b * mix(FOAM_CALM, 1.0, smoothstep(0.0, FOAM_FULL, current.z * share));
+        marked = max(marks.g, breaks);
+        taken = max(marks.g, min(marks.r, 4.0 * breaks));
         comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));
     }
     if marked * comes > 0.0 {

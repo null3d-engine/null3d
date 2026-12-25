@@ -33,7 +33,7 @@ export interface FoamObstacle {
 	 * How far this obstacle's foam turns into white water, from 0 to 1. At 0 the foam lies in flecks. A
 	 * higher value draws strands along the current with torn edges, as where a stream breaks over a
 	 * step in its bed. Without a value the foam follows the current: where the water runs, it is white
-	 * water that opens downstream, and where it stands, it lies in flecks.
+	 * water that opens downstream, less of it in a slow stream, and where it stands, it lies in flecks.
 	 */
 	readonly solid?: number;
 }

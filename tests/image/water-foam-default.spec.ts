@@ -1,7 +1,7 @@
 // The foam round a stone that names no share of white water. In a current it is white water, closed
 // at the stone and open further downstream. On a lake it stays in flecks. The page's opacity thins white
-// water as it thins flecks. In a stream between the two speeds the one gives way to the other, and the
-// stone never stands without foam. On each GPU path.
+// water as it thins flecks. A slow stream has less foam than a fast one, and the stone never stands
+// without any. On each GPU path.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -14,7 +14,7 @@ const HEIGHT = 540;
 const LEE = [0.4, 0.5] as const;
 const OPEN = [0.5, 1] as const;
 
-/** Currents from still flecks to full white water, in meters a second. */
+/** Currents from almost still water to a fast stream, in meters a second. */
 const SPEEDS = [0.05, 0.12, 0.2, 0.27, 0.35, 0.5] as const;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Buffer> {
@@ -88,7 +88,8 @@ for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 			);
 		const seen = SPEEDS.map((speed, k) => `${foam[k]?.toFixed(2)} at ${speed} m/s`).join(', ');
 		console.log(`${tier}: foam adds ${seen}`);
-		// The flecks alone and the white water alone stand at the two ends.
-		const least = Math.min(foam[0] as number, foam.at(-1) as number);
-		expect(Math.min(...foam), seen).toBeGreaterThan(0.8 * least);
+		const [slow, fast] = [foam[0] as number, foam.at(-1) as number];
+		expect(slow, seen).toBeGreaterThan(0.2 * fast);
+		expect(slow, seen).toBeLessThan(0.8 * fast);
+		expect(Math.min(...foam), seen).toBeGreaterThan(0.8 * slow);
 	});
