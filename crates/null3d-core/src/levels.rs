@@ -541,6 +541,17 @@ impl LevelRule {
         Self { cards, ..self }
     }
 
+    /// The rule of a view that sees as this rule's camera does, at `share` of its render height.
+    /// Errors, small bounds and leaf cards count that view's own pixels. A share of 1 changes
+    /// nothing.
+    pub fn at_share(self, share: f32) -> Self {
+        Self {
+            factor: self.factor * share,
+            cards: self.cards * share,
+            ..self
+        }
+    }
+
     /// The card factor of a light's own view, whose leaf cards start to thin where a median card
     /// covers `pixels` texels of the view's map: a spot or point light's shadow thins by its own
     /// map's texels, so it neither draws every card whole nor follows the camera's share, which
@@ -1777,6 +1788,14 @@ mod tests {
             rule.pick(&links, 0, 1.0, 0.0049, at, 1.0, DrawRange::NONE),
             Picked::Hidden
         );
+    }
+
+    #[test]
+    fn a_share_of_the_height_moves_errors_small_bounds_and_cards_alike() {
+        let rule = LevelRule::new(1000.0, 1.0, false, 1.0, 0.08).with_cards(1000.0, 12.0);
+        let half = LevelRule::new(500.0, 1.0, false, 1.0, 0.08).with_cards(500.0, 12.0);
+        assert_eq!(rule.at_share(0.5), half);
+        assert_eq!(rule.at_share(1.0), rule);
     }
 
     #[test]

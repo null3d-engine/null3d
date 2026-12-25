@@ -3,19 +3,22 @@
 
 mod common;
 
-use common::{World, base_sphere, count, grid};
+use common::{LENS, World, base_sphere, count, grid};
+use null3d_core::handle::Handle;
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{
     Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
     LightLens, NO_LINK, Picked, Switch, fade_values,
 };
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{Op, permutation, template, vertex};
+use null3d_gpu::drawlist::{Op, format, permutation, template, vertex};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality};
 use null3d_render::geometry::Geometry;
 use null3d_render::levels::LevelError;
 use null3d_render::materials::{Shading, feature};
+use null3d_render::mirror::Mirror;
+use null3d_render::view::{View, ViewTarget};
 
 /// The masked pipelines that a frame of `world` created.
 fn masked_pipelines(world: &World) -> usize {
@@ -1967,4 +1970,61 @@ fn a_shadow_view_picks_a_casters_level_in_its_own_texels() {
             .any(|&(indices, _)| indices == indices_of(&world, levels[0])),
         "a cascade draws the first lower level: {drawn:?}"
     );
+}
+
+/// The copies of the ball's base mesh and of its two lower levels that a frame draws on the WebGL2
+/// path, for the world of [`give_levels`] with the ball 2.5 m away. `extra` makes a view beside the
+/// camera's, from the camera, whose target a texture shows.
+fn levels_with(extra: impl FnOnce(Handle) -> Option<View>) -> [u32; 3] {
+    let mut world = cpu_world();
+    let [fine, coarse] = give_levels(&mut world, 0);
+    ball_at(&mut world, 2.5);
+    let camera = world.camera;
+    if let Some(view) = extra(camera) {
+        let settings = world.renderer.settings_mut();
+        let id = settings.add_view(view).unwrap();
+        settings
+            .textures_mut()
+            .create_pass(id.index() as u32, 64, 64, format::RGBA16_FLOAT)
+            .unwrap();
+    }
+    world.record(true);
+    let drawn = draws(&world);
+    [BALL, fine, coarse].map(|mesh| {
+        drawn
+            .iter()
+            .filter(|&&(indices, _)| indices == indices_of(&world, mesh))
+            .map(|&(_, copies)| copies)
+            .sum()
+    })
+}
+
+/// Level 1 switches in past 3.1 m at the canvas's 360 rows and past 1.6 m at half of them, and
+/// level 2 past 1.6 m at a tenth. So the ball 2.5 m away draws its base level in the camera's view,
+/// whatever another view does, and the level that its own rows ask for in the other view.
+#[test]
+fn a_mirror_and_a_scene_pass_pick_levels_in_their_own_pixels() {
+    assert_eq!(levels_with(|_| None), [1, 0, 0]);
+    let share = |halvings| ViewTarget {
+        whole: true,
+        halvings,
+        ..ViewTarget::default()
+    };
+    let sized = |width, height| ViewTarget {
+        size: Some((width, height)),
+        ..ViewTarget::default()
+    };
+    let floor = Mirror::new([0.0, 1.0, 0.0], [0.0, -0.6, 0.0]).unwrap();
+    for (target, drawn) in [
+        (share(0), [2, 0, 0]),
+        (share(1), [1, 1, 0]),
+        (share(2), [1, 1, 0]),
+        (sized(1280, 720), [2, 0, 0]),
+        (sized(64, 36), [1, 0, 1]),
+    ] {
+        let mirror = View::mirror(floor, Some(target.halvings), None).with_target(target);
+        assert_eq!(levels_with(|_| Some(mirror)), drawn, "a mirror: {target:?}");
+        let pass = |camera| Some(View::new(camera, LENS, u32::MAX).with_target(target));
+        assert_eq!(levels_with(pass), drawn, "a scene pass: {target:?}");
+    }
 }

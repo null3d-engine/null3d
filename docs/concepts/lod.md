@@ -41,6 +41,8 @@ pixels = error × scale × render height / (2 × distance × tan(field of view /
 
 The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale.
 
+Each view counts the rows of its own picture. A reflection uses the camera's lens and distances with the height of its own texture, up to the height of the camera's picture. A scene pass uses its own camera and texture. A reflection probe's capture picks the levels that the camera's view would, because the coarse levels for its small faces would dim small lamps.
+
 So on a taller screen, or at a higher render scale, such a level switches in farther away.
 
 When the frame-budget governor, which phones and tablets run by default, lowers the render scale, coarser levels draw. When frames still take too long, the governor doubles this threshold and the shadow maps' threshold together, twice at most. `quality.set({ governorLevels: false })` keeps it from doing so ([The frame-budget governor](quality-presets.md#the-frame-budget-governor)).
