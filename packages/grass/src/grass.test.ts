@@ -1,8 +1,8 @@
 // The grass's placement and tuft shape: one seed places the same tufts on every device, steep
 // ground is left bare, a tuft's blades have the shape the mesh takes, and a preset draws its share.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { QualityPreset, SketchContext } from '@null3d/engine';
+import { EngineError, type QualityPreset, type SketchContext } from '@null3d/engine';
 import type { WindField } from '@null3d/wind';
 import {
 	CLUMP_HEIGHT,
@@ -591,15 +591,22 @@ describe('the grass batches', () => {
 		const passes: Record<string, unknown>[] = [];
 		const uniformCalls: number[][] = [];
 		const uploads: Record<string, unknown>[] = [];
-		const made: { capacity: number; options: Record<string, unknown> }[] = [];
+		const made: {
+			capacity: number;
+			options: Record<string, unknown>;
+			description: { ready?: () => boolean };
+		}[] = [];
 		const cast: boolean[] = [];
+		const place = [1, 2, 3];
+		let destroyed = false;
 		const camera = {
 			fov: 90,
 			near: 0.5,
 			far: 300,
 			lensShift: [0.25, -0.5],
 			getWorldMatrix(out: Float64Array) {
-				out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]);
+				if (destroyed) throw new EngineError('E1101', 'the camera was destroyed');
+				out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...place, 1]);
 			},
 		};
 		const ctx = {
@@ -610,8 +617,11 @@ describe('the grass batches', () => {
 			materials: {},
 			geometry: {},
 			scene: {
-				addComputeInstances: async (_description: unknown, options: Record<string, unknown>) => {
-					made.push({ capacity: options.capacity as number, options });
+				addComputeInstances: async (
+					description: { ready?: () => boolean },
+					options: Record<string, unknown>,
+				) => {
+					made.push({ capacity: options.capacity as number, options, description });
 					return {
 						counts: { buffer: 1, bytes: 4 },
 						instances: { buffer: 2, bytes: (options.capacity as number) * 64 },
@@ -654,7 +664,9 @@ describe('the grass batches', () => {
 		// The pass's values hold the camera's place, its right, up and forward with its lens, then
 		// the tufts that the preset draws, the material that the rows read, the data texture's width
 		// and the far plane. The camera looks down its own -z, at the origin turned.
+		// The engine's question before each frame brings them, so a page with no wind makes no call.
 		const values = passes[0]?.values as number[];
+		expect(made[0].description.ready?.()).toBe(true);
 		expect(values.slice(0, 4)).toEqual([1, 2, 3, 1]);
 		expect(values.slice(4, 7)).toEqual([1, 0, 0]);
 		expect(values[7]).toBeCloseTo(1, 12);
@@ -663,6 +675,19 @@ describe('the grass batches', () => {
 		expect(values[15]).toBe(0.5);
 		expect(values.slice(16, 19)).toEqual([100, 7, 2048]);
 		expect(values[19]).toBe(300);
+		place[0] = 9;
+		const sent = uniformCalls.length;
+		expect(made[0].description.ready?.()).toBe(true);
+		expect(uniformCalls.length).toBe(sent + 1);
+		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
+		// A camera that the page destroyed leaves the last view in place, with one warning.
+		destroyed = true;
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+		for (let frame = 0; frame < 2; frame++) expect(made[0].description.ready?.()).toBe(true);
+		expect(warn).toHaveBeenCalledTimes(1);
+		warn.mockRestore();
+		expect(uniformCalls.length).toBe(sent + 1);
+		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
 		// Then the middle of the shifted view, across and up per unit along it.
 		expect(values[20]).toBeCloseTo((2 * 0.25 * 960) / 540, 12);
 		expect(values[21]).toBeCloseTo(-1, 12);
