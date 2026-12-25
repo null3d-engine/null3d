@@ -460,8 +460,10 @@ export async function calibratePreset(
 	 * builds at its switch, as the calibration chose, is the safe way and no sign of a heavy preset,
 	 * so where its own switch ran past the limit, its preset stays. A climb's switch that builds at
 	 * the switch is the calibration's own choice too, and its build says nothing of play: the last
-	 * preset that held stays, the run is unfinished, and the switch's time goes to the store, so the
-	 * next start's estimate stops that climb. Only a trial, or a switch that builds nothing, counts
+	 * preset that held stays, the run is unfinished, and the switch's time goes to the store. The next
+	 * start tries that preset once more where a round fits, as its build then comes from the
+	 * browser's cache, and after a second freeze the stored time stops that climb in the estimate.
+	 * Only a trial, or a switch that builds nothing, counts
 	 * as stalled. Before the limit began, nothing was measured, and the preset that runs stays.
 	 */
 	const stalledEnd = (): PresetCheck => {
@@ -485,6 +487,7 @@ export async function calibratePreset(
 				preset: climbing,
 				switchMs: Math.round(clock.now() - switchFrom),
 				...(switchCounted > 0 && { pipelines: switchCounted }),
+				...(climbing === switches?.warm && { warm: true as const }),
 			};
 			return {
 				...check,
@@ -588,8 +591,9 @@ export async function calibratePreset(
 			const round = rounds.findLast((each) => each.preset === held);
 			if (round && !roomAbove(round, targetFps)) return at(held);
 			// Where the preset builds at its switch, the build must fit beside the trial, or the frames
-			// would freeze for a preset that no round measures.
-			const buildMs = host.buildsAtSwitch?.() ? switchBuildMs(next) : 0;
+			// would freeze for a preset that no round measures. The second switch to a preset whose
+			// cold switch froze builds from the browser's cache, so only its round must fit.
+			const buildMs = host.buildsAtSwitch?.() && next !== switches?.warm ? switchBuildMs(next) : 0;
 			if (left() < trialMs + buildMs) return at(held, true);
 			const ready = await aheadBuilt(next);
 			if (ready === undefined) return undefined;

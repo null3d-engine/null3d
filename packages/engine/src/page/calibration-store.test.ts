@@ -772,6 +772,82 @@ describe('CalibrationStore, calibrating again', () => {
 		});
 	});
 
+	describe("a climb's cold switch that froze past the limit", () => {
+		const froze = (warm?: true): PresetCheck => ({
+			...CHECK,
+			rounds: [round('low')],
+			endedAt: 'low',
+			unfinished: true,
+			times: {
+				readingMs: 0,
+				warmUpMs: 0,
+				leftMs: 0,
+				overrunMs: 1000,
+				overranSwitch: { preset: 'medium', switchMs: 5000, pipelines: 10, ...(warm && { warm }) },
+			},
+		});
+		const COLD = { switchMs: 5000, pipelineMs: 500 };
+		const device = () => {
+			const { storage } = memoryStorage();
+			const clock = { day: 0 };
+			const at = () => new CalibrationStore(GAME, { storage, now: () => clock.day * DAY_MS });
+			return { at, clock, plan: () => at().plan(NO_HISTORY, undefined, ENGINE) };
+		};
+
+		it('gives the next calibration one warm retry, which measures Medium where it fits', () => {
+			const { at, plan } = device();
+			// The first freeze gives no result, and the next start calibrates again and may retry
+			// Medium, whose build then comes from the browser's cache.
+			expect(calibrate(at(), froze())).toBeUndefined();
+			expect(plan()).toMatchObject({
+				calibrates: true,
+				switches: { built: ['low'], times: COLD, warm: 'medium' },
+			});
+			const retried: PresetCheck = {
+				...CHECK,
+				rounds: [round('low'), { ...round('medium'), switchMs: 400, pipelines: 0 }],
+				endedAt: 'medium',
+			};
+			expect(calibrate(at(), retried)).toBe('medium');
+			// Lasting headroom calibrates again: the retry is used up, and Medium is built.
+			at().markRoom();
+			expect(plan().switches?.warm).toBeUndefined();
+			expect(plan().switches?.built).toEqual(['low', 'medium']);
+		});
+
+		it('holds Medium back after the warm retry froze too, with Low as no ceiling', () => {
+			const { at, clock, plan } = device();
+			expect(calibrate(at(), froze())).toBeUndefined();
+			// The warm retry froze as well: the second unfinished run keeps Low, and the retry is gone.
+			expect(calibrate(at(), froze(true))).toBe('low');
+			const kept = plan();
+			expect([kept.result?.check.endedAt, kept.calibrates, kept.roomMs]).toEqual([
+				'low',
+				false,
+				RECALIBRATE_ROOM_MS,
+			]);
+			// Play watches for headroom at Low, and lasting headroom calibrates again from Low, with
+			// Medium unbuilt and the frozen switch's time, so the climb tries Medium only where that
+			// build and a round fit.
+			at().markRoom();
+			const again = plan();
+			expect(again).toMatchObject({ calibrates: true, switches: { built: ['low'], times: COLD } });
+			expect(again.switches?.warm).toBeUndefined();
+			// Once the time has lapsed, the climb's estimate no longer holds Medium back.
+			clock.day = 31;
+			expect(plan()).toMatchObject({ calibrates: true, switches: { built: ['low'] } });
+			expect(plan().switches?.times).toBeUndefined();
+		});
+
+		it('keeps the retry through a calibration that never switched to Medium', () => {
+			const { at, plan } = device();
+			calibrate(at(), froze());
+			calibrate(at(), { ...CHECK, rounds: [round('low')], endedAt: 'low', unfinished: true });
+			at().markRoom();
+			expect(plan()).toMatchObject({ calibrates: true, switches: { warm: 'medium' } });
+		});
+	});
+
 	it('never calibrates again without the mark while the result is young', () => {
 		const { start } = stored();
 		for (let k = 0; k < 3 * RECALIBRATE_STARTS; k++) expect(start().plan.calibrates).toBe(false);

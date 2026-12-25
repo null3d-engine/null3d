@@ -429,7 +429,15 @@ test.describe('on a phone', () => {
 					expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
 						rounds.slice(1).map(() => 0),
 					);
-				} else expect(result.builtAhead).toBe(false);
+				} else {
+					expect(result.builtAhead).toBe(false);
+					const presets = rounds.map((round) => round.preset);
+					if (presets.length > 1) expect(presets.slice(0, 2)).toEqual(['low', 'medium']);
+					else {
+						expect(presets).toEqual(['low']);
+						expect([result.mode.preset, result.mode.presetCheck?.endedAt]).toEqual(['low', 'low']);
+					}
+				}
 			});
 
 	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({

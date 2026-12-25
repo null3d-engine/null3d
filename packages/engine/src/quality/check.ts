@@ -221,6 +221,12 @@ export interface KnownSwitches {
 	 * its cache. Such a switch says nothing of a build, so its time feeds no estimate.
 	 */
 	built: readonly QualityPreset[];
+	/**
+	 * A preset whose first switch, cold, froze the frames past the limit. The browser keeps what
+	 * that build compiled, so a second switch can find its pipelines in its cache: the climb leaves
+	 * the preset's build out of its estimate once, and switches where a round fits.
+	 */
+	warm?: QualityPreset;
 }
 
 /**
@@ -314,9 +320,10 @@ export interface CalibrationTimes {
 	 * ms that it had run when the calibration ended, and the pipelines that it built where the
 	 * start counted them. The calibration ends unfinished at the last preset that held, and the
 	 * store keeps the time as a cold switch's, so the next start's estimate holds it and that climb
-	 * stops before it freezes again. Absent where no climb's switch overran.
+	 * stops before it freezes again. `warm` marks the second switch to a preset whose cold one
+	 * froze, after which the store holds the time too. Absent where no climb's switch overran.
 	 */
-	overranSwitch?: { preset: QualityPreset; switchMs: number; pipelines?: number };
+	overranSwitch?: { preset: QualityPreset; switchMs: number; pipelines?: number; warm?: true };
 }
 
 /**

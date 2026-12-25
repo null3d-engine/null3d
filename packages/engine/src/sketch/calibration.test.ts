@@ -211,6 +211,28 @@ test(
 );
 
 test(
+	'retries once a climb whose cold switch froze, as its build then comes from the cache, and marks a second freeze',
+	async () => {
+		const stored = { built: [], times: { switchMs: 5000, pipelineMs: 0 } };
+		// The stored time alone stops the climb before Medium.
+		const held = await calibrate({ buildsAtSwitch: true }, { switches: stored });
+		expect(held.measured).toEqual(['low']);
+		// The retry leaves that time out of Medium's estimate, and Medium's round comes.
+		const retry = { switches: { ...stored, warm: 'medium' as const } };
+		const fits = await calibrate({ buildsAtSwitch: true }, retry);
+		expect(fits.measured?.slice(0, 2)).toEqual(['low', 'medium']);
+		// A retry that froze too says so, and the store then holds Medium back.
+		const froze = await calibrate({ buildsAtSwitch: true, stallsOn: 'medium' }, retry);
+		expect(froze.result).toMatchObject({
+			endedAt: 'low',
+			unfinished: true,
+			times: { overranSwitch: { preset: 'medium', warm: true } },
+		});
+	},
+	LONG_TRIAL_BUDGET_MS,
+);
+
+test(
 	'a first frame back that comes within a second of the return ends no calibration as stalled',
 	async () => {
 		const { result, measured } = await hidden(400);

@@ -112,6 +112,8 @@ interface StoredSwitches {
 	built: QualityPreset[];
 	/** The slowest cold switches, and when they last rose, in ms since the epoch. */
 	times?: SwitchTimes & { since: number };
+	/** The preset whose cold switch froze past the limit, until a calibration switches to it again. */
+	warm?: QualityPreset;
 }
 
 const NOTHING: StoredCalibration = { ended: false, loads: 0 };
@@ -141,12 +143,18 @@ const finite = (value: unknown): number | undefined =>
  * that are not valid, or without a valid date, as none.
  */
 function storedSwitches(value: unknown): StoredSwitches | undefined {
-	const stored = value as { built?: unknown; times?: { since?: unknown } } | null | undefined;
+	const stored = value as
+		| { built?: unknown; times?: { since?: unknown }; warm?: unknown }
+		| null
+		| undefined;
 	const built = Array.isArray(stored?.built) ? stored.built.filter(isPreset) : [];
 	const times = slowestSwitches([], stored?.times as SwitchTimes | undefined);
 	const since = finite(stored?.times?.since);
 	const kept = times && since !== undefined ? { ...times, since } : undefined;
-	return built.length > 0 || kept ? { built, ...(kept && { times: kept }) } : undefined;
+	const warm = isPreset(stored?.warm) ? stored.warm : undefined;
+	return built.length > 0 || kept || warm
+		? { built, ...(kept && { times: kept }), ...(warm && { warm }) }
+		: undefined;
 }
 
 /** The stored calibration in `text`, or an empty one for text that is not one. */
@@ -588,6 +596,7 @@ export class CalibrationStore {
 		return {
 			built: switches.built,
 			...(times && { times: { switchMs: times.switchMs, pipelineMs: times.pipelineMs } }),
+			...(switches.warm && { warm: switches.warm }),
 		};
 	}
 
@@ -611,9 +620,20 @@ export class CalibrationStore {
 		const cold: Pick<PresetCheckRound, 'switchMs' | 'pipelines'>[] = switched.filter(
 			(round) => !built.has(round.preset),
 		);
-		// A climb's switch that froze past the limit counts as a cold switch of at least its time.
+		// A climb's switch that froze past the limit counts as a cold switch of at least its time. The
+		// first such freeze of a preset leaves it one retry, as the browser keeps what that build
+		// compiled; a calibration that switched to it again uses the retry up.
 		const overran = check.times?.overranSwitch;
 		if (overran && !built.has(overran.preset)) cold.push(overran);
+		const retried = (preset: QualityPreset) =>
+			overran?.preset === preset || check.rounds.some((round) => round.preset === preset);
+		const pending = stored.switches?.warm;
+		const warm =
+			overran && !overran.warm && !built.has(overran.preset)
+				? overran.preset
+				: pending && !retried(pending)
+					? pending
+					: undefined;
 		// Each preset that a round drew had its pipelines built, at a switch or at the start.
 		for (const round of check.rounds) built.add(round.preset);
 		const times = slowestSwitches(cold, live);
@@ -621,10 +641,11 @@ export class CalibrationStore {
 			times !== undefined &&
 			(!live || times.switchMs > live.switchMs || times.pipelineMs > live.pipelineMs);
 		const since = rose ? this.now() : live?.since;
-		return built.size > 0 || (times && since !== undefined)
+		return built.size > 0 || (times && since !== undefined) || warm
 			? {
 					built: [...built],
 					...(times && since !== undefined && { times: { ...times, since } }),
+					...(warm && { warm }),
 				}
 			: undefined;
 	}

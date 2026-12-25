@@ -231,6 +231,7 @@ export interface CalibrationTimes {
 		pipelines?: number;
 		preset: QualityPreset;
 		switchMs: number;
+		warm?: true;
 	};
 	overrunMs?: number;
 	readingMs: number;
