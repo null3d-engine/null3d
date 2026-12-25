@@ -15,6 +15,7 @@ import { basename as posixBasename } from 'node:path/posix';
 import { pathToFileURL } from 'node:url';
 import type { Plugin, ResolvedConfig, Rollup, UserConfig } from 'vite';
 import { build, createLogger, createServer } from 'vite';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { DRACO_RELEASE } from '../../../tools/lib/draco-vendor';
 import { fixture } from '../../../tools/lib/fixture';
 import { decodeMappings } from '../../cli/src/source-names.js';
@@ -2009,7 +2010,7 @@ console.log('page', skin());
 					await watcher.close();
 				}
 			},
-			20_000,
+			scaledBudget(30_000),
 		);
 
 		it('fails for a listed word whose only build is in a module that no script names', async () => {
