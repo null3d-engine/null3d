@@ -97,17 +97,24 @@ for (const run of RUNS)
 				luma(bare, p) - luma(stones, p);
 			const [own, both] = [await edge(0), await edge(WIDE_SUN)];
 			const { width, height } = own.bare;
-			let smudged = 0;
+			let [edged, smudged] = [0, 0];
 			for (let y = 1; y < height - 1; y++)
 				for (let x = 1; x < width - 1; x++) {
-					if (darker(both, y * width + x) <= SMUDGE) continue;
+					const p = y * width + x;
+					// A pixel of a stone's own shade that the slab's edge dims too.
+					if (Math.abs(darker(own, p)) > SMUDGE && luma(both.bare, p) < 0.9 * luma(own.bare, p))
+						edged++;
+					if (darker(both, p) <= SMUDGE) continue;
 					let beside = false;
 					for (let dy = -1; !beside && dy <= 1; dy++)
 						for (let dx = -1; !beside && dx <= 1; dx++)
 							beside = Math.abs(darker(own, (y + dy) * width + x + dx)) > SMUDGE;
 					if (!beside) smudged++;
 				}
-			console.log(`${run.id}, ${name}: ${smudged} pixels of the wide edge smudged`);
+			console.log(
+				`${run.id}, ${name}: ${smudged} pixels of the wide edge smudged, ${edged} pixels of the stones inside it`,
+			);
+			expect(edged, `${name}: the slab's wide edge falls on the stones`).toBeGreaterThan(20);
 			expect
 				.soft(smudged, `${name}: smudges beside the stones inside the wide edge`)
 				.toBeLessThanOrEqual(SMUDGED);

@@ -2173,6 +2173,15 @@ fn direct_light_takes_the_shade_of_cracks_at_both_precisions() {
 }
 
 #[test]
+fn direct_light_spreads_by_the_rough_model_at_both_precisions() {
+    for name in ["lighting", "half"] {
+        let module = library_module(name);
+        let direct = function_text(&module, "direct_light");
+        assert!(direct.contains("rough_diffuse("), "{name}: {direct}");
+    }
+}
+
+#[test]
 fn the_ambient_light_limits_its_irradiance_on_both_sides_at_both_precisions() {
     // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
     // times that infinity is NaN. A negative texel, which a filter can leave, gives negative

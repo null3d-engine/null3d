@@ -4,6 +4,7 @@
 // each worker the page starts and each reply or failure of one, the errors the page logs, and the
 // steps the page notes itself.
 
+import { saysLostDraw } from '../../lib/lost-draws';
 import { isLoadFault, keptCopyNote, missingExport, WORKER_NOT_LOADED } from './load-faults';
 import { MEMORY_REFUSED } from './room';
 import { startCalibration, watchStartTimings } from './start-timings';
@@ -118,10 +119,14 @@ addEventListener('error', (event) => progress(`error: ${event.message}`));
 addEventListener('unhandledrejection', (event) =>
 	progress(`unhandled rejection: ${String(event.reason)}`),
 );
+/** What the engine said that it left out of the page's picture. */
+const lostDraws: string[] = [];
 for (const level of ['error', 'warn'] as const) {
 	const log = console[level];
 	console[level] = (...args: unknown[]) => {
-		progress(`console.${level}: ${args.map(String).join(' ')}`);
+		const text = args.map(String).join(' ');
+		progress(`console.${level}: ${text}`);
+		if (saysLostDraw(text)) lostDraws.push(text);
 		log.apply(console, args);
 	};
 }
@@ -223,6 +228,8 @@ export async function publish(name: string, result: Record<string, unknown>): Pr
 		// The page's own speed, which the run's results keep so a page that stood out names itself.
 		calibrationMs: startCalibration(),
 		...result,
+		// A runner that cannot hear the page's console learns here that its picture lacks a draw.
+		...(lostDraws.length > 0 ? { lostDraws: [...lostDraws] } : {}),
 		...(keepTrail && !('trail' in result) ? { trail: [...trail] } : {}),
 	};
 	window.__null3dResult = report;
