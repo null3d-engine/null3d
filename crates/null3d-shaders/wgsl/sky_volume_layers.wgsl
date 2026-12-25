@@ -89,6 +89,9 @@ const LIGHT_FIRST: f32 = 0.08;
 /// light survives, also of the light that scatters many times.
 const LIGHT_DEPTH_LIMIT: f32 = 12.0;
 
+/// How often the march halves the step in which a view ray enters a cloud, to find the entry.
+const ENTRY_HALVINGS: u32 = 8u;
+
 /// The share of the light that scatters many times inside a cloud, as a multiple of the light
 /// that scatters once at a sphere's average: a thick cloud's lit side then stands as bright as a
 /// white surface in the same light.
@@ -947,7 +950,9 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         let smooth1 = next.light * (1.0 - handover_at(t1));
         let c0 = t0;
         // Once per ray, where the view first enters a body, a coarse step can straddle the whole
-        // soft edge. Place the edge by a secant and two bisections, then walk it in short steps.
+        // soft edge. Place the edge by a secant and a few bisections, then walk it in short steps.
+        // A low sun lights only the lowest metres of a base, so an edge placed roughly shows there as
+        // ragged specks of light.
         if (!refined && here.smooth_ramp < edge_start && next.smooth_ramp >= edge_start) {
             refined = true;
             // The crossing of the density ramp that starts the body.
@@ -957,11 +962,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
             var hi_f = next.smooth_ramp - edge_start;
             var hit = lo_t - lo_f * (hi_t - lo_t) / max(hi_f - lo_f, 1e-6);
             hit = clamp(hit, lo_t, hi_t);
-            let refine_many = false;
-            for (var b = 0u;
-                b < select(2u, 8u, refine_many) && (!refine_many || (hi_t - lo_t) > 0.006);
-                b++
-            ) {
+            for (var b = 0u; b < ENTRY_HALVINGS; b++) {
                 let at = density_at(
                     (d * hit).xz,
                     length(camera + d * hit) - bottom,

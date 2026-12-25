@@ -124,7 +124,7 @@ was removed too: it deepened the crevices only slightly and added cost to every 
 
 The march itself no longer dithers its starts. Each step reads the density at both of its ends
 and, where the step is long, in its middle, so a thin sheet that lies wholly inside a step is
-integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and two
+integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and eight
 bisections place the start of the density's ramp before a few short steps integrate the soft edge.
 A slab that the clouds leave translucent is read in four shorter pieces, within a per-ray budget,
 because a ray that grazes a surface stays in the edge for many steps; the light of each piece is
@@ -195,7 +195,10 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   sunset's side stays out. Its red light reaches only the lowest air by then, and it turns dark
   clouds red a second time. The march holds every pixel's start still, so no frame-to-frame pattern
   shows, and it places each soft edge where the field puts it: a refined crossing of the density's
-  ramp, then short lit steps across the edge. A step that stays translucent is subdivided, so a ray
+  ramp, then short lit steps across the edge. The crossing takes a secant and eight halvings. With
+  two halvings the edge lies tens of metres off, and a low sun that lights only the lowest metres of
+  a base draws ragged specks there. Finer steps of the light march and a more exact height of each
+  point were tried too, and the specks stayed. A step that stays translucent is subdivided, so a ray
   that grazes a surface does not band.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
