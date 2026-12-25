@@ -465,6 +465,53 @@ gap to what stands before the bed. So the bend ends at every waterline, with no 
 - `tests/image/water-stones.spec.ts` draws two striped boxes in a river. Each stripe must show once,
   in order, between its straight and its bent place.
 
+### The sea behind and under a boat
+
+The sea bends the view of its bed by the same rule as the river. A drawn hull over 4 m of water
+changed this share of the water behind it, against the same view without the hull:
+
+| The most that the bend reaches | Water behind the hull that changes |
+| --- | --- |
+| The whole depth | 29.2% to 29.6% |
+| 0.8 m | 3.5% to 4.0% |
+| 0.5 m | 0.85% to 1.26% |
+| 0.3 m, chosen | At most 0.02% |
+
+The sea's color then has to belong to the ground that the bent view shows. Three cases differ from
+the ground behind the pixel itself:
+
+- **Beside a hull**, the view lands on the bed, meters under the hull. So the sea reads the depth at
+  the place where the view lands.
+- **On the outline of a thing that stands out of the water**, the copy of the depth may hold the
+  thing alone. The sea takes the farthest of the depths at that pixel and the four beside it.
+- **On the last pixel of a hull under the water**, the ground beyond the pixel falls away by more than
+  2 m. The sea takes the far ground's depth there, for its color and for its fade at the shore.
+
+The last case came from a pale line along a boat in a harbor. The picture's color blends the whole
+pixel, and its depth comes from one sample. WebGPU keeps the sample near a pixel's top, and WebGL2
+the one near its bottom. So on WebGPU the line's pixels held the hull's depth, 0.2 m to 0.4 m behind
+the surface, and the color of sand 14 m behind it.
+
+Two parts of the sea trusted that depth. The color drew almost no water before the sand, and the
+`softness` of 2.5 m drew the sea itself almost clear. With only the first part corrected, 76 pale
+pixels stayed at that boat. With both corrected, none stayed on WebGPU, WebGL2 or compatibility
+mode.
+
+A thing no wider than two pixels keeps its own depth, such as a rope or a sand bar. The sea would
+swallow it otherwise.
+
+| Water | Reads of the depth for a pixel |
+| --- | --- |
+| Deeper than 2 m | 1 |
+| Shallower | 6 |
+| Even ground close under the surface, as on a beach | 6 |
+| The outline of a thing | 9 to 19 |
+
+- In a harbor 18% of the sea's pixels lay over less than 2 m, and on a beach 78% to 100%.
+- `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar. Only the round
+  hull shows the pale line, since its waterline runs askew over the picture's rows. The test draws it
+  with a narrow and a wide `softness`.
+
 ## Caustics seen low across the water
 
 The caustics' ridges are about 7 mm wide at their sharpest, a power of 14 over the ridge noise. A

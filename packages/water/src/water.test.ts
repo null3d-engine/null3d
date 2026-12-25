@@ -434,7 +434,7 @@ describe('the water’s tint', () => {
 });
 
 describe('the bend of the view through the surface', () => {
-	for (const file of ['water.wgsl'])
+	for (const file of ['water.wgsl', 'ocean.wgsl'])
 		it(`levels off with depth and leaves the color its whole depth, in ${file}`, () => {
 			const surface = wgslFunction(read(file), 'surface');
 			// The part of the way that bends the view takes its color in the engine, so the surface
