@@ -70,8 +70,8 @@ startWorker(
 					recordPermutations((word) =>
 						replyToPage({ type: 'recorded-word', role: 'render', word }),
 					);
-				receiveMissingVariants((pipeline, word) =>
-					replyToPage({ type: 'missing-word', role: 'render', pipeline, word }),
+				receiveMissingVariants((pipeline, word, joints) =>
+					replyToPage({ type: 'missing-word', role: 'render', pipeline, word, joints }),
 				);
 				receiveUnavailableShaders((pipeline, reason) =>
 					replyToPage({ type: 'unavailable-shader', role: 'render', pipeline, reason }),

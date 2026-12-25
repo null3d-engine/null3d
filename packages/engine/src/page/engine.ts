@@ -13,6 +13,7 @@ import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generate
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import {
+	missingVariantWarning,
 	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
@@ -1008,15 +1009,13 @@ const missingWords = new Set<number>();
  * Publishes a word that the loaded shader set lacks, once per word, and warns. A production
  * build's check reads `window.__null3dMissingWords`, which also holds the words in a release.
  */
-function publishMissingWord(pipeline: string, word: number): void {
+function publishMissingWord(pipeline: string, word: number, joints: boolean): void {
 	if (missingWords.has(word)) return;
 	missingWords.add(word);
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
 		(a, b) => a - b,
 	);
-	console.warn(
-		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`,
-	);
+	console.warn(missingVariantWarning(pipeline, word, joints));
 }
 
 /** The shader files that did not load on this page, by the pipeline that needed one. */
@@ -1863,7 +1862,7 @@ export class EngineWorker {
 						this.recording?.heard(reply.word);
 						return;
 					case 'missing-word':
-						publishMissingWord(reply.pipeline, reply.word);
+						publishMissingWord(reply.pipeline, reply.word, reply.joints);
 						return;
 					case 'unavailable-shader':
 						publishUnavailableShader(reply.pipeline, reply.reason);
