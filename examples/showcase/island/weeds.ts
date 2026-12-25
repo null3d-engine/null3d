@@ -14,6 +14,8 @@ export interface FloorSpot {
 	turn: number;
 	scale: number;
 	tint: readonly [number, number, number];
+	/** The rise of the ground along x and along z, for a patch that lies flat on a slope. */
+	lean?: readonly [number, number];
 }
 
 /** A house as the growth at its walls reads it. */
