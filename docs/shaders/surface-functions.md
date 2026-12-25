@@ -738,6 +738,7 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.
+- Pixel rows count down on WebGPU and up on WebGL2, so `dpdy` has the opposite sign on the two. A direction that you build from `dpdx` and `dpdy`, such as the frame of a normal map, needs the sign of the turn between them: `sign(dot(cross(dpdx(input.relativePosition), dpdy(input.relativePosition)), input.normal))`. Without that sign, the light falls on the wrong side of each bump. The standard material's normal map does this for you.
 
 <details>
 <summary>Technical details: the names that the engine declares</summary>

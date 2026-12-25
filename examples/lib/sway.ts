@@ -15,6 +15,7 @@ export const SWAY_DISTANCE = 120;
  * the wind add-on's own test holds equal.
  */
 const swayShader = /* wgsl */ `
+#import examples::map_frame::{map_frame, map_normal}
 #import null3d::noise::{lattice, to_unit, value3}
 
 var colorMap: texture_2d<f32>;
@@ -526,12 +527,7 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     if (material.normalMapOn > 0.5) {
         let n = s.normal;
-        let across1 = cross(n, dp1);
-        let across2 = cross(dp2, n);
-        let t = across2 * duv1.x + across1 * duv2.x;
-        let b = across2 * duv1.y + across1 * duv2.y;
-        let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
+        let mapped = map_normal(n, bent, map_frame(n, dp1, dp2, duv1, duv2));
         s.normal = mapped;
         s.diffuseNormal = mapped;
         s.ambientNormal = mapped;

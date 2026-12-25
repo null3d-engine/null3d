@@ -473,8 +473,11 @@ fn surface(input: SurfaceInput) -> Surface {
         let across2 = cross(dp2, n);
         let t = across2 * duv1.x + across1 * duv2.x;
         let b = across2 * duv1.y + across1 * duv2.y;
-        let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
+        // Pixel rows count down on WebGPU and up on WebGL2. The turn between the screen's axes gives
+        // the sign that keeps the frame true on both. The map's green points up the image.
+        let turn = sign(dot(cross(dp1, dp2), n));
+        let scale = turn * inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+        let mapped = normalize(t * (bent.x * scale) - b * (bent.y * scale) + n * bent.z);
         s.normal = mapped;
         s.diffuseNormal = mapped;
         s.ambientNormal = mapped;
