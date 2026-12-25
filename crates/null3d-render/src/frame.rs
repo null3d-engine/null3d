@@ -443,8 +443,8 @@ pub trait FrameBuilder {
         None
     }
     /// True when GPU picking finds every source that the scene draws: every drawn pair has a pick
-    /// build, and no blended, transmissive, sprite, point or line source draws. Else a pick
-    /// answers the scene with a raycast, which tests triangles and ignores masks.
+    /// build whose shader file loads, and no blended, transmissive, sprite, point or line source
+    /// draws. Else a pick answers the scene with a raycast, which tests triangles and ignores masks.
     fn pick_covers_scene(&self) -> bool {
         false
     }
