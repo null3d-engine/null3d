@@ -3,6 +3,7 @@
 
 import { messageOf } from '../errors/message';
 import type { MemoryViews } from '../shared/memory-views';
+import { READ_FAILED } from '../shared/slot';
 
 const BYTES_PER_PIXEL = 4;
 /** WebGPU copies texture rows into buffers at offsets aligned to this many bytes. */
@@ -106,8 +107,9 @@ function copyToBuffer(device: GPUDevice, texture: GPUTexture): PendingReadback {
 async function finishReadback(pending: PendingReadback): Promise<Uint8Array> {
 	const { buffer, width, height, alignedRow } = pending;
 	const rowBytes = width * BYTES_PER_PIXEL;
-	const out = new Uint8Array(rowBytes * height);
+	let out: Uint8Array;
 	try {
+		out = new Uint8Array(rowBytes * height);
 		await buffer.mapAsync(GPUMapMode.READ);
 		const mapped = new Uint8Array(buffer.getMappedRange());
 		for (let y = 0; y < height; y++)
@@ -191,5 +193,10 @@ export class ReadSink {
 	/** Marks a read done, once its bytes are in engine memory: its control slot rises by one. */
 	done(slot: number): void {
 		Atomics.add(this.slots, slot, 1);
+	}
+
+	/** Marks a read as failed for good, so what waits for its slot stops waiting. */
+	failed(slot: number): void {
+		Atomics.store(this.slots, slot, READ_FAILED);
 	}
 }
