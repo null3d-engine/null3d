@@ -56,7 +56,7 @@ const WET_STEPS = 720;
 const WET_ACROSS = 12;
 /** The linear color of the film that darkens the wet sand, and how much of the dry sand it hides. */
 const WET_FILM = [0.13, 0.075, 0.035] as const;
-const WET_DEPTH = 0.34;
+const WET_DEPTH = 0.5;
 /** How far the film reaches out under the thin water at the shore, in meters, so no dry strip shows there. */
 const WET_UNDER = 5;
 

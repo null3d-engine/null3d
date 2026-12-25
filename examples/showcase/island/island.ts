@@ -701,6 +701,9 @@ function shoalDepth(off: number): number {
 	return off * 0.035 + ((eased * eased) / (2 * SHOAL_EASE) + past - eased) * SHOAL_FALL;
 }
 
+/** How far behind the waterline the town's ground has risen out of the beach's sand, in meters. */
+const SAND_RISE = 34;
+
 /** The land's form at a point, in meters: its hills, coast and flats, before the shelves are cut. */
 export function formHeight(x: number, z: number): number {
 	const d = inland(x, z);
@@ -777,7 +780,9 @@ export function formHeight(x: number, z: number): number {
 	}
 	const across = Math.abs(x - townMiddle(z)) / townWidth(z);
 	const town = (1 - smoothstep(across, 1, 2.6)) * smoothstep(z, 10, 80);
-	const level = Math.min(townLevel(z), 2.2 + d * 0.45);
+	const quayside = Math.min(townLevel(z), 2.2 + d * 0.45);
+	// Beside the beach the town's ground rises out of the sand, so no step cuts the waterline.
+	const level = quayside + (dune - quayside) * sand * (1 - smoothstep(d, 0, SAND_RISE));
 	return harbourBed(x, z, height + (level - height) * town);
 }
 

@@ -454,7 +454,7 @@ function beachWrack(): { weed: FloorSpot[]; shells: FloorSpot[] } {
 					z: pz,
 					turn: tone * 6.3,
 					scale: 0.45 + size * 0.5,
-					tint: [0.2 + tone * 0.1, 0.15 + tone * 0.06, 0.08],
+					tint: [0.15 + tone * 0.09, 0.105 + tone * 0.055, 0.05 + tone * 0.02],
 				});
 			if (lies < 0.012 + 0.16 * near)
 				shells.push({
@@ -538,6 +538,47 @@ function placeFloor(): Floor {
 				});
 		}
 	return { undergrowth, litter };
+}
+
+/** The ribbons of a tangle of dried seaweed, the lengths that each bends over, and its reach in meters. */
+const WEED_RIBBONS = 34;
+const WEED_BENDS = 3;
+const WEED_REACH = 0.36;
+
+/** A tangle of dried seaweed: thin ribbons that curl over each other, thickest at its middle. */
+function driedWeed(): Build {
+	const b = build();
+	const next = random(577);
+	for (let k = 0; k < WEED_RIBBONS; k++) {
+		const [a, r] = [next() * Math.PI * 2, next() * WEED_REACH];
+		let [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+		// The ribbons lie along the line that the waves left, with a turn of their own.
+		let way = (next() - 0.5) * 2.2 + (next() < 0.5 ? Math.PI : 0);
+		const [curl, step, wide] = [(next() - 0.5) * 1.5, 0.04 + next() * 0.05, 0.004 + next() * 0.007];
+		const top = 0.012 + 0.05 * (1 - r / WEED_REACH) * next();
+		const tone = 0.45 + next() * 0.75;
+		const color: Color = [tone, tone * 0.94, tone * 0.86];
+		for (let bend = 0; bend < WEED_BENDS; bend++) {
+			const [from, to] = [bend, bend + 1].map(
+				(at) => 0.006 + top * Math.sin((at / WEED_BENDS) * Math.PI),
+			) as [number, number];
+			const [ux, uz] = [Math.cos(way) * step, Math.sin(way) * step];
+			const half = bend === WEED_BENDS - 1 ? wide * 0.4 : wide;
+			const [vx, vz] = [-Math.sin(way), Math.cos(way)];
+			quad(
+				b,
+				[x - vx * wide, from, z - vz * wide],
+				[x + vx * wide, from + wide * 0.6, z + vz * wide],
+				[x + ux + vx * half, to + half * 0.6, z + uz + vz * half],
+				[x + ux - vx * half, to, z + uz - vz * half],
+				color,
+			);
+			x += ux;
+			z += uz;
+			way += curl;
+		}
+	}
+	return b;
 }
 
 /**
@@ -1279,7 +1320,7 @@ export async function createTrees(
 	standFloor(ctx, dryFlower(), town.flowers.map(footed), share, reach, false);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();
-	standFloor(ctx, leafLitter(), wrack.weed, share, reach, false);
+	standFloor(ctx, driedWeed(), wrack.weed, share, reach, false);
 	standFloor(ctx, gritPatch(), wrack.shells, share, reach, false);
 	standTurf(ctx, sway, TURF_REACH[preset]);
 	// The banks' dry grass covers the whole town, so its far tufts thin out and those out of view cost
