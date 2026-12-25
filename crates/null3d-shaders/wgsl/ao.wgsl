@@ -17,11 +17,12 @@
 //   by its plane and normal alone, which smooths the noise of the march's start without bleeding
 //   across an object's edge.
 //
-// An object thinner than a texel, such as a blade of grass far off, covers a texel that no neighbor
-// continues. Its depth holds no slope, so the normal rebuilt there is false and steep, and the
+// A thin object, such as a blade of grass far off, covers a texel or two that no two texels in a row
+// continue. Its depth holds no slope, so the normal rebuilt there is false and steep, and the
 // surface would hide itself. The horizon step marks such a texel by the sign of its occlusion, and
-// the denoise gives it the mean occlusion of the surfaces around it. A dark dot then does not stand
-// on open ground. In a thicket no texel around it holds a surface either, and it keeps its own.
+// the denoise raises it to the mean occlusion of the surfaces around it. A dark dot then does not
+// stand on open ground. The floor of a narrow gap lies below the surfaces around it, so it keeps its
+// shade. In a thicket no texel around holds a surface either, and the texel keeps its own.
 //
 // When only contact shadows draw, the same steps run: the horizon step skips the horizon search,
 // and the denoise writes no occlusion.
@@ -152,8 +153,9 @@ fn depth(@builtin(position) position: vec4f) -> @location(0) vec4f {
 /// corner's edges the neighbor inside the corner speaks for the surface: a neighbor outside it
 /// reads the edge texel's own depth, so it would always look best, and at the right and bottom
 /// edges its position is the edge texel's own, which leaves no direction to build a normal from.
-/// w is 1 where the surface stands alone: along one axis no neighbor continues it within a share of
-/// its distance from the camera (`ALONE_GAP`), so the normal holds no slope of its own. Else 0.
+/// w is 1 where the surface stands alone: along one axis no two texels in a row on either side
+/// continue it within a share of its distance from the camera (`ALONE_GAP`), as on a surface up to
+/// two texels wide, so the normal holds no slope of its own. Else 0.
 fn rebuilt_normal(texel: vec2i, center: vec3f) -> vec4f {
     let last = vec2i(settings.corners.zw) - 1;
     let c = depth_at(texel);
@@ -326,9 +328,9 @@ fn unpacked_normal(xy: vec2f) -> vec3f {
 /// the blur leaves a comb of dots along the edge. The taps keep to the surface by their distance
 /// from its plane, within a share of its distance from the camera (`SURFACE_PLANE`), and by their
 /// normal, with three.js's phi; the occlusion's taps also by how close their occlusion lies. A
-/// surface that stands alone takes the mean occlusion of the taps about as far from the camera
-/// (`LEND_REACH`) that do not, where there are any. Each value is 1 where it does not draw, and at
-/// the far plane.
+/// surface that stands alone takes the mean occlusion of the taps that do not, where that is
+/// brighter. Such a tap lies about as far from the camera (`LEND_REACH`), and its own surface does
+/// not pass in front of the texel. Each value is 1 where it does not draw, and at the far plane.
 fn blurred(texel: vec2i, depth: f32) -> vec2f {
     let draws = vec2f(settings.march.z, settings.march.x) > vec2f(0.0);
     if depth <= 0.0 || !any(draws) {
@@ -351,7 +353,8 @@ fn blurred(texel: vec2i, depth: f32) -> vec2f {
             continue;
         }
         let held = horizon_at(other);
-        let normal_weight = pow(max(dot(normal, unpacked_normal(held.yz)), 0.0), normal_phi);
+        let held_normal = unpacked_normal(held.yz);
+        let normal_weight = pow(max(dot(normal, held_normal), 0.0), normal_phi);
         let luma_weight = max(1.0 - abs(unmarked(held.x) - open) / luma_phi, 0.0);
         let place = position_at(other);
         let plane = abs(dot(center - place, normal));
@@ -359,11 +362,14 @@ fn blurred(texel: vec2i, depth: f32) -> vec2f {
         let weights = vec2f(luma_weight, 1.0) * plane_weight * normal_weight;
         sums += vec2f(unmarked(held.x), held.w) * weights;
         totals += weights;
-        let lends = held.x >= 0.0 && abs(place.z - center.z) < LEND_REACH * -center.z;
+        let lends = held.x >= 0.0
+            && abs(place.z - center.z) < LEND_REACH * -center.z
+            && dot(center - place, held_normal) > ALONE_GAP * center.z;
         lent += select(vec2f(0.0), vec2f(held.x, 1.0), lends);
     }
     var values = sums / totals;
-    values.x = select(values.x, lent.x / max(lent.y, 1.0), found.x < 0.0 && lent.y > 0.0);
+    // The lent mean only brightens: few taps may lend, and one with a false normal is dark.
+    values.x = select(values.x, max(values.x, lent.x / max(lent.y, 1.0)), found.x < 0.0);
     return select(vec2f(1.0), values, draws);
 }
 
@@ -376,7 +382,8 @@ fn blurred(texel: vec2i, depth: f32) -> vec2f {
 /// a few meters, so the wall's occlusion spreads onto the box and the box's light onto the wall.
 const SURFACE_PLANE: f32 = 0.01;
 /// How far off a surface's slope its nearer neighbor on an axis may lie before the surface stands
-/// alone there, as a share of its distance from the camera. A curved surface stays far below it.
+/// alone there, as a share of its distance from the camera. A curved surface stays far below it. As
+/// far behind a tap's surface, a texel no longer takes that tap's occlusion.
 const ALONE_GAP: f32 = 0.002;
 /// How much nearer or farther than a surface that stands alone a tap may lie and still lend its
 /// occlusion, as a share of the distance: as far as the opaque pass reads one texel for another.
