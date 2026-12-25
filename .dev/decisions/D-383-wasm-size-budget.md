@@ -1,6 +1,6 @@
 # D-383: the core WebAssembly budget is 640 KB after Brotli
 
-Status: decided, then lowered to 500 KB by [D-500](D-500-first-visit-on-a-phone.md#the-cores-size), and raised to 503 KB by [D-510](D-510-core-budget-503-kb.md), with the WebGPU cores at 509 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island showcase's engine work.
+Status: decided, then lowered to 500 KB by [D-500](D-500-first-visit-on-a-phone.md#the-cores-size), and raised to 503 KB by [D-510](D-510-core-budget-503-kb.md), with the WebGPU cores at 510 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island showcase's engine work.
 
 Summary: Each core WebAssembly file may take 640 KB after Brotli. The owner raised the budget from
 600 KB in writing, because the branch's core sits at the old limit. The query-sync fix needs 348

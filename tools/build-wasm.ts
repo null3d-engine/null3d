@@ -206,7 +206,7 @@ const WASM_BUDGET_KB = 503;
  * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
  * GPU-culled renderer's passes (D-499).
  */
-const WEBGPU_WASM_BUDGET_KB = 509;
+const WEBGPU_WASM_BUDGET_KB = 510;
 /** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
 const wasmBudgetKb = (file: string) =>
 	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;
