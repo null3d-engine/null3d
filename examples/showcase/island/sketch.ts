@@ -400,6 +400,27 @@ const BRIGHTNESS = [
  * stops. It opens less by day, so the hazy view from the hill keeps its depth.
  */
 const EYE = { day: 1 / 6, night: 1 / 3, close: 1 / 3 } as const;
+/**
+ * How high the sun stands for the lens, from 0 to 1 by hour: in full daylight the picture runs from
+ * deep shade to near white, and toward the low sun it closes up again.
+ */
+const FULL_SUN = [
+	[7, 0],
+	[9, 1],
+	[15, 1],
+	[HOURS.Golden, 0],
+] as const;
+/** The stops that full daylight adds, so sunlit lime wash and the clouds' edges come near white. */
+const SUN_LIFT = 0.5;
+/**
+ * How much of its distance from middle gray a dark and a bright place keeps, under a low sun or by
+ * night, and in full daylight. At noon nearly the whole view is brighter than middle gray, and
+ * drawing it in would turn white walls gray.
+ */
+const KEPT = {
+	low: { shadows: 0.7, highlights: 0.85 },
+	high: { shadows: 0.85, highlights: 1 },
+} as const;
 /** The least change of the lens that is worth a write. */
 const LENS_STEP = 0.004;
 
@@ -512,7 +533,6 @@ export default defineSketch(
 		post.set({
 			ao: { radius: 0.7 },
 			bloom: BLOOM,
-			localExposure: { shadows: 0.7, highlights: 0.85 },
 		});
 		const camera = scene.createPerspectiveCamera({
 			fov: FOV,
@@ -547,6 +567,11 @@ export default defineSketch(
 			// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
 			// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
 			lodShadowThreshold: 2,
+			// The far shadow maps draw in every other frame, which saves many triangles. A far moving shadow
+			// then lags behind its caster by up to a frame, and more shows on a slow device. The nearest map
+			// draws in each frame.
+			followMovingCasters: false,
+			farCascadeInterval: 2,
 		});
 
 		// The mood: a summer morning at its start, with a little cloud and a thin haze for depth. `Auto`
@@ -588,7 +613,8 @@ export default defineSketch(
 			sunTintAt: { Dawn: [0.78, 1, 1.7], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
 			environmentAt: { Dawn: 1.3, Dusk: 2.2, Night: 1.8 },
 			// The haze is gray at dusk, and would cover the last light over the sea.
-			haze: { Dawn: 0.1, Golden: 0.35, Dusk: 0.03 },
+			// At noon it would gray the blue sky and the clouds that stand in it.
+			haze: { Dawn: 0.1, Midday: 0.35, Golden: 0.35, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
@@ -599,6 +625,7 @@ export default defineSketch(
 		const lens = { vignette: true, exposure: true };
 		let shade = Number.NaN;
 		let least = Number.NaN;
+		let high = Number.NaN;
 		const byLamps = ({ day, night }: { day: number; night: number }): number =>
 			day + (night - day) * stage.lamps;
 		const updateLens = (): void => {
@@ -607,15 +634,27 @@ export default defineSketch(
 				shade = dark;
 				post.set({ vignette: { intensity: dark, size: VIGNETTE.size } });
 			}
+			const sunny = valueAt(FULL_SUN, stage.hours);
+			const opened = !(Math.abs(sunny - high) < LENS_STEP);
+			if (opened) {
+				high = sunny;
+				const { low, high: day } = KEPT;
+				post.set({
+					localExposure: {
+						shadows: low.shadows + (day.shadows - low.shadows) * sunny,
+						highlights: low.highlights + (day.highlights - low.highlights) * sunny,
+					},
+				});
+			}
 			const mean = valueAt(BRIGHTNESS, stage.hours);
 			const low = mean - byLamps(EYE) - valueAt(TWILIGHT, stage.hours);
-			if (lens.exposure && !(Math.abs(low - least) < LENS_STEP)) {
+			if (lens.exposure && (opened || !(Math.abs(low - least) < LENS_STEP))) {
 				least = low;
 				post.set({
 					autoExposure: {
 						minEv: low,
 						maxEv: mean + EYE.close,
-						compensation: mean,
+						compensation: mean + SUN_LIFT * sunny,
 					},
 				});
 			}
