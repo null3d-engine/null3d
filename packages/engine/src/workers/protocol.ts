@@ -10,6 +10,7 @@ import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
 import type { CoreDevice } from '../page/limits';
+import type { SketchAddresses } from '../page/start-files';
 import type { GlTimingMode } from '../page/switches';
 import type { QualityPreset } from '../quality/presets';
 import type { FramePacing } from '../render/loop';
@@ -99,55 +100,53 @@ export interface RendererSetup extends FramePacing {
 	keepBuilds?: boolean;
 }
 
-export type SketchWorkerInit = CoreHandoff & {
-	type: 'init';
-	sketchUrl: string;
-	/** The page's address, which the sketch's relative asset addresses resolve against. */
-	pageUrl: string;
-	/** The start data that the page passed, as JSON text, which the sketch reads as `ctx.data`. */
-	data?: string;
-	/**
-	 * The key names, in the order of the numbers that the page gives keys in the input ring. The
-	 * page hands them over, so the sketch worker's file needs no copy.
-	 */
-	keyCodes: readonly string[];
-	/** Job workers that serve the sketch's job system. */
-	jobWorkers: number;
-	/** The GPU path the engine chose, and what it offers, for the sketch's `engine.capabilities`. */
-	capabilities: EngineCapabilities;
-	/**
-	 * Present in low-latency mode, where the sketch worker also draws. A worker that kept the canvas
-	 * of an engine that stopped gets no canvas: it draws on the one it kept.
-	 */
-	renderer?: DrawingWorkerSetup;
-	/** Hold mode's sketch time in seconds, which the sketch worker steps the sketch to after setup. */
-	hold?: number;
-	/** A timed script that hold mode performs as it steps the sketch. */
-	holdScript?: HoldScript;
-	/** A recording whose frames the sketch runs, one per frame, with the input that it read. */
-	replay?: ReplayProgram;
-	/** True when the page records the session's frames and input, for a bug report. */
-	record?: boolean;
-	/** The debug view and switches that the page's address and options ask for from the start. */
-	debug?: DebugStartOptions;
-	/** The quality preset and settings that the page chose. */
-	quality: QualityStart;
-	/** The highest target frame rate, as the sketch runner's options give it. */
-	maxTargetFps: number;
-	/** True when the page asked for the development probe of the two-step pass. */
-	twoStepProbe: boolean;
-	/**
-	 * True when a frame with a texture upload pending may run its resource commands without drawing,
-	 * from the page's ?load-frames= switch; undefined for the engine to keep it on.
-	 */
-	loadFrames?: boolean;
-	/** The port that texture images go through to the thread that draws, when that is another. */
-	imagePort?: MessagePort;
-	/** One port to each job worker, by index, for the on-demand loader's tasks. */
-	taskPorts: MessagePort[];
-	/** Each engine thread's name and the roles it runs, for `debug.frameStats`. */
-	threads: [string, number[]][];
-};
+export type SketchWorkerInit = CoreHandoff &
+	SketchAddresses & {
+		type: 'init';
+		/** The start data that the page passed, as JSON text, which the sketch reads as `ctx.data`. */
+		data?: string;
+		/**
+		 * The key names, in the order of the numbers that the page gives keys in the input ring. The
+		 * page hands them over, so the sketch worker's file needs no copy.
+		 */
+		keyCodes: readonly string[];
+		/** Job workers that serve the sketch's job system. */
+		jobWorkers: number;
+		/** The GPU path the engine chose, and what it offers, for the sketch's `engine.capabilities`. */
+		capabilities: EngineCapabilities;
+		/**
+		 * Present in low-latency mode, where the sketch worker also draws. A worker that kept the canvas
+		 * of an engine that stopped gets no canvas: it draws on the one it kept.
+		 */
+		renderer?: DrawingWorkerSetup;
+		/** Hold mode's sketch time in seconds, which the sketch worker steps the sketch to after setup. */
+		hold?: number;
+		/** A timed script that hold mode performs as it steps the sketch. */
+		holdScript?: HoldScript;
+		/** A recording whose frames the sketch runs, one per frame, with the input that it read. */
+		replay?: ReplayProgram;
+		/** True when the page records the session's frames and input, for a bug report. */
+		record?: boolean;
+		/** The debug view and switches that the page's address and options ask for from the start. */
+		debug?: DebugStartOptions;
+		/** The quality preset and settings that the page chose. */
+		quality: QualityStart;
+		/** The highest target frame rate, as the sketch runner's options give it. */
+		maxTargetFps: number;
+		/** True when the page asked for the development probe of the two-step pass. */
+		twoStepProbe: boolean;
+		/**
+		 * True when a frame with a texture upload pending may run its resource commands without drawing,
+		 * from the page's ?load-frames= switch; undefined for the engine to keep it on.
+		 */
+		loadFrames?: boolean;
+		/** The port that texture images go through to the thread that draws, when that is another. */
+		imagePort?: MessagePort;
+		/** One port to each job worker, by index, for the on-demand loader's tasks. */
+		taskPorts: MessagePort[];
+		/** Each engine thread's name and the roles it runs, for `debug.frameStats`. */
+		threads: [string, number[]][];
+	};
 
 /** The setup of a worker that draws, whose canvas is absent when it kept one from an engine before. */
 export type DrawingWorkerSetup = Omit<RendererSetup, 'canvas'> & { canvas?: OffscreenCanvas };
@@ -290,7 +289,7 @@ export type WorkerReply =
 	| { type: 'frame-stopped'; message: string }
 	/**
 	 * The quality preset and settings after a change, for the settings that the page applies, with
-	 * the preset check's result once it has run.
+	 * the calibration's result once it has run.
 	 */
 	| { type: 'quality'; update: QualityUpdate }
 	/** The sketch asked to show or hide the stats overlay, which the page draws. */
@@ -337,7 +336,7 @@ export type WorkerReply =
 	 * A start with no texture reports it as soon as the setup has returned.
 	 */
 	| { type: 'textures-resident' }
-	/** The scene is built, without waiting for the preset check. */
+	/** The scene is built, without waiting for the calibration. */
 	| { type: 'built' }
 	| { type: 'settled' }
 	/** Work that the sketch named failed before the scene settled, for the reason in `detail`. */

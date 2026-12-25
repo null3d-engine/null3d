@@ -1,6 +1,6 @@
 // Starts the engine with the rewrites sketch, waits until its boxes have stopped moving and the
 // engine has drawn them still, and reads the frame back. ?settled starts the sketch with each box
-// where the moves leave it. A fixed preset skips the preset check, so both runs draw at the same
+// where the moves leave it. A fixed preset skips the calibration, so both runs draw at the same
 // quality on a busy machine.
 import { createEngine } from '@null3d/engine';
 import { run, toBase64 } from './lib/result';

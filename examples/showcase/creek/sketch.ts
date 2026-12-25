@@ -571,6 +571,9 @@ export default defineSketch(async (ctx) => {
 				collected.show();
 				stood();
 			}, failed),
+			// Where the browser's builds stall the frames, the garden's builds happen behind the
+			// loading screen rather than in play.
+			{ beforeFirstFrame: true },
 		);
 	}
 	createSteps(ctx, detail.rock, scans);
@@ -607,6 +610,7 @@ export default defineSketch(async (ctx) => {
 						plants.setGlow(leafGlow(look));
 						stood();
 					}, failed),
+				{ beforeFirstFrame: true },
 			);
 	}
 	const water = WITHOUT.has('water')

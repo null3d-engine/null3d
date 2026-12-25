@@ -426,7 +426,7 @@ describe('the warm-up time plan', () => {
 		mode: { preset: 'low' },
 		backgroundCompile: false,
 		freshShaders: fresh,
-		// createEngine resolves after the preset check, which runs after the first frame.
+		// createEngine resolves after the calibration, which runs after the first frame.
 		engineStartMs: 1800 + warmUpMs + firstDrawMs,
 		firstFrameShownMs: 1000 + warmUpMs + firstDrawMs,
 		warmUpMs,
@@ -466,7 +466,7 @@ describe('the warm-up time plan', () => {
 
 describe('the GPU pages of the checks plan', () => {
 	const items = checksPlan();
-	it('measures a fresh preset check and fresh builds on every warm-up page', () => {
+	it('measures a fresh calibration and fresh builds on every warm-up page', () => {
 		const warmUps = items.filter(({ id }) => id.startsWith('warm-up-'));
 		expect(warmUps.map(({ id }) => id)).toEqual([
 			'warm-up-webgpu',
