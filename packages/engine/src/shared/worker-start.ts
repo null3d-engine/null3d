@@ -88,14 +88,16 @@ export function lostToSlowLine(startedAt: number): boolean {
 }
 
 /**
- * Calls `silent` once a worker's copy has had `RETRY_REPLY_MS` in which no other download moved. The
- * wait starts over while bytes arrive. Returns a function that ends the wait.
+ * Calls `silent` once `RETRY_REPLY_MS` have passed since a worker's copy started and since the last
+ * byte of another download arrived. Returns a function that ends the wait.
  */
 export function watchSilence(silent: () => void): () => void {
-	let timer: ReturnType<typeof setTimeout>;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const startedAt = performance.now();
 	const wait = () => {
-		const since = performance.now();
-		timer = setTimeout(() => (bytesAt > since ? wait() : silent()), RETRY_REPLY_MS);
+		const left = Math.max(startedAt, bytesAt) + RETRY_REPLY_MS - performance.now();
+		if (left > 0) timer = setTimeout(wait, left);
+		else silent();
 	};
 	wait();
 	return () => clearTimeout(timer);

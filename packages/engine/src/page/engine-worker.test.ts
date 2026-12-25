@@ -566,6 +566,7 @@ test('the copy starts before the failed worker stops', () => {
 
 test('a copy that sends nothing fails the start with E1405, naming its script', async () => {
 	const timers = heldTimers();
+	const clock = heldClock();
 	try {
 		const first = fakeWorker();
 		const second = fakeWorker();
@@ -580,6 +581,7 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		first.loadFailure();
 		// The wait for the copy's first reply is armed while nothing else fails the start.
 		expect(timers.armed()).toBe(1);
+		clock.pass(RETRY_REPLY_MS);
 		timers.fire();
 		await expect(engineWorker.ready()).rejects.toThrow(
 			`the render worker did not start: its script at ${SCRIPT}, or a file that it imports, did not load, and a second copy sent nothing within ${RETRY_REPLY_MS / 1000} s.`,
@@ -594,6 +596,7 @@ test('a copy that sends nothing fails the start with E1405, naming its script', 
 		await engineWorker.stopDrawing();
 		expect(engineWorker.cleanStop).toBe(false);
 	} finally {
+		clock.restore();
 		timers.restore();
 	}
 });
@@ -623,8 +626,8 @@ test("a copy's wait starts over while the core's bytes arrive", async () => {
 		timers.fire();
 		expect(await Promise.race([settled, Promise.resolve('waiting')])).toBe('waiting');
 		expect(timers.armed()).toBe(1);
-		// No byte arrived since, so the line or the copy is dead.
-		clock.pass(RETRY_REPLY_MS);
+		// The wait counts from the last byte, not from the check before: the line or the copy is dead.
+		clock.pass(RETRY_REPLY_MS / 2);
 		timers.fire();
 		expect(await settled).toContain('a second copy sent nothing within');
 	} finally {

@@ -136,6 +136,23 @@ for (const [role, script] of Object.entries(START_WORKERS)) {
 	});
 }
 
+// A worker fails to start when a file that its script imports does not load, as it does when the
+// script itself does not. The probe worker gets a copy after both.
+test('a start gives the probe worker a copy when a file that its script imports does not load', async ({
+	page,
+}) => {
+	let asked = 0;
+	await routeUntilEnded(page.context(), /\/lost-import\.js/, (route) => route.abort('timedout'));
+	await routeUntilEnded(page.context(), PROBE_WORKER, (route) =>
+		asked++ === 0 ? replaceProbe(route, "import './lost-import.js';") : route.fallback(),
+	);
+	await page.goto(`engine.html?gpu=webgl2&seconds=1&${pipelined.query}`);
+	const result = await pageResult<EngineResult & { error?: string }>(page, 60_000);
+	expect(result.error).toBeUndefined();
+	expect(engineProblems(result, pipelined, 'webgl2', notPacing)).toEqual([]);
+	expect(asked).toBeGreaterThan(1);
+});
+
 // A page gets the shared memory maximum that its memory option asks for, and the ?memory= switch
 // wins over the option. The single-threaded build's memory is not shared, so it has none.
 for (const mode of ENGINE_MODES) {

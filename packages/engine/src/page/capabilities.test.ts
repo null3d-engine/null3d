@@ -123,7 +123,14 @@ describe('the float render target test', () => {
 });
 
 /** What each fake probe worker does, in the order the page starts them. */
-type ProbeBehavior = 'stalls' | 'answers' | 'fails' | 'throws';
+type ProbeBehavior =
+	| 'stalls'
+	| 'answers'
+	| 'fails'
+	| 'fails-in-words'
+	| 'blocked'
+	| 'throws'
+	| 'silent';
 
 const ANSWER: WorkerProbe = {
 	requestAnimationFrame: true,
@@ -158,11 +165,15 @@ class FakeProbeWorker extends EventTarget {
 		setTimeout(() => {
 			// A script that did not load fails with a plain event and no message, as Firefox sends it.
 			if (behavior === 'fails') return this.dispatchEvent(new Event('error'));
-			if (behavior === 'throws')
-				return this.dispatchEvent(
-					Object.assign(new Event('error'), { message: 'the script threw' }),
-				);
+			const fail = (message: string) =>
+				this.dispatchEvent(Object.assign(new Event('error'), { message }));
+			// Safari words the failure of an import that names something the file does not hold.
+			if (behavior === 'fails-in-words')
+				return fail("SyntaxError: Importing binding name 'a' is not found.");
+			if (behavior === 'blocked') return fail("E1422: the page's policy blocks the probe worker.");
+			if (behavior === 'silent') return;
 			this.onmessage?.({ data: 'loaded' });
+			if (behavior === 'throws') return fail('the script threw');
 			if (behavior === 'answers') this.onmessage?.({ data: ANSWER });
 		}, 0);
 	}
@@ -211,6 +222,18 @@ describe('the worker probe', () => {
 			{ powerPreference: 'low-power' },
 			{ powerPreference: 'low-power' },
 		]);
+	});
+
+	it("starts a copy whatever the browser's message for the failed load says", async () => {
+		const counts = fakeProbeWorkers(['fails-in-words', 'answers']);
+		expect(await probeWorker([10, 20])).toEqual(ANSWER);
+		expect(counts).toMatchObject({ started: 2, terminated: 2 });
+	});
+
+	it('tries no copy of a worker that a policy blocks, as a copy would fail the same way', async () => {
+		const counts = fakeProbeWorkers(['blocked', 'answers']);
+		expect(await probeWorker([10, 20])).toMatchObject({ failure: 'failed-to-start' });
+		expect(counts).toMatchObject({ started: 1, terminated: 1 });
 	});
 
 	it('reports a start failure when the copy does not load either', async () => {
@@ -270,5 +293,33 @@ describe("the page's worker probe", () => {
 		expect(await pageWorkerProbe([10])).toMatchObject({ failure: 'no-answer' });
 		expect(await pageWorkerProbe([10])).toEqual(ANSWER);
 		expect(counts.started).toBe(2);
+	});
+
+	it('ends the worker of a cancelled start, the first or a copy', async () => {
+		for (const [behaviors, started] of [
+			[['silent', 'answers'], 1],
+			[['fails', 'silent', 'answers'], 2],
+		] as [ProbeBehavior[], number][]) {
+			const counts = fakeProbeWorkers(behaviors);
+			const start = new AbortController();
+			const answer = pageWorkerProbe([10], undefined, start.signal);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			expect(counts).toMatchObject({ started, terminated: started - 1 });
+			start.abort();
+			expect(await answer).toMatchObject({ failure: 'failed-to-start' });
+			expect(counts).toMatchObject({ started, terminated: started });
+			// The next start probes again.
+			expect(await pageWorkerProbe([10])).toEqual(ANSWER);
+			forgetWorkerProbe();
+		}
+	});
+
+	it('keeps the worker of a cancelled start while another start waits for it', async () => {
+		const counts = fakeProbeWorkers(['answers']);
+		const start = new AbortController();
+		const answers = [pageWorkerProbe([10], undefined, start.signal), pageWorkerProbe([10])];
+		start.abort();
+		expect(await Promise.all(answers)).toEqual([ANSWER, ANSWER]);
+		expect(counts.started).toBe(1);
 	});
 });
