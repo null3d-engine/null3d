@@ -283,6 +283,19 @@ describe('the tuft mesh', () => {
 		expect(dead).toBeLessThan(grown.length / 4);
 	});
 
+	test('a lawn stays green, and its mesh says so to the shader', () => {
+		const straw = (lawn: boolean) => {
+			const mesh = tuftMesh(101, 400, 3, undefined, lawn);
+			const [turned, mown] = [0, 1].map((at) =>
+				bladesOf(mesh).map(({ tip }) => mesh.uvs1[tip * 2 + at] ?? Number.NaN),
+			) as [number[], number[]];
+			expect(new Set(mown)).toEqual(new Set([lawn ? 1 : 0]));
+			return turned.reduce((sum, value) => sum + value, 0) / turned.length;
+		};
+		expect(straw(false)).toBeGreaterThan(0.15);
+		expect(straw(true)).toBeLessThan(0.05);
+	});
+
 	test('each tuft holds one thin seed stem, marked in blue, taller than its blades', () => {
 		for (const seed of [101, 102, 103]) {
 			const mesh = tuftMesh(seed, 11, 3);
