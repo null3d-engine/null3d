@@ -29,7 +29,7 @@ The owner's look bar ([D-132](D-132-showcase-look-and-features.md), after [D-117
 
 Option B needs a pass per frame on each path. The engine's WebGL2 path has no compute and no transform feedback, so it would need a second simulation written for it. Integration also depends on the frame rate, and sub-emitters, sorting and bounds would need the GPU's state read back. Option C cost 98 ms per frame for a million particles in one JavaScript thread, and it uploads 32 MB per frame at that count.
 
-Option A gives up forces that depend on a particle's own state, such as collisions with meshes and attraction between particles. Turbulence becomes a displacement along the particle's way, which reads as the same swirls. The ground plane is exact: the shader finds each impact time with Newton's method, and bounces twice.
+Option A gives up forces that depend on a particle's own state, such as collisions with meshes and attraction between particles. Leaves that lie where they landed need such a state, so `createLeaves` moves them on the processor ([D-517](D-517-settling-leaves.md)). Turbulence becomes a displacement along the particle's way, which reads as the same swirls. The ground plane is exact: the shader finds each impact time with Newton's method, and bounces twice.
 
 ### How a system reaches the frame
 

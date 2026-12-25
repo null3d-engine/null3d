@@ -129,8 +129,8 @@ use crate::exposure::ExposureIds;
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
-    MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HIDDEN, HaltFigures, KeyCounts,
+    MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
     bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled, unbound_buffer_bytes,
 };
 use crate::frame_graph::{
@@ -2035,8 +2035,9 @@ impl CpuCulledRenderer {
         let mut span: Option<(u32, u32)> = None;
         for range in input.snapshot.uploads() {
             if range.target == SCENE_TARGET {
-                let Some((start, count)) =
-                    drawn_rows(&layout.drawn_slots, range.start, range.count)
+                let draws = |slot: usize| layout.drawn_slots[slot] != HIDDEN;
+                let slots = layout.drawn_slots.len();
+                let Some((start, count)) = drawn_rows(draws, slots, range.start, range.count)
                 else {
                     continue;
                 };
@@ -2762,7 +2763,7 @@ impl CpuCulledRenderer {
         let particles = &self.particles;
         let vertex_draws = self.settings.vertex_draws();
         let light_textures = &self.light_textures;
-        // A view leaves out the objects whose maps show a target that it does not read.
+        // A view leaves out the objects whose maps show a target that is not ready for it.
         let settings = &self.settings;
         let hidden_in = |view: ViewId| {
             let hidden_targets = settings.hidden_targets(view);

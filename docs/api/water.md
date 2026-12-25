@@ -133,7 +133,7 @@ the bed at a point, and the current there.
 | `shapes` | A shape or a list of shapes | Required | The bodies of water that the surface draws |
 | `level` | A number, in meters | 0 | The height of the water's surface |
 | `foam` | A `FoamMap` | None | The map of the foam around what breaks the surface. `foamMap(ctx, obstacles, { origin, size })` makes one |
-| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
+| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam or white water covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
 | `ripple` | A number from 0 | 1 | The height of the ripples, as a factor of their base height |
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
@@ -174,19 +174,28 @@ A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flec
 water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
 between them. Give the marks of a wake less strength the further they lie from the stone.
 
-A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
-water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
-blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
-high value and the marks downstream of them less, so the white water thins into flecks.
+A mark can also be `solid`, from 0 to 1. It turns the foam there into white water, as where a stream
+breaks over a step in its bed: strands that lie along the current, with gray blue troughs and torn
+edges, and clear water between them. Give the marks where the water breaks a high value and the marks
+downstream of them less, so the white water thins into flecks.
 
-Within a few meters of the camera, solid foam shows its parts. Thick white patches ride with the
-current and break into lace and crumbs at their edges. Water full of fine bubbles turns milky green
-beside and behind them. Foam piles up on the side of a stone that meets the current. The extra work
-runs only where solid foam lies close to the camera.
+Without `solid`, the foam follows the current. Where the water runs faster than about 0.35 m/s, the
+foam turns into white water. It is closed beside the stone and right behind it, and it opens into lace
+downstream. Where the water stands or runs slower than about 0.12 m/s, the foam stays in flecks.
+Between the two speeds, the flecks fade as the white water comes. A value that you give holds in any
+water, so `solid: 0` keeps flecks in a fast stream.
+
+Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
+place where the water breaks, and the bubbles stream through them with the current. Toward their
+edges the bubbles open into a lace of threads, and the threads break into short pieces over clear
+water. White water covers about the same share of the water at every distance. Foam piles up on the
+side of a stone that meets the current. The extra work runs only where solid foam lies close to the
+camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your
 texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
-share in the green channel and set `solid: true` on the `FoamMap`.
+share in the green channel and set `solid: true` on the `FoamMap`. A share in the blue channel counts
+only where the water runs, so leave that channel at 0 if you do not want it.
 
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
@@ -281,6 +290,9 @@ the view comes close to. The table's river also gets more sections `across` it a
 
 A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
 between the drawn water and the waterline. A finer mesh makes the wedge thinner, by the table above.
+
+The object's `level`, `ripple`, `waveAmplitude` and `windLift` hold the numbers that the surface was made with. Code that
+moves many floating things gives them to its own form of the waves, in place of a call for each thing.
 
 ## The tint of the water
 
@@ -453,7 +465,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |
 | `layers` | A 32-bit mask | Layer 0 | The layers that the sheet and the spray draw on |
 | `wind` | A wind field, such as `createWind`'s `field` | None | The air that carries the mist |
-| `material` | The standard material values | None | The sheet's material, such as the color of its white water |
+| `material` | The standard material values | None | The sheet's material, such as the color of its white water. Leave `forceSinglePass` off: in one draw the sheet's back and front take turns on top, and squares show |
 | `mesh` | `{ across, down }` | 24 and 40 | The sections round the column, and its rows from the lip to the foot |
 
 `createWaterfall` returns a promise of a waterfall object, since the particle code downloads on
@@ -577,7 +589,8 @@ near the eye and spends its vertices far away.
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
-  colors and the surface reads that instead, for a bed that the scene states rather than draws.
+  colors and the surface reads that instead, for a bed that the scene states rather than draws. A
+  stone that stands nearer than that bed still gives the water over it the color of its own depth.
 - **Tight bends.** A river may turn more tightly than its half width. On the inside of such a bend,
   each row of the mesh ends where the next one would cross it, so the surface does not fold over its
   own back. The rows of the rest of the bend cover the water there. Give a sharp hairpin more than one
@@ -595,6 +608,9 @@ near the eye and spends its vertices far away.
   move their vertices in the shader. The engine plans no levels for them.
 - **Transmission.** The surface lets light through, so the engine copies the scene's colors in the
   frame that the water draws. The water draws both faces.
+- **See-through things over the water.** Water draws before the other blended objects, at the order
+  -0.5, so spray, petals and mist over it show wherever they are. An object with an order of -1 or
+  less draws before the water, which then paints over it.
 - **See-through things behind the water.** That copy holds the opaque scene only. Blended clouds, mist
   and particles are missing from what shows through the water, and the water hides them. A river's
   end that hangs over open air shows as a flat strip against the clouds. Let the bed reach out under

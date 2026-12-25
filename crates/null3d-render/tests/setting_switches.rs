@@ -521,3 +521,42 @@ fn an_object_keeps_its_build_where_the_new_one_never_loads_on_webgpu() {
 fn an_object_keeps_its_build_where_the_new_one_never_loads_on_webgl2() {
     an_object_keeps_its_build_where_the_new_one_never_loads(webgl2);
 }
+
+fn a_skinned_object_appears_without_the_build_of_its_shadow<B: FrameBuilder>(world: World<B>) {
+    let mut switching = Switching::new(world);
+    switching.wait(|_| {});
+    switching.world.add_skinned([0.0; 3]);
+    switching.frame(true);
+    let of_skin = |switching: &Switching<B>, shadow: bool| -> Vec<u32> {
+        (switching.kinds.iter())
+            .filter(|(_, (template, build))| {
+                build & permutation::SKIN != 0 && (*template == template::SHADOW_DEPTH) == shadow
+            })
+            .map(|(&id, _)| id)
+            .collect()
+    };
+    let shadows = of_skin(&switching, true);
+    assert!(!shadows.is_empty(), "the object asked for its shadow");
+    for id in shadows {
+        // No other build stands in for it: its draws stay in the lists, and the GPU skips them.
+        switching.world.renderer.pipeline_lost(id);
+    }
+    let (builds, _) = switching.arrive();
+    let shown = of_skin(&switching, false);
+    assert!(
+        shown
+            .iter()
+            .any(|id| builds.contains(&switching.builds[id])),
+        "the object appears"
+    );
+}
+
+#[test]
+fn a_skinned_object_appears_without_the_build_of_its_shadow_on_webgpu() {
+    a_skinned_object_appears_without_the_build_of_its_shadow(World::new());
+}
+
+#[test]
+fn a_skinned_object_appears_without_the_build_of_its_shadow_on_webgl2() {
+    a_skinned_object_appears_without_the_build_of_its_shadow(webgl2());
+}

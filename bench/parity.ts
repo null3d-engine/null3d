@@ -61,6 +61,7 @@ import {
 	parseParityArgs,
 	parseStoredBaselines,
 	passesWithBaseline,
+	ROUGH_LIGHT_LIMITS,
 	STORED_BASELINES_FILE,
 	type StoredBaselines,
 	sceneLimit,
@@ -94,7 +95,7 @@ function sourceOf(name: string, switches: string): SceneSource {
 			path: (kind) => holdPagePath(name, kind, switches),
 			decode: decodeHoldResult,
 			pair: (comparison) => comparison,
-			limit: () => MAX_DIFFERENT_PERCENT,
+			limit: () => ROUGH_LIGHT_LIMITS[name] ?? MAX_DIFFERENT_PERCENT,
 			baseline: true,
 		};
 	const scene = featureScene(name);

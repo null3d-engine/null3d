@@ -212,6 +212,7 @@ use crate::taa::{self, TaaFrame, TaaIds, TaaPass, TaaSources};
 use crate::transmission::{TransmissionCopy, TransmissionIds};
 use crate::view::{
     CanvasRect, Compute, Fullscreen, MAX_VIEWS, PassSource, View, ViewId, ViewNames,
+    views_before_scene,
 };
 use crate::view_copy::{ViewCopies, ViewCopyIds};
 use crate::weighted::{self, WeightedIds, WeightedLayer};
@@ -2624,9 +2625,9 @@ impl FrameGraph {
         self.inverse_projection = projection.map(|(_, inverse)| inverse);
     }
 
-    /// Takes the values of the custom effects and the full-screen passes of `effects` and `views`
-    /// for the frame's uploads, as the frame's texture work left their textures' layers. The passes
-    /// themselves stay as they were declared.
+    /// Takes the values of the custom effects of `effects`, and of the full-screen and the compute
+    /// passes of `views`, for the frame's uploads, as the frame's texture work left their textures'
+    /// layers. The passes themselves stay as they were declared.
     pub(crate) fn set_post_values(&mut self, effects: &[Effect], views: &[View]) {
         let count = self.effect_count;
         for (own, given) in self.effects[..count].iter_mut().zip(effects) {
@@ -2634,6 +2635,9 @@ impl FrameGraph {
         }
         for (own, given) in self.declared_views.iter_mut().zip(views) {
             if let (Some(own), Some(given)) = (own.fullscreen_pass_mut(), given.fullscreen_pass()) {
+                own.values = given.values;
+            } else if let (Some(own), Some(given)) = (own.compute_pass_mut(), given.compute_pass())
+            {
                 own.values = given.values;
             }
         }
@@ -3738,19 +3742,12 @@ impl FrameGraph {
             .shown();
         self.fullscreen_views = 0;
         self.compute_views = 0;
-        self.material_views = 0;
-        // The views that draw the scene: a pass that reads one of them draws after the scene, so
-        // no scene pass reads its texture before it.
-        let scene_views = views
-            .iter()
-            .enumerate()
-            .skip(1)
-            .fold(0, |mask, (index, view)| {
-                let draws = !view.is_removed()
-                    && view.fullscreen_pass().is_none()
-                    && view.compute_pass().is_none();
-                mask | (u32::from(draws) << index)
-            });
+        // A material's vertex offset or surface function may sample the target of a compute pass, or
+        // of the fragment form that runs in its place on WebGL2. A pass that fills its texture
+        // before the scene draws has no order that a later pass can break. One that reads the
+        // scene, or the color that the scene draws, does not: a scene pass cannot run after it
+        // without a cycle.
+        self.material_views = views_before_scene(views);
         for (index, view) in views.iter().enumerate().skip(1) {
             let size = view_size(view);
             let fullscreen = view.fullscreen_pass().is_some() && !view.is_removed();
@@ -3758,18 +3755,6 @@ impl FrameGraph {
             let direct = self.view_direct(view);
             self.fullscreen_views |= u32::from(fullscreen) << index;
             self.compute_views |= u32::from(compute) << index;
-            // A material's vertex offset or surface function may sample the target of a compute
-            // pass, or of the fragment form that runs in its place on WebGL2. A pass that fills its
-            // texture before the scene draws has no order that a later pass can break. One that
-            // reads the scene, or the color that the scene draws, does not: a scene pass cannot run
-            // after it without a cycle.
-            let early = !view.is_removed()
-                && view.target().reads & scene_views == 0
-                && (view.compute_pass().is_some_and(|pass| !pass.after_scene)
-                    || view
-                        .fullscreen_pass()
-                        .is_some_and(|pass| !pass.reads_scene()));
-            self.material_views |= u32::from(early) << index;
             if view.canvas_rect().is_some() {
                 // The view draws into the camera's scene color, so it has no target to sample.
                 self.view_colors.push(None);
@@ -8142,7 +8127,7 @@ fn optional_beyond_camera(pass: Pass, index: usize) -> Pass {
 /// The pass of view `index`, reading the targets of other views that its objects may show: for
 /// the camera's view, the target of every view that a texture shows, but a full-screen pass that
 /// reads what the camera's view draws, whose image of the frame before it shows, and for any other
-/// view, the targets that it names.
+/// view, the targets that it names and those that are ready before the scene draws.
 fn reads_targets(mut pass: Pass, views: &[View], named: &[ViewPassNames], index: usize) -> Pass {
     if index == ViewId::CAMERA.index() {
         for (other, view) in views.iter().enumerate().skip(1) {
@@ -8154,6 +8139,16 @@ fn reads_targets(mut pass: Pass, views: &[View], named: &[ViewPassNames], index:
     } else {
         for name in &named[index].reads {
             pass = pass.reads(name.clone());
+        }
+        let ready = views_before_scene(views);
+        for (other, view) in views.iter().enumerate().skip(1) {
+            let target = &named[other].color;
+            if ready & (1 << other) != 0
+                && view.target().shown
+                && !named[index].reads.contains(target)
+            {
+                pass = pass.reads(target.clone());
+            }
         }
     }
     pass
@@ -8365,6 +8360,27 @@ mod tests {
                 ..ViewTarget::default()
             },
         )
+    }
+
+    #[test]
+    fn passes_upload_the_layers_that_the_texture_work_of_their_frame_left() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut views = [
+            View::default(),
+            compute_buffers(),
+            fullscreen(PassSource::SceneColor, true),
+        ];
+        let float = EffectMaps::layer_float(0);
+        views[1].compute_pass_mut().unwrap().values[float] = -1.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = -1.0;
+        frames.sync(&views);
+        // The frame's texture work finishes the uploads after the passes were declared.
+        views[1].compute_pass_mut().unwrap().values[float] = 3.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = 4.0;
+        frames.set_post_values(&[], &views);
+        let own = &frames.declared_views;
+        assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
+        assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
     }
 
     #[test]

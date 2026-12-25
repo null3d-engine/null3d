@@ -79,6 +79,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Objects blended into the ground | Rocks, walls and roots | [Terrain](aaa-worlds.md#terrain-and-contact-with-the-ground) | Built: `groundPicture` and `groundedMaterial` |
 | Water with depth color, foam and refraction | Sea, rivers and pools | [Water](aaa-worlds.md#water) | Built: `createWater` and `createOcean`. Shore waves and wakes are not in the engine |
 | Particles for spray, dust and leaves | Falls, fire, dry ground and trees | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createParticles`. Scene lights and shadows do not reach them |
+| Leaves that settle, float and blow away | Gardens, streams and yards | [Particles](aaa-worlds.md#particles-and-effects) | Built: `createLeaves` |
 | Cloth, ropes and flags | Towns, ships and clothes | [Cloth](aaa-worlds.md#cloth-ropes-and-breaking-things) | Built: `createCloth` |
 | Tone curve, white balance and grading | Every scene | [Color](aaa-image.md#tone-exposure-and-color) | Built: `toneMapping`, `grading` and `lut` |
 | Automatic exposure in narrow limits | Routes between sun and shade | [Color](aaa-image.md#tone-exposure-and-color) | Built: `autoExposure` |
@@ -97,7 +98,7 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
 | 1 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
-| 2 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks go dark in the sun, and corners of pale walls stay warm |
+| 2 | [Color-aware occlusion](aaa-surfaces.md#shading-models) | Corners of pale walls stay warm |
 | 3 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
 | 4 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
 | 5 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |

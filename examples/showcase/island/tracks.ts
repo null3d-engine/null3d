@@ -140,6 +140,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let hole = clamp(-here, 0.0, 1.0);
     s.baseColor *= 1.0 - 0.22 * hole;
     s.occlusion = 1.0 - 0.45 * hole;
+    s.occlusionDirect = 1.0;
     s.alpha = clamp(0.85 * smoothstep(0.02, 0.4, abs(here)), 0.0, 0.9);
     return s;
 }

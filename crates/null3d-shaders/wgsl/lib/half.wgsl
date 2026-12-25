@@ -3,7 +3,7 @@ enable f16;
 #import null3d::color::{ACES_INPUT, ACES_OUTPUT, AGX_INSET, AGX_MAX_EV, AGX_MIN_EV, AGX_OUTSET}
 #import null3d::color::{AGX_PUNCHY_POWER, AGX_PUNCHY_SATURATION, agx_contrast, luminance}
 #import null3d::color::{HDR_LIMIT, LINEAR_REC2020_TO_LINEAR_SRGB, LINEAR_SRGB_TO_LINEAR_REC2020, limit_hdr}
-#import null3d::lighting::{PbrMaterial, Reflected}
+#import null3d::lighting::{PbrMaterial, Reflected, rough_diffuse}
 #import null3d::math::{half_vector}
 #ifdef COAT_SHEEN
 #import null3d::lighting::{d_ggx_anisotropic, v_ggx_smith_correlated_anisotropic}
@@ -134,8 +134,9 @@ fn direct_light(
     if cancelled {
         brdf = 0.0h;
     }
-    let irradiance = n_dot_l * half_color(light);
-    let diffuse = irradiance * (INV_PI * vec3h(m.diffuse)) * (1.0h - dielectric);
+    let irradiance = n_dot_l * f16(m.openness) * half_color(light);
+    let shape = f16(rough_diffuse(m.roughness, f32(n_dot_l), f32(n_dot_v), dot(to_light, to_view)));
+    let diffuse = irradiance * (INV_PI * vec3h(m.diffuse)) * (shape * (1.0h - dielectric));
     let reflected = irradiance * specular * brdf * vec3h(compensation);
     return Reflected(vec3f(diffuse), vec3f(min(reflected, vec3h(MAX))));
 }

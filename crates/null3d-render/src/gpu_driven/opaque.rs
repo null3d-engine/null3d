@@ -329,7 +329,7 @@ impl Bundle {
 /// its own vertex shader, the bind group of its material's map, from its mesh page's buffers in
 /// `meshes`, into `targets`. Its draws start `first_draw` draws into the view's indirect buffer.
 /// It leaves out each bucket whose maps' group `hidden` names: a group that binds a target that
-/// the view draws into, or one that it does not read.
+/// the view draws into, or one that is not ready for it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn record_bundle(
     list: &mut DrawList,

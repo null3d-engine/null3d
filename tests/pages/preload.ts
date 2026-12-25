@@ -5,6 +5,9 @@
 // skin, and no textures, so the sketch pauses after the file loads as a texture decode would. ?mode=morph preloads morph targets alone, then adds morphed spheres during play.
 // Both morph modes draw without the preset's screen-space bounce light, as the skinning sketch
 // does, since its builds live in the ambient occlusion file and would load beside the morph file.
+// ?mode=backgrounds preloads the backgrounds and decals, and switches to each during play. It counts
+// the WebGL2 programs that link across the switches, so it needs ?render=main, which draws on the
+// page's thread.
 // ?mode=unknown names a feature that does not exist. The page tells the test
 // when the first frame came, through the `__mark` binding, so the test can split the shader files
 // that downloaded before it from those after it. It captures the first frame and one after play
@@ -42,10 +45,26 @@ function options(canvas: HTMLCanvasElement): EngineOptions {
 			sketch: sketch('./sketches/morph-sketch.ts?late&bounce=off'),
 			preload: ['morph'],
 		};
+	if (MODE === 'backgrounds')
+		return {
+			...common,
+			sketch: sketch('./sketches/preload-backgrounds-sketch.ts'),
+			preload: ['background', 'sky', 'physical_sky', 'decals'],
+		};
 	// ?preload=off starts the same scene without the list, to time what the list adds to the start.
 	const list = params.get('preload') === 'off' ? [] : ['skinning', 'bloom', 'lines'];
 	const preload = (MODE === 'unknown' ? ['skining'] : list) as never;
 	return { ...common, sketch: sketch('./sketches/skinning-sketch.ts?still&late&extras'), preload };
+}
+
+/** The WebGL2 programs that this thread has linked. */
+let links = 0;
+if (MODE === 'backgrounds') {
+	const { linkProgram } = WebGL2RenderingContext.prototype;
+	WebGL2RenderingContext.prototype.linkProgram = function (program) {
+		links++;
+		linkProgram.call(this, program);
+	};
 }
 
 run('preload', async () => {
@@ -61,6 +80,7 @@ run('preload', async () => {
 	mark('first-frame');
 	const first = await engine.captureFrame();
 	let acrossSkippedDraws = 0;
+	let acrossLinks = 0;
 	if (MODE === 'list' || MODE === 'morph') {
 		const added = new Promise<void>((resolve) => {
 			const off = engine.onSketchMessage((name) => {
@@ -74,6 +94,17 @@ run('preload', async () => {
 		await added;
 		acrossSkippedDraws = (await across).skippedDraws;
 	}
+	if (MODE === 'backgrounds') {
+		// The programs that compile behind the first frame are ready before play switches.
+		await engine.measure(ACROSS_SECONDS);
+		const before = links;
+		for (const next of ['sky', 'texture', 'physical', 'decal']) {
+			const across = engine.measure(SETTLE_SECONDS);
+			engine.postToSketch(next, null);
+			acrossSkippedDraws += (await across).skippedDraws;
+		}
+		acrossLinks = links - before;
+	}
 	await engine.measure(SETTLE_SECONDS);
 	const later = await engine.captureFrame();
 	await engine.destroy();
@@ -82,6 +113,8 @@ run('preload', async () => {
 		first: toBase64(first.pixels),
 		later: toBase64(later.pixels),
 		acrossSkippedDraws,
+		links,
+		acrossLinks,
 		firstFrameMs,
 		failures,
 	};
