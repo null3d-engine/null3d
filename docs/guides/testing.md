@@ -279,7 +279,7 @@ Some starts change the rest of the order:
 - A setup that awaits `scene.warmUp()` builds the pipelines and draws the first frame while it runs, so `pipelines-ready` and `first-frame` come before `setup-end`.
 - Some frames draw while textures upload. The first frame then does not wait for them, so `upload-done` and `textures-resident` can come after `first-frame`. A scene draws such frames when it reads the frame before, with temporal anti-aliasing, screen-space reflections or bounce light.
 - A warm-up in the setup, a probe that captures a frame's draws and a GPU pick that waits for a frame also draw such frames. So do hold mode, `?load-frames=off` and the [preset check](../concepts/quality-presets.md#the-preset-check) while it runs. The engine runs that check on a preset that it chose itself, when a lighter one exists and no earlier start stored a result.
-- Where a browser compiles WebGL2 programs without `KHR_parallel_shader_compile`, the first frame's draw compiles them after `pipelines-ready`, and `first-frame` holds that time. `engine.measure()`'s `load.warmUpMs` and `load.firstDrawMs` say the same.
+- Where a browser compiles WebGL2 programs without `KHR_parallel_shader_compile`, the first frame waits for the programs that it draws with, one at a time, and `pipelines-ready` holds that time. The other programs compile after it, between frames. `engine.measure()`'s `load.warmUpMs` and `load.firstDrawMs` say the same.
 
 The marks describe one start. A scene swap with `engine.swapScene` leaves them as they are: time a swap with its promise and its `onProgress` stages. A destroyed engine leaves its marks on the canvas.
 
@@ -362,9 +362,9 @@ A recorder that steps the scene's clock still runs long in real time, as each fr
 
 A screenshot test needs one frame rather than a live loop. Open the page with `?hold=<seconds>`, or pass the `hold` option, and wait for `window.__null3dHold` ([Hold mode](#hold-mode)).
 
-Hold mode draws one frame, and that frame uploads every texel that is ready, whatever the per-frame budget ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). It also waits for the sketch's tasks and level plans before that frame. So a software renderer pays for one slow frame instead of many, and the picture is the same on every run.
+Hold mode draws one frame, and every texel that is ready is on the GPU by then. A setup with more texels than one frame's budget uploads them in steps while it runs, and the held frame uploads the rest at once ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). It also waits for the sketch's tasks and level plans before that frame. So a software renderer pays for one slow drawn frame instead of many, and the picture is the same on every run.
 
-Hold mode runs the sketch's load calls one at a time, so a large set of files loads more slowly than a live page. The held frame then uploads all of their textures at once. A test that must load thousands of files can use a live page with the settings above. It turns the governor off for the capture, then takes its screenshot after `engine.texturesResident`.
+Hold mode runs the sketch's load calls one at a time, so a large set of files loads more slowly than a live page. Their textures upload in steps while the files load, and all of them are on the GPU before the picture draws. A test that must load thousands of files can use a live page with the settings above. It turns the governor off for the capture, then takes its screenshot after `engine.texturesResident`.
 
 Keep these settings in the test page, not in the page that ships, so the shipped preset and pixel ratio stay as you chose them.
 
@@ -471,7 +471,7 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?depth=reversed`, `?depth=reversed-gl`, `?depth=standard` | Force a WebGL2 depth mode. `reversed-gl` draws as browsers without the `EXT_clip_control` extension do, such as Firefox |
 | `?uploads=copy` | On WebGL2, upload a copy of the data, as browsers that refuse to read shared memory need |
 | `?multidraw=off` | On WebGL2, draw as a browser without the `WEBGL_multi_draw` extension does: the engine probes none and draws the whole levels of a cluster tree in place of its patches ([Levels of detail](../concepts/lod.md#cluster-levels)) |
-| `?compile=wait` | On WebGL2, wait for each shader program's compile at its first draw, as browsers without the `KHR_parallel_shader_compile` extension do |
+| `?compile=wait` | On WebGL2, compile shader programs one at a time between frames, the drawn ones first, as on browsers without the `KHR_parallel_shader_compile` extension |
 | `?compression=bc`, `?compression=astc,etc2`, `?compression=none` | Keep KTX2 textures to the compressed formats that the list names, of those the device has, as on a device with only those. `none` gives every KTX2 texture `rgba8unorm` |
 | `?wake=message` | Make the worker threads wake each other with messages, as browsers without `Atomics.waitAsync` need, such as Firefox before 145 |
 | `?render=main` | Draw on the page's main thread |

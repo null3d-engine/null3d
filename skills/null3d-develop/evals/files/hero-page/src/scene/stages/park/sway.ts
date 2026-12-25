@@ -396,11 +396,13 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     if (fade <= 0.0) {
         return vec3f(0.0);
     }
+    // The rest of the time that a gust was sent rides in the swirl's free number.
+    let swirl = textureLoad(airSettings, vec2i(2, 0), 0);
     let reading = wind_reading(
         textureLoad(airSettings, vec2i(0, 0), 0),
         textureLoad(airSettings, vec2i(1, 0), 0),
-        textureLoad(airSettings, vec2i(2, 0), 0),
-        textureLoad(airSettings, vec2i(3, 0), 0),
+        swirl,
+        textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w),
         textureLoad(airSettings, vec2i(4, 0), 0),
         frame.time,
     );
@@ -604,7 +606,16 @@ export function createSway(
 	};
 }
 
-/** The data of the field's settings, five texels of four numbers each. */
+/**
+ * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
+ * hold both the whole steps and the rest of the wind add-on's times exactly, for hours.
+ */
+const SENT_STEP = 32;
+
+/**
+ * The data of the field's settings, five texels of four numbers each. The sent gust's texel holds
+ * the time it was sent in whole steps, and the swirl's free number holds the rest.
+ */
 function airSettingsData(air: {
 	readonly base: readonly number[];
 	readonly gust: readonly number[];
@@ -618,5 +629,9 @@ function airSettingsData(air: {
 	data.set(air.swirl.slice(0, 4), 8);
 	data.set(air.sent.slice(0, 4), 12);
 	data.set(air.surge.slice(0, 4), 16);
+	const sentAt = air.sent[3] ?? 0;
+	const whole = Math.round(sentAt / SENT_STEP) * SENT_STEP;
+	data[15] = whole;
+	data[11] = sentAt - whole;
 	return data;
 }

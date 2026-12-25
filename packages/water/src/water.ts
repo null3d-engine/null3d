@@ -271,7 +271,7 @@ export interface Water {
 	setCaustics(light: readonly [x: number, y: number, z: number]): void;
 	/** Sets how hard rain falls on the surface, from 0 for none to 1 for a downpour. */
 	setRain(amount: number): void;
-	/** Removes the surface, its reflection pass and its material. */
+	/** Removes the surface with its mesh, its reflection pass and its material. */
 	destroy(): void;
 }
 
@@ -664,15 +664,17 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		},
 	});
 	let meshBytes = 0;
-	const meshes = arrays.map((mesh) => {
-		meshBytes += meshArrayBytes(mesh);
-		return scene.createMesh({
-			// The waves move the surface's vertices in the shader, so it takes no levels.
-			mesh: geometry.fromArrays({ ...mesh, levels: false }),
+	const surfaces = arrays.map((shape) => {
+		meshBytes += meshArrayBytes(shape);
+		// The waves move the surface's vertices in the shader, so it takes no levels.
+		const mesh = geometry.fromArrays({ ...shape, levels: false });
+		const object = scene.createMesh({
+			mesh,
 			material,
 			position: [0, 0, 0],
 			receiveShadows: true,
 		});
+		return { mesh, object };
 	});
 	// The feature carries the cadence through the sketch's quality: the preset gives the row, and
 	// the frame-budget governor doubles it while frames take too long. The stats overlay reads the
@@ -883,11 +885,16 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		},
 		destroy() {
 			host.destroy();
-			for (const mesh of meshes) mesh.destroy();
+			for (const { mesh, object } of surfaces) {
+				object.destroy();
+				mesh.destroy();
+			}
 			render.removePass(pass);
 			material.destroy();
 			junctionMap.destroy();
 			if (ownFoam) foamMap.destroy();
+			// The settings of still air belong to every water that no wind moves.
+			if (wind) airSettings.destroy();
 		},
 	};
 }

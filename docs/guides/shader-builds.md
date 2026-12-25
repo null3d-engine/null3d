@@ -66,7 +66,7 @@ Each run adds its words to the list that `--out` names, once each, in order. So 
 
 ### Record at setup
 
-A game that creates every material and object variant at setup, hidden, records nearly every word in one load. Its setup creates the objects that later states show, hides them, and awaits `scene.warmUp()`, as [Loading screens](loading-screens.md#a-later-loading-stage) advises. The engine builds the pipelines of hidden objects too, and each build reaches the recording. A hidden object with a clear coat added its 16 words to a scene's list, held and live, with or without the warm-up.
+A game that creates every material and object variant at setup, hidden, records nearly every word in one load. Its setup creates the objects that later states show, hides them, and awaits `scene.warmUp()`, as [Loading screens](loading-screens.md#a-later-loading-stage) advises. The engine asks for the pipelines of hidden objects too, and each request reaches the recording. So the words are listed even on WebGL2 without `KHR_parallel_shader_compile`, where a warm-up in the setup leaves the hidden objects' compiles until after the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)). A hidden object with a clear coat added its 16 words to a scene's list, held and live, with or without the warm-up.
 
 A game that loads its levels on demand can add a switch of its own that loads every level at setup, such as `?all-levels`. Record with that switch, such as `--page '/?all-levels'`. Ship the game without it.
 
@@ -183,6 +183,12 @@ The engine publishes each missing word on `window.__null3dMissingWords`, and log
 
 ```text
 null3D: engine template 7 asks for the permutation word 0x00000010, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.
+```
+
+One missing word has another cause. On WebGL2, a full shader that takes the joints or the weights itself has no build for an animated mesh, and no list can hold one. The message then names the shader and the change that it needs:
+
+```text
+null3D: custom material 137 takes the joints or the weights itself, at locations 6 and 7, so WebGL2 has no build of it for an animated mesh, and the mesh stays out of the picture. Take those inputs out of its vertex entry point, and find the instance with find_instance from null3d::mesh, which holds the skin on WebGL2.
 ```
 
 ### Check the production build

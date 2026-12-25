@@ -167,7 +167,7 @@ export interface Ocean {
 	setTransformEnabled(on: boolean): void;
 	/** @internal Draws the sea's surface or leaves it out, for a cost measurement. */
 	setSurfaceDrawn(on: boolean): void;
-	/** Removes the surface, the transform's passes, the reflection and the material. */
+	/** Removes the surface with its mesh, the transform's passes, the reflection and the material. */
 	destroy(): void;
 }
 
@@ -369,9 +369,10 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			absorption: absorbs,
 		},
 	});
+	// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
+	const grid = geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false });
 	const mesh = scene.createMesh({
-		// The waves move the grid's vertices in the shader, so the flat grid takes no levels.
-		mesh: geometry.fromArrays({ ...oceanMesh(reach, segments), levels: false }),
+		mesh: grid,
 		material,
 		position: [0, level, 0],
 		receiveShadows: true,
@@ -452,6 +453,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		destroy() {
 			host.destroy();
 			mesh.destroy();
+			grid.destroy();
 			material.destroy();
 			render.removePass(reflection);
 			render.removePass(bandPass);

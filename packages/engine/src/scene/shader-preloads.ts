@@ -129,6 +129,14 @@ export class ShaderPreloads {
 	}
 
 	/**
+	 * Asks for the shader file of a displaced material, once: that of the parallax builds for one with
+	 * `parallax`, where the page's settings draw it.
+	 */
+	needDisplacement(parallax: boolean): void {
+		this.need(parallax && !this.unusable.has('parallax') ? 'parallax' : 'displacement');
+	}
+
+	/**
 	 * Asks for the shader files of `features`, once each. A loader that knows what an asset needs,
 	 * such as the list of features that the asset tool records with a file, gives it here.
 	 */

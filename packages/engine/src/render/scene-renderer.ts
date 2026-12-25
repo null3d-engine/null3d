@@ -12,7 +12,13 @@ import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
-import { controlViews, frameAfter, frameReached, Slot } from '../shared/control';
+import {
+	BEFORE_LOAD_FRAMES,
+	controlViews,
+	frameAfter,
+	frameReached,
+	Slot,
+} from '../shared/control';
 import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
@@ -39,8 +45,40 @@ interface SceneBackend {
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
+	/**
+	 * True while a build that the frames wait for runs. Read it after `building`, which starts
+	 * the builds that wait.
+	 */
+	readonly holding: boolean;
+	/**
+	 * True while a new version of what the newest frame drew with builds, in a backend that does not
+	 * hold the frames for it. Read it after `building`.
+	 */
+	readonly replacing?: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/** The pipelines whose new version has taken over from the old one. */
+	readonly replaced: number;
+	/**
+	 * Set while the frames wait for builds: a backend that would skip a draw for a program that has
+	 * not started to build then builds it before the frame draws.
+	 */
+	waitForPrograms?: boolean;
+	/**
+	 * Set beside `waitForPrograms` until a frame has drawn: the frames then also wait for the new
+	 * versions of what they draw with. Later the old versions draw until each new one is there.
+	 */
+	waitForReplacements?: boolean;
+	/**
+	 * Set during a capture's replay, which draws no frame: a backend whose queue steps by the
+	 * frames' replays leaves its state as it was.
+	 */
+	capturing?: boolean;
+	/**
+	 * Takes one step of a queue of builds that the backend runs between frames, if it has one. The
+	 * frame loop calls it once before each frame.
+	 */
+	compileStep?(): void;
 	/** While true, a pipeline that a list asks for in the background waits to start its build. */
 	holdBuilds: boolean;
 	replay(
@@ -150,8 +188,8 @@ export class FrameReplay {
 	private readonly views: MemoryViews;
 	private end = 0;
 	private readonly slots: Int32Array;
-	/** The newest frame whose pipelines started to build. */
-	private prepared = 0;
+	/** The newest frame whose pipelines started to build. The frames that only load come first. */
+	private prepared = BEFORE_LOAD_FRAMES;
 	/**
 	 * Where the rest of each list starts, after the pipelines it creates, by the parity of the
 	 * frame that the list holds.
@@ -159,8 +197,13 @@ export class FrameReplay {
 	private readonly rests = new Int32Array(2);
 	/** True once the renderer is destroyed: a capture that waits then stops waiting. */
 	private abandoned = false;
-	/** True once a frame has drawn with every pipeline built, since the last hold began. */
+	/**
+	 * True once the frames no longer wait for builds, since the last hold began: a frame after one
+	 * that drew while they waited found no build running.
+	 */
 	private complete = false;
+	/** True once a frame has drawn while the frames waited for builds, since the last hold began. */
+	private drewWaiting = false;
 	/** The first frame of the last hold that a prepared frame reached. */
 	private held = 0;
 	/**
@@ -256,17 +299,27 @@ export class FrameReplay {
 	 * the frame waits, each call publishes how many builds are left, so a loading screen can move.
 	 */
 	prepare(frame: number): boolean {
-		this.restOf(frame);
 		const hold = Atomics.load(this.slots, Slot.PipelineHold);
 		if (frameAfter(hold, this.held) && frameReached(frame, hold)) {
 			this.held = hold;
 			this.complete = false;
+			this.drewWaiting = false;
 		}
+		this.backend.waitForReplacements = !this.complete && !this.drewWaiting;
+		this.backend.compileStep?.();
+		// A view at rest replays no frame, and it must learn of a new version too.
+		Atomics.store(this.slots, Slot.PipelinesReplaced, this.backend.replaced);
+		this.backend.waitForPrograms = !this.complete;
+		this.restOf(frame);
+		// The frames stop waiting only here, before a frame, where the frame loop's read of the
+		// same answer names this frame as drawn with every pipeline built. A load-only frame draws
+		// nothing, so only a frame that drew ends the wait.
+		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
 		if (this.complete) return true;
 		const building = this.backend.building;
 		if (DEV && building) this.waitingSince ??= performance.now();
 		this.publishState(building, this.builds + this.backend.counts.pipelines);
-		return !building;
+		return !(building && this.backend.holding);
 	}
 
 	/**
@@ -283,8 +336,15 @@ export class FrameReplay {
 		}
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
+		// Until no build runs, each frame waits for the programs that it draws with, so no frame
+		// skips a draw whose result a cache keeps, as a shadow map's that nothing redraws.
+		this.backend.waitForPrograms = !this.complete;
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
-		if (!this.backend.building) this.complete = true;
+		// A load-only frame drew nothing, so it does not count toward the end of the wait. Without
+		// this, the next frame could end the wait only when no build ran before it, and such a
+		// frame draws every pipeline anyway. The rule stays as a safeguard: the wait ends only after
+		// a frame that drew, whatever a later change lets build between the two frames.
+		if (draws && !this.complete) this.drewWaiting = true;
 		if (this.listing && draws) this.endListing();
 	}
 
@@ -321,7 +381,15 @@ export class FrameReplay {
 	replayForCapture(list: CaptureList): void {
 		const words = this.views.heap(Uint32Array);
 		const floats = this.views.heap(Float32Array);
-		this.backend.replay(words, floats, list.from, list.end, words.buffer);
+		// A capture skips no draw: a program that still waits in a queue compiles at its draw.
+		this.backend.waitForPrograms = true;
+		this.backend.capturing = true;
+		try {
+			this.backend.replay(words, floats, list.from, list.end, words.buffer);
+		} finally {
+			this.backend.capturing = false;
+			this.backend.waitForPrograms = !this.complete;
+		}
 	}
 
 	/**
@@ -378,7 +446,9 @@ export class FrameReplay {
 
 	/**
 	 * Resolves with the list that the capture draws and the frame whose recording it holds, once
-	 * every pipeline is built, including those of that list. Frames go on while it waits, and the
+	 * the builds that the frames wait for are done, those of that list's draws included. A queued
+	 * program that no frame waits for, as a hidden object's, compiles at its draw in the capture's
+	 * replay (`replayForCapture`), so the capture skips no draw. Frames go on while it waits, and the
 	 * sketch thread records into a taken frame's list again once the next frame is taken, so the
 	 * caller replays the list at once, before this thread can take another. It fails when the
 	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
@@ -394,9 +464,17 @@ export class FrameReplay {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
 			const frame = Atomics.load(this.slots, Slot.FramesTaken);
-			if (!this.backend.building) {
-				const list = this.captureRange(frame);
-				if (list) return list;
+			// While the view rests, no frame takes the steps of a queue of builds, so the wait does.
+			this.backend.compileStep?.();
+			// Finding the list prepares it when no frame prepared it yet, and its pipelines then
+			// start to build. The capture waits for the builds that the list draws with, as a frame
+			// that waits does, and not for programs of hidden objects that a queue holds: before a
+			// frame has drawn, those wait for it, and the capture would wait for good.
+			const list = this.captureRange(frame);
+			// It also waits for new versions of the pipelines that the frames draw with.
+			const waits = this.backend.building && (this.backend.holding || !!this.backend.replacing);
+			if (list && !waits) return list;
+			if (!list && !waits) {
 				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
 				if (stopped === 0) stoppedSince = undefined;
 				else {

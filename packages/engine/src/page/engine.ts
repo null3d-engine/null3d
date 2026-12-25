@@ -13,6 +13,7 @@ import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generate
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import {
+	missingVariantWarning,
 	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
@@ -332,8 +333,9 @@ export interface EngineOptions {
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. Without it, the quality preset
 	 * sets the mode: FXAA on Low, MSAA from Medium up. A phone or tablet with full WebGPU and
-	 * transient attachments takes MSAA on Low too, and one without them always takes FXAA on
-	 * WebGPU. The mode stays fixed while the engine runs. Another value fails with E1213.
+	 * transient attachments takes MSAA on Low too, until a frame copies its scene in the middle, and
+	 * one without them always takes FXAA on WebGPU. A mode that the page gives stays fixed while
+	 * the engine runs. Another value fails with E1213.
 	 */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
@@ -957,7 +959,8 @@ export interface EngineQuality {
 	readonly preset: QualityPreset;
 	/**
 	 * The anti-aliasing mode that the frames draw with. It can differ from the mode that the page
-	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA.
+	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA, and one
+	 * that keeps them in tile memory draws Low with FXAA once a frame copies its scene.
 	 */
 	readonly antialias: 'none' | 'fxaa' | 'msaa';
 	/**
@@ -1002,19 +1005,25 @@ let warnedSwitches = false;
 /** The words that the loaded shader set lacks on this page, for a production build's check. */
 const missingWords = new Set<number>();
 
+/** What the page has warned of already: a missing word, or the shader that must change. */
+const missingCauses = new Set<number | string>();
+
 /**
- * Publishes a word that the loaded shader set lacks, once per word, and warns. A production
- * build's check reads `window.__null3dMissingWords`, which also holds the words in a release.
+ * Publishes a word that the loaded shader set lacks, and warns: once per word, or once for each
+ * shader that takes the joints itself, as each needs a change of its own. A production build's
+ * check reads `window.__null3dMissingWords`, which also holds the words in a release.
  */
-function publishMissingWord(pipeline: string, word: number): void {
-	if (missingWords.has(word)) return;
-	missingWords.add(word);
-	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
-		(a, b) => a - b,
-	);
-	console.warn(
-		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`,
-	);
+function publishMissingWord(pipeline: string, word: number, joints: boolean): void {
+	if (!missingWords.has(word)) {
+		missingWords.add(word);
+		(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [
+			...missingWords,
+		].sort((a, b) => a - b);
+	}
+	const cause = joints ? pipeline : word;
+	if (missingCauses.has(cause)) return;
+	missingCauses.add(cause);
+	console.warn(missingVariantWarning(pipeline, word, joints));
 }
 
 /** The shader files that did not load on this page, by the pipeline that needed one. */
@@ -1028,14 +1037,21 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 	const key = `${pipeline}\n${reason}`;
 	if (unavailableShaders.has(key)) return;
 	unavailableShaders.add(key);
+	// The file of the debug lines' shader brings an error of its own.
+	const error = DEV ? errorOfMessage(reason) : undefined;
+	if (error) {
+		console.error(error);
+		return;
+	}
 	console.warn(
 		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
 }
 
 /** Starts a new engine's record of missing words, and publishes an empty list for its check. */
-function resetMissingWords(): void {
+export function resetMissingWords(): void {
 	missingWords.clear();
+	missingCauses.clear();
 	unavailableShaders.clear();
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [];
 }
@@ -1834,13 +1850,18 @@ export class EngineWorker {
 			markEnded = resolve;
 		});
 		/**
-		 * A failure that ends the worker's loop: it fails each request that waits, such as the start's,
-		 * and once the worker has started, it reaches the page's failure handler.
+		 * A failure that ends the worker's loop. Before the worker has started, it fails the start.
+		 * After that, each request that waits and the page's failure handler get the same error.
 		 */
 		const failed = (message: string) => {
 			this.stoppedCleanly = false;
-			this.failWaiting(startError(role, message));
-			if (this.started) events.failure(failureError(`the ${role} worker`, message));
+			if (!this.started) {
+				this.failWaiting(startError(role, message));
+				return;
+			}
+			const error = failureError(`the ${role} worker`, message);
+			this.failWaiting(error);
+			events.failure(error);
 		};
 		const listen = (worker: Worker) => {
 			worker.onmessage = (event: MessageEvent<WorkerReply>) => {
@@ -1861,7 +1882,7 @@ export class EngineWorker {
 						this.recording?.heard(reply.word);
 						return;
 					case 'missing-word':
-						publishMissingWord(reply.pipeline, reply.word);
+						publishMissingWord(reply.pipeline, reply.word, reply.joints);
 						return;
 					case 'unavailable-shader':
 						publishUnavailableShader(reply.pipeline, reply.reason);
@@ -3835,6 +3856,7 @@ async function startEngine(
 				Slot.Paused,
 				Slot.JobsReady,
 				Slot.PipelinesBuilt,
+				Slot.FramePipelinesBuilt,
 			])
 				notifySlot(slots, slot, threads?.sketch?.handle);
 			await localDrawing?.stop();
@@ -4131,14 +4153,15 @@ async function startEngine(
 			lowestAllowed &&
 			(switches.lowestTier === 'lowest' ||
 				(switches.preset === undefined && crashLowest(history.crashed)));
+		const antialias = antialiasChoice(
+			kind,
+			tier,
+			report.webgpu.transientAttachments,
+			pageSettings.antialias,
+		);
 		const optionsAfterTier = {
 			...pageSettings,
-			antialias: antialiasChoice(
-				kind,
-				tier,
-				report.webgpu.transientAttachments,
-				pageSettings.antialias,
-			),
+			antialias,
 			gpuOcclusion,
 			governor: governorRuns(kind, startLowest),
 		};
@@ -4172,6 +4195,7 @@ async function startEngine(
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
+			msaaUntilSceneCopy: pageSettings.antialias === undefined && antialias === 'msaa',
 		};
 		mode = {
 			build,
@@ -5082,6 +5106,7 @@ async function startEngine(
 						warmUpMs: reader.warmUpMs,
 						firstDrawMs: reader.firstDrawMs,
 						firstFramePipelines: reader.firstFramePipelines,
+						firstFrameSkippedDraws: reader.firstFrameSkippedDraws,
 						firstFramePreset,
 						drawingStart: drawingStartFigures(reader),
 					},

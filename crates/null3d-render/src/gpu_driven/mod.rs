@@ -183,7 +183,7 @@ use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
     MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, active_sources,
-    bind_frame_group, floats_as_bytes, unbound_buffer_bytes,
+    bind_frame_group, floats_as_bytes, out_of_memory, unbound_buffer_bytes,
 };
 use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, TilePasses};
 use crate::fullscreen::FullscreenIds;
@@ -271,13 +271,6 @@ fn light_owner(made: u32, view: ViewId) -> ViewId {
 /// holds one, or the blank one.
 fn probe_array(probes: Option<(u32, u32)>) -> u32 {
     probes.map_or(ids::BLANK_PROBES, |(array, _)| array)
-}
-
-/// The error of a table that memory could not grow for.
-fn out_of_memory(error: std::collections::TryReserveError) -> RecordError {
-    RecordError::OutOfMemory {
-        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
-    }
 }
 
 /// The builder's GPU objects. It owns every id it uses; each view has a range of its own, the
@@ -1535,16 +1528,19 @@ impl GpuDrivenRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
             }),
-            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
-                buffers: ids::CLOUD_SHADOW,
-                view: ids::CLOUD_SHADOW_VIEW,
-                blanks: ids::CLOUD_SHADOW_FIELD,
-                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
-                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
-                groups: ids::CLOUD_SHADOW_GROUP,
-                settings: ids::SHADOWS,
-                offset: sizes::SHADOW_CLOUDS_OFFSET,
-            }),
+            cloud_shadow: CloudShadowPass::new(
+                CloudShadowIds {
+                    buffers: ids::CLOUD_SHADOW,
+                    view: ids::CLOUD_SHADOW_VIEW,
+                    blanks: ids::CLOUD_SHADOW_FIELD,
+                    blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                    noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                    groups: ids::CLOUD_SHADOW_GROUP,
+                    settings: ids::SHADOWS,
+                    offset: sizes::SHADOW_CLOUDS_OFFSET,
+                },
+                false,
+            ),
             cloud_noise_made: false,
             lights: LightGrids::new(config.light_limits, true),
             lights_made: 0,
@@ -2015,8 +2011,12 @@ impl GpuDrivenRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let parallax_switched = self
+            .settings
+            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let upload_everything = particles_changed
             || clouds_switched
+            || parallax_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
             || !self.layout.built
@@ -2402,10 +2402,11 @@ impl GpuDrivenRenderer {
         let redraws = self.redraws_built && skipped != 0;
         self.graph
             .set_decals(!self.decal_layout.is_empty(), redraws);
-        let materials_read_depth = self.settings.materials().any_reads_scene_depth();
+        // The copy draws for the blended objects drawn whose material reads it; every live
+        // material that reads it takes the groups, whose blank texel an earlier draw binds.
         self.graph.set_soft_particles(
-            self.settings.particles().wants_depth() || materials_read_depth,
-            materials_read_depth,
+            self.settings.particles().wants_depth() || self.sorted.reads_scene_depth(),
+            self.settings.materials().any_reads_scene_depth(),
         );
         // The render scale's range, and the scale that the frame asks for, decide which of the final
         // pass's pipelines the frame asks for.
@@ -2735,9 +2736,12 @@ impl GpuDrivenRenderer {
             dfg::upload(list, arena, ids::CUSTOM_VALUES, MATERIAL_TEXELS)?;
             ao::upload_blank(list, arena, ids::BLANK_AO)?;
         }
-        let pages_remade = self
-            .meshes
-            .upload(list, arena, self.settings.meshes().pages())?;
+        let pages_remade = self.meshes.upload(
+            list,
+            arena,
+            self.settings.meshes_mut().pages_mut(),
+            input.frame,
+        )?;
         let skinned_remade = self.skinning.apply(
             list,
             input.animations,
@@ -3188,7 +3192,7 @@ impl GpuDrivenRenderer {
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
         self.layout
-            .upload_matrices(list, arena, input, parity, upload_everything, changed)?;
+            .upload_matrices(list, input, parity, upload_everything, changed)?;
         self.layout
             .upload_row_values(list, input, parity, upload_everything || values_remade)?;
         self.layout.upload_object_ranges(list, arena)?;
@@ -4632,6 +4636,10 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.lists.account(register);
     }
 
+    fn scene_samples_leave_tiles(&self) -> bool {
+        self.graph.scene_samples_leave_tiles()
+    }
+
     fn settings(&self) -> &SceneSettings {
         &self.settings
     }
@@ -4663,6 +4671,11 @@ impl FrameBuilder for GpuDrivenRenderer {
         Ok(())
     }
 
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError> {
+        self.lists
+            .record_loads(frame, self.settings.textures_mut(), apart)
+    }
+
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError> {
         self.settings.set_still(self.lists.still());
         let forecast = self.forecast_bound(input);
@@ -4685,7 +4698,9 @@ impl FrameBuilder for GpuDrivenRenderer {
         } else {
             forecast
         };
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        self.pipelines.note_list(input.frame, &list);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        marks.settled &= !self.meshes.lent();
         self.lists.restore(
             input.frame,
             list,
@@ -4831,6 +4846,16 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn skip(&mut self, frame: u32) -> bool {
+        for layout in [
+            &mut self.layout,
+            &mut self.casters,
+            &mut self.outlined,
+            &mut self.scattering,
+            &mut self.moving,
+            &mut self.tone,
+        ] {
+            layout.forget_rows();
+        }
         self.lists.skip(frame)
     }
 

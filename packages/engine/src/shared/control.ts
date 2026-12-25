@@ -10,7 +10,7 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 86;
+export const SLOT_COUNT = 88;
 /** Int32 values per input event record. */
 export const INPUT_EVENT_INTS = 8;
 /** Input events the ring holds, a power of two; older unread events are overwritten. */
@@ -173,6 +173,12 @@ export function writeInputEvent(
 
 /** The first frame number, which also follows the last of the circle, -2. */
 export const FIRST_FRAME = 1;
+
+/**
+ * The number before the first frame that only loads textures for a hold or a replay. It lies far
+ * enough below the first frame that such frames never reach that one.
+ */
+export const BEFORE_LOAD_FRAMES = -(2 ** 24);
 
 /** The frame after `frame`. */
 export function nextFrame(frame: number): number {

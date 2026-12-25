@@ -7,8 +7,8 @@ ways.
 
 An impostor card stands in for the model far away. A bake draws the model from many directions
 ahead of time, into two pictures called atlases. One holds the color of each view. The other holds
-each point's normal, depth and coverage. Far away, each copy draws as one flat card that faces the
-camera. The card blends the three stored views nearest the camera. The scene's lights fall on the
+each point's normal, depth and place about the outline. Far away, each copy draws as one flat card
+that faces the camera. The card blends the three stored views nearest the camera. The scene's lights fall on the
 stored normals, so the cards follow a moving sun. All the cards draw in one instance batch.
 
 The second way merges far geometry: `mergeFarGeometry` writes many copies of a mesh into the

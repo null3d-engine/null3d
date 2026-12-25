@@ -892,6 +892,12 @@ export class Textures {
 	/** @internal The textures that models which name one image file share. */
 	readonly share = new TextureShare();
 
+	/**
+	 * @internal Hears of texels that get their place in engine memory, while the setup runs. The
+	 * caller fills the place before any promise resolves, so the listener reads it no sooner.
+	 */
+	landed: (() => void) | undefined;
+
 	/** @internal */
 	constructor(
 		private readonly core: CoreMemory,
@@ -1512,11 +1518,13 @@ export class Textures {
 	 */
 	private texelAddress(texture: Texture, width: number, height: number, call: string): number {
 		const { core } = this;
-		return core.checkGrowth(
+		const address = core.checkGrowth(
 			core.glue.setTextureData(texture.handle, width, height),
 			call,
 			'a texture',
 		);
+		this.landed?.();
+		return address;
 	}
 
 	/**

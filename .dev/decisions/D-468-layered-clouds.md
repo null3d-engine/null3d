@@ -181,12 +181,15 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   camera's place and height over a round planet, through the shell that holds the volumetric layers.
   Each point takes the sun's light through the air at its own height, so the earth's shadow climbs
   the towers after sunset. Two lobes of scattering, the light scattered many times, and the sky's
-  light from above and below light each point. With the sun near the horizon, a cloud takes the
-  glow along the horizon in place of the light straight up. That change ends with the sun 1.7
-  degrees down, as the sun's own light leaves the clouds. A later change makes the clouds go dark
-  and then turn red a second time. The glow of the sun's side comes through the cloud from there, so
-  the far side stays darker. It fades from sunset until the sun is 6 degrees down, when the earth's
-  shadow has risen over the clouds. The march holds every pixel's start still, so no
+  light from above and below light each point. One march of the light, toward the sun or the moon,
+  shades both. It goes toward the one that gives the point more light. By the time of day, the two
+  change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
+  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the sun alone reads the cloud below a point at night, and moonlight then
+  shines through the thickest cloud. By day and in the twilight, the sky's
+  light is the light straight up, so a cloud turns gray when the sun's own light leaves it. With the
+  sun from 1.7 to 6.9 degrees down, a cloud takes the glow along the horizon on the moon's side
+  instead, which lights it at night. The glow of the sunset's side stays out. Its red light reaches
+  only the lowest air by then, and it turns dark clouds red a second time. The march holds every pixel's start still, so no
   frame-to-frame pattern shows, and it places each soft edge where the field puts it: a refined
   crossing of the density's ramp, then short lit steps across the edge. A step that stays
   translucent is subdivided, so a ray that grazes a surface does not band.
@@ -208,9 +211,19 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   camera, so the old frames line up with the clouds. A still view keeps four frames while the boil
   or the towers move, because the history cannot reproject their shape change. Where this frame's
   opacity differs from the history's by more than a quarter, the history gives way, so a lobe that
-  is born or dies does not trail. The boil counts toward a sky map's redraw, so a map does not
-  freeze while only the detail moves. The march runs in every frame while the clouds move, at about
-  the turning figure.
+  is born or dies does not trail. The glow of a light behind the clouds stays out of the history,
+  since the clouds drift and the light does not, so the draw adds it. The march stops early in a
+  thick cloud except near a light. Clouds that drift toward a light therefore take the share of
+  light that they let through from the frame's own march, not from the history. The boil counts
+  toward a sky map's redraw, so a map does not freeze while only the detail moves. When too much
+  changes in one frame, the history starts again: the sun or the moon turns more than 3 degrees, a
+  value of the clouds changes by more than a tenth of its full step, or the kind of a visible layer
+  changes. Without that, drifting clouds keep three quarters of the old sky and lose it block by
+  block. That one frame marches every pixel, as a turning frame does, so the picture is whole. A
+  smaller change keeps a share in every frame: a day in half a minute turns the sun by 0.2 degrees
+  at 60 frames a second, and a weather that comes in over a second changes a value by a sixtieth. A
+  sky that leaps in every frame starts the history at its first leap and again as it comes to rest.
+  The march runs in every frame while the clouds move, at about the turning figure.
 - **The planes.** Low and Medium, the sky's maps and the panorama draw each layer as a plane. The
   plane sits at the middle of the layer's body and shows from below or from above. The planes fade
   octaves finer than the pixel's footprint. The footprint's mean width sets the fade, so a grazing
@@ -227,6 +240,15 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   rates, and boil and growth change the shapes. A drift therefore leaves a little more difference
   than the flat keys'. Neither difference has a bias, and the tier's fine detail tracks the
   reference's.
+- **Full cover.** A plane at a cover of 1 used to keep small gaps. The cover itself stays 1 there. The
+  gaps come from the lowest places of the shape noise, which fall below a cloud's body: with the
+  slow weather field switched off, the pictures were the same to the pixel. From a cover of 0.9 to 1,
+  the plane lifts those low places into the body and keeps half of their relief, so a closed gap
+  shows faint cloud and no flat patch. The flat keys' clouds do the same on their flat tier, where
+  the slow field also lets go of the cover, because there it did open gaps. The clouds' shadows, the
+  sky maps and the processor's sky light read the same rule. Below 0.9 the shader adds zero. Marched
+  clouds need no cure: their body is deep enough that no view found open sky at a cover of 1. A solid
+  core inside the volume was tried for them too, and it smeared the tops that a camera above sees.
 - **WebGL2.** The planes pass each layer from the block on its own and return each plane as a
   vector. A copy of the whole block copies an array, which an Adreno 830 driver leaves empty. A GLSL
   array of structures holds its values at 16 bits on an Adreno 619 driver.
