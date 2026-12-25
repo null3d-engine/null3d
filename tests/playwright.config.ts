@@ -112,6 +112,9 @@ const PRODUCTION_SERVER = {
 
 export default defineConfig({
 	testDir: 'image',
+	// Gives every test file the repository's own test function (`tests/lib/browser-test.js`). The path
+	// is absolute, because the benchmark config spreads this one.
+	tsconfig: join(import.meta.dirname, 'tsconfig.playwright.json'),
 	outputDir: '../test-results/playwright',
 	timeout: 60_000,
 	// Refuses a run that times frames at macOS background priority, before any browser starts, and a
