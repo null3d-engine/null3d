@@ -21,6 +21,16 @@ import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
+import {
+	hewnBlock,
+	mortarBed,
+	STONE_FORMS,
+	type WallStone,
+	type WallTop,
+	wallStones,
+} from './capstones';
+import { bareness } from './cliff-shape';
+import { CLIFFS_MODEL, loadCliffs, standCliffs } from './cliffs';
 import { dirtMesh } from './dirt';
 import { createFountain, STREAMS, stainStreams } from './fountain';
 import { addGardenSoil, type Garden, gardenWalls, houseGardens, type Place } from './gardens';
@@ -65,6 +75,7 @@ import {
 	type Color,
 	cafeTable,
 	church,
+	facing,
 	finish,
 	fishingBoat,
 	GARDEN_KINDS,
@@ -147,6 +158,7 @@ import {
 	lampGlass,
 	loadTownScans,
 	SCAN_FILES,
+	SCANS,
 	type ScanName,
 	type TownScans,
 	type TownSurface,
@@ -1251,14 +1263,21 @@ interface RetainingPost {
 	turns: boolean;
 }
 
+/** The pale rubble of the walls that hold the banks, and the mortar between their loose stones. */
+const RETAINING_STONE: Color = [0.72, 0.66, 0.56];
+const MORTAR: Color = [0.3, 0.24, 0.17];
+
 /** The dry stone walls: one side of a whole run along each lane, and each terrace of the worked slopes. */
 export function stoneWalls(): {
 	mesh: Build;
 	stretches: { x: number; z: number }[][];
 	retaining: RetainingPost[];
+	/** The tops of the runs of retaining wall, with the ends that turn into the bank. */
+	tops: WallTop[][];
 } {
 	const b = build();
 	const stretches: { x: number; z: number }[][] = [];
+	const tops: WallTop[][] = [];
 	const stone: Color = [0.6, 0.54, 0.44];
 	const key = (x: number, z: number) => Math.round(x / 6) * 4096 + Math.round(z / 6);
 	const gaps = new Set<number>();
@@ -1334,7 +1353,6 @@ export function stoneWalls(): {
 	// A stone retaining wall stands where a road lies in a cut and the ground behind it stands higher than
 	// a low step. Its top follows that ground, and it runs on without a break. A short run stands for nothing.
 	const retaining: RetainingPost[] = [];
-	const rubble: Color = [0.72, 0.66, 0.56];
 	let run = 0;
 	for (const { points, half } of ROADS) {
 		if (half < SIDE_LANE || half === STREET + 0.5) continue;
@@ -1357,7 +1375,9 @@ export function stoneWalls(): {
 							? [{ ...end, x: end.x + end.out[0] * WING, z: end.z + end.out[1] * WING, wing: true }]
 							: [];
 					const [before, after] = [wing(stations[0]), wing(stations[stations.length - 1])];
-					retainingRun(b, [...before, ...stations, ...after], rubble);
+					const posts = [...before, ...stations, ...after];
+					retainingRun(b, posts, RETAINING_STONE);
+					tops.push(posts);
 					stations.forEach((w, k) => {
 						const end = [k === 0 && before, k + 1 === stations.length && after].filter(
 							(turned) => turned !== false,
@@ -1432,7 +1452,7 @@ export function stoneWalls(): {
 		const tone = fieldStoneTone(ax, az);
 		wallStretch(b, a, c, before ? 0.5 : -0.1, tone, after ? 0.5 : -0.1, before, after);
 	}
-	return { mesh: b, stretches, retaining };
+	return { mesh: b, stretches, retaining, tops };
 }
 
 /** The cells of the ground that some lines pass through, each line drawn between its two places. */
@@ -1578,6 +1598,34 @@ export function wallEndScrub(): ShrubSpot[] {
 			);
 		}),
 	);
+}
+
+/** The distance between the places behind a wall that may bear scrub, and the share that do. */
+const SHELF_STEP = 1.6;
+const SHELF_SHARE = 0.5;
+/** How far the soil must stand over the ground for scrub to grow on it, in meters. */
+const SHELF_SOIL = 0.1;
+
+/** The scrub on the level soil behind the retaining walls, thickest toward the foot of the bank. */
+export function shelfScrub(): ShrubSpot[] {
+	return retainingLengths().flatMap(([a, c]) => {
+		const spots: ShrubSpot[] = [];
+		const length = hypot(c.x - a.x, c.z - a.z);
+		for (let along = SHELF_STEP / 2; along < length; along += SHELF_STEP)
+			for (let back = 1; back < BACKFILL; back += SHELF_STEP) {
+				const share = (salt: number) => placeShare(a.x + along * 3.1, a.z + back, salt);
+				const t = Math.min(1, along / length + (0.8 * (share(211) - 0.5)) / length);
+				const d = back + 0.9 * (share(212) - 0.5);
+				const x = a.x + (c.x - a.x) * t + a.out[0] * d;
+				const z = a.z + (c.z - a.z) * t + a.out[1] * d;
+				const y = backfillHeight([a, c], t, d);
+				const over = y - groundHeight(x, z);
+				// The soil ends where the bank's rock comes out of it, and there most seeds gather.
+				if (over < SHELF_SOIL || share(213) > SHELF_SHARE / (0.6 + over)) continue;
+				spots.push({ x, y, z, scale: 0.25 + 0.4 * share(214), wild: true });
+			}
+		return spots;
+	});
 }
 
 /** How far the ground lies under a garden's floor where scrub grows at its wall's foot, in meters. */
@@ -1828,40 +1876,6 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 	const top: Color = [0.86, 0.81, 0.71];
 	const face: Color = [0.6, 0.47, 0.29];
 	const coping: Color = [0.93, 0.9, 0.82];
-	/** A face whose winding puts its front to a direction, whatever the walk's line does. */
-	const facing = (
-		p0: readonly number[],
-		p1: readonly number[],
-		p2: readonly number[],
-		p3: readonly number[],
-		front: readonly number[],
-		color: Color,
-		b = paved,
-	) => {
-		const [e1, e2] = [
-			[
-				(p1[0] as number) - (p0[0] as number),
-				(p1[1] as number) - (p0[1] as number),
-				(p1[2] as number) - (p0[2] as number),
-			],
-			[
-				(p2[0] as number) - (p0[0] as number),
-				(p2[1] as number) - (p0[1] as number),
-				(p2[2] as number) - (p0[2] as number),
-			],
-		];
-		const n = [
-			(e1[1] as number) * (e2[2] as number) - (e1[2] as number) * (e2[1] as number),
-			(e1[2] as number) * (e2[0] as number) - (e1[0] as number) * (e2[2] as number),
-			(e1[0] as number) * (e2[1] as number) - (e1[1] as number) * (e2[0] as number),
-		];
-		const dot =
-			(n[0] as number) * (front[0] as number) +
-			(n[1] as number) * (front[1] as number) +
-			(n[2] as number) * (front[2] as number);
-		if (dot >= 0) quad(b, p0, p1, p2, p3, color);
-		else quad(b, p0, p3, p2, p1, color);
-	};
 	STAIR_WALKS.forEach((walk, k) => {
 		const [kx, kz] = KEEPS[k] as readonly [number, number, number];
 		/**
@@ -1935,7 +1949,7 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 				o: readonly number[],
 				oq: readonly number[],
 				iq: readonly number[],
-			) => facing(a, o, oq, iq, [0, 1, 0], top);
+			) => facing(paved, a, o, oq, iq, [0, 1, 0], top);
 			if (Math.abs(p.y - q.y) > 0.2) {
 				const mid = (p.y + q.y) / 2 + COURT_WALK_LIFT;
 				paving(
@@ -1955,6 +1969,7 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 			// the court, the paving's edges drop to the floor, so they read as laid stone.
 			if (p.y - Math.min(groundHeight(p.ox, p.oz), groundHeight(q.ox, q.oz)) < 0.12) {
 				facing(
+					paved,
 					[ipx, py, ipz],
 					[iqx, qy, iqz],
 					[iqx, q.y - 0.02, iqz],
@@ -1963,6 +1978,7 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 					top,
 				);
 				facing(
+					paved,
 					[p.ox, py, p.oz],
 					[q.ox, qy, q.oz],
 					[q.ox, q.y - 0.02, q.oz],
@@ -1974,13 +1990,13 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 			}
 			const front = [normals[n]?.[0] ?? p.ux, 0, normals[n]?.[1] ?? p.uz] as const;
 			facing(
+				walls,
 				[p.ox, py, p.oz],
 				[q.ox, qy, q.oz],
 				[q.ox, q.ground, q.oz],
 				[p.ox, p.ground, p.oz],
 				front,
 				face,
-				walls,
 			);
 			// The coping: a flat band along the walk's outer edge, with a small upstand.
 			const [cpx, cpz] = [
@@ -1992,6 +2008,7 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 				q.z + q.uz * (COURT_WALK_HALF - 0.35) * q.reach,
 			];
 			facing(
+				paved,
 				[cpx, py + 0.09, cpz],
 				[p.ox, py + 0.09, p.oz],
 				[q.ox, qy + 0.09, q.oz],
@@ -2000,6 +2017,7 @@ function courtWalkMeshes(): { paving: Build; face: Build } {
 				coping,
 			);
 			facing(
+				paved,
 				[p.ox, py - 0.02, p.oz],
 				[q.ox, qy - 0.02, q.oz],
 				[q.ox, qy + 0.09, q.oz],
@@ -2130,7 +2148,7 @@ interface Surfaces {
 }
 
 /** The rubble of the town's field walls, steps and terraces, whose own colors set its tone. */
-const WALL_STONE: TownSurface = { hue: 0.6, drift: 0.4, climb: 0.12 };
+const WALL_STONE: TownSurface = { color: '#f0f0f0', hue: 0.6, drift: 0.4, climb: 0.12 };
 
 /** What a scanned surface dresses: a mesh. */
 interface Dressed {
@@ -2699,16 +2717,21 @@ fn surface(input: SurfaceInput) -> Surface {
  * multiplies into the map.
  */
 const WET_STONE = /* wgsl */ `
-#import null3d::noise::{value2}
+#import null3d::noise::{fbm3, value2}
 var colorMap: texture_2d<f32>;
 var normalMap: texture_2d<f32>;
 var ormMap: texture_2d<f32>;
+var scanColor: texture_2d_array<f32>;
+var scanNormal: texture_2d_array<f32>;
+var scanRough: texture_2d_array<f32>;
 
 struct Uniforms {
     // The lowest height at which the stone draws, in meters.
     lowest: f32,
     // The height of the bed for a row's alpha of 0, and how much more it is at 1, in meters.
     bed: vec2f,
+    // The layer of the scanned rock, and its mean light.
+    rock: vec2f,
 }
 
 /// The bright net that the waves throw on what lies under them, from 0 to 1.
@@ -2718,6 +2741,44 @@ fn light_net(p: vec2f, time: f32) -> f32 {
     let a = 1.0 - abs(2.0 * value2(q + vec2f(time * 0.25, 0.0)) - 1.0);
     let b = 1.0 - abs(2.0 * value2(q * 1.3 + vec2f(9.0, -time * 0.22)) - 1.0);
     return pow(a * b, 4.0);
+}
+
+/// How many repeats of the scanned rock a meter of a near stone holds.
+const ROCK_REPEATS: f32 = 0.62;
+
+/// What broken rock adds to a stone near the eye: how it leans in xyz, and its light and dark in w.
+fn broken(p: vec3f, dp1: vec3f, dp2: vec3f, n: vec3f) -> vec4f {
+    let layer = i32(material.rock.x + 0.5);
+    var weight = pow(abs(n), vec3f(4.0));
+    weight /= weight.x + weight.y + weight.z;
+    var sum = vec4f(0.0);
+    for (var k = 0; k < 3; k++) {
+        if (weight[k] < 0.03) {
+            continue;
+        }
+        // Each side takes the scan along the other two axes.
+        let u = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), k == 0);
+        let v = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), k == 1);
+        let at = vec2f(dot(p, u), -dot(p, v)) * ROCK_REPEATS + 0.31 * f32(k);
+        let dx = vec2f(dot(dp1, u), -dot(dp1, v)) * ROCK_REPEATS;
+        let dy = vec2f(dot(dp2, u), -dot(dp2, v)) * ROCK_REPEATS;
+        let color = textureSampleGrad(scanColor, scanColorSampler, at, layer, dx, dy).rgb;
+        let lie = textureSampleGrad(scanNormal, scanNormalSampler, at, layer, dx, dy).ga * 2.0 - 1.0;
+        let shade = textureSampleGrad(scanRough, scanRoughSampler, at, layer, dx, dy).a;
+        sum += weight[k] * vec4f(u * lie.x + v * lie.y, shade * dot(color, vec3f(0.3, 0.59, 0.11)) / material.rock.y);
+    }
+    return sum;
+}
+
+/// A normal bent by a height in meters, from how the height changes over the screen.
+fn embossed(n: vec3f, place: vec3f, height: f32) -> vec3f {
+    let right = dpdx(place);
+    let up = dpdy(place);
+    let r1 = cross(up, n);
+    let r2 = cross(n, right);
+    let det = dot(right, r1);
+    let rise = sign(det) * (dpdx(height) * r1 + dpdy(height) * r2);
+    return normalize(max(abs(det), 1e-12) * n - rise);
 }
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -2747,12 +2808,16 @@ fn surface(input: SurfaceInput) -> Surface {
     let t = across2 * duv1.x + across1 * duv2.x;
     let b = across2 * duv1.y + across1 * duv2.y;
     let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-    let mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
-    s.normal = mapped;
-    s.diffuseNormal = mapped;
-    s.ambientNormal = mapped;
+    var mapped = normalize(t * (bent.x * scale) + b * (bent.y * scale) + n * bent.z);
     // The sea's level is 0, in the island's plan. The swell keeps a ragged band dark and wet over it.
     let at = input.worldPosition;
+    // A few steps away the finest relief is too small to see, so only near stone pays for it.
+    let near = 1.0 - smoothstep(6.0, 16.0, length(input.relativePosition));
+    if (near > 0.0) {
+        let rock = broken(at, dp1, dp2, n);
+        mapped = normalize(mapped + rock.xyz * 1.1 * near);
+        s.baseColor *= mix(1.0, clamp(rock.w, 0.3, 1.7), 0.8 * near);
+    }
     let ragged = at.y + 0.12 * sin(at.x * 3.1 + sin(at.z * 2.3) * 1.7) * sin(at.z * 2.7 + at.x);
     let wet = 1.0 - smoothstep(0.0, 0.2, ragged);
     // Under the surface the water itself darkens the stone, so only the wet band above it turns dark.
@@ -2763,8 +2828,14 @@ fn surface(input: SurfaceInput) -> Surface {
     // Weed grows in tufts from the waterline down, thickest on what faces up, and thins in the deep.
     let tufts = smoothstep(-0.25, 0.5, sin(at.x * 5.3 + at.y * 4.1) * sin(at.z * 4.7 - at.y * 3.3)
         + 0.6 * sin(at.x * 13.1) * sin(at.z * 11.7 + at.y * 9.0) + 0.5 * mapped.y);
+    // Its cushions stand up from the stone with a soft edge.
     let weed = (1.0 - smoothstep(-0.12, 0.12, ragged)) * smoothstep(-1.6, -0.2, at.y) * tufts;
     s.baseColor = mix(s.baseColor, vec3f(0.045, 0.065, 0.022) * (0.6 + texel.g), 0.85 * weed);
+    let relief = weed * (0.03 + 0.012 * near * fbm3(at * 31.0, 2u));
+    mapped = embossed(mapped, input.relativePosition, relief);
+    s.normal = mapped;
+    s.diffuseNormal = mapped;
+    s.ambientNormal = mapped;
     // Sand lies against the stone's foot, and ends in a ragged line a hand's breadth above the bed.
     let above = at.y - (material.bed.x + material.bed.y * input.vertexColor.a);
     let drift = 0.09 * value2(at.xz * 2.6) + 0.05 * value2(at.xz * 9.0) + 0.04 * mapped.y;
@@ -2787,7 +2858,12 @@ fn surface(input: SurfaceInput) -> Surface {
  * A stone material of the model's own maps, with the sea's wet band and the weed under it. What lies
  * under the lowest height, in meters, does not draw.
  */
-function wetStone({ materials, textures }: SketchContext, part: Part, lowest: number) {
+function wetStone(
+	{ materials, textures }: SketchContext,
+	part: Part,
+	lowest: number,
+	scans: TownScans,
+) {
 	const white = () => textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 	return materials.shader({
 		wgsl: WET_STONE,
@@ -2796,7 +2872,14 @@ function wetStone({ materials, textures }: SketchContext, part: Part, lowest: nu
 		alphaMode: 'mask',
 		alphaCutoff: 0.5,
 		// A coast stone's rows carry no bed, so the sand's height for them lies far under every stone.
-		uniforms: { lowest, bed: lowest === RUBBLE_LOWEST ? BED_CODE : [-100, 0] },
+		uniforms: {
+			lowest,
+			bed: lowest === RUBBLE_LOWEST ? BED_CODE : [-100, 0],
+			rock: [
+				SCANS.cliff.layer,
+				SCANS.cliff.mean.reduce((sum, part, k) => sum + part * ([0.3, 0.59, 0.11][k] ?? 0), 0),
+			],
+		},
 		textures: {
 			colorMap: part.maps.map ?? white(),
 			normalMap:
@@ -2809,6 +2892,9 @@ function wetStone({ materials, textures }: SketchContext, part: Part, lowest: nu
 				}),
 			// The file packs the occlusion with the metalness and the roughness, in one texture.
 			ormMap: part.maps.metalnessRoughnessMap ?? white(),
+			scanColor: scans.color,
+			scanNormal: scans.normal,
+			scanRough: scans.rough,
 		},
 	});
 }
@@ -2842,6 +2928,8 @@ const RUBBLE_GAPS = 0.32;
 interface RubbleStone {
 	readonly at: readonly [number, number, number];
 	readonly scales: readonly [number, number, number];
+	/** Its turn about +y, which lays its long side roughly along the wall. */
+	readonly turn: number;
 }
 
 /** The field that says where stones are heaped up to the surface, and the value that a heap starts at. */
@@ -2871,6 +2959,7 @@ function footRubble(
 	[nx, nz]: readonly [number, number],
 ): void {
 	const count = Math.max(1, Math.round(hypot(bx - ax, bz - az) / RUBBLE_STEP));
+	const along = Math.atan2(az - bz, bx - ax);
 	for (let k = 0; k < count; k++) {
 		const t = (k + 0.5) / count;
 		const [mx, mz] = [ax + (bx - ax) * t, az + (bz - az) * t];
@@ -2889,7 +2978,8 @@ function footRubble(
 				const off = 0.35 + 0.28 * (top - high) + 0.4 * pick(153);
 				stones.push({
 					at: [mx + nx * off, high, mz + nz * off],
-					scales: [wide * (0.9 + 0.3 * pick(154)), wide * 0.85, wide * (0.85 + 0.3 * pick(155))],
+					scales: [wide * (1 + 0.35 * pick(154)), wide * 0.8, wide * (0.75 + 0.2 * pick(155))],
+					turn: along + (pick(158) - 0.5),
 				});
 			}
 		}
@@ -2899,14 +2989,15 @@ function footRubble(
 		const out = size * 0.25 + 1.7 * far;
 		const lift = size * 0.12 + 1.1 * share(146) * (1 - far) ** 3;
 		const [x, z] = [mx + nx * out, mz + nz * out];
-		// Each stone is flattened and stretched its own way, and a low one lies half sunk.
+		// Each stone lies flat and lengthwise along the wall, stretched its own way, and a low one lies half sunk.
 		stones.push({
 			at: [x, groundHeight(x, z) + lift, z],
 			scales: [
-				size * (0.9 + 0.5 * share(145)),
-				size * (0.6 + 0.4 * share(147)),
-				size * (0.8 + 0.4 * share(148)),
+				size * (1.05 + 0.5 * share(145)),
+				size * (0.5 + 0.3 * share(147)),
+				size * (0.65 + 0.25 * share(148)),
 			],
+			turn: along + Math.PI * Math.round(share(158)) + 0.9 * (share(159) - 0.5),
 		});
 	}
 }
@@ -3136,18 +3227,25 @@ function placeMoorings(): [number, number, number][] {
 	return placed;
 }
 
-function createHarbour(
-	ctx: SketchContext,
-	surfaces: Surfaces,
-): {
-	lighthouse: Object3D[];
-	at: [number, number, number];
-	sailboats: InstanceBatch;
-	skiffs: InstanceBatch;
-	stones: InstanceBatch;
-	rubble: InstanceBatch;
-} {
-	const { scene, geometry, materials } = ctx;
+/** The height of the moles' paving, in meters. */
+const PIER_TOP = 1.9;
+/** The way that a floor's face looks. */
+const UPWARD = [0, 1, 0] as const;
+/** The breakwater's two ends, by x and z, from its root to its tip. */
+const BREAKWATER = [
+	[-250, 392],
+	[-82, 424],
+] as const;
+
+/** A place on the middle line of the breakwater's paved top, from its root at 0 to its tip at 1. */
+function breakwater(t: number): { x: number; y: number; z: number } {
+	const [[startX, startZ], [tipX, tipZ]] = BREAKWATER;
+	const bend = Math.sin(t * Math.PI) * 20;
+	return { x: startX + (tipX - startX) * t, y: PIER_TOP, z: startZ + (tipZ - startZ) * t + bend };
+}
+
+/** The harbour's stone work: its paving and edge stones, its rubble walls, and the stones at their feet. */
+export function harbourStone(): { paving: Build; walls: Build; rubble: RubbleStone[] } {
 	const b = build();
 	const wallStone = build();
 	const rubble: RubbleStone[] = [];
@@ -3157,30 +3255,27 @@ function createHarbour(
 	// its top to the kerb of the long street.
 	const quayRoad = ROADS.find((road) => road.half === STREET + 0.5) as Road;
 	const line = quayLine();
-	const landward = (k: number) => {
-		const p = line[k] as (typeof line)[0];
-		return [-p.nx, -p.nz] as const;
-	};
-	const paved = line.map((p, k) => {
-		const [nx, nz] = landward(k);
-		return { x: p.x + nx * 3, y: p.y, z: p.z + nz * 3 };
-	});
 	for (let k = 0; k + 1 < line.length; k++) {
 		const [p, q] = [line[k], line[k + 1]] as [(typeof line)[0], (typeof line)[0]];
 		const reach = (t: (typeof line)[0]) =>
 			[t.x, t.y, quayStreetZ(t.x, quayRoad) + quayRoad.half + 0.2] as const;
-		quad(b, reach(p), reach(q), [q.x, q.y, q.z], [p.x, p.y, p.z], paving);
-		quad(b, [p.x, p.y, p.z], [q.x, q.y, q.z], reach(q), reach(p), paving);
+		facing(b, [p.x, p.y, p.z], [q.x, q.y, q.z], reach(q), reach(p), UPWARD, paving);
 		wallStone.mapped = true;
 		const foot = wallFootOver([p.x + p.nx, p.z + p.nz], [q.x + q.nx, q.z + q.nz]);
-		quad(wallStone, [q.x, foot, q.z], [p.x, foot, p.z], [p.x, p.y, p.z], [q.x, q.y, q.z], edge);
-		quad(wallStone, [p.x, foot, p.z], [q.x, foot, q.z], [q.x, q.y, q.z], [p.x, p.y, p.z], edge);
+		facing(
+			wallStone,
+			[p.x, foot, p.z],
+			[q.x, foot, q.z],
+			[q.x, q.y, q.z],
+			[p.x, p.y, p.z],
+			[p.nx, 0, p.nz],
+			edge,
+		);
 		footRubble(rubble, [p.x, p.z], [q.x, q.z], [p.nx, p.nz]);
 		wallStone.mapped = false;
 		coping(b, [p.x, p.y, p.z], [q.x, q.y, q.z], [p.nx, p.nz], edge);
 	}
 	// The stone moles stand out from the shore: to the east, from the quay's head, and out to the breakwater.
-	const pierTop = 1.9;
 	for (const {
 		a: [ax, az],
 		b: [bx, bz],
@@ -3191,70 +3286,49 @@ function createHarbour(
 		for (const side of [1, -1])
 			coping(
 				b,
-				[ax + nx * side, pierTop, az + nz * side],
-				[bx + nx * side, pierTop, bz + nz * side],
+				[ax + nx * side, PIER_TOP, az + nz * side],
+				[bx + nx * side, PIER_TOP, bz + nz * side],
 				[(nx / half) * side, (nz / half) * side],
 				edge,
 			);
 		coping(
 			b,
-			[bx + nx, pierTop, bz + nz],
-			[bx - nx, pierTop, bz - nz],
+			[bx + nx, PIER_TOP, bz + nz],
+			[bx - nx, PIER_TOP, bz - nz],
 			[(bx - ax) / length, (bz - az) / length],
 			edge,
 		);
-		quad(
+		facing(
 			b,
-			[ax + nx, pierTop, az + nz],
-			[bx + nx, pierTop, bz + nz],
-			[bx - nx, pierTop, bz - nz],
-			[ax - nx, pierTop, az - nz],
-			paving,
-		);
-		quad(
-			b,
-			[ax - nx, pierTop, az - nz],
-			[bx - nx, pierTop, bz - nz],
-			[bx + nx, pierTop, bz + nz],
-			[ax + nx, pierTop, az + nz],
+			[ax - nx, PIER_TOP, az - nz],
+			[bx - nx, PIER_TOP, bz - nz],
+			[bx + nx, PIER_TOP, bz + nz],
+			[ax + nx, PIER_TOP, az + nz],
+			UPWARD,
 			paving,
 		);
 		wallStone.mapped = true;
 		for (const side of [1, -1]) {
 			const [ox, oz] = [nx * side, nz * side];
 			const foot = wallFootOver([ax + ox * 1.3, az + oz * 1.3], [bx + ox * 1.3, bz + oz * 1.3]);
-			quad(
+			facing(
 				wallStone,
-				[bx + ox, pierTop, bz + oz],
-				[ax + ox, pierTop, az + oz],
 				[ax + ox, foot, az + oz],
 				[bx + ox, foot, bz + oz],
-				edge,
-			);
-			quad(
-				wallStone,
-				[ax + ox, pierTop, az + oz],
-				[bx + ox, pierTop, bz + oz],
-				[bx + ox, foot, bz + oz],
-				[ax + ox, foot, az + oz],
+				[bx + ox, PIER_TOP, bz + oz],
+				[ax + ox, PIER_TOP, az + oz],
+				[ox, 0, oz],
 				edge,
 			);
 		}
 		const foot = wallFootOver([bx - nx, bz - nz], [bx + nx, bz + nz]);
-		quad(
+		facing(
 			wallStone,
-			[bx - nx, pierTop, bz - nz],
-			[bx + nx, pierTop, bz + nz],
-			[bx + nx, foot, bz + nz],
-			[bx - nx, foot, bz - nz],
-			edge,
-		);
-		quad(
-			wallStone,
-			[bx + nx, pierTop, bz + nz],
-			[bx - nx, pierTop, bz - nz],
 			[bx - nx, foot, bz - nz],
 			[bx + nx, foot, bz + nz],
+			[bx + nx, PIER_TOP, bz + nz],
+			[bx - nx, PIER_TOP, bz - nz],
+			[bx - ax, 0, bz - az],
 			edge,
 		);
 		for (const side of [1, -1])
@@ -3306,33 +3380,79 @@ function createHarbour(
 		);
 	}
 	strip(b, squareHarbourPath(), 0.8, paving, 0);
-	const [tipX, tipZ] = [-82, 424];
-	const [startX, startZ] = [-250, 392];
 	// The breakwater's paved top, with a low wall along its sea side.
-	const curve = (t: number) => {
-		const bend = Math.sin(t * Math.PI) * 20;
-		return { x: startX + (tipX - startX) * t, y: 1.9, z: startZ + (tipZ - startZ) * t + bend };
-	};
 	const crest: { x: number; y: number; z: number }[] = [];
-	for (let t = 0; t <= 1.0001; t += 0.04) crest.push(curve(t));
+	for (let t = 0; t <= 1.0001; t += 0.04) crest.push(breakwater(t));
 	strip(b, crest, 3, paving, 0);
+	/** A corner of the low wall: its place along the crest, its landward or seaward side, and its height. */
+	const corner = (k: number, sea: boolean, y: number) => {
+		const p = crest[k] as (typeof crest)[0];
+		return [p.x, y, p.z + (sea ? 3 : 2.4)] as const;
+	};
+	const [low, high] = [PIER_TOP, 3];
 	for (let k = 0; k + 1 < crest.length; k++) {
-		const p = crest[k] as { x: number; z: number };
-		const q = crest[k + 1] as { x: number; z: number };
-		box(
+		const n = k + 1;
+		facing(
 			b,
-			Math.min(p.x, q.x),
-			1.9,
-			Math.min(p.z, q.z) + 2.4,
-			Math.max(p.x, q.x),
-			3,
-			Math.max(p.z, q.z) + 3,
+			corner(k, false, high),
+			corner(n, false, high),
+			corner(n, true, high),
+			corner(k, true, high),
+			UPWARD,
 			edge,
 		);
+		for (const sea of [false, true])
+			facing(
+				b,
+				corner(k, sea, low),
+				corner(n, sea, low),
+				corner(n, sea, high),
+				corner(k, sea, high),
+				[0, 0, sea ? 1 : -1],
+				edge,
+			);
 	}
+	for (const [k, out] of [
+		[0, -1],
+		[crest.length - 1, 1],
+	] as const)
+		facing(
+			b,
+			corner(k, false, low),
+			corner(k, true, low),
+			corner(k, true, high),
+			corner(k, false, high),
+			[out, 0, 0],
+			edge,
+		);
+	return { paving: b, walls: wallStone, rubble };
+}
+
+function createHarbour(
+	ctx: SketchContext,
+	surfaces: Surfaces,
+): {
+	lighthouse: Object3D[];
+	at: [number, number, number];
+	sailboats: InstanceBatch;
+	skiffs: InstanceBatch;
+	stones: InstanceBatch;
+	rubble: InstanceBatch;
+} {
+	const { scene, geometry, materials } = ctx;
+	const { paving, walls, rubble } = harbourStone();
+	const line = quayLine();
+	const landward = (k: number) => {
+		const p = line[k] as (typeof line)[0];
+		return [-p.nx, -p.nz] as const;
+	};
+	const paved = line.map((p, k) => {
+		const [nx, nz] = landward(k);
+		return { x: p.x + nx * 3, y: p.y, z: p.z + nz * 3 };
+	});
 	surfaces.later(
 		scene.createMesh({
-			mesh: geometry.fromArrays(finish(b)),
+			mesh: geometry.fromArrays(finish(paving)),
 			material: materials.standard({ vertexColors: true, roughness: 0.9 }),
 			receiveShadows: true,
 			castShadows: true,
@@ -3342,13 +3462,13 @@ function createHarbour(
 	);
 	surfaces.later(
 		scene.createMesh({
-			mesh: geometry.fromArrays(finish(wallStone)),
+			mesh: geometry.fromArrays(finish(walls)),
 			material: surfaces.rubble,
 			receiveShadows: true,
 			castShadows: true,
 		}),
 		'rubble',
-		{ ...WALL_STONE, tide: true, climb: 0 },
+		{ ...WALL_STONE, tide: true, climb: 0, deep: true },
 	);
 
 	// The breakwater's rocks: angular, in mixed sizes, heaped on both sides of its top.
@@ -3357,7 +3477,7 @@ function createHarbour(
 	const material = wetRock(ctx);
 	const rocks = 360;
 	// The rocks cast no shadow: through the clear water theirs read as dark scraps on the harbour's floor.
-	const breakwater = scene.createInstances(rockMesh, rocks, {
+	const heap = scene.createInstances(rockMesh, rocks, {
 		material,
 		layers: INTERIOR_LAYER,
 		castShadows: false,
@@ -3365,12 +3485,12 @@ function createHarbour(
 	});
 	for (let k = 0; k < rocks; k++) {
 		const t = next();
-		const p = curve(t);
+		const p = breakwater(t);
 		const side = k % 3 === 0 ? -1 : 1;
 		const off = (3.6 + next() * 5) * side;
 		const size = 0.9 + next() ** 2 * 2.6;
 		row(
-			breakwater,
+			heap,
 			k,
 			p.x + (next() - 0.5) * 2,
 			-0.3 - next() * 0.8,
@@ -3380,7 +3500,7 @@ function createHarbour(
 			size,
 		);
 	}
-	breakwater.markDirty();
+	heap.markDirty();
 	const footStones = scene.createInstances(rockMesh, rubble.length, {
 		material,
 		layers: INTERIOR_LAYER,
@@ -3388,16 +3508,16 @@ function createHarbour(
 		castShadows: true,
 		receiveShadows: true,
 	});
-	rubble.forEach(({ at: [x, y, z], scales }, k) => {
+	rubble.forEach(({ at: [x, y, z], scales, turn }, k) => {
 		const bed = Math.min(1, Math.max(0, (groundHeight(x, z) - BED_CODE[0]) / BED_CODE[1]));
 		// From pale limestone to gray and to rusty brown.
 		const [pale, warm] = [0.75 + 1.15 * placeShare(x, z, 156), placeShare(x, z, 157) - 0.35];
 		const tint = [pale * (1 + 0.2 * warm), pale, pale * (1 - 0.3 * warm), bed];
-		row(footStones, k, x, y, z, placeShare(x, z, 141) * Math.PI * 2, tint, 1);
+		row(footStones, k, x, y, z, turn, tint, 1);
 		footStones.scales.set(scales, k * 3);
 	});
 	footStones.markDirty();
-	const end = curve(1);
+	const end = breakwater(1);
 	const light = scene.createMesh({
 		mesh: geometry.fromArrays(finish(lighthouse())),
 		material: materials.standard({ vertexColors: true, roughness: 0.7 }),
@@ -3424,7 +3544,7 @@ function createHarbour(
 			const [dx, dz] = [to[0] - a[0], to[1] - a[1]];
 			const t = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz);
 			if (t < 0 || t > 1) continue;
-			if (hypot(x - a[0] - dx * t, z - a[1] - dz * t) < half) return pierTop + COPING_RISE;
+			if (hypot(x - a[0] - dx * t, z - a[1] - dz * t) < half) return PIER_TOP + COPING_RISE;
 		}
 		const onQuay = x > QUAY_FROM && x < QUAY_TO && z < quayWallZ(x) && z > quayWallZ(x) - 8;
 		return onQuay ? (line[0] as (typeof line)[0]).y + COPING_RISE : undefined;
@@ -3488,7 +3608,7 @@ function createHarbour(
 		// The model boats and stones replace these once their file lands.
 		sailboats: yachts,
 		skiffs: small,
-		stones: breakwater,
+		stones: heap,
 		rubble: footStones,
 	};
 }
@@ -4456,11 +4576,71 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 const CUT_SLOPE = 1.25;
 /** The distance between the places that may bear a block of rock on a cut, in meters. */
 const CUT_STEP = 2.6;
-/** The least and the most scale of a block, and how far into the face its middle lies, in its scale. */
-const CUT_SIZES = [0.35, 1.25] as const;
-const CUT_SUNK = 0.35;
+/** The least and the most scale of a block. */
+const CUT_SIZES = [0.45, 1.5] as const;
+/** How far into the ground a stone's middle lies at least and at most, in its scale. */
+const STONE_SUNK = [0.3, 1.1] as const;
 /** The room that a block keeps to a road, a house and a wall, in meters. */
 const CUT_ROOM = 1.5;
+/** Half the length, the height and the depth of the broadest stone form, for a scale of 1, in meters. */
+const STONE_HALF = [1.4, 0.95, 1.2] as const;
+/** The directions from a stone's middle in which the check of its seat looks. */
+const STONE_SIDES = Array.from({ length: 48 }, (_, k): readonly [number, number, number] => {
+	const y = 1 - (2 * k + 1) / 48;
+	const flat = Math.sqrt(1 - y * y);
+	return [flat * Math.cos(k * 2.4), y, flat * Math.sin(k * 2.4)];
+});
+
+/**
+ * How far the back of a stone stands out of the ground at worst, in meters: the half of its hull that
+ * looks into the hill. A stone whose back is all inside gives a number under 0.
+ */
+export function stoneGap({ x, y, z, turn, scale, shape }: LooseStone): number {
+	const [gx, gz] = groundRise(x, z);
+	const length = Math.hypot(gx, 1, gz);
+	const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+	let worst = Number.NEGATIVE_INFINITY;
+	for (const [a, b, c] of STONE_SIDES) {
+		const [u, up, v] = [
+			a * STONE_HALF[0] * shape[0] * scale,
+			b * STONE_HALF[1] * shape[1] * scale,
+			c * STONE_HALF[2] * shape[2] * scale,
+		];
+		const [dx, dz] = [u * cos + v * sin, v * cos - u * sin];
+		// The hull's points that look out of the hill are free to stand out of it.
+		if ((up - gx * dx - gz * dz) / length > -0.1 * scale) continue;
+		worst = Math.max(worst, y + up - drawnGround(x + dx, z + dz));
+	}
+	return worst;
+}
+
+/** The rise of the ground toward +x and toward +z at a place, over a step as long as a stone. */
+const groundRise = (x: number, z: number): readonly [number, number] => [
+	(drawnGround(x + 1, z) - drawnGround(x - 1, z)) / 2,
+	(drawnGround(x, z + 1) - drawnGround(x, z - 1)) / 2,
+];
+
+/**
+ * A stone pushed straight into the ground at a place until its whole back is inside, or nothing
+ * where the ground gives it no seat.
+ */
+function seated(
+	x: number,
+	z: number,
+	turn: number,
+	scale: number,
+	shape: LooseStone['shape'],
+): LooseStone | undefined {
+	const y = groundHeight(x, z);
+	const [gx, gz] = groundRise(x, z);
+	const length = Math.hypot(gx, 1, gz);
+	for (let sunk = STONE_SUNK[0]; sunk <= STONE_SUNK[1]; sunk += 0.1) {
+		const deep = (sunk * scale) / length;
+		const stone = { x: x + gx * deep, y: y - deep, z: z + gz * deep, turn, scale, shape };
+		if (stoneGap(stone) <= 0) return stone;
+	}
+	return undefined;
+}
 
 /** The blocks of rock that stand out of the steep cuts, in broken ledges with bare face between them. */
 export function cutStones(): LooseStone[] {
@@ -4478,21 +4658,17 @@ export function cutStones(): LooseStone[] {
 			const scale = CUT_SIZES[0] + (CUT_SIZES[1] - CUT_SIZES[0]) * share(183) ** 1.7;
 			const room = CUT_ROOM + scale;
 			if (roadEdge(x, z) < room || inPlot(x, z) || walled(x, z, room)) continue;
-			// The way into the hill, so a block sits in its face and not on it.
-			const [gx, gz] = [
-				groundHeight(x + 1, z) - groundHeight(x - 1, z),
-				groundHeight(x, z + 1) - groundHeight(x, z - 1),
-			];
-			const length = hypot(gx, gz) || 1;
-			const sunk = (CUT_SUNK * scale) / length;
-			stones.push({
-				x: x + gx * sunk,
-				y: y - 0.15 * scale,
-				z: z + gz * sunk,
-				turn: Math.atan2(gx, gz) + 0.7 * (share(184) - 0.5),
-				scale,
-				shape: [1.1 + 0.6 * share(185), 0.6 + 0.35 * share(186), 0.8 + 0.3 * share(187)],
-			});
+			// The rock skin by the roads has ledges of its own.
+			if (bareness(x, z, walled) > 0) continue;
+			const [gx, gz] = groundRise(x, z);
+			const turn = Math.atan2(gx, gz) + 0.7 * (share(184) - 0.5);
+			const shape = [
+				0.85 + 0.25 * share(185),
+				0.85 + 0.35 * share(186),
+				0.85 + 0.2 * share(187),
+			] as const;
+			const stone = seated(x, z, turn, scale, shape);
+			if (stone) stones.push(stone);
 		}
 	return stones;
 }
@@ -4559,16 +4735,12 @@ function placeKnob(): KnobPlan {
 	const scrubNext = random(947);
 	const rocks: LooseStone[] = [];
 	const scrub: KnobSpot[] = [];
-	const addRock = (x: number, z: number, y: number, scale: number) => {
-		rocks.push({
-			x,
-			y: y - scale * 0.22,
-			z,
-			turn: rock() * 6.3,
-			scale,
-			// Each stone is flattened and stretched its own way, so a heap shows ledges and not beads.
-			shape: [0.8 + rock() * 0.35, 0.68 + rock() * 0.32, 0.78 + rock() * 0.35],
-		});
+	const addRock = (x: number, z: number, scale: number) => {
+		const turn = rock() * 6.3;
+		// Each stone is flattened and stretched its own way, so a heap shows ledges and not beads.
+		const shape = [0.8 + rock() * 0.35, 0.68 + rock() * 0.32, 0.78 + rock() * 0.35] as const;
+		const stone = seated(x, z, turn, scale, shape);
+		if (stone) rocks.push(stone);
 	};
 	const addScrub = (x: number, z: number, y: number, scale: number) => {
 		scrub.push({
@@ -4585,13 +4757,12 @@ function placeKnob(): KnobPlan {
 	 * the bank.
 	 */
 	const bury = (x: number, z: number, reach: number, stones: number, bushes: number) => {
-		const foot = groundHeight(x, z);
 		for (let k = 0; k < stones; k++) {
 			const a = rock() * 6.3;
 			const r = Math.sqrt(rock()) * reach;
 			const at = [x + Math.cos(a) * r, z + Math.sin(a) * r] as const;
 			const scale = 1.05 + rock() * 1.5 - (r / reach) * 0.6;
-			addRock(at[0], at[1], Math.max(groundHeight(at[0], at[1]), foot - r), scale);
+			addRock(at[0], at[1], scale);
 		}
 		for (let k = 0; k < bushes; k++) {
 			const a = scrubNext() * 6.3;
@@ -4626,7 +4797,7 @@ function placeKnob(): KnobPlan {
 			const off = 0.4 + rock() * 0.8;
 			const x = kx + from[0] + (to[0] - from[0]) * t + out[0] * off;
 			const z = kz + from[1] + (to[1] - from[1]) * t + out[1] * off;
-			addRock(x, z, groundHeight(x, z), 0.5 + rock() * 0.8);
+			addRock(x, z, 0.5 + rock() * 0.8);
 			if (rock() > 0.45) {
 				const bx = kx + from[0] + (to[0] - from[0]) * t + out[0] * (off + 0.8);
 				const bz = kz + from[1] + (to[1] - from[1]) * t + out[1] * (off + 0.8);
@@ -4648,7 +4819,7 @@ function placeKnob(): KnobPlan {
 			const x = cx + Math.cos(b) * d;
 			const z = cz + Math.sin(b) * d;
 			if (!fits(x, z)) continue;
-			addRock(x, z, groundHeight(x, z), 0.4 + rock() * 1);
+			addRock(x, z, 0.4 + rock() * 1);
 		}
 	}
 	for (let attempt = 0; attempt < 600 && scrub.length < 620; attempt++) {
@@ -5056,8 +5227,57 @@ export const TOWN_FILES: readonly string[] = [
 	HOUSES_MODEL,
 	PROPS_MODEL,
 	OBJECTS_MODEL,
+	CLIFFS_MODEL,
 	...SCAN_FILES,
 ];
+
+/** The distance from the eye to which the walls' loose stones draw, in meters. */
+const STONES_REACH = 130;
+/** How far a stone's plain far form stands off its full one, for a stone a meter long, in meters. */
+const STONE_ERROR = 0.05;
+
+/** Lays the loose stones of the dry stone walls, each in its bed of mortar. */
+function createWallStones(
+	{ scene, geometry }: SketchContext,
+	stones: readonly WallStone[],
+	stone: Material,
+	bed: Material,
+): void {
+	const turn = quat.create();
+	const lay = (
+		laid: readonly WallStone[],
+		form: number,
+		tone: Color,
+		material: Material,
+		mortar = false,
+	) => {
+		if (laid.length === 0) return;
+		const mesh = geometry.fromArrays(finish(hewnBlock(4, form, tone, mortar)));
+		mesh.setLevels([
+			{ mesh: geometry.fromArrays(finish(hewnBlock(1, form, tone, mortar))), error: STONE_ERROR },
+		]);
+		const batch = scene.createInstances(mesh, laid.length, {
+			material,
+			castShadows: false,
+			receiveShadows: true,
+		});
+		for (const [k, { x, y, z, yaw, lean, sides }] of laid.entries()) {
+			row(batch, k, x, y, z, yaw);
+			batch.rotations.set(quat.fromEuler(turn, 0, yaw, lean), k * 4);
+			batch.scales.set(sides, k * 3);
+		}
+		batch.markDirty();
+		batch.setDrawRange(0, STONES_REACH);
+	};
+	for (let form = 0; form < STONE_FORMS; form++)
+		lay(
+			stones.filter((one) => one.form === form),
+			form,
+			RETAINING_STONE,
+			stone,
+		);
+	lay(stones.map(mortarBed), 0, MORTAR, bed, true);
+}
 
 /** Draws everything that the town plan places, apart from its trees. */
 export function createTown(ctx: SketchContext, options: TownOptions = {}): Town {
@@ -5148,9 +5368,10 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			name,
 			look,
 		);
+	const walls = stoneWalls();
 	surfaces.later(
 		scene.createMesh({
-			mesh: geometry.fromArrays(finish(buildGardenWalls(stoneWalls().mesh))),
+			mesh: geometry.fromArrays(finish(buildGardenWalls(walls.mesh))),
 			material: surfaces.rubble,
 			receiveShadows: true,
 			castShadows: true,
@@ -5185,6 +5406,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	const coast = createRocks(ctx);
 	const lamps = createLamps(ctx, night);
 	const kit: KitLandmarks = {
+		wallTops: walls.tops,
 		church: square.church,
 		churchY: square.churchY,
 		furniture: [...square.furniture, lamps.posts],
@@ -5215,6 +5437,8 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 
 /** What the code-built kit stands for each landmark until the models arrive. */
 interface KitLandmarks {
+	/** The tops of the walls, which take their loose stones once the scans land. */
+	readonly wallTops: readonly (readonly WallTop[])[];
 	readonly church: readonly Object3D[];
 	readonly churchY: number;
 	/** The square's tables and pots, and the street lamps, which the scanned objects replace. */
@@ -5383,7 +5607,7 @@ async function settleLandmarks(
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.
-	const [loaded, models, houseModels, props, objects] = await Promise.all([
+	const [loaded, models, houseModels, props, objects, cliffs] = await Promise.all([
 		loadTownScans(ctx, load).catch((error: unknown) =>
 			missed('the scanned surfaces are unavailable, so the painted ones stand', error),
 		),
@@ -5399,11 +5623,26 @@ async function settleLandmarks(
 		loadObjects(ctx, load).catch((error: unknown) =>
 			missed('the object models are unavailable, so the code-built furniture stands', error),
 		),
+		loadCliffs(ctx, load).catch((error: unknown) =>
+			missed("the banks' rock is unavailable, so the ground's own slope shows", error),
+		),
 	]);
 	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
 	if (scans)
 		for (const [dressed, name, look] of waiting)
 			dressed.setMaterial(townSurface(ctx, scans, name, look));
+	if (scans)
+		createWallStones(
+			ctx,
+			kit.wallTops.flatMap(wallStones),
+			townSurface(ctx, scans, 'rubble', {
+				...WALL_STONE,
+				climb: 0,
+				unwrapped: SCANS.rubble.tile,
+			}),
+			townSurface(ctx, scans, 'soil', { hue: 0.1, drift: 0.5 }),
+		);
+	if (scans && cliffs) standCliffs(ctx, cliffs, scans);
 	const dressing = scans && houseLook(ctx, scans);
 	if (dressing) night.windows(dressing.glass);
 	const landmarkLook = scans && dressing && landmarkSurfaces(ctx, scans, dressing);
@@ -5502,7 +5741,11 @@ async function settleLandmarks(
 		standObjects(ctx, objects, objectPlaces());
 		// Polished marble keeps a little of the plaster scan's mottle, and none of its relief.
 		const marble = scans
-			? townSurface(ctx, scans, 'plaster', { relief: 0.12, roughness: 0.5, drift: 0.7 })
+			? townSurface(ctx, scans, 'plaster', {
+					relief: 0.12,
+					roughness: 0.5,
+					drift: 0.7,
+				})
 			: ctx.materials.standard({ vertexColors: true, roughness: 0.4 });
 		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
@@ -5519,26 +5762,28 @@ async function settleLandmarks(
 				missed('a prop model could not stand, so its code-built form stays', error);
 			}
 		};
+		// The stones wear the scanned rock up close, so without the scans the code-built ones stay.
 		// A stone's origin is its base; the code-built boulder's origin lay 0.9 m above it.
-		const stone = {
+		const stone = scans && {
 			// No stone of the open coast stands under the surface, where its underside would show through
 			// thin water as a bright ring.
-			material: (part: Part) => wetStone(ctx, part, COAST_LOWEST),
+			material: (part: Part) => wetStone(ctx, part, COAST_LOWEST, scans),
 			drop: 0.9,
 			layers: INTERIOR_LAYER,
 		};
-		try {
-			replaceWithForms(ctx, props.rocks, kit.props.stones, { ...stone, castShadows: false });
-			replaceWithForms(ctx, props.rocks, kit.props.coast, { ...stone, castShadows: true });
-			replaceWithForms(ctx, props.rocks, kit.props.rubble, {
-				...stone,
-				material: (part: Part) => wetStone(ctx, part, RUBBLE_LOWEST),
-				tint: ['stone'],
-				castShadows: true,
-			});
-		} catch (error) {
-			missed('a stone model could not stand, so its code-built stones stay', error);
-		}
+		if (stone)
+			try {
+				replaceWithForms(ctx, props.rocks, kit.props.stones, { ...stone, castShadows: false });
+				replaceWithForms(ctx, props.rocks, kit.props.coast, { ...stone, castShadows: true });
+				replaceWithForms(ctx, props.rocks, kit.props.rubble, {
+					...stone,
+					material: (part: Part) => wetStone(ctx, part, RUBBLE_LOWEST, scans),
+					tint: ['stone'],
+					castShadows: true,
+				});
+			} catch (error) {
+				missed('a stone model could not stand, so its code-built stones stay', error);
+			}
 		const hull = boatHull(ctx);
 		const yachts: ModelStanding[] = props.yacht
 			? [{ model: props.yacht, options: { castShadows: false, skins: { hull, cabin: hull } } }]

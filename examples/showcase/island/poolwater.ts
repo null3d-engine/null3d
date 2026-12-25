@@ -84,8 +84,8 @@ function water(
 		waveAmplitude: 0.01,
 		ripple: 0,
 		reflectionScale: 0.5,
-		// A pool lies far below the eye line and spans a few meters, so its mirror repeats a scene that
-		// the eye barely reads in it: at High the body draws its reflection every second frame.
+		// A pool lies far below the eye line and spans a few meters, so the eye barely reads its mirror.
+		// The body draws it less often while the camera stands still, and in each frame while it moves.
 		reflectionEvery: { high: 3 },
 		material: POOL_MATERIAL,
 	});

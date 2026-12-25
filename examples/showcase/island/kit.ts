@@ -104,6 +104,27 @@ export function quad(
 	b.indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
 }
 
+/** Adds one flat four-sided face that looks the way of `front`, whichever way round its corners run. */
+export function facing(
+	b: Build,
+	p0: readonly number[],
+	p1: readonly number[],
+	p2: readonly number[],
+	p3: readonly number[],
+	front: readonly number[],
+	color: Color,
+): void {
+	const side = (p: readonly number[]) => p.map((v, k) => v - (p0[k] as number));
+	const [[ax, ay, az], [cx, cy, cz]] = [side(p1), side(p2)] as [
+		[number, number, number],
+		[number, number, number],
+	];
+	const [fx, fy, fz] = front as readonly [number, number, number];
+	const looks = (ay * cz - az * cy) * fx + (az * cx - ax * cz) * fy + (ax * cy - ay * cx) * fz;
+	if (looks >= 0) quad(b, p0, p1, p2, p3, color);
+	else quad(b, p1, p0, p3, p2, color);
+}
+
 /** Adds one flat triangle. */
 export function triangle(
 	b: Build,

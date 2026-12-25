@@ -7883,7 +7883,7 @@
 		{
 			"id": "materials/island-town",
 			"title": "Island town surfaces",
-			"purpose": "The nine scanned surfaces that every wall, roof, street and yard of the engine's island showcase scene shares, as three KTX2 texture arrays: color, normals, and roughness with occlusion",
+			"purpose": "The ten scanned surfaces that every wall, roof, street, yard and rock face of the engine's island showcase scene shares, as three KTX2 texture arrays: color, normals, and roughness with occlusion",
 			"authors": [
 				{
 					"name": "Amal Kumar"
@@ -7909,28 +7909,28 @@
 			],
 			"source": "https://polyhaven.com/a/white_stucco",
 			"fetched": "2026-12-23",
-			"changes": "Packed from Poly Haven's CC0 texture sets at 1024 x 1024 by tools/samples/surfaces/island-town.ts in the engine repository, one layer each, in this order: White Stucco (https://polyhaven.com/a/white_stucco) by Amal Kumar, Medieval Blocks 05 (https://polyhaven.com/a/medieval_blocks_05) by Rob Tuytel, Clay Roof Tiles 02 (https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar, Floor Pattern 02 (https://polyhaven.com/a/floor_pattern_02) by Rob Tuytel, Asphalt 02 (https://polyhaven.com/a/asphalt_02) by Rob Tuytel, Distressed Painted Planks (https://polyhaven.com/a/distressed_painted_planks) by Rob Tuytel, Weathered Planks (https://polyhaven.com/a/weathered_planks) by Dario Barresi and Dimitrios Savva, Pavement 02 (https://polyhaven.com/a/pavement_02) by Dario Barresi and Charlotte Baglioni, Forest Ground 01 (https://polyhaven.com/a/forrest_ground_01) by Rob Tuytel. All three arrays are ETC1S. The normals keep their first part in the color planes and their second in alpha, and so do the roughness and the occlusion.",
+			"changes": "Packed from Poly Haven's CC0 texture sets at 1024 x 1024 by tools/samples/surfaces/island-town.ts in the engine repository, one layer each, in this order: White Stucco (https://polyhaven.com/a/white_stucco) by Amal Kumar, Medieval Blocks 05 (https://polyhaven.com/a/medieval_blocks_05) by Rob Tuytel, Clay Roof Tiles 02 (https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar, Floor Pattern 02 (https://polyhaven.com/a/floor_pattern_02) by Rob Tuytel, Asphalt 02 (https://polyhaven.com/a/asphalt_02) by Rob Tuytel, Distressed Painted Planks (https://polyhaven.com/a/distressed_painted_planks) by Rob Tuytel, Weathered Planks (https://polyhaven.com/a/weathered_planks) by Dario Barresi and Dimitrios Savva, Pavement 02 (https://polyhaven.com/a/pavement_02) by Dario Barresi and Charlotte Baglioni, Forest Ground 01 (https://polyhaven.com/a/forrest_ground_01) by Rob Tuytel, Marble Cliff 03 (https://polyhaven.com/a/marble_cliff_03) by Amal Kumar. All three arrays are ETC1S. The normals keep their first part in the color planes and their second in alpha, and so do the roughness and the occlusion. The layers of Medieval Blocks 05 and Marble Cliff 03 hold the scan's height in place of its roughness. The occlusion of Pavement 02 and Forest Ground 01 is scaled up, so their open faces are fully lit.",
 			"dir": "sources/materials/island-town",
 			"origin": {
 				"kind": "converted",
 				"script": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/surfaces/island-town.ts",
-				"from": "https://polyhaven.com: white_stucco, medieval_blocks_05, clay_roof_tiles_02, floor_pattern_02, asphalt_02, distressed_painted_planks, weathered_planks, pavement_02 and forrest_ground_01, 1K"
+				"from": "https://polyhaven.com: white_stucco, medieval_blocks_05, clay_roof_tiles_02, floor_pattern_02, asphalt_02, distressed_painted_planks, weathered_planks, pavement_02, forrest_ground_01 and marble_cliff_03, 1K"
 			},
 			"files": [
 				{
 					"path": "sources/materials/island-town/town-color.ktx2",
-					"bytes": 1902522,
-					"sha256": "2e14fba4d57cc80d71a84e4fec3bdd845d367d924958ff2085b1e46d90fd22ca"
+					"bytes": 2149581,
+					"sha256": "adab48efbda14dc5446fa1540b40d5f473e5cfc4f98d87f5fb31966526f8d2d8"
 				},
 				{
 					"path": "sources/materials/island-town/town-normal.ktx2",
-					"bytes": 3383998,
-					"sha256": "5018298e5efbda38c4865804a59912d0b546965e3a66b27c5c71a15995cf650d"
+					"bytes": 3828573,
+					"sha256": "f41a53eb31189c7b34ad8165c4f9abbf115d82ad3214807a90a307dafffc002c"
 				},
 				{
 					"path": "sources/materials/island-town/town-rough.ktx2",
-					"bytes": 742615,
-					"sha256": "1c516949b422905576ba026ac38cd5811820c317b5ff69d1134113738151cbc4"
+					"bytes": 837757,
+					"sha256": "beb52f95b009772a636c294e6b7c50c302b0c74dfc63226ae134ef94ea6664fd"
 				}
 			]
 		},
@@ -8066,6 +8066,35 @@
 					"path": "sources/showcase/island-vines/vines.glb",
 					"bytes": 2310988,
 					"sha256": "038a6c59eac92b6c3e2b83694e0b08e8b7771856e3af9f79a6a3dc51804a94cd"
+				}
+			]
+		},
+		{
+			"id": "showcase/island-cliffs",
+			"title": "Island cliffs",
+			"purpose": "The bare rock on the steep cuts beside the roads of the engine's island showcase scene: beds of rock with ledges between them, in square tiles with one coarser level each",
+			"authors": [
+				{
+					"name": "null3D contributors"
+				}
+			],
+			"license": [
+				"CC0-1.0"
+			],
+			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/island-cliffs.ts",
+			"fetched": "2026-12-25",
+			"changes": "Built by tools/samples/island-cliffs.ts in the engine repository from the island's own ground and roads. It holds no textures: the scene draws it with the town's scanned rock. The vertex colors hold how bare the rock is and how high a point lies in its bed. Optimized by the engine's asset tool (meshopt).",
+			"dir": "sources/showcase/island-cliffs",
+			"origin": {
+				"kind": "converted",
+				"script": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/island-cliffs.ts",
+				"from": "The island's own ground and roads, from examples/showcase/island in the engine repository"
+			},
+			"files": [
+				{
+					"path": "sources/showcase/island-cliffs/cliffs.glb",
+					"bytes": 2110620,
+					"sha256": "070cb50b3ebe7cee8c96c2bbe370618f685b57caf6dedbe5a974d6ca3a42f9bf"
 				}
 			]
 		}

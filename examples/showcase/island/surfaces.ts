@@ -1,6 +1,8 @@
 // The scanned surfaces that the island's town shares: plaster, rubble, roof tiles, cobbles, asphalt,
-// limestone, painted and bare boards, flagstones and soil. Three texture arrays hold them, one layer
-// each: a color, the normal, and the roughness with the occlusion. One shader draws them all, so every wall, roof and street of the town shares its textures.
+// limestone, painted and bare boards, flagstones, soil and cliff. Three texture arrays hold them, one
+// layer each: a color, the normal, and the roughness with the occlusion. The rubble holds its height
+// in place of the roughness, and its stones stand out of their joints for an eye that comes close. One
+// shader draws them all, so every wall, roof and street of the town shares its textures.
 //
 // The scans keep their own detail, while the mesh's vertex colors and each copy's color set the
 // tone, so the same plaster serves a white house and an ochre one.
@@ -13,6 +15,8 @@ export interface TownScans {
 	readonly color: Texture;
 	readonly normal: Texture;
 	readonly rough: Texture;
+	/** Whether stones stand out of their joints, which the quality setting for relief decides. */
+	readonly deep: boolean;
 	/** The ground that the walls stand in, for the surfaces whose foot blends into it. */
 	readonly ground?: GroundPicture;
 }
@@ -29,12 +33,13 @@ const SCATTER = 1;
 const CUT = 2;
 const TIDE = 4;
 const DUST_FREE = 8;
+const DEEP = 16;
 /** The place over those bits where the number of boards starts. */
-const BOARDS = 16;
+const BOARDS = 32;
 
 /** Loads the town's scanned surfaces. */
 export async function loadTownScans(
-	{ assets }: Pick<SketchContext, 'assets'>,
+	{ assets, quality }: Pick<SketchContext, 'assets' | 'quality'>,
 	load?: Pick<LoadTextureOptions, 'group'>,
 ): Promise<TownScans> {
 	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
@@ -44,14 +49,14 @@ export async function loadTownScans(
 		assets.loadTexture(SCAN_FILES[1], tiled),
 		assets.loadTexture(SCAN_FILES[2], tiled),
 	]);
-	return { color, normal, rough };
+	return { color, normal, rough, deep: quality.settings.parallax };
 }
 
 /**
  * Each surface: its layer in the arrays, the meters that one repeat covers, and the scan's mean
  * linear color, which turns the scan into a share about one.
  */
-const SCANS = {
+export const SCANS = {
 	plaster: { layer: 0, tile: 2, mean: [0.68, 0.651, 0.629] },
 	rubble: { layer: 1, tile: 2, mean: [0.376, 0.243, 0.136] },
 	tile: { layer: 2, tile: 2.5, mean: [0.311, 0.086, 0.026] },
@@ -63,13 +68,19 @@ const SCANS = {
 	boards: { layer: 6, tile: 2, mean: [0.082, 0.058, 0.044] },
 	flags: { layer: 7, tile: 2.12, mean: [0.312, 0.222, 0.15] },
 	soil: { layer: 8, tile: 2, mean: [0.29, 0.246, 0.118] },
+	cliff: { layer: 9, tile: 5.75, mean: [0.344, 0.219, 0.116] },
 } as const;
 
 /** The name of one of the town's scanned surfaces. */
 export type ScanName = keyof typeof SCANS;
 
 const TOWN_SURFACE = /* wgsl */ `
+#import null3d::mesh::{to_sun}
 #import null3d::noise::{value2, value3, random2}
+#import null3d::relief::{
+    relief_at, relief_light, relief_shadow_at, relief_shadow_start, relief_shadow_step, relief_start,
+    relief_step, relief_uv,
+}
 #import null3d::ground::{
     ground_away, ground_beside, ground_distance, ground_fold, ground_height, ground_known,
     ground_normal, ground_place, ground_reach, ground_share, ground_sides, ground_strongest,
@@ -129,6 +140,16 @@ const CUT: u32 = 2u;
 const TIDE: u32 = 4u;
 /// An edge that no road dust lies on, such as a garden path's gravel.
 const DUST_FREE: u32 = 8u;
+/// Stones that stand out of their joints, for an eye that comes close.
+const DEEP: u32 = 16u;
+
+/// The distances from the eye over which the depth fades out, in meters.
+const DEEP_NEAR: f32 = 9.0;
+const DEEP_FAR: f32 = 16.0;
+/// How squarely the eye must look at a surface for its depth to begin and to show in full, as the
+/// cosine from straight on.
+const FLAT: f32 = 0.1;
+const STEEP: f32 = 0.4;
 
 var scanColor: texture_2d_array<f32>;
 var scanNormal: texture_2d_array<f32>;
@@ -146,12 +167,15 @@ fn is(kind: u32) -> bool {
 
 /// How many boards one repeat of the scan holds, or 0 for a surface that shows it whole.
 fn boards() -> f32 {
-    return floor((material.kinds + 0.5) / 16.0);
+    return floor((material.kinds + 0.5) / 32.0);
 }
 
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
 const RUBBLE: i32 = 1;
 const RUBBLE_REPEATS: f32 = 0.5;
+/// How rough its stones are, and how far its joints lie under them, in meters.
+const RUBBLE_ROUGH: f32 = 0.86;
+const RUBBLE_DEEP: f32 = 0.05;
 const RUBBLE_MEAN: vec3f = vec3f(0.376, 0.243, 0.136);
 /// The fresh lime where the plaster broke.
 const PLASTER_BREAK: vec3f = vec3f(0.62, 0.58, 0.5);
@@ -162,6 +186,8 @@ const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
 
 /// How near two places lie that tell which way the plaster's edge faces, in meters.
 const LIP_STEP: f32 = 0.004;
+/// How wide the lip is, in meters.
+const LIP_WIDE: f32 = 0.018;
 /// The share of a board's width between its gaps, and the number of a board with little damage.
 const PLANK_SHARE: f32 = 0.7;
 const PLANK_CLEAN: f32 = 10.0;
@@ -210,6 +236,32 @@ fn gravelStone(p: vec2f, cover: f32) -> vec4f {
     return found;
 }
 
+/// The roughness and the occlusion of a layer, from what its third map gives. The rubble's holds the
+/// height of its stones where the others hold their roughness, since it is about as rough all over.
+fn coarseness(layer: i32, read: vec2f) -> vec2f {
+    return vec2f(select(read.x, RUBBLE_ROUGH, layer == RUBBLE), read.y);
+}
+
+/// The place on the rubble's scan where the eye's ray meets its stones, and in z how much sunlight
+/// reaches it past the stones around it. The value share scales how far the joints lie under them.
+fn sunk(input: SurfaceInput, at: vec2f, dx: vec2f, dy: vec2f, n: vec3f, dp1: vec3f, dp2: vec3f, share: f32) -> vec3f {
+    // Seen flat along the surface, a ray crosses several joints between two reads, so the depth goes.
+    let steep = smoothstep(FLAT, STEEP, abs(dot(n, input.viewDirection)));
+    let depth = RUBBLE_DEEP * share * steep * (1.0 - smoothstep(DEEP_NEAR, DEEP_FAR, length(input.relativePosition)));
+    if (depth <= 0.0) {
+        return vec3f(at, 1.0);
+    }
+    var ray = relief_start(at, dx, dy, n, input.viewDirection, dp1, dp2, depth);
+    while (ray.steps > 0u) {
+        relief_step(&ray, textureSampleGrad(scanRough, scanRoughSampler, relief_at(ray), RUBBLE, dx, dy).g);
+    }
+    var beam = relief_shadow_start(ray, to_sun());
+    while (beam.steps > 0u) {
+        relief_shadow_step(&beam, textureSampleGrad(scanRough, scanRoughSampler, relief_shadow_at(beam), RUBBLE, dx, dy).g);
+    }
+    return vec3f(relief_uv(ray), relief_light(beam));
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition;
@@ -255,24 +307,44 @@ fn surface(input: SurfaceInput) -> Surface {
     }
 
     let layer = i32(material.layer + 0.5);
+    var sunlight = 1.0;
     var texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
+    var next = place;
+    var other = texel;
+    var change = 0.0;
+    if (is(SCATTER) && fract(area) > 0.55) {
+        // Toward the next area the wall changes to that area's shift. The brighter stone of the two
+        // stays longer, so the change runs along stones and leaves no blurred band.
+        next += (sin(vec2f(3.7, 7.3) * (floor(area) + 1.0)) - sin(vec2f(3.7, 7.3) * floor(area))) * 5.0;
+        other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
+        let taller = dot(other.rgb - texel.rgb, vec3f(0.6)) / material.mean.x;
+        let over = (fract(area) - 0.55) / 0.45;
+        let stones = smoothstep(0.42, 0.58, 0.15 + 0.7 * over + 0.3 * taller);
+        change = mix(stones * smoothstep(0.0, 0.2, over), 1.0, smoothstep(0.8, 1.0, over));
+    }
+    if (is(DEEP)) {
+        // The ray meets the stones of the shift that shows. Where one shift gives way to the other the
+        // wall is flat, since a stone of the one would throw its shade on a stone of the other. The
+        // depth comes back slowly, or the stones there would stretch.
+        let settled = smoothstep(0.08, 0.45, abs(fract(area - 0.275) - 0.5));
+        let shown = select(place, next, change > 0.5);
+        let met = sunk(input, shown, dx, dy, n, dp1, dp2, settled);
+        sunlight = met.z;
+        place += met.xy - shown;
+        next += met.xy - shown;
+        texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
+        other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
+    }
     // The normal's first part lies in the color planes and its second in alpha, and so do the
     // roughness and the occlusion.
     var lie = textureSampleGrad(scanNormal, scanNormalSampler, place, layer, dx, dy).ga;
     var rough = textureSampleGrad(scanRough, scanRoughSampler, place, layer, dx, dy).ga;
-    if (is(SCATTER) && fract(area) > 0.55) {
-        // Toward the next area the wall changes to that area's shift. The brighter stone of the two
-        // stays longer, so the change runs along stones and leaves no blurred band.
-        let next = place + (sin(vec2f(3.7, 7.3) * (floor(area) + 1.0)) - sin(vec2f(3.7, 7.3) * floor(area))) * 5.0;
-        let other = textureSampleGrad(scanColor, scanColorSampler, next, layer, dx, dy);
-        let taller = dot(other.rgb - texel.rgb, vec3f(0.6)) / material.mean.x;
-        let over = (fract(area) - 0.55) / 0.45;
-        let stones = smoothstep(0.42, 0.58, 0.15 + 0.7 * over + 0.3 * taller);
-        let change = mix(stones * smoothstep(0.0, 0.2, over), 1.0, smoothstep(0.8, 1.0, over));
+    if (change > 0.0) {
         texel = mix(texel, other, change);
         lie = mix(lie, textureSampleGrad(scanNormal, scanNormalSampler, next, layer, dx, dy).ga, change);
         rough = mix(rough, textureSampleGrad(scanRough, scanRoughSampler, next, layer, dx, dy).ga, change);
     }
+    rough = coarseness(layer, rough);
     let share = texel.rgb / material.mean;
     var color = tone * mix(vec3f(dot(share, vec3f(0.3, 0.59, 0.11))), share, material.hue);
     var roughness = s.roughness * rough.x;
@@ -365,21 +437,22 @@ fn surface(input: SurfaceInput) -> Surface {
             let step2 = dy / material.repeats * RUBBLE_REPEATS;
             let stone = textureSampleGrad(scanColor, scanColorSampler, uv, RUBBLE, step1, step2);
             let cut = textureSampleGrad(scanNormal, scanNormalSampler, uv, RUBBLE, step1, step2).ga;
-            let coarse = textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga;
+            let coarse = coarseness(RUBBLE, textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga);
             let open = smoothstep(0.0, 0.004, gone);
             color = mix(color, BARE_STONE * stone.rgb / RUBBLE_MEAN, open);
             roughness = mix(roughness, coarse.x, open);
-            // The plaster's broken edge is a thin pale lip. The stone behind it lies in a narrow shade.
-            let lip = smoothstep(-0.014, -0.004, gone) * (1.0 - open);
+            // The plaster's broken edge is a thin pale lip of one width, so how fast the plaster comes
+            // off there tells how far the hole is. The stone behind it lies in a narrow shade.
+            let here = gone + 1.0 - material.bare;
+            let steep = (vec2f(plasterGone(p + right * LIP_STEP, height), plasterGone(p + top * LIP_STEP, height)) - here) / LIP_STEP;
+            let away = -gone / max(length(steep), 1e-3);
+            // Where the plaster thins out gently there is no hole beside it, and so no lip.
+            let lip = (1.0 - smoothstep(LIP_WIDE * 0.4, LIP_WIDE, away)) * (1.0 - open) * smoothstep(0.2, 0.45, length(steep));
             color = mix(color, PLASTER_BREAK, 0.7 * lip);
             occlusion = mix(occlusion, coarse.y * mix(0.55, 1.0, smoothstep(0.0, 0.02, gone)), open);
             bent = mix(bent, cut * 2.0 - 1.0, open);
             // The lip bends toward the hole, so the sun catches its upper rim or its lower one.
-            if (lip > 0.0) {
-                let here = gone + 1.0 - material.bare;
-                let steep = vec2f(plasterGone(p + right * LIP_STEP, height), plasterGone(p + top * LIP_STEP, height)) - here;
-                bent += 0.6 * lip * steep / max(length(steep), 1e-6);
-            }
+            bent += 0.6 * lip * steep / max(length(steep), 1e-6);
         }
     }
 
@@ -443,6 +516,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = color;
     s.roughness = mix(clamp(roughness, 0.05, 1.0), 0.18, soaked);
     s.occlusion *= occlusion;
+    s.sunlight = sunlight;
     let rise = sqrt(max(1.0 - dot(bent, bent), 0.05));
     var mapped = normalize(right * bent.x + top * bent.y + n * rise);
     if (material.climb > 0.0) {
@@ -534,6 +608,8 @@ export interface TownSurface {
 	readonly courses?: number;
 	/** True for a wall that stands in the sea: the waves' dark band and weed at its foot. */
 	readonly tide?: boolean;
+	/** True for rubble whose stones stand out of their joints, seen close by and along the wall. */
+	readonly deep?: boolean;
 	/** What the scan's own roughness is multiplied by. */
 	readonly roughness?: number;
 	/**
@@ -566,6 +642,7 @@ export function townSurface(
 		stones = 0,
 		courses = 0,
 		tide = false,
+		deep = false,
 		roughness = 1,
 		climb = 0,
 	}: TownSurface = {},
@@ -594,10 +671,11 @@ export function townSurface(
 			stones,
 			courses,
 			kinds:
-				(name === 'rubble' ? SCATTER : 0) +
+				(name === 'rubble' && unwrapped === 0 ? SCATTER : 0) +
 				(name === 'limestone' ? CUT : 0) +
 				(tide ? TIDE : 0) +
 				(dust ? 0 : DUST_FREE) +
+				(scans.deep && deep ? DEEP : 0) +
 				BOARDS * planks,
 			climb: ground ? climb : 0,
 			groundBase: ground?.uniforms.groundBase ?? 0,

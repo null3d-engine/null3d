@@ -424,7 +424,7 @@ export function groundHeight(x: number, z: number): number {
 /** The squares along each side of the grid that the ground is drawn on near the camera. */
 export const NEAR_GRID = 1024;
 /** The same count on that grid and on the grids that the ground is drawn on a little way off. */
-const DRAWN_GRIDS = [NEAR_GRID, 768, 512, 384] as const;
+export const DRAWN_GRIDS = [NEAR_GRID, 768, 512, 384] as const;
 /** How far over the ground a thin sheet may lie to clear the ground's faces, in meters. */
 const MOST_LIFT = 0.28;
 
