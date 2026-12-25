@@ -101,7 +101,7 @@ for (const tier of ['webgpu', 'webgl2'] as const)
 for (const tier of ['webgpu', 'webgl2'] as const)
 	for (const mode of ENGINE_MODES) {
 		// The reference is drawn in hold mode, which keeps the preset that the engine chose for the
-		// device and skips the start-up preset check. A live engine on a slow device, CI's software
+		// device and skips the start-up calibration. A live engine on a slow device, CI's software
 		// GPU among them, lowers the preset, and Low smooths edges with FXAA where the reference has
 		// MSAA. Medium fixes the reference's look and the frame that the test's own figures count.
 		const switches = `gpu=${tier}&preset=medium&${mode.query}`;

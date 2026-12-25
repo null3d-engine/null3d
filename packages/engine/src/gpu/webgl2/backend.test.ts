@@ -17,6 +17,7 @@ import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
 import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
@@ -1260,6 +1261,345 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
+	it('counts queued programs that compile one after another as compiling while each ends in time', async () => {
+		const programs: object[] = [];
+		const linked = new Set<object>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0] as object);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const count = 12;
+		for (let k = 0; k <= count; k++)
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		// The queue starts long after the backend began, with no build before it.
+		let now = performance.now() + 60_000;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			// Twelve programs, more than the queue compiles at once, which the browser links one
+			// after another, 1 s each, as Safari does.
+			const list = Uint32Array.from(
+				Array.from({ length: count }, (_, k) => [
+					G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+					...[k + 1, G.TEMPLATE_CUSTOM_FIRST + k, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+					...[1, G.STATE_CULL_NONE, 0, 0, 0],
+				]).flat(),
+			);
+			const first = programs.length;
+			backend.prepare(list, 0, list.length);
+			expect(programs.length - first).toBe(count);
+			for (let k = 0; k < count; k++) {
+				now += 1000;
+				expect([backend.building, backend.buildsCompiling]).toEqual([true, count - k]);
+				linked.add(programs[first + k] as object);
+			}
+			expect([backend.building, backend.buildsCompiling]).toEqual([false, 0]);
+			// A program that starts after a quiet time waits afresh.
+			now += 10_000;
+			const late = Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[count + 1, G.TEMPLATE_CUSTOM_FIRST + count, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+				...[1, G.STATE_CULL_NONE, 0, 0, 0],
+			);
+			backend.prepare(late, 0, late.length);
+			now += 1000;
+			expect([backend.building, backend.buildsCompiling]).toEqual([true, 1]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('starts no early program for a list that builds ahead, so no frame of the scene waits for it', async () => {
+		const programs: object[] = [];
+		// No parallel compiles: the programs wait in the queue, and a list's own start them early.
+		const { gl } = fakeContext(false, (name) => {
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		for (let k = 0; k < 2; k++)
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		const create = (id: number, template: number) => [
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
+		];
+		// Medium's frame creates one pipeline at its front, of the scene's shader, and one among its
+		// draws.
+		const list = Uint32Array.of(
+			...create(5, G.TEMPLATE_CUSTOM_FIRST),
+			G.OP_SET_PIPELINE | (2 << 8),
+			5,
+			...create(6, G.TEMPLATE_CUSTOM_FIRST + 1),
+		);
+		backend.waitForPrograms = true;
+		const front = Uint32Array.of(...create(4, G.TEMPLATE_CUSTOM_FIRST));
+		backend.prepare(front, 0, front.length);
+		const one = programs.length;
+		backend.prepare(list, 0, list.length, true, 1);
+		// The front pipeline shares the scene's program, and the other's program starts only at its
+		// command, so nothing that the list builds holds a frame of the scene.
+		const scene = Uint32Array.of();
+		expect({
+			started: programs.length - one,
+			waits: (backend.building, backend.waitsFor(scene, 0, 0)),
+		}).toEqual({ started: 0, waits: false });
+	});
+
+	it("names each preset whose programs built ahead still link, a shared one's too, and counts none of the scene's own", async () => {
+		const programs: object[] = [];
+		const linked = new Set<unknown>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0]);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		for (let k = 0; k < 5; k++)
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		const create = (id: number, template: number) =>
+			Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
+			);
+		// Each list's own programs, so that a test links one list's at a time.
+		const prepared = (list: Uint32Array, ahead: boolean, preset = -1) => {
+			const from = programs.length;
+			backend.prepare(list, 0, list.length, ahead, preset);
+			return programs.slice(from);
+		};
+		const [MEDIUM, HIGH, ULTRA] = [1, 2, 3];
+		// Ultra's frame builds its own pipeline and one that it shares with Medium. Medium's frame,
+		// later, builds its own and draws with the shared one. The scene builds its own content.
+		const ultra = prepared(create(6, G.TEMPLATE_CUSTOM_FIRST + 1), true, ULTRA);
+		const shared = prepared(create(9, G.TEMPLATE_CUSTOM_FIRST + 4), true, ULTRA);
+		const medium = prepared(
+			Uint32Array.of(...create(5, G.TEMPLATE_CUSTOM_FIRST), G.OP_SET_PIPELINE | (2 << 8), 9),
+			true,
+			MEDIUM,
+		);
+		prepared(create(7, G.TEMPLATE_CUSTOM_FIRST + 2), false);
+		// Each read follows a read of `building`, which settles the compiles that ended.
+		const waiting = () => (backend.building, backend.aheadWaiting());
+		expect(waiting()).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium waits for the shared pipeline still.
+		for (const program of medium) linked.add(program);
+		expect(waiting()).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium's pipelines have built while Ultra's own still build.
+		for (const program of shared) linked.add(program);
+		expect(waiting()).toBe(1 << ULTRA);
+		for (const program of ultra) linked.add(program);
+		expect(waiting()).toBe(0);
+		expect(backend.building).toBe(true);
+		// A pipeline that builds ahead and is destroyed while it links keeps no preset waiting.
+		prepared(create(8, G.TEMPLATE_CUSTOM_FIRST + 3), true, HIGH);
+		expect(waiting()).toBe(1 << HIGH);
+		const destroy = Uint32Array.of(G.OP_DESTROY_PIPELINE | (2 << 8), 8);
+		backend.replay(
+			destroy,
+			new Float32Array(destroy.length),
+			0,
+			destroy.length,
+			destroy.buffer,
+			true,
+		);
+		expect(waiting()).toBe(0);
+	});
+
+	it('keeps a held list waiting for the programs of its scene, and for builds ahead only where it draws with them', async () => {
+		const programs: object[] = [];
+		const linked = new Set<unknown>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0]);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + 1, { shader, pipeline: 'main' });
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + 2, { shader, pipeline: 'main' });
+		const create = (id: number, template: number) =>
+			Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
+			);
+		const waits = (id: number) =>
+			backend.waitsFor(Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), id), 0, 2);
+		// The preset that runs has linked the program of its pipeline.
+		const running = create(4, G.TEMPLATE_CUSTOM_FIRST);
+		backend.prepare(running, 0, running.length);
+		for (const program of programs) linked.add(program);
+		expect(backend.building).toBe(false);
+		// A frame of another preset starts its pipeline's program ahead.
+		const ahead = create(5, G.TEMPLATE_CUSTOM_FIRST + 1);
+		backend.prepare(ahead, 0, ahead.length, true);
+		expect(backend.building).toBe(true);
+		expect([waits(4), waits(5)]).toEqual([false, true]);
+		// The held frame creates a pipeline that only a later frame draws with, so every list waits
+		// for its program until it links.
+		const held = create(6, G.TEMPLATE_CUSTOM_FIRST + 2);
+		backend.prepare(held, 0, held.length);
+		const program = programs.at(-1);
+		expect([waits(4), waits(6)]).toEqual([true, true]);
+		linked.add(program as object);
+		expect(backend.building).toBe(true);
+		expect([waits(4), waits(5), waits(6)]).toEqual([false, true, false]);
+		for (const program of programs) linked.add(program);
+		expect(backend.building).toBe(false);
+		expect(waits(5)).toBe(false);
+		// A pipeline whose custom material's shader has not arrived waits too: one built ahead keeps
+		// only a list that draws with it waiting, and one that the held frame created every list.
+		const parkedAhead = create(7, G.TEMPLATE_CUSTOM_FIRST + 5);
+		backend.prepare(parkedAhead, 0, parkedAhead.length, true);
+		expect(backend.building).toBe(true);
+		expect([waits(4), waits(7)]).toEqual([false, true]);
+		const parked = create(8, G.TEMPLATE_CUSTOM_FIRST + 6);
+		backend.prepare(parked, 0, parked.length);
+		expect([waits(4), waits(8)]).toEqual([true, true]);
+	});
+
+	it('counts under each held frame a pipeline that another frame created and that is not built yet', async () => {
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return false;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const create = Uint32Array.of(
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[7, G.TEMPLATE_CUSTOM_FIRST, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+			...[1, G.STATE_CULL_NONE, 0, 0, 0],
+		);
+		// The scene's own frame creates a pipeline whose program still compiles.
+		backend.prepare(create, 0, create.length);
+		expect(backend.building).toBe(true);
+		// After a stall, a frame of another preset draws with it, so its switch waits for it too.
+		backend.holdAhead = true;
+		const sets = Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), 7);
+		backend.prepare(sets, 0, sets.length, true);
+		expect(backend.aheadUnbuilt).toBe(1);
+	});
+
+	it('holds the programs ahead after a stall until a list that does not build ahead draws with them', async () => {
+		const linked = new Set<object>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0] as object);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const create = (id: number) =>
+			Uint32Array.of(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[
+					id,
+					G.TEMPLATE_CUSTOM_FIRST,
+					0,
+					G.FORMAT_RGBA8_UNORM,
+					G.FORMAT_NONE,
+					1,
+					G.STATE_CULL_NONE,
+					0,
+					0,
+					0,
+				],
+			);
+		const sets = (id: number) => Uint32Array.of(G.OP_SET_PIPELINE | (2 << 8), id);
+		backend.holdAhead = true;
+		const ahead = create(5);
+		backend.prepare(ahead, 0, ahead.length, true);
+		// The frame counts the program that it asked for, which is not built.
+		expect(backend.aheadUnbuilt).toBe(1);
+		// A later frame building ahead that draws with it counts it too, and so does its own.
+		const later = Uint32Array.of(...create(6), ...sets(5), ...sets(6));
+		backend.prepare(later, 0, later.length, true);
+		expect(backend.aheadUnbuilt).toBe(2);
+		// The held program counts as no build, and stays held for a list that never draws with it.
+		expect(backend.building).toBe(false);
+		expect(backend.pendingBuilds).toBe(0);
+		const play = sets(4);
+		backend.prepare(play, 0, play.length);
+		expect(backend.building).toBe(false);
+		expect(backend.waitsFor(play, 0, play.length)).toBe(false);
+		// A list that draws with it lets it compile, and waits for it.
+		const switched = sets(5);
+		backend.prepare(switched, 0, switched.length);
+		expect(backend.building).toBe(true);
+		expect(backend.pendingBuilds).toBe(1);
+		expect(backend.waitsFor(switched, 0, switched.length)).toBe(true);
+		expect(backend.buildsCompiling).toBe(1);
+		// A compile that never ends no longer counts once it ran past a stuck build's time.
+		const stuck = performance.now() + STUCK_BUILD_MS + 1;
+		const clock = spyOn(performance, 'now').mockImplementation(() => stuck);
+		try {
+			expect(backend.building).toBe(true);
+			expect(backend.buildsCompiling).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
 		let linked = false;
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
@@ -2315,6 +2655,18 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		expect(reported([0, 1, 6, 7], 0)).toEqual([false]);
 	});
 
+	it('runs no build for a pipeline whose shader file never arrives, though it still waits', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		backend.moreShaders = { ready: () => false } as unknown as DeviceShaderSet;
+		const list = pipelineList(G.TEMPLATE_INSTANCED_LIT, 0);
+		backend.prepare(list, 0, list.length);
+		// It waits for its file, but compiles nothing, so it keeps no round waiting.
+		expect(backend.building).toBe(true);
+		expect(backend.buildsCompiling).toBe(0);
+	});
+
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {
 		const { gl } = fakeContext();
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
@@ -2348,6 +2700,50 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 });
 
 describe('the WebGL2 scene renderer', () => {
+	it('times idle work only where programs compile in the background', async () => {
+		const timing = async (parallelCompile: boolean) => {
+			const { gl } = fakeContext(false, (name, args) => {
+				if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return {};
+				if (name === 'fenceSync') return {};
+				if (name === 'getSyncParameter') return (gl as unknown as { SIGNALED: number }).SIGNALED;
+				return undefined;
+			});
+			const canvas = {
+				width: 4,
+				height: 4,
+				addEventListener() {},
+				removeEventListener() {},
+			} as unknown as OffscreenCanvas;
+			const control = createControlBuffer(false);
+			const shaders = {
+				shaders: await loadGlslShaders(0),
+				onPreloaded() {},
+			} as unknown as DeviceShaderSet;
+			const renderer = webgl2Renderer(
+				canvas,
+				gl,
+				{
+					tier: 'webgl2',
+					scene: { memory: new WebAssembly.Memory({ initial: 1 }), control },
+					device: {
+						sharedUploads: true,
+						depth: 'reversed',
+						parallelCompile,
+						transparent: false,
+						multiDraw: true,
+					},
+					imageTable: undefined,
+				} as never,
+				shaders,
+				undefined,
+			);
+			expect(renderer.timeIdleWork).toBeFunction();
+			return renderer.timeIdleWork?.();
+		};
+		expect(await timing(true)).toBeNumber();
+		expect(await timing(false)).toBeUndefined();
+	});
+
 	it('replays a load-only frame without its draws, and every other frame with them', async () => {
 		const { gl } = fakeContext();
 		const canvas = {

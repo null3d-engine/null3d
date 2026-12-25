@@ -5,29 +5,39 @@ import { EngineErrorWithFix } from '../errors/engine-error-core';
 import { messageOf } from '../errors/message';
 import * as C from '../generated/core';
 import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
+import { JoinedBuilds } from '../gpu/effect-join';
+import { GpuMemory } from '../gpu/memory';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
-import { GovernorLoop } from '../quality/governor';
-import {
-	checkedSettings,
-	LOWEST_TIER_SCALE,
-	lowestTierSettings,
-	presetSettings,
-} from '../quality/presets';
+import type {
+	CalibrationTimes,
+	KnownSwitches,
+	PresetCheck,
+	PresetCheckRound,
+	RoomReading,
+} from '../quality/check';
+import type { HeadroomWatch } from '../quality/headroom';
+import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
+import { WINDOW_MS } from '../quality/target';
+import { runRenderLoop } from '../render/loop';
+import { FrameReplay } from '../render/scene-renderer';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
 import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
 import type { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
 import { boundsOf, Prefab } from '../scene/prefab';
+import { Render } from '../scene/render';
 import { Material, type MeshGeometry } from '../scene/resources';
+import type { ShaderPreloads } from '../scene/shader-preloads';
 import {
 	controlViews,
 	createControlBuffer,
 	EVENT_KEY_DOWN,
 	EVENT_KEY_UP,
 	frameAfter,
+	frameLoadsOnly,
 	frameReached,
 	nextFrame,
 	Slot,
@@ -57,7 +67,11 @@ import {
 } from '../shared/task-host';
 import { taskEnded, taskStarted } from '../shared/task-pending';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
+import type { Tier } from '../shared/tier';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
+import type { AheadHost } from './builds-ahead';
+import * as aheadModule from './builds-ahead';
+import * as calibrationModule from './calibration';
 import {
 	defineSketch,
 	type ResidentOptions,
@@ -65,12 +79,15 @@ import {
 	type SketchOptions,
 } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
+import { type CheckHost, PlayReading } from './preset-check';
 import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
+	FIRST_SIGHT_LIMIT_MS,
 	FRAMES_TO_RECOVER,
 	JOB_TIMED_WORK,
 	type ListedFiles,
 	runPipelined,
+	type SketchCore,
 	SketchRunner,
 	startListedFiles,
 	UPLOAD_STALL_SECONDS,
@@ -124,6 +141,7 @@ const KEPT_ARGUMENTS = new Set([
 	'setMorphTargets',
 	'setCanvasOutput',
 	'drawDebugLines',
+	'setKeepSkyTiers',
 	'setBounceRays',
 	'setContactSteps',
 	'pipelinesReplaced',
@@ -522,8 +540,20 @@ interface FakeDrawing {
 	losses?: number;
 	/** The refresh rate that the meter reads once the thread takes a frame that draws nothing. */
 	emptyHz?: number;
+	/** The display's rate that the page's own frame callbacks read, once a frame. */
+	pageHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
 	onPreset?: (preset: string) => void;
+	/** The CPU time of each frame's draw, in ms, 0 without it. */
+	drawMs?: number;
+	/** The time from each frame's submit until the GPU finished it, in ms, 0 without it. */
+	gpuDelayMs?: number;
+	/** Takes each frame that the thread takes as one that builds presets ahead. */
+	aheadFrames?: number[];
+	/** Takes the index of the preset that each of those frames builds ahead. */
+	aheadPresets?: number[];
+	/** Takes the first frame taken while a reader wants the GPU timer on every frame, from 0. */
+	timedFrom?: number;
 }
 
 /**
@@ -540,6 +570,7 @@ function drawFrames(
 	const { slots } = control;
 	const render = new FrameRecorder(metrics, Role.Render);
 	const completion = new FrameRecorder(metrics, Role.Completion);
+	const gpuTimer = new FrameRecorder(metrics, Role.Gpu);
 	if (drawing.refreshHz) render.setRefreshHz(drawing.refreshHz);
 	let replaying = 0;
 	let replayEnd = 0;
@@ -567,20 +598,29 @@ function drawFrames(
 		}
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
+		if (Atomics.load(slots, Slot.BuildAheadFrame0 + (published & 1)) === published) {
+			drawing.aheadFrames?.push(published);
+			drawing.aheadPresets?.push(Atomics.load(slots, Slot.BuildAheadPreset0 + (published & 1)));
+		}
+		if (drawing.timedFrom === 0 && gpuTimer.timesEveryFrame) drawing.timedFrom = published;
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
 		if (drawing.emptyHz && Atomics.load(slots, Slot.LoadFrame0 + (published & 1)) === published)
 			render.setRefreshHz(drawing.emptyHz);
+		if (drawing.pageHz) {
+			Atomics.store(slots, Slot.DisplayInterval, Math.round(1_000_000 / drawing.pageHz));
+			Atomics.add(slots, Slot.DisplayReadings, 1);
+		}
 		if (drawing.replayMs) {
 			replaying = published;
 			replayEnd = performance.now() + drawing.replayMs;
 		}
-		for (const [recorder, ms] of [
-			[render, drawing.presentedMs],
-			[completion, drawing.completedMs],
+		for (const [recorder, ms, busy] of [
+			[render, drawing.presentedMs, drawing.drawMs ?? 0],
+			[completion, drawing.completedMs, drawing.gpuDelayMs ?? 0],
 		] as const) {
 			recorder.begin(published);
 			recorder.interval(ms);
-			recorder.commit(0);
+			recorder.commit(busy);
 		}
 	}, 2);
 	return () => clearInterval(timer);
@@ -674,14 +714,15 @@ const governorOf = (runner: SketchRunner) =>
  * `grows`, each frame step grows the memory. `cellsRefused` gives the core's count of refused grid
  * cells. `control` gives the page's control block, which the test can write. `maxTargetFps` is the
  * highest target that the page allows. `device` replaces fields of the stand-in device. `answers`
- * replaces the answers of some of the core's calls. The log also shows the settings that the page
- * got.
+ * replaces the answers of some of the core's calls. `capabilities` replaces the page's capabilities.
+ * The log also shows the settings that the page got.
  */
 async function start(
 	callbacks: (context: SketchContext, log: string[]) => object,
 	options?: SketchOptions,
 	{
 		quality = MEDIUM,
+		capabilities = CAPABILITIES,
 		drawing,
 		grows = false,
 		holdSeconds,
@@ -701,6 +742,7 @@ async function start(
 		loadFrames,
 		loadDebugShaders,
 		answers,
+		threads = [['sketch-worker', [Role.Sketch, Role.Render]]],
 		hearAddons = onAddonChecked,
 		listed,
 		data,
@@ -716,8 +758,12 @@ async function start(
 		stall,
 		textureProgress,
 		calibrating,
+		heldMaterials,
 	}: {
+		/** The address of the file that lists the sketch's custom materials for a held first sight. */
+		heldMaterials?: string;
 		quality?: QualityStart;
+		capabilities?: EngineCapabilities;
 		drawing?: FakeDrawing;
 		grows?: boolean;
 		holdSeconds?: number;
@@ -755,6 +801,8 @@ async function start(
 		/** How the thread that draws loads the shaders of a debug view. */
 		loadDebugShaders?: DebugShaderLoader;
 		answers?: GlueAnswers;
+		/** Each engine thread's name and the roles that it runs. */
+		threads?: SketchCore['threads'];
 		/** How the runner hears add-ons, which a worker gives as `onAddonChecked`. */
 		hearAddons?: (heard: (name: string) => void) => () => void;
 		/** The downloads of the sketch's list that the thread began before the runner. */
@@ -850,9 +898,9 @@ async function start(
 			},
 			loadFrames,
 			loadDebugShaders,
-			capabilities: CAPABILITIES,
+			capabilities,
 			quality:
-				quality.check === undefined || quality.checkTiming !== undefined
+				quality.calibrateTo === undefined || quality.checkTiming !== undefined
 					? quality
 					: { ...quality, checkTiming: TEST_CHECK_TIMING },
 			applyQuality: (update) => {
@@ -867,9 +915,10 @@ async function start(
 			onAskBuilds: () => {},
 			pageUrl: 'http://localhost/',
 			sketchUrl: 'http://localhost/sketch.ts',
+			heldMaterials,
 			maxTargetFps,
 			calibrating,
-			threads: [['sketch-worker', [Role.Sketch, Role.Render]]],
+			threads,
 			showStats: (show) => log.push(`stats ${show}`),
 			twoStepProbe: false,
 			wantJobs,
@@ -1095,6 +1144,8 @@ describe('SketchRunner', () => {
 		const first = runner.step(0);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (first & 1))).toBe(first);
 		expect(Atomics.load(control.slots, Slot.FrameRest0 + (first & 1))).toBe(0);
+		// It builds nothing ahead, so a held frame waits for the builds that it starts.
+		expect(Atomics.load(control.slots, Slot.BuildAheadFrame0 + (first & 1))).toBe(0);
 		// A frame that still has an upload waiting is load-only too.
 		const second = runner.step(16);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (second & 1))).toBe(second);
@@ -1936,7 +1987,7 @@ describe('SketchRunner', () => {
 		}
 	});
 
-	it('fails the settled signal with the stall at once while no preset check runs', async () => {
+	it('fails the settled signal with the stall at once while no calibration runs', async () => {
 		const error = spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const stalls: EngineError[] = [];
@@ -2427,7 +2478,7 @@ describe('SketchRunner', () => {
 		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, 0.2]);
 	});
 
-	it("moves the canvas to the lower preset's anti-aliasing mode when the check lowers the preset", async () => {
+	it("moves the canvas to the lower preset's anti-aliasing mode when the calibration lowers the preset", async () => {
 		const { runner, context, calls } = await start(() => ({}));
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		expect(moves()).toEqual([]);
@@ -2480,7 +2531,7 @@ describe('SketchRunner', () => {
 		expect(moves(asked.calls)).toEqual([]);
 	});
 
-	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
+	it("keeps the HDR color that an effect moved an 8-bit start to when the calibration lowers the preset to FXAA's", async () => {
 		const { runner, context, calls } = await start(
 			({ quality }) => {
 				quality.set({ subsurfaceSamples: 11 });
@@ -2609,6 +2660,35 @@ describe('SketchRunner', () => {
 			settings.shadowFilter,
 			settings.farCascadeInterval,
 		]);
+	});
+
+	it('builds the watch for lasting headroom with the rule of its GPU path', async () => {
+		// WebGL2 reads a frame that the GPU finishes past the line as a whole frame, so its watch
+		// counts the frames within the line. WebGPU reads exact delays and judges their mean. A window
+		// of 8 light frames and 7 heavy ones has a light median and a heavy mean.
+		const budgetUs = 16_667;
+		const frames = 15;
+		const late = 7;
+		const delayUs = ((frames - late) * 6000 + late * 16_600) / frames;
+		const roomMs = 1000;
+		const marked: Partial<Record<EngineCapabilities['tier'], boolean>> = {};
+		for (const tier of ['webgl2', 'webgpu', 'webgpu-compat'] as const) {
+			const updates: QualityUpdate[] = [];
+			const { runner } = await start(() => ({}), undefined, {
+				quality: { ...MEDIUM, roomMs },
+				capabilities: { ...CAPABILITIES, tier },
+				updates,
+			});
+			const loop = (runner as unknown as { governorLoop: { headroom?: HeadroomWatch } })
+				.governorLoop;
+			// The watch loads on its own, after the start.
+			while (!loop.headroom) await Bun.sleep(1);
+			const { headroom } = loop;
+			for (let now = WINDOW_MS; now <= roomMs + WINDOW_MS; now += WINDOW_MS)
+				headroom.judge(now, budgetUs, delayUs, budgetUs, true, frames, late, 0, 0);
+			marked[tier] = updates.some((update) => update.room === true);
+		}
+		expect(marked).toEqual({ webgl2: true, webgpu: false, 'webgpu-compat': false });
 	});
 
 	it("starts in the lowest tier as the page asks, at the tier's scale", async () => {
@@ -3508,6 +3588,517 @@ describe('SketchRunner and the settled signal', () => {
 		expect(scene.heard[0]).toBeLessThanOrEqual(quiet + 350);
 	};
 
+	/**
+	 * A live start whose setup names work that ends when `finish` runs, marked to hold the first
+	 * frame unless `marked` is false, and marks `reached` once its `engine.firstFrame` resolves.
+	 * With `stalled`, an earlier start's note says that builds stall the frames, as the probe before
+	 * the first frame also finds.
+	 */
+	const heldStart = async (stalled: boolean, marked = true, heldMaterials?: string) => {
+		const control = controlViews(createControlBuffer(false));
+		if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+		let finish = () => {};
+		const state = { reached: false };
+		const scene = await settling(
+			(context) => {
+				void context.engine.firstFrame.then(() => {
+					state.reached = true;
+				});
+				context.engine.settleAfter(
+					new Promise<void>((resolve) => {
+						finish = resolve;
+					}),
+					marked ? { beforeFirstFrame: true } : undefined,
+				);
+				return {};
+			},
+			{ control, heldMaterials },
+		);
+		const { slots } = control;
+		const hold = () => Atomics.load(slots, Slot.FirstSightHold);
+		// The thread that draws reports the frames up to the last one recorded built.
+		const recorded = (scene.runner as unknown as { recorded: { frame: number } }).recorded;
+		const built = () => Atomics.store(slots, Slot.FramePipelinesBuilt, recorded.frame);
+		return { scene, state, hold, built, finish: () => finish() };
+	};
+
+	it('holds back the first sight where builds stall until the named work ends and nothing builds', async () => {
+		const { scene, state, hold, built, finish } = await heldStart(true);
+		expect(hold()).toBe(1);
+		scene.frames(100);
+		await flush();
+		// The first frame's pipelines still build, so the sketch's first frame waits.
+		expect(state.reached).toBe(false);
+		built();
+		scene.frames(50);
+		await flush();
+		// No frame showed, and the later loads that wait for the first frame may start.
+		expect(state.reached).toBe(true);
+		scene.frames(2000);
+		expect(hold()).toBe(1);
+		finish();
+		await flush();
+		// The first step after the work ended finds the scene quiet, and the hold ends one quiet
+		// window after it.
+		scene.frames(300);
+		expect(hold()).toBe(1);
+		scene.frames(100);
+		expect(hold()).toBe(0);
+	});
+
+	/**
+	 * A held start whose frames the real frame loop takes, over a backend whose builds the test
+	 * ends. `wanted` programs hold the frames, and `queued` ones build behind them. `play` steps
+	 * the sketch and the loop by turns, as a page with both on one thread does.
+	 */
+	const joinedStart = async () => {
+		const pending: FrameRequestCallback[] = [];
+		const scope = globalThis as { requestAnimationFrame: unknown };
+		const before = scope.requestAnimationFrame;
+		scope.requestAnimationFrame = (callback: FrameRequestCallback) => pending.push(callback);
+		const held = await heldStart(true);
+		const { slots } = held.scene.control;
+		const builds = { wanted: 1, queued: 1, lost: false };
+		const drew: { frame: number; wanted: number }[] = [];
+		const backend = {
+			get building() {
+				return builds.wanted + builds.queued > 0;
+			},
+			get holding() {
+				return builds.wanted > 0;
+			},
+			waitsFor: () => builds.wanted > 0,
+			pendingBuilds: 0,
+			buildsCompiling: 0,
+			aheadUnbuilt: 0,
+			aheadWaiting: () => 0,
+			replaced: 0,
+			counts: { pipelines: 0 },
+			prepare: (_words: Uint32Array, from: number) => from,
+			replay() {},
+			gpuMemory: new GpuMemory(),
+			joins: new JoinedBuilds(new Map()),
+			lostBuilds: [] as number[],
+			takeListing() {},
+		};
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const block = slots.buffer;
+		for (const place of [Slot.DrawListAddress0, Slot.DrawListAddress1, Slot.DrawListWords0])
+			Atomics.store(slots, place, 0);
+		const replay = new FrameReplay(backend as never, memory, block);
+		const renderer = {
+			prepare: (frame: number) => {
+				// The core of this test records no list, so each frame's is empty.
+				Atomics.store(slots, Slot.DrawListAddress0 + (frame & 1), 0);
+				Atomics.store(slots, Slot.DrawListWords0 + (frame & 1), 0);
+				return replay.prepare(frame);
+			},
+			get building() {
+				return replay.building;
+			},
+			get holding() {
+				return backend.holding;
+			},
+			drawFrame: ({ frame }: { frame: number }) => {
+				const draws = !frameLoadsOnly(slots, frame);
+				replay.replay(frame, draws);
+				replay.publishBuilds(0);
+				if (draws) drew.push({ frame, wanted: builds.wanted });
+			},
+			firstFramePipelines: 0,
+			finished: () => Promise.resolve(true),
+			confirmLoss: () => Promise.resolve(undefined),
+			resize() {},
+		};
+		Atomics.store(slots, Slot.Running, 1);
+		const loop = runRenderLoop(renderer as never, block, createMetricsBuffer(false, 0), {});
+		const recorded = (held.scene.runner as unknown as { recorded: { frame: number } }).recorded;
+		const play = async (ms: number) => {
+			for (let k = 0; k < ms / 50; k++) {
+				if (Atomics.load(slots, Slot.FramesTaken) === Atomics.load(slots, Slot.FramesPublished)) {
+					held.scene.frames(50);
+					Atomics.store(slots, Slot.FramesPublished, recorded.frame);
+				}
+				for (const callback of pending.splice(0)) callback(held.scene.now());
+				await flush();
+			}
+		};
+		const end = () => {
+			loop.stop();
+			scope.requestAnimationFrame = before;
+		};
+		return { ...held, slots, builds, drew, play, end };
+	};
+
+	it('reaches the first frame under a hold and shows it with its shaders, through the real frame loop', async () => {
+		for (const queue of [false, true]) {
+			const { state, hold, builds, drew, play, finish, end, slots } = await joinedStart();
+			try {
+				if (!queue) builds.queued = 0;
+				await play(3000);
+				expect({ queue, reached: state.reached, hold: hold(), drew }).toEqual({
+					queue,
+					reached: false,
+					hold: 1,
+					drew: [],
+				});
+				builds.wanted = 0;
+				await play(300);
+				// The frame was reached and nothing showed.
+				expect({ queue, reached: state.reached, drew }).toEqual({ queue, reached: true, drew: [] });
+				expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+				// The marked work makes pipelines, then ends while they build.
+				builds.wanted = 1;
+				await play(200);
+				finish();
+				await play(5000);
+				expect({ queue, hold: hold(), drew }).toEqual({ queue, hold: 1, drew: [] });
+				builds.wanted = 0;
+				builds.queued = 0;
+				await play(1000);
+				expect(hold()).toBe(0);
+				expect(drew.length).toBeGreaterThan(0);
+				expect(drew[0]?.wanted).toBe(0);
+				expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBeGreaterThan(0);
+			} finally {
+				end();
+			}
+		}
+	});
+
+	it('shows the first frame at the limit where a build never ends after the first ones', async () => {
+		const { hold, builds, drew, play, finish, end } = await joinedStart();
+		try {
+			builds.wanted = 0;
+			await play(300);
+			finish();
+			builds.queued = 1;
+			await play(FIRST_SIGHT_LIMIT_MS + 1000);
+			expect(hold()).toBe(0);
+			expect(drew.length).toBeGreaterThan(0);
+		} finally {
+			end();
+		}
+	});
+
+	it('reaches the first frame after the GPU was lost under the hold', async () => {
+		const { state, hold, builds, drew, play, finish, end, slots } = await joinedStart();
+		try {
+			await play(500);
+			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
+			Atomics.add(slots, Slot.GpuEpoch, 1);
+			await play(500);
+			expect(state.reached).toBe(false);
+			builds.wanted = builds.queued = 0;
+			await play(500);
+			expect(state.reached).toBe(true);
+			finish();
+			await play(1000);
+			expect(hold()).toBe(0);
+			expect(drew[0]?.wanted).toBe(0);
+		} finally {
+			end();
+		}
+	});
+
+	it('shows the first frame at the limit while a compile or marked work never ends', async () => {
+		for (const never of ['compile', 'work'] as const) {
+			const { scene, state, hold, built, finish } = await heldStart(true);
+			const { slots } = scene.control;
+			built();
+			scene.frames(50);
+			await flush();
+			expect(state.reached).toBe(true);
+			const reachedAt = scene.now();
+			if (never !== 'work') finish();
+			if (never === 'compile') Atomics.store(slots, Slot.PipelinesBuilding, 1);
+			await flush();
+			// No build ends for far longer than the stuck time, and the hold stays.
+			scene.frames(FIRST_SIGHT_LIMIT_MS - 100);
+			expect(hold()).toBe(1);
+			scene.frames(200);
+			expect(hold()).toBe(0);
+			expect(scene.now() - reachedAt).toBeGreaterThanOrEqual(FIRST_SIGHT_LIMIT_MS);
+		}
+	});
+
+	it('holds the first sight for pipelines that a load creates just after the first builds ended', async () => {
+		const { scene, hold, built, finish } = await heldStart(true);
+		const { slots } = scene.control;
+		built();
+		scene.frames(50);
+		await flush();
+		// The first view's builds have ended; the named work is still loading.
+		scene.frames(1000);
+		expect(hold()).toBe(1);
+		// The load lands and creates its pipelines, then its work ends while they compile.
+		Atomics.store(slots, Slot.PipelinesBuilding, 1);
+		finish();
+		await flush();
+		scene.frames(9000);
+		expect(hold()).toBe(1);
+		// The burst ends within the limit, and the hold ends one quiet window after it.
+		Atomics.store(slots, Slot.PipelinesBuilding, 0);
+		scene.frames(300);
+		expect(hold()).toBe(1);
+		scene.frames(100);
+		expect(hold()).toBe(0);
+	});
+
+	it('holds nothing for unmarked work or a load that never ends', async () => {
+		const { scene, state, hold, built } = await heldStart(true, false);
+		expect(hold()).toBe(0);
+		const residency = (scene.runner as unknown as { residency: object }).residency;
+		Object.defineProperty(residency, 'loads', { get: () => 1 });
+		built();
+		scene.frames(500);
+		await flush();
+		// The thread that draws shows the first frame at once, and only that resolves it.
+		expect(hold()).toBe(0);
+		expect(state.reached).toBe(false);
+		scene.firstFrame();
+		scene.frames(50);
+		await flush();
+		expect(state.reached).toBe(true);
+	});
+
+	it('ends the hold once the marked work ends, though another load never ends', async () => {
+		const { scene, hold, built, finish } = await heldStart(true);
+		const residency = (scene.runner as unknown as { residency: object }).residency;
+		Object.defineProperty(residency, 'loads', { get: () => 1 });
+		built();
+		scene.frames(50);
+		await flush();
+		finish();
+		await flush();
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
+	it("holds the first sight for work marked after the sketch's first frame resolved under the hold", async () => {
+		const { scene, state, hold, built, finish } = await heldStart(true);
+		built();
+		scene.frames(50);
+		await flush();
+		expect(state.reached).toBe(true);
+		// Work that waited for the sketch's first frame is marked while the frame is still held.
+		let later = () => {};
+		scene.context.engine.settleAfter(
+			new Promise<void>((resolve) => {
+				later = resolve;
+			}),
+			{ beforeFirstFrame: true },
+		);
+		finish();
+		await flush();
+		scene.frames(1000);
+		expect(hold()).toBe(1);
+		later();
+		await flush();
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
+	it('warns in a development build of a mark made after the first frame showed', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const { scene, state } = await heldStart(false, false);
+			scene.firstFrame();
+			scene.frames(500);
+			await flush();
+			expect(state.reached).toBe(true);
+			expect(warn).not.toHaveBeenCalled();
+			scene.context.engine.settleAfter(Promise.resolve(), { beforeFirstFrame: true });
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toContain('beforeFirstFrame');
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('gives a new setup its own hold of the first sight', async () => {
+		for (const [marks, ends] of [
+			[false, 'resolve'],
+			[true, 'resolve'],
+			[true, 'reject'],
+		] as const) {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			const never = () => new Promise<void>(() => {});
+			let end: { resolve: () => void; reject: (error: Error) => void } | undefined;
+			const old = new Promise<void>((resolve, reject) => {
+				end = { resolve, reject };
+			});
+			const { runner, stopDrawing } = await start(
+				(context) => {
+					context.engine.settleAfter(old, { beforeFirstFrame: true });
+					return {};
+				},
+				undefined,
+				{ control, drawing: { presentedMs: 16, completedMs: 16 } },
+			);
+			const held = runner as unknown as { sightHolds: number; sightHeld: boolean };
+			try {
+				expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(1);
+				expect(held.sightHolds).toBe(1);
+				// The new setup marks its own work or none.
+				await runner.swap(
+					defineSketch((context) => {
+						if (marks) context.engine.settleAfter(never(), { beforeFirstFrame: true });
+						return {};
+					}),
+					'http://localhost/swapped.ts',
+					undefined,
+					{ stage: () => {} },
+				);
+				expect(held.sightHolds).toBe(marks ? 1 : 0);
+				expect(held.sightHeld).toBe(marks);
+				if (!marks) expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(0);
+				// The old setup's marked work ends after the swap, and leaves the new setup's alone.
+				if (ends === 'resolve') end?.resolve();
+				else end?.reject(new Error('the old load failed'));
+				await flush();
+				expect(held.sightHolds).toBe(marks ? 1 : 0);
+				expect(held.sightHeld).toBe(marks);
+			} finally {
+				stopDrawing();
+			}
+		}
+	});
+
+	it('starts the model loaders and the materials only while marked work holds the first sight where builds stall', async () => {
+		const list = 'http://localhost/assets/early-0a1b2c3d-materials.json';
+		const asked: string[] = [];
+		const { fetch } = globalThis;
+		globalThis.fetch = Object.assign(
+			(input: string | URL | Request) => {
+				asked.push(String(input));
+				return Promise.resolve(new Response('{}'));
+			},
+			{ preconnect: () => {} },
+		) as typeof globalThis.fetch;
+		try {
+			for (const [stalled, marked, warms] of [
+				[true, true, true],
+				[false, true, false],
+				[true, false, false],
+			] as const) {
+				asked.length = 0;
+				const { scene, built } = await heldStart(stalled, marked, list);
+				scene.frames(50);
+				await flush();
+				const runner = scene.runner as unknown as {
+					loadersWarmed: boolean;
+					transcoderWarmed: boolean;
+				};
+				expect(runner.loadersWarmed).toBe(warms);
+				expect(asked.includes(list)).toBe(warms);
+				// The transcoder compiles only once the first frame's own pipelines are built.
+				expect(runner.transcoderWarmed).toBe(false);
+				built();
+				scene.frames(50);
+				await flush();
+				expect(runner.transcoderWarmed).toBe(warms);
+			}
+		} finally {
+			globalThis.fetch = fetch;
+		}
+	});
+
+	it('lets no unmarked work hold the first sight, and ends the hold once marked work ends or fails', async () => {
+		for (const ends of ['resolve', 'reject'] as const) {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			let end: { resolve: () => void; reject: (error: Error) => void } | undefined;
+			const scene = await settling(
+				(context) => {
+					context.engine.settleAfter(
+						new Promise<void>((resolve, reject) => {
+							end = { resolve, reject };
+						}),
+						{ beforeFirstFrame: true },
+					);
+					// Unmarked work that never ends holds the settled scene, and no frame.
+					context.engine.settleAfter(new Promise<void>(() => {}));
+					return {};
+				},
+				{ control },
+			);
+			const hold = () => Atomics.load(control.slots, Slot.FirstSightHold);
+			const recorded = (scene.runner as unknown as { recorded: { frame: number } }).recorded;
+			scene.frames(100);
+			Atomics.store(control.slots, Slot.FramePipelinesBuilt, recorded.frame);
+			scene.frames(100);
+			await flush();
+			expect(hold()).toBe(1);
+			if (ends === 'resolve') end?.resolve();
+			else end?.reject(new Error('the marked load failed'));
+			await flush();
+			// A quiet window after the marked work ended or failed, the hold ends, far before its limit.
+			scene.frames(500);
+			expect(hold()).toBe(0);
+		}
+	});
+
+	it('holds no first sight in a start that holds its frames for a test', async () => {
+		const control = controlViews(createControlBuffer(false));
+		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+		const { runner, stopDrawing } = await start(
+			(context) => {
+				context.engine.settleAfter(new Promise<void>(() => {}), { beforeFirstFrame: true });
+				return {};
+			},
+			undefined,
+			{ control, holdSeconds: 0 },
+		);
+		try {
+			expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(0);
+			expect((runner as unknown as { sightHeld: boolean }).sightHeld).toBe(false);
+		} finally {
+			stopDrawing();
+		}
+	});
+
+	it('refuses a settle option that it does not take', async () => {
+		const { scene } = await heldStart(false);
+		const engine = scene.context.engine as unknown as {
+			settleAfter: (work: Promise<void>, options: unknown) => void;
+		};
+		expect(() => engine.settleAfter(Promise.resolve(), { first: true })).toThrow('E1213');
+		expect(() => engine.settleAfter(Promise.resolve(), { beforeFirstFrame: 1 })).toThrow('E1213');
+	});
+
+	it('lets no build ahead of another preset hold the first sight', async () => {
+		const { scene, hold, built, finish } = await heldStart(true);
+		built();
+		scene.frames(50);
+		await flush();
+		finish();
+		await flush();
+		Object.defineProperty(scene.runner, 'prebuilding', { value: true });
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
+	it('leaves the first frame as it was where no stall shows, whatever the hold slot says', async () => {
+		const { scene, state, hold, built, finish } = await heldStart(false);
+		expect(hold()).toBe(1);
+		built();
+		scene.frames(500);
+		await flush();
+		// With no stall the thread that draws shows the first frame, and only that resolves it.
+		expect(state.reached).toBe(false);
+		scene.firstFrame();
+		scene.frames(50);
+		await flush();
+		expect(state.reached).toBe(true);
+		finish();
+		await flush();
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
 		const scene = await settling();
 		scene.frames(2000);
@@ -3801,47 +4392,6 @@ describe('SketchRunner and the settled signal', () => {
 		}
 	});
 
-	it(
-		'reports the scene built before the preset check ends, and holds the settled signal while it measures',
-		async () => {
-			const built: boolean[] = [];
-			const heard: boolean[] = [];
-			const { runner, control, metrics, updates, stopDrawing } = await start(
-				() => ({}),
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 16.5 },
-					built: () => built.push(updates.some((update) => update.checked)),
-					settled: () => heard.push(updates.some((update) => update.checked)),
-				},
-			);
-			try {
-				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-				const { slots } = control;
-				const end = performance.now() + scaledBudget(8_000);
-				let time = 0;
-				// Frames of play, each once the stand-in for the thread that draws took the one before,
-				// until the scene settles.
-				while (heard.length === 0 && performance.now() < end) {
-					const published = Atomics.load(slots, Slot.FramesPublished);
-					if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
-						Atomics.store(slots, Slot.FramesPublished, runner.step(time));
-						time += 16;
-					}
-					await new Promise((resolve) => setTimeout(resolve, 1));
-				}
-				// The scene was built while the check still measured, and it settled only after the check.
-				expect(built).toEqual([false]);
-				expect(heard).toEqual([true]);
-				expect(time).toBeGreaterThan(300);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
 	/** What the page hears of a scene's end: each signal, named work's failure and sketch error. */
 	const listening = () => {
 		const heard: string[] = [];
@@ -3858,8 +4408,8 @@ describe('SketchRunner and the settled signal', () => {
 	};
 
 	/**
-	 * What the page's signals hear of work that failed with `message`, while no preset check or
-	 * calibration runs: the built signal fails with its detail, and the settled signal fails then.
+	 * What the page's signals hear of work that failed with `message`, while no calibration runs:
+	 * the built signal fails with its detail, and the settled signal fails then.
 	 */
 	const failure = (message: string) => [
 		`failed: work that the sketch named with ctx.engine.settleAfter() failed: ${message}.`,
@@ -4232,166 +4782,6 @@ describe('SketchRunner and the settled signal', () => {
 			]);
 		});
 	});
-
-	for (const when of [
-		'in the setup',
-		'while the check waits for the scene',
-		'while the check measures',
-	] as const)
-		it(
-			`fails the built signal at once for named work that fails ${when}, and the settled signal once the preset check during play has ended`,
-			async () => {
-				const error = new Error('the later wave did not load');
-				await watched([error], async () => {
-					const heard: string[] = [];
-					const work = Promise.withResolvers<void>();
-					// Work that keeps the scene from settling, as a later stage that still loads does.
-					const busy = Promise.withResolvers<void>();
-					const waits = when === 'while the check waits for the scene';
-					const updates: QualityUpdate[] = [];
-					const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
-					const { runner, control, metrics, context, stopDrawing } = await start(
-						(ctx) => {
-							if (when === 'in the setup') {
-								ctx.engine.settleAfter(work.promise);
-								work.reject(error);
-							}
-							if (waits) {
-								ctx.engine.settleAfter(work.promise);
-								ctx.engine.settleAfter(busy.promise);
-							}
-							return {};
-						},
-						undefined,
-						{
-							// The check would wait for a busy scene for longer than the test runs.
-							quality: {
-								...MEDIUM,
-								check: 'during-play',
-								checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000 },
-							},
-							drawing: { presentedMs: 16, completedMs: 16.5 },
-							built: () => {
-								heard.push('built');
-								if (when !== 'while the check measures') return;
-								// The check measures by now, and this work fails while it does.
-								context?.engine.settleAfter(work.promise);
-								work.reject(error);
-							},
-							settled: () => heard.push('settled'),
-							workFailed: () => heard.push(`failed ${at()} the check`),
-							settledFailed: () => heard.push(`settled fails ${at()} the check`),
-							sketchError: (message) => heard.push(`sketch error: ${message}`),
-							updates,
-						},
-					);
-					try {
-						new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-						const { slots } = control;
-						const end = performance.now() + scaledBudget(8_000);
-						let time = 0;
-						let frames = 0;
-						let failedAt = 0;
-						while (!heard.some((line) => line.startsWith('settled')) && performance.now() < end) {
-							const published = Atomics.load(slots, Slot.FramesPublished);
-							if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
-								Atomics.store(slots, Slot.FramesPublished, runner.step(time));
-								time += 16;
-								// The check waits for the busy scene by now.
-								if (waits && ++frames === 20) {
-									work.reject(error);
-									failedAt = frames;
-								}
-							}
-							await new Promise((resolve) => setTimeout(resolve, 1));
-						}
-						// The page hears at once that the scene misses a part, and its error handlers
-						// hear the work's error. Only the settled signal waits for the check.
-						expect(heard).toEqual([
-							...(when === 'while the check measures' ? ['built'] : []),
-							'failed before the check',
-							'sketch error: the later wave did not load',
-							'settled fails after the check',
-						]);
-						const check = updates.find((update) => update.checked)?.check;
-						if (when === 'while the check measures') {
-							expect(check?.rounds.length).toBeGreaterThan(0);
-						} else {
-							// A check that waits for a scene which can never settle ends at the failure,
-							// before it measures, so the settled signal fails at once too.
-							expect(check).toBeUndefined();
-							expect(frames - failedAt).toBeLessThanOrEqual(5);
-						}
-					} finally {
-						busy.resolve();
-						stopDrawing();
-					}
-				});
-			},
-			scaledBudget(10_000),
-		);
-
-	for (const when of ['in the setup', 'while the check measures'] as const)
-		it(`reports named work that fails ${when} at the setup's end of a preset check before play, after its first frame`, async () => {
-			const error = new Error('the garden did not grow');
-			await watched([error], async () => {
-				const heard: string[] = [];
-				const updates: QualityUpdate[] = [];
-				const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
-				const measures = when === 'while the check measures';
-				const work = Promise.withResolvers<void>();
-				// Medium misses the target, so the check measures a round before it lowers the preset.
-				const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
-				drawing.onPreset = (preset) => {
-					if (preset !== 'low') return;
-					drawing.completedMs = 16;
-					if (measures) work.reject(error);
-				};
-				const began = performance.now();
-				const { control, stopDrawing } = await start(
-					(ctx) => {
-						ctx.engine.settleAfter(work.promise);
-						if (!measures) work.reject(error);
-						return {};
-					},
-					undefined,
-					{
-						// A check that waited for the scene would wait longer than the test runs.
-						quality: {
-							...MEDIUM,
-							check: 'before-play',
-							checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000 },
-						},
-						drawing,
-						updates,
-						workFailed: () => heard.push(`failed ${at()} the check`),
-						settledFailed: () => heard.push(`settled fails ${at()} the check`),
-						sketchError: (message) => heard.push(`sketch error: ${message}`),
-					},
-				);
-				heard.push('started');
-				const taken = Atomics.load(control.slots, Slot.FramesTaken);
-				stopDrawing();
-				// The page hears of the failure as the setup ends, after the check and before the start
-				// ends.
-				expect(heard).toEqual([
-					'failed after the check',
-					'settled fails after the check',
-					'sketch error: the garden did not grow',
-					'started',
-				]);
-				// The warm-up's frame and the one after it have drawn, so the first frame is on the
-				// screen when the start ends.
-				expect(taken).toBeGreaterThanOrEqual(2);
-				const check = updates.find((update) => update.checked)?.check;
-				if (measures) expect(check?.rounds.length).toBeGreaterThan(0);
-				else {
-					// A scene that misses a part gets no result, and the check never waits for it.
-					expect(check).toBeUndefined();
-					expect(performance.now() - began).toBeLessThan(2000);
-				}
-			});
-		});
 
 	// The steps of a hold run with no wait, so the engine hears of a rejection only when the hold
 	// waits: before its first step, and for the first frame that the thread that draws draws. That is
@@ -5040,32 +5430,34 @@ describe('SketchRunner and quality presets', () => {
 		expect(figures[MemoryFigure.MapBytes]).toBe(0);
 	});
 
-	it('checks the preset before play, and keeps a preset that holds the target', async () => {
+	it('calibrates the preset before play, and keeps a preset that holds the target', async () => {
 		const { context, updates, log, stopDrawing } = await start(
 			(_, log) => ({ onUpdate: () => log.push('update') }),
 			undefined,
 			{
-				quality: { ...MEDIUM, check: 'before-play' },
+				quality: { ...MEDIUM, calibrateTo: 'medium' },
 				drawing: { presentedMs: 16, completedMs: 16.5 },
 			},
 		);
 		stopDrawing();
 		expect(context.quality.preset).toBe('medium');
-		// The check draws the scene as the setup built it, without the sketch's update.
+		// The calibration draws the scene as the setup built it, without the sketch's update.
 		expect(log).not.toContain('update');
-		// The setup resolves after the check, whose end the page hears once.
+		// The setup resolves after the calibration, whose end the page hears once.
 		expect(updates.filter((update) => update.checked).length).toBe(1);
 		const check = updates.at(-1)?.check;
 		expect(updates.at(-1)?.checked).toBe(true);
 		expect(check?.from).toBe('medium');
 		expect(check?.targetFps).toBe(60);
-		expect(check?.rounds).toEqual([{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 }]);
+		expect(check?.rounds).toMatchObject([
+			{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 },
+		]);
 	});
 
-	it('settles before play without waiting for the check’s settle limit', async () => {
-		// The scene has nothing to load, so the check settles at once during the setup, before the
-		// runner marks the start. Work that waits for the first frame cannot run before play, so it
-		// must not hold the check either.
+	it('settles before play without waiting for the calibration’s settle limit', async () => {
+		// The scene has nothing to load, so it settles at once during the setup, before the runner
+		// marks the start. Work that waits for the first frame cannot run before play, so it must not
+		// hold the calibration either.
 		const began = performance.now();
 		const { stopDrawing } = await start(
 			(ctx) => {
@@ -5076,7 +5468,7 @@ describe('SketchRunner and quality presets', () => {
 			{
 				quality: {
 					...MEDIUM,
-					check: 'before-play',
+					calibrateTo: 'medium',
 					checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 5000 },
 				},
 				drawing: { presentedMs: 16, completedMs: 16 },
@@ -5095,7 +5487,7 @@ describe('SketchRunner and quality presets', () => {
 				if (preset === 'low') drawing.completedMs = 16;
 			};
 			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-				quality: { ...MEDIUM, check: 'before-play' },
+				quality: { ...MEDIUM, calibrateTo: 'medium' },
 				drawing,
 			});
 			stopDrawing();
@@ -5103,6 +5495,7 @@ describe('SketchRunner and quality presets', () => {
 			expect(context.quality.settings.maxPixelRatio).toBe(1.5);
 			const last = updates.at(-1);
 			expect(last?.preset).toBe('low');
+			// A preset that misses as clearly as this one gets no second round.
 			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
 			expect(last?.check?.rounds[0]?.completedFps).toBe(25);
 			expect(last?.check?.rounds[1]?.completedFps).toBeGreaterThan(50);
@@ -5115,7 +5508,7 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"keeps the settings that the sketch's setup chose when the check lowers the preset",
+		"keeps the settings that the sketch's setup chose when the calibration lowers the preset",
 		async () => {
 			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
 			drawing.onPreset = (preset) => {
@@ -5130,7 +5523,7 @@ describe('SketchRunner and quality presets', () => {
 				},
 				undefined,
 				{
-					quality: { ...MEDIUM, check: 'before-play' },
+					quality: { ...MEDIUM, calibrateTo: 'medium' },
 					drawing,
 				},
 			);
@@ -5154,13 +5547,14 @@ describe('SketchRunner and quality presets', () => {
 		'takes a lowering back when the lighter preset gains nothing, and keeps the start preset',
 		async () => {
 			// Eleven frames a second on Medium and on Low: the step costs picture quality and gains
-			// nothing, so the check takes it back. The lowest tier stays the governor's step.
+			// nothing, so the calibration takes it back. The lowest tier stays the governor's step.
 			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-				quality: { ...MEDIUM, check: 'before-play' },
+				quality: { ...MEDIUM, calibrateTo: 'medium' },
 				drawing: { presentedMs: 16, completedMs: 90 },
 			});
 			stopDrawing();
 			const check = updates.at(-1)?.check;
+			// Both miss clearly, so neither gets a second round.
 			expect(check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
 			expect(context.quality.preset).toBe('medium');
 			expect(check?.endedAt).toBe('medium');
@@ -5172,7 +5566,7 @@ describe('SketchRunner and quality presets', () => {
 				medium.castShadows,
 				medium.bloom,
 			]);
-			// A sketch can still set a floor of its own after the check.
+			// A sketch can still set a floor of its own after the calibration.
 			expect(() => context.quality.set({ minRenderScale: 1 })).not.toThrow();
 		},
 		scaledBudget(10_000),
@@ -5187,10 +5581,109 @@ describe('SketchRunner and quality presets', () => {
 	const FIRST_RUN: QualityStart = {
 		...MEDIUM,
 		...presetOf('low'),
-		check: 'first-run',
 		calibrateTo: 'high',
 		checkTiming: { ...TEST_CHECK_TIMING, limitMs: 5000 },
 	};
+
+	it('climbs and builds ahead only where the preset that runs leaves room for the next one up', async () => {
+		/** The presets in the order that their settings came, and whether any built ahead. */
+		const presets = async (gpuDelayMs: number) => {
+			const control = controlViews(createControlBuffer(false));
+			const sizes: number[] = [];
+			let ahead = false;
+			let aheadFrom = 0;
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, gpuDelayMs, timedFrom: 0 };
+			const { updates, stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				// Every preset draws at the display's rate, so only the GPU's cost tells them apart.
+				drawing,
+				control,
+				answers: {
+					setMorphTargets: (size: number) => {
+						if (size !== sizes.at(-1)) sizes.push(size);
+						return 0;
+					},
+					recordFrame: () => {
+						const published = Atomics.load(control.slots, Slot.FramesPublished);
+						if (!ahead && Atomics.load(control.slots, Slot.BuildingAhead) !== 0) {
+							ahead = true;
+							aheadFrom = published + 1;
+						}
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			// The reading of the preset that runs times the GPU on every frame, and the builds ahead
+			// wait for its 15 frames.
+			expect(drawing.timedFrom).toBeGreaterThan(0);
+			if (ahead) expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
+			return { sizes, ahead, rounds: updates.at(-1)?.check?.rounds.map((each) => each.preset) };
+		};
+		const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+			list.map((preset) => presetSettings(preset).morphTargets);
+		// Low's GPU work fills most of a frame at 60 fps: Medium's would miss, so neither is tried.
+		expect(await presets(15)).toEqual({ sizes: morphs(['low']), ahead: false, rounds: ['low'] });
+		// With room, the start builds Medium and High ahead, and the calibration climbs to High.
+		expect(await presets(4)).toEqual({
+			sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+			ahead: true,
+			rounds: ['low', 'medium', 'high'],
+		});
+	});
+
+	it('builds each switch of a calibration by the stored switch times that the page hands it', async () => {
+		const climb = async (calibrationSwitches?: KnownSwitches) => {
+			const control = controlViews(createControlBuffer(false));
+			// After a stall, each preset builds its pipelines at its switch.
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			const { updates, stopDrawing } = await start(() => ({}), undefined, {
+				quality: { ...FIRST_RUN, calibrationSwitches },
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+			});
+			stopDrawing();
+			return updates.at(-1)?.check?.rounds.map((round) => round.preset);
+		};
+		// Each stored pipeline took a minute, so no switch fits the calibration's time.
+		const slow = { built: [], times: { switchMs: 60_000, pipelineMs: 60_000 } };
+		expect(await climb(slow)).toEqual(['low']);
+		expect((await climb())?.length).toBeGreaterThan(1);
+	});
+
+	it('goes on from an unfinished calibration whose preset held, without measuring that preset again', async () => {
+		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+		drawing.onPreset = (preset) => {
+			drawing.completedMs = preset === 'high' ? 40 : 16;
+		};
+		// The earlier start measured Low and Medium, and its time ended before High.
+		const round = (preset: 'low' | 'medium') => ({
+			preset,
+			presentedFps: 59,
+			completedFps: 59,
+		});
+		const resumes: PresetCheck = {
+			from: 'low',
+			targetFps: 60,
+			rounds: [round('low'), round('medium')],
+			reused: false,
+			endedAt: 'medium',
+			unfinished: true,
+		};
+		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
+			quality: { ...FIRST_RUN, ...presetOf('medium'), calibrationResumes: resumes },
+			drawing,
+		});
+		stopDrawing();
+		const check = updates.at(-1)?.check;
+		// It keeps the earlier rounds, tries High, and ends finished at Medium when High misses.
+		expect(check?.rounds.map((each) => each.preset)).toEqual(['low', 'medium', 'high']);
+		expect(check?.rounds.slice(0, 2)).toEqual(resumes.rounds);
+		expect(check?.endedAt).toBe('medium');
+		expect(check?.unfinished).toBeFalsy();
+		expect(context.quality.preset).toBe('medium');
+	});
 
 	it(
 		'calibrates a first run before play, up to the preset that still holds, and tells the page',
@@ -5215,12 +5708,8 @@ describe('SketchRunner and quality presets', () => {
 			expect(context.quality.preset).toBe('medium');
 			const last = updates.at(-1);
 			expect(last?.checked).toBe(true);
-			expect(last?.check?.rounds.map((round) => round.preset)).toEqual([
-				'low',
-				'medium',
-				'high',
-				'high',
-			]);
+			// High misses clearly, so it gets no second round.
+			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['low', 'medium', 'high']);
 			expect(last?.check?.endedAt).toBe('medium');
 			expect(new Set(reports.map(([, , preset]) => preset))).toEqual(
 				new Set(['low', 'medium', 'high']),
@@ -5266,10 +5755,1361 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(10_000),
 	);
 
-	it('starts the target at the refresh rate read before the check, which its load cannot lower', async () => {
+	it(
+		'lists the fades of measured levels from the first frame only where builds run behind the frames',
+		async () => {
+			/** Whether the frames list the fades on `tier`, with parallel compiles and a stored stall. */
+			const lists = async (tier: 'webgpu' | 'webgl2', parallel: boolean, stall: boolean) => {
+				const control = controlViews(createControlBuffer(false));
+				if (parallel) Atomics.store(control.slots, Slot.WebglParallel, 1);
+				if (stall) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				const listed: boolean[] = [];
+				const { runner, metrics, stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier },
+					// Low leaves no room for Medium, so no switch up builds the fades.
+					drawing: { presentedMs: 16, completedMs: 16, gpuDelayMs: 15 },
+					control,
+					answers: {
+						// The fake takes numbers, so the flag arrives as one.
+						setListsFades: (on: number) => {
+							listed.push(Boolean(on));
+							return 0;
+						},
+					},
+				});
+				// The GPU finishes the first frame, and the next step reaches it.
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				runner.step(16);
+				stopDrawing();
+				return listed.at(-1);
+			};
+			expect(await lists('webgpu', false, false)).toBe(true);
+			expect(await lists('webgl2', true, false)).toBe(true);
+			// Where builds stall the frames, or compile in the frame, a raise builds the fades when it
+			// needs them, and the load builds none of them.
+			expect(await lists('webgpu', false, true)).toBe(false);
+			expect(await lists('webgl2', false, false)).toBe(false);
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		"builds no fades of measured levels with a calibration's switch up, where builds stall",
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			// An earlier start stored a stall of the builds ahead.
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			const seen: string[] = [];
+			const { stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				drawing: { presentedMs: 16, completedMs: 16, gpuDelayMs: 4 },
+				control,
+				answers: {
+					setMorphTargets: (size: number) => {
+						if (`morph ${size}` !== seen.findLast((each) => each.startsWith('morph')))
+							seen.push(`morph ${size}`);
+						return 0;
+					},
+					setListsFades: (on: number) => {
+						if (on) seen.push('fades');
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			// The calibration climbs, and each switch builds that preset's pipelines alone. Only a
+			// governor's raise in play lists the fades, which the core holds until they are built.
+			expect(seen).toContain(`morph ${presetSettings('medium').morphTargets}`);
+			expect(seen).not.toContain('fades');
+		},
+		scaledBudget(30_000),
+	);
+
+	it("asks for a preset's soft shadow edges as it builds ahead, unless builds stall the frames", async () => {
+		const control = controlViews(createControlBuffer(false));
+		const { runner, stopDrawing } = await start(() => ({}), undefined, { control });
+		stopDrawing();
+		const { preloads, aheadHost } = runner as unknown as {
+			preloads: ShaderPreloads;
+			aheadHost(): AheadHost;
+		};
+		const asked = spyOn(preloads, 'setSoftSunUsable');
+		const host = aheadHost.call(runner);
+		const medium = presetSettings('medium');
+		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+		host.prepare(medium, 'medium');
+		expect(asked).not.toHaveBeenCalled();
+		Atomics.store(control.slots, Slot.BuildsAheadStall, 0);
+		host.prepare({ ...medium, softShadowSamples: 0 }, 'medium');
+		expect(asked).not.toHaveBeenCalled();
+		host.prepare(medium, 'medium');
+		expect(asked.mock.calls).toEqual([[true]]);
+	});
+
+	it(
+		"tells the calibration that a preset builds ahead until the thread that draws took the frame after its frame and built that preset's pipelines",
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			let runner: { ahead?: { probes: unknown[]; aheadFrames: Map<string, number> } } | undefined;
+			try {
+				Atomics.store(slots, Slot.WebglParallel, 1);
+				const started = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				started.stopDrawing();
+				runner = started.runner as unknown as typeof runner;
+			} finally {
+				spy.mockRestore();
+			}
+			const ahead = runner?.ahead;
+			if (!ahead || !host) throw new Error('no calibration ran');
+			const told = host;
+			const building = (preset: 'medium' | 'high') => told.aheadBuilding?.(preset);
+			ahead.aheadFrames.clear();
+			// A frame queued to build Medium ahead.
+			ahead.probes.push({ preset: 'medium' });
+			expect([building('medium'), building('high')]).toEqual([true, false]);
+			ahead.probes.length = 0;
+			// Medium's frame is 5: not yet taken; taken, while what the thread published before it took
+			// the frame holds none of the frame's builds; the next frame taken while Medium's pipelines
+			// build; then built while High's and Ultra's still build.
+			ahead.aheadFrames.set('medium', 5);
+			const at = (taken: number, ...presets: number[]) => {
+				Atomics.store(slots, Slot.FramesTaken, taken);
+				Atomics.store(
+					slots,
+					Slot.AheadWaiting,
+					presets.reduce((bits, k) => bits | (1 << k), 0),
+				);
+				return building('medium');
+			};
+			expect(at(4)).toBe(true);
+			expect(at(5)).toBe(true);
+			expect(at(6, 1)).toBe(true);
+			expect(at(6, 1, 3)).toBe(true);
+			expect(at(6)).toBe(false);
+			expect(at(7, 2, 3)).toBe(false);
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'begins the builds ahead once the round after the load replaces a reading during it that found no room',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			type Ahead = {
+				probes: { preset: string }[];
+				room: string | undefined;
+				builtAhead: number;
+				roomRead: RoomReading | undefined;
+				host: { mayBuild(): boolean };
+				aheadFrames: Map<string, number>;
+				prebuilding: boolean;
+			};
+			let runner: { ahead?: Ahead } | undefined;
+			try {
+				Atomics.store(slots, Slot.WebglParallel, 1);
+				const started = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				started.stopDrawing();
+				runner = started.runner as unknown as typeof runner;
+			} finally {
+				spy.mockRestore();
+			}
+			const ahead = runner?.ahead;
+			if (!ahead || !host?.roomAfterLoad) throw new Error('no calibration ran');
+			const round = { preset: 'low', presentedFps: 60, completedFps: 60 } as PresetCheckRound;
+			const after: RoomReading = { round, targetFps: 60, found: true };
+			// The start's calibration has ended; here it still may build ahead, and runs Low below a
+			// ceiling of High.
+			ahead.host.mayBuild = () => true;
+			Object.defineProperty(ahead.host, 'preset', { get: () => 'low' });
+			Object.defineProperty(ahead.host, 'calibrateTo', { get: () => 'high' });
+			// The reading during the load found no room, and nothing built ahead.
+			ahead.probes.length = 0;
+			ahead.aheadFrames.clear();
+			ahead.room = 'none';
+			ahead.builtAhead = -1;
+			host.roomAfterLoad(after);
+			expect(ahead.room).toBe('room');
+			expect(ahead.roomRead).toEqual({ ...after, afterLoad: true });
+			expect(ahead.probes.length).toBeGreaterThan(0);
+			// The pass after the load builds the next preset up alone, so its round comes sooner.
+			expect(new Set(ahead.probes.map((probe) => probe.preset))).toEqual(new Set(['medium']));
+			// Once Medium's frames built, the climb's ask for High queues High's frames, and waits.
+			ahead.probes.length = 0;
+			ahead.prebuilding = false;
+			ahead.aheadFrames.set('medium', 1);
+			Atomics.store(slots, Slot.FramesTaken, 9);
+			Atomics.store(slots, Slot.AheadWaiting, 0);
+			expect(host.aheadBuilding?.('medium')).toBe(false);
+			expect(host.aheadBuilding?.('high')).toBe(true);
+			expect(new Set(ahead.probes.map((probe) => probe.preset))).toEqual(new Set(['high']));
+			// A round handed over where a pass built already, or where the reading found room, begins
+			// nothing more.
+			for (const [room, builtAhead] of [
+				['none', 3],
+				['room', -1],
+			] as const) {
+				ahead.probes.length = 0;
+				ahead.room = room;
+				ahead.builtAhead = builtAhead;
+				host.roomAfterLoad(after);
+				expect([ahead.room, ahead.probes.length]).toEqual([room, 0]);
+			}
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'tells the calibration that a build runs only while the thread that draws compiles one',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			try {
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				stopDrawing();
+			} finally {
+				spy.mockRestore();
+			}
+			const building = (pending: number, compiling: number) => {
+				Atomics.store(slots, Slot.PipelinesBuilding, pending > 0 ? 1 : 0);
+				Atomics.store(slots, Slot.PipelinesPending, pending);
+				Atomics.store(slots, Slot.PipelinesCompiling, compiling);
+				return host?.pipelinesBuilding?.();
+			};
+			// A build that runs, which started before the round, makes the round measure again.
+			expect(building(1, 1)).toBe(true);
+			// A pipeline that waits for its shader file compiles nothing, so it keeps no round waiting.
+			expect(building(1, 0)).toBe(false);
+			expect(building(0, 0)).toBe(false);
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'switches to the result of a calibration that stopped frames ended at its limit, and only then',
+		async () => {
+			/**
+			 * The preset that play runs after a calibration switched to Medium and then ended at Low,
+			 * with `times` as the end left them.
+			 */
+			const after = async (times: Partial<CalibrationTimes>) => {
+				const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation(async (host) => {
+					const check: PresetCheck = {
+						from: 'low',
+						targetFps: 60,
+						reused: false,
+						rounds: [{ preset: 'low', presentedFps: 60, completedFps: 60 }],
+					};
+					await host.change(check, 'medium');
+					return {
+						...check,
+						endedAt: 'low',
+						times: { readingMs: 0, warmUpMs: 0, leftMs: 0, ...times },
+					};
+				});
+				try {
+					const { context, stopDrawing } = await start(() => ({}), undefined, {
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16 },
+					});
+					try {
+						const until = performance.now() + 2000;
+						while (context.quality.preset !== 'low' && performance.now() < until)
+							await new Promise((resolve) => setTimeout(resolve, 20));
+						return context.quality.preset;
+					} finally {
+						stopDrawing();
+					}
+				} finally {
+					spy.mockRestore();
+				}
+			};
+			// Frames that stopped in a trial, or in a climb's build at its switch, ended the calibration
+			// before it switched back, so the runner switches once the frames come again.
+			expect(await after({ stalled: 'medium', overrunMs: 900 })).toBe('low');
+			const overranSwitch = { preset: 'medium', switchMs: 6000 } as const;
+			expect(await after({ overrunMs: 900, overranSwitch })).toBe('low');
+			// A calibration that ended on its own switched back itself, so the runner switches nothing.
+			expect(await after({})).toBe('medium');
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'tells the calibration where each preset builds at its switch',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			const told: (boolean | undefined)[] = [];
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((host, plan) => {
+				told.push(host.buildsAtSwitch?.());
+				return original(host, plan);
+			});
+			try {
+				/** What the calibration hears on `tier`, with parallel compiles and a stored stall. */
+				const buildsAtSwitch = async (
+					tier: 'webgpu' | 'webgl2',
+					parallel: boolean,
+					stall: boolean,
+				) => {
+					const control = controlViews(createControlBuffer(false));
+					if (parallel) Atomics.store(control.slots, Slot.WebglParallel, 1);
+					if (stall) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+					const { stopDrawing } = await start(() => ({}), undefined, {
+						quality: FIRST_RUN,
+						capabilities: { ...CAPABILITIES, tier },
+						drawing: { presentedMs: 16, completedMs: 16 },
+						control,
+					});
+					stopDrawing();
+					return told.at(-1);
+				};
+				// Builds ahead run on WebGPU, and on WebGL2 with parallel compiles.
+				expect(await buildsAtSwitch('webgpu', false, false)).toBe(false);
+				expect(await buildsAtSwitch('webgl2', true, false)).toBe(false);
+				// A stall of the builds ahead stops them, and WebGL2 without parallel compiles builds in
+				// the frame.
+				expect(await buildsAtSwitch('webgpu', false, true)).toBe(true);
+				expect(await buildsAtSwitch('webgl2', false, false)).toBe(true);
+			} finally {
+				spy.mockRestore();
+			}
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'builds the heavier presets ahead in frames that draw nothing, before the calibration measures',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			// WebGL2 compiles in the background here, so the start builds ahead.
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			// The probe for a build stall before the first frame found a short wait.
+			Atomics.store(control.slots, Slot.StallProbeMs, 42);
+			const drawing: FakeDrawing = {
+				presentedMs: 16,
+				completedMs: 16,
+				aheadFrames: [],
+				aheadPresets: [],
+			};
+			const { context, updates, calls, stopDrawing, runner } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				drawing,
+				control,
+			});
+			stopDrawing();
+			expect(context.quality.preset).toBe('high');
+			// The sketch keeps the last frame that built each preset ahead, which its waits for that
+			// preset's builds read.
+			const names = ['low', 'medium', 'high', 'ultra'];
+			const last = new Map(
+				(drawing.aheadFrames ?? []).map((frame, k) => [
+					names[drawing.aheadPresets?.[k] ?? 0],
+					frame,
+				]),
+			);
+			const kept = (runner as unknown as { ahead: { aheadFrames: Map<string, number> } }).ahead
+				.aheadFrames;
+			expect(Object.fromEntries(kept)).toEqual(Object.fromEntries(last));
+			// The thread that draws hears which frames build ahead, so a held frame waits for no build
+			// of theirs.
+			expect(drawing.aheadFrames?.length).toBeGreaterThanOrEqual(2);
+			// It hears the preset of each, Medium's first, so it keeps each preset's builds apart.
+			expect(drawing.aheadPresets?.slice(0, 2)).toEqual([1, 2]);
+			// The calibration's result gives the probe's wait.
+			expect(updates.at(-1)?.check?.times?.stallProbeMs).toBe(42);
+			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
+				'low',
+				'medium',
+				'high',
+			]);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const steps = calls.filter(
+				(call) => call[0] === 'setMorphTargets' || call[0] === 'recordFrame',
+			);
+			const sizes = steps
+				.filter((call) => call[0] === 'setMorphTargets')
+				.map((call) => call[1])
+				.filter((size, at, all) => size !== all[at - 1]);
+			// One frame for Medium and one for High, each back to Low, and then the calibration's climb.
+			expect(sizes).toEqual(
+				(['low', 'medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
+			);
+			// Each frame that builds ahead draws nothing.
+			for (const preset of ['medium', 'high'] as const) {
+				const at = steps.findIndex(
+					(call) => call[0] === 'setMorphTargets' && call[1] === morph(preset),
+				);
+				const record = steps.slice(at).find((call) => call[0] === 'recordFrame');
+				expect(record?.[6]).toBe(0);
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		"builds no contact shadows or bounce light ahead once the page leaves out the screen's light",
+		async () => {
+			/** The contact steps and bounce rays above zero that the start's frames turn on. */
+			const screenLight = async (device: Partial<CoreDevice>) => {
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				const drawing: FakeDrawing = {
+					presentedMs: 16,
+					completedMs: 16,
+					aheadFrames: [],
+					aheadPresets: [],
+				};
+				const { calls, stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing,
+					control,
+					device,
+				});
+				stopDrawing();
+				expect(drawing.aheadPresets).toContain(2);
+				return calls
+					.filter((call) => call[0] === 'setContactSteps' || call[0] === 'setBounceRays')
+					.filter((call) => (call[1] as number) > 0)
+					.map((call) => call[0]);
+			};
+			// High's frame that builds ahead turns both on where the page keeps the screen's light.
+			expect(await screenLight({})).toEqual(
+				expect.arrayContaining(['setContactSteps', 'setBounceRays']),
+			);
+			// Without it, no frame turns either on, so none builds their pipelines.
+			expect(await screenLight({ leaveOut: ['screen_light'] })).toEqual([]);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'builds the lighter presets ahead on a start above Low, so a step down builds no shader',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const drawing: FakeDrawing = { presentedMs: 40, completedMs: 40 };
+			// High misses, as on a desktop whose GPU cannot hold it.
+			drawing.onPreset = (preset) => {
+				const ms = preset === 'high' ? 40 : 16;
+				drawing.presentedMs = ms;
+				drawing.completedMs = ms;
+			};
+			const { context, updates, calls, stopDrawing } = await start(() => ({}), undefined, {
+				quality: { ...FIRST_RUN, preset: 'high', settings: presetSettings('high') },
+				drawing,
+				control,
+			});
+			stopDrawing();
+			expect(context.quality.preset).toBe('medium');
+			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
+				'high',
+				'medium',
+			]);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = calls
+				.filter((call) => call[0] === 'setMorphTargets')
+				.map((call) => call[1])
+				.filter((size, at, all) => size !== all[at - 1]);
+			// One frame for Medium and one for Low, nearest first, each back to High, then the step down.
+			expect(sizes.slice(0, 5)).toEqual(
+				(['high', 'medium', 'high', 'low', 'high'] as const).map(morph),
+			);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		"builds Low ahead with FXAA once the scene was copied, where the engine chose MSAA, as Low's switch draws it",
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const msaa = { ...GOVERNED, antialias: 'msaa' as const };
+			const { calls, stopDrawing } = await start(() => ({}), undefined, {
+				quality: {
+					...FIRST_RUN,
+					preset: 'medium',
+					settings: presetSettings('medium', msaa),
+					options: msaa,
+					msaaUntilSceneCopy: true,
+				},
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+				answers: { sceneSamplesLeaveTiles: () => 1 },
+			});
+			stopDrawing();
+			const outputs = calls
+				.filter((call) => call[0] === 'setCanvasOutput' || call[0] === 'setMorphTargets')
+				.map((call) => (call[0] === 'setCanvasOutput' ? call[2] : `morph ${call[1]}`))
+				.filter((step, at, all) => step !== all[at - 1]);
+			const low = `morph ${presetSettings('low').morphTargets}`;
+			const back = `morph ${presetSettings('medium').morphTargets}`;
+			// Low's frame built ahead draws with FXAA, and the next frame takes Medium's MSAA back.
+			const at = outputs.indexOf(low);
+			expect(at).toBeGreaterThanOrEqual(1);
+			expect(outputs.slice(at - 1, at + 3)).toEqual([
+				C.ANTIALIAS_FXAA,
+				low,
+				C.ANTIALIAS_MSAA,
+				back,
+			]);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'counts the heavier presets first on a start above Low once builds ahead stalled',
+		async () => {
+			const order = async (stalled: boolean) => {
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				const { calls, stopDrawing } = await start(() => ({}), undefined, {
+					quality: { ...FIRST_RUN, preset: 'medium', settings: presetSettings('medium') },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				stopDrawing();
+				return calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1])
+					.slice(0, 5);
+			};
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			// Builds ahead serve a step down first.
+			expect(await order(false)).toEqual(morphs(['medium', 'low', 'medium', 'high', 'medium']));
+			// Held frames list only the pipelines that no frame created before them, so High's frame
+			// comes first and counts a pipeline that it shares with Low, which High's switch builds.
+			expect(await order(true)).toEqual(morphs(['medium', 'high', 'medium', 'low', 'medium']));
+		},
+		scaledBudget(20_000),
+	);
+
+	it(
+		'builds the heavier presets ahead again once the named work arrived, before the calibration',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			const { runner, context, calls, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 }, control },
+			);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = () =>
+				calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1]);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				// The first pass runs once the first frame of play has its pipelines.
+				const first = (['low', 'medium', 'low', 'high', 'low'] as const).map(morph);
+				expect(sizes()).toEqual(first);
+				grown();
+				await play(runner, control, () => context.quality.preset === 'high');
+				// The work that arrived can add pipelines, so a second pass runs before the climb.
+				expect(sizes()).toEqual([
+					...first,
+					...(['medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
+				]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'adds the pipelines that each pass of a preset counted under the hold, as a later pass lists only new ones',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			Atomics.store(slots, Slot.WebglParallel, 1);
+			// A stall from the start, as the page's stored note says, so each frame built ahead holds
+			// what it asks for and counts it.
+			Atomics.store(slots, Slot.BuildsAheadStall, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			// The pipelines that each pass's frame of a preset creates: the first pass creates every
+			// one, and the second only those of the work that arrived since.
+			const passes = { [morph('medium')]: [2, 0], [morph('high')]: [12, 3] };
+			const seen = new Map<number, number>();
+			let last = 0;
+			const { runner, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							const counts = passes[size];
+							if (counts && size !== last) {
+								const pass = seen.get(size) ?? 0;
+								seen.set(size, pass + 1);
+								Atomics.store(slots, Slot.PipelinesHeldAhead, counts[pass] ?? 0);
+							}
+							last = size;
+							return 0;
+						},
+					},
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				grown();
+				frames = 0;
+				await play(runner, control, () => ++frames > 60);
+			} finally {
+				stopDrawing();
+			}
+			expect(seen.get(morph('high'))).toBeGreaterThanOrEqual(2);
+			const counted = (runner as unknown as { ahead: aheadModule.BuildsAhead }).ahead;
+			expect(counted.switchPipelines('high')).toBe(15);
+			expect(counted.switchPipelines('medium')).toBe(2);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'builds the heavier presets ahead once more when play builds after a pass, before the calibration',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			// The scene must stay quiet for long enough that the test can act while the calibration
+			// waits to measure.
+			const checkTiming = { ...TEST_CHECK_TIMING, quietMs: 1500, settleLimitMs: 5000 };
+			const { runner, context, calls, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{
+					quality: { ...FIRST_RUN, checkTiming },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				},
+			);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = () =>
+				calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1]);
+			const pass = (['medium', 'low', 'high', 'low'] as const).map(morph);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				const passes = [morph('low'), ...pass, ...pass];
+				grown();
+				// The second pass runs once the named work arrived. Nothing new builds after it, so the
+				// scene waits to settle with no more passes.
+				frames = 0;
+				await play(runner, control, () => ++frames > 60);
+				expect(sizes()).toEqual(passes);
+				// A frame of Low meets content that no pass saw, such as a mesh whose levels arrived
+				// later, and builds a pipeline for it.
+				Atomics.add(control.slots, Slot.PipelinesStarted, 1);
+				await play(runner, control, () => context.quality.preset === 'high');
+				// The calibration's wait for the scene to settle finds it, so one more pass runs.
+				expect(sizes()).toEqual([...passes, ...pass, ...(['medium', 'high'] as const).map(morph)]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'builds the target ahead once more for what play built after its pass, and once only while content streams',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			const { runner, context, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 }, control },
+			);
+			const { prototype } = aheadModule.BuildsAhead;
+			const passes = new Set<number>();
+			const queuePass = prototype.queuePass;
+			const queueSpy = spyOn(prototype, 'queuePass').mockImplementation(function (
+				this: aheadModule.BuildsAhead,
+				presets,
+			) {
+				if (metAt !== undefined && presets.length === 1) passes.add(asks);
+				queuePass.call(this, presets);
+			});
+			const aheadOf = prototype.buildsAheadOf;
+			let metAt: number | undefined;
+			let asks = 0;
+			const aheadSpy = spyOn(prototype, 'buildsAheadOf').mockImplementation(function (
+				this: aheadModule.BuildsAhead,
+				preset,
+			) {
+				// Low's trial met content that no pass saw, such as a part that arrived after the scene
+				// settled, and built a pipeline for it, before the climb asks whether Medium is built.
+				// Content then keeps arriving while the climb waits, as in a scene that streams.
+				if (preset === 'medium') {
+					metAt ??= this.aheadFrames.get('medium');
+					Atomics.add(control.slots, Slot.PipelinesStarted, 1);
+					asks++;
+				}
+				return aheadOf.call(this, preset);
+			});
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				grown();
+				await play(runner, control, () => context.quality.preset === 'medium');
+				expect(context.quality.preset).toBe('medium');
+				expect(metAt).toBeGreaterThan(0);
+				// Medium's switch waited for a pass that built what Low met since the last one, and the
+				// content that started during the wait held it for no second pass.
+				const { ahead } = runner as unknown as { ahead: aheadModule.BuildsAhead };
+				expect(ahead.aheadFrames.get('medium')).toBeGreaterThan(metAt as number);
+				expect(asks).toBeGreaterThan(2);
+				expect(passes.size).toBe(1);
+			} finally {
+				queueSpy.mockRestore();
+				aheadSpy.mockRestore();
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		"gives each switch's wait its own count, so content between two waits gets the second its pass",
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const { prototype } = aheadModule.BuildsAhead;
+			const asked = new Set<string>();
+			const passes: string[][] = [];
+			const queuePass = prototype.queuePass;
+			const queueSpy = spyOn(prototype, 'queuePass').mockImplementation(function (
+				this: aheadModule.BuildsAhead,
+				presets,
+			) {
+				if (asked.size > 0) passes.push([...presets]);
+				queuePass.call(this, presets);
+			});
+			const aheadOf = prototype.buildsAheadOf;
+			const aheadSpy = spyOn(prototype, 'buildsAheadOf').mockImplementation(function (
+				this: aheadModule.BuildsAhead,
+				preset,
+			) {
+				// A part arrives after Medium's switch, before the climb begins to wait for High.
+				if (preset === 'high' && !asked.has('high'))
+					Atomics.add(control.slots, Slot.PipelinesStarted, 1);
+				asked.add(preset);
+				return aheadOf.call(this, preset);
+			});
+			try {
+				const { updates, stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				stopDrawing();
+				const rounds = updates.at(-1)?.check?.rounds.map((each) => each.preset);
+				expect(rounds).toEqual(['low', 'medium', 'high']);
+				// Medium's wait met nothing new. High's began after the part, so it took one pass.
+				expect([...asked]).toEqual(['medium', 'high']);
+				expect(passes).toEqual([['high']]);
+			} finally {
+				queueSpy.mockRestore();
+				aheadSpy.mockRestore();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'loads the builds ahead on a start that calibrates, first or again, and on no other start',
+		async () => {
+			/**
+			 * Whether a start at `quality` fetched the builds ahead by the end of its setup, before its
+			 * first frame, and whether it loaded them, began them and built any after play.
+			 */
+			const loads = async (quality: QualityStart) => {
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				const begun = spyOn(aheadModule.BuildsAhead.prototype, 'start');
+				const { runner, metrics, stopDrawing } = await start(
+					() => ({}),
+					{ calibrateOnCall: true },
+					{ quality, drawing: { presentedMs: 16, completedMs: 16 }, control },
+				);
+				try {
+					const early =
+						(runner as unknown as { aheadModule?: Promise<unknown> }).aheadModule !== undefined;
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					let frames = 0;
+					await play(runner, control, () => ++frames > 40);
+					const { ahead } = runner as unknown as { ahead?: aheadModule.BuildsAhead };
+					return {
+						fetched: early,
+						loaded: ahead !== undefined,
+						begun: begun.mock.calls.length,
+						built: Atomics.load(control.slots, Slot.BuildingAhead) !== 0,
+					};
+				} finally {
+					begun.mockRestore();
+					stopDrawing();
+				}
+			};
+			// The page gives no ceiling where the preset is fixed or a stored calibration chose it.
+			expect(await loads(MEDIUM)).toEqual({
+				fetched: false,
+				loaded: false,
+				begun: 0,
+				built: false,
+			});
+			expect(await loads(FIRST_RUN)).toEqual({
+				fetched: true,
+				loaded: true,
+				begun: 1,
+				built: true,
+			});
+			// A repeat visit whose stored Medium is due again, after lasting headroom or once it is
+			// old, starts at Medium with the ceiling, and builds Low and High ahead.
+			const again = await loads({
+				...MEDIUM,
+				calibrateTo: 'high',
+				checkTiming: FIRST_RUN.checkTiming,
+			});
+			expect(again).toEqual({ fetched: true, loaded: true, begun: 1, built: true });
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'begins on the game call the builds ahead that could not begin before, reading the room first',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, timedFrom: 0 };
+			let aheadFrom = 0;
+			const { runner, context, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing,
+					control,
+					answers: {
+						recordFrame: () => {
+							if (aheadFrom === 0 && Atomics.load(slots, Slot.BuildingAhead) !== 0)
+								aheadFrom = Atomics.load(slots, Slot.FramesPublished) + 1;
+							return 0;
+						},
+					},
+				},
+			);
+			const loaded = () => (runner as unknown as { ahead?: unknown }).ahead !== undefined;
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				// Without background compiles on WebGL2, the start builds nothing ahead.
+				await play(runner, control, () => ++frames > 40);
+				expect([loaded(), aheadFrom]).toEqual([false, 0]);
+				// The builds could begin later, as once a swap replaced a part that the scene missed.
+				Atomics.store(slots, Slot.WebglParallel, 1);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				expect(loaded()).toBe(true);
+				expect(aheadFrom).toBeGreaterThan(0);
+				// The frames that read the room came first, as at the start.
+				expect(drawing.timedFrom).toBeGreaterThan(0);
+				expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'reads the room first on the game call where the builds ahead loaded but could not begin',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			Atomics.store(slots, Slot.WebglParallel, 1);
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, timedFrom: 0 };
+			let aheadFrom = 0;
+			const { runner, context, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing,
+					control,
+					answers: {
+						recordFrame: () => {
+							if (aheadFrom === 0 && Atomics.load(slots, Slot.BuildingAhead) !== 0)
+								aheadFrom = Atomics.load(slots, Slot.FramesPublished) + 1;
+							return 0;
+						},
+					},
+				},
+			);
+			const inside = runner as unknown as {
+				ahead?: unknown;
+				aheadModule?: Promise<typeof aheadModule>;
+			};
+			// The module's download outlasts the start's chance to build ahead, as where the scene
+			// lost a part meanwhile.
+			let arrive = () => {};
+			inside.aheadModule = new Promise((resolve) => {
+				arrive = () => resolve(aheadModule);
+			});
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 20);
+				Atomics.store(slots, Slot.WebglParallel, 0);
+				arrive();
+				frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				expect([inside.ahead !== undefined, aheadFrom, drawing.timedFrom]).toEqual([true, 0, 0]);
+				// Once the builds can begin, the game's call reads the room before it builds ahead.
+				Atomics.store(slots, Slot.WebglParallel, 1);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				expect(aheadFrom).toBeGreaterThan(0);
+				expect(drawing.timedFrom).toBeGreaterThan(0);
+				expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'builds the heavier presets ahead again on the game call, and keeps the sky tiers until the end',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const { runner, context, calls, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 }, control },
+			);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = () =>
+				calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1]);
+			const kept = () =>
+				calls.filter((call) => call[0] === 'setKeepSkyTiers').map((call) => call[1]);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				const first = (['low', 'medium', 'low', 'high', 'low'] as const).map(morph);
+				expect(sizes()).toEqual(first);
+				// The sky tiers that the heavier presets draw stay while the calibration may come.
+				expect(kept()).toEqual([true]);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				// The game's content may have grown since, so the call builds ahead once more.
+				expect(sizes()).toEqual([
+					...first,
+					...(['medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
+				]);
+				expect(context.quality.preset).toBe('high');
+				expect(kept()).toEqual([true, false]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'builds one preset ahead at a time, so from a stall on the next only counts its switch',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			Atomics.store(slots, Slot.WebglParallel, 1);
+			const sizes: number[] = [];
+			const medium = presetSettings('medium').morphTargets;
+			const high = presetSettings('high').morphTargets;
+			let mediumAt = 0;
+			let highHeld: boolean | undefined;
+			let highAt = 0;
+			let laterHighAt = 0;
+			let hostBeforeDraw = false;
+			let beforeDraw: number | undefined;
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			try {
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							// The frame that builds Medium ahead is the one that the start records now.
+							if (size === medium && mediumAt === 0)
+								mediumAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+							// A later pass of High creates nothing new: its pipelines exist, held, and a
+							// frame that builds ahead draws nothing, so it lists no pipeline.
+							if (size === high && highAt !== 0 && laterHighAt === 0 && sizes.at(-1) !== high) {
+								laterHighAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+								Atomics.store(slots, Slot.PipelinesHeldAhead, 0);
+							}
+							// High's frame, under the hold, asks for the pipelines of its switch.
+							if (size === high && highHeld === undefined) {
+								highHeld = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
+								// The slot still holds the count of an earlier frame until High's frame
+								// draws, so a count asked for now must wait for that frame.
+								if (highHeld) {
+									Atomics.store(slots, Slot.PipelinesHeldAhead, 5);
+									// The calibration asks once the frame's step ends, before the frame draws.
+									queueMicrotask(() => {
+										hostBeforeDraw = host !== undefined;
+										beforeDraw = host?.switchPipelines?.('high');
+									});
+									highAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+								}
+							}
+							if (size !== sizes.at(-1)) sizes.push(size);
+							return 0;
+						},
+						recordFrame: () => {
+							// High's frames draw, and the thread that draws publishes the count of each.
+							const taken = Atomics.load(slots, Slot.FramesTaken);
+							if (laterHighAt === 0 && highAt !== 0 && frameReached(taken, highAt))
+								Atomics.store(slots, Slot.PipelinesHeldAhead, 12);
+							// The thread that draws counts the stall as it takes the frame after the one
+							// that built Medium ahead, as WebKit's builds hold that frame back.
+							if (
+								mediumAt !== 0 &&
+								frameReached(Atomics.load(slots, Slot.FramesTaken), mediumAt + 1)
+							)
+								Atomics.store(slots, Slot.BuildsAheadStall, 1);
+							return 0;
+						},
+					},
+				});
+				stopDrawing();
+			} finally {
+				spy.mockRestore();
+			}
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			expect(sizes).toEqual(morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']));
+			// High's frame waits for the frame after Medium's, which shows the stall, so the thread
+			// holds what it asks for, and the calibration hears how many pipelines its switch builds.
+			expect(highHeld).toBe(true);
+			expect([hostBeforeDraw, beforeDraw]).toEqual([true, undefined]);
+			expect(laterHighAt).toBeGreaterThan(highAt);
+			expect(host?.switchPipelines?.('high')).toBe(12);
+			// Medium built ahead before the stall, so no frame counted its switch.
+			expect(host?.switchPipelines?.('medium')).toBeUndefined();
+		},
+		scaledBudget(30_000),
+	);
+	it(
+		'holds what the frames of the other presets ask for once a frame stalled, on either path',
+		async () => {
+			/**
+			 * The presets in the order that their settings came, each with whether a stall was marked
+			 * as its frame came, which makes the thread that draws hold what the frame asks for.
+			 * `stalled` marks the stall from the start, as the page's stored note does; `stallAt` marks
+			 * it when the start first applies that preset's settings, as the thread that draws does
+			 * while that preset builds ahead.
+			 */
+			const presets = async (tier: Tier, stalled: boolean, stallAt?: 'medium') => {
+				const control = controlViews(createControlBuffer(false));
+				if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				const sizes: string[] = [];
+				let marked = false;
+				let keptSky = false;
+				const stallSize = stallAt && presetSettings(stallAt).morphTargets;
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							const held = Atomics.load(control.slots, Slot.BuildsAheadStall) !== 0;
+							if (size === stallSize) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+							const entry = `${size}${held ? ' held' : ''}`;
+							if (entry !== sizes.at(-1)) sizes.push(entry);
+							return 0;
+						},
+						recordFrame: () => {
+							marked ||= Atomics.load(control.slots, Slot.BuildingAhead) === 1;
+							return 0;
+						},
+						setKeepSkyTiers: (keep: number) => {
+							keptSky ||= keep !== 0;
+							return 0;
+						},
+					},
+				});
+				stopDrawing();
+				// The page sees that a pass ended, and the draw thread's watch sees it marked while it
+				// ran.
+				expect(Atomics.load(control.slots, Slot.BuildingAhead)).toBe(2);
+				expect(marked).toBe(true);
+				expect(keptSky).toBe(true);
+				return sizes;
+			};
+			/** The morph size of each entry of `list`: a preset, held where it ends in `!`. */
+			const morphs = (list: readonly string[]) =>
+				list.map((entry) => {
+					const preset = entry.replace('!', '') as 'low' | 'medium' | 'high';
+					return `${presetSettings(preset).morphTargets}${entry.endsWith('!') ? ' held' : ''}`;
+				});
+			for (const tier of ['webgpu', 'webgl2'] as const) {
+				// Without a stall the start builds Medium and High ahead first.
+				expect(await presets(tier, false)).toEqual(
+					morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+				);
+				// With a stored stall, every frame of the other presets is held, and so is every switch's
+				// frame, which builds what its frame held.
+				expect(await presets(tier, true)).toEqual(
+					morphs(['low!', 'medium!', 'low!', 'high!', 'low!', 'medium!', 'high!']),
+				);
+				// A stall while Medium builds ahead holds what High's frame asks for.
+				expect(await presets(tier, false, 'medium')).toEqual(
+					morphs(['low', 'medium', 'low!', 'high!', 'low!', 'medium!', 'high!']),
+				);
+			}
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'asks for the stall probe before the first frame, and only counts the builds ahead once it found a stall',
+		async () => {
+			/**
+			 * The presets in the order that their settings came, and the probe's slot as the first
+			 * frame recorded. `probeStalls` acts out the thread that draws, whose probe found a stall
+			 * while the first frame waited; `stored` marks the stall from the start, as the page's note
+			 * does.
+			 */
+			const presets = async (
+				probeStalls: boolean,
+				stored = false,
+				tier: 'webgpu' | 'webgl2' = 'webgpu',
+			) => {
+				const control = controlViews(createControlBuffer(false));
+				if (stored) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				const sizes: number[] = [];
+				let asked: number | undefined;
+				const reads = spyOn(PlayReading.prototype, 'take');
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							if (size !== sizes.at(-1)) sizes.push(size);
+							return 0;
+						},
+						recordFrame: () => {
+							if (asked === undefined) {
+								asked = Atomics.load(control.slots, Slot.StallProbe);
+								if (probeStalls && asked === 1) {
+									Atomics.store(control.slots, Slot.StallProbe, 2);
+									Atomics.add(control.slots, Slot.BuildsAheadStall, 1);
+								}
+							}
+							return 0;
+						},
+					},
+				});
+				stopDrawing();
+				// The reading of the room for the builds ahead, which times the GPU on every frame.
+				const readsRoom = reads.mock.calls.length > 0;
+				reads.mockRestore();
+				return { sizes, asked, readsRoom };
+			};
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			// A clean probe leaves the builds ahead, and the reading of the room for them, as they are.
+			expect(await presets(false)).toEqual({
+				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+				asked: 1,
+				readsRoom: true,
+			});
+			// After a probe that stalled, the frames of the other presets still come, and the thread
+			// that draws holds what they ask for, so they only count each preset's switch.
+			expect(await presets(true)).toEqual({
+				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+				asked: 1,
+				readsRoom: true,
+			});
+			// A stall that the page's note stored asks for no probe.
+			expect(await presets(false, true)).toEqual({
+				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
+				asked: 0,
+				readsRoom: true,
+			});
+			// WebGL2 asks too, since only the thread that draws knows whether its programs compile in
+			// the background, and there it times nothing without that. Without parallel compiles,
+			// nothing builds ahead.
+			expect(await presets(false, false, 'webgl2')).toEqual({
+				sizes: morphs(['low', 'medium', 'high']),
+				asked: 1,
+				readsRoom: false,
+			});
+		},
+		scaledBudget(30_000),
+	);
+
+	it('holds each frame whose passes change, a frame that builds ahead too, so the next drawn frame waits', async () => {
+		// Every frame finds new passes, as the frames that give add-on features another preset's
+		// settings do, and as a frame does where the sketch turns an effect on or off. The thread
+		// that draws carries the hold of a frame that builds ahead, which draws nothing, to the next
+		// frame that draws, and waits there only for the pipelines that frame draws with.
+		const passes = spyOn(Render.prototype, 'takeNewPipelines').mockReturnValue(true);
+		try {
+			const control = controlViews(createControlBuffer(false));
+			const running = presetSettings('low').morphTargets;
+			let size = running;
+			const ahead: number[] = [];
+			const held = new Set<number>();
+			const { stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+				answers: {
+					setMorphTargets: (next: number) => {
+						size = next;
+						return 0;
+					},
+					recordFrame: (frame: number) => {
+						held.add(Atomics.load(control.slots, Slot.PipelineHold));
+						if (size !== running && Atomics.load(control.slots, Slot.BuildingAhead) === 1)
+							ahead.push(frame);
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			held.add(Atomics.load(control.slots, Slot.PipelineHold));
+			expect(ahead.length).toBeGreaterThan(0);
+			expect(ahead.filter((frame) => !held.has(frame))).toEqual([]);
+			// The frames that draw the running preset hold for the passes that they found as well.
+			expect(held.size).toBeGreaterThan(ahead.length + 2);
+		} finally {
+			passes.mockRestore();
+		}
+	});
+
+	it('builds nothing ahead on WebGL2 without background compiles', async () => {
+		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+		const { calls, stopDrawing } = await start(() => ({}), undefined, {
+			quality: FIRST_RUN,
+			drawing,
+		});
+		stopDrawing();
+		const sizes = calls
+			.filter((call) => call[0] === 'setMorphTargets')
+			.map((call) => call[1])
+			.filter((size, at, all) => size !== all[at - 1]);
+		expect(sizes).toEqual(
+			(['low', 'medium', 'high'] as const).map((preset) => presetSettings(preset).morphTargets),
+		);
+	});
+
+	it('starts the target at the refresh rate read before the calibration, which its load cannot lower', async () => {
 		// A GPU that falls behind slows the frame callbacks, which then read as a slower display.
 		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-			quality: { ...MEDIUM, check: 'before-play' },
+			quality: { ...MEDIUM, calibrateTo: 'medium' },
 			drawing: { presentedMs: 16, completedMs: 16.5, refreshHz: 90, loadedHz: 45 },
 		});
 		stopDrawing();
@@ -5279,7 +7119,7 @@ describe('SketchRunner and quality presets', () => {
 
 	it('asks for no more than the highest target that the page and ?fps= allow', async () => {
 		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-			quality: { ...MEDIUM, check: 'before-play' },
+			quality: { ...MEDIUM, calibrateTo: 'medium' },
 			maxTargetFps: 30,
 			drawing: { presentedMs: 1000 / 30, completedMs: 1000 / 30 },
 		});
@@ -5319,6 +7159,55 @@ describe('SketchRunner and quality presets', () => {
 		}
 		return time;
 	};
+
+	it(
+		"builds nothing ahead before the room's reading ends, for a game's call during the reading",
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			let aheadFrom = 0;
+			const drawing: FakeDrawing = {
+				presentedMs: 16,
+				completedMs: 16,
+				gpuDelayMs: 4,
+				timedFrom: 0,
+			};
+			const { runner, context, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+					drawing,
+					control,
+					answers: {
+						recordFrame: () => {
+							if (aheadFrom === 0 && Atomics.load(control.slots, Slot.BuildingAhead) !== 0)
+								aheadFrom = Atomics.load(control.slots, Slot.FramesPublished) + 1;
+							return 0;
+						},
+					},
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				// The game calls for the calibration a few frames into the reading of the room.
+				await play(runner, control, () => (drawing.timedFrom ?? 0) > 0);
+				let frames = 0;
+				await play(runner, control, () => ++frames > 3);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				expect(ended).toBe(true);
+				expect(aheadFrom).toBeGreaterThan(0);
+				expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(20_000),
+	);
 
 	/** What the core answers while `failing` says so: each frame fails for engine memory, while textures wait. */
 	const memoryFull = (failing: () => boolean): GlueAnswers => ({
@@ -5857,101 +7746,6 @@ describe('SketchRunner and quality presets', () => {
 			scaledBudget(10_000),
 		);
 
-	for (const when of [
-		'while the check waits for the scene',
-		'while the check measures',
-		'while the check measures, and the page then stops the engine',
-	] as const)
-		it(
-			`fails the texture, group and built signals at once for a texture stall ${when}, and the settled signal once the preset check during play has ended`,
-			async () => {
-				const heard: string[] = [];
-				const error = spyOn(console, 'error').mockImplementation(() => {});
-				const waits = when === 'while the check waits for the scene';
-				const stops = when.endsWith('stops the engine');
-				// Work that keeps the scene from settling, as a later stage that still loads does.
-				const busy = Promise.withResolvers<void>();
-				let failing = false;
-				const updates: QualityUpdate[] = [];
-				const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
-				const { runner, control, metrics, context, stopDrawing } = await start(
-					(ctx) => {
-						if (waits) ctx.engine.settleAfter(busy.promise);
-						return {};
-					},
-					undefined,
-					{
-						// The check would wait for a busy scene for longer than the test runs, and its
-						// window outlasts the frames that the stall needs.
-						quality: {
-							...MEDIUM,
-							check: 'during-play',
-							checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000, windowMs: 3000 },
-						},
-						drawing: { presentedMs: 16, completedMs: 16 },
-						answers: memoryFull(() => failing),
-						built: () => {
-							heard.push('built');
-							// The check measures by now, so the stall comes while it does. The textures that
-							// wait keep the scene from settling, as the work stands in for here.
-							context?.engine.settleAfter(busy.promise);
-							failing = true;
-						},
-						settled: () => heard.push('settled'),
-						stall: () => heard.push(`stall ${at()} the check`),
-						settledFailed: () => heard.push(`settled fails ${at()} the check`),
-						updates,
-					},
-				);
-				try {
-					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-					failing = waits;
-					let stalledAt = -1;
-					let failedAt = -1;
-					const stalled = () => heard.some((line) => line.startsWith('stall'));
-					await play(
-						runner,
-						control,
-						() => (stops ? stalled() : heard.some((line) => line.startsWith('settled'))),
-						{
-							stepMs: () => (failing ? 250 : 16),
-							stepped: (frames) => {
-								if (stalledAt < 0 && stalled()) stalledAt = frames;
-								if (failedAt < 0 && heard.some((line) => line.startsWith('settled')))
-									failedAt = frames;
-							},
-						},
-					);
-					if (stops) {
-						// The stop clears the running flag at its start, so the check ends without a report,
-						// and nothing reports after it.
-						Atomics.store(control.slots, Slot.Running, 0);
-						let frames = 0;
-						await play(runner, control, () => ++frames > 20, { from: 120_000, stepMs: () => 250 });
-						await new Promise((resolve) => setTimeout(resolve, 20));
-					}
-					// The page hears of the stall at once, and only the settled signal waits for the check.
-					expect(heard).toEqual([
-						...(waits ? [] : ['built']),
-						'stall before the check',
-						...(stops ? [] : ['settled fails after the check']),
-					]);
-					const check = updates.find((update) => update.checked)?.check;
-					if (waits) {
-						// A check that waits for a scene which can never settle ends at the stall, before
-						// it measures, so the settled signal fails at once too.
-						expect(check).toBeUndefined();
-						expect(failedAt - stalledAt).toBeLessThanOrEqual(5);
-					} else if (!stops) expect(check?.rounds.length).toBeGreaterThan(0);
-				} finally {
-					error.mockRestore();
-					busy.resolve();
-					stopDrawing();
-				}
-			},
-			scaledBudget(10_000),
-		);
-
 	it(
 		'ends a calibration during play at the preset that the player picks',
 		async () => {
@@ -6066,18 +7860,136 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"reads an unread display's rate from frames that draw nothing, before the scene can slow it",
+		'measures against the full rate before play, where the loading screen can hold the display slow',
 		async () => {
-			// The display saves power at 30 Hz, and the scene alone would read as a slow GPU.
+			// The display runs at 30 Hz behind the loading screen, as both the frames that draw nothing
+			// and the page read it.
 			const { updates, stopDrawing } = await start(() => ({}), undefined, {
 				quality: FIRST_RUN,
-				drawing: { presentedMs: 33, completedMs: 33, emptyHz: 30 },
+				drawing: { presentedMs: 33, completedMs: 10, emptyHz: 30, pageHz: 30 },
 			});
 			stopDrawing();
 			expect(updates.at(-1)?.checked).toBe(true);
-			expect(updates.at(-1)?.check).toMatchObject({ targetFps: 30, rounds: [], endedAt: 'low' });
+			const check = updates.at(-1)?.check;
+			expect(check?.targetFps).toBe(60);
+			expect(check?.rounds.length).toBeGreaterThan(0);
 		},
 		scaledBudget(10_000),
+	);
+
+	it(
+		"takes the page's display reading in a call during play, and starts the governor at its target",
+		async () => {
+			/** The target of a calibration that the game calls during play, then the governor's. */
+			const called = async (drawing: FakeDrawing) => {
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					() => ({}),
+					{ calibrateOnCall: true },
+					{ quality: FIRST_RUN, drawing },
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					let frames = 0;
+					await play(runner, control, () => ++frames > 10);
+					let ended = false;
+					void context.quality.calibrate().then(() => {
+						ended = true;
+					});
+					await play(runner, control, () => ended);
+					const loop = (runner as unknown as { governorLoop: { targetHz: Float64Array } })
+						.governorLoop;
+					return [updates.at(-1)?.check?.targetFps, loop.targetHz[0]];
+				} finally {
+					stopDrawing();
+				}
+			};
+			// The GPU holds the meter's callbacks to 30 a second, and the page reads the display's 60.
+			expect(await called({ presentedMs: 33, completedMs: 33, refreshHz: 30, pageHz: 60 })).toEqual(
+				[60, 60],
+			);
+			// A display that saves power at 30 Hz, where the GPU keeps up with it but not with 60.
+			expect(await called({ presentedMs: 33, completedMs: 20, refreshHz: 30, pageHz: 30 })).toEqual(
+				[30, 30],
+			);
+		},
+		scaledBudget(20_000),
+	);
+
+	it(
+		'measures against the full rate in a calibration that starts once named work ends, as behind a loading screen',
+		async () => {
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			// The display runs at 30 Hz, as the page reads it, and the GPU keeps up with 30 but not 60.
+			const { runner, control, updates, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 33, completedMs: 20, refreshHz: 30, pageHz: 30 },
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 10);
+				grown();
+				await play(runner, control, () => updates.some((update) => update.checked));
+				expect(updates.find((update) => update.checked)?.check?.targetFps).toBe(60);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(20_000),
+	);
+
+	it(
+		"counts a round's CPU work across the threads that run the sketch's step and the draw",
+		async () => {
+			/** The first round's CPU work, where the sketch's step takes 6 ms and the draw 6 ms. */
+			const cpuMs = async (threads: SketchCore['threads']) => {
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					() => ({
+						onUpdate: () => {
+							const until = performance.now() + 6;
+							while (performance.now() < until);
+						},
+					}),
+					{ calibrateOnCall: true },
+					{
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16, drawMs: 6 },
+						threads,
+					},
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					let ended = false;
+					void context.quality.calibrate().then(() => {
+						ended = true;
+					});
+					await play(runner, control, () => ended);
+					return updates.at(-1)?.check?.rounds[0]?.cpuMs ?? 0;
+				} finally {
+					stopDrawing();
+				}
+			};
+			// One thread runs both, so their times add up.
+			expect(await cpuMs([['sketch-worker', [Role.Sketch, Role.Render]]])).toBeGreaterThan(11);
+			// Each runs on its own thread, so the larger counts.
+			expect(
+				await cpuMs([
+					['sketch-worker', [Role.Sketch]],
+					['render-worker', [Role.Render]],
+				]),
+			).toBeLessThan(10);
+		},
+		scaledBudget(30_000),
 	);
 
 	it('calibrates nothing when the page checks no first run', async () => {
@@ -6090,175 +8002,6 @@ describe('SketchRunner and quality presets', () => {
 		await context.quality.calibrate();
 		expect(updates.some((update) => update.checked)).toBe(false);
 	});
-
-	it(
-		'checks the preset during play: the setup resolves first, and the sketch plays while the check measures',
-		async () => {
-			const { runner, control, updates, log, stopDrawing } = await start(
-				(_, log) => ({ onUpdate: () => log.push('update') }),
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 16.5 },
-				},
-			);
-			try {
-				// The setup resolves before the check has measured, and before any frame of play.
-				expect(runner.started).toBe(true);
-				expect(updates.some((update) => update.checked)).toBe(false);
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				expect(ended()).toBe(true);
-				// The sketch's update ran in the frames that the check measured.
-				expect(log.filter((line) => line === 'update').length).toBeGreaterThan(10);
-				const last = updates.at(-1);
-				expect(last?.checked).toBe(true);
-				expect(last?.check?.from).toBe('medium');
-				expect(last?.check?.rounds).toEqual([
-					{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 },
-				]);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		'lowers the preset during play, and the sketch hears of it in a frame of play',
-		async () => {
-			const heard: string[] = [];
-			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
-			// The lower preset draws faster here, so its step gains enough to keep.
-			drawing.onPreset = (preset) => {
-				if (preset === 'low') drawing.completedMs = 16;
-			};
-			const { runner, control, context, updates, stopDrawing } = await start(
-				({ quality }) => {
-					quality.onChange(() => heard.push(quality.preset));
-					return {};
-				},
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing,
-				},
-			);
-			try {
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				expect(context.quality.preset).toBe('low');
-				expect(heard).toContain('low');
-				expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
-					'medium',
-					'low',
-				]);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		"goes on from the rounds that an earlier start's check measured before it ended",
-		async () => {
-			const earlier = {
-				from: 'medium',
-				targetFps: 60,
-				rounds: [{ preset: 'medium', presentedFps: 62.5, completedFps: 25 }],
-				reused: true,
-			} as const;
-			const { runner, control, context, updates, stopDrawing } = await start(
-				() => ({}),
-				undefined,
-				{
-					quality: {
-						...MEDIUM,
-						preset: 'low',
-						settings: checkedSettings('medium', 'low'),
-						check: 'during-play',
-						resume: { ...earlier, rounds: [...earlier.rounds] },
-					},
-					drawing: { presentedMs: 16, completedMs: 40 },
-				},
-			);
-			try {
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				expect(context.quality.preset).toBe('low');
-				const check = updates.at(-1)?.check;
-				expect(check?.from).toBe('medium');
-				expect(check?.reused).toBe(false);
-				expect(check?.rounds.map((round) => [round.preset, round.completedFps])).toEqual([
-					['medium', 25],
-					['low', 25],
-				]);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		'holds the governor until the check during play ends',
-		async () => {
-			const judged = spyOn(GovernorLoop.prototype, 'frame');
-			try {
-				const { runner, control, updates, stopDrawing } = await start(() => ({}), undefined, {
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 16.5 },
-				});
-				try {
-					let callsAtEnd = -1;
-					const ended = () => {
-						if (callsAtEnd < 0 && updates.some((update) => update.checked))
-							callsAtEnd = judged.mock.calls.length;
-						return callsAtEnd >= 0;
-					};
-					await play(runner, control, ended);
-					expect(callsAtEnd).toBe(0);
-					await play(runner, control, () => judged.mock.calls.length > 0);
-					expect(judged.mock.calls.length).toBeGreaterThan(0);
-				} finally {
-					stopDrawing();
-				}
-			} finally {
-				judged.mockRestore();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		'ends the check during play with no result when the sketch picks its own preset',
-		async () => {
-			const { runner, control, context, updates, stopDrawing } = await start(
-				({ quality, time }) => ({
-					onUpdate: () => {
-						if (time.frame === 3) void quality.setPreset('high');
-					},
-				}),
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 40 },
-				},
-			);
-			try {
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				const last = updates.at(-1);
-				expect(last?.checked).toBe(true);
-				expect(last?.check).toBeUndefined();
-				expect(context.quality.preset).toBe('high');
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
 });
 
 describe('the held frames that draw', () => {
@@ -6831,7 +8574,7 @@ describe("SketchRunner and a software start's worker reservation", () => {
 				undefined,
 				{
 					device: { softwareRenderer: true },
-					quality: { ...MEDIUM, check: 'before-play' },
+					quality: { ...MEDIUM, calibrateTo: 'medium' },
 					drawing: { presentedMs: 16, completedMs: 16 },
 				},
 			);

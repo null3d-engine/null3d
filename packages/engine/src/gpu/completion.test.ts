@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
 	createMetricsBuffer,
+	FrameRecorder,
+	RefreshRate,
+	RingFrames,
 	RingSums,
 	Role,
 	SUM_BUSY_MS,
@@ -13,9 +16,22 @@ import { FenceCompletion, QueueCompletion } from './completion';
 /** The time that `performance.now` gives, which the tests move. */
 let now = 0;
 
+/** The timers that the code under test set, with when each is due, which the tests run. */
+let timers: { run: () => void; at: number; id: number }[] = [];
+let timerIds = 0;
+
 beforeEach(() => {
 	now = 0;
+	timers = [];
 	spyOn(performance, 'now').mockImplementation(() => now);
+	spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms: number) => {
+		timers.push({ run, at: now + ms, id: ++timerIds });
+		return timerIds;
+	}) as unknown as typeof setTimeout);
+	spyOn(globalThis, 'clearTimeout').mockImplementation(((id: number) => {
+		const index = timers.findIndex((timer) => timer.id === id);
+		if (index >= 0) timers.splice(index, 1);
+	}) as unknown as typeof clearTimeout);
 });
 
 afterEach(() => mock.restore());
@@ -95,6 +111,185 @@ describe('the WebGL2 completion tracker', () => {
 		expect(sums.sums[SUM_BUSY_MS]).toBe(80);
 		expect(sums.sums[SUM_LONGEST_BUSY_MS]).toBe(45);
 		expect(sums.sums[SUM_INTERVAL_MS]).toBe(20);
+	});
+
+	it('records a frame that the GPU finishes early at the first of the stepped checks to find it', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		completions.afterSubmit(1);
+		// The first submit has no submit before it to time the early checks from.
+		expect(timers).toHaveLength(0);
+		now = 4;
+		finish(1);
+		now = 20;
+		expect(completions.unfinished()).toBe(0);
+		completions.afterSubmit(2);
+		// The checks step by a tenth of the 20 ms since the previous submit, all set by the submit.
+		const run = () => {
+			const timer = timers.shift() as { run: () => void; at: number };
+			now = timer.at;
+			timer.run();
+		};
+		expect(timers.map((timer) => timer.at)).toEqual([22, 24, 26, 28, 30, 32]);
+		run();
+		expect(records.step()).toBe(false);
+		expect(timers.map((timer) => timer.at)).toEqual([24, 26, 28, 30, 32]);
+		run();
+		expect(records.step()).toBe(false);
+		now = 25;
+		finish(1);
+		run();
+		expect(records.step()).toBe(true);
+		// The frame finished 5 ms after its submit. The third check found it 6 ms after, under the
+		// 60 per cent of the frame at which play shows headroom, where the next callback would have
+		// found it a whole frame after. With every fence signaled, the checks that still wait end.
+		expect([records.frame, records.busyUs]).toEqual([2, 6000]);
+		expect(timers).toHaveLength(0);
+	});
+
+	it('stops the early checks at six tenths of the frame while the GPU works on', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		completions.afterSubmit(1);
+		now = 10;
+		completions.afterSubmit(2);
+		const ran: number[] = [];
+		// A fixed bound, well past six, so checks that never stop fail the test rather than hang it.
+		for (let k = 0; k < 20 && timers.length > 0; k++) {
+			const timer = timers.shift() as { run: () => void; at: number };
+			now = timer.at;
+			ran.push(now);
+			timer.run();
+		}
+		expect(ran).toEqual([11, 12, 13, 14, 15, 16]);
+		expect(records.step()).toBe(false);
+		// Each submit sets its own checks, and those of the submit before it that still wait end.
+		const due = () => timers.map((timer) => Math.round(timer.at * 10) / 10);
+		now = 20;
+		completions.afterSubmit(3);
+		expect(due()).toEqual([21, 22, 23, 24, 25, 26]);
+		now = 21;
+		completions.afterSubmit(4);
+		expect(due()).toEqual([21.1, 21.2, 21.3, 21.4, 21.5, 21.6]);
+	});
+
+	it('finds a frame that finishes just inside the line, though timers run late and chains wait longer', () => {
+		// As in a browser, each timer runs a little late, and a timer that a chain of more than five
+		// timers set waits 4 ms at least. Checks that each set the next would add the delays up and
+		// reach the sixth step at the chain's wait, well past the line.
+		const lateMs = 0.2;
+		let level = 0;
+		spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms: number) => {
+			const nested = level + 1;
+			const wait = nested > 5 && ms < 4 ? 4 : ms;
+			const at = now + wait + lateMs;
+			const id = ++timerIds;
+			timers.push({
+				run: () => {
+					level = nested;
+					run();
+					level = 0;
+				},
+				at,
+				id,
+			});
+			return id;
+		}) as unknown as typeof setTimeout);
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		const gap = 1000 / 60;
+		completions.afterSubmit(1);
+		now = 1;
+		finish(1);
+		now = gap;
+		expect(completions.unfinished()).toBe(0);
+		completions.afterSubmit(2);
+		// The GPU finishes the frame at 96 per cent of the line, six tenths of the gap.
+		const finishedAt = now + 0.96 * 0.6 * gap;
+		let signaled = false;
+		let found = false;
+		for (let k = 0; k < 20 && timers.length > 0 && !found; k++) {
+			timers.sort((a, b) => a.at - b.at);
+			const timer = timers.shift() as { run: () => void; at: number };
+			now = timer.at;
+			if (!signaled && now >= finishedAt) {
+				finish(1);
+				signaled = true;
+			}
+			timer.run();
+			found = records.step();
+		}
+		expect([found, records.frame]).toEqual([true, 2]);
+		// Found by the last check, a timer's delay after the line, and inside the next step.
+		const readMs = records.busyUs / 1000;
+		expect(readMs).toBeGreaterThanOrEqual(finishedAt - gap);
+		expect(readMs).toBeLessThan(0.7 * gap);
+	});
+
+	it('never records a finish before the real one, whatever the GPU takes and the timers wait', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		const callbackMs = 1000 / 60;
+		const submitted: number[] = [];
+		const finished: number[] = [];
+		let signaled = 0;
+		let seed = 7;
+		/** A number from 0 to 1 that repeats from run to run. */
+		const next = () => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed / 2147483648;
+		};
+		/** The GPU signals the fence of each frame that it finished by now. */
+		const signal = () => {
+			let count = 0;
+			while (signaled + count < finished.length && (finished[signaled + count] as number) <= now)
+				count++;
+			finish(count);
+			signaled += count;
+		};
+		let checked = 0;
+		let early = 0;
+		const read = () => {
+			while (records.step()) {
+				const real =
+					(finished[records.frame - 1] as number) - (submitted[records.frame - 1] as number);
+				expect(records.busyUs).toBeGreaterThanOrEqual(Math.round(real * 1000));
+				checked++;
+				if (records.busyUs < 0.6 * callbackMs * 1000) early++;
+			}
+		};
+		for (let callback = 1; callback <= 60 * 20; callback++) {
+			const at = callback * callbackMs;
+			// The early checks due before this callback run first, each up to 10 ms late.
+			timers.sort((a, b) => a.at - b.at);
+			while (timers.length > 0 && (timers[0]?.at as number) <= at) {
+				const timer = timers.shift() as { run: () => void; at: number };
+				now = Math.min(at, timer.at + 10 * next());
+				signal();
+				timer.run();
+			}
+			now = at;
+			signal();
+			if (completions.unfinished() < 2) {
+				submitted.push(now);
+				const start = Math.max(now, finished.at(-1) ?? 0);
+				finished.push(start + 1 + 39 * next());
+				completions.afterSubmit(submitted.length);
+			}
+			read();
+		}
+		expect(checked).toBeGreaterThan(500);
+		// Frames that the GPU finished early, and whose check ran on time, record a time under the
+		// headroom mark.
+		expect(early).toBeGreaterThan(10);
 	});
 
 	it('gives up a frame the GPU has not finished after a second, so drawing goes on', () => {
@@ -472,5 +667,183 @@ describe('the frame windows that the quality governor reads', () => {
 			expect(window.completed).toBeGreaterThan(0);
 			expect(window.mostInFlight).toBeLessThanOrEqual(2);
 		}
+	});
+});
+
+/** A WebGL2 context whose fences signal the set times after each was made, in turn. */
+function timedFences(delaysMs: readonly number[]) {
+	let made = 0;
+	const gl = {
+		SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+		SYNC_STATUS: 0x9114,
+		SIGNALED,
+		fenceSync: () => ({ due: now + (delaysMs[made++ % delaysMs.length] as number) }),
+		flush() {},
+		getSyncParameter: (fence: { due: number }) => (now >= fence.due ? SIGNALED : UNSIGNALED),
+		deleteSync() {},
+	};
+	return gl as unknown as WebGL2RenderingContext;
+}
+
+/** A WebGPU queue whose reports of finished work come the set times after each ask, in turn. */
+function timedQueue(delaysMs: readonly number[]) {
+	let asked = 0;
+	const waiting: { due: number; resolve: () => void }[] = [];
+	const queue = {
+		onSubmittedWorkDone: () =>
+			new Promise<void>((resolve) => {
+				waiting.push({ due: now + (delaysMs[asked++ % delaysMs.length] as number), resolve });
+			}),
+	};
+	/** Settles the reports that are due. */
+	const release = () => {
+		for (let k = waiting.length - 1; k >= 0; k--) {
+			const report = waiting[k];
+			if (report && now >= report.due) {
+				waiting.splice(k, 1);
+				report.resolve();
+			}
+		}
+	};
+	return { queue: queue as unknown as GPUQueue, release, asked: () => asked };
+}
+
+/** A wait between attempts at a measure of the report delay. */
+const pause = async () => {
+	now += 250;
+};
+
+describe('the report delay', () => {
+	it('times empty work on WebGPU on an idle thread, and publishes the least time', async () => {
+		const { queue, release } = timedQueue([4, 2.5, 3, 6, 2.8]);
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new QueueCompletion(queue, metrics);
+		let empties = 0;
+		const next = async () => {
+			now += 0.25;
+			release();
+		};
+		expect(await completions.measureReport(() => empties++, next, pause)).toBe(2.5);
+		expect([empties, new RefreshRate(metrics).reportMs]).toEqual([5, 2.5]);
+	});
+
+	it('counts no measure during which a frame was submitted', async () => {
+		const { queue, release, asked } = timedQueue([4, 2, 9, 3, 3.5, 5]);
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new QueueCompletion(queue, metrics);
+		const next = async () => {
+			// A frame comes while the second measure waits behind nothing but its own empty work.
+			if (asked() === 2) completions.afterSubmit(1);
+			now += 0.25;
+			release();
+		};
+		const settles = async () => {
+			await pause();
+			release();
+		};
+		expect(await completions.measureReport(() => {}, next, settles)).toBe(3);
+	});
+
+	it('counts no measure that another task of a busy start-up held, on either path', async () => {
+		// Each hop of the first five attempts waits behind a task that holds the thread for 40 ms.
+		const busy = (made: () => number) => (made() <= 5 ? 40 : 0);
+		const gpu = timedQueue([2.5]);
+		const metrics = createMetricsBuffer(false, 0);
+		const queued = new QueueCompletion(gpu.queue, metrics);
+		const hop = async () => {
+			now += 0.25 + busy(gpu.asked);
+			gpu.release();
+		};
+		expect(await queued.measureReport(() => {}, hop, pause)).toBe(2.5);
+		let fences = 0;
+		const gl = timedFences([2]);
+		const sync = gl.fenceSync.bind(gl);
+		gl.fenceSync = (...args) => {
+			fences++;
+			return sync(...args);
+		};
+		const fenced = new FenceCompletion(gl, createMetricsBuffer(false, 0));
+		const next = async () => {
+			now += 0.25 + busy(() => fences);
+		};
+		expect(await fenced.measureReport(next, pause)).toBeCloseTo(2, 5);
+		// A thread busy at every attempt publishes no delay, and the readers take none from a frame.
+		const always = timedQueue([2.5]);
+		const none = createMetricsBuffer(false, 0);
+		const held = async () => {
+			now += 40;
+			always.release();
+		};
+		expect(
+			await new QueueCompletion(always.queue, none).measureReport(() => {}, held, pause),
+		).toBeUndefined();
+		expect(new RefreshRate(none).reportMs).toBe(0);
+	});
+
+	it('keeps the delay no longer than the least delay of a real frame', async () => {
+		// A frame that finished before the measure bounds it.
+		const early = createMetricsBuffer(false, 0);
+		const first = new FenceCompletion(timedFences([1.5, 3, 3, 3, 3, 3]), early);
+		first.afterSubmit(1);
+		now += 1.6;
+		first.unfinished();
+		const hop = async () => {
+			now += 0.25;
+		};
+		expect(await first.measureReport(hop, pause)).toBeCloseTo(1.6, 5);
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new FenceCompletion(timedFences([3, 3, 3, 3, 3, 1.5]), metrics);
+		const next = async () => {
+			now += 0.25;
+		};
+		expect(await completions.measureReport(next, pause)).toBeCloseTo(3, 5);
+		// The news of this frame's finish came 1.6 ms after its submit, so the news takes no longer.
+		completions.afterSubmit(1);
+		now += 1.6;
+		completions.unfinished();
+		expect(new RefreshRate(metrics).reportMs).toBeCloseTo(1.6, 5);
+		// A real frame faster than a later measure bounds that measure too.
+		const later = new FenceCompletion(timedFences([4]), metrics);
+		expect(await later.measureReport(next, pause)).toBeCloseTo(1.6, 5);
+	});
+
+	it('times a fence after no work on WebGL2, and offsets the early checks by it within its share', async () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const completions = new FenceCompletion(timedFences([3, 2, 2.5, 4, 2.2]), metrics);
+		const next = async () => {
+			now += 0.25;
+		};
+		expect(await completions.measureReport(next, pause)).toBeCloseTo(2, 5);
+		expect(new RefreshRate(metrics).reportMs).toBeCloseTo(2, 5);
+		const due = () => timers.map((timer) => Math.round((timer.at - now) * 10) / 10);
+		completions.afterSubmit(1);
+		now += 30;
+		timers = [];
+		completions.afterSubmit(2);
+		expect(due()).toEqual([5, 8, 11, 14, 17, 20]);
+		// A report delay past a tenth of the time between submits waits that tenth only.
+		new FrameRecorder(metrics, Role.Completion).setReportMs(4);
+		now += 30;
+		timers = [];
+		completions.afterSubmit(3);
+		expect(due()).toEqual([6, 9, 12, 15, 18, 21]);
+	});
+
+	it('keeps the least delay that any renderer published, as a later one can measure behind frames', async () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const first = new FenceCompletion(timedFences([2]), metrics);
+		const next = async () => {
+			now += 0.25;
+		};
+		await first.measureReport(next, pause);
+		const later = new FenceCompletion(timedFences([5]), metrics);
+		expect(await later.measureReport(next, pause)).toBeCloseTo(2, 5);
+		expect(new RefreshRate(metrics).reportMs).toBeCloseTo(2, 5);
+		// A fence that never signals within the limit counts for nothing.
+		const none = new FenceCompletion(
+			timedFences([Number.POSITIVE_INFINITY]),
+			createMetricsBuffer(false, 0),
+		);
+		expect(await none.measureReport(next, pause)).toBeUndefined();
 	});
 });
