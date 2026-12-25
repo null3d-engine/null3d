@@ -668,6 +668,55 @@ test('a copy that a slow line kept from loading gets a further copy, and one tha
 	}
 });
 
+test("a silent copy has longer than Safari's own limit of a minute, and 90 seconds at most", async () => {
+	const timers = heldTimers();
+	const clock = heldClock();
+	try {
+		const first = fakeWorker();
+		const second = fakeWorker();
+		const { events } = unwatched();
+		const engineWorker = new EngineWorker(
+			first.worker,
+			'render',
+			SCRIPT,
+			events,
+			() => second.worker,
+		);
+		const settled = engineWorker.ready().then(
+			() => 'ready',
+			(error: Error) => error.message,
+		);
+		// The core's last byte arrives as the copy starts.
+		heardBytes();
+		first.loadFailure();
+		clock.pass(89_000);
+		timers.fire();
+		expect(await Promise.race([settled, Promise.resolve('waiting')])).toBe('waiting');
+		clock.pass(1000);
+		timers.fire();
+		expect(await settled).toContain('a second copy sent nothing within 90 s');
+	} finally {
+		clock.restore();
+		timers.restore();
+	}
+});
+
+test('a load failure that arrives after the worker was stopped starts no copy', () => {
+	const first = fakeWorker();
+	const { events, failures, restarts } = unwatched();
+	let copies = 0;
+	const engineWorker = new EngineWorker(first.worker, 'render', SCRIPT, events, () => {
+		copies++;
+		return fakeWorker().worker;
+	});
+	void engineWorker.ready().catch(() => {});
+	engineWorker.terminate();
+	first.loadFailure();
+	expect(copies).toBe(0);
+	expect(restarts).toEqual([]);
+	expect(failures).toEqual([]);
+});
+
 test('a reply from the copy ends the wait for it', () => {
 	const timers = heldTimers();
 	try {

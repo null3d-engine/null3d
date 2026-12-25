@@ -2218,6 +2218,9 @@ export class EngineWorker {
 	/** Stops the worker, and fails each request that still waits for its answer. */
 	terminate(): void {
 		this.heardReply();
+		// A late load failure would start a copy that nothing stops.
+		this.unwatch?.();
+		this.unwatch = undefined;
 		this.worker.terminate();
 		this.failWaiting(new Error('the engine stopped'));
 		const waiters = this.inspectWaiters;
