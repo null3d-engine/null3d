@@ -1436,6 +1436,15 @@ pub fn record_frame(
     failed
 }
 
+/// Records a frame that only uploads textures. `apart` is 1 where the frames around it never draw.
+#[wasm_bindgen(js_name = recordLoads)]
+pub fn record_loads(frame: u32, apart: u32) -> u32 {
+    with_engine(|e| match e.renderer.record_loads(frame, apart != 0) {
+        Ok(()) => 0,
+        Err(error) => record_failure(error),
+    })
+}
+
 /// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
 fn record_whole_frame(
     frame: u32,
@@ -3963,6 +3972,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::MAX_ANISOTROPY => f64::from(textures.max_anisotropy()),
             texture_stat::MEMORY_BUDGET => bytes(textures.memory_budget()),
             texture_stat::MEMORY_FLOOR => bytes(textures.memory_floor()),
+            texture_stat::WAITING_BYTES => bytes(textures.waiting_bytes()),
             texture_stat::DROPPED_LEVELS => match textures.dropped_levels(handle) {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),

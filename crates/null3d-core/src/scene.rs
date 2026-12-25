@@ -138,7 +138,7 @@ use crate::layers::DEFAULT_LAYERS;
 use crate::math::{self, Affine, Affine64, IDENTITY_ROTATION, IDENTITY64};
 use crate::memory::{MemoryRegister, MemoryUse, area, vec_bytes};
 use crate::shared::SharedMut;
-use crate::world::{HIDDEN_RADIUS, UNBOUNDED_RADIUS, WorldArrays, WorldPtrs};
+use crate::world::{HIDDEN_RADIUS, UNBOUNDED_RADIUS, WorldArrays, WorldPtrs, free_retired};
 
 /// Bits of an object's flags word.
 pub mod flags {
@@ -1303,17 +1303,7 @@ impl SceneStorage {
             return;
         }
         let gap = frame != crate::frames::next_frame(self.frame);
-        if !self.retired.is_empty() {
-            self.retired.retain_mut(|(free_at, buffers)| {
-                let keep = crate::frames::frame_after(*free_at, frame);
-                if !keep {
-                    // A reader that still held these rows would now draw nothing, which the
-                    // object growth browser test sees, instead of rows that look right.
-                    buffers.iter_mut().for_each(WorldArrays::hide_all);
-                }
-                keep
-            });
-        }
+        free_retired(&mut self.retired, frame);
         if gap {
             // The other buffer may have missed changes, so rebuild both from scratch.
             for (d, c) in self.dirty.words_mut().iter_mut().zip(self.created.words()) {
