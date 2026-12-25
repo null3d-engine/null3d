@@ -435,23 +435,26 @@ Each lit material's shader holds the code of every kind of light, and the phone 
 const engine = await createEngine({
 	canvas,
 	sketch,
-	leaveOut: ['area_lights', 'environment', 'screen_light', 'shadow_catcher'],
+	leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 });
 ```
 
 | Name | What the scene then cannot use |
 | --- | --- |
+| `'local_lights'` | Point and spot lights, those of glTF files among them |
 | `'area_lights'` | Rectangular area lights and tube lights |
-| `'environment'` | The environment's light, reflection probes and light probe grids |
-| `'screen_light'` | Ambient occlusion, screen-space reflections, contact shadows and bounce light |
+| `'environment'` | The environment's light |
+| `'probes'` | Reflection probes and light probe grids |
+| `'screen_light'` | Ambient occlusion, contact shadows and bounce light |
+| `'screen_reflections'` | Screen-space reflections |
 | `'shadow_catcher'` | The shadow catcher material |
 
 - A scene that uses none of the kinds it names draws the same picture. The quality preset's own contact shadows and bounce light turn off with `'screen_light'`, so compare the picture at each preset.
-- A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build draws without that light and gives no error.
-- The list holds for the engine's whole life. Name only what no part of the app turns on later.
-- The option works on WebGPU, and does nothing on WebGL2.
+- Once the scene first settles, a development build names in the console the kinds that the scene has not used. Name only those that no part of the app turns on later.
+- A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build reports E1449 once in the console and draws without that light.
+- The list holds for the engine's whole life, on WebGPU and WebGL2, so no shader builds again while the scene plays.
 
-The engine's first-visit test scene has 10 custom materials in its first view. With all four kinds left out, the wait from the setup's end to the first frame fell, on the release that follows 0.3.5:
+The engine's first-visit test scene has 10 custom materials in its first view. On WebGPU, with the area lights, the environment, the probes, the screen's light and reflections and the shadow catcher left out, the wait from the setup's end to the first frame fell, on the release that follows 0.3.5:
 
 | Phone and visit | Whole lighting | Left out |
 | --- | --- | --- |
@@ -461,7 +464,7 @@ The engine's first-visit test scene has 10 custom materials in its first view. W
 | Galaxy S23, Chrome, first visit | 1.8 s | 1.1 s |
 | Galaxy S23, Chrome, repeat visit | 1.1 s | 0.5 s |
 
-A real homepage that uses environment light left out the other three kinds. From opening the page to its first frame, the median of three visits, on the same release:
+A real homepage that uses environment light left out the area lights, the screen's light and the shadow catcher. From opening the page to its first frame, the median of three visits, on the same release:
 
 | Phone and visit | Whole lighting | Left out |
 | --- | --- | --- |

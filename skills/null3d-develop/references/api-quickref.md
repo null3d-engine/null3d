@@ -73,7 +73,7 @@ const engine = await createEngine({
   sketchThread: 'worker',  // or 'main': sketch code on the page's thread, for DOM-heavy apps and debugging
   largeWorld: false,     // true for planet-scale scenes: setters keep positions exact far out
   preload: ['skinning', 'bloom'],  // features whose shaders load before the first frame, for games that fetch nothing in play (E1421 for an unknown name)
-  leaveOut: ['area_lights', 'environment', 'screen_light', 'shadow_catcher'],  // lighting the scene never uses, so WebGPU phones compile less; using a named kind throws E1449 in development builds
+  leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],  // lighting the scene never uses, so phones compile less on every GPU path; a development build lists the unused kinds once the scene settles, and using a named kind throws E1449 there
   stats: true,           // the stats overlay from the first frame, or { collapsed: true }; ?stats shows it too, ?stats=off hides it
   still: true,           // the default: a view that holds still sharpens itself, then stops drawing; false draws every frame, as ?still-camera=off does
 });

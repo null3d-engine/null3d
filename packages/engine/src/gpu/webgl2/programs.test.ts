@@ -17,6 +17,7 @@ import {
 	declaredUniforms,
 	declaresUniform,
 	type GlslTemplate,
+	leaveOutOf,
 	linkLogs,
 	METAL_FAULT,
 	MIN_STAGE_TEXTURE_UNITS,
@@ -425,6 +426,22 @@ describe("WebGL2 links that Safari's Metal translator broke", () => {
 		expect(program.program).not.toBe(first);
 		expect(context.deleted).toContain(first);
 		expect(context.sources).toEqual([STAGE, STAGE, STAGE + RELINK_TAIL, STAGE + RELINK_TAIL]);
+	});
+
+	it("compiles each stage without the lighting that the page left out of the context's shaders", () => {
+		const context = fakeContext(['']);
+		const reflection = 'vec4 screen_reflection(vec2 hit) {\n    return vec4(hit, 0.0, 1.0);\n}\n';
+		const stage = { source: STAGE + reflection, uniformBlocks: [], textures: [] };
+		const template: GlslTemplate = {
+			shader: {
+				webgl2: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+			},
+			pipeline: 'main',
+		};
+		leaveOutOf(context.gl, ['screen_reflections']);
+		createProgram(context.gl, template, 0);
+		const stubbed = `${STAGE}vec4 screen_reflection(vec2 hit) {\n    return vec4(0.0);\n}\n`;
+		expect(context.sources).toEqual([stubbed, stubbed]);
 	});
 
 	it('reports a second Metal fault, and links no third time', () => {

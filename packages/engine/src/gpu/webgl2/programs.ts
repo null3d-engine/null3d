@@ -119,11 +119,13 @@ import {
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import type { BuildTimes } from '../build-times';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
+import { leaveOutGlsl } from './leave-out';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -518,10 +520,19 @@ export function mipmapTemplate(
 	return { shader: shaders.mipmap, pipeline };
 }
 
+/** The lighting that each context's page left out of its shaders (`createEngine`'s `leaveOut`). */
+const leftOut = new WeakMap<WebGL2RenderingContext, readonly LeftOutPart[]>();
+
+/** Makes the programs of `gl` compile without the code of `parts`, from the next program on. */
+export function leaveOutOf(gl: WebGL2RenderingContext, parts: readonly LeftOutPart[]): void {
+	leftOut.set(gl, parts);
+}
+
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
 	const shader = gl.createShader(type);
 	if (!shader) throw new Error('WebGL2 could not create a shader');
-	gl.shaderSource(shader, source);
+	const parts = leftOut.get(gl);
+	gl.shaderSource(shader, parts?.length ? leaveOutGlsl(source, parts) : source);
 	gl.compileShader(shader);
 	return shader;
 }
