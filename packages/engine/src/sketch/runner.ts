@@ -2446,8 +2446,11 @@ export class SketchRunner {
 				this.followAntialias(settings, preset);
 				this.applyPresetSizes(settings);
 				// The code of soft shadow edges changes the lit pipelines, so it arrives with the builds
-				// ahead of the first preset that draws them, and not at the switch.
-				if (settings.softShadowSamples > 0) this.preloads.setSoftSunUsable(true);
+				// ahead of the first preset that draws them, and not at the switch. Where builds stall the
+				// frames, a frame of another preset only counts its pipelines, and the code would build
+				// every lit pipeline again behind the preset that runs, so it waits for the switch.
+				if (settings.softShadowSamples > 0 && !this.aheadStalled())
+					this.preloads.setSoftSunUsable(true);
 				return this.core.callValues();
 			},
 			setReflectionScale: (scale) => this.setReflectionScale(scale),
