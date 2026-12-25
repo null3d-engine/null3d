@@ -5,7 +5,7 @@
 // background compiles and without Atomics.waitAsync too.
 import { expect, test } from '@playwright/test';
 import { ENGINE_MODES, THREADED_MODES } from '../lib/engine-checks.ts';
-import { pageResult } from '../lib/page-result.ts';
+import { pageResult, pageResultWhileProgressing } from '../lib/page-result.ts';
 import { type WarmUpResult, warmUpProblems } from '../lib/warm-up-checks.ts';
 import { restoreWaitAsync, withoutWaitAsync } from '../lib/without-wait-async.ts';
 
@@ -27,7 +27,12 @@ for (const { name, tier, gpu, query } of TIERS)
 			page,
 		}) => {
 			await page.goto(`warm-up.html?${query}&${mode.query}&check=fresh&builds=fresh`);
-			const result = await pageResult<WarmUpResult & { error?: string }>(page, 30_000);
+			// A slow GPU can still compile a calibration's switch after its end, and the page waits for
+			// those builds, so it gets more time while its steps go on.
+			const result = await pageResultWhileProgressing<WarmUpResult & { error?: string }>(
+				page,
+				30_000,
+			);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(tier);
 			// The page measures a fresh check, so a reused result means it took a stored one.

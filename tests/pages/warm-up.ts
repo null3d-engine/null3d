@@ -6,7 +6,7 @@
 // measures this start and the first frame builds every pipeline itself: the plans and the image
 // test do.
 import { createEngine } from '@null3d/engine';
-import { run } from './lib/result';
+import { progress, run } from './lib/result';
 
 /** How long each measurement runs. */
 const SECONDS = 0.5;
@@ -26,7 +26,15 @@ run('warm-up', async () => {
 	// Play starts once the first frame, which built the scene's pipelines, is on screen. The page
 	// measures once the calibration has chosen the preset that play keeps.
 	await engine.firstFrame;
+	progress('first frame');
 	await engine.presetChecked;
+	progress(`calibrated at ${engine.mode.preset}`);
+	// The measurements below count the builds that start in each window, and the added object's
+	// count assumes an empty queue. A calibration that ended while a switch's builds still ran, as
+	// one past its limit on a slow GPU, leaves them compiling, and the object's builds would queue
+	// behind them. So the page waits until no build runs: the scene has settled.
+	await engine.settled;
+	progress('settled');
 	// The engine builds its remaining pipelines behind the first frame. A calibration's rounds
 	// would hide those builds, but the engine runs no check at Low, so wait for a measured window
 	// with no builds before the play measurement.
@@ -34,6 +42,7 @@ run('warm-up', async () => {
 	for (let attempt = 0; attempt < 20 && settling.pipelines > 0; attempt++)
 		settling = await engine.measure(SECONDS);
 	const play = await engine.measure(SECONDS);
+	progress('measured play');
 	/** The depth prepass setting while the object warmed up, as the sketch reported it. */
 	let depthPrepass: boolean | undefined;
 	const warmed = new Promise<void>((resolve) => {
@@ -50,6 +59,7 @@ run('warm-up', async () => {
 	const playPreset = engine.mode.preset;
 	engine.postToSketch('add');
 	await warmed;
+	progress('added object warmed');
 	const added = await adding;
 	const after = await engine.measure(SECONDS);
 	const capture = await engine.captureFrame();
