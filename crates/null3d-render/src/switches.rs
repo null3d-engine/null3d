@@ -9,7 +9,7 @@
 use null3d_gpu::drawlist::format;
 
 use crate::frame_graph::MASK_FORMAT;
-use crate::pipelines::{PassTargets, built_by};
+use crate::pipelines::{PassTargets, PipelineCache, built_by};
 
 /// Which builds the opaque objects draw with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,6 +91,81 @@ impl Switches {
         if !same_objects {
             self.left = None;
         }
+    }
+}
+
+/// Whether the objects that receive shadows draw with the pipelines that read the shadow maps, and
+/// the change that waits. The layouts of every pass hold such objects, so while a change waits, they
+/// are all built once as after it. That lists exactly the pipelines that the change needs: none of an
+/// object that receives no shadows, or that has left the scene.
+#[derive(Debug, Default)]
+pub(crate) struct ObjectShading {
+    drawn: bool,
+    wanted: bool,
+    /// The pipelines of the layouts as after the change, or `None` until they are listed.
+    coming: Option<Vec<u32>>,
+}
+
+impl ObjectShading {
+    /// True while the objects draw with the pipelines that read the shadow maps.
+    pub fn drawn(&self) -> bool {
+        self.drawn
+    }
+
+    /// True while the objects wait for the pipelines of a change.
+    pub fn waits(&self) -> bool {
+        self.drawn != self.wanted
+    }
+
+    /// True while a change waits whose pipelines no layouts have listed.
+    pub fn asks(&self) -> bool {
+        self.waits() && self.coming.is_none()
+    }
+
+    /// Takes the way that this frame's lights want. The objects move `at_once`, as before the first
+    /// frame, or once every listed pipeline is there or can never be built. An object with such a lost
+    /// build keeps its pipeline (see [`PipelineCache::id`]). `lost` says that a build was lost since
+    /// the list was made. Returns true when the objects move, so the layouts take their keys again.
+    pub fn step(
+        &mut self,
+        wanted: bool,
+        at_once: bool,
+        lost: bool,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        self.wanted = wanted;
+        let moves = self.waits()
+            && (at_once
+                || !lost
+                    && self.coming.as_ref().is_some_and(|coming| {
+                        pipelines.all_settled(coming.iter().copied(), pipelines_built)
+                    }));
+        if moves {
+            self.drawn = wanted;
+        }
+        if !self.waits() {
+            self.coming = None;
+        }
+        moves
+    }
+
+    /// Starts the list of the pipelines that a waiting change needs: until [`Self::listed`], the
+    /// layouts are built as after the change.
+    pub fn list(&mut self, pipelines: &mut PipelineCache) {
+        self.drawn = self.wanted;
+        pipelines.note_ids();
+    }
+
+    /// Ends the list that [`Self::list`] started.
+    pub fn listed(&mut self, pipelines: &mut PipelineCache) {
+        self.drawn = !self.wanted;
+        self.coming = Some(pipelines.take_noted());
+    }
+
+    /// Forgets every pipeline, after the thread that draws replaced the GPU.
+    pub fn forget(&mut self) {
+        *self = Self::default();
     }
 }
 

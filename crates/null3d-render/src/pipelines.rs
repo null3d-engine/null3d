@@ -72,32 +72,15 @@ impl PipelineKey {
         }
     }
 
-    /// The key that draws the same objects once the objects' shadows are `on`, or off, while the
-    /// clouds' shadows are on where `clouds` says so. Like [`Self::clouded`], it gives none for a
-    /// pipeline that draws both ways.
-    pub fn with_object_shadows(self, on: bool, clouds: bool) -> Option<Self> {
+    /// The key that draws the same objects with no shadows, for a pipeline that reads the shadow maps,
+    /// and the one that reads them for a pipeline that does not. A pipeline that no shadow can fall on
+    /// gives none.
+    pub fn other_shadowing(self) -> Option<Self> {
         let receives = permutation::RECEIVE_SHADOWS;
-        let clouds_only = state_flags::CLOUD_SHADOWS_ONLY;
-        let reads = self.permutation & receives != 0 && self.state & clouds_only == 0;
-        if reads == on || !self.reflects_lights() {
-            return None;
-        }
-        Some(if on {
-            Self {
-                permutation: self.permutation | receives,
-                state: self.state & !clouds_only,
-                ..self
-            }
-        } else if clouds {
-            Self {
-                state: self.state | clouds_only,
-                ..self
-            }
-        } else {
-            Self {
-                permutation: self.permutation & !receives,
-                ..self
-            }
+        self.reflects_lights().then_some(Self {
+            permutation: self.permutation ^ receives,
+            state: self.state & !state_flags::CLOUD_SHADOWS_ONLY,
+            ..self
         })
     }
 
@@ -645,6 +628,8 @@ pub struct PipelineCache {
     /// The frame whose list created the newest render or compute pipeline that the GPU has, or none
     /// before the first.
     newest: Option<u32>,
+    /// The ids given out since [`Self::note_ids`], while one looks for them.
+    noted: Option<Vec<u32>>,
 }
 
 /// A pipeline that its owner keeps, with the key that it asked for.
@@ -656,7 +641,46 @@ const RELEASED: u32 = u32::MAX;
 impl PipelineCache {
     /// The id of a key's pipeline. The next [`PipelineCache::create_new`] creates a new key's
     /// pipeline.
+    ///
+    /// Where the shader's build of `key` is lost, the objects keep the pipeline that drew them with
+    /// their shadows the other way, if the cache holds one, so they stay on the screen.
     pub fn id(&mut self, key: PipelineKey) -> u32 {
+        let id = self.kept_id(key).unwrap_or_else(|| self.own_id(key));
+        if let Some(noted) = &mut self.noted {
+            noted.push(id);
+        }
+        id
+    }
+
+    /// The id of the pipeline that stands in for `key`, whose shader's build is lost.
+    fn kept_id(&self, key: PipelineKey) -> Option<u32> {
+        if !self.loses(&key) {
+            return None;
+        }
+        let other = key.other_shadowing().filter(|other| !self.loses(other))?;
+        let index = self.keys.iter().position(|&k| k == other)?;
+        Some(index as u32 + 1)
+    }
+
+    /// True when the shader's build of `key` is lost.
+    fn loses(&self, key: &PipelineKey) -> bool {
+        !self.lost.is_empty() && self.lost.contains(&(key.template, key.permutation))
+    }
+
+    /// Notes each id that the cache gives out from here on, until [`Self::take_noted`].
+    pub fn note_ids(&mut self) {
+        self.noted = Some(Vec::new());
+    }
+
+    /// The ids given out since [`Self::note_ids`], each once.
+    pub fn take_noted(&mut self) -> Vec<u32> {
+        let mut ids = self.noted.take().unwrap_or_default();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    fn own_id(&mut self, key: PipelineKey) -> u32 {
         let index = match self.keys.iter().position(|&k| k == key) {
             Some(index) => index,
             None => {
@@ -916,7 +940,7 @@ impl PipelineCache {
     pub fn lacks(&self, id: u32) -> bool {
         self.keys
             .get((id as usize).wrapping_sub(1))
-            .is_some_and(|key| self.lost.contains(&(key.template, key.permutation)))
+            .is_some_and(|key| self.loses(key))
     }
 
     /// True when no pipeline of `ids` still builds: each draws, by [`Self::built`], or is lost.
@@ -1649,7 +1673,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lit_pipeline_names_the_one_that_draws_it_without_the_objects_shadows() {
+    fn a_lit_pipeline_with_a_lost_build_gives_way_to_the_one_before_it() {
         let key = |template, permutation, state| PipelineKey {
             template,
             permutation,
@@ -1661,24 +1685,28 @@ mod tests {
             bias: DepthBias::NONE,
         };
         let receives = permutation::RECEIVE_SHADOWS;
-        let clouds = state_flags::CLOUD_SHADOWS_ONLY;
         for template in [template::INSTANCED_LIT, template::CUSTOM_FIRST] {
             let plain = key(template, 0, 0);
             let shadowed = key(template, receives, 0);
-            let clouded = key(template, receives, clouds);
-            assert_eq!(shadowed.with_object_shadows(false, false), Some(plain));
-            assert_eq!(shadowed.with_object_shadows(false, true), Some(clouded));
-            assert_eq!(plain.with_object_shadows(true, false), Some(shadowed));
-            assert_eq!(clouded.with_object_shadows(true, true), Some(shadowed));
-            // A pipeline that already draws the way asked for needs no other.
-            assert_eq!(shadowed.with_object_shadows(true, false), None);
-            assert_eq!(plain.with_object_shadows(false, false), None);
-            assert_eq!(clouded.with_object_shadows(false, true), None);
+            let clouded = key(template, receives, state_flags::CLOUD_SHADOWS_ONLY);
+            for (lost, other) in [(shadowed, plain), (clouded, plain), (plain, shadowed)] {
+                let mut cache = PipelineCache::default();
+                let id = cache.id(lost);
+                cache.lose(id);
+                assert_eq!(cache.id(lost), id, "no other pipeline drew the objects");
+                let kept = cache.id(other);
+                cache.note_ids();
+                assert_eq!((cache.id(lost), cache.id(lost)), (kept, kept));
+                assert_eq!(cache.take_noted(), [kept]);
+                cache.lose(kept);
+                assert_eq!(cache.id(lost), id, "both are lost");
+            }
+            // A caster's build and an unlit one draw no shadow on their object.
             let caster = key(template, permutation::CASTER, 0);
-            assert_eq!(caster.with_object_shadows(true, false), None);
+            assert_eq!(caster.other_shadowing(), None);
         }
         let unlit = key(template::INSTANCED_UNLIT, 0, 0);
-        assert_eq!(unlit.with_object_shadows(true, false), None);
+        assert_eq!(unlit.other_shadowing(), None);
     }
 
     #[test]
