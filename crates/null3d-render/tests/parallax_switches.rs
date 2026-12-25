@@ -23,6 +23,8 @@ struct Switching<B: FrameBuilder> {
     builds: HashMap<u32, Build>,
     /// The pipelines that no thread has built yet.
     late: HashSet<u32>,
+    /// The pipelines whose shader file did not load.
+    lost: HashSet<u32>,
 }
 
 impl<B: FrameBuilder> Switching<B> {
@@ -44,6 +46,7 @@ impl<B: FrameBuilder> Switching<B> {
             mock,
             builds: HashMap::new(),
             late: HashSet::new(),
+            lost: HashSet::new(),
         };
         switching.frame(true);
         switching.frame(false);
@@ -64,8 +67,15 @@ impl<B: FrameBuilder> Switching<B> {
                 Op::SetPipeline => {
                     let build = self.builds[&o[0]];
                     assert!(
-                        self.world.pipelines_built == u32::MAX || !self.late.contains(&o[0]),
+                        [0, u32::MAX].contains(&self.world.pipelines_built)
+                            || !self.late.contains(&o[0]),
                         "a draw with a late build: template {}, permutation {:#x}",
+                        build.0,
+                        build.1
+                    );
+                    assert!(
+                        !self.lost.contains(&o[0]),
+                        "a draw with a lost build: template {}, permutation {:#x}",
                         build.0,
                         build.1
                     );
@@ -185,6 +195,76 @@ fn each_material_gets_the_parallax_that_it_asks_for<B: FrameBuilder>(mut world: 
             .any(|bits| bits & permutation::PARALLAX != 0 && bits & others != 0),
         "a build with parallax that nothing draws with"
     );
+}
+
+/// Whether the walls without a clear coat draw their relief, and those with one. A pass may leave out
+/// a material's mask, but every pass that shades a wall keeps its coat. The shadow maps' builds have
+/// neither, so they do not count.
+fn reliefs(drawn: &HashSet<Build>) -> [HashSet<bool>; 2] {
+    [false, true].map(|coated| {
+        (drawn.iter())
+            .filter(|&&(of, bits)| {
+                of == template::INSTANCED_STANDARD_MAPS
+                    && bits & permutation::DISPLACEMENT != 0
+                    && bits & permutation::CASTER == 0
+                    && (bits & permutation::COAT_SHEEN != 0) == coated
+            })
+            .map(|(_, bits)| bits & permutation::PARALLAX != 0)
+            .collect()
+    })
+}
+
+/// Parallax goes on, or off, while the new build of the one coated wall never loads. The change comes
+/// for every other wall, and that one keeps drawing the way it did. A new device loads its files
+/// again, so its first frame draws that wall as the others.
+fn parallax_switches_past_one_wall_with_a_lost_build<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    let off = |settings: &mut SceneSettings| settings.set_parallax(false);
+    let on = |settings: &mut SceneSettings| settings.set_parallax(true);
+    let all = |relief: bool| HashSet::from([relief]);
+    for (start, change, wanted) in [
+        (
+            off as fn(&mut SceneSettings),
+            on as fn(&mut SceneSettings),
+            true,
+        ),
+        (on, off, false),
+    ] {
+        let mut world = world();
+        world.add_parallax(4);
+        world.add_displaced(4, feature::PARALLAX | feature::COAT_SHEEN);
+        let mut switching = Switching::started(world, start);
+        let waiting = switching.wait(change);
+        assert_eq!(reliefs(&waiting), [all(!wanted), all(!wanted)], "waits");
+        let lost: Vec<u32> = (switching.late.iter().copied())
+            .filter(|id| reliefs(&HashSet::from([switching.builds[id]]))[1] == all(wanted))
+            .collect();
+        assert!(!lost.is_empty(), "asks for the coated wall's build");
+        for &id in &lost {
+            switching.world.renderer.pipeline_lost(id);
+            switching.lost.insert(id);
+        }
+        assert_eq!(reliefs(&switching.arrive()), [all(wanted), all(!wanted)]);
+
+        switching.world.renderer.reset_gpu();
+        switching.mock = MockBackend::default();
+        switching.world.arrive(&mut switching.mock, 4, 4);
+        switching.lost.clear();
+        switching.world.pipelines_built = 0;
+        let anew = switching.frame(true);
+        assert_eq!(reliefs(&anew), [all(wanted), all(wanted)], "a new device");
+    }
+}
+
+#[test]
+fn parallax_switches_past_one_wall_with_a_lost_build_on_webgpu() {
+    parallax_switches_past_one_wall_with_a_lost_build(World::new);
+}
+
+#[test]
+fn parallax_switches_past_one_wall_with_a_lost_build_on_webgl2() {
+    parallax_switches_past_one_wall_with_a_lost_build(webgl2);
 }
 
 #[test]

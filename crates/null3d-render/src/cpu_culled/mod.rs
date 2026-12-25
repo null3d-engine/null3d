@@ -2633,7 +2633,7 @@ impl CpuCulledRenderer {
                     streamed,
                 },
             )?;
-            let shadowed = self.settings.object_shading.drawn();
+            let shadowed = self.settings.object_shading.drawn().shadows;
             if self.shadow.is_none() && self.cascades_held && shadowed {
                 // Receivers of point and spot light shadows read the cascades too: none now.
                 let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
@@ -3467,24 +3467,14 @@ impl FrameBuilder for CpuCulledRenderer {
         let skinned_appear =
             self.skins
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
-        // The lit templates switch to or from their builds that shade area lights.
-        let area_switched = self
-            .settings
-            .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
-        let clouds_switched = self
-            .settings
-            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
-        let shadows_switched = self.settings.object_shading.step(
+        let objects_switched = self.settings.step_objects(
             shadows.any(),
             at_once,
             lost,
             &self.pipelines,
             input.pipelines_built,
         );
-        let parallax_switched = self
-            .settings
-            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3492,12 +3482,9 @@ impl FrameBuilder for CpuCulledRenderer {
             motion,
         };
         let objects_changed = particles_changed
-            || clouds_switched
-            || shadows_switched
-            || parallax_switched
+            || objects_switched
             || input.structure_changed
             || !self.layout.built
-            || area_switched
             || shadows != self.layouts_shadowed
             || outlines != self.layouts_outlined
             || scatters != self.layouts_scattered
