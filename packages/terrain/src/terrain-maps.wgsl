@@ -397,7 +397,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.roughness = clamp(rough, 0.03, 1.0);
     s.metalness = material.ground.y;
     s.occlusion = open * share;
-    // The maps are scans of ground, whose cracks are too small for a shadow map.
+    // The maps hold the small hollows of the ground, which no shadow map can hold.
     s.occlusionDirect = 1.0;
     // The relief tilts the ground's normal along the surface alone, which holds for a map laid from
     // any side of any slope.

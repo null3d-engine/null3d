@@ -1315,7 +1315,8 @@ struct LobeInput {
     f0: vec3f,
     /// The specular radiance that the base lobe reflects from the light, before the layers.
     specular: vec3f,
-    /// The light's irradiance on the surface: the cosine, the color and the shadow.
+    /// The light's irradiance on the surface: the cosine, the color, the shadow and
+    /// the shade of cracks.
     irradiance: vec3f,
     /// The four values that the surface function wrote to `Surface.lobe`.
     values: vec4f,
