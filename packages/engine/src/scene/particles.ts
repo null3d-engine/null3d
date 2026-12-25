@@ -616,6 +616,8 @@ export class ParticleBuffer implements ViewHolder {
 		 * moves every particle with it, so emitters that leave particles behind keep it still.
 		 */
 		readonly object: Mesh,
+		/** The buffer's own material, which goes with it. */
+		private readonly material: { destroy(): void },
 		private readonly additive: boolean,
 		private readonly linear: LinearColor,
 	) {
@@ -1168,7 +1170,7 @@ export class ParticleBuffer implements ViewHolder {
 	}
 
 	/**
-	 * Removes the buffer and its object from the scene. It drops its views, so a destroyed buffer
+	 * Removes the buffer, its object and its material. It drops its views, so a destroyed buffer
 	 * that the sketch still holds keeps none of the engine's memory, and its arrays throw at their
 	 * next use.
 	 */
@@ -1181,5 +1183,6 @@ export class ParticleBuffer implements ViewHolder {
 		this.core.glue.destroyParticles(this.id);
 		this.object.scene.particleBuffers--;
 		this.object.destroy();
+		this.material.destroy();
 	}
 }

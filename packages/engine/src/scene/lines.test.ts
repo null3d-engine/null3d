@@ -57,6 +57,7 @@ function fakeCore() {
 			return 0;
 		},
 		setMaterialMap: () => 0,
+		destroyMaterial: () => 0,
 		meshArrays: () => 1024,
 		createMeshFromArrays: () => {
 			meshes.push([...new Float32Array(memory.buffer, 1024, 24)]);

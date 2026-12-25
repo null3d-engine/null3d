@@ -4,6 +4,7 @@
 // terrain through the blades' own colours, and the per-preset share thins the field.
 import {
 	defineFeature,
+	EngineError,
 	type InstanceBatch,
 	type PerspectiveCamera,
 	type QualityPreset,
@@ -189,7 +190,10 @@ export interface Grass {
 	 * view. Call it once in each frame, before the frame draws.
 	 */
 	setWindLayer(field: WindField): void;
-	/** Removes the grass with its draws, its blade lists, its meshes and its materials. */
+	/**
+	 * Removes the grass with its draws, its blade lists, its meshes and its materials. Any call on
+	 * the grass after it throws E1101.
+	 */
 	destroy(): void;
 }
 
@@ -707,7 +711,17 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		}
 		shares.push(shapeHigh);
 	}
+	let destroyed = false;
+	/** Throws E1101 for a call that reaches the grass after its destroy. */
+	const live = (call: string) => {
+		if (destroyed)
+			throw new EngineError(
+				'E1101',
+				`${call}() was called on grass that was destroyed. Make new grass with createGrass().`,
+			);
+	};
 	const fit = (preset: QualityPreset) => {
+		live('grass.fit');
 		const share = PRESET_SHARE[preset];
 		draws.forEach((entry, index) => {
 			const active = Math.min(
@@ -767,6 +781,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	};
 	updateCull();
 	const setWindLayer = (field: WindField) => {
+		live('grass.setWindLayer');
 		for (const entry of draws) entry.material.setUniform('windLayer', field.texture.layer);
 		// The cull follows the camera, so a moving page gives the blade list its view each frame.
 		if (passes.length > 0) updateCull();
@@ -775,6 +790,7 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		if (held && writeReading(field.air, held)) airSettings.update(held);
 	};
 	const setSwayDistance = (distance: number) => {
+		live('grass.setSwayDistance');
 		for (const entry of draws) entry.material.setUniform('swayDistance', distance);
 	};
 	return {
@@ -784,6 +800,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		setSwayDistance,
 		setWindLayer,
 		destroy() {
+			live('grass.destroy');
+			destroyed = true;
 			// A pass reads its draw's buffers and its tufts' texture, so the passes go first.
 			for (const { pass } of passes) ctx.render.removePass(pass);
 			for (const part of own) part.destroy();

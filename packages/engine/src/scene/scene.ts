@@ -4259,9 +4259,17 @@ export class Scene implements ViewHolder {
 		core.holdViews(this);
 	}
 
-	/** @internal Lets a call that makes a scene resource outside the object table free it at teardown. */
+	/**
+	 * @internal Lets a call that makes a scene resource outside the object table free it at teardown.
+	 * A resource that the sketch destroys before then leaves the scene's list, so its memory goes.
+	 */
 	trackResource(resource: { destroy(): void }): void {
+		const { destroy } = resource;
 		this.disposables.add(resource);
+		resource.destroy = () => {
+			destroy.call(resource);
+			this.disposables.delete(resource);
+		};
 	}
 
 	/**
@@ -5946,7 +5954,15 @@ export class Scene implements ViewHolder {
 		}
 		this.particleBuffers++;
 		const linear = (color: ColorInput) => linearColor(color, call);
-		const buffer = new particles.ParticleBuffer(core, id, capacity, object, additive, linear);
+		const buffer = new particles.ParticleBuffer(
+			core,
+			id,
+			capacity,
+			object,
+			material,
+			additive,
+			linear,
+		);
 		this.trackResource(buffer);
 		buffer.reset(options);
 		return buffer;
