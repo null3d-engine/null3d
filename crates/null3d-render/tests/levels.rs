@@ -1442,13 +1442,20 @@ enum ShaderPick {
     Hidden,
 }
 
-/// One bucket as the shader reads it: the next coarser level's place plus one, its switch code and
+/// One bucket as the shader reads it: the next coarser level's place plus one, its switch word and
 /// value, and its fade bucket plus one.
 struct ShaderBucket {
     next: u32,
     switch: u32,
     value: f32,
     fade: u32,
+}
+
+impl ShaderBucket {
+    /// The shader's `measure_of`.
+    fn measure(&self) -> u32 {
+        self.switch & 3
+    }
 }
 
 /// The shader's level rule, line for line as `level_of` and `append` in `cull.wgsl` apply it. The
@@ -1496,17 +1503,17 @@ fn shader_pick(
         error_camera
     };
     let switch = |bucket: &ShaderBucket| -> f32 {
-        if bucket.switch == 1 {
+        if bucket.measure() == 1 {
             return bucket.value * scale / bias;
         }
-        if bucket.switch == 2 {
+        if bucket.measure() == 2 {
             return if bucket.value <= 0.0 || p11 <= 0.0 {
                 f32::INFINITY
             } else {
                 radius * p11 / (bucket.value * bias)
             };
         }
-        if bucket.switch == 3 {
+        if bucket.measure() == 3 {
             return if cards <= 0.0 {
                 f32::INFINITY
             } else {
@@ -1516,7 +1523,7 @@ fn shader_pick(
         bucket.value * scale * factor
     };
     let distance_for = |bucket: &ShaderBucket| -> f32 {
-        match bucket.switch {
+        match bucket.measure() {
             0 => error,
             3 => card_distance,
             _ => distance,
@@ -1570,8 +1577,9 @@ fn shader_pick(
             };
         }
     }
-    let card_level = buckets[level as usize].switch == 3;
-    if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !card_level {
+    let word = buckets[level as usize].switch;
+    let at_once = word & 4 != 0 || word & 3 == 3;
+    if level != home && band > 0.0 && new_fade != 0 && old_fade != 0 && !at_once {
         let t = past / band;
         if t < 1.0 {
             return ShaderPick::Fade {
@@ -1712,16 +1720,18 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
                 Switch::Coverage => rng.range(0.0001, 1.0),
                 Switch::Cards => rng.range(0.01, 10.0),
             };
-            links.push(LevelLink {
+            let link = LevelLink {
                 value,
                 switch,
                 next: if k < levels { k + 1 } else { NO_LINK },
                 fade: fade_of(k),
+                at_once: rng.word().is_multiple_of(3),
                 ..LevelLink::NONE
-            });
+            };
+            links.push(link);
             buckets.push(ShaderBucket {
                 next: if k < levels { k + 2 } else { 0 },
-                switch: switch as u32,
+                switch: link.switch_word(),
                 value,
                 fade: if fades & (1 << k) != 0 {
                     100 + k + 1
@@ -1834,6 +1844,10 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "const SWITCH_DISTANCE: u32 = 1u;",
         "const SWITCH_COVERAGE: u32 = 2u;",
         "const SWITCH_CARDS: u32 = 3u;",
+        "const SWITCH_MEASURE: u32 = 3u;",
+        "const SWITCH_AT_ONCE: u32 = 4u;",
+        "return bucket.level_switch & SWITCH_MEASURE;",
+        "let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;",
         "let nearest = max(length(s.center) - s.radius, LEAST_DISTANCE);",
         "let distance = nearest;",
         "let half = max(length(s.center) - LEVEL_RADIUS_SHARE * s.radius, LEAST_DISTANCE);",

@@ -508,6 +508,8 @@ pub(crate) struct KeyLinks {
     pub switch: Switch,
     pub next: Option<u32>,
     pub fade: Option<u32>,
+    /// True when the level takes over from the one before it at once, whatever fade bucket it has.
+    pub at_once: bool,
     /// How the bucket's mesh thins its leaf cards, where its pipeline has the CARDS builds.
     pub card: Card,
 }
@@ -519,6 +521,7 @@ impl Default for KeyLinks {
             switch: Switch::Error,
             next: None,
             fade: None,
+            at_once: false,
             card: Card::NONE,
         }
     }
@@ -594,6 +597,7 @@ pub(crate) fn links_of(
         switch: set.switch(level),
         next: find(next),
         fade,
+        at_once: level > 0 && !set.fades_at(level, measured_fades),
         card,
     }
 }
@@ -943,6 +947,58 @@ mod tests {
         assert_eq!(key_level(keys[next].0.3), (1, 1));
         let next = links(keys[next].0).unwrap() as usize;
         assert_eq!(key_level(keys[next].0.3), (1, 2));
+    }
+
+    #[test]
+    fn a_draw_range_gives_every_level_a_fade_bucket_and_leaves_its_switch_as_the_set_asks() {
+        let mut levels = Levels::default();
+        let switches = [Switch::Error; 2];
+        // Level 1 takes over at once, and level 2 fades.
+        levels
+            .set(1, &[2, 3], &[0.1, 0.2], &switches, &[0, 0], 0b100, false)
+            .unwrap();
+        let level_bucket = |base: &BucketKey, level: usize| {
+            let mut key = *base;
+            key.3 = level_key(key_level(base.3).0, level);
+            Some(key)
+        };
+        let mut keys = vec![(lit_key(1), 3)];
+        let all = |_: &BucketKey| true;
+        let whole = |_: u32| false;
+        expand_level_keys(
+            &mut keys,
+            &levels,
+            true,
+            false,
+            false,
+            whole,
+            all,
+            all,
+            &level_bucket,
+        );
+        let at_once = |level: usize, measured: bool| {
+            let mut key = lit_key(1);
+            key.3 = level_key(1, level);
+            let links = links_of(
+                key,
+                &keys,
+                &levels,
+                false,
+                measured,
+                all,
+                all,
+                &level_bucket,
+            );
+            assert!(
+                links.fade.is_some(),
+                "level {level} thins out at the range's edges"
+            );
+            links.at_once
+        };
+        assert_eq!(
+            [0, 1, 2].map(|level| at_once(level, false)),
+            [false, true, false]
+        );
     }
 
     #[test]

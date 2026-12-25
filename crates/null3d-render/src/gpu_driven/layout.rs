@@ -2099,6 +2099,7 @@ impl Layout {
                 switch: bucket.levels.switch,
                 next: bucket.levels.next.unwrap_or(NO_LINK),
                 fade: bucket.levels.fade.unwrap_or(NO_LINK),
+                at_once: bucket.levels.at_once,
                 card: bucket.levels.card,
             }));
         // The buckets that take a level's copies: the buckets of the sets and their fade buckets,
@@ -2152,7 +2153,7 @@ impl Layout {
             ]);
         }
         self.bucket_records.clear();
-        for bucket in &self.buckets {
+        for (bucket, link) in self.buckets.iter().zip(&self.level_links) {
             // A piece's bucket holds its cone where a level's holds its switch and links.
             let (value, next, fade, bias, switch) = match bucket.cone {
                 Some([x, y, z, cutoff]) => (x, y.to_bits(), z.to_bits(), cutoff, 0),
@@ -2161,7 +2162,7 @@ impl Layout {
                     bucket.levels.next.map_or(0, |bucket| bucket + 1),
                     bucket.levels.fade.map_or(0, |bucket| bucket + 1),
                     bucket.bias,
-                    bucket.levels.switch as u32,
+                    link.switch_word(),
                 ),
             };
             self.bucket_records.extend_from_slice(&[
