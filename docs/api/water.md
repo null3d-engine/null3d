@@ -182,8 +182,9 @@ high value and the marks downstream of them less, so the white water thins into 
 Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
 place where the water breaks, and the bubbles stream through them with the current. Toward their
 edges the bubbles open into a lace of threads, and the threads break into short pieces over clear
-water. Foam piles up on the side of a stone that meets the current. The extra work runs only where
-solid foam lies close to the camera.
+water. White water covers about the same share of the water at every distance. Foam piles up on the
+side of a stone that meets the current. The extra work runs only where solid foam lies close to the
+camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your
 texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its

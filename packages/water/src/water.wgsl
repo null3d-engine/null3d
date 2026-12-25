@@ -484,9 +484,13 @@ const FOAM_HEIGHT: vec4f = vec4f(0.05, 0.004, 0.0015, 0.0005);
 const FOAM_THIN: vec3f = vec3f(0.36, 0.48, 0.54);
 const FOAM_THICK: vec3f = vec3f(0.78, 0.8, 0.8);
 const FOAM_MILK: vec3f = vec3f(0.24, 0.5, 0.41);
-/// How much clear water lies between the patches of foam close to the camera: the map's value at which
-/// about half of the water is foam.
-const FOAM_CLEAR: f32 = 0.92;
+/// How much clear water lies between the patches of foam close to the camera, so that they cover the
+/// same share of the water as the strands far off: the map's value at which about half of the water is
+/// foam, where the map marks little white water and where it marks much, and how far that value falls
+/// for each meter that a pixel covers. The foam's softer edges at a distance would take from its share.
+const FOAM_CLEAR: vec3f = vec3f(0.86, 0.36, 8.0);
+/// The meters under a pixel past which the foam's share needs no more help.
+const FOAM_CLEAR_FAR: f32 = 0.02;
 /// How much the thickness of the near foam changes over a meter at its steep places. The foam's edge is
 /// at least as wide as that change over one pixel.
 const FOAM_STEEP: f32 = 20.0;
@@ -1541,7 +1545,9 @@ fn surface(input: SurfaceInput) -> Surface {
             let patches = foam_patches(laid, flow, frame.time);
             let wake = max(patches.x, patches.y);
             let piled = 0.25 * beside * (ahead - 1.3 * (1.0 - kept));
-            let lies = 1.1 * marks.g - FOAM_CLEAR + torn * (1.1 * (froth - 0.5) + piled);
+            let clear = mix(FOAM_CLEAR.x, FOAM_CLEAR.y, smoothstep(0.0, 0.5, marks.g))
+                - FOAM_CLEAR.z * min(footprint, FOAM_CLEAR_FAR);
+            let lies = 1.1 * marks.g - clear + torn * (1.1 * (froth - 0.5) + piled);
             let laying = lies + torn * (patches.x - 0.5);
             let cloud = lies + torn * (wake - 0.5);
             let resolved = vec3f(1.0) - smoothstep(vec3f(0.3), vec3f(0.9), footprint * BUBBLES * 2.0);
@@ -1549,7 +1555,8 @@ fn surface(input: SurfaceInput) -> Surface {
             // Foam never quite meets a stone: a wet line of clear water lies between them.
             let contact = smoothstep(0.005, 0.05, depth);
             // How thick the foam lies, from 1 where the water breaks to 0 where the last threads end.
-            let dense = saturate((laying + 0.45 * near.lump + 0.35 * near.streak + 0.5) / 1.25) * contact;
+            let heap = (laying + 0.45 * near.lump + 0.35 * near.streak + 0.5) / 1.25;
+            let dense = saturate(heap) * contact;
             // The walls between the bubbles close up in thick foam and draw out to threads in thin
             // foam, the wide ones last. A thread is thick here and thin there, and at the foam's edge it
             // parts where it is thin, into short pieces.
@@ -1571,16 +1578,23 @@ fn surface(input: SurfaceInput) -> Surface {
                 * smoothstep(0.02, 0.22 + FOAM_STEEP * footprint, dense);
             // Between its clusters the foam is thinner, so it is darker and bluer there.
             let deep = smoothstep(0.1, 0.9, 0.6 * dense + 0.6 * near.lump + 0.35 * wide.x * small.x + 0.1 * fine.x);
-            white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep), solid);
+            // Where the foam closes, each bubble stays a small dome, darker along the walls round it, and
+            // the foam is brightest where it lies thickest.
+            let closed = smoothstep(0.55, 1.0, dense);
+            let domes = mix(vec3f(0.5), saturate(near.walls * 2.2), resolved);
+            let shade = 0.65 * (1.0 - dot(domes, vec3f(0.45, 0.35, 0.2))) + 0.3 * (1.0 - smoothstep(0.8, 1.7, heap));
+            white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep * (1.0 - closed * shade)), solid);
             thick = mix(thick, covered, close);
             milk = 0.2 * solid * smoothstep(-0.35, 0.15, cloud + 0.5 * near.lump + 0.3 * near.streak);
-            // The lumps and the walls stand up, so each has a side in the sun and one in the shade. Clear
-            // water holds none of them, so the relief ends with the foam.
+            // The lumps and the walls stand up, and so do the domes of closed foam, so each has a side in
+            // the sun and one in the shade. Clear water holds none of them, so the relief ends with the
+            // foam.
+            let stands = vec3f(wide.y, small.y, fine.y) + 4.0 * closed * resolved;
             foamTilt += held((strands.yz * (0.33 * WHITE_HEIGHT * smoothstep(0.1, 0.6, dense))
                 + near.lumpSlope * (FOAM_HEIGHT.x * smoothstep(0.2, 0.8, dense))
-                + near.wideSlope * (FOAM_HEIGHT.y * wide.y)
-                + near.smallSlope * (FOAM_HEIGHT.z * small.y)
-                + near.fineSlope * (FOAM_HEIGHT.w * fine.y)) * (close * covered), 0.8);
+                + near.wideSlope * (FOAM_HEIGHT.y * stands.x)
+                + near.smallSlope * (FOAM_HEIGHT.z * stands.y)
+                + near.fineSlope * (FOAM_HEIGHT.w * stands.z)) * (close * covered), 0.8);
         }
         foam = max(foam, thick);
         matte = solid * foam;
