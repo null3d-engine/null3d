@@ -1,8 +1,8 @@
 // The grass's placement and tuft shape: one seed places the same tufts on every device, steep
 // ground is left bare, a tuft's blades have the shape the mesh takes, and a preset draws its share.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { QualityPreset, SketchContext } from '@null3d/engine';
+import { EngineError, type QualityPreset, type SketchContext } from '@null3d/engine';
 import type { WindField } from '@null3d/wind';
 import {
 	CLUMP_HEIGHT,
@@ -572,12 +572,14 @@ describe('the grass batches', () => {
 		}[] = [];
 		const cast: boolean[] = [];
 		const place = [1, 2, 3];
+		let destroyed = false;
 		const camera = {
 			fov: 90,
 			near: 0.5,
 			far: 300,
 			lensShift: [0.25, -0.5],
 			getWorldMatrix(out: Float64Array) {
+				if (destroyed) throw new EngineError('E1101', 'the camera was destroyed');
 				out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...place, 1]);
 			},
 		};
@@ -650,6 +652,14 @@ describe('the grass batches', () => {
 		place[0] = 9;
 		const sent = uniformCalls.length;
 		expect(made[0].description.ready?.()).toBe(true);
+		expect(uniformCalls.length).toBe(sent + 1);
+		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
+		// A camera that the page destroyed leaves the last view in place, with one warning.
+		destroyed = true;
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+		for (let frame = 0; frame < 2; frame++) expect(made[0].description.ready?.()).toBe(true);
+		expect(warn).toHaveBeenCalledTimes(1);
+		warn.mockRestore();
 		expect(uniformCalls.length).toBe(sent + 1);
 		expect(values.slice(0, 4)).toEqual([9, 2, 3, 1]);
 		// Then the middle of the shifted view, across and up per unit along it.
