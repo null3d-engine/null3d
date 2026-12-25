@@ -4,7 +4,7 @@
 // texture of its own, so the hill's placement stays the CPU's integer hash and both GPU paths
 // place the same tufts.
 //
-// The pass culls by view and thins by distance. A tuft whose 4 meter tile lies outside the
+// The pass culls by view, thins by distance and leaves out the tufts too small to see. A tuft whose 4 meter tile lies outside the
 // camera's frustum is not listed, and a far tuft takes a share of the draws from its root's hash,
 // the same share that widens its blades in the draw shader. So the camera's view and the far
 // ground cost less, and the drawn hill looks as it does on WebGL2, where the vertex shader
@@ -74,6 +74,37 @@ fn tuft_density(place: vec3f, eye: vec3f) -> f32 {
 fn tuft_kept(place: vec3f, eye: vec3f) -> bool {
     return tuft_hash(place) < tuft_density(place, eye);
 }
+
+/// The height of a tuft's tall blades at a size and a clump height of 1, in meters.
+const TUFT_GROWN: f32 = 0.45;
+/// The height of a tuft in the picture, in pixels, at which it begins to shrink and at which it is
+/// gone. A shadow map counts its own texels in the same way.
+const PIXELS_WHOLE: f32 = 2.0;
+const PIXELS_GONE: f32 = 1.0;
+/// The share of a distance limit past which the tufts begin to shrink.
+const LIMIT_FADE: f32 = 0.8;
+/// The part of the fade that one tuft takes to shrink, so the tufts do not go all at once.
+const SHRINK: f32 = 0.3;
+
+/// How much of the grass stands for its height in the picture, from 0 to 1. `tall` is the tuft's
+/// height scale, `depth` its distance along the view, and `scale` the pixels that one meter spans
+/// at a depth of 1.
+fn share_by_size(tall: f32, depth: f32, scale: f32) -> f32 {
+    return smoothstep(PIXELS_GONE, PIXELS_WHOLE, TUFT_GROWN * tall * scale / max(depth, 1e-3));
+}
+
+/// How much of the grass stands inside a distance limit in meters, from 0 to 1. A limit of 0 is
+/// none.
+fn share_by_limit(away: f32, limit: f32) -> f32 {
+    return 1.0 - select(0.0, smoothstep(limit * LIMIT_FADE, limit, away), limit > 0.0);
+}
+
+/// The height that a tuft keeps, from 0 to 1, where `share` of the grass stands. The tufts of high
+/// hash shrink into the ground first, one after another. `density` is the share of the tufts that
+/// draw at the place.
+fn tuft_height_kept(place: vec3f, density: f32, share: f32) -> f32 {
+    return saturate((share * (1.0 + SHRINK) - tuft_hash(place) / density) / SHRINK);
+}
 // </tuft-density>
 
 /// The texel of the tuft data's `index`-th texel, with `columns` texels across.
@@ -117,7 +148,8 @@ fn tile_in_view(
 fn main(@builtin(local_invocation_index) lane: u32) {
     // The pass's values: the camera's place and the flag that turns the cull on, the camera's
     // right, up and forward with its lens, then the tufts that the preset draws, the draw
-    // material's id and the data texture's width in texels, then the middle of a shifted view.
+    // material's id and the data texture's width in texels, then the middle of a shifted view and
+    // the distance limit.
     let eye = block.u0.xyz;
     let culling = block.u0.w > 0.5;
     let right = block.u1.xyz;
@@ -127,6 +159,7 @@ fn main(@builtin(local_invocation_index) lane: u32) {
     // the middle of a shifted view.
     let lens = vec4f(block.u1.w, block.u2.w, block.u3.w, block.u4.w);
     let view_middle = block.u5.xy;
+    let limit = block.u5.z;
     let capacity = u32(block.u4.x);
     let material = u32(block.u4.y);
     let columns = u32(block.u4.z);
@@ -150,11 +183,10 @@ fn main(@builtin(local_invocation_index) lane: u32) {
         let y = coarse.y + fine.y;
         let z = coarse.z + fine.z;
         let root = vec3f(x, y, z);
-        if (culling) {
-            // A far tuft draws only its share, and a tile outside the camera's view draws nothing.
-            if (!tuft_kept(root, eye) || !tile_in_view(root, eye, right, up, forward, lens, view_middle)) {
-                continue;
-            }
+        // A far tuft draws only its share, and a tile outside the camera's view draws nothing.
+        if (culling
+            && !(tuft_kept(root, eye) && tile_in_view(root, eye, right, up, forward, lens, view_middle))) {
+            continue;
         }
         let turn = coarse.w;
         let size = fine.w;
@@ -164,6 +196,15 @@ fn main(@builtin(local_invocation_index) lane: u32) {
         // direction to the one that it names, by the shortest way.
         let clump = textureLoad(tufts, tuft_texel(first + 2u, columns), layer, 0);
         let tall = size * clump.x;
+        // A tuft that the distance has shrunk to nothing takes no row, so it costs no vertex.
+        if (culling) {
+            let depth = dot(root - eye, forward);
+            let share = share_by_limit(length(root - eye), limit)
+                * share_by_size(tall, depth, block.size.y * 0.5 / lens.x);
+            if (tuft_height_kept(root, tuft_density(root, eye), share) <= 0.0) {
+                continue;
+            }
+        }
         let lean = clump.yz;
         let up_y = sqrt(1.0 - dot(lean, lean));
         let bend = lean / (1.0 + up_y);
