@@ -7,13 +7,14 @@
 //! before. So a row that takes on another leaf stands at its new place for one frame before it
 //! shows, and the leaf keeps the row that it had for that frame.
 
-use crate::ground::{Land, place_at};
+use crate::ground::{Land, away, place_at};
 use crate::layout::*;
 use crate::math::*;
 use crate::motion::{
     self, Air, FLOAT, FREE, LYING, Leaf, RATE, SETTLE, SETTLE_STEPS, age, curl, drawn_size,
     leaf_at, quat, read, rest, steps, v3,
 };
+use crate::pool;
 
 /// The numbers of a row: its place, its turn, its size along each axis and its color with alpha. The rows
 /// keep each kind of number in a run of its own, as a batch does, so a page copies whole runs.
@@ -171,8 +172,7 @@ impl Rows {
         let crowned = usize::from(block[H_OWN] > 0.0);
         for place in crowned..block[H_PLACES] as usize {
             let at = place_at(block, place);
-            let away: V3 = std::array::from_fn(|c| block[at + P_MIDDLE + c] - camera[c]);
-            let away = away.iter().map(|x| x * x).sum::<f32>().sqrt() - block[at + P_RADIUS];
+            let away = away(block, place, camera);
             let first = block[at + P_FIRST] as usize;
             let own = first..first + block[at + P_COUNT] as usize;
             if block[at + P_IN_USE] > 0.0 && (fewer || away > range + LATE) {
@@ -192,6 +192,9 @@ impl Rows {
                 motion::lay_place(block, place, most);
                 self.seat(block, place);
                 self.busy.extend(own.map(|leaf| leaf as u32));
+            }
+            if block[at + P_IN_USE] == 0.0 {
+                pool::release(block, place);
             }
         }
         let used = (0..block[H_PLACES] as usize).filter_map(|place| run(block, place));

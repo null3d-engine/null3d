@@ -295,6 +295,11 @@ fn free_layer(block: &[f32], l: &Leaf) -> f32 {
 /// Lays a leaf down where it is, in the lowest height that the leaves it touches leave free.
 pub fn lay_down(block: &mut [f32], leaf: usize, l: &mut Leaf) {
     l[L_LAYER] = free_layer(block, l);
+    list(block, leaf, l);
+}
+
+/// Puts a leaf that lies on the lists of the cell under it.
+pub fn list(block: &mut [f32], leaf: usize, l: &mut Leaf) {
     let (x, z) = (l[L_PLACE], l[L_PLACE + 2]);
     if let Some(head) = head(block, x, z) {
         l[L_NEXT] = block[head];
@@ -1147,7 +1152,8 @@ pub fn step(block: &mut [f32]) {
     }
     move_all(block, &air, step, 1.0);
     for place in 0..block[H_PLACES] as usize {
-        if block[place_at(block, place) + P_IN_USE] > 0.0 {
+        let at = place_at(block, place);
+        if block[at + P_IN_USE] > 0.0 && block[at + P_READY] > 0.0 {
             look(block, place);
             wake(block, &air, step, place);
         }
@@ -1158,11 +1164,11 @@ pub fn step(block: &mut [f32]) {
     }
 }
 
-/// Works out the leaf that the page lays at a place of its list, with no height of a pile yet.
+/// Works out the leaf that the page lays at a place of its list.
 fn laid(block: &[f32], leaf: usize, step: f32) -> (Leaf, Ground) {
     let from = block[H_LAID_AT] as usize + (leaf - block[H_OWN] as usize) * LAID;
     let given: [f32; LAID] = std::array::from_fn(|n| block[from + n]);
-    let [x, y, z, along, across, size, red, green, blue, loose] = given;
+    let [x, y, z, along, across, size, red, green, blue, loose, layer] = given;
     let chance = |n: u32| random(block[H_SEED] as u32 ^ 0x61, leaf as u32, n);
     let own = chance(0);
     let colors = [block[H_LAID_COLORS], block[H_LAID_COLORS + 1]];
@@ -1181,27 +1187,17 @@ fn laid(block: &[f32], leaf: usize, step: f32) -> (Leaf, Ground) {
     };
     l[L_CHANCE] = own;
     l[L_LOOSE] = loose;
+    l[L_LAYER] = layer;
     l[L_BIRTH] = step - GROW_STEPS;
     let slope = [along, across];
     (l, Ground { y, slope })
 }
 
 /// Lays a place's leaves where the page wants them, at most `most` of them. The page's list is in an
-/// order of chance, so the first ones are spread over the whole place.
+/// order of chance, so the first ones are spread over the whole place. It needs no map of the ground.
 pub fn lay_place(block: &mut [f32], place: usize, most: usize) {
-    look(block, place);
     let at = place_at(block, place);
     let step = block[H_STEP];
-    let samples = (block[H_SIDE] as usize).pow(2);
-    let gusts = squares(block).pow(2) * GUST;
-    for (map, floats) in [
-        (H_FILL_AT, samples),
-        (H_HEAD_AT, samples),
-        (H_GUST_AT, gusts),
-    ] {
-        let from = block[map] as usize;
-        block[from..from + floats].fill(0.0);
-    }
     let grip = Air::at(block, steps(block, step) / RATE).ordinary();
     let first = block[at + P_FIRST] as usize;
     let count = block[at + P_COUNT] as usize;
@@ -1212,8 +1208,6 @@ pub fn lay_place(block: &mut [f32], place: usize, most: usize) {
         l[L_HOME] = place as f32;
         l[L_GRIP] = grip;
         if leaf < first + shown {
-            lay_down(block, leaf, &mut l);
-            l[L_LAYER] = l[L_LAYER].min(DEEPEST);
             let (height, turn) = lying(block, &l, ground.slope);
             l[L_PLACE + 1] += LAID_RISE + height;
             set(&mut l, L_TURN, turn);
@@ -1230,6 +1224,83 @@ pub fn lay_place(block: &mut [f32], place: usize, most: usize) {
         (P_STIRS, -ROUND),
     ] {
         block[at + n] = value;
+    }
+    if block[at + P_READY] > 0.0 {
+        list_place(block, place);
+    }
+}
+
+/// Lists the leaves that lie at a place in its map of the ground, whose lists start empty.
+pub fn list_place(block: &mut [f32], place: usize) {
+    look(block, place);
+    let samples = (block[H_SIDE] as usize).pow(2);
+    let gusts = squares(block).pow(2) * GUST;
+    for (map, floats) in [
+        (H_FILL_AT, samples),
+        (H_HEAD_AT, samples),
+        (H_GUST_AT, gusts),
+    ] {
+        let from = block[map] as usize;
+        block[from..from + floats].fill(0.0);
+    }
+    let at = place_at(block, place);
+    let first = block[at + P_FIRST] as usize;
+    for leaf in first..first + block[at + P_COUNT] as usize {
+        let mut l = read(block, leaf);
+        if l[L_STATE] == LYING {
+            list(block, leaf, &mut l);
+            write(block, leaf, &l);
+        }
+    }
+}
+
+/// Works out the height in its pile that each laid leaf has: the lowest one that no earlier leaf of
+/// its place touches it in. So a place that shows only its first leaves needs no other heights.
+fn pile(block: &mut [f32]) {
+    let own = block[H_OWN] as usize;
+    let count = block[H_COUNT] as usize - own;
+    // The leaves with a hash of their cell in common, the last one first, all counted from 1.
+    let mask = (count * 2).next_power_of_two() - 1;
+    let mut heads = vec![0u32; mask + 1];
+    let mut next = vec![0u32; count + 1];
+    let leaves: Vec<_> = (own..own + count)
+        .map(|leaf| laid(block, leaf, 0.0).0)
+        .collect();
+    let cell = leaves.iter().map(|l| l[L_SIZE]).fold(1e-3, f32::max) * 2.0 * OVERLAP;
+    let hash = |i: i32, j: i32| {
+        let mixed = (i as u32).wrapping_mul(0x9E37_79B1) ^ (j as u32).wrapping_mul(0x85EB_CA77);
+        (mixed ^ (mixed >> 15)) as usize & mask
+    };
+    let mut layers = vec![0.0f32; count];
+    for place in usize::from(own > 0)..block[H_PLACES] as usize {
+        let at = place_at(block, place);
+        let first = block[at + P_FIRST] as usize - own;
+        for n in first..first + block[at + P_COUNT] as usize {
+            let l = &leaves[n];
+            let [x, y, z] = v3(l, L_PLACE);
+            let (i, j) = ((x / cell).floor() as i32, (z / cell).floor() as i32);
+            let mut taken = 0u8;
+            for k in 0..9 {
+                let mut held = heads[hash(i + k % 3 - 1, j + k / 3 - 1)] as usize;
+                while held > first {
+                    let other = &leaves[held - 1];
+                    let near = OVERLAP * (other[L_SIZE] + l[L_SIZE]);
+                    let [dx, dy, dz] = [other[0] - x, other[1] - y, other[2] - z];
+                    // A leaf on another step or floor lies in another pile.
+                    if dx * dx + dz * dz < near * near && dy.abs() < 2.0 * near {
+                        taken |= 1 << layers[held - 1] as u8;
+                    }
+                    held = next[held] as usize;
+                }
+            }
+            layers[n] = ((!taken).trailing_zeros() as f32).min(DEEPEST);
+            let head = &mut heads[hash(i, j)];
+            next[n + 1] = std::mem::replace(head, n as u32 + 1);
+        }
+    }
+    let list = block[H_LAID_AT] as usize + D_LAYER;
+    for (n, layer) in layers.into_iter().enumerate() {
+        block[list + n * LAID] = layer;
     }
 }
 
@@ -1258,13 +1329,8 @@ pub fn clear_place(block: &mut [f32], place: usize) {
 /// Scatters most of the crowns' leaves close over the ground around them, long before the start.
 /// Without crowns there is nothing to scatter, so the block is ready at once.
 pub fn begin(block: &mut [f32]) {
-    for place in 0..block[H_PLACES] as usize {
-        look(block, place);
-        survey(block);
-        let at = place_at(block, place);
-        block[at + P_LEAST] = LOOSE_GRIP;
-        block[at + P_GRIP] = f32::MAX;
-        block[at + P_STIRS] = -ROUND;
+    if block[H_COUNT] > block[H_OWN] {
+        pile(block);
     }
     block[H_ACTIVE] = 0.0;
     if block[H_OWN] == 0.0 {
@@ -1272,6 +1338,11 @@ pub fn begin(block: &mut [f32]) {
         return;
     }
     look(block, 0);
+    survey(block);
+    let at = place_at(block, 0);
+    block[at + P_LEAST] = LOOSE_GRIP;
+    block[at + P_GRIP] = f32::MAX;
+    block[at + P_STIRS] = -ROUND;
     let step = block[H_FIRST] - SCATTER_STEPS - WARM_STEPS;
     block[H_STEP] = step;
     let seed = block[H_SEED] as u32;

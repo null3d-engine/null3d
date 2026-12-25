@@ -290,6 +290,13 @@ const SAMPLE = 0.3;
  * on past its leaves, in meters. A gust carries the leaves over that ground. */
 const PLACE_REACH = 8;
 const PLACE_MARGIN = 4;
+/**
+ * The most places of laid leaves that have a map of the ground, which are the nearest ones to the
+ * camera. The wind lifts leaves only there. Farther out they lie and tremble.
+ */
+const MOST_MAPS = 32;
+/** The samples of the ground that one frame takes for such a map, so that no frame waits for it. */
+const SAMPLES_A_FRAME = 500;
 /** The most leaves of a set. */
 const MOST_LEAVES = 16_384;
 /** The wind near the ground at which lying leaves start to tremble, and how much more it takes until
@@ -426,14 +433,43 @@ interface LaidPlace {
  */
 export function laidPlaces(laid: readonly LaidLeaf[]): LaidPlace[] {
 	const groups: LaidLeaf[][] = [];
+	/**
+	 * The places by the cube that their first leaf lies in, as wide as a place reaches. Cubes with the
+	 * same hash share a list, with the newest place first, and all count from 1.
+	 */
+	const mask = 2 ** Math.ceil(Math.log2(laid.length + 1)) - 1;
+	const newest = new Int32Array(mask + 1);
+	const older = new Int32Array(laid.length + 1);
+	const hash = (i: number, j: number, k: number) => {
+		const mixed = Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca77) ^ Math.imul(k, 0xc2b2ae3d);
+		return (mixed ^ (mixed >>> 15)) & mask;
+	};
 	for (const leaf of laid) {
 		const [x, y, z] = leaf.at;
-		const near = groups.find(([first]) => {
-			const at = (first as LaidLeaf).at;
-			return Math.hypot(x - at[0], y - at[1], z - at[2]) < PLACE_REACH;
-		});
-		if (near) near.push(leaf);
-		else groups.push([leaf]);
+		const i = Math.floor(x / PLACE_REACH);
+		const j = Math.floor(y / PLACE_REACH);
+		const k = Math.floor(z / PLACE_REACH);
+		let own = groups.length;
+		for (let n = 0; n < 27; n++) {
+			const beside = hash(
+				i + (n % 3) - 1,
+				j + (Math.floor(n / 3) % 3) - 1,
+				k + Math.floor(n / 9) - 1,
+			);
+			for (let held = newest[beside] as number; held > 0; held = older[held] as number) {
+				if (held > own) continue;
+				const { at } = (groups[held - 1] as LaidLeaf[])[0] as LaidLeaf;
+				if (Math.hypot(x - at[0], y - at[1], z - at[2]) < PLACE_REACH) own = held - 1;
+			}
+		}
+		if (own < groups.length) {
+			groups[own]?.push(leaf);
+			continue;
+		}
+		groups.push([leaf]);
+		const home = hash(i, j, k);
+		older[own + 1] = newest[home] as number;
+		newest[home] = own + 1;
 	}
 	return groups.map((leaves) => {
 		const ends = [0, 1, 2].map((c) => {
@@ -511,10 +547,18 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 		const own = placeNumbers(0, falling, [0, 0, 0, 0], falling);
 		plots.push({ center, size, side: samples ?? sideOf(size), own });
 	}
+	/** How many places the wind can lift leaves from, and the samples along the widest map of them. */
+	let airy = 0;
+	let widest = 0;
 	for (const { leaves, middle, radius, size } of laidPlaces(laid)) {
 		const own = placeNumbers(falling + ordered.length, leaves.length, [...middle, radius], 0);
 		const wide = size + 2 * PLACE_MARGIN;
-		plots.push({ center: [middle[0], middle[2]], size: wide, side: sideOf(wide), own });
+		const side = sideOf(wide);
+		plots.push({ center: [middle[0], middle[2]], size: wide, side, own });
+		if (o.wind && leaves.some(({ loose = 1 }) => loose > 0)) {
+			airy++;
+			widest = Math.max(widest, side);
+		}
 		ordered.push(...leaves);
 	}
 
@@ -535,20 +579,28 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 	const pointsAt = room(L.H_POINTS_AT, points.length);
 	const laidAt = room(L.H_LAID_AT, ordered.length * L.LAID);
 	const placeAt = room(L.H_PLACE_AT, plots.length * L.PLACE);
-	/** The numbers of each place's map, which the module puts in the header for the work on the place. */
-	const maps = plots.map(({ center, size, side }) => {
-		const samples = side * side;
-		const squares = Math.ceil(side / L.SQUARE);
+	/** The numbers in a map of the ground with `side` samples along each side. */
+	const mapFloats = (side: number) => side * side * 8 + Math.ceil(side / L.SQUARE) ** 2 * L.GUST;
+	/** The numbers of each place's map. A place of laid leaves gets its lists from the pool. */
+	const maps = plots.map(({ center, size, side }, k) => {
 		header[L.H_SIDE] = side;
 		header[L.H_CELL] = size / (side - 1);
 		header.set([center[0] - size / 2, center[1] - size / 2], L.H_CORNER);
-		room(L.H_HEIGHT_AT, samples);
-		room(L.H_FLOW_AT, samples * 2);
-		for (const at of [L.H_WET_AT, L.H_SHELTER_AT, L.H_NEAR_AT, L.H_FILL_AT, L.H_HEAD_AT])
-			room(at, samples);
-		room(L.H_GUST_AT, squares * squares * L.GUST);
+		if (k === 0 && falling > 0) {
+			const samples = side * side;
+			room(L.H_HEIGHT_AT, samples);
+			room(L.H_FLOW_AT, samples * 2);
+			for (const at of [L.H_WET_AT, L.H_SHELTER_AT, L.H_NEAR_AT, L.H_FILL_AT, L.H_HEAD_AT])
+				room(at, samples);
+			room(L.H_GUST_AT, Math.ceil(side / L.SQUARE) ** 2 * L.GUST);
+		}
 		return L.MAP.map((at) => header[at] as number);
 	});
+	const pool = Math.min(MOST_MAPS, airy);
+	header[L.H_POOL] = pool;
+	header[L.H_POOL_SIDE] = widest;
+	room(L.H_POOL_AT, pool);
+	room(L.H_POOL_MAPS, pool * mapFloats(widest));
 	room(L.H_LEAF_AT, count * L.LEAF);
 	room(L.H_ACTIVE_AT, count);
 
@@ -605,55 +657,95 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 		const own = one === undefined ? [-1, 0, 0] : linearOf(one);
 		block.set([...at, ...slope, size, ...own, loose], laidAt + k * L.LAID);
 	}
-	for (const [k, { own }] of plots.entries()) {
-		const map = maps[k] as number[];
-		map[L.MAP.indexOf(L.H_LOST)] = fillMap(block, map, ground, waters) - 12;
-		block.set([...map, ...own], placeAt + k * L.PLACE);
+	for (const [k, { own }] of plots.entries())
+		block.set([...(maps[k] as number[]), ...own], placeAt + k * L.PLACE);
+	if (falling > 0) {
+		fillRows(block, placeAt, ground, waters, 0, Number.POSITIVE_INFINITY);
+		block[placeAt + L.P_READY] = 1;
 	}
 	return block;
 }
 
+/** Where a place keeps each number of its map that the page reads. */
+const [SIDE, CORNER, CORNER_Z, CELL, LOST, HEIGHT_AT, FLOW_AT, WET_AT] = [
+	L.H_SIDE,
+	L.H_CORNER,
+	L.H_CORNER_Z,
+	L.H_CELL,
+	L.H_LOST,
+	L.H_HEIGHT_AT,
+	L.H_FLOW_AT,
+	L.H_WET_AT,
+].map((at) => L.MAP.indexOf(at)) as [
+	number,
+	number,
+	number,
+	number,
+	number,
+	number,
+	number,
+	number,
+];
+/** The current that the last look at the water found. */
+const FLOW: [number, number] = [0, 0];
+
 /**
- * Fills one place's maps with the heights of the ground and with the water and its current. It
- * returns the lowest height.
+ * Fills up to `count` rows of the map of the place at `at`, from the row `first` on, with the heights
+ * of the ground and with the water and its current. It returns the row to go on with, or 0 once the
+ * map is full. It allocates nothing, because frames call it.
  */
-function fillMap(
+function fillRows(
 	block: Float32Array,
-	map: readonly number[],
+	at: number,
 	ground: LeafGround,
 	waters: readonly LeafWater[],
+	first: number,
+	count: number,
 ): number {
-	const [side, cornerX, cornerZ, cell, , heightAt, flowAt, wetAt] = map as [
-		number,
-		number,
-		number,
-		number,
-		number,
-		number,
-		number,
-		number,
-	];
-	let lowest = Number.POSITIVE_INFINITY;
-	const flow: [number, number] = [0, 0];
-	for (let j = 0; j < side; j++) {
-		const z = cornerZ + j * cell;
+	const side = block[at + SIDE] as number;
+	const cell = block[at + CELL] as number;
+	const heights = block[at + HEIGHT_AT] as number;
+	const flows = block[at + FLOW_AT] as number;
+	const wets = block[at + WET_AT] as number;
+	const lost = at + LOST;
+	if (first === 0) {
+		block[lost] = Number.POSITIVE_INFINITY;
+		for (let k = 0; k < waters.length; k++)
+			block[lost] = Math.min(block[lost] as number, (waters[k] as LeafWater).level);
+	}
+	const end = Math.min(side, first + count);
+	for (let j = first; j < end; j++) {
+		const z = (block[at + CORNER_Z] as number) + j * cell;
 		for (let i = 0; i < side; i++) {
-			const x = cornerX + i * cell;
-			const at = j * side + i;
+			const x = (block[at + CORNER] as number) + i * cell;
+			const n = j * side + i;
 			const y = ground.height(x, z);
-			block[heightAt + at] = Number.isFinite(y) ? y : Number.NaN;
-			if (y < lowest) lowest = y;
-			for (const [k, water] of waters.entries()) {
-				const body = water.bodies.find((one) => one.contains(x, z));
-				if (!body) continue;
-				body.currentAt(x, z, flow);
-				block.set(flow, flowAt + at * 2);
-				block[wetAt + at] = k + 1;
-				break;
-			}
+			block[heights + n] = Number.isFinite(y) ? y : Number.NaN;
+			if (y < (block[lost] as number) && Number.isFinite(y)) block[lost] = y;
+			const water = waterOver(waters, x, z);
+			block[wets + n] = water;
+			block[flows + n * 2] = water > 0 ? FLOW[0] : 0;
+			block[flows + n * 2 + 1] = water > 0 ? FLOW[1] : 0;
 		}
 	}
-	return Math.min(Number.isFinite(lowest) ? lowest : 0, ...waters.map((water) => water.level));
+	if (end < side) return end;
+	const lowest = block[lost] as number;
+	block[lost] = (Number.isFinite(lowest) ? lowest : 0) - 12;
+	return 0;
+}
+
+/** The water at a place, counted from 1, or 0 for none. It leaves the current there in `FLOW`. */
+function waterOver(waters: readonly LeafWater[], x: number, z: number): number {
+	for (let k = 0; k < waters.length; k++) {
+		const { bodies } = waters[k] as LeafWater;
+		for (let n = 0; n < bodies.length; n++) {
+			const body = bodies[n] as LeafWater['bodies'][number];
+			if (!body.contains(x, z)) continue;
+			body.currentAt(x, z, FLOW);
+			return k + 1;
+		}
+	}
+	return 0;
 }
 
 /** Copies numbers one at a time, so that a frame makes no list. */
@@ -815,7 +907,8 @@ export function showLeaves(
 	const sizes = kind(L.ROW_SIZES, 3);
 	const tints = kind(L.ROW_COLORS, 4);
 	const changed = new Uint32Array(buffer, changedAt, count);
-	const { camera } = options;
+	const { camera, ground } = options;
+	const waters = listOf(options.water);
 	/** Where the wind that the lying leaves tremble in is read, and the places are measured from. */
 	const eye = new Float32Array(options.from?.[0]?.at ?? [0, 0, 0]);
 
@@ -950,21 +1043,38 @@ export function showLeaves(
 		copy(from, row * width, to, row * width, width);
 	};
 
+	/** The place whose map of the ground is being filled, counted from 1, and the row to go on with. */
+	let filling = 0;
+	let row = 0;
+	/** Shows the laid leaves near the camera, and fills up to `samples` of the next map there. */
+	const near = (samples: number): boolean => {
+		const { drawDistance, laidLeaves } = shared.feature.settings;
+		const wants = leaves.leaves_near(
+			eye[0] as number,
+			eye[1] as number,
+			eye[2] as number,
+			drawDistance as number,
+			laidLeaves as number,
+		);
+		if (wants !== filling) row = 0;
+		filling = wants;
+		if (wants === 0) return false;
+		const place = (block[L.H_PLACE_AT] as number) + (wants - 1) * L.PLACE;
+		const rows = Math.max(1, Math.round(samples / (block[place + SIDE] as number)));
+		row = fillRows(block, place, ground, waters, row, rows);
+		if (row === 0) {
+			leaves.leaves_mapped(wants);
+			filling = 0;
+		}
+		return true;
+	};
+
 	const update = () => {
 		if (destroyed)
 			throw leavesError(DESTROYED, 'leaves.update() was called after leaves.destroy().');
 		writeLeafAir(block, options.wind);
 		camera?.getWorldPosition(eye);
-		if (options.laid?.length) {
-			const { drawDistance, laidLeaves } = shared.feature.settings;
-			leaves.leaves_near(
-				eye[0] as number,
-				eye[1] as number,
-				eye[2] as number,
-				drawDistance as number,
-				laidLeaves as number,
-			);
-		}
+		if (options.laid?.length) near(SAMPLES_A_FRAME);
 		setRanges();
 		if (drawn) tremble();
 		active = leaves.leaves_run(stepAt(time.now));
@@ -986,6 +1096,11 @@ export function showLeaves(
 			batch.colors?.set(tints.loose);
 		}
 	};
+	// Before the first frame, the places around the camera get their maps at once.
+	if (options.laid?.length) {
+		camera?.getWorldPosition(eye);
+		for (let maps = block[L.H_POOL] as number; maps > 0 && near(Number.POSITIVE_INFINITY); maps--);
+	}
 	update();
 
 	return {

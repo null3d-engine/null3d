@@ -40,6 +40,13 @@ pub fn place_at(block: &[f32], place: usize) -> usize {
     block[H_PLACE_AT] as usize + place * PLACE
 }
 
+/// How far a camera is from the ball around a place's leaves, in meters. It is below 0 inside the ball.
+pub fn away(block: &[f32], place: usize, camera: V3) -> f32 {
+    let at = place_at(block, place);
+    let way: V3 = std::array::from_fn(|c| block[at + P_MIDDLE + c] - camera[c]);
+    way.iter().map(|x| x * x).sum::<f32>().sqrt() - block[at + P_RADIUS]
+}
+
 /// Puts a place's map in the header, where every rule of the motion reads it.
 pub fn look(block: &mut [f32], place: usize) {
     let looks = (place + 1) as f32;

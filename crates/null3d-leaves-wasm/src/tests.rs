@@ -1,6 +1,8 @@
+use crate::ground::place_at;
 use crate::layout::*;
 use crate::math::{Quat, V3, turned_back};
 use crate::motion::{self, *};
+use crate::pool;
 use crate::rows::Rows;
 
 /// A page's ground and lists for a test, laid out as the page lays them out.
@@ -23,6 +25,8 @@ struct Page {
     crowns: Vec<[f32; 4]>,
     /// The places of laid leaves, each with its leaves as the page lists them.
     laid: Vec<Vec<[f32; LAID]>>,
+    /// The maps in the pool for the places of laid leaves.
+    maps: usize,
 }
 
 fn flat() -> Page {
@@ -41,6 +45,7 @@ fn flat() -> Page {
         domes: false,
         crowns: vec![[0.0, 5.0, 0.0, 3.0]],
         laid: vec![],
+        maps: 8,
     }
 }
 
@@ -104,16 +109,25 @@ fn lay(page: &Page) -> Vec<f32> {
         map(&mut b, page, [0.0; 2]);
         places.extend(MAP.map(|at| b[at]));
         places.extend([0.0, page.count as f32, 0.0, 0.0, 0.0, page.size, 1.0, 0.0]);
-        places.extend([page.count as f32, 0.0, 0.0, 0.0]);
+        places.extend([page.count as f32, 0.0, 0.0, 0.0, 0.0, 1.0]);
         first = page.count;
     }
     for own in &page.laid {
         let [x, y, z, ..] = own[0];
-        map(&mut b, page, [x, z]);
-        places.extend(MAP.map(|at| b[at]));
+        let corner = [x, z].map(|at| at - page.size / 2.0);
+        places.extend([page.side as f32, corner[0], corner[1], cell, -20.0]);
+        places.extend([0.0; MAP.len() - 5]);
         places.extend([first as f32, own.len() as f32, x, y, z, 1.0, 0.0, 0.0]);
-        places.extend([0.0; 4]);
+        places.extend([0.0; 6]);
         first += own.len();
+    }
+    if !page.laid.is_empty() {
+        let squares = page.side.div_ceil(SQUARE);
+        let floats = page.side * page.side * 8 + squares * squares * GUST;
+        b[H_POOL] = page.maps as f32;
+        b[H_POOL_SIDE] = page.side as f32;
+        list(&mut b, H_POOL_AT, vec![0.0; page.maps]);
+        list(&mut b, H_POOL_MAPS, vec![f32::NAN; page.maps * floats]);
     }
     b[H_PLACES] = (places.len() / PLACE) as f32;
     list(&mut b, H_PLACE_AT, places);
@@ -932,7 +946,7 @@ fn up([x, y, z, w]: Quat) -> V3 {
 
 /// A laid leaf on flat ground at a height, that chance colors.
 fn at_rest(x: f32, y: f32, z: f32, loose: f32) -> [f32; LAID] {
-    [x, y, z, 0.0, 0.0, 0.06, -1.0, 0.0, 0.0, loose]
+    [x, y, z, 0.0, 0.0, 0.06, -1.0, 0.0, 0.0, loose, 0.0]
 }
 
 /// A square of a place's leaves, with a spacing of `apart` meters.
@@ -957,8 +971,36 @@ fn laid(places: Vec<Vec<[f32; LAID]>>) -> Page {
     }
 }
 
-/// Shows a frame at a step for a camera at a place, and gives the rows at rest that show.
+/// Fills the map of a place with flat dry ground, as the page does.
+fn fill_map(b: &mut [f32], place: usize) {
+    let at = place_at(b, place);
+    let samples = (b[at] as usize).pow(2);
+    for (list, each) in [(H_HEIGHT_AT, 1), (H_FLOW_AT, 2), (H_WET_AT, 1)] {
+        let from = b[at + MAP.iter().position(|&own| own == list).unwrap()] as usize;
+        b[from..from + samples * each].fill(0.0);
+    }
+    pool::filled(b, place);
+}
+
+/// The places that hold a filled map.
+fn mapped(b: &[f32]) -> Vec<usize> {
+    (0..b[H_PLACES] as usize)
+        .filter(|&place| b[place_at(b, place) + P_READY] > 0.0)
+        .collect()
+}
+
+/// Shows a frame at a step for a camera at a place with every map filled that the pool has room for,
+/// and gives the rows at rest that show.
 fn shown(b: &mut [f32], rows: &mut Rows, camera: V3, most: usize) -> Vec<(V3, Quat, f32)> {
+    let seen = drawn(b, rows, camera, most);
+    while let Some(place) = pool::next(b, camera) {
+        fill_map(b, place);
+    }
+    seen
+}
+
+/// Shows a frame as [`shown`] does, with no map filled.
+fn drawn(b: &mut [f32], rows: &mut Rows, camera: V3, most: usize) -> Vec<(V3, Quat, f32)> {
     rows.near(b, camera, 30.0, most);
     let step = steps(b, b[H_STEP]);
     rows.draw(b, step / RATE);
@@ -971,7 +1013,7 @@ fn shown(b: &mut [f32], rows: &mut Rows, camera: V3, most: usize) -> Vec<(V3, Qu
 
 #[test]
 fn laid_leaves_lie_where_the_page_wants_them_from_the_first_frame() {
-    // One leaf lies on a slope, one on another leaf, and one on a wall far over the ground.
+    // One leaf lies on a slope, one on another leaf, one on a step over both, and one on a wall.
     let mut slope = at_rest(0.0, 0.3, 0.0, 1.0);
     slope[3] = 0.5;
     slope[6..9].copy_from_slice(&[0.1, 0.2, 0.3]);
@@ -979,6 +1021,7 @@ fn laid_leaves_lie_where_the_page_wants_them_from_the_first_frame() {
         slope,
         at_rest(2.0, 0.0, 0.0, 1.0),
         at_rest(2.0, 0.0, 0.01, 1.0),
+        at_rest(2.0, 0.5, 0.01, 1.0),
         at_rest(-2.0, 1.5, 0.0, 0.0),
     ];
     let mut b = start(&laid(vec![leaves]));
@@ -987,8 +1030,8 @@ fn laid_leaves_lie_where_the_page_wants_them_from_the_first_frame() {
     rows.reset(&b);
     let seen = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 100);
     let heights: Vec<f32> = seen.iter().map(|(place, ..)| place[1]).collect();
-    assert_eq!(seen.len(), 4);
-    for (height, wanted) in heights.iter().zip([0.302, 0.002, 0.008, 1.502]) {
+    assert_eq!(seen.len(), 5);
+    for (height, wanted) in heights.iter().zip([0.302, 0.002, 0.008, 0.502, 1.502]) {
         assert!((height - wanted).abs() < 1e-5, "{heights:?}");
     }
     assert_eq!(v3(&read(&b, 0), L_COLOR), [0.1, 0.2, 0.3]);
@@ -1052,7 +1095,7 @@ fn a_place_keeps_its_rows_while_others_come_and_go() {
     let mut b = start(&laid(vec![row(0.0, 3), row(28.0, 4), row(56.0, 5)]));
     let mut rows = Rows::default();
     rows.reset(&b);
-    let place = |b: &[f32], place: usize| b[crate::ground::place_at(b, place) + P_ROW];
+    let place = |b: &[f32], place: usize| b[place_at(b, place) + P_ROW];
     shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000);
     assert_eq!((place(&b, 0), place(&b, 1), b[H_USED]), (0.0, 9.0, 25.0));
     // The first place gives its rows back, the second stays, and the third fits behind it.
@@ -1133,4 +1176,91 @@ fn dry_leaves_curl_the_most_and_half_of_them_lie_nearly_flat() {
     assert!((share(0.0, 0.17) - 0.5).abs() < 0.05);
     assert!((share(0.3, 0.76) - 0.33).abs() < 0.05);
     assert!((share(0.79, 1.0) - 0.17).abs() < 0.05);
+}
+
+/// A row of places that stand 10 meters apart, each with a square of loose leaves.
+fn street(places: usize, maps: usize) -> Page {
+    let place = |n: usize| square(10.0 * n as f32, 0.0, 6, 0.1, 1.0);
+    let mut page = laid((0..places).map(place).collect());
+    page.maps = maps;
+    page
+}
+
+#[test]
+fn leaves_show_without_a_map_and_the_nearest_places_get_the_maps() {
+    let mut b = start(&street(9, 2));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let camera = [20.0, 1.0, 0.0];
+    let first = drawn(&mut b, &mut rows, camera, 1000);
+    assert_eq!((first.len(), mapped(&b)), (6 * 36, vec![]));
+    assert_eq!(shown(&mut b, &mut rows, camera, 1000), first);
+    assert_eq!(mapped(&b).len(), 2);
+    assert!(mapped(&b).contains(&2));
+    // The gust lifts leaves where there is a map, and the others lie as they lay.
+    gust(&mut b, 20.0, 40.0);
+    let mut lifted = [0; 9];
+    for _ in 0..90 {
+        motion::step(&mut b);
+        for (leaf, l) in leaves(&b).enumerate() {
+            lifted[leaf / 36] += usize::from(l[L_STATE] == AIR);
+        }
+    }
+    assert!(lifted[2] > 0);
+    let with: Vec<usize> = (0..9).filter(|&place| lifted[place] > 0).collect();
+    assert!(with.iter().all(|place| mapped(&b).contains(place)));
+}
+
+#[test]
+fn the_maps_follow_the_camera_and_stay_where_leaves_move() {
+    let mut b = start(&street(7, 2));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    shown(&mut b, &mut rows, [-1.0, 1.0, 0.0], 1000);
+    assert_eq!(mapped(&b), [0, 1]);
+    // A place that is hardly nearer than one with a map waits.
+    shown(&mut b, &mut rows, [11.0, 1.0, 0.0], 1000);
+    assert_eq!(mapped(&b), [0, 1]);
+    let still = b.clone();
+    shown(&mut b, &mut rows, [26.0, 1.0, 0.0], 1000);
+    assert_eq!(mapped(&b), [2, 3]);
+    // While leaves of a place fly, it keeps its map.
+    b = still;
+    gust(&mut b, 0.0, 40.0);
+    while b[H_ACTIVE] == 0.0 {
+        motion::step(&mut b);
+    }
+    shown(&mut b, &mut rows, [26.0, 1.0, 0.0], 1000);
+    assert!(mapped(&b).contains(&0), "{:?}", mapped(&b));
+}
+
+#[test]
+fn a_cut_shows_every_leaf_at_once_and_fills_one_map_after_another() {
+    let mut b = start(&street(80, 3));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let here = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000);
+    // The camera leaves while the page fills a map.
+    drawn(&mut b, &mut rows, [36.0, 1.0, 0.0], 1000);
+    let half = pool::next(&mut b, [36.0, 1.0, 0.0]);
+    assert!(half.is_some());
+    let camera = [700.0, 1.0, 0.0];
+    let there = drawn(&mut b, &mut rows, camera, 1000);
+    assert_eq!((there.len() % 36, there.len() / 36), (0, 7));
+    assert_eq!(mapped(&b), Vec::<usize>::new());
+    let next = pool::next(&mut b, camera);
+    assert_eq!(next, Some(70));
+    assert_eq!(pool::next(&mut b, camera), next, "it waits for the page");
+    fill_map(&mut b, 70);
+    assert_ne!(pool::next(&mut b, camera), next);
+    assert_eq!(shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000), here);
+}
+
+#[test]
+fn a_place_with_fast_leaves_alone_takes_no_map() {
+    let mut b = start(&laid(vec![square(0.0, 0.0, 6, 0.1, 0.0)]));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    assert_eq!(shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000).len(), 36);
+    assert_eq!(mapped(&b), Vec::<usize>::new());
 }

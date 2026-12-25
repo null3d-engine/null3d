@@ -305,6 +305,8 @@ const olive = await createLeaves(ctx, {
 - `loose` goes from 0 to 1. At 0 no wind lifts the leaf, and it only trembles. At 1 a gust carries it away, and it then moves as a fallen leaf does.
 - `ground.height` tells where a leaf that a gust carried off comes down. A leaf that leaves the map around its place, 4 m past the last leaf there, is lost.
 - The leaves can lie anywhere in a wide scene. Those within 8 m of each other form one place, and only places that the `camera` can see leaves at take part in the frame. When the camera comes back to a place, its leaves lie as you laid them.
+- The wind lifts leaves in the 32 places nearest to the camera. Each of those has its own map of the ground. On open ground full of leaves they reach about 30 m from the camera. Farther out, leaves lie and tremble. After a jump of the camera to another spot, every leaf there shows at once, and its places can lose leaves to a gust once their maps are ready, one after another. That takes a few seconds at 60 frames a second.
+- The leaves call `ground.height` while the sketch runs, for these maps: about 500 times in a frame, and not at all once the maps near the camera are ready. So keep it quick.
 - A place shows up to 150, 350, 1,000 and 16,384 of its leaves from Low to Ultra, spread evenly over the place.
 
 A shape of your own is an outline: the points of one side of the blade, each as its distance from the middle rib and its place along the rib, from the tip to the stem.
@@ -317,7 +319,7 @@ The first and the last point lie on the rib. One place on the rib has to see eve
 
 ### What the leaves cost
 
-A leaf at rest costs almost no processor time and no upload, only its triangles. It trembles in the vertex shader. A place of laid leaves that is out of the draw distance costs one distance test and draws nothing. A leaf in motion costs both, so `moving` sets the price of a frame. Each preset draws the leaves out to a distance of its own: 30, 45, 70 and 100 m from Low to Ultra. Leaves in motion cast shadows out to 4, 5, 7 and 10 m. Leaves at rest cast them out to 2, 2.5, 3 and 4 m: such a shadow lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
+A leaf at rest costs almost no processor time and no upload, only its triangles. It trembles in the vertex shader. A place of laid leaves that is out of the draw distance costs one distance test and draws nothing. The memory does not grow with the size of the scene: the maps of the ground take at most 7 MB, and each leaf less than half a kilobyte. A leaf in motion costs both, so `moving` sets the price of a frame. Each preset draws the leaves out to a distance of its own: 30, 45, 70 and 100 m from Low to Ultra. Leaves in motion cast shadows out to 4, 5, 7 and 10 m. Leaves at rest cast them out to 2, 2.5, 3 and 4 m: such a shadow lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
 
 A maple leaf of six centimeters has 105 triangles from close by, 17 from about two and a half meters away, 6 from about five, and 2 from about fourteen. The other shapes have 39 to 97 from close by. The shadow maps and the leaves in motion start at 17. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
 
@@ -325,7 +327,7 @@ A maple leaf of six centimeters has 105 triangles from close by, 17 from about t
 
 `createParticles` throws [E1108](../errors/E1108.md) for a capacity or a system that the scene cannot take. The [particle buffer's limits](../concepts/particle-buffer.md#limits) give the capacity range and the systems a scene holds, sub-emitter systems included. It throws [E1406](../errors/E1406.md) when the particle code does not download.
 
-`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. The leaves read the ground, the water's outline and the stones once, so a leaf stays where it lies when one of them moves.
+`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. A leaf stays where it lies when the ground, the water or a stone moves.
 
 ## Speed
 
