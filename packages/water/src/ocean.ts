@@ -110,7 +110,8 @@ export interface OceanOptions {
 	readonly body?: OceanBody;
 	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's own
-	 * cadence for the presets that it names.
+	 * cadence for the presets that it names. It counts while the camera stands still: a moving one
+	 * draws the reflection in every frame.
 	 */
 	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
 	/**
