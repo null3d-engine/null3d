@@ -176,8 +176,7 @@ fn light(d: Vec3, w: &Whole, sky: &Sky) -> Vec3 {
         let density =
             (cloud_fbm(uv.map(|c| c * 1000.0), drift * 300.0) * 0.7 + 0.5).clamp(0.0, 1.0);
         let region = cloud_noise(uv.map(|c| c * 300.0)) * 0.37 + 0.5;
-        let cover = (coverage + (region - 0.5) * 0.6).clamp(0.0, 1.0);
-        let threshold = 1.0 - cover;
+        let (density, threshold) = cloud_heights(density, region, coverage);
         let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * sky.cloud_elevation, d[1]);
         let mask = smoothstep(threshold, threshold + 0.3, density) * horizon_fade;
         let depth = (density - threshold).max(0.0);
@@ -199,6 +198,20 @@ fn light(d: Vec3, w: &Whole, sky: &Sky) -> Vec3 {
         }
     }
     color
+}
+
+/// The flat cloud layer's density and the threshold above which its clouds stand, for the noise's
+/// `density`, the slow field's `region` and the sky's `coverage`, as the shaders' `cloud_cover` works
+/// them out. The clouds close as the coverage nears 1.
+pub(crate) fn cloud_heights(density: f32, region: f32, coverage: f32) -> (f32, f32) {
+    const CLOUD_CLOSES: f32 = 0.9;
+    const CLOSED_EXCESS: f32 = 0.3;
+    const CLOSED_RELIEF: f32 = 0.5;
+    let closing = smoothstep(CLOUD_CLOSES, 1.0, coverage);
+    let cover = (coverage + (region - 0.5) * 0.6 * (1.0 - closing)).clamp(0.0, 1.0);
+    let threshold = 1.0 - cover;
+    let lift = closing * (CLOSED_EXCESS - (1.0 - CLOSED_RELIEF) * (density - threshold)).max(0.0);
+    (density + lift, threshold)
 }
 
 /// The nine basis functions at a unit direction, in three.js's order and scale.
@@ -496,5 +509,21 @@ mod tests {
             (constant - variance).abs() <= variance * 0.01,
             "the shader keeps {constant}, the noise's variance is {variance:.4}"
         );
+    }
+
+    #[test]
+    fn the_flat_clouds_close_at_full_cover_and_stay_as_they_are_below() {
+        for density in [0.0, 0.2, 0.5, 0.9, 1.0] {
+            for region in [0.2, 0.5, 0.8] {
+                let excess = |coverage: f32| {
+                    let (height, threshold) = cloud_heights(density, region, coverage);
+                    (height, height - threshold)
+                };
+                // The edge of a cloud is where its excess passes 0.3, so a closed sky has none.
+                assert!(excess(1.0).1 >= 0.3 - 1e-6, "{density}, {region}");
+                assert_eq!(excess(0.9).0, density);
+            }
+        }
+        assert!(cloud_heights(0.0, 0.2, 0.8).0 < cloud_heights(0.0, 0.2, 0.8).1);
     }
 }
