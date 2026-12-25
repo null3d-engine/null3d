@@ -624,6 +624,25 @@ its place as an eddy holds foam, while the bubbles stream through it.
 
 The moments lie half a second apart, over 4 s before and 16 s after. The rest of the swing comes from
 the froth that tears the patches' edges.
+This table was measured before the near foam took the far foam's share, below, which raises its white.
+
+The near and the far foam must cover the same share of the water, or white water thins out as the
+camera moves in. A strip with ten strengths of white water, seen from above, gave the share of each
+layer at each strength. The near layer's threshold follows from the two curves. It is high where the
+map marks little white water and low where it marks much. It also falls as a pixel covers more water,
+since the foam's softer edges take from its share there.
+
+| Share of white over all strengths | 3 m | 5 m | 8 m | 14 m | 40 m |
+| --- | --- | --- | --- | --- | --- |
+| The near layer with the far layer's share | 59% | 53% | 55% | 61% | 63% |
+
+One threshold for every strength showed less than half of the far share close by.
+`tests/image/water-foam-amount.spec.ts` holds the four near shares within 20% of each other and of
+the far one, on the three GPU paths.
+
+Where the foam closes, its walls meet and the sheet would read as flat paint. There each bubble keeps
+a small dome with a darker line round it, and the foam is brightest where it lies thickest. The domes
+change only the color and the normal, so the share stays.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
