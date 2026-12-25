@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { materialFilesFor, START_FILES_SLOT, sketchKey, startFilesFor } from './start-files';
+import {
+	addressesOf,
+	heldMaterialFiles,
+	heldMaterialsFor,
+	materialFilesFor,
+	START_FILES_SLOT,
+	sketchAddresses,
+	sketchKey,
+	startFilesFor,
+} from './start-files';
 
 const slots = globalThis as Record<symbol, unknown>;
 
@@ -115,5 +124,54 @@ describe('sketchKey', () => {
 		expect(sketchKey(at('sketch-a1.js?x'))).toBe(at('sketch-a1.js?x'));
 		built({});
 		expect(sketchKey(at('sketch-a1.js?x'))).toBe(at('sketch-a1.js?x'));
+	});
+});
+
+describe('the held materials', () => {
+	const at = (file: string) => `https://example.test/assets/${file}`;
+
+	it('lie beside the early script, with its name, where the script says that the build wrote them', () => {
+		expect(heldMaterialsFor()).toBeUndefined();
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js?v=2'), held: 1 };
+		expect(heldMaterialsFor()).toBe(at('early-core-a1-materials.json'));
+		// A build that wrote no such file, as one without custom materials, gives no address.
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js'), webgpu: { materials: {} } };
+		expect(heldMaterialsFor()).toBeUndefined();
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js') };
+		expect(heldMaterialsFor()).toBeUndefined();
+	});
+
+	it("give the sketch's files for its GPU path and shader bits, and none for a damaged list", () => {
+		const list = at('early-core-a1-materials.json');
+		const files = { webgpu: { './sketch-a1.js': { '0': ['./material-wgsl-0-0a1b.js'] } } };
+		const sketch = at('sketch-a1.js?level=2');
+		expect(heldMaterialFiles(files, list, 'webgpu', 0, sketch)).toEqual([
+			at('material-wgsl-0-0a1b.js'),
+		]);
+		expect(heldMaterialFiles(files, list, 'webgpu', 2, sketch)).toEqual([]);
+		expect(heldMaterialFiles(files, list, 'webgl2', 0, sketch)).toEqual([]);
+		expect(heldMaterialFiles(files, list, 'webgpu', 0, at('other.js'))).toEqual([]);
+		expect(heldMaterialFiles(null, list, 'webgpu', 0, sketch)).toEqual([]);
+		expect(heldMaterialFiles({ webgpu: 3 }, list, 'webgpu', 0, sketch)).toEqual([]);
+		const damaged = { webgpu: { './sketch-a1.js': { '0': [7, './m.js'] } } };
+		expect(heldMaterialFiles(damaged, list, 'webgpu', 0, sketch)).toEqual([at('m.js')]);
+	});
+
+	it("go from the page's start message to the sketch's runner with the sketch's other addresses", () => {
+		const sketch = at('sketch-a1.js');
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js'), held: 1 };
+		const handed = sketchAddresses(sketch, undefined);
+		expect(handed).toEqual({
+			sketchUrl: sketch,
+			pageUrl: sketch,
+			heldMaterials: at('early-core-a1-materials.json'),
+		});
+		// The sketch's thread hands its runner the addresses of the start message, and nothing else.
+		expect(addressesOf({ ...handed, type: 'init', data: '{}' } as typeof handed)).toEqual(handed);
+		// A build that wrote no list hands none on.
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js') };
+		const plain = sketchAddresses(sketch, at('page.html'));
+		expect(plain).toEqual({ sketchUrl: sketch, pageUrl: at('page.html') });
+		expect(addressesOf(plain)).toEqual(plain);
 	});
 });
