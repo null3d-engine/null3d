@@ -143,8 +143,8 @@ export interface WaterOptions {
 	readonly foam?: FoamMap;
 	/**
 	 * How much of the water a full fleck of foam or white water covers, from 0 to 1. It is 1 by
-	 * default, which draws both thick. A lower value draws the thin foam of a calm stream: the bed shows through it,
-	 * and close up it breaks into lace.
+	 * default, which draws both thick. A lower value draws the thin foam of a calm stream: the bed
+	 * shows through it, and close up it breaks into lace.
 	 */
 	readonly foamOpacity?: number;
 	/** The water's ripples, as a factor of their base height, from 0. It is 1 by default. */
