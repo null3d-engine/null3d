@@ -536,9 +536,9 @@ describe('the real record', () => {
 					line.startsWith('| ') && !line.startsWith('| Device') && !line.startsWith('| ---'),
 			);
 
-	it('reads the record without problems and gives 29 browser rows and 14 app rows', () => {
+	it('reads the record without problems and gives 30 browser rows and 14 app rows', () => {
 		expect(problems).toEqual([]);
-		expect(tableRows(partOf('In a browser\n'))).toHaveLength(29);
+		expect(tableRows(partOf('In a browser\n'))).toHaveLength(30);
 		expect(tableRows(partOf('In the native app\n'))).toHaveLength(14);
 		const starred = tableRows(partOf('In a browser\n')).filter((line) => line.includes('* |'));
 		expect(starred).toHaveLength(8);
@@ -580,7 +580,9 @@ describe('the real record', () => {
 			'| iPhone 18 Pro | iOS 27 | Safari 27.0 | WebGPU, WebGL2 | 25 October 2026 | not recorded (commit `a10fcf768`) | BrowserStack Automate |',
 		);
 		expect(browser).not.toContain('iPhone 15');
-		expect(browser).not.toContain('Pixel 7');
+		expect(browser).toContain(
+			'| Pixel 7 | Android 13 | Chrome 152.0.7977.54 | WebGPU | 23 December 2026 | not recorded (commit `56178096a5`) | BrowserStack Automate |',
+		);
 		expect(browser).not.toContain('Pixel 8');
 		expect(browser).not.toContain('Redmi');
 		const app = partOf('In the native app\n');

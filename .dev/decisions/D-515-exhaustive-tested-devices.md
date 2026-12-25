@@ -4,8 +4,9 @@ Status: decided by the owner; built in the docs generator, the record and the RE
 
 Summary: The public list has one row for every phone and tablet whose record has at least one passing run,
 in a browser or in the native app. It shows the system, the browser, the GPU paths, the last passed date,
-the null3D build and where the run happened. A later failure does not remove a row. The list has 29 browser
-rows and 14 native app rows; computers and CI machines stay out.
+the null3D build and where the run happened. A later failure does not remove a row. The list has 30 browser
+rows and 14 native app rows; computers and CI machines stay out. Pixel 7 Chrome joined when its Creek
+cost runs passed with no failure.
 
 ## Question
 
@@ -64,7 +65,8 @@ Use the exhaustive rule and the two tables. The alternatives rejected:
 - Keep the newest-whole-check rule: it hides devices with older passes or newer failing runs, such as the
   Galaxy S23, Pixel 6, Tab S8, iPhone 17 Safari and the wide-round native phones.
 - Require zero failures for every path: it hides the iPhone 15, Pixel 7, Pixel 8 and Redmi Note 13, whose
-  working paths are known but which lack a clean run. They wait for a clean run instead.
+  working paths are known but which lack a clean run. They wait for a clean run instead: Pixel 7 Chrome
+  now has clean runs and is listed on WebGPU.
 - Admit a subset sentence inside a failed run: it would list a row for a run that failed, such as the
   Pixel 8's shader page or the Redmi's WebGPU pages.
 - Leave older tested devices off: the owner asked for an exhaustive tested list, and the record has passing
