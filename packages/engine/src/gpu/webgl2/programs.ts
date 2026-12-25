@@ -114,21 +114,15 @@ import {
 	TEMPLATE_WEIGHTED_DEPTH,
 } from '../../generated/gpu';
 import {
-	DEBUG_LINES_SHADER,
-	DEBUG_LIT_CHANNEL_MAPS_SHADER,
-	DEBUG_LIT_CHANNEL_SHADER,
-	DEBUG_VIEW_SHADER,
 	DEPTH_MAPPING_UNIFORM,
 	type DeviceShaders,
 	type GlslProgram,
 	type GlslStage,
-	LIGHT_MAP_VIEW_MAPS_SHADER,
-	LIGHT_MAP_VIEW_SHADER,
-	MOTION_VIEW_SHADER,
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { BuildTimes } from '../build-times';
+import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { cloudsOnly, type SunJoin } from '../sun-join';
@@ -553,17 +547,22 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_LOCAL_EXPOSURE_ATLAS] = { shader: shaders.local_exposure, pipeline: 'atlas' };
 	if (DEV) {
 		templates[TEMPLATE_DEBUG_LINES] = {
-			shader: DEBUG_LINES_SHADER,
+			shader: debugShader('glsl', 'debug_lines'),
 			pipeline: 'main',
 			vertices: LINE_VERTICES,
 		};
 		// The debug views draw meshes in place of every material, so they draw the prepass too.
-		templates[TEMPLATE_DEBUG_VIEW] = mesh(DEBUG_VIEW_SHADER);
-		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(LIGHT_MAP_VIEW_SHADER);
-		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(LIGHT_MAP_VIEW_MAPS_SHADER);
-		templates[TEMPLATE_DEBUG_LIT_CHANNEL] = mesh(DEBUG_LIT_CHANNEL_SHADER);
-		templates[TEMPLATE_DEBUG_LIT_CHANNEL_MAPS] = mesh(DEBUG_LIT_CHANNEL_MAPS_SHADER);
-		templates[TEMPLATE_MOTION_VIEW] = { shader: MOTION_VIEW_SHADER, pipeline: 'main' };
+		templates[TEMPLATE_DEBUG_VIEW] = mesh(debugShader('glsl', 'debug_view'));
+		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(debugShader('glsl', 'light_map_view'));
+		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(debugShader('glsl', 'light_map_view_maps'));
+		templates[TEMPLATE_DEBUG_LIT_CHANNEL] = mesh(debugShader('glsl', 'debug_lit_channel'));
+		templates[TEMPLATE_DEBUG_LIT_CHANNEL_MAPS] = mesh(
+			debugShader('glsl', 'debug_lit_channel_maps'),
+		);
+		templates[TEMPLATE_MOTION_VIEW] = {
+			shader: debugShader('glsl', 'motion_view'),
+			pipeline: 'main',
+		};
 	}
 	return templates;
 }

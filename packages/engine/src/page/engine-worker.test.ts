@@ -415,9 +415,12 @@ test('a worker that crashes fails every capture that waits', async () => {
 	expect(await settledYet(settled)).toBe(true);
 	for (const result of await settled) {
 		expect(result.status).toBe('rejected');
-		expect(String((result as PromiseRejectedResult).reason)).toContain('boom');
+		// The worker had started, so the capture hears of the crash and not of a failed start.
+		expect((result as PromiseRejectedResult).reason).toBe(failures[0]?.[0]);
 	}
 	expect(failures).toHaveLength(1);
+	expect(failures[0]?.[0].code).toBe('E1404');
+	expect(failures[0]?.[0].message).toContain('the render worker failed: boom');
 });
 
 test('an answer for the engine before reaches no capture of the engine that has the worker now', async () => {

@@ -1030,6 +1030,12 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 	const key = `${pipeline}\n${reason}`;
 	if (unavailableShaders.has(key)) return;
 	unavailableShaders.add(key);
+	// The file of the debug lines' shader brings an error of its own.
+	const error = DEV ? errorOfMessage(reason) : undefined;
+	if (error) {
+		console.error(error);
+		return;
+	}
 	console.warn(
 		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
@@ -1836,13 +1842,18 @@ export class EngineWorker {
 			markEnded = resolve;
 		});
 		/**
-		 * A failure that ends the worker's loop: it fails each request that waits, such as the start's,
-		 * and once the worker has started, it reaches the page's failure handler.
+		 * A failure that ends the worker's loop. Before the worker has started, it fails the start.
+		 * After that, each request that waits and the page's failure handler get the same error.
 		 */
 		const failed = (message: string) => {
 			this.stoppedCleanly = false;
-			this.failWaiting(startError(role, message));
-			if (this.started) events.failure(failureError(`the ${role} worker`, message));
+			if (!this.started) {
+				this.failWaiting(startError(role, message));
+				return;
+			}
+			const error = failureError(`the ${role} worker`, message);
+			this.failWaiting(error);
+			events.failure(error);
 		};
 		const listen = (worker: Worker) => {
 			worker.onmessage = (event: MessageEvent<WorkerReply>) => {

@@ -1007,10 +1007,11 @@ bits = ["AREA_LIGHTS"]
 bits = ["TRANSLUCENCY"]
 
 # Debug lines, which development builds of the engine draw after the opaque objects: a position
-# relative to the camera and an sRGB color per vertex, from a vertex buffer of their own. It stays
-# in shaders.ts, where only development builds import it, so release builds hold none of it.
+# relative to the camera and an sRGB color per vertex, from a vertex buffer of their own. It loads
+# on first use, in code of development builds alone, so release builds hold none of it.
 [shaders.debug_lines]
 file = "debug_lines.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1020,10 +1021,11 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["
 # RECEIVE_SHADOWS with the low bit on surfaces that receive none, or the levels of detail, by
 # DEBUG_VIEW_LEVELS. The levels view reads the level code that the culling
 # writes beside each instance, which WebGL2 lists in the word after a fading entry, so the template
-# builds with LOD_FADE too. It reads each instance as the mesh templates do, and stays in
-# shaders.ts, where only development builds import it, so release builds hold none of it.
+# builds with LOD_FADE too. It reads each instance as the mesh templates do, and loads on
+# first use, in code of development builds alone, so release builds hold none of it.
 [shaders.debug_view]
 file = "debug_view.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DEBUG_VIEW_LEVELS", "LOD_FADE"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "DEBUG_VIEW_LEVELS", "LOD_FADE", "SKIN", "MORPH"], targets = ["glsl"] }
@@ -1037,16 +1039,18 @@ variants.webgl2 = { defs = ["WEBGL2"], permutations = ["DRAW_INDEX", "TONE_MAP",
 # bind the maps group of the layout that materials with parallax bind, and move the texture
 # coordinates by the standard material's parallax march (null3d::material_maps); they hold the
 # DISPLACEMENT bit that PARALLAX needs, and move no vertex. The marker build binds no maps and
-# draws one color in every view, for a material that draws no light map. Both stay in shaders.ts,
-# where only development builds import them.
+# draws one color in every view, for a material that draws no light map. Both load on
+# first use, in code of development builds alone.
 [shaders.light_map_view]
 file = "debug_view.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["LIGHT_MAP_VIEW"], permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "LIGHT_MAP_VIEW"], permutations = ["DRAW_INDEX", "TONE_MAP", "SKIN", "MORPH"], targets = ["glsl"] }
 
 [shaders.light_map_view_maps]
 file = "debug_view.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["LIGHT_MAP_VIEW", "MAPS"], permutations = ["TONE_MAP", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "LIGHT_MAP_VIEW", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "DEBUG_VIEW_LOW", "DEBUG_VIEW_HIGH", "SKIN", "MORPH"], targets = ["glsl"] }
@@ -1058,15 +1062,18 @@ variants.webgl2_parallax = { defs = ["WEBGL2", "LIGHT_MAP_VIEW", "MAPS"], permut
 # map's direction weight over two, the environment's share of the light from zero to one, or the
 # shading normal. The maps build binds the material's maps after the frame's group, as the standard
 # material's maps template does, and the parallax variant binds the maps group of the layout that
-# materials with parallax bind. Both stay in shaders.ts, where only development builds import them.
+# materials with parallax bind. Both load on first use, in code of development
+# builds alone.
 [shaders.debug_lit_channel]
 file = "lit.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["DEBUG_CHANNEL"], permutations = ["TONE_MAP", "SKIN", "INSTANCE_INDEX", "RECEIVE_SHADOWS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "DEBUG_CHANNEL"], permutations = ["DRAW_INDEX", "TONE_MAP", "SKIN", "MORPH", "RECEIVE_SHADOWS"], targets = ["glsl"] }
 
 [shaders.debug_lit_channel_maps]
 file = "lit.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { defs = ["DEBUG_CHANNEL", "MAPS", "JOINTS_AFTER_MAPS"], permutations = ["TONE_MAP", "SKIN", "VERTEX_TANGENT", "INSTANCE_INDEX", "RECEIVE_SHADOWS", "BUMP", "DISPLACEMENT"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "DEBUG_CHANNEL", "MAPS"], permutations = ["DRAW_INDEX", "TONE_MAP", "SKIN", "MORPH", "VERTEX_TANGENT", "RECEIVE_SHADOWS", "BUMP", "DISPLACEMENT"], targets = ["glsl"] }
@@ -1076,9 +1083,10 @@ variants.webgl2_parallax = { defs = ["WEBGL2", "DEBUG_CHANNEL", "MAPS"], permuta
 # The motion debug view's step, which development builds draw over the scene color: each pixel's
 # whole motion as a color, from the motion target and the depth. TONE_MAP writes display color for
 # the 8-bit path, and DEPTH_MULTISAMPLED reads sample 0 of a multisampled depth, on WebGPU. It
-# stays in shaders.ts, where only development builds import it.
+# loads on first use, in code of development builds alone.
 [shaders.motion_view]
 file = "motion_view.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP", "DEPTH_MULTISAMPLED"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
@@ -1385,6 +1393,7 @@ variants.webgpu = { targets = ["wgsl"] }
 # with. The engine does not import it, so its download does not hold it.
 [shaders.test_textures]
 file = "test_textures.wgsl"
+first_use = true
 pipelines.sample = { vertex = "vs_main", fragment = "fs_sample" }
 pipelines.solid = { vertex = "vs_main", fragment = "fs_solid" }
 variants.webgpu = { targets = ["wgsl"] }
@@ -1394,6 +1403,7 @@ variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 # test page draws with. The engine does not import it, so its download does not hold it.
 [shaders.test_cubes]
 file = "test_cubes.wgsl"
+first_use = true
 pipelines.sample = { vertex = "vs_main", fragment = "fs_sample" }
 pipelines.face = { vertex = "vs_face", fragment = "fs_solid" }
 variants.webgpu = { targets = ["wgsl"] }
@@ -1405,35 +1415,52 @@ variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
 # download does not hold it.
 [shaders.test_library]
 file = "test_library.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
-variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl", "glsl"] }
-variants.color = { defs = ["COLOR"], targets = ["wgsl", "glsl"] }
-variants.depth = { defs = ["DEPTH"], targets = ["wgsl", "glsl"] }
-variants.fog = { defs = ["FOG"], targets = ["wgsl", "glsl"] }
-variants.ground = { defs = ["GROUND"], targets = ["wgsl", "glsl"] }
+variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl"] }
+variants.atmosphere_glsl = { defs = ["ATMOSPHERE"], targets = ["glsl"] }
+variants.color = { defs = ["COLOR"], targets = ["wgsl"] }
+variants.color_glsl = { defs = ["COLOR"], targets = ["glsl"] }
+variants.depth = { defs = ["DEPTH"], targets = ["wgsl"] }
+variants.depth_glsl = { defs = ["DEPTH"], targets = ["glsl"] }
+variants.fog = { defs = ["FOG"], targets = ["wgsl"] }
+variants.fog_glsl = { defs = ["FOG"], targets = ["glsl"] }
+variants.ground = { defs = ["GROUND"], targets = ["wgsl"] }
+variants.ground_glsl = { defs = ["GROUND"], targets = ["glsl"] }
 # The lighting's split-sum table sits in the material table on WebGL2 and in the texture of a
 # material's custom values on WebGPU, so its GLSL build has the def of the engine's WebGL2 builds.
 variants.lighting = { defs = ["LIGHTING"], targets = ["wgsl"] }
 variants.lighting_glsl = { defs = ["LIGHTING", "WEBGL2"], targets = ["glsl"] }
-variants.math = { defs = ["MATH"], targets = ["wgsl", "glsl"] }
-variants.motion_math = { defs = ["MOTION_MATH"], targets = ["wgsl", "glsl"] }
-variants.noise = { defs = ["NOISE"], targets = ["wgsl", "glsl"] }
+variants.math = { defs = ["MATH"], targets = ["wgsl"] }
+variants.math_glsl = { defs = ["MATH"], targets = ["glsl"] }
+variants.motion_math = { defs = ["MOTION_MATH"], targets = ["wgsl"] }
+variants.motion_math_glsl = { defs = ["MOTION_MATH"], targets = ["glsl"] }
+variants.noise = { defs = ["NOISE"], targets = ["wgsl"] }
+variants.noise_glsl = { defs = ["NOISE"], targets = ["glsl"] }
 # The reflection's lookup turns the rows of a view's own image on the HDR WebGPU path, and the GLSL
 # build has the def that says its view's rows start at the bottom, as the engine's WebGL2 builds do.
 variants.reflection = { defs = ["REFLECTION"], targets = ["wgsl"] }
 variants.reflection_glsl = { defs = ["REFLECTION", "WEBGL2"], targets = ["glsl"] }
-variants.relief = { defs = ["RELIEF"], targets = ["wgsl", "glsl"] }
-variants.sdf = { defs = ["SDF"], targets = ["wgsl", "glsl"] }
-variants.temporal = { defs = ["TEMPORAL"], targets = ["wgsl", "glsl"] }
-variants.vertex = { defs = ["VERTEX"], targets = ["wgsl", "glsl"] }
-variants.wrap = { defs = ["WRAP"], targets = ["wgsl", "glsl"] }
+variants.relief = { defs = ["RELIEF"], targets = ["wgsl"] }
+variants.relief_glsl = { defs = ["RELIEF"], targets = ["glsl"] }
+variants.sdf = { defs = ["SDF"], targets = ["wgsl"] }
+variants.sdf_glsl = { defs = ["SDF"], targets = ["glsl"] }
+variants.temporal = { defs = ["TEMPORAL"], targets = ["wgsl"] }
+variants.temporal_glsl = { defs = ["TEMPORAL"], targets = ["glsl"] }
+variants.vertex = { defs = ["VERTEX"], targets = ["wgsl"] }
+variants.vertex_glsl = { defs = ["VERTEX"], targets = ["glsl"] }
+variants.wrap = { defs = ["WRAP"], targets = ["wgsl"] }
+variants.wrap_glsl = { defs = ["WRAP"], targets = ["glsl"] }
 
 # A test shader for the build itself.
 [shaders.test_mesh]
 file = "test_mesh.wgsl"
+first_use = true
 pipelines.main = { vertex = "vs_main", fragment = "fs_main" }
-variants.plain = { targets = ["wgsl", "glsl"] }
-variants.instanced = { defs = ["INSTANCED"], targets = ["wgsl", "glsl"] }
+variants.plain = { targets = ["wgsl"] }
+variants.plain_glsl = { targets = ["glsl"] }
+variants.instanced = { defs = ["INSTANCED"], targets = ["wgsl"] }
+variants.instanced_glsl = { defs = ["INSTANCED"], targets = ["glsl"] }
 variants.multi_draw = { defs = ["INSTANCED", "DRAW_INDEX"], targets = ["glsl"] }
 
 # The skinning pass on WebGPU: one thread per vertex of each part of each skinned mesh that a view
@@ -1555,6 +1582,7 @@ variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
 # with and without contact shadows. The engine does not import it.
 [shaders.proto_s3_scene]
 file = "proto_s3_scene.wgsl"
+first_use = true
 pipelines.prepass = { vertex = "vs", fragment = "fs_empty" }
 pipelines.structure = { vertex = "vs", fragment = "fs_structure" }
 pipelines.lit = { vertex = "vs", fragment = "fs_lit" }
@@ -1574,6 +1602,7 @@ variants.webgl2_depth_contact = { defs = ["UPSAMPLE_DEPTH", "CONTACT"], targets 
 # Prototype S3 (M3-R8, test page only): the ambient occlusion variants, each a pass at the AO size.
 [shaders.proto_s3_ao]
 file = "proto_s3_ao.wgsl"
+first_use = true
 pipelines.copy = { vertex = "vs", fragment = "copy" }
 pipelines.sao = { vertex = "vs", fragment = "sao" }
 pipelines.gtao = { vertex = "vs", fragment = "gtao" }
@@ -1589,5 +1618,6 @@ variants.webgl2 = { targets = ["glsl"] }
 # Prototype S3: the copy step from a multisampled depth, which only WebGPU reads.
 [shaders.proto_s3_ao_ms]
 file = "proto_s3_ao.wgsl"
+first_use = true
 pipelines.copy = { vertex = "vs", fragment = "copy" }
 variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
