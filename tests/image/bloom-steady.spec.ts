@@ -5,13 +5,21 @@
 // puts on the screen. The second draws one lamp of the same share of the view at several heights and
 // render scales, and compares how far its glow spreads. The third walks that lamp's view through the
 // render scales in small steps, a frame for each, as the adaptive render scale does while a scene
-// runs: the glow must not jump, and no step may make a texture. None needs a reference picture.
+// runs: the glow must not jump, and no step may make a texture. It does so with the lamp in the
+// middle, at the right edge and in the bottom right corner, where a level's last texels hang over the
+// picture. Other tests hold the glow of the four corners to one another, the light that wide bright
+// areas keep, and what a custom effect reads of the chain. None needs a reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import {
 	coveredBy,
+	DISC_LIGHT,
+	DISC_ROWS,
 	DOTS,
+	discPlaces,
+	discRadius,
 	dotPlaces,
 	lightOf,
+	PATCH_HALF,
 	REACHES,
 	type Spread,
 	spreadOf,
@@ -32,6 +40,15 @@ const SPREAD_OFF = 0.05;
 /** The most that a step of the render scale may move such a share, and the glow's whole light. */
 const STEP_SPREAD_OFF = 0.01;
 const STEP_LIGHT_OFF = 0.05;
+/**
+ * The same for a lamp at the picture's edge, where a level's texels cross the edge as they grow.
+ */
+const EDGE_LIGHT_OFF = 0.08;
+const EDGE_SPREAD_OFF = 0.03;
+/** The most that a lamp's glow in one corner may be over its glow in another. */
+const CORNER_OFF = 1.1;
+/** The most that the glow of a bright patch may differ from the mean of its places. */
+const PATCH_OFF = 0.04;
 /** The longest that one page may take to draw its image. */
 const PAGE_MS = 180_000;
 
@@ -149,38 +166,169 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		}
 	});
 
+// A tent of the picture's own size has the same light at every place. The mirror at the picture's
+// edges keeps the light that would leave it, but a coarse level's texels still lie at other parts of
+// the edge as the scale moves, so a lamp there may move a little more.
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
-	test(`the glow does not jump as the render scale moves on ${gpu}`, async ({ page }) => {
-		test.setTimeout(PAGE_MS + 60_000);
-		// One thread draws everything on the page, where the page counts the textures.
-		await page.goto(
-			`bloom-walk.html?gpu=${gpu}&preset=high&antialias=none&threads=off&render=main&rows=1080`,
-		);
-		const walk = await pageResult<{
-			error?: string;
-			before: number;
-			still: number;
-			walked: number;
-			steps: (Spread & { scale: number })[];
-		}>(page, PAGE_MS);
-		expect(walk.error).toBeUndefined();
-		expect(walk.steps.length).toBeGreaterThan(90);
-		let [light, spread] = [0, 0];
-		walk.steps.slice(1).forEach((step, k) => {
-			const last = walk.steps[k]!;
-			light = Math.max(light, Math.abs(step.whole / last.whole - 1));
-			step.shares.forEach((share, i) => {
-				spread = Math.max(spread, Math.abs(share - last.shares[i]!));
+	for (const [place, across, down, lightOff, spreadOff, drift] of [
+		['in the middle', 0.5, 0.5, STEP_LIGHT_OFF, STEP_SPREAD_OFF, 0.05],
+		['at the right edge', 0.97, 0.5, EDGE_LIGHT_OFF, EDGE_SPREAD_OFF, 0.1],
+		['in the bottom right corner', 0.97, 0.97, EDGE_LIGHT_OFF, EDGE_SPREAD_OFF, 0.1],
+	] as const)
+		test(`the glow of a lamp ${place} does not jump as the render scale moves on ${gpu}`, async ({
+			page,
+		}) => {
+			test.setTimeout(PAGE_MS + 60_000);
+			// One thread draws everything on the page, where the page counts the textures.
+			await page.goto(
+				`bloom-walk.html?gpu=${gpu}&preset=high&antialias=none&threads=off&render=main&rows=1080&across=${across}&down=${down}`,
+			);
+			const walk = await pageResult<{
+				error?: string;
+				before: number;
+				still: number;
+				walked: number;
+				made: { scale: number; texture: string }[];
+				steps: (Spread & { scale: number })[];
+			}>(page, PAGE_MS);
+			expect(walk.error).toBeUndefined();
+			expect(walk.steps.length).toBeGreaterThan(90);
+			let [light, spread, at] = [0, 0, 1];
+			walk.steps.slice(1).forEach((step, k) => {
+				const last = walk.steps[k]!;
+				const moved = Math.abs(step.whole / last.whole - 1);
+				if (moved > light) [light, at] = [moved, step.scale];
+				step.shares.forEach((share, i) => {
+					spread = Math.max(spread, Math.abs(share - last.shares[i]!));
+				});
 			});
+			const wholes = walk.steps.map(({ whole }) => whole / walk.steps[0]!.whole);
+			const [least, most] = [Math.min(...wholes), Math.max(...wholes)];
+			console.log(
+				`BLOOMWALK ${gpu} ${place}: ${walk.steps.length} scales, a step moves the light by ${(100 * light).toFixed(1)}% (to the scale ${at}) and a share by ${spread.toFixed(4)} at most, the light stays from ${least.toFixed(3)} to ${most.toFixed(3)} of its start, ${walk.walked} textures made, and ${walk.still} by as many captures at one scale`,
+			);
+			console.log(
+				`BLOOMWALK ${gpu} ${place}: light by scale ${walk.steps.flatMap(({ scale }, k) => (k % 5 ? [] : [`${scale} ${wholes[k]!.toFixed(3)}`])).join(', ')}`,
+			);
+			if (walk.walked > walk.still)
+				console.log(
+					`BLOOMWALK ${gpu} ${place}: textures ${walk.made.map(({ scale, texture }) => `${scale} ${texture}`).join('; ')}`,
+				);
+			expect.soft(light, "a step's change of the glow's light").toBeLessThan(lightOff);
+			expect.soft(spread, "a step's change of the glow's shares").toBeLessThan(spreadOff);
+			expect.soft(least, "the glow's least light").toBeGreaterThan(1 - drift);
+			expect.soft(most, "the glow's most light").toBeLessThan(1 + drift);
+			expect(walk.before).toBeGreaterThan(0);
+			expect(walk.walked).toBeLessThanOrEqual(walk.still);
 		});
-		const wholes = walk.steps.map(({ whole }) => whole / walk.steps[0]!.whole);
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`a lamp glows the same in each corner of the picture on ${gpu}`, async ({ page }) => {
+		const heights = [720, 800, 900];
+		test.setTimeout(PAGE_MS * heights.length + 60_000);
+		for (const rows of heights) {
+			const light = await viewLight(page, gpu, rows, 'corners');
+			const corners = [0, 0, 0, 0];
+			const lamp = 0.016 * rows;
+			for (let y = 0; y < rows; y++)
+				for (let x = 0; x < rows; x++) {
+					const [right, low] = [x >= rows / 2 ? 1 : 0, y >= rows / 2 ? 1 : 0];
+					const middle = (side: number) => (side ? 0.97 : 0.03) * rows;
+					if (Math.hypot(x + 0.5 - middle(right), y + 0.5 - middle(low)) > lamp)
+						corners[2 * low + right]! += light[y * rows + x]!;
+				}
+			const off = Math.max(...corners) / Math.min(...corners);
+			console.log(
+				`BLOOMCORNER ${gpu} ${rows}: the strongest corner glows ${off.toFixed(3)} times the weakest (${corners.map((sum) => (sum / corners[0]!).toFixed(3)).join(' ')})`,
+			);
+			expect
+				.soft(off, `the strongest corner over the weakest at ${rows} rows`)
+				.toBeLessThan(CORNER_OFF);
+		}
+	});
+
+// A small bright light is held back, and a wide bright area is not. Discs at white, which nothing holds
+// back, show what each size of a brighter one would glow at its whole light.
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`a growing bright disc keeps more of its light, up to all of it, on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(2 * PAGE_MS + 60_000);
+		const halo = async (light: number) => {
+			const picture = await viewLight(page, gpu, DISC_ROWS, `discs=${light}`);
+			const half = Math.floor(DISC_ROWS / DOTS / 2) - 8;
+			// The light beside a disc and outside the next, larger one, so that both show as much of it.
+			return discPlaces().map(([x, y], k) =>
+				[k, k + 1].map((outside) => {
+					let sum = 0;
+					for (let down = -half; down <= half; down++)
+						for (let across = -half; across <= half; across++)
+							if (Math.hypot(across, down) > discRadius(outside) + 1.5)
+								sum += picture[(y + down) * DISC_ROWS + x + across]!;
+					return sum;
+				}),
+			);
+		};
+		const bright = await halo(DISC_LIGHT);
+		const white = await halo(1);
+		const kept = bright.map(([sum], k) => sum! / white[k]![0]!);
+		const rises = kept.slice(1).map((share, k) => share - kept[k]!);
+		const glows = bright.slice(1).map(([sum], k) => sum! / bright[k]![1]!);
 		console.log(
-			`BLOOMWALK ${gpu}: ${walk.steps.length} scales, a step moves the light by ${(100 * light).toFixed(1)}% and a share by ${spread.toFixed(4)} at most, the light stays from ${Math.min(...wholes).toFixed(3)} to ${Math.max(...wholes).toFixed(3)} of its start, ${walk.walked} textures made, and ${walk.still} by as many captures at one scale`,
+			`BLOOMDISC ${gpu}: keeps ${kept.map((share) => share.toFixed(2)).join(' ')}; a step adds ${Math.min(...rises).toFixed(3)} to ${Math.max(...rises).toFixed(3)}, and its glow grows by ${Math.min(...glows).toFixed(3)} at least`,
 		);
-		expect.soft(light, "a step's change of the glow's light").toBeLessThan(STEP_LIGHT_OFF);
-		expect.soft(spread, "a step's change of the glow's shares").toBeLessThan(STEP_SPREAD_OFF);
-		expect.soft(Math.min(...wholes), "the glow's least light").toBeGreaterThan(0.95);
-		expect.soft(Math.max(...wholes), "the glow's most light").toBeLessThan(1.05);
-		expect(walk.before).toBeGreaterThan(0);
-		expect(walk.walked).toBeLessThanOrEqual(walk.still);
+		expect.soft(Math.min(...glows), 'the glow of a larger disc').toBeGreaterThan(0.99);
+		expect.soft(Math.min(...rises), 'the kept share does not fall').toBeGreaterThan(-0.03);
+		expect.soft(Math.max(...rises), 'the kept share does not jump').toBeLessThan(0.1);
+		expect.soft(kept.at(-1), 'the widest disc keeps its light').toBeGreaterThan(0.9);
+		expect.soft(kept.at(-1), 'the widest disc adds no light').toBeLessThan(1.05);
+	});
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`a bright patch with texture glows the same at every place on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS + 60_000);
+		const picture = await viewLight(page, gpu, 1080, 'patches');
+		const half = 1080 / DOTS / 2 - 8;
+		const found = dotPlaces(1080).map(([x, y]) => {
+			let sum = 0;
+			for (let down = -half; down <= half; down++)
+				for (let across = -half; across <= half; across++)
+					if (Math.max(Math.abs(across), Math.abs(down)) > PATCH_HALF + 2)
+						sum += picture[(y + down) * 1080 + x + across]!;
+			return sum;
+		});
+		const mean = found.reduce((sum, glow) => sum + glow, 0) / found.length;
+		const [least, most] = [Math.min(...found) / mean, Math.max(...found) / mean];
+		console.log(
+			`BLOOMPATCH ${gpu}: mean ${mean.toFixed(1)}, from ${least.toFixed(4)} to ${most.toFixed(4)} of it`,
+		);
+		expect.soft(mean, 'the patches glow').toBeGreaterThan(5);
+		expect.soft(least, 'the weakest glow').toBeGreaterThan(1 - PATCH_OFF);
+		expect.soft(most, 'the strongest glow').toBeLessThan(1 + PATCH_OFF);
+	});
+
+// A custom effect reads a level of the chain by its width on the screen, whatever the sizes that the
+// frame draws, and nothing beside the picture's drawn part.
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`an effect's level of the glow keeps its width on ${gpu}`, async ({ page }) => {
+		const views = [1, 0.9, 0.75, 0.6, 0.5];
+		test.setTimeout(2 * PAGE_MS * views.length + 60_000);
+		let usual: Spread | undefined;
+		for (const scale of views) {
+			const spread = spreadOf(await viewLight(page, gpu, 1080, `effect=3&scale=${scale}`), 1080);
+			usual ??= spread;
+			const flat = await viewLight(page, gpu, 1080, `effect=3&flat&scale=${scale}`);
+			let [dark, lit] = [1, 0];
+			for (const light of flat) [dark, lit] = [Math.min(dark, light), Math.max(lit, light)];
+			console.log(
+				`BLOOMEFFECT ${gpu} at ${scale}: light ${(1e4 * spread.whole).toFixed(2)}, shares ${spread.shares.map((s) => s.toFixed(3)).join(' ')}, a white view from ${dark.toFixed(3)} to ${lit.toFixed(3)}`,
+			);
+			expect.soft(spread.whole / usual.whole, `the light at ${scale}`).toBeCloseTo(1, 1);
+			spread.shares.forEach((share, k) => {
+				expect
+					.soft(Math.abs(share - usual!.shares[k]!), `the share within ${REACHES[k]} at ${scale}`)
+					.toBeLessThan(SPREAD_OFF);
+			});
+			expect.soft(dark, `the darkest pixel of a white view at ${scale}`).toBeGreaterThan(0.97);
+		}
 	});

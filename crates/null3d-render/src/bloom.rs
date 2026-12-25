@@ -171,19 +171,15 @@ impl Bloom {
     }
 
     /// Each level's share of the glow in a chain of `available` levels whose base has `base` texels
-    /// on the short side. A reference level's light keeps its spread: it goes to the two levels
-    /// around its own size, by the squares of their widths. The base takes the light of the
-    /// reference levels finer than it, and the last level that of the wider ones.
+    /// on the short side. A reference level's light keeps its spread: see [`place_level`]. The base
+    /// takes the light of the reference levels finer than it, and the last level that of the wider
+    /// ones.
     fn shares(&self, base: u32, available: usize) -> [f32; LEVELS] {
         let levels = available.clamp(1, LEVELS);
-        let last = levels - 1;
         let weights = self
             .weights
             .map(|w| if w.is_finite() { w.max(0.0) } else { 0.0 });
         let sum: f32 = weights.iter().sum();
-        // How many of a level's texels span the short side, and the square of a texel's width there.
-        let size = |level: usize| base.max(1) as f32 / (1 << level) as f32;
-        let square = |texels: f32| texels.powi(-2);
         let mut shares = [0.0; LEVELS];
         if sum <= 0.0 {
             shares[0] = 1.0;
@@ -191,17 +187,9 @@ impl Bloom {
         }
         for (reference, weight) in weights.iter().enumerate() {
             let share = weight / sum;
-            let texels = (MAX_SIZE >> reference) as f32;
-            // The last level that is at least as fine as the reference level.
-            let level = (0..levels).rposition(|k| size(k) >= texels).unwrap_or(0);
-            let (finer, wider) = (square(size(level)), square(size((level + 1).min(last))));
-            let next = if wider > finer {
-                ((square(texels) - finer) / (wider - finer)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
+            let (level, next) = place_level(reference, base, levels);
             shares[level] += share * (1.0 - next);
-            shares[(level + 1).min(last)] += share * next;
+            shares[(level + 1).min(levels - 1)] += share * next;
         }
         shares
     }
@@ -236,44 +224,24 @@ pub fn declared_levels(size: u32) -> usize {
     LEVELS - (MAX_SIZE / size).ilog2() as usize
 }
 
-/// Where the image's place lands in the texture of level `level` of a chain for a frame of
-/// `canvas` pixels at render scale `scale`, with a base of `size` texels halved `halvings` times:
-/// the scale and the offset that turn a place on the image, from 0 to 1 with its top row at 0,
-/// into that level's texture coordinates. A texture that counts its rows from the bottom holds its
-/// image turned, so the map's row scale is negative and its offset starts at the top.
-pub(crate) fn level_map(
-    level: usize,
-    canvas: (u32, u32),
-    scale: RenderScale,
-    size: u32,
-    halvings: u32,
-    rows_from_bottom: bool,
-) -> [f32; 4] {
-    let layout = Layout {
-        canvas,
-        scale,
-        size,
-        halvings,
-    };
-    let image = Area {
-        extent: (1, 1),
-        corner: (1, 1),
-    };
-    let base = layout.base_corner();
-    let span = |texels: u32| texels as f32 / (1u32 << level) as f32;
-    let map = CornerMap::scaled(
-        layout.level(level),
-        image,
-        [span(base.0), span(base.1)],
-        rows_from_bottom,
-    );
-    let [x, y, _, offset] = map.map;
-    if rows_from_bottom {
-        // The corner sits at the top of the texture, so the image's top row is at v = 1.
-        [x, -y, 0.0, 1.0]
+/// Where reference level `reference` lies among the `levels` levels of a chain whose base has `base`
+/// texels on the short side: the last level at least as fine as it, and the share of its light that
+/// goes to the next one. The split goes by the squares of the levels' widths, so the light keeps its
+/// spread.
+fn place_level(reference: usize, base: u32, levels: usize) -> (usize, f32) {
+    let last = levels - 1;
+    // How many of a level's texels span the short side, and the square of a texel's width there.
+    let size = |level: usize| base.max(1) as f32 / (1 << level) as f32;
+    let square = |texels: f32| texels.powi(-2);
+    let texels = (MAX_SIZE >> reference) as f32;
+    let level = (0..levels).rposition(|k| size(k) >= texels).unwrap_or(0);
+    let (finer, wider) = (square(size(level)), square(size((level + 1).min(last))));
+    let next = if wider > finer {
+        ((square(texels) - finer) / (wider - finer)).clamp(0.0, 1.0)
     } else {
-        [x, y, 0.0, offset]
-    }
+        0.0
+    };
+    (level, next)
 }
 
 /// The size of level `level` of a chain whose base has `size` texels on the short side.
@@ -295,6 +263,20 @@ pub(crate) struct ChainFrame {
     pub(crate) halvings: u32,
 }
 
+/// The two levels of a frame's chain between which a reference level lies. An effect that reads that
+/// reference level mixes them, so its glow keeps its width on the screen while the base's size moves
+/// with the render scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LevelRead {
+    /// The finer level and the wider one, or one level twice where the reference level is a drawn one.
+    pub(crate) levels: (usize, usize),
+    /// The wider level's share of the light.
+    pub(crate) next: f32,
+    /// The scale and the offset that turn a place on the image, from 0 to 1 with its top row at 0,
+    /// into the finer level's texture coordinates.
+    pub(crate) map: [f32; 4],
+}
+
 impl Default for ChainFrame {
     fn default() -> Self {
         Self {
@@ -305,20 +287,37 @@ impl Default for ChainFrame {
 }
 
 impl ChainFrame {
-    /// The levels that a frame of `canvas` pixels at render scale `scale` draws for `bloom`.
-    pub(crate) fn drawn_levels(
+    /// What an effect that reads reference level `reference` binds and mixes in a frame of `canvas`
+    /// pixels at render scale `scale`, or `None` while the frame's chain for `bloom` does not draw it.
+    pub(crate) fn level_read(
         self,
+        reference: usize,
         bloom: &Bloom,
         canvas: (u32, u32),
         scale: RenderScale,
-    ) -> usize {
+        rows_from_bottom: bool,
+    ) -> Option<LevelRead> {
         let layout = Layout {
             canvas,
             scale,
             size: self.size,
             halvings: self.halvings,
         };
-        Bloom::drawn_levels(&layout.shares(bloom))
+        let drawn = Bloom::drawn_levels(&layout.shares(bloom));
+        let (base, levels) = layout.chain();
+        let (level, next) = place_level(reference, base, levels);
+        let wider = if next > 0.0 { level + 1 } else { level };
+        let [across, down] = layout.share_of(level);
+        (wider < drawn).then_some(LevelRead {
+            levels: (level, wider),
+            next,
+            // WebGL2 holds the image's top row last.
+            map: if rows_from_bottom {
+                [across, -down, 0.0, 1.0]
+            } else {
+                [across, down, 0.0, 0.0]
+            },
+        })
     }
 }
 
@@ -351,6 +350,7 @@ struct StepBlock {
     scale: [f32; 4],
     origin: [f32; 4],
     bounds: [f32; 4],
+    edges: [f32; 4],
     threshold: f32,
     knee: f32,
     mode: u32,
@@ -494,11 +494,17 @@ impl Layout {
 
     /// Each level's share of `bloom`'s glow in this frame.
     fn shares(self, bloom: &Bloom) -> [f32; LEVELS] {
+        let (base, levels) = self.chain();
+        bloom.shares(base, levels)
+    }
+
+    /// The texels on the short side of the base, and the levels that such a base can have: the last
+    /// has 1 texel on the short side.
+    fn chain(self) -> (u32, usize) {
         let corner = self.base_corner();
         let base = corner.0.min(corner.1);
-        // The last level has 1 texel on the short side.
         let levels = declared_levels(self.size).min(base.next_power_of_two().ilog2() as usize + 1);
-        bloom.shares(base, levels)
+        (base, levels)
     }
 
     /// The area of level `level`: its target, and the corner that the frame draws.
@@ -511,6 +517,15 @@ impl Layout {
             extent: halve(level_size(self.size, 0).extent(self.canvas)),
             corner: halve(self.base_corner()),
         }
+    }
+
+    /// The shares of level `level`'s texture that the image spans, across and down. Each level halves
+    /// the base's corner exactly, so the image can end inside a texel.
+    fn share_of(self, level: usize) -> [f32; 2] {
+        let (corner, extent) = (self.base_corner(), self.level(level).extent);
+        let span =
+            |texels: u32, of: u32| texels as f32 / (1u32 << level.min(31)) as f32 / of as f32;
+        [span(corner.0, extent.0), span(corner.1, extent.1)]
     }
 
     /// The scene color's area: the canvas, and the corner of the render scale.
@@ -552,6 +567,17 @@ fn step_block(
         [0.5 * map[0], 0.5 * map[1]]
     };
     let first = source_level.is_none();
+    // A level's last texels hang over the image's edge where its size does not halve evenly, and a
+    // read turns back at that edge. The first step's reads clamp at the scene's last pixels, so its
+    // edges lie beyond every read.
+    let edges = source_level.map_or([-1.0, -1.0, 2.0, 2.0], |level| {
+        let [across, down] = layout.share_of(level);
+        if rows_from_bottom {
+            [0.0, 1.0 - down, across, 1.0]
+        } else {
+            [0.0, 0.0, across, down]
+        }
+    });
     StepBlock {
         scale: [map[0], map[1], spacing[0], spacing[1]],
         origin: [
@@ -565,6 +591,7 @@ fn step_block(
             0.0,
         ],
         bounds,
+        edges,
         threshold: if first { bloom.threshold.max(0.0) } else { 0.0 },
         knee: bloom.knee.max(0.0),
         mode: if up {
@@ -1137,8 +1164,18 @@ mod tests {
         let up = step_block(14, 8, &bloom, &mixes, odd, false);
         assert_eq!(up.scale[1] * odd.level(1).extent.1 as f32, 0.5);
         // The image spans 112.5 of them, which an effect that reads the level follows.
-        let place = level_map(1, odd.canvas, odd.scale, odd.size, 0, false);
-        assert_eq!(place[1] * odd.level(1).extent.1 as f32, 112.5);
+        assert_eq!(odd.share_of(1)[1] * odd.level(1).extent.1 as f32, 112.5);
+        // Level 2's reads of it turn back there: half a texel inside the last of the 113 rows.
+        let down = step_block(2, 8, &bloom, &mixes, odd, false);
+        assert_eq!(down.edges[3] * odd.level(1).extent.1 as f32, 112.5);
+        assert_eq!(down.bounds[3] * odd.level(1).extent.1 as f32, 112.5);
+        // Rows from the bottom hang over at the other end.
+        let gl = step_block(2, 8, &bloom, &mixes, odd, true);
+        assert_eq!((1.0 - gl.edges[1]) * odd.level(1).extent.1 as f32, 112.5);
+        assert_eq!((gl.edges[0], gl.edges[3]), (0.0, 1.0));
+        // The first step's reads stay inside the scene, where nothing turns them back.
+        let first = step_block(0, 8, &bloom, &mixes, odd, false);
+        assert_eq!(first.edges, [-1.0, -1.0, 2.0, 2.0]);
         // The top row reads the same place where rows count from the bottom.
         let gl = step_block(1, 8, &bloom, &mixes, odd, true);
         let top = odd.level(1).extent.1 as f32 - 0.5;
@@ -1149,6 +1186,49 @@ mod tests {
         let place = |row: f32| row * gl.scale[1] + gl.origin[1];
         assert!((place(128.5) - 257.0 / 512.0).abs() < 1e-6);
         assert_eq!(gl.bounds[1], 256.5 / 512.0);
+    }
+
+    #[test]
+    fn an_effects_level_keeps_its_width_at_every_scale() {
+        // A tent of a texel's width around a level's texel spreads light by the square of the
+        // texel, so the mix of two levels must have the square of the reference level's texel.
+        let bloom = Bloom::default();
+        for size in [MAX_SIZE, 64] {
+            let frame = ChainFrame { size, halvings: 0 };
+            for reference in 4..7 {
+                let texel = 1.0 / (MAX_SIZE >> reference) as f32;
+                for thousandths in 500..=1000 {
+                    let scale = RenderScale::from_thousandths(thousandths);
+                    let read = frame
+                        .level_read(reference, &bloom, (1920, 1080), scale, false)
+                        .expect("the default glow draws the level");
+                    let (base, _) = layout((1920, 1080), thousandths, size, 0).chain();
+                    let square = |level: usize| ((1u32 << level) as f32 / base as f32).powi(2);
+                    let spread = square(read.levels.0) * (1.0 - read.next)
+                        + square(read.levels.1) * read.next;
+                    assert!((spread.sqrt() / texel - 1.0).abs() < 1e-3, "{read:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_effect_reads_no_level_that_the_chain_does_not_draw() {
+        let frame = ChainFrame::default();
+        let narrow = Bloom {
+            weights: [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ..Bloom::default()
+        };
+        for thousandths in (500..=1000).step_by(5) {
+            let scale = RenderScale::from_thousandths(thousandths);
+            let read = |level| frame.level_read(level, &narrow, (1920, 1080), scale, false);
+            assert!(read(2).is_some() && read(3).is_none(), "at {thousandths}");
+        }
+        // WebGL2 holds the image's top row at the texture's last row.
+        let read = frame
+            .level_read(1, &narrow, (1920, 1080), RenderScale::FULL, true)
+            .unwrap();
+        assert_eq!((read.map[1], read.map[3]), (-1.0, 1.0));
     }
 
     #[test]
@@ -1241,6 +1321,7 @@ mod tests {
             "scale: vec4f,",
             "origin: vec4f,",
             "bounds: vec4f,",
+            "edges: vec4f,",
             "threshold: f32,",
             "knee: f32,",
             "mode: u32,",
@@ -1248,7 +1329,7 @@ mod tests {
         ] {
             assert!(bloom.contains(field), "bloom.wgsl lacks {field}");
         }
-        assert_eq!(std::mem::size_of::<StepBlock>(), 64);
+        assert_eq!(std::mem::size_of::<StepBlock>(), 80);
         let final_pass = include_str!("../../null3d-shaders/wgsl/final.wgsl");
         assert!(final_pass.contains("struct Bloom {\n    glow: vec4f,\n}"));
         assert_eq!(std::mem::size_of::<FinalBlock>(), 16);
