@@ -1,7 +1,7 @@
 // The readiness marks: a timing tool reads a start's steps from the canvas's data attributes alone,
 // without the app's code, and finds each in the order of the start. The engine test page's textured
 // sketch awaits two texture loads in its setup, so its start takes every step that a mark names.
-// The preset is fixed, so no preset check runs, and the sketch draws no effect that reads the
+// The preset is fixed, so no calibration runs, and the sketch draws no effect that reads the
 // frame before. No frame then draws while the textures upload, and the first frame waits for them.
 // The test compares the marks with the engine's own measurement of the start, as well as their
 // order. The production build project runs this file too, against the built page. A second test

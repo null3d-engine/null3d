@@ -15,8 +15,11 @@
 //! The first two hold the air alone, so they draw again only when the air changes. The sky view
 //! draws again when the air, the sun, the moon or the camera's height changes, and the panorama
 //! when a sky map starts a refresh. While the scene draws no physical sky, the pass records
-//! nothing and makes no GPU object. A table draws only once its pipeline is built: until then
-//! the pass draws it again each frame, and the background waits.
+//! nothing and holds no GPU object: one that it made goes in the first frame without the sky,
+//! unless the settings keep it, as they do while a calibration may switch back to the sky, and
+//! once no sky map's fill still reads the panorama. A
+//! table draws only once its pipeline is built: until then the pass draws it again each frame,
+//! and the background waits.
 //!
 //! The background ([`crate::background`]) reads the sky view in each pixel's direction with the
 //! pass's bind group. The aerial perspective, the air between the camera and each surface, needs
@@ -383,7 +386,10 @@ pub(crate) fn record_frame(
         sky.as_ref().map(|(atmosphere, _)| atmosphere),
         camera,
         sky.map_or(1.0, |(_, intensity)| intensity),
-        cloud_steps,
+        (
+            cloud_steps,
+            settings.keeps_sky_tiers() || settings.sky_maps().reads_panorama(),
+        ),
         settings.star_map(),
         |id| input.draws && pipelines.built(id, input.pipelines_built),
     )?;
@@ -608,10 +614,12 @@ impl PhysicalSkyPass {
 
     #[allow(clippy::too_many_arguments)]
     /// Records the frame's tables for `atmosphere` seen from a camera at `camera` in the scene,
-    /// with the background's `intensity`, or nothing without a physical sky. `stars` is the scene's
-    /// star map, which [`PhysicalSkyPass::record_stars`] draws. `built` says whether
-    /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
-    /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
+    /// with the background's `intensity`, or nothing without a physical sky, which then frees the
+    /// tables unless `keep` holds them, as the settings do and as a sky map's fill that still reads
+    /// the panorama does. `cloud_steps` is the cloud tier's. `stars` is the scene's star map, which
+    /// [`PhysicalSkyPass::record_stars`] draws. `built` says whether the tables' pipeline draws in
+    /// this frame: while it does not, the tables wait and the frame shows no physical sky,
+    /// so no frame counts a table as drawn that the GPU never drew.
     pub(crate) fn record(
         &mut self,
         list: &mut DrawList,
@@ -619,18 +627,25 @@ impl PhysicalSkyPass {
         atmosphere: Option<&Atmosphere>,
         camera: [f32; 3],
         intensity: f32,
-        cloud_steps: u32,
+        (cloud_steps, keep): (u32, bool),
         stars: Option<StarMap>,
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.ready = false;
-        let (Some(atmosphere), Some(pipeline)) = (atmosphere, self.pipeline) else {
+        let Some(atmosphere) = atmosphere else {
+            return if keep { Ok(()) } else { self.release(list) };
+        };
+        let Some(pipeline) = self.pipeline else {
             return Ok(());
         };
         if !self.created {
             self.create(list)?;
         }
-        if cloud_steps > 0 && !self.cloud_group_made {
+        // The cloud tier's group reads the noise field, which goes while the tier draws the flat
+        // layer, so the tier's next frame makes the group again with the next field.
+        if cloud_steps == 0 {
+            self.cloud_group_made = false;
+        } else if !self.cloud_group_made {
             self.create_cloud_group(list)?;
         }
         let height = atmosphere.height_of(camera[1]);
@@ -867,6 +882,21 @@ impl PhysicalSkyPass {
                 volume,
             ),
         )?;
+        Ok(())
+    }
+
+    /// Records the release of the buffer and the textures once the scene draws no physical sky, so
+    /// a page that drew it, or only built its pipelines ahead, holds no table that it does not draw.
+    /// The next frame with a physical sky makes them again and draws every table.
+    fn release(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
+        if !self.created {
+            return Ok(());
+        }
+        list.push(Op::DestroyBuffer, &[self.ids.buffer])?;
+        for step in Step::ALL {
+            list.push(Op::DestroyTexture, &[self.ids.textures + step as u32])?;
+        }
+        self.reset_gpu();
         Ok(())
     }
 

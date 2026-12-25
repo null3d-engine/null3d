@@ -104,6 +104,15 @@ for (const mode of ENGINE_MODES) {
 	});
 }
 
+/** The console's notes of a second import, from the page and its workers, as they come. */
+function secondImports(page: Page): string[] {
+	const notes: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('so the engine imports it once more')) notes.push(message.text());
+	});
+	return notes;
+}
+
 // An engine can fail before a page attaches its handler, as a page that does its own work first
 // does. The first handler that attaches must still hear the failure.
 for (const mode of ENGINE_MODES) {
@@ -124,6 +133,7 @@ for (const mode of ENGINE_MODES) {
 		page,
 	}) => {
 		await failMaterialBuilds(page);
+		const notes = secondImports(page);
 		await page.goto(`failures.html?case=material-fault&${mode.query}`);
 		const result = await pageResult<FailureResult>(page, 30_000);
 		expect(result.error).toBeUndefined();
@@ -132,6 +142,26 @@ for (const mode of ENGINE_MODES) {
 		expect(result.ticks).toBeGreaterThan(0);
 		// E1424 ends the frames, so the stop handler heard it before the page destroyed the engine.
 		expect(result.stops).toBe(1);
+		// The engine imported the set once more before it reported the failure.
+		expect(notes.join('\n')).toContain('the builds of a custom shader did not load (');
+	});
+}
+
+for (const mode of ENGINE_MODES) {
+	test(`a device module of shaders whose download fails is imported once more, ${mode.name}`, async ({
+		page,
+	}) => {
+		// The device module on the dev server and its file in a build both carry the path's name.
+		// Chromium keeps a failed module download, so its second import fails too, and the start
+		// fails; Firefox and Safari download the module again.
+		await page
+			.context()
+			.route(/\/shaders-(wgsl|glsl)(-[0-9a-f]{8})?\.(js|ts)(\?|$)/, (route) => route.abort());
+		const notes = secondImports(page);
+		await page.goto(`failures.html?case=stop-order&${mode.query}`);
+		const result = await pageResult<FailureResult>(page, 30_000);
+		expect(result.error).toMatch(/dynamically imported module: .*\/shaders-(wgsl|glsl)/);
+		expect(notes.join('\n')).toContain("the device's shaders did not load (");
 	});
 }
 
@@ -322,7 +352,7 @@ for (const query of ['threads=off', 'sketch-thread=main'])
 
 /**
  * How long after a failure the page's signals may end: a few frames on a loaded machine, and far
- * less than the preset check waits for a scene to settle.
+ * less than the calibration waits for a scene to settle.
  */
 const SIGNAL_MS = 5000;
 
@@ -330,10 +360,17 @@ const SIGNAL_MS = 5000;
 interface NamedWorkResult {
 	built: { code: string; message: string };
 	settled: { code: string; message: string };
-	/** True when the preset check still ran at the failure. */
-	checking: boolean;
-	/** How long after the failure the signals and the check ended, and whether it found a result. */
-	after: { built: number; settled: number; checked: number; measured: boolean };
+	/**
+	 * How long after the failure the signals and the calibration ended, and whether it found a
+	 * result.
+	 */
+	after: {
+		built: number;
+		settled: number;
+		checked: number;
+		measured: boolean;
+		calibrates: boolean;
+	};
 	/** The messages that the `onSketchError` option and `engine.onSketchError` received. */
 	option: string[];
 	handler: string[];
@@ -342,8 +379,13 @@ interface NamedWorkResult {
 	frames: number;
 	/** The readiness marks of a whole scene that the canvas holds. */
 	marks: string[];
-	/** When the first frame reached the screen, and when the start ended, on the page's clock. */
-	start?: { firstFrame: number | null; ended: number };
+	error?: string;
+}
+
+interface HeldWorkResult {
+	listAsked: boolean;
+	listBeforeFirstFrame: boolean;
+	frames: number;
 	error?: string;
 }
 
@@ -366,62 +408,13 @@ for (const mode of ENGINE_MODES) {
 		expect(result.frames).toBeGreaterThan(0);
 		expect(result.marks).toEqual([]);
 		expect(result.unhandled).toEqual([]);
-		// The preset check waited for the scene, which never settles now: it ends with no result, and
-		// no signal waits for it.
-		expect(result.checking).toBe(true);
+		// The calibration waited for the scene, which never settles now: its wait ends at the failure,
+		// with no result, and no signal waits for it.
+		expect(result.after.calibrates).toBe(true);
 		expect(result.after.measured).toBe(false);
 		expect(result.after.built).toBeLessThan(SIGNAL_MS);
 		expect(result.after.settled).toBeLessThan(SIGNAL_MS);
 		expect(result.after.checked).toBeLessThan(SIGNAL_MS);
-	});
-
-	test(`named work that fails while the preset check measures fails settled once the check ends, ${mode.name}`, async ({
-		page,
-	}) => {
-		const errors = consoleErrors(page, 'missing.png');
-		await page.context().route('**/missing.png', (route) => route.fulfill({ status: 404 }));
-		await page.goto(`failures.html?case=named-work&work=measuring&${mode.query}`);
-		const result = await pageResult<NamedWorkResult>(page, 45_000);
-		expect(result.error).toBeUndefined();
-		// The scene was built before the sketch named the work.
-		expect(result.built.code).toBe('resolved');
-		expect(result.marks).toEqual(['scene-built']);
-		expect(result.settled.code).toBe('E1448');
-		expect(result.settled.message).toContain('missing.png');
-		// The handlers hear the failure at once, while the check measures, which keeps its result.
-		expect(result.option).toEqual([expect.stringContaining('missing.png')]);
-		expect(result.handler).toEqual(result.option);
-		expect(errors).toHaveLength(1);
-		expect(result.checking).toBe(true);
-		expect(result.after.measured).toBe(true);
-		// The settled signal fails as the check ends, and not before.
-		expect(result.after.settled).toBeGreaterThanOrEqual(result.after.checked);
-		expect(result.after.settled - result.after.checked).toBeLessThan(1000);
-		expect(result.unhandled).toEqual([]);
-	});
-
-	test(`a preset check before play shows the first frame before the start ends when named work failed in the setup, ${mode.name}`, async ({
-		page,
-	}) => {
-		await page.context().route('**/missing.png', (route) => route.fulfill({ status: 404 }));
-		await page.goto(`failures.html?case=named-work&work=before-play&${mode.query}`);
-		const result = await pageResult<NamedWorkResult>(page, 45_000);
-		expect(result.error).toBeUndefined();
-		for (const signal of [result.built, result.settled]) {
-			expect(signal.code).toBe('E1448');
-			expect(signal.message).toContain('the setup named work that failed');
-		}
-		expect(result.option).toEqual([
-			'the setup named work that failed',
-			expect.stringContaining('missing.png'),
-		]);
-		// A scene that misses a part gets no result, and its first frame shows before the start ends.
-		expect(result.after.measured).toBe(false);
-		expect(result.start?.firstFrame).toEqual(expect.any(Number));
-		expect(result.start?.firstFrame ?? Infinity).toBeLessThanOrEqual(result.start?.ended ?? 0);
-		expect(result.frames).toBeGreaterThan(0);
-		expect(result.marks).toEqual([]);
-		expect(result.unhandled).toEqual([]);
 	});
 
 	test(`an onSketchError handler that throws fails neither the start nor the other handlers, ${mode.name}`, async ({
@@ -448,6 +441,29 @@ for (const mode of ENGINE_MODES) {
 		expect(thrown).toHaveLength(2);
 		expect(pageErrors).toEqual([]);
 		expect(result.unhandled).toEqual([]);
+	});
+
+	test(`marked work holds the first frame while the sketch downloads the build's materials list, ${mode.name}`, async ({
+		page,
+	}) => {
+		const errors = consoleErrors(page, '');
+		const asked: string[] = [];
+		await page.context().route('**/held-start-materials.json', async (route) => {
+			asked.push(new URL(route.request().url()).pathname);
+			await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+			await page.evaluate(() => {
+				(globalThis as { listAsked?: boolean }).listAsked = true;
+			});
+		});
+		await page.goto(`failures.html?case=held-work&${mode.query}`);
+		const result = await pageResult<HeldWorkResult>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		// The page hands the list's address on to the sketch's thread, wherever it runs, and the
+		// sketch downloads it once while the hold stands.
+		expect(asked).toEqual(['/tests/pages/held-start-materials.json']);
+		expect(result.listBeforeFirstFrame).toBe(true);
+		expect(result.frames).toBeGreaterThan(0);
+		expect(errors).toEqual([]);
 	});
 
 	test(`destroy() with named work in flight reports nothing of it, ${mode.name}`, async ({

@@ -13,6 +13,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import type { EngineWarning } from '../errors/warnings';
+import { heldMaterialFiles } from '../page/start-files';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
@@ -1522,6 +1523,36 @@ async function environmentReader(call: string, what: string): Promise<Environmen
 			`the environment map reader did not download for ${call}() of ${what}: ${reasonOf(error)}.`,
 		);
 	}
+}
+
+/**
+ * Starts the downloads of the glTF loader and of the KTX2 transcoder, which work that loads models
+ * then finds ready. The transcoder compiles later (`warmTranscoder`). A failure only loses that
+ * head start: the load itself tries again and reports.
+ */
+export function warmModelLoaders(): void {
+	void import('./gltf').catch(() => {});
+	void import('./ktx2').then(({ downloadTranscoder }) => downloadTranscoder()).catch(() => {});
+}
+
+/**
+ * Starts the downloads of the custom materials' shaders that the file at `list` names for the
+ * sketch at `sketchUrl` on `device` (`heldMaterialsFor`). Each is the module that the material
+ * imports at its first use, which then finds it ready. A failure only loses that head start.
+ */
+export function warmMaterials(
+	list: string,
+	device: { readonly webgl2: boolean; readonly shaderBits: number },
+	sketchUrl: string,
+): void {
+	fetch(list)
+		.then((response) => (response.ok ? response.json() : undefined))
+		.then((files: unknown) => {
+			const path = device.webgl2 ? 'webgl2' : 'webgpu';
+			for (const file of heldMaterialFiles(files, list, path, device.shaderBits, sketchUrl))
+				void import(/* @vite-ignore */ file).catch(() => {});
+		})
+		.catch(() => {});
 }
 
 /** Imports the glTF loader, which a page downloads with its first glTF file, or throws E1406. */

@@ -3,14 +3,13 @@
 // ?work=stopped in the sketch's address, the sketch names two pieces of work that still run when
 // the page destroys the engine: a load whose answer the test holds until the stop began, and one
 // that the sketch's own onDestroy rejects. With ?work=setup, the setup also names work that has
-// failed already. With ?work=measuring, the setup names no work, and the sketch names the load
-// when the message comes. The sketch posts each rejection that its thread leaves unhandled as
-// 'unhandled'.
+// failed already. With ?work=held, the sketch marks work that holds the first frame, and that work
+// ends on the page's 'load' message. The sketch posts each rejection that its thread leaves
+// unhandled as 'unhandled'.
 import { defineSketch } from '@null3d/engine';
 
 const WORK = new URL(import.meta.url).searchParams.get('work');
 const STOPPED = WORK === 'stopped';
-const MEASURING = WORK === 'measuring';
 
 export default defineSketch(({ scene, materials, geometry, assets, engine, page }) => {
 	const camera = scene.createPerspectiveCamera({ position: [0, 0, 4], target: [0, 0, 0] });
@@ -25,7 +24,6 @@ export default defineSketch(({ scene, materials, geometry, assets, engine, page 
 	page.onMessage((name) => {
 		if (name !== 'load') return;
 		asked.resolve();
-		if (MEASURING) engine.settleAfter(later());
 	});
 	let endWork: (() => void) | undefined;
 	if (WORK === 'setup')
@@ -43,7 +41,8 @@ export default defineSketch(({ scene, materials, geometry, assets, engine, page 
 				return load;
 			}),
 		);
-	} else if (!MEASURING) engine.settleAfter(asked.promise.then(later));
+	} else if (WORK === 'held') engine.settleAfter(asked.promise, { beforeFirstFrame: true });
+	else engine.settleAfter(asked.promise.then(later));
 	return {
 		onUpdate(dt) {
 			box.rotateY(dt);
