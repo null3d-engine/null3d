@@ -5,7 +5,7 @@
 // warning: here that warning fails the test, as does a card that shows an error or lets the scene
 // show through.
 //
-// The page names the preset, as a returning visitor's stored preset check does: the check of a
+// The page names the preset, as a returning visitor's stored calibration does: the check of a
 // first visit holds back the frames that only load while the first view's textures upload, so a
 // start without a preset is not the start that most visits make.
 //

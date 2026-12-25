@@ -162,8 +162,8 @@ run('gpu-loss', async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		return changes();
 	};
-	// The preset check may switch the preset while play runs, and a picture's steps follow the
-	// preset. Wait for the check to end, so the pictures on both sides of the loss share one preset.
+	// The calibration may switch the preset, and a picture's steps follow the preset. Wait for it to
+	// end, so the pictures on both sides of the loss share one preset.
 	if (pictures) await engine.presetChecked;
 	// The steps of a normal picture are known once the pipelines of every step are built.
 	if (pictures) await framesOf(engine);

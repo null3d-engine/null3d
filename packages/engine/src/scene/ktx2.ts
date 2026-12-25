@@ -22,14 +22,14 @@
 // packages/engine/vendor/basis with its licence and notice.
 
 import { ktx2Format } from '../../textures/ktx2.js';
-import type { EngineError } from '../errors/engine-error';
+import { EngineError } from '../errors/engine-error';
 import {
 	CAPABILITY_TEXTURE_ASTC,
 	CAPABILITY_TEXTURE_BC,
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
 import { TaskFailure } from '../shared/task-failure';
-import { runTaskWithError, type Task } from '../shared/tasks';
+import { compileOnce, downloadEarly, runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
 import type { LoadTextureOptions } from './assets';
 import { browserDigest, KTX2_CACHE_NAME, KTX2_CACHE_VERSION, TranscodeCache } from './ktx2-cache';
@@ -63,6 +63,20 @@ const TRANSCODER: Task = {
 		},
 	],
 };
+
+/** Starts the download of the transcoder's WebAssembly, which its compile then takes. */
+export function downloadTranscoder(): void {
+	for (const file of TRANSCODER.wasm ?? []) downloadEarly(file);
+}
+
+/**
+ * Starts the compile of the transcoder's WebAssembly, which the first KTX2 texture then takes. A
+ * failure only loses that head start: the texture's own load tries again and reports.
+ */
+export function warmTranscoder(): void {
+	for (const file of TRANSCODER.wasm ?? [])
+		void compileOnce(file, (code, message) => new EngineError(code, message)).catch(() => {});
+}
 
 /** The transcoder's target of each format that a file's data becomes. */
 const TARGET_OF: Readonly<Record<Ktx2Target['format'], Ktx2Target>> = {

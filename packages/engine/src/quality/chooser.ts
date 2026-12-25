@@ -87,7 +87,7 @@ export function antialiasChoice(
 
 /**
  * Whether the frame-budget governor runs by default on a kind of device. Phones and tablets slow
- * down as they heat up, long after the preset check has ended, so they need a guard during play. A
+ * down as they heat up, long after the calibration has ended, so they need a guard during play. A
  * desktop keeps the picture that the check settled on (D-474). A start in the lowest quality tier
  * runs it on every device, because only the governor can leave the tier.
  */
@@ -193,6 +193,19 @@ export function memoryPreset(request: PresetRequest): QualityPreset {
  */
 export function choosePreset(request: PresetRequest, tier: Tier): QualityPreset {
 	return afterCrashes(withinTier(wantedPreset(request), tier), request.crashedStarts);
+}
+
+/**
+ * The preset of a start that chooses its own preset and keeps no measured one: where the start goes
+ * on from an unfinished calibration, the preset that held there (`resumes`), else the device's own
+ * guess on `tier`, from the hints and after crashed starts. The page's named preset does not count.
+ */
+export function uncheckedPreset(
+	request: PresetRequest,
+	tier: Tier,
+	resumes?: { endedAt: QualityPreset },
+): QualityPreset {
+	return resumes?.endedAt ?? choosePreset({ ...request, wanted: 'auto' }, tier);
 }
 
 /**
