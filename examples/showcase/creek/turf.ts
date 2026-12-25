@@ -15,7 +15,13 @@ const noise = new Noise(97);
  * ground, how far its lip stands out past the rim and how deep it hangs, each from its least to its
  * most, and how far past the creek's half width it stays.
  */
-const SOD = { step: 0.14, back: 0.55, out: [0.08, 0.24], hang: [0.12, 0.6], keep: 1.5 } as const;
+export const SOD = {
+	step: 0.14,
+	back: 0.55,
+	out: [0.08, 0.24],
+	hang: [0.12, 0.6],
+	keep: 1.5,
+} as const;
 /**
  * Where the turf has broken away and the rock's own edge shows: the size of the noise that places the
  * gaps, in cells to a meter, and the levels between which the sod thins from whole to gone.
@@ -39,7 +45,7 @@ const GRASS = [
 const ROOT = [0.07, 0.048, 0.03] as const;
 
 /** The sod's lip at a place along the rim. */
-interface Lip {
+export interface Lip {
 	readonly x: number;
 	readonly y: number;
 	readonly z: number;
@@ -253,12 +259,12 @@ export function fringeArrays(lips: readonly Lip[]): MeshArrays {
 	};
 }
 
-/** Lays the turf over the land's rim. */
+/** Lays the turf over the land's rim, and gives its lip. */
 export function createTurf(
 	{ scene, geometry, materials }: Pick<SketchContext, 'scene' | 'geometry' | 'materials'>,
 	rim: Float32Array,
 	scans: Scans,
-): void {
+): Lip[] {
 	const lips = sodLip(rim);
 	standRock(
 		scene,
@@ -270,4 +276,5 @@ export function createTurf(
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
 		receiveShadows: true,
 	});
+	return lips;
 }

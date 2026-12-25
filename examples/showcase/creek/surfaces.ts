@@ -199,6 +199,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let opened = smoothstep(0.38, 0.66, broad + 0.7 * bend.y);
     let seam = opened * (1.0 - smoothstep(0.0, mix(0.02, 0.07, fine), abs(value3(strays * vec3f(1.9, 1.0, 1.9)) - 0.5)));
     color *= 1.0 - material.cracks * seam;
+    // The wall's stone is coarse: its hollows lie in shade of their own.
+    color *= mix(1.0, mix(0.42, 1.2, smoothstep(0.25, 0.65, rock.a)), material.crevices);
     // Moss holds on in patches where the water keeps the face damp, and fills the stone's hollows first,
     // so it ends in tufts and never on a line.
     if (material.crevices > 0.0) {
@@ -234,7 +236,7 @@ fn surface(input: SurfaceInput) -> Surface {
         muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
         // On a boulder young tufts stand yellow among the old.
         muted *= mix(vec3f(1.0), vec3f(1.45, 1.12, 0.75), material.worn * smoothstep(0.45, 0.7, value3(p.zxy * 2.6 + 19.0) + 0.25 * (fine - 0.5)));
-        color = mix(color, mix(mix(OLIVE, GREENER, material.worn), tone, max(painted, material.moss)) * muted, w);
+        color = mix(color, mix(mix(OLIVE, GREENER, material.worn) * mix(1.0, 0.6, material.crevices), tone, max(painted, material.moss)) * muted, w);
         roughness = mix(roughness, 0.92, w);
         occlusion = mix(occlusion, 0.5 + 0.5 * d.w, w);
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);

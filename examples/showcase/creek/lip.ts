@@ -41,7 +41,7 @@ const LEDGE = {
 	upright: 5,
 } as const;
 /** The points of the water's line over a lip: the space between them, and how far they stand out past the rock, in meters. */
-const WATER_LINE = { step: 0.18, past: 0.03 } as const;
+const WATER_LINE = { step: 0.18, past: 0.008 } as const;
 /** The rows over the top, down the notch, over the step under it and down the face. */
 const ROWS = { top: 14, riser: 2, tread: 2, face: 9 } as const;
 /** The space between the mesh's columns, in meters. */
@@ -86,7 +86,8 @@ function edgeAt(lip: number, place: number): number {
 
 /**
  * The line that the water leaves a lip on, which the creek's sheet and its fall share: the rock's
- * edge, just past the farthest stone near each point, so no rock stands through the falling water.
+ * edge, a hair past the farthest stone near each point. No rock stands through the falling water, and
+ * the sheet shows no strip of open air past the rock.
  */
 export function waterLip(lip: number): WaterLip {
 	const { ox, oz, middle, half } = lipFrame(lip);
