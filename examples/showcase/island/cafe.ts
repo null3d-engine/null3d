@@ -412,7 +412,7 @@ export function standCafes(
 		if (far) mesh.setLevels([{ mesh: geometry.fromArrays(finish(far.mesh)), error: far.error }]);
 		const batch = scene.createInstances(mesh, wanted.length, {
 			material,
-			colors: tint !== undefined,
+			colors: true,
 			castShadows: true,
 			receiveShadows: true,
 		});
