@@ -582,15 +582,20 @@ describe('checkStartFiles', () => {
 		expect(
 			checkStartFiles([...files, runner], parts, mode([...start, 'page-sketch-runner.js'])),
 		).toEqual([]);
-		// A value that the page's start imports brings the module into the page's own file.
-		const hoisted = built('src-A1.js', ['page/engine.ts', 'quality/budget.ts'], page.text);
-		expect(() =>
-			checkStartFiles(
-				[hoisted, text, deep],
-				new Map([...found, ['page.js', hoisted]]),
-				mode(start),
-			),
-		).toThrow(/quality\/budget\.ts in page\.js \(src-A1\.js\) in pipelined/);
+		// A value that the page's start imports brings either module into the page's own file.
+		for (const [module, refusal] of [
+			['quality/budget.ts', /quality\/budget\.ts in page\.js \(src-A1\.js\) in pipelined/],
+			['sketch/quality.ts', /sketch\/quality\.ts in page\.js \(src-A1\.js\) in pipelined/],
+		] as const) {
+			const hoisted = built('src-A1.js', ['page/engine.ts', module], page.text);
+			expect(() =>
+				checkStartFiles(
+					[hoisted, text, deep],
+					new Map([...found, ['page.js', hoisted]]),
+					mode(start),
+				),
+			).toThrow(refusal);
+		}
 	});
 
 	it('refuses a file that the report does not know, which may hold engine code', () => {
