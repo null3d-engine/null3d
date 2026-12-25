@@ -372,11 +372,11 @@ fn surface(input: SurfaceInput) -> Surface {
     // pixels beside it, so along a hull the bed's light reaches pixels whose own depth is the hull's.
     var colored = depth;
     let landing = seen_place(input.relativePosition, ray * s.thickness);
-    // How far the color belongs to the pixel's own depth. One look at the landing place finds a rope
-    // or a fish close under the surface of deep water.
+    // How far the color belongs to the pixel's own depth: only where the water is deep there and where
+    // the view lands. One look at the landing place finds a rope or a fish close under the surface.
     var deep = smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, depth);
-    if input.frontFacing && deep >= 1.0 {
-        deep = smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, gap_at(landing, own, slope) * fall);
+    if input.frontFacing && !even && deep > 0.0 {
+        deep = min(deep, smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, gap_at(landing, own, slope) * fall));
     }
     if input.frontFacing && !even && deep < 1.0 {
         let gaps = ground_gap(landing, own, slope);

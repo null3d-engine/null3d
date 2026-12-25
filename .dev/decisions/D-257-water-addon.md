@@ -553,7 +553,8 @@ its depth, as over shallow water.
 | --- | --- |
 | Deeper than 2 m, with deep water where the view lands | 2 |
 | Deeper than 2 m, with a thing close under the surface there | 7 to 15 |
-| Shallower | 6 |
+| 1 m to 2 m | 7 |
+| Shallower than 1 m | 6 |
 | Even ground close under the surface, as on a beach | 6 |
 | The outline of a thing | 9 to 19 |
 
