@@ -71,15 +71,19 @@ pub const H_OWN: usize = 75;
 /// The rows at rest up to the last one in use.
 pub const H_USED: usize = 76;
 /// How far the edges of the driest leaf reach over its middle, as a share of its length. A leaf that
-/// lies on its face stands on them. At 0 every leaf lies on its back.
+/// lies on its back tips over toward them. At 0 every leaf lies flat on its back.
 pub const H_ARCH: usize = 77;
 /// The first and the count of the colors that a laid leaf without a color of its own takes.
 pub const H_LAID_COLORS: usize = 78;
 /// The place whose map the header holds, counted from 1.
 pub const H_LOOKS: usize = 80;
+/// The points of the finest leaf shape, on which a lying leaf stands: how many, and where the list of
+/// them starts. A shape of the page's own has none, and lies on its middle.
+pub const H_POINTS: usize = 81;
+pub const H_POINTS_AT: usize = 82;
 /// The length of the header. The lists follow it.
 #[cfg(test)]
-pub const HEADER: usize = 81;
+pub const HEADER: usize = 83;
 
 /// The numbers of the header that belong to one place's map of the ground. Each place keeps its own
 /// at its start, in this order.

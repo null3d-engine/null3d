@@ -1,5 +1,5 @@
 use crate::layout::*;
-use crate::math::{Quat, V3};
+use crate::math::{Quat, V3, turned_back};
 use crate::motion::{self, *};
 use crate::rows::Rows;
 
@@ -1077,24 +1077,60 @@ fn a_place_shows_no_more_leaves_than_the_preset_allows() {
 }
 
 #[test]
-fn a_leaf_on_its_face_stands_on_its_edges() {
+fn a_leaf_touches_the_ground_with_its_lowest_point() {
+    const SLOPE: f32 = 0.3;
     let mut page = laid(vec![square(0.0, 0.0, 12, 0.3, 0.0)]);
     page.wind = 0.0;
+    for own in &mut page.laid[0] {
+        own[1] = SLOPE * own[0];
+        own[3] = SLOPE;
+    }
     let mut b = start(&page);
+    // A shape like a bowl, with its middle under its edges.
+    let rim = (0..8).map(|k| (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos());
+    let bowl: Vec<V3> = rim
+        .map(|(s, c)| [0.5 * c, 0.2, 0.5 * s])
+        .chain([[0.0; 3]])
+        .collect();
     b[H_ARCH] = 0.2;
+    b[H_POINTS] = bowl.len() as f32;
+    b[H_POINTS_AT] = b.len() as f32;
+    b.extend(bowl.iter().flatten());
     let mut rows = Rows::default();
     rows.reset(&b);
-    let (face, back): (Vec<_>, Vec<_>) = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000)
-        .into_iter()
-        .partition(|&(_, turn, _)| up(turn)[1] < 0.0);
-    let share = face.len() as f32 / 144.0;
+    let leaves = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000);
+    let faces = leaves.iter().filter(|leaf| up(leaf.1)[1] < 0.0).count();
+    let share = faces as f32 / 144.0;
     assert!((0.25..0.55).contains(&share), "{share}");
-    assert!(
-        face.iter()
-            .all(|(place, ..)| place[1] > 0.003 && place[1] < 0.012)
-    );
-    assert!(
-        back.iter()
-            .all(|(place, ..)| (place[1] - 0.002).abs() < 1e-5)
-    );
+    for (leaf, (place, turn, _)) in leaves.iter().enumerate() {
+        let l = read(&b, leaf);
+        let over = |p: &V3| {
+            let scaled = [p[0], p[1] * curl(&l), p[2]].map(|c| c * l[L_SIZE]);
+            let [x, y, z, w] = *turn;
+            let at = turned_back([-x, -y, -z, w], scaled);
+            place[1] + at[1] - SLOPE * (place[0] + at[0])
+        };
+        let lowest = bowl.iter().map(over).fold(f32::MAX, f32::min);
+        assert!((lowest - 0.002).abs() < 1e-4, "{leaf}: {lowest}");
+    }
+}
+
+#[test]
+fn dry_leaves_curl_the_most_and_half_of_them_lie_nearly_flat() {
+    let mut curls: Vec<(f32, f32)> = (0..1000)
+        .map(|k| {
+            let mut l: Leaf = [0.0; LEAF];
+            l[L_CHANCE] = k as f32 / 1000.0;
+            ((l[L_CHANCE] * 17.0).fract(), curl(&l))
+        })
+        .collect();
+    curls.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(curls.windows(2).all(|pair| pair[1].1 <= pair[0].1));
+    let share = |least: f32, most: f32| {
+        let within = curls.iter().filter(|(_, c)| (least..=most).contains(c));
+        within.count() as f32 / 1000.0
+    };
+    assert!((share(0.0, 0.17) - 0.5).abs() < 0.05);
+    assert!((share(0.3, 0.76) - 0.33).abs() < 0.05);
+    assert!((share(0.79, 1.0) - 0.17).abs() < 0.05);
 }

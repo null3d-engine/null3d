@@ -472,6 +472,45 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 		}
 	});
 
+	it('seats every laid leaf on the ground by its lowest corner', () => {
+		const laid = Array.from(
+			{ length: 200 },
+			(_, k) => ({ at: [k * 0.2, 0, 0], size: 0.08 }) as const,
+		);
+		const { ctx, batches } = sketch();
+		const camera = { getWorldPosition() {} } as unknown as NonNullable<LeavesOptions['camera']>;
+		show(ctx, [], { ground: { height: () => 0 }, laid, camera }).destroy();
+		const blade = leafMesh('maple', 0).positions as Float32Array;
+		const [rest] = batches as unknown as {
+			positions: Float32Array;
+			rotations: Float32Array;
+			scales: Float32Array;
+			active: number;
+		}[];
+		expect(rest?.active).toBeGreaterThan(100);
+		for (let row = 0; row < (rest?.active ?? 0); row++) {
+			const [x, y, z, w] = [0, 1, 2, 3].map((c) => rest?.rotations[row * 4 + c]) as [
+				number,
+				number,
+				number,
+				number,
+			];
+			const heights: number[] = [];
+			for (let v = 0; v < blade.length; v += 3) {
+				const [a, b, c] = [0, 1, 2].map(
+					(k) => (blade[v + k] as number) * (rest?.scales[row * 3 + k] as number),
+				) as [number, number, number];
+				heights.push(
+					(rest?.positions[row * 3 + 1] as number) +
+						2 * (x * y + w * z) * a +
+						(1 - 2 * (x * x + z * z)) * b +
+						2 * (y * z - w * x) * c,
+				);
+			}
+			expect(Math.min(...heights)).toBeCloseTo(0.002, 4);
+		}
+	});
+
 	it('follows the preset after a scene swap that left the old leaves in place', () => {
 		const { ctx, batches, handlers, quality } = sketch();
 		show(ctx);

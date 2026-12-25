@@ -31,7 +31,9 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	test(`light shines through each leaf in its own color, on ${gpu}`, async ({ page }) => {
 		const pixels = leavesOf(await image(page, gpu, 'under')).flat();
 		const share = (is: (color: Color) => boolean) => pixels.filter(is).length / pixels.length;
-		const red = share(([r, g]) => r > 1.6 * g);
+		// A red leaf is orange beside its veins, where its last green mixes in. The tan of
+		// the undersides alone is less red than this limit, so a leaf that lost its color still fails.
+		const red = share(([r, g]) => r > 1.3 * g);
 		const green = share(([r, g]) => g > 1.15 * r);
 		const found = `${pixels.length} pixels, ${red} red and ${green} green`;
 		expect(red, found).toBeGreaterThan(0.25);

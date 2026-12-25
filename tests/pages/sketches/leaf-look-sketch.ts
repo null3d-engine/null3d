@@ -8,7 +8,7 @@
 // picture leaves out, and `?view=grid` at leaves whose right half lies in a closed dark room that
 // only the probes of a light probe grid see. `?view=laid` lays red leaves with green undersides on
 // the left half alone, and `?view=shapes` lays a row of each shape, both with no wind and no fall.
-// `?gust=` sends a gust over the laid leaves. `?veins=0` draws plain blades, `?roof=off` leaves the
+// `?view=side` looks along the ground at the leaves of `?view=near`. `?gust=` sends a gust over the laid leaves. `?veins=0` draws plain blades, `?roof=off` leaves the
 // roof out and `?probes=off` the grid. `?shadows=off` takes the leaves' shadows away and `?detail=`
 // sets how far out they keep their triangles, to count what each costs.
 import { bakeProbes, defineSketch, type SketchContext, type Vec3 } from '@null3d/engine';
@@ -31,10 +31,14 @@ const shared: Pick<LeavesOptions, 'veins' | 'detail' | 'castShadows'> = {
 };
 
 /** Where the camera stands and looks, by the view of the leaves under a tree. */
-const CAMERAS: Record<'near' | 'middle' | 'far', readonly [eye: Vec3, target: Vec3]> = {
+const CAMERAS: Record<'near' | 'side' | 'middle' | 'far', readonly [eye: Vec3, target: Vec3]> = {
 	near: [
 		[0, 0.34, 0.42],
 		[0, 0.02, 0],
+	],
+	side: [
+		[0, 0.035, 0.42],
+		[0, 0.025, 0],
 	],
 	middle: [
 		[0, 0.95, 1.8],
@@ -227,7 +231,7 @@ async function autumn(ctx: SketchContext): Promise<Leaves> {
 		intensity: 4,
 		castShadows: true,
 	});
-	const near = view === 'near';
+	const near = view === 'near' || view === 'side';
 	const [eye, target] = CAMERAS[view as keyof typeof CAMERAS];
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({

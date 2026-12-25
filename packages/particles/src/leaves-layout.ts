@@ -44,7 +44,9 @@ export const H_OWN = 75;
 export const H_USED = 76;
 export const H_ARCH = 77;
 export const H_LAID_COLORS = 78;
-export const HEADER = 81;
+export const H_POINTS = 81;
+export const H_POINTS_AT = 82;
+export const HEADER = 83;
 
 /** The numbers of the header that belong to one place's map of the ground, as a place keeps them. */
 export const MAP = [

@@ -531,6 +531,8 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 	const stoneAt = room(L.H_STONE_AT, stones.length * L.STONE);
 	const capsAt = floats;
 	floats += stones.filter((stone) => stone.height).length * L.CAP * L.CAP;
+	const points = o.mesh ? [] : (leafMesh(o.shape ?? 'maple', 0).positions as Float32Array);
+	const pointsAt = room(L.H_POINTS_AT, points.length);
 	const laidAt = room(L.H_LAID_AT, ordered.length * L.LAID);
 	const placeAt = room(L.H_PLACE_AT, plots.length * L.PLACE);
 	/** The numbers of each place's map, which the module puts in the header for the work on the place. */
@@ -570,6 +572,8 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 	block[L.H_RISE] = o.rise ?? 0.002;
 	block[L.H_AGED] = hasOwnLook(o) ? 1 : 0;
 	block[L.H_ARCH] = o.mesh ? 0 : leafArch(o.shape ?? 'maple');
+	block[L.H_POINTS] = points.length / 3;
+	block.set(points, pointsAt);
 
 	for (const [k, water] of waters.entries()) {
 		const strength = (water.ripple ?? 0) * (water.waveAmplitude ?? 0);
@@ -852,8 +856,9 @@ export function showLeaves(
 	};
 	const look = {
 		name: 'leaves',
+		// Fallen leaves are matte. A stronger mirror light lays a gray haze of sky on them at flat angles.
 		roughness: 0.8,
-		specularIntensity: 0.4,
+		specularIntensity: 0.1,
 		doubleSided: true,
 		diffuseTransmission: THROUGH,
 	};
