@@ -31,9 +31,12 @@ const fixtures = {
 		{ scope: 'worker' },
 	],
 	failOnLostDraws: [
-		async ({ expectedLostDraws }, use) => {
+		async ({ expectedLostDraws }, use, testInfo) => {
 			await use();
-			const error = lostDrawError(lostDraws.take(), expectedLostDraws);
+			const lost = lostDraws.take();
+			// A skipped test opened no page, so the messages that it names could not come.
+			const error =
+				testInfo.status === 'skipped' ? undefined : lostDrawError(lost, expectedLostDraws);
 			if (error) throw error;
 		},
 		{ auto: true },

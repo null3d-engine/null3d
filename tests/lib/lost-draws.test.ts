@@ -13,6 +13,8 @@ const WORD = missingVariantWarning('engine template 1', 0x10300030, false);
 const JOINTS = missingVariantWarning('custom material 40', 0x40, true);
 const FILE =
 	'null3D: engine template 6 needs a shader file that did not load, so the engine draws without it: no shader module holds the WGSL builds of hash with permutation bits 0.';
+const LINES =
+	"EngineError: E1451: the shader file of the debug drawing 'debug_lines' did not load: Failed to fetch.";
 const lost = (...texts: string[]): LostDraw[] => texts.map((text) => ({ page: PAGE, text }));
 
 /** A console message of `page`, as a context's listener hears it. */
@@ -47,11 +49,13 @@ function fakeBrowser() {
 
 describe('a console message about a lost draw', () => {
 	it('is each of the engine texts that leave something out of the picture', () => {
-		for (const text of [WORD, JOINTS, FILE]) expect(saysLostDraw(text)).toBe(true);
+		for (const text of [WORD, JOINTS, FILE, LINES]) expect(saysLostDraw(text)).toBe(true);
 	});
 
 	it('is no other warning', () => {
 		expect(saysLostDraw('null3D: the page draws instead of a worker')).toBe(false);
+		// A debug view whose file is missing leaves the picture as it was.
+		expect(saysLostDraw(LINES.replace('debug_lines', 'debug_view'))).toBe(false);
 		expect(saysLostDraw('loadGltf() uses an extension, and draws without its data')).toBe(false);
 	});
 });
@@ -68,6 +72,20 @@ describe('the error of a test whose page lacks a draw', () => {
 		expect(lostDrawError(lost(WORD), ['0x10300030'])).toBeUndefined();
 		expect(lostDrawError(lost(WORD, FILE), ['0x10300030'])?.message).not.toContain('0x10300030');
 		expect(lostDrawError([])).toBeUndefined();
+	});
+
+	it('says that a message which the test expects did not come', () => {
+		const text = lostDrawError(lost(WORD), ['0x10300030', '0x00000124'])?.message ?? '';
+		expect(text).toContain('no page gave the message that the test expects: 0x00000124');
+		expect(text).not.toContain('0x10300030');
+	});
+
+	it('refuses an expected text that every message holds, and still names the messages', () => {
+		for (const part of ['', ' ', 'null3D', 'draws without it']) {
+			const text = lostDrawError(lost(WORD), [part])?.message ?? '';
+			expect(text).toContain(`expectedLostDraws holds ${JSON.stringify(part)}`);
+			expect(text).toContain('0x10300030');
+		}
 	});
 });
 
