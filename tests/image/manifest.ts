@@ -960,6 +960,18 @@ function probeTests(): ImageTest[] {
 		test('probe-rough', '?rough'),
 		test('probe-flat', '?flat'),
 		test('probe-blend', '?two'),
+		// The room with a bright lamp, at Medium in compatibility mode, which keeps the 8-bit path
+		// there: the probe's captures store the light encoded and its filter decodes it, so the
+		// mirror floor reflects the lamp and the walls as HDR color does. The other probe tests draw
+		// at High, in HDR color, so this one alone holds the 8-bit path's captures to a picture.
+		{
+			name: 'probe-lamp-compat',
+			sketch: `${PROBE_SKETCH}?lamp=5000`,
+			hold: 0,
+			tiers: ['compat'],
+			switches: ['preset=medium'],
+			expect: { hdr: false },
+		},
 		{
 			name: 'probe-capture',
 			page: 'tests/pages/probe-capture.html',
