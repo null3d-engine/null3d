@@ -1869,7 +1869,7 @@ pub mod sizes {
     /// whole 16-byte entry, which the culling shader writes as one vector.
     pub const INDEX_STRIDE: u32 = 16;
     /// Bytes of the per-frame uniform block: the view-projection matrix, four vectors, the fill
-    /// directional lights' six vectors, the output settings, the fog's 48 bytes, the light grid's
+    /// directional lights' six vectors, the output settings, the fog's 64 bytes, the light grid's
     /// two vectors, three vectors that custom materials read, the camera's near and far distances,
     /// ambient occlusion's values, the environment's 208 bytes, the hemisphere lights' three
     /// vectors, the view's offset for shadow lookups, the camera's view and projection matrices,
@@ -1878,7 +1878,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1248;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1264;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;
