@@ -4,7 +4,7 @@ import { describe, expect, it } from 'bun:test';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { encode } from 'fast-png';
 import { pngPixels } from './assets/images.js';
-import { decodePng, decodePngFile, decodePngRgba } from './png.js';
+import { decodePng, decodePngFile, decodePngRgba, encodePng, encodeSmallPng } from './png.js';
 
 /** A 2 by 2 image of `channels` bytes a pixel, whose bytes rise by ten each. */
 function image(channels: number) {
@@ -246,6 +246,43 @@ function filteredPng(
 		samples,
 	};
 }
+
+describe('encodeSmallPng', () => {
+	/** A picture of 48 by 32 texels, whose sample at each place `at` gives. */
+	const picture = (at: (x: number, y: number, channel: number) => number) => {
+		const [width, height] = [48, 32];
+		const data = new Uint8Array(width * height * 4);
+		for (let i = 0; i < data.length; i++)
+			data[i] = at((i >> 2) % width, Math.floor(i / 4 / width), i % 4);
+		return { width, height, data };
+	};
+	// Each picture suits another row filter: plain noise, steps across, steps down, and slopes.
+	const pictures = {
+		noise: picture((x, y, c) => (x * 7919 + y * 104_729 + c * 31) ** 2 % 251),
+		across: picture((x, y, c) => x * x * 3 + ((y * y * 57) & 255) + c),
+		down: picture((x, y, c) => y * y * 3 + ((x * x * 57) & 255) + c),
+		slope: picture((x, y, c) => x * 5 + y * 3 + ((x * y) >> 4) + c * 40),
+	};
+
+	it('keeps every pixel, whichever row filter packs the picture best', () => {
+		for (const [name, image] of Object.entries(pictures))
+			expect(decodePng(encodeSmallPng(image), name)).toEqual(image);
+	});
+
+	it('writes a check sum that belongs to each chunk', () => {
+		const bytes = Buffer.from(encodeSmallPng(pictures.slope));
+		for (let at = 8; at < bytes.length; at += bytes.readUInt32BE(at) + 12) {
+			const end = at + 8 + bytes.readUInt32BE(at);
+			expect(bytes.readUInt32BE(end)).toBe(crc32(bytes.subarray(at + 4, end)));
+		}
+	});
+
+	it('writes a smooth picture into fewer bytes than the plain writer', () => {
+		expect(encodeSmallPng(pictures.slope).length).toBeLessThan(
+			encodePng(pictures.slope).length / 2,
+		);
+	});
+});
 
 describe('decodePngFile', () => {
 	it('reads every row of image data whose deflate block holds a long run of literal bytes', () => {

@@ -754,31 +754,32 @@ export function createMoods(
 	/** Eases each value toward its target by the frame's share. */
 	const ease = (dt: number): void => {
 		const share = 1 - Math.exp(-dt / EASE);
-		const mix = (a: number, b: number) => a + (b - a) * share;
-		current.skyIntensity = mix(current.skyIntensity, target.skyIntensity);
-		current.density = mix(current.density, target.density);
-		current.glow = mix(current.glow, target.glow);
-		current.exposure = mix(current.exposure, target.exposure);
-		current.sunLight = mix(current.sunLight, target.sunLight);
-		current.moonLight = mix(current.moonLight, target.moonLight);
-		current.stars = mix(current.stars, target.stars);
-		current.clouds = mix(current.clouds, target.clouds);
-		current.lamps = mix(current.lamps, target.lamps);
-		current.night = mix(current.night, target.night);
+		current.skyIntensity = blend(current.skyIntensity, target.skyIntensity, share);
+		current.density = blend(current.density, target.density, share);
+		current.glow = blend(current.glow, target.glow, share);
+		current.exposure = blend(current.exposure, target.exposure, share);
+		current.sunLight = blend(current.sunLight, target.sunLight, share);
+		current.moonLight = blend(current.moonLight, target.moonLight, share);
+		current.stars = blend(current.stars, target.stars, share);
+		current.clouds = blend(current.clouds, target.clouds, share);
+		current.lamps = blend(current.lamps, target.lamps, share);
+		current.night = blend(current.night, target.night, share);
 		// The last trace of night sight goes with a write of its own, since a settled look writes none.
 		if (current.night > 0 && current.night <= STILL && !target.night) {
 			current.night = 0;
 			needsLook = true;
 		}
 		for (let k = 0; k < 3; k++) {
-			current.fog[k] = mix(current.fog[k] as number, target.fog[k] as number);
-			current.sunPosition[k] = mix(
+			current.fog[k] = blend(current.fog[k] as number, target.fog[k] as number, share);
+			current.sunPosition[k] = blend(
 				current.sunPosition[k] as number,
 				target.sunPosition[k] as number,
+				share,
 			);
-			current.moonPosition[k] = mix(
+			current.moonPosition[k] = blend(
 				current.moonPosition[k] as number,
 				target.moonPosition[k] as number,
+				share,
 			);
 		}
 		easeLight(dt, share);

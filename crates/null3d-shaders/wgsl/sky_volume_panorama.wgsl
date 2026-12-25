@@ -10,7 +10,7 @@
 #import null3d::cubemap::{face_direction, pack}
 #import null3d::atmosphere::{PI, SkySettings}
 #import null3d::cloud_volume::{CLOUD_REFLECTANCE, CloudField, CloudLight, cloud_march}
-#import null3d::cloud_volume::{cloud_start}
+#import null3d::cloud_volume::{CLOUD_OPAQUE, cloud_start}
 
 struct Step {
     size: u32,
@@ -81,6 +81,7 @@ fn fs_panorama(@builtin(position) position: vec4f) -> @location(0) vec4f {
             vec3f(0.0, 1.0, 0.0),
             vec3f(0.0),
             base * reflectance,
+            CLOUD_OPAQUE,
         );
     let field = CloudField(sky_settings.clouds, sky_settings.cloud_place.xy);
     // The march starts at the texel's own share of a step, which holds still from one fill of the
