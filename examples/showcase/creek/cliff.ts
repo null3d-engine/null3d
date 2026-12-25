@@ -266,8 +266,8 @@ export function relief(
 }
 
 /** Linear colors of the rock: near-black faces, a grey-green on the lighter ones. */
-const CHARCOAL = [0.055, 0.053, 0.048];
-const GREY_BROWN = [0.15, 0.138, 0.118];
+const CHARCOAL = [0.028, 0.0275, 0.0255];
+const GREY_BROWN = [0.072, 0.067, 0.059];
 /**
  * The share of the rock's color that its deepest cracks keep. The scene's own shade and bounced light
  * darken a hollow further, so a crack never turns into a black patch.
@@ -524,7 +524,7 @@ function rimFringe(
 	if (places.length === 0) return;
 	const stone = geometry.fromArrays(
 		mossy(rock(89, 4, [1, 0.62, 0.85], 0.02), 90, 0.42, {
-			stone: [0.075, 0.08, 0.07],
+			stone: [0.045, 0.047, 0.042],
 			moss: TEXTURED_MOSS,
 		}),
 	);

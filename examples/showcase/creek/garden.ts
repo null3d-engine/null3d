@@ -202,7 +202,7 @@ const BOULDERS: readonly RockPlace[] = [
  * middle, in meters.
  */
 const HILL = {
-	groups: 22,
+	groups: 34,
 	group: [3, 5],
 	spread: 1.5,
 	reach: [TERRACE.top + 0.2, TERRACE.top + TERRACE.slope * 0.85],
@@ -240,7 +240,7 @@ const TERRACE_WALLS = {
  * Linear colors of the walls' stones: a grey that leans cool, so the rock texture's warm cast
  * leaves it grey, and moss over their tops and in the seams between them.
  */
-const TERRACE_TONES = { stone: [0.09, 0.094, 0.1], moss: TEXTURED_MOSS } as const;
+const TERRACE_TONES = { stone: [0.058, 0.0605, 0.064], moss: TEXTURED_MOSS } as const;
 
 /** True for a footprint that would lie on or beside a flight of steps. */
 const onStairs = (x: number, z: number, reach: number) =>

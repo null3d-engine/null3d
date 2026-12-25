@@ -1,8 +1,7 @@
 // The ferns and the hostas that are built in code: each shape is its own, stands on its foot and keeps
 // within the room that the planting gives its kind.
 import { expect, test } from 'bun:test';
-import { TUFT_LEVELS } from './cover';
-import { fern, grassTuft, hosta, LEAFY_SHAPES, shrub } from './fronds';
+import { fern, hosta, LEAFY_SHAPES, shrub } from './fronds';
 import { SIZES } from './valley';
 
 for (const [kind, build] of [
@@ -54,10 +53,3 @@ for (const [kind, build] of [
 				).toBeLessThan(0.12);
 		}
 	});
-
-test('the triangle budget counts a tuft of low grass as it is built', () => {
-	for (const level of [0, 1] as const)
-		expect((grassTuft(0, level).indices as Uint32Array).length / 3).toBe(
-			TUFT_LEVELS.triangles[level] as number,
-		);
-});

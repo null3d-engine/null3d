@@ -818,21 +818,21 @@ export function cameraFloor(x: number, z: number): number {
 }
 
 /** Linear colors of the ground: autumn-olive moss, its darker and browner patches, soil and rock. */
-const MOSS = [0.13, 0.115, 0.034];
-const MOSS_DARK = [0.085, 0.086, 0.022];
+const MOSS = [0.08, 0.09, 0.027];
+const MOSS_DARK = [0.047, 0.058, 0.018];
 /** The green of the moss mats that fill the hollows between the rock shelves. */
-const MOSS_GREEN = [0.062, 0.08, 0.024];
-const MOSS_BROWN = [0.12, 0.085, 0.022];
+const MOSS_GREEN = [0.04, 0.056, 0.018];
+const MOSS_BROWN = [0.09, 0.068, 0.021];
 /** The light, yellow-green moss in the sunnier patches. */
 const MOSS_LIGHT = [0.285, 0.21, 0.04];
 /** The bright olive moss in the band beside each flight of steps, between the slabs and the walls. */
-const MOSS_BRIGHT = [0.15, 0.145, 0.034];
+const MOSS_BRIGHT = [0.1, 0.113, 0.03];
 const BED = [0.53, 0.49, 0.4];
 const BED_POOL = [0.18, 0.165, 0.13];
 const MUD = [0.06, 0.05, 0.035];
-const STONE = [0.095, 0.093, 0.086];
+const STONE = [0.056, 0.055, 0.051];
 /** The pale grey of the rock shelves that lie open between the moss. */
-const PAVING = [0.2, 0.195, 0.185];
+const PAVING = [0.105, 0.102, 0.096];
 /**
  * The ground's tones that seed the palette's classes, for the class test: a grey rock, a dark
  * green and a gold. The rendered classes are measured in the round; these hold the intent.
@@ -901,7 +901,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	for (let c = 0; c < 3; c++) {
 		const moss = (MOSS[c] as number) + ((MOSS_DARK[c] as number) - (MOSS[c] as number)) * dark;
 		const browned = moss + ((MOSS_BROWN[c] as number) - moss) * brown * 0.7;
-		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.35;
+		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.22;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
 		const gravel = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;

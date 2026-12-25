@@ -152,58 +152,6 @@ export function fern(shape: number, level: LeafyLevel = 0): MeshArrays {
 	return leaves.arrays();
 }
 
-/** The blades of a tuft of low grass and the steps along each, at the full level and the simple one. */
-const TUFT = [
-	{ blades: 17, steps: 3, width: 0.013 },
-	{ blades: 6, steps: 1, width: 0.038 },
-] as const;
-/** Linear colors of the low grass: at its foot, fresh, and gone to straw. */
-const LOW_GRASS = {
-	deep: [0.026, 0.04, 0.01],
-	fresh: [0.085, 0.13, 0.028],
-	dry: [0.2, 0.15, 0.06],
-} as const;
-
-/** One tuft of low grass, at a height of about one: blades that fan out and bow over at their ends. */
-export function grassTuft(shape: number, level: 0 | 1 = 0): MeshArrays {
-	const next = random(6100 + shape);
-	const { blades, steps, width } = TUFT[level];
-	const leaves = new Leaves();
-	for (let b = 0; b < blades; b++) {
-		const heading = b * 2.39996 + 0.7 * next();
-		const lean = next();
-		const length = 0.75 + 0.45 * next();
-		const line = arch(heading, length, 1.5 - 0.45 * lean, 0.7 - 1.3 * lean, 3);
-		const side: Vec = [-Math.sin(heading), 0, Math.cos(heading)];
-		const ripe = mix(LOW_GRASS.fresh, LOW_GRASS.dry, next() ** 2);
-		const foot: Vec = [Math.cos(heading) * 0.12 * lean, 0, Math.sin(heading) * 0.12 * lean];
-		let [left, right] = [-1, -1];
-		for (let k = 0; k <= steps; k++) {
-			const t = k / steps;
-			const { at, up } = line[Math.round(t * 3)] as (typeof line)[number];
-			const color = mix(LOW_GRASS.deep, ripe, Math.min(1, 0.15 + t));
-			const half = width * 2.6 * (1 - 0.85 * t);
-			const point = (hand: number): number =>
-				leaves.add(
-					[at[0] + foot[0] + side[0] * half * hand, at[1], at[2] + foot[2] + side[2] * half * hand],
-					up,
-					color,
-				);
-			if (k === steps) {
-				leaves.face(left, point(0), right);
-				break;
-			}
-			const [l, r] = [point(-1), point(1)];
-			if (k > 0) {
-				leaves.face(left, l, right);
-				leaves.face(right, l, r);
-			}
-			[left, right] = [l, r];
-		}
-	}
-	return leaves.arrays();
-}
-
 /**
  * The low shrub at each level: its leaves, how long each is as a share of the shrub's reach, how wide
  * for its length, and the sides of the dark hearts that fill its clumps.

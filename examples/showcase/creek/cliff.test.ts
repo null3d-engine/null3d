@@ -251,7 +251,7 @@ test("the wall's deepest cracks keep a share of the rock's color, so none reads 
 		// Below the soil's hanging edge the rock's own colors hold blue, which keeps the moss away.
 		if (v > colors.length / 4) greenest = Math.min(greenest, b / Math.max(r, g));
 	}
-	expect(darkest).toBeGreaterThan(0.017);
+	expect(darkest).toBeGreaterThan(0.009);
 	expect(greenest).toBeGreaterThan(0.7);
 });
 
