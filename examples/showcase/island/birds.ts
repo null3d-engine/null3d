@@ -740,18 +740,21 @@ export function createBirds(ctx: SketchContext, camera: Camera, options: BirdOpt
 	});
 	const bodies = scene.createInstances(geometry.fromArrays(crowBody()), flock.birds.length, {
 		material,
+		colors: true,
 		dynamic: true,
 		castShadows: false,
 		receiveShadows: false,
 	});
 	const left = scene.createInstances(geometry.fromArrays(crowWing(-1)), flock.birds.length, {
 		material,
+		colors: true,
 		dynamic: true,
 		castShadows: false,
 		receiveShadows: false,
 	});
 	const right = scene.createInstances(geometry.fromArrays(crowWing(1)), flock.birds.length, {
 		material,
+		colors: true,
 		dynamic: true,
 		castShadows: false,
 		receiveShadows: false,

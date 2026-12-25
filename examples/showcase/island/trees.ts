@@ -1118,6 +1118,7 @@ function placeCypresses(
 	if (spires.length > 0) {
 		const batch = ctx.scene.createInstances(mesh, spires.length, {
 			material,
+			colors: true,
 			castShadows: true,
 			receiveShadows: true,
 		});
@@ -1129,6 +1130,7 @@ function placeCypresses(
 		meshes.push(plain);
 		const far = ctx.scene.createInstances(plain, farSpires.length, {
 			material,
+			colors: true,
 			castShadows: false,
 			receiveShadows: true,
 		});

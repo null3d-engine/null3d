@@ -3201,7 +3201,7 @@ function bindParts(
 			...(dynamic && { dynamic: true }),
 			castShadows: !part.flat,
 			receiveShadows: !part.flat,
-			...(part.tint !== undefined && { colors: true }),
+			colors: true,
 		}),
 		part,
 	}));

@@ -137,7 +137,7 @@ export async function loadProps({ assets }: SketchContext, load?: LoadGltfOption
 export interface PropStand extends Stand {
 	/** A scale for each axis, for a copy that is flattened or stretched its own way. */
 	readonly scale?: readonly [number, number, number];
-	/** The row's tint, which multiplies its material. It needs the options' `colors`. */
+	/** The row's tint, which multiplies its material. It needs the options' `tinted`. */
 	readonly color?: readonly number[];
 }
 
@@ -270,8 +270,8 @@ export interface PropOptions {
 	 * one from the part, for a material that samples the part's own maps.
 	 */
 	readonly material?: Material | ((part: Part) => Material);
-	/** Adds a tint per copy. */
-	readonly colors?: boolean;
+	/** Tints each copy with its row's color. Without it, every copy is white. */
+	readonly tinted?: boolean;
 	/**
 	 * How far a copy stands below its row, in meters at a scale of 1, for a form whose origin is
 	 * its base that takes a code-built form's place: a stone stands at the ground, while the
@@ -399,7 +399,8 @@ export function standProp(
 		typeof options.material === 'function' ? options.material(part) : options.material;
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material: material ?? part.material,
-		...(options.colors ? { colors: true } : {}),
+		// White changes no tint, and one row layout for every part keeps the shaders' builds few.
+		colors: true,
 		castShadows: options.castShadows ?? false,
 		receiveShadows: options.receiveShadows ?? true,
 		...(options.layers === undefined ? {} : { layers: options.layers }),
@@ -424,7 +425,7 @@ export function standProp(
 				row * 3,
 			);
 		else batch.scales.set(scale, row * 3);
-		if (options.colors && stand.color) batch.colors?.set(stand.color, row * 4);
+		if (options.tinted && stand.color) batch.colors?.set(stand.color, row * 4);
 	});
 	batch.markDirty();
 	return batch;
@@ -459,7 +460,7 @@ export function standModel(
 			made.push(
 				standProp(ctx, part, stands, {
 					...options,
-					colors: (options.tint ?? []).includes(name),
+					tinted: (options.tint ?? []).includes(name),
 					...(options.skins?.[name] && { material: options.skins[name] }),
 				}),
 			);

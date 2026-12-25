@@ -2282,6 +2282,7 @@ function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
 		const stand = (mesh: Build, material: Material): InstanceBatch => {
 			const batch = scene.createInstances(geometry.fromArrays(finish(mesh)), lots.length, {
 				material,
+				colors: true,
 				castShadows: true,
 				receiveShadows: true,
 			});
@@ -2769,6 +2770,7 @@ function createSquare(
 	const put = (arrays: Build, spots: readonly (readonly [number, number])[]): InstanceBatch => {
 		const batch = scene.createInstances(geometry.fromArrays(finish(arrays)), spots.length, {
 			material: materials.standard({ vertexColors: true, roughness: 0.85, doubleSided: true }),
+			colors: true,
 			castShadows: true,
 			receiveShadows: true,
 		});
@@ -2787,6 +2789,7 @@ function createSquare(
 	// Canvas awnings hang from the fronts of the houses at the square's southern corners.
 	const shades = scene.createInstances(geometry.fromArrays(finish(awning())), 4, {
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
+		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -3648,6 +3651,7 @@ function createHarbour(
 	const heap = scene.createInstances(rockMesh, rocks, {
 		material,
 		layers: INTERIOR_LAYER,
+		colors: true,
 		castShadows: false,
 		receiveShadows: true,
 	});
@@ -3698,6 +3702,7 @@ function createHarbour(
 	// The boats cast no shadow: through the clear water theirs read as hard dark blobs on the harbour's floor.
 	const yachts = scene.createInstances(geometry.fromArrays(finish(sailboat())), moorings.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.55, doubleSided: true }),
+		colors: true,
 		castShadows: false,
 		receiveShadows: true,
 	});
@@ -3762,6 +3767,7 @@ function createHarbour(
 	);
 	const trees = scene.createInstances(geometry.fromArrays(finish(palm())), palms.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
+		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -4033,6 +4039,7 @@ function createBeach(ctx: SketchContext): InstanceBatch {
 	}
 	const trees = scene.createInstances(geometry.fromArrays(finish(palm())), palms.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
+		colors: true,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -4887,6 +4894,7 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 		{
 			material: wetRock(ctx),
 			layers: INTERIOR_LAYER,
+			colors: true,
 			castShadows: true,
 			receiveShadows: true,
 		},
@@ -5511,6 +5519,7 @@ function createLamps(
 	const places = lampPosts();
 	const lamps = scene.createInstances(geometry.fromArrays(finish(streetLamp())), places.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
+		colors: true,
 		castShadows: true,
 	});
 	places.forEach((p, k) => {
@@ -5528,6 +5537,7 @@ function createLamps(
 	const lanterns = [church, ...houseLanterns()];
 	const iron = scene.createInstances(geometry.fromArrays(finish(wallLantern())), lanterns.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
+		colors: true,
 		castShadows: true,
 	});
 	lanterns.forEach((p, k) => {
@@ -5585,6 +5595,7 @@ function createWallStones(
 		if (laid.length === 0) return;
 		const batch = scene.createInstances(mesh, laid.length, {
 			material,
+			colors: true,
 			castShadows: false,
 			receiveShadows: true,
 		});
