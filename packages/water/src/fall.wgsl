@@ -124,7 +124,11 @@ fn pattern_pixel(relative: vec3f, normal: vec3f, view: vec3f, t: f32, around: f3
 /// second along, and `pixel` how far `lip` and `crossed` move from one pixel to the next. Where one
 /// pixel covers more than a cell, the layer gives way to its mean, so a far fall does not shimmer.
 fn streak_layer(lip: f32, crossed: f32, pixel: vec2f, cells: vec2f, seed: f32) -> f32 {
-    let p = vec2f(lip * cells.x + seed * 17.0, crossed * cells.y + seed * 5.3);
+    // Each layer's grid leans by an amount of its own, so the cells of no two layers line up in rows
+    // and columns. The water's slopes would show those as squares that face to and from the sun.
+    let straight = vec2f(lip * cells.x + seed * 17.0, crossed * cells.y + seed * 5.3);
+    let lean = mix(0.35, 0.75, fract(seed * 7.31)) * select(-1.0, 1.0, fract(seed * 3.17) > 0.5);
+    let p = straight + vec2f(0.0, lean) * straight.x;
     let footprint = max(pixel.x * cells.x, pixel.y * cells.y);
     let resolved = 1.0 - smoothstep(0.6, 1.6, footprint);
     return mix(0.5, value2(p), resolved);
@@ -327,7 +331,13 @@ fn surface(input: SurfaceInput) -> Surface {
     // from all round: it takes the sky's light as a surface facing up does, the sun's much as one
     // does, and it gives back a share of the air's light round it, as the mist beside it does. So
     // a fall reads as the lightest thing in its corner.
-    let relief = (0.08 * lumpy + 0.05 * froth + 0.035 * fine + 0.02 * strands) * white;
+    // The bumps shorter than a thread take the light only close up. From further off their slopes
+    // change from pixel to pixel, and would cut each thread into dashes of sun and shade. The ropes and
+    // the broad threads, which run on for a meter and more, keep their light.
+    let close = 1.0 - smoothstep(0.002, 0.008, pixel.x);
+    let long_ropes = smoothstep(0.05, 0.75, core + (froth - 0.5) * 0.4 * close);
+    let long_threads = mix(thick, strands, close);
+    let relief = (0.08 * long_ropes + (0.05 * froth + 0.035 * fine) * close + 0.02 * long_threads) * white;
     s.normal = bent_normal(input.normal, input.relativePosition, relief);
     s.diffuseNormal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), 0.6 * white));
     s.ambientNormal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), white));
@@ -362,7 +372,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // and by lobes that ride with the water, so no edge is clean, whichever way the column is seen.
     let grazing = abs(dot(input.normal, input.viewDirection));
     let lobes = value2(vec2f(around * 9.0 + 11.0, crossed * 2.2));
-    alpha *= smoothstep(0.1, 0.5, grazing + (froth - 0.5) * 1.1 + (lobes - 0.5) * 0.5 + (fine - 0.5) * 0.5);
+    // Close under the lip the sheet is still whole, so a steep view down it shows no holes.
+    let whole = 0.45 * (1.0 - smoothstep(1.5, 4.0, fallen));
+    alpha *= smoothstep(0.1, 0.5, grazing + whole + (froth - 0.5) * 1.1 + (lobes - 0.5) * 0.5 + (fine - 0.5) * 0.5);
     // Seen from the front, the column's sides break into separate ropes as it falls, with the rock
     // showing between them, so its edges are never two straight lines. A view along the lip, which
     // sees the ends of the oval face on, keeps them whole.

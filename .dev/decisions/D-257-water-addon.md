@@ -660,6 +660,17 @@ the lip and then drops almost straight, as a real fall does. A fall of any heigh
 the eye can follow. `fall.ts` holds the path and the mesh. Its tests hold the column to the lip's
 height and width, to the path, to nearly parallel sides, and to a column that never rises.
 
+**The order of the two sides.** A page may draw the column's back and front in one pass, as the Creek
+does. The order of the triangles then tells which side lies on top. In rows across, the two sides
+took turns wherever a pixel showed a row of each, and the fall showed a ladder of squares. So the
+mesh now draws the back first and the front after it, each in strips down the fall.
+
+**The light on the threads.** The grids of the water's noise lined up in rows, which showed squares
+too, so each layer's grid now leans by its own amount. In a low sun the light also broke each thread
+into dashes, since the slopes of the finest bumps change from pixel to pixel. Those bumps now lose
+their light with distance, and the long threads keep it. A steep view down the fall also tore the
+sheet close under the lip, where the water is still whole, so the outline now starts to tear lower.
+
 **The column.** One closed tube gives the fall its body. Its section is an oval as wide as the
 water. The back of the oval follows the path, so no water lies behind the lip's line. The front
 stands out from it by the column's depth. That depth is the tongue's thickness at the lip, and it
