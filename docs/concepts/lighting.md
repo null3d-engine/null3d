@@ -218,7 +218,7 @@ Both lights are diffuse only: they light a surface's color and give no highlight
 
 The environment's `intensity` scales only the environment's own light. A material's `envIntensity` scales the environment's light and the reflection probes' light. Neither scales these two lights.
 
-The occlusion map and ambient occlusion darken the light of all of them. With `aoMapDirectIntensity`, the occlusion map also keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light).
+The occlusion map and ambient occlusion darken the light of all of them. In the corners of pale surfaces they leave [warm shade](../api/materials.md#warm-corners). With `aoMapDirectIntensity`, the occlusion map also keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light).
 
 ### A scene that shows a time of day
 

@@ -67,7 +67,7 @@ The standard material takes the environment's light in these ways:
 - Specular light comes from the cube map, along the view's reflection about the surface's normal. A rough surface reads a smaller, blurrier level.
 - Diffuse light comes from the nine coefficients, along the surface's normal.
 - A table of split-sum terms weighs the two by the view's angle, the roughness and the metalness. Fdez-Agüera's multiple-scattering model adds back the light that a rough surface reflects more than once.
-- The occlusion map darkens the diffuse light. It darkens the specular light too, by the specular occlusion of Lagarde and de Rousiers, which depends on the view's angle and the roughness.
+- The occlusion map darkens the diffuse light, and [leaves the corners of pale surfaces warm](../api/materials.md#warm-corners). It darkens the specular light too, by the specular occlusion of Lagarde and de Rousiers, which depends on the view's angle and the roughness.
 - The specular light fades where a normal map tilts the reflection below the mesh's own surface.
 
 A small table picks the level that each roughness reads. [`ibl.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/ibl.wgsl) holds these reads.
