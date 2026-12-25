@@ -418,11 +418,13 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     if (fade <= 0.0) {
         return vec3f(0.0);
     }
+    // The rest of the time that a gust was sent rides in the swirl's free number.
+    let swirl = textureLoad(airSettings, vec2i(2, 0), 0);
     let reading = wind_reading(
         textureLoad(airSettings, vec2i(0, 0), 0),
         textureLoad(airSettings, vec2i(1, 0), 0),
-        textureLoad(airSettings, vec2i(2, 0), 0),
-        textureLoad(airSettings, vec2i(3, 0), 0),
+        swirl,
+        textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w),
         textureLoad(airSettings, vec2i(4, 0), 0),
         frame.time,
     );
@@ -732,7 +734,7 @@ const AIR_SETTINGS_TEXELS = 5;
  * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
  * a value that the texture rounds would look changed in every frame.
  */
-function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+function writeTexel(v: ArrayLike<number>, out: Float32Array, k: number): boolean {
 	let changed = false;
 	for (let c = 0; c < 4; c++) {
 		const n = Math.fround((v[c] ?? 0) as number);
@@ -744,13 +746,33 @@ function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean
 	return changed;
 }
 
-/** Writes the field's settings into `out`, and answers whether any of them changed. */
+/**
+ * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
+ * hold both the whole steps and the rest of the wind add-on's times exactly, for hours.
+ */
+const SENT_STEP = 32;
+/** The swirl and the sent gust as the texture takes them, kept so that a frame allocates nothing. */
+const swirlTexel = new Float64Array(4);
+const sentTexel = new Float64Array(4);
+
+/**
+ * Writes the field's settings into `out`, and answers whether any of them changed. The sent gust's
+ * texel holds the time it was sent in whole steps, and the swirl's last number, which the field
+ * leaves free, holds the rest.
+ */
 function writeAirSettings(air: Wind['field']['air'], out: Float32Array): boolean {
 	// Each write runs, so a change to an early vector does not leave a later one behind.
 	const base = writeTexel(air.base, out, 0);
 	const gust = writeTexel(air.gust, out, 1);
-	const swirl = writeTexel(air.swirl, out, 2);
-	const sent = writeTexel(air.sent, out, 3);
+	for (let c = 0; c < 3; c++) {
+		swirlTexel[c] = air.swirl[c] ?? 0;
+		sentTexel[c] = air.sent[c] ?? 0;
+	}
+	const sentAt = air.sent[3] ?? 0;
+	sentTexel[3] = Math.round(sentAt / SENT_STEP) * SENT_STEP;
+	swirlTexel[3] = sentAt - (sentTexel[3] as number);
+	const swirl = writeTexel(swirlTexel, out, 2);
+	const sent = writeTexel(sentTexel, out, 3);
 	const surge = writeTexel(air.surge, out, 4);
 	return base || gust || swirl || sent || surge;
 }

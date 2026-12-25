@@ -124,7 +124,8 @@ test('the turned band hands over to cards whose crowns match their turn', async 
 	const sketch = '/tests/pages/sketches/impostor-handover-sketch.ts';
 	mkdirSync(OUT, { recursive: true });
 	const empty = await frame(page, `${sketch}?at=0.96&only=none`);
-	const mesh = await frame(page, `${sketch}?at=0.96&only=mesh`);
+	// The camera stands past the meshes' own band, so the switch moves away until they draw whole.
+	const mesh = await frame(page, `${sketch}?at=0.7&band=move&only=mesh`);
 	const card = await frame(page, `${sketch}?at=0.96&only=card`);
 	const wrong = await frame(page, `${sketch}?at=0.96&only=card&cardTurn=60`);
 	for (const [name, pixels] of Object.entries({ empty, mesh, card, wrong }))

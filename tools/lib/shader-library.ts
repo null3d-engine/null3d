@@ -30,6 +30,7 @@ export const PUBLIC_MODULES = [
 	'sdf',
 	'reflection',
 	'ground',
+	'relief',
 	'wrap',
 ] as const;
 

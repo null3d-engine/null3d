@@ -2457,6 +2457,35 @@ fn the_transmission_color_reaches_only_the_builds_that_name_it() {
     }
 }
 
+/// A surface whose own joints hold back the sun's light.
+const OWN_SHADE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.sunlight = 0.5;
+    return s;
+}
+";
+
+#[test]
+fn the_surfaces_own_share_of_the_sun_reaches_only_the_builds_that_name_it() {
+    let words = shading_words();
+    let named = compile_with(OWN_SHADE, None, &words).expect("the surface with own shade builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert_eq!(
+            source.contains("own_share"),
+            name.contains("receive_shadows"),
+            "{name}"
+        );
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("own_share"), "{name}");
+        assert!(!source.contains("own_sunlight"), "{name}");
+    }
+}
+
 /// A leaf that names both hooks, with a sway and a cut shape, as a plant material does.
 const SWAYING_LEAF: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     return input.normal * 0.01 * sin(input.uv.x * 6.0);

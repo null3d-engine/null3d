@@ -3476,6 +3476,9 @@ impl FrameBuilder for CpuCulledRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let parallax_switched = self
+            .settings
+            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3484,6 +3487,7 @@ impl FrameBuilder for CpuCulledRenderer {
         };
         if particles_changed
             || clouds_switched
+            || parallax_switched
             || input.structure_changed
             || !self.layout.built
             || area_switched
