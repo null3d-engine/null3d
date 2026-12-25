@@ -125,34 +125,69 @@ for (const tier of TIERS) {
 	test(`the shade of small cracks holds in the sun's light on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
 		const sun = (normal: string) => draw(page, tier, `normal=${normal}&sky=sun`);
-		const plain = await sun('plain');
-		// A surface with no gap draws the plain picture, from its own occlusion and from a white map.
-		const open = differing(plain, await sun('open'));
-		expect(open, `${open} pixels differ with an occlusion of 1`).toBe(0);
-		// A shallow dip sees the whole sun, so it draws the plain picture too.
-		const dipped = differing(plain, await sun('dipped'));
-		expect(dipped, `${dipped} pixels differ in a shallow dip`).toBe(0);
-		// The sun is the scene's only light, so all of the change is in direct light. The shade holds
-		// everywhere, by the same share at each height of the sun, and some light bounces in.
-		const cracked = await sun('cracked');
-		const shade = brightening(plain, cracked);
-		expect(shade.darker, `${shade.darker} pixels darken in the sun`).toBeGreaterThan(ACTS);
-		expect(shade.brighter, `${shade.brighter} pixels lighten`).toBe(0);
-		const facing = kept(plain, cracked, 0.9, 1);
-		const slanted = kept(plain, cracked, 0.6, 0.8);
-		const low = kept(plain, cracked, 0.12, 0.35);
-		for (const [height, share] of Object.entries({ facing, slanted, low })) {
-			expect(share, `a crack keeps some of a ${height} light`).toBeGreaterThan(CRACK_KEEPS[0]);
-			expect(share, `a crack loses some of a ${height} light`).toBeLessThan(CRACK_KEEPS[1]);
+		for (const [plain, prefix] of [
+			[await sun('plain'), ''],
+			[await sun('map-open'), 'map-'],
+		] as const) {
+			// Dark occlusion with no share in direct light, by default or by name, changes no pixel.
+			for (const name of ['dark', 'dark-off']) {
+				const off = differing(plain, await sun(`${prefix}${name}`));
+				expect(off, `${off} pixels differ with ${prefix}${name}`).toBe(0);
+			}
+			// The sun is the scene's only light, so all of the change is in direct light. The shade
+			// holds by the same share at each height of the sun, and some light bounces in.
+			const cracked = await sun(`${prefix}cracked`);
+			const shade = brightening(plain, cracked);
+			expect(shade.darker, `${shade.darker} pixels darken`).toBeGreaterThan(ACTS);
+			expect(shade.brighter, `${shade.brighter} pixels lighten`).toBe(0);
+			for (const [from, to] of [
+				[0.9, 1],
+				[0.6, 0.8],
+				[0.12, 0.35],
+			] as const) {
+				const share = kept(plain, cracked, from, to);
+				expect(share, `a crack keeps some light from ${from}`).toBeGreaterThan(CRACK_KEEPS[0]);
+				expect(share, `a crack loses some light from ${from}`).toBeLessThan(CRACK_KEEPS[1]);
+			}
+			// Half the share lies between none and all of it.
+			const half = await sun(`${prefix}dark-half`);
+			const [least, most] = [kept(plain, cracked, 0.12, 1), kept(plain, half, 0.12, 1)];
+			expect(most, 'half the share keeps more light than all of it').toBeGreaterThan(least + 0.03);
+			expect(most, 'half the share keeps less light than none').toBeLessThan(0.97);
 		}
-		// The shadows hold the shade of the shapes that they see, so their occlusion adds none.
-		const shape = differing(plain, await sun('cracked-shape'));
-		expect(shape, `${shape} pixels differ with the occlusion of a shape`).toBe(0);
-		// A standard material's occlusion map acts as the surface's own occlusion does.
-		const white = await sun('map-white');
-		const map = brightening(white, await sun('map'));
-		expect(map.darker, `${map.darker} pixels darken with an occlusion map`).toBeGreaterThan(ACTS);
-		expect(map.brighter, `${map.brighter} pixels lighten with an occlusion map`).toBe(0);
+		// A surface with no gap draws the plain picture at the full share, and so does a shallow dip,
+		// which sees the whole sun.
+		const plain = await sun('plain');
+		for (const name of ['open', 'dipped']) {
+			const same = differing(plain, await sun(name));
+			expect(same, `${same} pixels differ with ${name}`).toBe(0);
+		}
+	});
+
+	test(`small cracks shade every lamp and no other light on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const lit = (normal: string, light: string) =>
+			draw(page, tier, `normal=${normal}&sky=${light}`);
+		for (const lamp of ['point', 'spot', 'area', 'fill']) {
+			const plain = await lit('dark', lamp);
+			const cracked = await lit('cracked', lamp);
+			let [bright, whole] = [0, 0];
+			for (let at = 0; at < plain.length; at += 4) {
+				// The background's own color is darker than this.
+				const was = luma(plain, at);
+				if (was < 60) continue;
+				bright++;
+				if (luma(cracked, at) > 0.95 * was) whole++;
+			}
+			expect(bright, `the ${lamp} light lights the sphere`).toBeGreaterThan(ACTS);
+			expect(whole, `${whole} pixels keep the whole ${lamp} light`).toBe(0);
+		}
+		// The light from all around takes the occlusion alone, whatever the share in direct light.
+		const around = differing(await lit('dark', 'around'), await lit('cracked', 'around'));
+		expect(around, `${around} pixels change in the light from all around`).toBe(0);
+		// Lacquer fills the cracks, so a clear coat's highlight keeps its light.
+		const coated = differing(await lit('coated', 'sun'), await lit('coated-cracked', 'sun'));
+		expect(coated, `${coated} pixels of a clear coat change`).toBe(0);
 	});
 
 	test(`a surface's occlusion joins ambient occlusion by the smaller on ${tier}`, async ({

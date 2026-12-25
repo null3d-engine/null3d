@@ -22,7 +22,7 @@ This page goes through each three.js material, then the texture settings, then f
 | `roughnessMap`, `metalnessMap` | `metalnessRoughnessMap` | One texture, with roughness in green and metalness in blue, as glTF packs them. Pack two textures into one with `bunx @null3d/cli assets pack-orm`. |
 | `normalMap`, `normalScale` | `normalMap`, `normalScale: [x, y]` | Tangent space only. The frame comes from the mesh's tangents, or from the pixels around it, as in three.js. |
 | `normalMapType: ObjectSpaceNormalMap` | No equivalent | Convert the map to tangent space offline. |
-| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | Both engines read occlusion from the red channel. In null3D the map also keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light), so a sunlit joint draws darker. |
+| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | Both engines read occlusion from the red channel. `aoMapDirectIntensity` has no counterpart in three.js: it also keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light), and is 0 by default. |
 | `lightMap`, `lightMapIntensity` | `lightMap`, `lightMapIntensity` | Usually on the second texture coordinates: give the texture `uvSet: 1`. The texture's `offset` and `repeat` become `lightMapOffset` and `lightMapRepeat`. |
 | `emissive`, `emissiveIntensity`, `emissiveMap` | The same names | `emissive` is an sRGB color, and `emissiveMap` is an sRGB texture. |
 | `envMap`, `envMapIntensity` | `scene.setEnvironment(env)` and `envIntensity` | One scene environment lights every material. A material takes no environment map of its own. |

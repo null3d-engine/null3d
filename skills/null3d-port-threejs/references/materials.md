@@ -29,7 +29,7 @@ Every `materials.standard` option in section 1 is built, and the material shades
 | `roughnessMap`, `metalnessMap` | `metalnessRoughnessMap` | One texture: roughness in G, metalness in B, as glTF packs them. If the original uses two textures, pack them offline with `bunx @null3d/cli assets pack-orm orm.ktx2 --roughness r.png --metalness m.png` (`--occlusion ao.png` puts AO in R, for `aoMap` too) |
 | `normalMap`, `normalScale` | `normalMap`, `normalScale: [x, y]` | Tangent space only. The frame comes from the mesh's tangents where it has them, else from the pixels around it, as in three.js |
 | `normalMapType: ObjectSpaceNormalMap` | Not supported | Convert to tangent space offline |
-| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | three.js reads AO from the R channel; so does null3D. In null3D the map also darkens direct light in cracks, so a sunlit joint draws darker than in three.js |
+| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | three.js reads AO from the R channel; so does null3D. `aoMapDirectIntensity` has no three.js counterpart: it shades direct light in cracks too, and its default 0 draws as three.js does |
 | `lightMap`, `lightMapIntensity` | `lightMap`, `lightMapIntensity` | Usually on the second UV set: `assets.loadLightMap(url, { uvSet: 1 })`, or the texture option `uvSet: 1` for a map loaded another way. A texture's `offset` and `repeat` become `lightMapOffset` and `lightMapRepeat`. A directional light map's `directionTexture` becomes `lightMapDirection`: it is the light map's own texture, with the direction in its second mip level |
 | `emissive`, `emissiveIntensity` | Same names | `emissive` is an sRGB color, as in three.js |
 | `emissiveMap` | `emissiveMap` | Must be sRGB |

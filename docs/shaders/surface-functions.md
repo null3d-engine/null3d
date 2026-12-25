@@ -86,7 +86,8 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `diffuseNormal` | `vec3f` | The unit normal that lights the sun's diffuse light and the ambient and hemisphere lights at the point, in world space. It starts as the input's normal; the specular and the light through the point keep `normal` ([A normal for the diffuse light](#a-normal-for-the-diffuse-light)) |
 | `ambientNormal` | `vec3f` | The unit normal that lights the sky's light alone at the point, in world space: the ambient and hemisphere lights and the environment's diffuse light. It starts as the input's normal; the sun keeps `diffuseNormal` ([A normal for the sky's light](#a-normal-for-the-skys-light)) |
 | `emissive` | `vec3f` | Light that the point gives off itself, added after lighting |
-| `occlusion` | `f32` | How much of the ambient light and the irradiance reaches the point, from 0 to 1. It also keeps direct light out of cracks |
+| `occlusion` | `f32` | How much of the ambient light and the irradiance reaches the point, from 0 to 1. |
+| `occlusionDirect` | `f32` | How much `occlusion` also shades direct light, from 0 to 1. It starts at 0 ([Occlusion in direct light](#occlusion-in-direct-light)) |
 | `occlusionByMinimum` | `bool` | True to join `occlusion` with screen-space ambient occlusion by the smaller of the two, not by their product. It starts false ([Occlusion counted once](#occlusion-counted-once)) |
 | `irradiance` | `vec3f` | Baked light that reaches the point, such as a light map's, added to the ambient light |
 | `lobe` | `vec4f` | Four values for the material's own lobe function ([A material's own lobe](#a-materials-own-lobe)) |
@@ -300,7 +301,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
 ## Occlusion counted once
 
-`s.occlusion` darkens the light that reaches the point from all directions: the ambient and hemisphere lights, the environment's light and the probes' light. Where [ambient occlusion](../concepts/post-processing.md#ambient-occlusion) draws, the engine multiplies `s.occlusion` by the screen's occlusion. That suits an occlusion map, which holds creases too small for the screen to see. For the same reason, `s.occlusion` keeps [direct light out of cracks](../api/materials.md#cracks-in-direct-light).
+`s.occlusion` darkens the light that reaches the point from all directions: the ambient and hemisphere lights, the environment's light and the probes' light. Where [ambient occlusion](../concepts/post-processing.md#ambient-occlusion) draws, the engine multiplies `s.occlusion` by the screen's occlusion. That suits an occlusion map, which holds creases too small for the screen to see.
 
 An occlusion that a bake took from the same shapes that ambient occlusion sees darkens twice instead. A crown's occlusion, baked from its own leaves, is such an occlusion. Set `s.occlusionByMinimum` to `true`, and the engine takes the smaller of the two, so the shade counts once:
 
@@ -314,9 +315,26 @@ fn surface(input: SurfaceInput) -> Surface {
 ```
 
 - `occlusionByMinimum` starts false, and the two multiply.
-- Where it is true, direct light keeps its full strength. The shadow maps already hold the shade of the shapes that such an occlusion comes from.
+- Leave `s.occlusionDirect` at 0 with it. The shadow maps already hold the shade of the shapes that such an occlusion comes from.
 - Where ambient occlusion does not draw, both ways give `s.occlusion`.
 - The engine compiles the choice into the material's builds alone, where its WGSL names the field. A material that does not name it pays nothing, and its builds stay as they were.
+
+## Occlusion in direct light
+
+`s.occlusion` leaves the sun and the lamps alone. Cracks and mortar joints are too small for a shadow map, so on scanned stone, wood and ground, let the occlusion shade direct light too:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = textureSample(ormMap, ormMapSampler, input.uv).r;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+```
+
+- 0 leaves direct light whole, and 1 gives the full shade. [Cracks in direct light](../api/materials.md#cracks-in-direct-light) says how much light a crack keeps, and what a map needs.
+- It dims the sun, every lamp, and the `irradiance` that a material's own `lobe` gets.
+- The engine compiles it into the material's builds alone, where its WGSL names the field. A material that does not name it pays nothing, and its builds stay as they were.
 
 ## A material's own lobe
 

@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: The occlusion map keeps direct light out of cracks. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. A shallow dip takes the full sun. It adds no texture read and no material option.
+Summary: A material can let its occlusion map keep direct light out of cracks, with `aoMapDirectIntensity` or `s.occlusionDirect`. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. The default is 0, as glTF has it. It reads no other texture and adds no shader build.
 
 ## Question
 
@@ -11,7 +11,7 @@ Sunlit stone looks flat in null3D. How should a surface keep its cracks dark in 
 ## Rule
 
 - The better look decides ([hard rule 40](../../AGENTS.md#hard-rules)), at a cost that the frame budget on High can hold.
-- A surface without an occlusion map draws the same pixels as before.
+- A material that does not ask for the shade draws the same pixels as an engine without it.
 - One formula serves WebGPU, compatibility mode and WebGL2. WebGL2 has no free texture unit, so the formula reads no new map.
 
 ## Cracks in direct light
@@ -63,11 +63,21 @@ The two ends and the bounce are not taste alone. A change of the lower end says 
 A map whose open surface is much darker than white puts that whole surface in a crack. The island's scanned soil is one: the median of its map is 0.47, against 0.73 to 0.75 for paving and asphalt, and the soil lost a quarter to a third of the midday sun. Such a map needs a scale of its own, and the materials guide says how.
 
 - The shade comes from the surface's own occlusion alone. Ambient occlusion on the screen stays out of it. It holds the shade of shapes that the shadow maps already see.
-- A surface with `occlusionByMinimum` set takes no shade in direct light, for the same reason.
-- The clear coat keeps its full light, since lacquer fills the cracks. Light that comes through a surface from behind keeps its full strength too.
+- The clear coat keeps its full light, since lacquer fills the cracks. The sheen does too, since its fibers stand above the surface. Light that comes through a surface from behind keeps its full strength.
+- A material's own lobe gets the light's irradiance with the shade in it, as the base's highlight has.
+- With `parallax`, the ray to the sun already shades a joint, and the two shades multiply. The ray sees the sun alone, so the lamps still need the map's shade. The guide says to lower the value where the joints turn too dark.
+
+### The default is 0
+
+glTF says that an occlusion texture darkens indirect light alone, and three.js follows it. Imported models hold two kinds of maps. A scan's map holds cracks, and a sculpted model's map often holds the shade of its large shapes, which the shadow maps draw already. The engine cannot tell them apart, so the author asks for the shade.
+
+- The number is one more value of the material row, in a part that was free, so the row keeps its size. A shader reads it only where an occlusion map draws.
+- A custom material names `s.occlusionDirect`. The field is a shader def, not a permutation bit, so a material that does not name it keeps its text.
+- At 0 the share is exactly 1, for each occlusion value.
+- The engine's ground and the terrain with maps use 1, since their maps hold scanned ground. An object blended into the ground uses 1 as well, so no seam shows at its foot.
 
 ## Consequences
 
 - `crack_light` in `lighting.wgsl` gives the share, and `PbrMaterial` holds it for every light.
-- Each picture with an occlusion map and a direct light changes.
+- Pictures of ground, of terrain with maps, and of materials that ask for the shade change.
 - The materials guide has a section on cracks in direct light. The custom material guide, the porting guides and the skills say the same.

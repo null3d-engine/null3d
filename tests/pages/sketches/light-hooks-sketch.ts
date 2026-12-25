@@ -8,10 +8,16 @@
 // sky over a brown ground) or ?sky=environment (the built-in room). ?normal= picks the sphere's
 // material: `plain` names no hook, `same` names the sky's normal and leaves it at the mesh's
 // normal, `up` turns the sky's normal straight up, and `diffuse-up` turns the diffuse normal up
-// instead, which bends the sun as well. `open` names the occlusion and leaves it at 1, `cracked`
-// halves it, `dipped` takes a fifth off, and `cracked-shape` halves it as the shade of a shape
-// that shadows see. `map` is a
-// standard material whose occlusion map holds one half, and `map-white` one whose map is white.
+// instead, which bends the sun as well.
+//
+// The rest set the surface's own occlusion, and how much of it shades direct light. `open` has an
+// occlusion of 1 with the full share, `dipped` takes a fifth off it, and `cracked` halves it. `dark`
+// halves it and names no share, `dark-off` names a share of zero, and `dark-half` one half. The
+// names that start with `map` do the same with a standard material's occlusion map.
+//
+// ?sky=point, spot, area and fill light the sphere by one such lamp in place of the sun, and
+// ?sky=around by the light from all around alone. `coated` is `dark` with a clear coat over a black
+// base, and `coated-cracked` is `cracked` with the same coat.
 //
 // ?hook=occlusion draws ambient occlusion's scene (bench/scenes/ao.ts), lit by ambient light
 // alone, with every shape's own occlusion at a fixed share. ?occlusion= picks the join: `plain`
@@ -37,6 +43,7 @@ const SKY = params.get('sky') ?? 'hemisphere';
 const NORMAL = params.get('normal') ?? 'plain';
 const OCCLUSION = params.get('occlusion') ?? 'plain';
 const AO = params.get('ao') !== 'off';
+const COAT = NORMAL.startsWith('coated');
 const COLOR = params.get('color') ?? 'plain';
 const GLASS = params.get('glass') ?? 'clear';
 
@@ -72,6 +79,30 @@ fn surface(input: SurfaceInput) -> Surface {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.occlusion = 1.0;
+    s.occlusionDirect = 1.0;
+    return s;
+}
+`,
+	dark: /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    return s;
+}
+`,
+	'dark-off': /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.occlusionDirect = 0.0;
+    return s;
+}
+`,
+	'dark-half': /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.occlusionDirect = 0.5;
     return s;
 }
 `,
@@ -79,6 +110,7 @@ fn surface(input: SurfaceInput) -> Surface {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.occlusion = 0.5;
+    s.occlusionDirect = 1.0;
     return s;
 }
 `,
@@ -86,21 +118,39 @@ fn surface(input: SurfaceInput) -> Surface {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.occlusion = 0.8;
+    s.occlusionDirect = 1.0;
     return s;
 }
 `,
-	'cracked-shape': /* wgsl */ `
+	coated: /* wgsl */ `
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.occlusion = 0.5;
-    s.occlusionByMinimum = true;
+    s.clearcoat = 1.0;
+    s.clearcoatRoughness = 0.3;
+    return s;
+}
+`,
+	'coated-cracked': /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.5;
+    s.occlusionDirect = 1.0;
+    s.clearcoat = 1.0;
+    s.clearcoatRoughness = 0.3;
     return s;
 }
 `,
 };
 
-/** The occlusion map's red for each `?normal=` that draws a standard material. */
-const MAP_OCCLUSION: Record<string, number> = { map: 128, 'map-white': 255 };
+/** The occlusion map's red, and its share in direct light, for each standard material. */
+const MAPS: Record<string, readonly [red: number, direct?: number]> = {
+	'map-open': [255, 1],
+	'map-dark': [0],
+	'map-dark-off': [0, 0],
+	'map-dark-half': [128, 0.5],
+	'map-cracked': [128, 1],
+};
 
 /** The glass's surface for each `?color=`. All of its diffuse light passes through. */
 const GLASS_WGSL: Record<string, string> = {
@@ -229,21 +279,32 @@ export default defineSketch(
 			});
 			return;
 		}
-		scene.createDirectionalLight({
-			direction: [-0.6, -0.5, -0.6],
-			color: '#fff2dc',
-			intensity: 2.5,
-		});
+		const near = { position: [1.6, 1.2, 1.8] as const, intensity: 12, range: 12 };
+		const toward = { ...near, target: [0, 0, 0] as const };
+		if (SKY === 'point') scene.createPointLight(near);
+		else if (SKY === 'spot') scene.createSpotLight({ ...toward, angle: 0.8 });
+		else if (SKY === 'area') scene.createRectAreaLight({ ...toward, width: 1, height: 1 });
+		else if (SKY !== 'around')
+			scene.createDirectionalLight({
+				direction: [-0.6, -0.5, -0.6],
+				color: '#fff2dc',
+				intensity: 2.5,
+			});
+		if (SKY === 'fill')
+			scene.createDirectionalLight({ direction: [0.7, 0.2, -0.6], intensity: 2.5 });
+		if (SKY === 'around') scene.createAmbientLight({ intensity: 0.5 });
 		if (SKY === 'hemisphere')
 			scene.createHemisphereLight({ skyColor: '#7fb2ff', groundColor: '#5a3a1e', intensity: 1.5 });
-		if (SKY === 'environment')
+		if (SKY === 'environment' || SKY === 'around')
 			scene.setEnvironment(await assets.builtinEnvironment('room'), { intensity: 1 });
-		const look = { color: '#d8d0c4', roughness: 0.9, metalness: 0 };
-		const occlusion = MAP_OCCLUSION[NORMAL];
+		const look = COAT
+			? { color: '#000000', roughness: 1, metalness: 0, specularIntensity: 0 }
+			: { color: '#d8d0c4', roughness: 0.9, metalness: 0 };
+		const map = MAPS[NORMAL];
 		scene.createMesh({
 			mesh: geometry.sphere({ radius: 1, widthSegments: 64, heightSegments: 32 }),
 			material:
-				occlusion === undefined
+				map === undefined
 					? materials.shader({ ...look, wgsl: SPHERE_WGSL[NORMAL] as string })
 					: materials.standard({
 							...look,
@@ -251,8 +312,9 @@ export default defineSketch(
 								width: 1,
 								height: 1,
 								colorSpace: 'linear',
-								data: new Uint8Array([occlusion, 255, 255, 255]),
+								data: new Uint8Array([map[0], 255, 255, 255]),
 							}),
+							...(map[1] !== undefined && { aoMapDirectIntensity: map[1] }),
 						}),
 		});
 	},
