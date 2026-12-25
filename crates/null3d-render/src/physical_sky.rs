@@ -270,16 +270,6 @@ impl SkyUniform {
             ..self
         }
     }
-
-    /// The same block for shadows that leave out the share `scattered` of the light that the clouds
-    /// scatter, which takes the place of the second of the discs' values.
-    pub(crate) fn without_scattered(self, scattered: f32) -> Self {
-        let [factor, ..] = self.discs;
-        Self {
-            discs: [factor, scattered, 0.0, 0.0],
-            ..self
-        }
-    }
 }
 
 /// The air between the camera and each surface, laid out as the shaders' `Aerial` in

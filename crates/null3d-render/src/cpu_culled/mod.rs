@@ -1114,16 +1114,19 @@ impl CpuCulledRenderer {
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
             }),
-            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
-                buffers: ids::CLOUD_SHADOW,
-                view: ids::CLOUD_SHADOW_VIEW,
-                blanks: ids::CLOUD_SHADOW_FIELD,
-                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
-                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
-                groups: ids::CLOUD_SHADOW_GROUP,
-                settings: ids::SHADOWS,
-                offset: sizes::SHADOW_CLOUDS_OFFSET,
-            }),
+            cloud_shadow: CloudShadowPass::new(
+                CloudShadowIds {
+                    buffers: ids::CLOUD_SHADOW,
+                    view: ids::CLOUD_SHADOW_VIEW,
+                    blanks: ids::CLOUD_SHADOW_FIELD,
+                    blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                    noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                    groups: ids::CLOUD_SHADOW_GROUP,
+                    settings: ids::SHADOWS,
+                    offset: sizes::SHADOW_CLOUDS_OFFSET,
+                },
+                true,
+            ),
             cloud_noise_made: false,
             meshes: MeshBuffers::new(ids::PAGES),
             pipelines: PipelineCache::default(),
@@ -3485,6 +3488,9 @@ impl FrameBuilder for CpuCulledRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let parallax_switched = self
+            .settings
+            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3493,6 +3499,7 @@ impl FrameBuilder for CpuCulledRenderer {
         };
         let objects_changed = particles_changed
             || clouds_switched
+            || parallax_switched
             || input.structure_changed
             || !self.layout.built
             || area_switched

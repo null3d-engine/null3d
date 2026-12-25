@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use common::World;
 use null3d_gpu::drawlist::{Op, template};
 use null3d_gpu::mock::MockBackend;
@@ -50,8 +52,12 @@ struct Maps<B: FrameBuilder> {
     world: World<B>,
     mock: MockBackend,
     pipeline: Option<u32>,
-    /// The texels along each side of the last draw.
+    /// The texels along each side of the last draw, and the rows above it in its target.
     side: u32,
+    top: u32,
+    /// The rows of each texture, and the texture that the last view shows a layer of.
+    rows: HashMap<u32, u32>,
+    viewed: u32,
 }
 
 impl<B: FrameBuilder> Maps<B> {
@@ -61,6 +67,9 @@ impl<B: FrameBuilder> Maps<B> {
             mock: MockBackend::default(),
             pipeline: None,
             side: 0,
+            top: 0,
+            rows: HashMap::new(),
+            viewed: 0,
         }
     }
 
@@ -74,12 +83,21 @@ impl<B: FrameBuilder> Maps<B> {
             }
         }
         let mut draws = 0;
-        let mut side = 0;
+        let mut place = (0, 0);
+        let mut target = 0;
+        let mut views = HashMap::new();
         for (op, o) in &commands {
-            if *op == Op::SetViewport {
-                side = o[2];
+            if *op == Op::CreateTexture {
+                self.rows.insert(o[0], o[2]);
+            } else if *op == Op::CreateTextureView {
+                views.insert(o[0], o[1]);
+            } else if *op == Op::BeginRenderPass {
+                target = o[0];
+            } else if *op == Op::SetViewport {
+                place = (o[1], o[2]);
             } else if *op == Op::SetPipeline && Some(o[0]) == self.pipeline {
-                self.side = side;
+                (self.top, self.side) = place;
+                self.viewed = views.get(&target).copied().unwrap_or(self.viewed);
                 draws += 1;
             }
         }
@@ -99,7 +117,12 @@ impl<B: FrameBuilder> Maps<B> {
     }
 }
 
-fn the_map_draws_only_when_it_changes<B: FrameBuilder>(world: World<B>, steps: u32) {
+/// `rows_from_bottom` says whether the GPU stores the image's last row first, as WebGL2 does.
+fn the_map_draws_only_when_it_changes<B: FrameBuilder>(
+    world: World<B>,
+    steps: u32,
+    rows_from_bottom: bool,
+) {
     let mut maps = Maps::new(world);
     let settings = maps.world.renderer.settings_mut();
     settings.set_cloud_steps(steps);
@@ -145,6 +168,10 @@ fn the_map_draws_only_when_it_changes<B: FrameBuilder>(world: World<B>, steps: u
     settings.set_sun([-1.0, -0.05, -1.0], [3.0; 3]);
     assert_eq!(maps.drawn(false), 1);
     assert_eq!(maps.side, 4, "a low sun draws the clouds' mean alone");
+    let rows = maps.rows[&maps.viewed];
+    assert!(rows >= 256, "{rows}");
+    let top = if rows_from_bottom { rows - 4 } else { 0 };
+    assert_eq!(maps.top, top, "the mean lies in the texels stored first");
     maps.shadows(None);
     assert_eq!(maps.drawn(false), 0);
 }
@@ -215,14 +242,14 @@ fn webgl2() -> World<CpuCulledRenderer> {
 
 #[test]
 fn the_map_draws_only_when_it_changes_on_webgpu() {
-    the_map_draws_only_when_it_changes(World::new(), 32);
-    the_map_draws_only_when_it_changes(World::new(), 0);
+    the_map_draws_only_when_it_changes(World::new(), 32, false);
+    the_map_draws_only_when_it_changes(World::new(), 0, false);
 }
 
 #[test]
 fn the_map_draws_only_when_it_changes_on_webgl2() {
-    the_map_draws_only_when_it_changes(webgl2(), 32);
-    the_map_draws_only_when_it_changes(webgl2(), 0);
+    the_map_draws_only_when_it_changes(webgl2(), 32, true);
+    the_map_draws_only_when_it_changes(webgl2(), 0, true);
 }
 
 #[test]

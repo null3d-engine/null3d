@@ -144,6 +144,17 @@ impl Skins {
         })
     }
 
+    /// The key of the pipeline that draws the shadow of the object at scene slot `slot`, whose pair's
+    /// caster has the key `caster` and whose views draw it with `drawn`. A view that draws the
+    /// object at rest gives it the shadow of its shape at rest, though the caster has MORPH builds.
+    pub(super) fn caster_key(&self, slot: usize, caster: DrawKey, drawn: DrawKey) -> DrawKey {
+        let mut key = self.key(slot, caster).unwrap_or(caster);
+        if !MORPH_TEMPLATES.contains(&drawn.template) {
+            key.permutation &= !permutation::MORPH;
+        }
+        key
+    }
+
     /// True when the layouts leave out the object at scene slot `slot`: a skinned or morphed
     /// object, while the pipelines that draw such objects are not built yet.
     pub(super) fn hides(&self, slot: usize) -> bool {

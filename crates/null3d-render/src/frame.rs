@@ -72,7 +72,7 @@ use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, StandInCache};
-use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
+use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
@@ -323,6 +323,10 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline has taken over from the old one since the last frame
+    /// recorded, as a lit one does when the soft edges of the sun's shadow arrive. The list stays
+    /// the same, and what it draws changes, so a still view starts its accumulation again.
+    pub pipelines_replaced: bool,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -346,13 +350,15 @@ impl FrameInput<'_> {
 /// path through the scene's structure and no instance batch row. An object that a dynamic update
 /// recomputed but that holds its pose did not change. The still-camera accumulation then
 /// compares the list and the arena to decide whether the frame changed at all (see
-/// [`crate::still`]). `enabled` is false where the page turns the accumulation off, such as in hold
+/// [`crate::still`]). A new version of a pipeline draws another picture from the same list, so it
+/// counts as a change too. `enabled` is false where the page turns the accumulation off, such as in hold
 /// mode and the image tests. A frame that loads only never settles, as it blends nothing into the
 /// history that it would count.
 pub(crate) fn settled(input: &FrameInput<'_>, enabled: bool) -> bool {
     enabled
         && input.draws
         && !input.structure_changed
+        && !input.pipelines_replaced
         && !input.scene.rows_changed().any()
         && !input.batches.changed()
 }
@@ -1570,6 +1576,8 @@ pub struct SceneSettings {
     /// [`NO_MATERIAL`] for none.
     override_material: u32,
     /// True when materials with parallax draw it, as the quality preset says.
+    parallax_wanted: bool,
+    /// True while their pipelines draw it. It follows the wish once the pipelines are built.
     parallax: bool,
     /// True when the camera draws the blended surfaces in its moment transparency layer, as the
     /// quality preset says.
@@ -1788,6 +1796,7 @@ impl SceneSettings {
             row_switches: RowSwitches::default(),
             switched_rows: Vec::new(),
             override_material: NO_MATERIAL,
+            parallax_wanted: true,
             parallax: true,
             moment_transparency: false,
             casters_moved: false,
@@ -2032,10 +2041,68 @@ impl SceneSettings {
     }
 
     /// Lets materials with parallax draw it, or draws them with their displacement alone, from the
-    /// next rebuild of the draw tables on. Returns true when the choice changed, so the caller
-    /// rebuilds the draw tables.
-    pub fn set_parallax(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut self.parallax, on) != on
+    /// first frame on that has the pipelines for it.
+    pub fn set_parallax(&mut self, on: bool) {
+        self.parallax_wanted = on;
+    }
+
+    /// Moves the materials with parallax to or from the pipelines that draw it, once those are
+    /// built, so no object goes missing while a shader file loads. Before the first frame, while
+    /// `pipelines_built` is 0, it moves at once, as that frame waits for every pipeline. Returns true
+    /// when it moves them, so the layouts take their keys again.
+    pub(crate) fn update_parallax(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let wanted = self.parallax_wanted;
+        if self.parallax == wanted
+            || (pipelines_built != 0 && !self.parallax_built(pipelines, wanted, pipelines_built))
+        {
+            return false;
+        }
+        self.parallax = wanted;
+        true
+    }
+
+    /// Asks `pipelines` for the pipelines that draw with parallax `wanted`, or without it, and returns
+    /// true once all of them are built. Parallax comes only to the pipelines that a material asking
+    /// for it can draw with, so a scene of displacement alone loads no shader file for it.
+    fn parallax_built(
+        &self,
+        pipelines: &mut PipelineCache,
+        wanted: bool,
+        pipelines_built: u32,
+    ) -> bool {
+        let asking: Vec<u32> = if wanted {
+            (0..self.materials.len())
+                .filter(|&id| self.materials.is_live(id) && self.asks_parallax(id))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        pipelines.others_built(
+            |key| {
+                let other = key.with_parallax(wanted)?;
+                (!wanted || asking.iter().any(|&id| self.may_draw(id, &key))).then_some(other)
+            },
+            pipelines_built,
+        )
+    }
+
+    /// True when material `id` may draw with the pipeline of `key`: the two agree on the features
+    /// that a material alone decides. A pass may leave out a material's mask, so a pipeline without
+    /// one fits a masked material too.
+    fn may_draw(&self, id: u32, key: &PipelineKey) -> bool {
+        const OWN: u32 = permutation::BUMP | permutation::COAT_SHEEN | permutation::TRANSLUCENCY;
+        const MASKS: u32 = permutation::ALPHA_MASK | permutation::ALPHA_HASH;
+        let rows = key.permutation & permutation::ROW_VALUES != 0;
+        self.shading_key_of(key.vertex_format, id, rows)
+            .is_some_and(|(drawn, ..)| {
+                drawn.template == key.template
+                    && (drawn.permutation ^ key.permutation) & OWN == 0
+                    && key.permutation & MASKS & !drawn.permutation == 0
+            })
     }
 
     /// Draws the blended surfaces in the camera's moment transparency layer, or back to front in
@@ -2052,15 +2119,17 @@ impl SceneSettings {
     }
 
     /// True when a material, by id, draws parallax where its mesh has texture coordinates: it asks
-    /// for it, its displacement map lives, the quality preset allows it, and it is an opaque or
-    /// masked surface that draws triangles.
+    /// for it, and the quality preset allows it.
     fn draws_parallax(&self, id: u32) -> bool {
+        self.parallax && self.asks_parallax(id)
+    }
+
+    /// True when a material, by id, takes parallax where the quality preset allows it: it asks for
+    /// it, its displacement map lives, and it is an opaque or masked surface that draws triangles.
+    fn asks_parallax(&self, id: u32) -> bool {
         let features = self.materials.features(id);
         let unfit = feature::WIREFRAME | feature::TRANSMISSION | feature::BLEND;
-        self.parallax
-            && features & feature::PARALLAX != 0
-            && features & unfit == 0
-            && self.displaces(id)
+        features & feature::PARALLAX != 0 && features & unfit == 0 && self.displaces(id)
     }
 
     /// The material that every mesh of the main pass draws with in place of its own, as an engine
@@ -2999,11 +3068,13 @@ impl SceneSettings {
         self.cloud_shadows().filter(|_| self.cloud_shading)
     }
 
-    /// How much of the light that the clouds scatter down the scene's environment gives back, from 0
-    /// to 1, which their shadows leave out.
-    pub(crate) fn clouds_in_sky_light(&self) -> f32 {
+    /// How much of the light that the clouds over a place `height` kilometres above the ground scatter
+    /// down the scene's environment gives back, from 0 to 1, which their shadows leave out.
+    pub(crate) fn clouds_in_sky_light(&self, height: f32) -> f32 {
         self.environment.map_or(0.0, |environment| {
-            let held = self.sky_maps.mean_of(environment.texture, scattered_in);
+            let held = self
+                .sky_maps
+                .mean_of(environment.texture, |sky| scattered_in(sky, height));
             held.unwrap_or(0.0) * environment.intensity.clamp(0.0, 1.0)
         })
     }
@@ -3061,8 +3132,14 @@ impl SceneSettings {
                 if let Some(shadows) = self.drawn_cloud_shadows() {
                     let [x, y, z, _] = self.sun_direction();
                     let clouded = self.clouded_sky();
-                    let scattered = self.clouds_in_sky_light();
-                    let left = sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered);
+                    let sun = [-x, -y, -z];
+                    // The grid's lowest probes stand at the ground whose light it bounces.
+                    let ground = clouded.unwrap_or_default().height_of(grid.origin[1]);
+                    // As in the shadow map, clouds of the scene's own stand for all that the sky draws.
+                    let from = if shadows.own.is_some() { 0.0 } else { ground };
+                    let scattered = self.clouds_in_sky_light(from);
+                    let marched = self.cloud_steps() > 0;
+                    let left = sun_left(shadows, clouded.as_ref(), sun, ground, scattered, marched);
                     for value in &mut suns[0].1[..3] {
                         *value *= left;
                     }
@@ -4970,7 +5047,16 @@ impl SceneSettings {
             return None;
         }
         let format = self.meshes.mesh(mesh - 1)?.format;
-        let id = material - 1;
+        self.shading_key_of(format, material - 1, row_values)
+    }
+
+    /// As [`Self::shading_key`], for a mesh of the vertex format `format` and the material `id`.
+    fn shading_key_of(
+        &self,
+        format: u32,
+        id: u32,
+        row_values: bool,
+    ) -> Option<(DrawKey, bool, LightMapUse)> {
         let mut shading = self.materials.shading(id).ok()?;
         if self.materials.features(id) & feature::DECAL != 0 {
             return self
