@@ -1319,17 +1319,19 @@ impl CpuCulledRenderer {
         self.tiles.shape().map_or(0, |s| s.layers as usize)
     }
 
-    /// True when this frame draws the pick that waits: the resolve pipeline and the pick pipeline
-    /// of every draw are built. A frame that gives false records no read, so the request stays.
+    /// True when this frame draws the pick that waits: no pipeline of it still builds, neither the
+    /// resolve's nor one of a draw. A frame that gives false records no read, so the request stays.
+    /// A lost pipeline never builds, so the pick does not wait for it: the read lands, and a ray
+    /// answers in its place ([`FrameBuilder::pick_covers_scene`]).
     fn pick_ready(&self, input: &FrameInput<'_>, requested: bool) -> bool {
-        if !requested {
+        let Some((resolve, _)) = self.pick.resolve.filter(|_| requested) else {
             return false;
-        }
-        let pipeline = self.pick.resolve.map(|(id, _)| id);
-        pipeline.is_some_and(|id| self.pipelines.built(id, input.pipelines_built))
-            && self.layout.draws.iter().all(|draw| {
-                draw.pick == 0 || self.pipelines.built(draw.pick, input.pipelines_built)
-            })
+        };
+        let picks = self.layout.draws.iter().map(|draw| draw.pick);
+        self.pipelines.all_settled(
+            picks.filter(|&id| id != 0).chain([resolve]),
+            input.pipelines_built,
+        )
     }
 
     /// Prepares the frame's pick while it draws one: it creates the ring's read buffers and the
@@ -3794,7 +3796,11 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn pick_covers_scene(&self) -> bool {
-        self.layout.draws.iter().all(|draw| draw.pick != 0) && self.sorted.is_empty()
+        let lost = |id| self.pipelines.lacks(id);
+        let drawn = |id| id != 0 && !lost(id);
+        self.layout.draws.iter().all(|draw| drawn(draw.pick))
+            && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
+            && self.sorted.is_empty()
     }
 
     fn pick_target(&self, key: u32) -> Option<(u32, u32)> {
