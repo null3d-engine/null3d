@@ -266,6 +266,7 @@ import {
 	vertexStride,
 } from '../vertex-format';
 import { leaveOut } from './leave-out';
+import { overridesRead, readConstants, type ShaderStage } from './override-reads';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -691,12 +692,11 @@ function vertexBuffers(
 
 /**
  * The pipeline constants that scale a mesh's plain integer attributes back to whole values, for
- * each location the variant reads whose constant its WGSL declares. Shaders that declare none
- * read such attributes as fractions.
+ * each location the variant reads. The vertex stage takes those whose override it reads
+ * (`readConstants`), and a shader that reads none reads such attributes as fractions.
  */
 function scaleConstants(
 	t: RenderTemplate,
-	shader: WgslShader,
 	vertexFormat: number,
 	permutation: number,
 ): Record<string, number> | undefined {
@@ -704,10 +704,9 @@ function scaleConstants(
 	for (const location of meshLocations(t, permutation) ?? []) {
 		const attribute = vertexAttribute(vertexFormat, location);
 		const scale = attribute ? plainScale(attribute) : 1;
-		const id = SCALE_ID + location;
-		if (scale === 1 || !shader.source.includes(`@id(${id})`)) continue;
+		if (scale === 1) continue;
 		constants ??= {};
-		constants[id] = scale;
+		constants[SCALE_ID + location] = scale;
 	}
 	return constants;
 }
@@ -776,9 +775,15 @@ export class Pipelines {
 	 * The shader modules that the pipelines being built still need, with the number of descriptors
 	 * that hold each. A module is released once its last pipeline settles: each live module costs
 	 * about a megabyte in Safari's GPU process, whose budget is small. A prepared module that no
-	 * pipeline uses waits with a count of zero until the first drawn frame.
+	 * pipeline uses waits with a count of zero until the first drawn frame. Each entry keeps the
+	 * text that its module compiled, so the override scan reads that text without a second stub.
 	 */
-	private readonly modules = new Map<WgslShader, { module: GPUShaderModule; uses: number }>();
+	private readonly modules = new Map<
+		WgslShader,
+		{ module: GPUShaderModule; code: string; uses: number }
+	>();
+	/** The overrides that each shader's entry points read, by stage and entry point. */
+	private readonly overrideReads = new WeakMap<WgslShader, Map<string, ReadonlySet<number>>>();
 	/** The shaders that each descriptor holds, so building its pipeline releases them. */
 	private readonly descriptorShaders = new WeakMap<object, WgslShader[]>();
 	/** The descriptors whose shaders were released already. */
@@ -2278,17 +2283,32 @@ export class Pipelines {
 		this.module(label, shader, false);
 	}
 
+	/**
+	 * The ids of the overrides that `shader`'s `stage` entry point reads in the text that compiles.
+	 * Call it after `module` has made the shader's module, whose text it scans.
+	 */
+	private reads(shader: WgslShader, stage: ShaderStage, entryPoint?: string): ReadonlySet<number> {
+		let byEntry = this.overrideReads.get(shader);
+		if (!byEntry) {
+			byEntry = new Map();
+			this.overrideReads.set(shader, byEntry);
+		}
+		const key = `${stage} ${entryPoint ?? ''}`;
+		let read = byEntry.get(key);
+		if (!read) {
+			const code = this.modules.get(shader)?.code ?? leaveOut(shader.source, this.leftOut);
+			read = overridesRead(code, stage, entryPoint);
+			byEntry.set(key, read);
+		}
+		return read;
+	}
+
 	/** The module for a descriptor: made or shared, and held until the descriptor is released. */
 	private module(label: string, shader: WgslShader, hold = true): GPUShaderModule {
 		let entry = this.modules.get(shader);
 		if (!entry) {
-			entry = {
-				module: this.device.createShaderModule({
-					label,
-					code: leaveOut(shader.source, this.leftOut),
-				}),
-				uses: 0,
-			};
+			const code = leaveOut(shader.source, this.leftOut);
+			entry = { module: this.device.createShaderModule({ label, code }), code, uses: 0 };
 			this.modules.set(shader, entry);
 		}
 		if (hold) entry.uses++;
@@ -2435,7 +2455,9 @@ export class Pipelines {
 				module,
 				entryPoint: entryPoints?.vertex,
 				buffers: vertexBuffers(t, vertexFormat, permutation),
-				constants: scaleConstants(t, shader, vertexFormat, permutation),
+				constants: readConstants(scaleConstants(t, vertexFormat, permutation), () =>
+					this.reads(shader, 'vertex', entryPoints?.vertex),
+				),
 			},
 			fragment: colorFormat
 				? {
@@ -2614,12 +2636,16 @@ export class Pipelines {
 			const color = (permutation & PERMUTATION_VERTEX_COLOR) !== 0 ? ' color' : '';
 			const shader = variantFor(this.skin, permutation, 'wgsl')?.wgsl;
 			if (!shader) throw missingShaderError('skinning', permutation);
-			const constants = this.floatSkinnedDirections ? { [NARROW_DIRECTIONS_ID]: 0 } : undefined;
+			const module = this.module('skin', shader);
+			const constants = readConstants(
+				this.floatSkinnedDirections ? { [NARROW_DIRECTIONS_ID]: 0 } : undefined,
+				() => this.reads(shader, 'compute', 'main'),
+			);
 			return this.computed(
 				{
 					label: `skin${tangent}${color}`,
 					layout: this.skinLayout,
-					compute: { module: this.module('skin', shader), entryPoint: 'main', constants },
+					compute: { module, entryPoint: 'main', constants },
 				},
 				shader,
 			);
