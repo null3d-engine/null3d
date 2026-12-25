@@ -7,6 +7,9 @@
 // and a slow computer both show the same leaves. A leaf at rest costs no step and no upload: it is
 // a row of static batches. A leaf in motion is a row of small, dynamic ones. All batches draw
 // one mesh with one material, so a leaf looks the same in either.
+//
+// Leaves that the page lays belong to places. A place far from the camera has no rows and runs no
+// steps, so leaves over a wide scene cost one distance test for each place.
 import {
 	type ColorInput,
 	color,
@@ -16,10 +19,20 @@ import {
 	type InstanceBatch,
 	type Material,
 	type MeshGeometry,
+	type Object3D,
 	runTask,
 	type SketchContext,
 } from '@null3d/engine';
-import { LEVEL_ERRORS, type LeafShape, leafMesh } from './leaf-mesh';
+import leafShader from './leaf.wgsl';
+import {
+	CLEAR_ERRORS,
+	LEVEL_ERRORS,
+	type LeafShape,
+	leafArch,
+	leafMesh,
+	leafRibs,
+	seesOutline,
+} from './leaf-mesh';
 import * as L from './leaves-layout';
 import { LEAVES_TASK, type LeavesExports, type StartedLeaves } from './leaves-task';
 import { BAD_OPTION, DESTROYED, leavesError, NAMESPACE } from './namespace';
@@ -39,13 +52,35 @@ export interface LeafCrown {
 }
 
 /**
+ * A leaf that the page lays down itself.
+ *
+ * @category api/particles
+ */
+export interface LaidLeaf {
+	/** The point of the ground, the wall or the step that the leaf lies on, in meters. */
+	readonly at: readonly [x: number, y: number, z: number];
+	/** The way that the surface under the leaf faces. The default is up. */
+	readonly normal?: readonly [x: number, y: number, z: number];
+	/** Its length in meters. The default is one from the `size` of the options. */
+	readonly size?: number;
+	/** Its color. The default is one of the `colors` of the options, and brown for a dry leaf. */
+	readonly color?: ColorInput;
+	/**
+	 * How loose it lies, from 0 to 1. At 0 no wind lifts it, and it only trembles, as a leaf against
+	 * a wall or between roots does. At 1 a gust carries it away as it does a fallen leaf. The default
+	 * is 1.
+	 */
+	readonly loose?: number;
+}
+
+/**
  * The ground that the leaves lie on. `terrain.ground()` of the terrain add-on is one.
  *
  * @category api/particles
  */
 export interface LeafGround {
-	/** The width and depth of the ground, in meters. */
-	readonly size: number;
+	/** The width and depth of the ground, in meters. Leaves that fall `from` crowns need it. */
+	readonly size?: number;
 	/** The middle of the ground across x and z. The default is `[0, 0]`. */
 	readonly center?: readonly [x: number, z: number];
 	/**
@@ -120,8 +155,17 @@ export interface LeafStone {
  * @category api/particles
  */
 export interface LeavesOptions {
-	/** The crowns that the leaves fall from. */
-	readonly from: readonly LeafCrown[];
+	/** The crowns that the leaves fall from. Give these, `laid` or both. */
+	readonly from?: readonly LeafCrown[];
+	/**
+	 * Leaves that lie where the page wants them from the first frame. They may lie far apart: the
+	 * leaves within a few meters of each other form a place, and a place out of the draw distance
+	 * costs one distance test in each frame. When the camera comes back to a place, its leaves lie as
+	 * the page laid them. They need a `camera`.
+	 */
+	readonly laid?: readonly LaidLeaf[];
+	/** The camera that the places of `laid` leaves are near to or far from. */
+	readonly camera?: Object3D;
 	/** The ground that they lie on. */
 	readonly ground: LeafGround;
 	/** The water or the waters that they float on. */
@@ -130,7 +174,10 @@ export interface LeavesOptions {
 	readonly wind?: LeafWind;
 	/** The stones and trunks that they go around and gather against. */
 	readonly stones?: readonly LeafStone[];
-	/** The leaves in all, from 1 to 16,384. The default is 3,000. */
+	/**
+	 * The leaves of the crowns, from 1 up. The default is 3,000. They and the `laid` ones are 16,384 at
+	 * most.
+	 */
 	readonly count?: number;
 	/**
 	 * The most leaves that move at once, up to 2,048. The default is 512. Each one costs a little
@@ -139,9 +186,9 @@ export interface LeavesOptions {
 	readonly moving?: number;
 	/** The leaves that fall from the crowns each second. The default is 6. */
 	readonly rate?: number;
-	/** The least and the greatest length of a leaf, in meters. The default is 4 cm to 8 cm. */
+	/** The least and the greatest length of a leaf, in meters. The default is 3.5 cm to 9 cm. */
 	readonly size?: readonly [number, number];
-	/** The leaves' colors, one of them for each leaf. The default is red, orange and brown. */
+	/** The leaves' colors, one of them for each leaf. The default is russet, ochre and brown. */
 	readonly colors?: readonly ColorInput[];
 	/** The darkest and the brightest shade of a color, from 0 to 1. The default is 0.55 to 0.95. */
 	readonly shade?: readonly [number, number];
@@ -152,13 +199,25 @@ export interface LeavesOptions {
 	readonly dry?: number;
 	/** How fast a leaf sinks through still air, in meters a second. The default is 0.9. */
 	readonly fall?: number;
-	/** How high a leaf lies over the ground's `height`, in meters. The default is 4 mm. */
+	/** How high a leaf lies over the ground's `height`, in meters. The default is 2 mm. */
 	readonly rise?: number;
 	/** The leaf's shape. The default is `'maple'`. */
 	readonly shape?: LeafShape;
 	/**
+	 * The color of the leaves' undersides, such as the silver of an olive's. The default is a paler
+	 * and duller shade of each leaf's own color.
+	 */
+	readonly under?: ColorInput;
+	/**
+	 * How strongly the leaves' ribs and side veins show, from 0 for plain blades to 1. They are drawn
+	 * from the shape's texture coordinates, with no picture. The default is 1. A `mesh` of the page's
+	 * own draws them only where this is given, and needs texture coordinates that are laid out as the
+	 * shape's: across the leaf, and from its tip down to its stem.
+	 */
+	readonly veins?: number;
+	/**
 	 * How far from the camera the shape keeps its triangles, as a factor. A leaf of six centimeters
-	 * takes 5 triangles from about five meters away and 2 from about fourteen; 0.5 halves both
+	 * takes 6 triangles from about five meters away and 2 from about fourteen; 0.5 halves both
 	 * distances. The default is 1.
 	 */
 	readonly detail?: number;
@@ -213,7 +272,9 @@ const PRESET_SHADOWS = [4, 5, 7, 10] as const;
  * lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
  */
 const PRESET_RESTING_SHADOWS = [2, 2.5, 3, 4] as const;
-/** The distances of the preset in use, which all leaves of a sketch share. */
+/** The most laid leaves that a place shows on each preset, spread over all of the place. */
+const PRESET_LAID = [150, 350, 1000, 16_384] as const;
+/** The settings of the preset in use, which all leaves of a sketch share. */
 interface Distances {
 	host: FeatureHost;
 	feature: FeatureHandle;
@@ -225,7 +286,23 @@ const DISTANCES = new WeakMap<object, Distances>();
 const THROUGH = 0.4;
 /** The meters between two samples of the ground, where the options name no number. */
 const SAMPLE = 0.3;
-const DEFAULT_COLORS: readonly ColorInput[] = ['#8e1f16', '#c8451f', '#8a5a2b'];
+/** How far from its first leaf a place of laid leaves reaches, and how far its map of the ground goes
+ * on past its leaves, in meters. A gust carries the leaves over that ground. */
+const PLACE_REACH = 8;
+const PLACE_MARGIN = 4;
+/** The most leaves of a set. */
+const MOST_LEAVES = 16_384;
+/** The wind near the ground at which lying leaves start to tremble, and how much more it takes until
+ * they tremble in full, in meters a second. */
+const TREMBLES = [0.8, 5] as const;
+const DEFAULT_COLORS: readonly ColorInput[] = [
+	'#8f3a1e',
+	'#a8602a',
+	'#b98534',
+	'#8a5a2b',
+	'#6f4a2a',
+	'#9c8a3c',
+];
 /** The numbers of the wind's settings, before its ring of pushes. */
 const AIR_SETTINGS = 17;
 /** Where the ring keeps the gust that a page sent. */
@@ -243,17 +320,41 @@ const listOf = <T>(x: T | readonly T[] | undefined): readonly T[] =>
 
 /** Checks the options that the module cannot work with. */
 function check(o: LeavesOptions): void {
-	need(Array.isArray(o.from) && o.from.length > 0, 'needs `from`, a list of one crown or more.');
-	for (const crown of o.from)
+	const { from = [], laid = [] } = o;
+	need(
+		Array.isArray(from) && Array.isArray(laid) && from.length + laid.length > 0,
+		'needs `from`, a list of one crown or more, or `laid`, a list of leaves.',
+	);
+	for (const crown of from)
 		need(
 			isPlace(crown.at) && isNumber(crown.radius) && crown.radius > 0,
 			'needs an `at` of three numbers and a `radius` above 0 for each crown in `from`.',
 		);
-	for (const { colors } of [o, ...o.from])
+	for (const { colors } of [o, ...from])
 		need(colors === undefined || colors.length > 0, 'got `colors` with no color in it.');
+	for (const { at, normal, size, loose } of laid)
+		need(
+			isPlace(at) &&
+				(normal === undefined || (isPlace(normal) && normal[1] > 0)) &&
+				(size === undefined || (isNumber(size) && size > 0)) &&
+				(loose === undefined || (isNumber(loose) && loose >= 0 && loose <= 1)),
+			'needs an `at` of three numbers for each leaf in `laid`, a `normal` that points up, a `size` above 0 and a `loose` from 0 to 1.',
+		);
+	const { shape } = o;
 	need(
-		typeof o.ground?.height === 'function' && isNumber(o.ground.size) && o.ground.size > 0,
-		'needs `ground` with a `size` above 0 and a `height` function.',
+		typeof shape !== 'object' || seesOutline(shape),
+		'needs a `shape` with four points or more on its `side`, from the tip on the rib to the stem on the rib, that one place on the rib sees all of.',
+	);
+	need(laid.length === 0 || o.camera !== undefined, 'needs a `camera` for the leaves in `laid`.');
+	need(typeof o.ground?.height === 'function', 'needs `ground` with a `height` function.');
+	need(
+		from.length === 0 || (isNumber(o.ground.size) && o.ground.size > 0),
+		'needs `ground` with a `size` above 0 for leaves that fall.',
+	);
+	const all = laid.length + (from.length > 0 ? (o.count ?? 3000) : 0);
+	need(
+		all <= MOST_LEAVES,
+		`got ${all} leaves with the laid ones, more than the ${MOST_LEAVES} that one set holds.`,
 	);
 	const { center, samples } = o.ground;
 	need(
@@ -265,7 +366,7 @@ function check(o: LeavesOptions): void {
 		`got ground.samples ${samples}, not a whole number from 16 to 512.`,
 	);
 	for (const [name, value, most] of [
-		['count', o.count, 16_384],
+		['count', o.count, MOST_LEAVES],
 		['moving', o.moving, 2_048],
 	] as const)
 		need(
@@ -285,10 +386,11 @@ function check(o: LeavesOptions): void {
 			`got ${name} ${range}, not two numbers from 0 up, the least first.`,
 		);
 	}
-	need(
-		o.dry === undefined || (isNumber(o.dry) && o.dry >= 0 && o.dry <= 1),
-		`got dry ${o.dry}, not a number from 0 to 1.`,
-	);
+	for (const name of ['dry', 'veins'] as const)
+		need(
+			o[name] === undefined || (isNumber(o[name]) && o[name] >= 0 && o[name] <= 1),
+			`got ${name} ${o[name]}, not a number from 0 to 1.`,
+		);
 	for (const name of ['fall', 'detail'] as const)
 		need(
 			o[name] === undefined || (isNumber(o[name]) && o[name] > 0),
@@ -306,19 +408,115 @@ function check(o: LeavesOptions): void {
 		);
 }
 
+/** Whether the add-on's own shader draws the leaves. It needs the shape's texture coordinates. */
+const hasOwnLook = (o: LeavesOptions): boolean => !o.material && (!o.mesh || o.veins !== undefined);
+
+/** The leaves of a set that are close together, with the ball around them. */
+interface LaidPlace {
+	readonly leaves: LaidLeaf[];
+	readonly middle: readonly [x: number, y: number, z: number];
+	readonly radius: number;
+	/** The width of the square across x and z that holds them. */
+	readonly size: number;
+}
+
+/**
+ * Sorts laid leaves into places. Each place takes the leaves near its first one. Its own are in an
+ * order of chance, so that the first ones of any number are spread over all of it.
+ */
+export function laidPlaces(laid: readonly LaidLeaf[]): LaidPlace[] {
+	const groups: LaidLeaf[][] = [];
+	for (const leaf of laid) {
+		const [x, y, z] = leaf.at;
+		const near = groups.find(([first]) => {
+			const at = (first as LaidLeaf).at;
+			return Math.hypot(x - at[0], y - at[1], z - at[2]) < PLACE_REACH;
+		});
+		if (near) near.push(leaf);
+		else groups.push([leaf]);
+	}
+	return groups.map((leaves) => {
+		const ends = [0, 1, 2].map((c) => {
+			const along = leaves.map(({ at }) => at[c] as number);
+			return [Math.min(...along), Math.max(...along)] as const;
+		});
+		const middle = ends.map(([low, high]) => (low + high) / 2) as [number, number, number];
+		// The steps of a golden cut fill any span evenly.
+		const rank = (k: number) => (k * 0.618034) % 1;
+		const order = leaves.map((_, k) => k).sort((a, b) => rank(a) - rank(b));
+		return {
+			leaves: order.map((k) => leaves[k] as LaidLeaf),
+			middle,
+			radius: Math.max(
+				...leaves.map(({ at }) =>
+					Math.hypot(at[0] - middle[0], at[1] - middle[1], at[2] - middle[2]),
+				),
+			),
+			size: Math.max(...[0, 2].map((c) => (ends[c]?.[1] ?? 0) - (ends[c]?.[0] ?? 0))),
+		};
+	});
+}
+
+/** A square of the ground with its own map, and the leaves that live on it. */
+interface Plot {
+	readonly center: readonly [x: number, z: number];
+	readonly size: number;
+	readonly side: number;
+	/** The numbers of its place after those of its map. */
+	readonly own: readonly number[];
+}
+
+/** The samples along a side of a map that is `size` meters wide. */
+const sideOf = (size: number) => Math.min(256, Math.max(16, Math.round(size / SAMPLE) + 1));
+
+/** The numbers of a place after those of its map: its leaves, the ball around them, and its rows. */
+function placeNumbers(
+	first: number,
+	count: number,
+	ball: readonly [x: number, y: number, z: number, radius: number],
+	rows: number,
+): number[] {
+	const own = new Array<number>(L.PLACE - L.P_FIRST).fill(0);
+	const set = (at: number, value: number) => {
+		own[at - L.P_FIRST] = value;
+	};
+	set(L.P_FIRST, first);
+	set(L.P_COUNT, count);
+	for (const [k, value] of ball.entries()) set(L.P_MIDDLE + k, value);
+	set(L.P_IN_USE, rows > 0 ? 1 : 0);
+	set(L.P_ROWS, rows);
+	return own;
+}
+
+/** A color of the options in linear shares. */
+const linearOf = (one: ColorInput): readonly [r: number, g: number, b: number] =>
+	typeof one === 'object' ? one : color.fromHex([0, 0, 0] as [number, number, number], one);
+
 /** Lays out the block that the module works on, for leaves that lie as they are at step `first`. */
 export function leavesBlock(o: LeavesOptions, first: number): Float32Array<ArrayBuffer> {
-	const { ground, from, stones = [] } = o;
+	const { ground, from = [], laid = [], stones = [] } = o;
 	const waters = listOf(o.water);
-	const count = o.count ?? 3000;
+	const falling = from.length > 0 ? (o.count ?? 3000) : 0;
+	const count = falling + laid.length;
 	const moving = Math.min(o.moving ?? 512, count);
-	const side = ground.samples ?? Math.min(256, Math.max(16, Math.round(ground.size / SAMPLE) + 1));
-	const samples = side * side;
-	const cell = ground.size / (side - 1);
-	const [middleX, middleZ] = ground.center ?? [0, 0];
-	const corner = [middleX - ground.size / 2, middleZ - ground.size / 2] as const;
-	const colors = from.map((crown) => crown.colors ?? o.colors ?? DEFAULT_COLORS);
-	const squares = Math.ceil(side / L.SQUARE);
+	const ownColors = o.colors ?? DEFAULT_COLORS;
+	// The laid leaves take their colors from the last list.
+	const colors = [...from.map((crown) => crown.colors ?? ownColors), ownColors];
+
+	const plots: Plot[] = [];
+	const ordered: LaidLeaf[] = [];
+	if (falling > 0) {
+		const { size = 1, center = [0, 0], samples } = ground;
+		// The crowns' leaves are always in use, so their place needs no ball.
+		const own = placeNumbers(0, falling, [0, 0, 0, 0], falling);
+		plots.push({ center, size, side: samples ?? sideOf(size), own });
+	}
+	for (const { leaves, middle, radius, size } of laidPlaces(laid)) {
+		const own = placeNumbers(falling + ordered.length, leaves.length, [...middle, radius], 0);
+		const wide = size + 2 * PLACE_MARGIN;
+		plots.push({ center: [middle[0], middle[2]], size: wide, side: sideOf(wide), own });
+		ordered.push(...leaves);
+	}
 
 	const header = new Float32Array(L.HEADER);
 	let floats = L.HEADER;
@@ -333,24 +531,35 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 	const stoneAt = room(L.H_STONE_AT, stones.length * L.STONE);
 	const capsAt = floats;
 	floats += stones.filter((stone) => stone.height).length * L.CAP * L.CAP;
-	const heightAt = room(L.H_HEIGHT_AT, samples);
-	const flowAt = room(L.H_FLOW_AT, samples * 2);
-	const wetAt = room(L.H_WET_AT, samples);
-	for (const place of [L.H_SHELTER_AT, L.H_NEAR_AT, L.H_FILL_AT, L.H_HEAD_AT]) room(place, samples);
-	room(L.H_GUST_AT, squares * squares * L.GUST);
+	const laidAt = room(L.H_LAID_AT, ordered.length * L.LAID);
+	const placeAt = room(L.H_PLACE_AT, plots.length * L.PLACE);
+	/** The numbers of each place's map, which the module puts in the header for the work on the place. */
+	const maps = plots.map(({ center, size, side }) => {
+		const samples = side * side;
+		const squares = Math.ceil(side / L.SQUARE);
+		header[L.H_SIDE] = side;
+		header[L.H_CELL] = size / (side - 1);
+		header.set([center[0] - size / 2, center[1] - size / 2], L.H_CORNER);
+		room(L.H_HEIGHT_AT, samples);
+		room(L.H_FLOW_AT, samples * 2);
+		for (const at of [L.H_WET_AT, L.H_SHELTER_AT, L.H_NEAR_AT, L.H_FILL_AT, L.H_HEAD_AT])
+			room(at, samples);
+		room(L.H_GUST_AT, squares * squares * L.GUST);
+		return L.MAP.map((at) => header[at] as number);
+	});
 	room(L.H_LEAF_AT, count * L.LEAF);
 	room(L.H_ACTIVE_AT, count);
 
 	const block = new Float32Array(floats);
 	block.set(header);
 	block[L.H_COUNT] = count;
+	block[L.H_OWN] = falling;
+	block[L.H_USED] = falling;
+	block[L.H_PLACES] = plots.length;
 	block[L.H_MOVING] = moving;
 	block[L.H_SEED] = Math.floor(o.seed ?? 1) % 0x1000000;
 	block[L.H_RATE] = o.rate ?? 6;
-	block.set(o.size ?? [0.04, 0.08], L.H_SIZE);
-	block[L.H_SIDE] = side;
-	block.set(corner, L.H_CORNER);
-	block[L.H_CELL] = cell;
+	block.set(o.size ?? [0.035, 0.09], L.H_SIZE);
 	block[L.H_PAST] = Math.floor(first / L.ROUND);
 	block[L.H_FIRST] = first % L.ROUND;
 	block[L.H_CROWNS] = from.length;
@@ -358,22 +567,20 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 	block.set(o.shade ?? [0.55, 0.95], L.H_SHADE);
 	block[L.H_DRY] = o.dry ?? 1 / 3;
 	block[L.H_FALL] = o.fall ?? 0.9;
-	block[L.H_RISE] = o.rise ?? 0.004;
+	block[L.H_RISE] = o.rise ?? 0.002;
+	block[L.H_AGED] = hasOwnLook(o) ? 1 : 0;
+	block[L.H_ARCH] = o.mesh ? 0 : leafArch(o.shape ?? 'maple');
 
 	for (const [k, water] of waters.entries()) {
 		const strength = (water.ripple ?? 0) * (water.waveAmplitude ?? 0);
 		block.set([water.level, strength, water.windLift ?? 0], waterAt + k * L.WATER);
 	}
-	const linear: [number, number, number] = [0, 0, 0];
 	let color0 = 0;
-	for (const [k, crown] of from.entries()) {
-		const own = colors[k] as readonly ColorInput[];
-		block.set([...crown.at, crown.radius, color0, own.length], crownAt + k * L.CROWN);
-		for (const one of own) {
-			const rgb = typeof one === 'object' ? one : color.fromHex(linear, one);
-			block.set(rgb, colorAt + color0 * L.COLOR);
-			color0++;
-		}
+	for (const [k, own] of colors.entries()) {
+		const crown = from[k];
+		if (crown) block.set([...crown.at, crown.radius, color0, own.length], crownAt + k * L.CROWN);
+		else block.set([color0, own.length], L.H_LAID_COLORS);
+		for (const one of own) block.set(linearOf(one), colorAt + color0++ * L.COLOR);
 	}
 	let cap = capsAt;
 	for (const [k, stone] of stones.entries()) {
@@ -386,13 +593,48 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 			block[cap++] = stone.height(x, z);
 		}
 	}
+	for (const [
+		k,
+		{ at, normal = [0, 1, 0], size = 0, color: one, loose = 1 },
+	] of ordered.entries()) {
+		const slope = [-normal[0] / normal[1], -normal[2] / normal[1]] as const;
+		const own = one === undefined ? [-1, 0, 0] : linearOf(one);
+		block.set([...at, ...slope, size, ...own, loose], laidAt + k * L.LAID);
+	}
+	for (const [k, { own }] of plots.entries()) {
+		const map = maps[k] as number[];
+		map[L.MAP.indexOf(L.H_LOST)] = fillMap(block, map, ground, waters) - 12;
+		block.set([...map, ...own], placeAt + k * L.PLACE);
+	}
+	return block;
+}
 
+/**
+ * Fills one place's maps with the heights of the ground and with the water and its current. It
+ * returns the lowest height.
+ */
+function fillMap(
+	block: Float32Array,
+	map: readonly number[],
+	ground: LeafGround,
+	waters: readonly LeafWater[],
+): number {
+	const [side, cornerX, cornerZ, cell, , heightAt, flowAt, wetAt] = map as [
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+	];
 	let lowest = Number.POSITIVE_INFINITY;
 	const flow: [number, number] = [0, 0];
 	for (let j = 0; j < side; j++) {
-		const z = corner[1] + j * cell;
+		const z = cornerZ + j * cell;
 		for (let i = 0; i < side; i++) {
-			const x = corner[0] + i * cell;
+			const x = cornerX + i * cell;
 			const at = j * side + i;
 			const y = ground.height(x, z);
 			block[heightAt + at] = Number.isFinite(y) ? y : Number.NaN;
@@ -407,9 +649,7 @@ export function leavesBlock(o: LeavesOptions, first: number): Float32Array<Array
 			}
 		}
 	}
-	const low = Math.min(Number.isFinite(lowest) ? lowest : 0, ...waters.map((w) => w.level));
-	block[L.H_LOST] = low - 12;
-	return block;
+	return Math.min(Number.isFinite(lowest) ? lowest : 0, ...waters.map((water) => water.level));
 }
 
 /** Copies numbers one at a time, so that a frame makes no list. */
@@ -423,7 +663,7 @@ function copy(
 	for (let k = 0; k < count; k++) to[at + k] = from[start + k] as number;
 }
 
-/** The color of the light that shines through the leaves: a bright mean of the leaves' own. */
+/** The color of the light that shines through leaves of one material: a bright mean of their own. */
 function throughColor(block: Float32Array): [number, number, number] {
 	const from = block[L.H_COLOR_AT] as number;
 	const to = block[L.H_STONE_AT] as number;
@@ -477,6 +717,7 @@ function takeDistances(ctx: SketchContext): Distances {
 					presets: PRESET_RESTING_SHADOWS,
 					values: { min: 0, max: 10_000 },
 				},
+				laidLeaves: { presets: PRESET_LAID, values: { min: 0, max: MOST_LEAVES } },
 			},
 		}),
 	);
@@ -570,55 +811,82 @@ export function showLeaves(
 	const sizes = kind(L.ROW_SIZES, 3);
 	const tints = kind(L.ROW_COLORS, 4);
 	const changed = new Uint32Array(buffer, changedAt, count);
+	const { camera } = options;
+	/** Where the wind that the lying leaves tremble in is read, and the places are measured from. */
+	const eye = new Float32Array(options.from?.[0]?.at ?? [0, 0, 0]);
 
 	const made = <T extends { destroy(): void }>(thing: T): T => {
 		own.push(thing);
 		return thing;
 	};
 	let { mesh, material } = options;
-	let outline = options.mesh;
+	/** The mesh of the leaves in motion and of the shadows. */
+	let clear = options.mesh;
+	const shape = options.shape ?? 'maple';
 	if (!mesh) {
-		const shape = options.shape ?? 'maple';
-		mesh = made(ctx.geometry.fromArrays(leafMesh(shape, 0)));
 		const detail = options.detail ?? 1;
-		const [middle, last] = ([1, 2] as const).map((level) =>
-			made(ctx.geometry.fromArrays(leafMesh(shape, level))),
-		) as [MeshGeometry, MeshGeometry];
-		const [near, far] = LEVEL_ERRORS;
-		mesh.setLevels(
-			[
-				{ mesh: middle, error: near * detail },
-				{ mesh: last, error: far * detail },
-			],
-			{ fade: false },
-		);
-		// A shadow lies half hidden under its leaf and its edge is soft, so the far shape casts it.
-		outline = last;
+		const shapeAt = (level: 0 | 1 | 2 | 3) => made(ctx.geometry.fromArrays(leafMesh(shape, level)));
+		const [lobed, middle, last] = [shapeAt(1), shapeAt(2), shapeAt(3)];
+		/** Gives a shape the simpler ones from where they stray by these shares of its length. */
+		const levelled = (
+			finest: MeshGeometry,
+			simpler: readonly MeshGeometry[],
+			errors: readonly number[],
+		) => {
+			finest.setLevels(
+				simpler.map((mesh, k) => ({ mesh, error: (errors[k] as number) * detail })),
+				{ fade: false },
+			);
+			return finest;
+		};
+		mesh = levelled(shapeAt(0), [lobed, middle, last], LEVEL_ERRORS);
+		clear = levelled(shapeAt(1), [middle, last], CLEAR_ERRORS);
 	}
 	// The casters write no color and no depth, so only the shadow maps show them, whatever layers
 	// the lights and the cameras have.
 	const caster = (options.castShadows ?? true) && {
-		mesh: outline as MeshGeometry,
+		mesh: clear as MeshGeometry,
 		material: made(
 			ctx.materials.unlit({ colorWrite: false, depthWrite: false, shadowSide: 'both' }),
 		),
 	};
-	material ??= made(
-		ctx.materials.standard({
-			name: 'leaves',
-			roughness: 0.8,
-			specularIntensity: 0.4,
-			doubleSided: true,
-			diffuseTransmission: THROUGH,
-			diffuseTransmissionColor: throughColor(ready),
-			vertexColors: !options.mesh,
-		}),
-	);
+	const look = {
+		name: 'leaves',
+		roughness: 0.8,
+		specularIntensity: 0.4,
+		doubleSided: true,
+		diffuseTransmission: THROUGH,
+	};
+	const veins = options.veins ?? 1;
+	const { under } = options;
+	// The veins need texture coordinates, which a mesh of the page's own may not have.
+	const drawn = hasOwnLook(options)
+		? made(
+				ctx.materials.shader({
+					...look,
+					wgsl: leafShader,
+					uniforms: {
+						...leafRibs(shape),
+						veins,
+						under: under === undefined ? [0, 0, 0] : linearOf(under),
+						painted: under === undefined ? 0 : 1,
+						trembles: 0,
+					},
+					vertexColors: !options.mesh,
+				}),
+			)
+		: undefined;
+	material ??=
+		drawn ??
+		made(ctx.materials.standard({ ...look, diffuseTransmissionColor: throughColor(ready) }));
 	const layers = options.layers !== undefined && { layers: options.layers };
 	/** Batches of the same rows: one that shows the leaves, and one that only casts their shadows. */
 	const batches = (rows: number, dynamic: boolean) => {
-		const look = { material, colors: true, receiveShadows: true, occluder: false };
-		const all = [made(scene.createInstances(mesh, rows, { ...look, ...layers, dynamic }))];
+		const shown = { material, colors: true, receiveShadows: true, occluder: false };
+		const shape = dynamic ? clear : mesh;
+		const all = [
+			made(scene.createInstances(shape as MeshGeometry, rows, { ...shown, ...layers, dynamic })),
+		];
 		if (caster)
 			all.push(
 				made(
@@ -644,44 +912,66 @@ export function showLeaves(
 
 	let active = 0;
 	let destroyed = false;
-	/** Each batch with the setting that says how far it draws, and how far it draws now. */
+	/** Each batch with the setting that says how far it draws, and how far and what it draws now. */
 	const ranges = [
-		{ batch: resting[0], rows: count, setting: 'drawDistance', to: 0 },
-		{ batch: resting[1], rows: count, setting: 'restingShadowDistance', to: 0 },
-		{ batch: loose[0], rows: moving, setting: 'drawDistance', to: 0 },
-		{ batch: loose[1], rows: moving, setting: 'shadowDistance', to: 0 },
+		{ batch: resting[0], rests: true, setting: 'drawDistance', to: 0, rows: -1 },
+		{ batch: resting[1], rests: true, setting: 'restingShadowDistance', to: 0, rows: -1 },
+		{ batch: loose[0], rests: false, setting: 'drawDistance', to: 0, rows: -1 },
+		{ batch: loose[1], rests: false, setting: 'shadowDistance', to: 0, rows: -1 },
 	];
 	const setRanges = () => {
 		const { settings } = shared.feature;
 		for (const range of ranges) {
 			const to = Math.min(settings[range.setting] as number, settings.drawDistance as number);
-			if (to === range.to) continue;
+			const rows = to > 0 ? (range.rests ? (block[L.H_USED] as number) : moving) : 0;
+			if (rows !== range.rows) range.batch?.setActiveCount(rows);
+			if (to !== range.to && to > 0) range.batch?.setDrawRange(0, to);
 			range.to = to;
-			range.batch?.setActiveCount(to > 0 ? range.rows : 0);
-			if (to > 0) range.batch?.setDrawRange(0, to);
+			range.rows = rows;
 		}
 	};
+	let trembles = 0;
+	/** Tells the shader how much the wind shakes the leaves near the camera. */
+	const tremble = () => {
+		const wind = leaves.leaves_wind(eye[0] as number, eye[2] as number, time.now);
+		const now = Math.min(1, Math.max(0, (wind - TREMBLES[0]) / TREMBLES[1]));
+		if (now === trembles) return;
+		trembles = now;
+		drawn?.setUniform('trembles', now);
+	};
 
-	/** Copies one leaf's numbers of a kind into a batch of the leaves at rest. */
-	const lay = (to: Float32Array, { resting: from, width }: typeof places, leaf: number) => {
-		copy(from, leaf * width, to, leaf * width, width);
+	/** Copies one row's numbers of a kind into a batch of the leaves at rest. */
+	const lay = (to: Float32Array, { resting: from, width }: typeof places, row: number) => {
+		copy(from, row * width, to, row * width, width);
 	};
 
 	const update = () => {
 		if (destroyed)
 			throw leavesError(DESTROYED, 'leaves.update() was called after leaves.destroy().');
-		setRanges();
 		writeLeafAir(block, options.wind);
+		camera?.getWorldPosition(eye);
+		if (options.laid?.length) {
+			const { drawDistance, laidLeaves } = shared.feature.settings;
+			leaves.leaves_near(
+				eye[0] as number,
+				eye[1] as number,
+				eye[2] as number,
+				drawDistance as number,
+				laidLeaves as number,
+			);
+		}
+		setRanges();
+		if (drawn) tremble();
 		active = leaves.leaves_run(stepAt(time.now));
 		const changes = leaves.leaves_draw(time.now);
 		for (let k = 0; k < changes; k++) {
-			const leaf = changed[k] as number;
+			const row = changed[k] as number;
 			for (const batch of resting) {
-				lay(batch.positions, places, leaf);
-				lay(batch.rotations, turns, leaf);
-				lay(batch.scales, sizes, leaf);
-				if (batch.colors) lay(batch.colors, tints, leaf);
-				batch.markDirty(leaf, 1);
+				lay(batch.positions, places, row);
+				lay(batch.rotations, turns, row);
+				lay(batch.scales, sizes, row);
+				if (batch.colors) lay(batch.colors, tints, row);
+				batch.markDirty(row, 1);
 			}
 		}
 		for (const batch of loose) {

@@ -58,7 +58,7 @@ pub extern "C" fn leaves_run(last: f64) -> u32 {
 }
 
 /// Makes the rows for the block that the page wrote, and returns where they are: first the rows of
-/// the leaves in motion, and then a row for each leaf.
+/// the leaves in motion, and then as many rows at rest as there are leaves.
 #[unsafe(no_mangle)]
 pub extern "C" fn leaves_rows() -> *const f32 {
     ROOM.with_borrow_mut(|room| {
@@ -67,7 +67,23 @@ pub extern "C" fn leaves_rows() -> *const f32 {
     })
 }
 
-/// Where [`leaves_draw`] lists the leaves whose rows at rest changed.
+/// Takes the places of laid leaves in and out of use for a camera at `x`, `y`, `z` that sees leaves
+/// up to `range` meters away. A place shows at most `most` leaves.
+#[unsafe(no_mangle)]
+pub extern "C" fn leaves_near(x: f32, y: f32, z: f32, range: f32, most: u32) {
+    ROOM.with_borrow_mut(|room| {
+        let Room { block, rows } = room;
+        rows.near(block, [x, y, z], range, most as usize);
+    })
+}
+
+/// The wind's speed across the ground at a place just over it, in meters a second.
+#[unsafe(no_mangle)]
+pub extern "C" fn leaves_wind(x: f32, z: f32, time: f64) -> f32 {
+    ROOM.with_borrow(|room| motion::Air::drawn(&room.block, time).near_ground(x, z))
+}
+
+/// Where [`leaves_draw`] lists the rows at rest that changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn leaves_changed() -> *const u32 {
     ROOM.with_borrow(|room| room.rows.changed.as_ptr())

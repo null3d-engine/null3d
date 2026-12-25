@@ -21,6 +21,8 @@ struct Page {
     /// True for stones that are domes with a map of their surface.
     domes: bool,
     crowns: Vec<[f32; 4]>,
+    /// The places of laid leaves, each with its leaves as the page lists them.
+    laid: Vec<Vec<[f32; LAID]>>,
 }
 
 fn flat() -> Page {
@@ -38,21 +40,22 @@ fn flat() -> Page {
         stones: vec![],
         domes: false,
         crowns: vec![[0.0, 5.0, 0.0, 3.0]],
+        laid: vec![],
     }
 }
 
 fn lay(page: &Page) -> Vec<f32> {
-    let samples = page.side * page.side;
     let mut b = vec![0.0; HEADER];
-    b[H_COUNT] = page.count as f32;
+    let laid: Vec<f32> = page.laid.iter().flatten().flatten().copied().collect();
+    let count = page.count + laid.len() / LAID;
+    b[H_COUNT] = count as f32;
+    b[H_OWN] = page.count as f32;
     b[H_MOVING] = page.moving as f32;
     b[H_SEED] = 7.0;
     b[H_RATE] = page.rate;
     b[H_SIZE] = 0.05;
     b[H_SIZE + 1] = 0.09;
     b[H_SIDE] = page.side as f32;
-    b[H_CORNER] = -page.size / 2.0;
-    b[H_CORNER + 1] = -page.size / 2.0;
     let cell = page.size / (page.side - 1) as f32;
     b[H_CELL] = cell;
     b[H_CROWNS] = page.crowns.len() as f32;
@@ -72,6 +75,8 @@ fn lay(page: &Page) -> Vec<f32> {
         b[place] = b.len() as f32;
         b.extend(numbers);
     };
+    list(&mut b, H_LAID_AT, laid);
+    b[H_LAID_COLORS + 1] = 1.0;
     list(&mut b, H_WATER_AT, page.water.to_vec());
     let crowns = page
         .crowns
@@ -91,29 +96,57 @@ fn lay(page: &Page) -> Vec<f32> {
             b.extend((0..CAP * CAP).map(|n| dome(s, at(n % CAP), at(n / CAP))));
         }
     }
+    list(&mut b, H_LEAF_AT, vec![0.0; count * LEAF]);
+    list(&mut b, H_ACTIVE_AT, vec![0.0; count]);
+    let mut places = vec![];
+    let mut first = 0;
+    if page.count > 0 {
+        map(&mut b, page, [0.0; 2]);
+        places.extend(MAP.map(|at| b[at]));
+        places.extend([0.0, page.count as f32, 0.0, 0.0, 0.0, page.size, 1.0, 0.0]);
+        places.extend([page.count as f32, 0.0, 0.0, 0.0]);
+        first = page.count;
+    }
+    for own in &page.laid {
+        let [x, y, z, ..] = own[0];
+        map(&mut b, page, [x, z]);
+        places.extend(MAP.map(|at| b[at]));
+        places.extend([first as f32, own.len() as f32, x, y, z, 1.0, 0.0, 0.0]);
+        places.extend([0.0; 4]);
+        first += own.len();
+    }
+    b[H_PLACES] = (places.len() / PLACE) as f32;
+    list(&mut b, H_PLACE_AT, places);
+    b
+}
+
+/// Adds the maps of a place around `middle` to a block, and names them in its header.
+fn map(b: &mut Vec<f32>, page: &Page, middle: [f32; 2]) {
+    let samples = page.side * page.side;
+    let cell = b[H_CELL];
+    let corner = middle.map(|at| at - page.size / 2.0);
+    b[H_CORNER..=H_CORNER_Z].copy_from_slice(&corner);
     let places = || {
         (0..samples).map(|s| {
-            let at = |n: usize| n as f32 * cell - page.size / 2.0;
-            (at(s % page.side), at(s / page.side))
+            let at = |c: usize, n: usize| corner[c] + n as f32 * cell;
+            (at(0, s % page.side), at(1, s / page.side))
         })
     };
-    list(
-        &mut b,
-        H_HEIGHT_AT,
-        places().map(|(x, z)| (page.height)(x, z)).collect(),
-    );
+    let mut list = |place: usize, numbers: Vec<f32>| {
+        b[place] = b.len() as f32;
+        b.extend(numbers);
+    };
+    let heights = places().map(|(x, z)| (page.height)(x, z));
+    list(H_HEIGHT_AT, heights.collect());
     let flows = places().flat_map(|(x, z)| (page.flow)(x, z).unwrap_or([0.0; 2]));
-    list(&mut b, H_FLOW_AT, flows.collect());
+    list(H_FLOW_AT, flows.collect());
     let wet = places().map(|(x, z)| f32::from(u8::from((page.flow)(x, z).is_some())));
-    list(&mut b, H_WET_AT, wet.collect());
+    list(H_WET_AT, wet.collect());
     for place in [H_SHELTER_AT, H_NEAR_AT, H_FILL_AT, H_HEAD_AT] {
-        list(&mut b, place, vec![0.0; samples]);
+        list(place, vec![0.0; samples]);
     }
     let squares = page.side.div_ceil(SQUARE);
-    list(&mut b, H_GUST_AT, vec![0.0; squares * squares * GUST]);
-    list(&mut b, H_LEAF_AT, vec![0.0; page.count * LEAF]);
-    list(&mut b, H_ACTIVE_AT, vec![0.0; page.count]);
-    b
+    list(H_GUST_AT, vec![0.0; squares * squares * GUST]);
 }
 
 /// The height of a dome at a way from its middle, or no number past its edge.
@@ -154,6 +187,7 @@ fn only(page: &Page, place: V3) -> Vec<f32> {
             stones: page.stones.clone(),
             domes: page.domes,
             crowns: page.crowns.clone(),
+            laid: vec![],
             ..*page
         }
     });
@@ -857,4 +891,210 @@ fn a_leaf_on_a_full_spot_goes_on_to_the_next_one() {
     }
     assert_eq!(read(&b, 0)[L_STATE], LYING);
     assert_ne!(spot(&b), full, "the leaf lies in the full spot");
+}
+
+#[test]
+fn a_row_holds_the_age_of_its_leaf_only_for_the_shader_that_reads_it() {
+    let mut b = start(&flat());
+    let ages = |b: &[f32]| {
+        let mut rows = Rows::default();
+        rows.reset(b);
+        rows.draw(b, f64::from(b[H_STEP]) / RATE);
+        let (moving, count) = (b[H_MOVING] as usize, b[H_COUNT] as usize);
+        (0..count)
+            .filter(|&leaf| read(b, leaf)[L_STATE] == LYING)
+            .map(|leaf| {
+                let color = &rows.rows[(moving + count) * 10 + (moving + leaf) * 4..][..4];
+                (color[3], read(b, leaf)[L_CHANCE])
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(ages(&b).iter().all(|&(alpha, _)| alpha == 1.0));
+    b[H_AGED] = 1.0;
+    let aged = ages(&b);
+    for &(age, chance) in &aged {
+        let dry = (chance * 17.0).fract() < b[H_DRY];
+        assert!((0.0..=1.0).contains(&age), "a leaf of the age {age}");
+        assert_eq!(age > 0.6, dry, "a leaf of the age {age}");
+    }
+    let dried = aged.iter().filter(|&&(age, _)| age > 0.6).count();
+    assert!(dried * 5 > aged.len(), "{dried} of {} are dry", aged.len());
+}
+
+/// The way that a leaf's upper side looks.
+fn up([x, y, z, w]: Quat) -> V3 {
+    [
+        2.0 * (x * y - w * z),
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * (y * z + w * x),
+    ]
+}
+
+/// A laid leaf on flat ground at a height, that chance colors.
+fn at_rest(x: f32, y: f32, z: f32, loose: f32) -> [f32; LAID] {
+    [x, y, z, 0.0, 0.0, 0.06, -1.0, 0.0, 0.0, loose]
+}
+
+/// A square of a place's leaves, with a spacing of `apart` meters.
+fn square(x: f32, z: f32, side: usize, apart: f32, loose: f32) -> Vec<[f32; LAID]> {
+    (0..side * side)
+        .map(|n| {
+            let (u, v) = ((n % side) as f32, (n / side) as f32);
+            at_rest(x + u * apart, 0.0, z + v * apart, loose)
+        })
+        .collect()
+}
+
+/// Leaves that the page lays, with none that fall.
+fn laid(places: Vec<Vec<[f32; LAID]>>) -> Page {
+    Page {
+        side: 61,
+        size: 12.0,
+        count: 0,
+        crowns: vec![],
+        laid: places,
+        ..flat()
+    }
+}
+
+/// Shows a frame at a step for a camera at a place, and gives the rows at rest that show.
+fn shown(b: &mut [f32], rows: &mut Rows, camera: V3, most: usize) -> Vec<(V3, Quat, f32)> {
+    rows.near(b, camera, 30.0, most);
+    let step = steps(b, b[H_STEP]);
+    rows.draw(b, step / RATE);
+    let from = b[H_MOVING] as usize;
+    (from..from + b[H_USED] as usize)
+        .map(|row| rows.row(row))
+        .filter(|&(_, _, size)| size > 0.0)
+        .collect()
+}
+
+#[test]
+fn laid_leaves_lie_where_the_page_wants_them_from_the_first_frame() {
+    // One leaf lies on a slope, one on another leaf, and one on a wall far over the ground.
+    let mut slope = at_rest(0.0, 0.3, 0.0, 1.0);
+    slope[3] = 0.5;
+    slope[6..9].copy_from_slice(&[0.1, 0.2, 0.3]);
+    let leaves = vec![
+        slope,
+        at_rest(2.0, 0.0, 0.0, 1.0),
+        at_rest(2.0, 0.0, 0.01, 1.0),
+        at_rest(-2.0, 1.5, 0.0, 0.0),
+    ];
+    let mut b = start(&laid(vec![leaves]));
+    assert_eq!(b[H_STEP], 0.0, "no step runs before the start");
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let seen = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 100);
+    let heights: Vec<f32> = seen.iter().map(|(place, ..)| place[1]).collect();
+    assert_eq!(seen.len(), 4);
+    for (height, wanted) in heights.iter().zip([0.302, 0.002, 0.008, 1.502]) {
+        assert!((height - wanted).abs() < 1e-5, "{heights:?}");
+    }
+    assert_eq!(v3(&read(&b, 0), L_COLOR), [0.1, 0.2, 0.3]);
+    // The blade leans against the slope that rises along x.
+    let leans = up(seen[0].1);
+    assert!(leans[0] < -0.3, "{leans:?}");
+    assert_eq!(b[H_ACTIVE], 0.0);
+}
+
+#[test]
+fn a_gust_lifts_loose_laid_leaves_and_leaves_the_fast_ones() {
+    let mut b = start(&laid(vec![
+        square(0.0, 0.0, 12, 0.1, 0.0),
+        square(8.0, 0.0, 12, 0.1, 1.0),
+    ]));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let before = shown(&mut b, &mut rows, [4.0, 1.0, 0.0], 1000);
+    gust(&mut b, 4.0, 30.0);
+    let mut lifted = [0, 0];
+    for _ in 0..120 {
+        motion::step(&mut b);
+        for (leaf, l) in leaves(&b).enumerate() {
+            lifted[leaf / 144] += usize::from(l[L_STATE] == AIR);
+        }
+    }
+    assert_eq!(lifted[0], 0);
+    assert!(lifted[1] > 100, "{lifted:?}");
+    let after = shown(&mut b, &mut rows, [4.0, 1.0, 0.0], 1000);
+    assert_eq!(before[..144], after[..144]);
+}
+
+#[test]
+fn only_a_near_place_has_rows_and_it_lies_as_the_page_laid_it_each_time() {
+    let mut b = start(&laid(vec![
+        square(0.0, 0.0, 10, 0.2, 1.0),
+        square(400.0, 0.0, 6, 0.2, 1.0),
+        square(20.0, 0.0, 5, 0.2, 1.0),
+    ]));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let first = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000);
+    assert_eq!(first.len(), 125);
+    gust(&mut b, 0.0, 40.0);
+    for _ in 0..90 {
+        motion::step(&mut b);
+    }
+    assert!(b[H_ACTIVE] > 0.0);
+    // Far away the camera sees the second place alone, in the rows that the first one gave back.
+    let far = shown(&mut b, &mut rows, [400.0, 1.0, 0.0], 1000);
+    assert_eq!((far.len(), b[H_USED], b[H_ACTIVE]), (36, 36.0, 0.0));
+    let nowhere = shown(&mut b, &mut rows, [200.0, 1.0, 0.0], 1000);
+    assert_eq!((nowhere.len(), b[H_USED]), (0, 0.0));
+    // Back at the start, each leaf lies where the page laid it.
+    assert_eq!(shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000), first);
+}
+
+#[test]
+fn a_place_keeps_its_rows_while_others_come_and_go() {
+    let row = |x: f32, side| square(x, 0.0, side, 0.2, 0.0);
+    let mut b = start(&laid(vec![row(0.0, 3), row(28.0, 4), row(56.0, 5)]));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let place = |b: &[f32], place: usize| b[crate::ground::place_at(b, place) + P_ROW];
+    shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000);
+    assert_eq!((place(&b, 0), place(&b, 1), b[H_USED]), (0.0, 9.0, 25.0));
+    // The first place gives its rows back, the second stays, and the third fits behind it.
+    shown(&mut b, &mut rows, [50.0, 1.0, 0.0], 1000);
+    assert_eq!((place(&b, 1), place(&b, 2), b[H_USED]), (9.0, 25.0, 50.0));
+    // A place that finds no run that is long enough moves the others up.
+    shown(&mut b, &mut rows, [28.0, 1.0, 0.0], 1000);
+    let all = shown(&mut b, &mut rows, [28.0, 1.0, 0.0], 1000);
+    assert_eq!((all.len(), b[H_USED]), (50, 50.0));
+}
+
+#[test]
+fn a_place_shows_no_more_leaves_than_the_preset_allows() {
+    let mut b = start(&laid(vec![square(0.0, 0.0, 10, 0.2, 1.0)]));
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let camera = [0.0, 1.0, 0.0];
+    let few = shown(&mut b, &mut rows, camera, 30);
+    assert_eq!(few.len(), 30);
+    let all = shown(&mut b, &mut rows, camera, 1000);
+    assert_eq!((all.len(), &all[..30]), (100, &few[..]));
+}
+
+#[test]
+fn a_leaf_on_its_face_stands_on_its_edges() {
+    let mut page = laid(vec![square(0.0, 0.0, 12, 0.3, 0.0)]);
+    page.wind = 0.0;
+    let mut b = start(&page);
+    b[H_ARCH] = 0.2;
+    let mut rows = Rows::default();
+    rows.reset(&b);
+    let (face, back): (Vec<_>, Vec<_>) = shown(&mut b, &mut rows, [0.0, 1.0, 0.0], 1000)
+        .into_iter()
+        .partition(|&(_, turn, _)| up(turn)[1] < 0.0);
+    let share = face.len() as f32 / 144.0;
+    assert!((0.25..0.55).contains(&share), "{share}");
+    assert!(
+        face.iter()
+            .all(|(place, ..)| place[1] > 0.003 && place[1] < 0.012)
+    );
+    assert!(
+        back.iter()
+            .all(|(place, ..)| (place[1] - 0.002).abs() < 1e-5)
+    );
 }

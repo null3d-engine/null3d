@@ -4,7 +4,7 @@
 
 use null3d_wind::{RING_SLOTS, SETTINGS_FLOATS, SLOT_FLOATS, Settings, Slot, profile, velocity};
 
-use crate::ground::{Ground, Land, ON_TOP};
+use crate::ground::{Ground, Land, ON_TOP, look, place_at, survey};
 use crate::layout::*;
 use crate::math::*;
 
@@ -75,6 +75,9 @@ const STONE_SLIP: f32 = 0.04;
 /// while it gets anywhere, in meters.
 const STEEP: f32 = 0.8;
 const GETS_DOWN: f32 = 0.002;
+/// How far a leaf on the ground leans, in radians: the least, what chance adds, and what each leaf
+/// under it adds to that.
+const LEAN: [f32; 3] = [0.02, 0.07, 0.08];
 /// How much higher each leaf of a pile lies than the one under it, in meters.
 const PILED: f32 = 0.006;
 /// The height that the top leaf of the deepest pile lies in, counted in leaves.
@@ -83,9 +86,18 @@ pub const DEEPEST: f32 = 6.0;
 /// in meters a second.
 const SLACK: f32 = 0.92;
 const DRAWN_IN: f32 = 0.25;
-/// The color of a dry leaf, in linear shares, and how much of it covers the leaf's own.
-const DRY: V3 = [0.2, 0.105, 0.05];
+/// The share of the leaves that come to rest on their faces, and how much of the way up to its edges
+/// the middle of such a leaf stands.
+const ON_FACE: f32 = 0.4;
+const STANDS: f32 = 0.7;
+/// How high a laid leaf lies over the height that the page gives it, in meters.
+const LAID_RISE: f32 = 0.002;
+/// The colors of the palest and the darkest dry leaf, a tan and an umber in linear shares, and how
+/// much of its own dry color covers a leaf's.
+const DRY: [V3; 2] = [[0.3, 0.185, 0.085], [0.12, 0.068, 0.032]];
 const DRIED: f32 = 0.85;
+/// The age from which a leaf is dry.
+const DRY_AGE: f32 = 0.6;
 
 /// The steps before the first one that scatter the leaves, the calm ones at their end, and the
 /// ordinary steps that follow them.
@@ -173,6 +185,12 @@ impl Air {
     pub fn over_water(&self, x: f32, z: f32) -> [f64; 2] {
         let [along, _, across] = self.wind([x, OVER_WATER, z]);
         [along, across]
+    }
+
+    /// How fast the air goes at the height at which it meets a lying leaf, in meters a second.
+    pub fn near_ground(&self, x: f32, z: f32) -> f32 {
+        let [along, _, across] = self.wind([x, LOW, z]);
+        along.hypot(across) as f32
     }
 
     /// The wind at a place, and how strongly the page's gust blows there.
@@ -344,7 +362,7 @@ pub fn activate(block: &mut [f32], leaf: usize) {
 /// that lies on others leans more.
 pub fn lying_turn(slope: [f32; 2], chance: f32, layer: f32) -> Quat {
     let heading = chance * 97.0;
-    let lean = 0.05 + (0.2 + 0.07 * layer) * (chance * 31.0).fract();
+    let lean = LEAN[0] + (LEAN[1] + LEAN[2] * layer) * (chance * 31.0).fract();
     let way = chance * 61.0;
     let normal = unit([
         -slope[0] + lean * way.cos(),
@@ -354,10 +372,39 @@ pub fn lying_turn(slope: [f32; 2], chance: f32, layer: f32) -> Quat {
     compose(up_to(normal), about([0.0, 1.0, 0.0], heading))
 }
 
-/// The place that a leaf lies in, over the leaves under it.
-fn lying_place(block: &[f32], l: &Leaf, ground: Ground) -> V3 {
-    let y = ground.y + block[H_RISE] + l[L_LAYER] * PILED;
-    [l[L_PLACE], y, l[L_PLACE + 2]]
+/// True for a leaf that comes to rest on its face, where the leaves' shape has a curl to stand on.
+fn on_face(block: &[f32], l: &Leaf) -> bool {
+    block[H_ARCH] > 0.0 && (l[L_CHANCE] * 53.0).fract() < ON_FACE
+}
+
+/// The turn of a leaf that lies on a slope with `layer` leaves under it, on its back or its face.
+fn resting_turn(block: &[f32], l: &Leaf, slope: [f32; 2], layer: f32) -> Quat {
+    let turn = lying_turn(slope, l[L_CHANCE], layer);
+    if on_face(block, l) {
+        compose(turn, about([0.0, 0.0, 1.0], std::f32::consts::PI))
+    } else {
+        turn
+    }
+}
+
+/// The height of a lying leaf's middle over the ground: over the leaves under it, and over its own
+/// edges where it lies on its face.
+fn lying_height(block: &[f32], l: &Leaf) -> f32 {
+    let stands = if on_face(block, l) {
+        STANDS * block[H_ARCH] * l[L_SIZE] * curl(l)
+    } else {
+        0.0
+    };
+    stands + l[L_LAYER] * PILED
+}
+
+/// The pose in which a leaf lies on the ground at its place.
+fn lying_pose(block: &[f32], l: &Leaf, ground: Ground) -> (V3, Quat) {
+    let y = ground.y + block[H_RISE] + lying_height(block, l);
+    (
+        [l[L_PLACE], y, l[L_PLACE + 2]],
+        resting_turn(block, l, ground.slope, l[L_LAYER]),
+    )
 }
 
 /// A leaf's rank from the driest at 0 to the freshest at 1.
@@ -368,7 +415,18 @@ fn dryness(chance: f32) -> f32 {
 /// How strongly a leaf curls, as a share of its shape's own height. The driest leaf curls in full.
 /// The share stays under 1, because the engine picks a row's level by its largest scale.
 pub fn curl(l: &Leaf) -> f32 {
-    1.0 - 0.65 * dryness(l[L_CHANCE])
+    1.0 - 0.8 * dryness(l[L_CHANCE])
+}
+
+/// How old a leaf looks, from 0 for the freshest to 1 for the driest, where `dry` is the share of dry
+/// leaves. Every dry leaf looks older than each of the others.
+pub fn age(l: &Leaf, dry: f32) -> f32 {
+    let rank = dryness(l[L_CHANCE]);
+    if rank < dry {
+        1.0 - (1.0 - DRY_AGE) * rank / dry
+    } else {
+        DRY_AGE * (1.0 - rank) / (1.0 - dry)
+    }
 }
 
 /// The wind that a leaf withstands while it slides, in meters a second.
@@ -376,9 +434,33 @@ fn friction(l: &Leaf) -> f32 {
     1.4 + 2.6 * (l[L_CHANCE] * 23.0).fract().powi(2)
 }
 
-/// The wind over the ordinary one that lifts a lying leaf, in meters a second.
-fn hold(chance: f32) -> f32 {
-    LOOSE_GRIP + FIRM_GRIP * (chance * 41.0).fract()
+/// The wind over the ordinary one that lifts a lying leaf, in meters a second. It is infinite for
+/// one that lies fast.
+fn hold(chance: f32, loose: f32) -> f32 {
+    (LOOSE_GRIP + FIRM_GRIP * (chance * 41.0).fract()) / loose
+}
+
+/// A color of a list, picked by `pick` and darkened by the shade `shade`, both from 0 to 1, for a
+/// leaf with the random number `own`. It is brown for a dry leaf.
+fn tint(block: &[f32], [first, count]: [f32; 2], [pick, shade]: [f32; 2], own: f32) -> V3 {
+    let color = block[H_COLOR_AT] as usize + (first as usize + (pick * count) as usize) * COLOR;
+    let shade = block[H_SHADE] + (block[H_SHADE + 1] - block[H_SHADE]) * shade;
+    let dried = if dryness(own) < block[H_DRY] {
+        DRIED
+    } else {
+        0.0
+    };
+    let dark = (own * 29.0).fract();
+    std::array::from_fn(|n| {
+        let fresh = block[color + n];
+        let dry = DRY[0][n] + (DRY[1][n] - DRY[0][n]) * dark;
+        (fresh + (dry - fresh) * dried) * shade
+    })
+}
+
+/// A leaf's length from the least to the greatest, by a random number.
+fn length(block: &[f32], chance: f32) -> f32 {
+    block[H_SIZE] + (block[H_SIZE + 1] - block[H_SIZE]) * chance
 }
 
 /// Makes a leaf at the height of its crown, a step before it sets off.
@@ -403,8 +485,6 @@ pub fn born(block: &[f32], leaf: usize, step: f32) -> Leaf {
         c[1] + c[3] * 0.6 * (chance(4) - 0.6),
         c[2] + way.sin() * away,
     ];
-    let color = block[H_COLOR_AT] as usize + (c[4] as usize + (chance(5) * c[5]) as usize) * COLOR;
-    let shade = block[H_SHADE] + (block[H_SHADE + 1] - block[H_SHADE]) * chance(6);
     let own = chance(7);
     let turned = unit_turn(std::array::from_fn(|n| chance(8 + n as u32) - 0.5));
     let mut l = [0.0; LEAF];
@@ -412,16 +492,10 @@ pub fn born(block: &[f32], leaf: usize, step: f32) -> Leaf {
     set(&mut l, L_LAST_PLACE, place);
     set(&mut l, L_TURN, turned);
     set(&mut l, L_LAST_TURN, turned);
-    l[L_SIZE] = block[H_SIZE] + (block[H_SIZE + 1] - block[H_SIZE]) * chance(12);
-    let dried = if dryness(own) < block[H_DRY] {
-        DRIED
-    } else {
-        0.0
-    };
-    for n in 0..COLOR {
-        let fresh = block[color + n];
-        l[L_COLOR + n] = (fresh + (DRY[n] - fresh) * dried) * shade;
-    }
+    l[L_SIZE] = length(block, chance(12));
+    let color = tint(block, [c[4], c[5]], [chance(5), chance(6)], own);
+    set(&mut l, L_COLOR, color);
+    l[L_LOOSE] = 1.0;
     l[L_CHANCE] = own;
     l[L_BIRTH] = step;
     enter(&mut l, AIR, step);
@@ -435,6 +509,8 @@ fn settle(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32) {
     lay_down(block, leaf, l);
     set(l, L_SPEED, [0.0; 3]);
     l[L_GRIP] = air.ordinary();
+    let least = place_at(block, l[L_HOME] as usize) + P_GRIP;
+    block[least] = block[least].min(l[L_GRIP]);
     let fits = l[L_LAYER] <= DEEPEST;
     enter(l, if fits { SETTLE } else { SINK }, step);
 }
@@ -511,8 +587,7 @@ pub fn advance(block: &mut [f32], air: &Air, leaf: usize, step: f32, force: f32)
         let ground = Land::new(block).floor([x, y, z], ON_TOP);
         let done = l[L_SINCE] + SETTLE_STEPS;
         if let Some(ground) = ground {
-            let place = lying_place(block, &l, ground);
-            let lies = lying_turn(ground.slope, l[L_CHANCE], l[L_LAYER]);
+            let (place, lies) = lying_pose(block, &l, ground);
             if step >= done {
                 // The last step before the leaf lies still keeps the pose that it lies in.
                 set(&mut l, L_PLACE, place);
@@ -706,11 +781,9 @@ fn slide(block: &mut [f32], air: &Air, leaf: usize, l: &mut Leaf, step: f32, for
         l[L_TRIES] += 1.0;
     }
     // A sliding leaf keeps low, and turns with the way it goes.
-    let rolls = lying_turn(
-        next.map_or([0.0; 2], |next| next.slope),
-        l[L_CHANCE] + speed * 0.02 * (step * 0.7).sin(),
-        0.0,
-    );
+    let sways = about([0.0, 1.0, 0.0], speed * 1.94 * (step * 0.7).sin());
+    let slope = next.map_or([0.0; 2], |next| next.slope);
+    let rolls = compose(sways, resting_turn(block, l, slope, 0.0));
     let turned = turn_between(quat(l, L_TURN), rolls, 0.25);
     set(l, L_TURN, turned);
 }
@@ -821,8 +894,10 @@ fn float(block: &mut [f32], air: &Air, l: &mut Leaf, step: f32, t: f64) {
     }
 }
 
-/// Wakes the lying leaves that the wind can lift, a share of them in each step.
-fn wake(block: &mut [f32], air: &Air, step: f32) {
+/// Wakes the lying leaves of a place that the wind can lift, a share of them in each step. While no
+/// wind there is strong enough for the loosest one, it looks at no leaf.
+fn wake(block: &mut [f32], air: &Air, step: f32, place: usize) {
+    let own = place_at(block, place);
     let turn = (step as i64).rem_euclid(TURNS as i64) as usize;
     let side = squares(block);
     let gusts = block[H_GUST_AT] as usize;
@@ -838,10 +913,19 @@ fn wake(block: &mut [f32], air: &Air, step: f32) {
         block[at] = wind[0] as f32;
         block[at + 1] = wind[2] as f32;
         block[at + 3] = burst as f32;
+        let over = block[at].hypot(block[at + 1]) - block[own + P_GRIP];
+        if over.max(block[at + 3]) > block[own + P_LEAST] {
+            block[own + P_STIRS] = step;
+        }
+    }
+    if step - block[own + P_STIRS] >= TURNS as f32 {
+        return;
     }
     let room = block[H_MOVING];
     let mut woken = 0;
-    for leaf in (turn..block[H_COUNT] as usize).step_by(TURNS) {
+    let first = block[own + P_FIRST] as usize;
+    let end = first + block[own + P_COUNT] as usize;
+    for leaf in (first + turn..end).step_by(TURNS) {
         let at = leaf_at(block, leaf);
         if block[at + L_STATE] != LYING {
             continue;
@@ -860,7 +944,7 @@ fn wake(block: &mut [f32], air: &Air, step: f32) {
         // Litter gives way to a wind that beats the one it settled in, or to a sudden gust.
         let lifts = |open: f32| {
             let over = wx.hypot(wz) * open - block[at + L_GRIP];
-            over.max(block[gust + 3] * open) > hold(block[at + L_CHANCE])
+            over.max(block[gust + 3] * open) > hold(block[at + L_CHANCE], block[at + L_LOOSE])
         };
         if !lifts(open) {
             continue;
@@ -901,7 +985,10 @@ fn covered(block: &[f32], l: &Leaf) -> bool {
 /// the ground stays covered. It frees a leaf for the next ones where few are left: first one that
 /// lies under others in a full spot, then the one that has lain longest.
 fn supply(block: &mut [f32], step: f32) {
-    let count = block[H_COUNT] as usize;
+    let count = block[H_OWN] as usize;
+    if count == 0 {
+        return;
+    }
     let leaves = block[H_LEAF_AT] as usize;
     let state = |block: &[f32], leaf: usize| block[leaves + leaf * LEAF + L_STATE];
     let mut spare = (0..count)
@@ -963,6 +1050,8 @@ pub fn move_all(block: &mut [f32], air: &Air, step: f32, force: f32) {
     let mut kept = 0;
     for n in 0..block[H_ACTIVE] as usize {
         let leaf = block[list + n];
+        let home = block[leaf_at(block, leaf as usize) + L_HOME];
+        look(block, home as usize);
         advance(block, air, leaf as usize, step, force);
         let state = block[leaf_at(block, leaf as usize) + L_STATE];
         if state != LYING && state != FREE {
@@ -989,11 +1078,8 @@ pub fn drawn_size(l: &Leaf, at: f32) -> f32 {
 
 /// The pose that a leaf on its way to rest will lie in.
 pub fn rest(block: &[f32], l: &Leaf) -> Option<(V3, Quat)> {
-    let ground = Land::new(block).floor(v3(l, L_PLACE), ON_TOP)?;
-    Some((
-        lying_place(block, l, ground),
-        lying_turn(ground.slope, l[L_CHANCE], l[L_LAYER]),
-    ))
+    let ground = Land::of(block, l[L_HOME] as usize).floor(v3(l, L_PLACE), ON_TOP)?;
+    Some(lying_pose(block, l, ground))
 }
 
 /// The steps from the sketch's start to a step of the round.
@@ -1013,6 +1099,10 @@ fn turn_over(block: &mut [f32]) {
         let at = leaf_at(block, leaf);
         block[at + L_SINCE] -= ROUND;
         block[at + L_BIRTH] -= ROUND;
+    }
+    for place in 0..block[H_PLACES] as usize {
+        let at = place_at(block, place) + P_STIRS;
+        block[at] -= ROUND;
     }
 }
 
@@ -1034,18 +1124,136 @@ pub fn step(block: &mut [f32]) {
         return;
     }
     move_all(block, &air, step, 1.0);
-    wake(block, &air, step);
-    supply(block, step);
+    for place in 0..block[H_PLACES] as usize {
+        if block[place_at(block, place) + P_IN_USE] > 0.0 {
+            look(block, place);
+            wake(block, &air, step, place);
+        }
+    }
+    if block[H_OWN] > 0.0 {
+        look(block, 0);
+        supply(block, step);
+    }
 }
 
-/// Scatters most of the leaves close over the ground around their crowns, long before the start.
+/// Works out the leaf that the page lays at a place of its list, with no height of a pile yet.
+fn laid(block: &[f32], leaf: usize, step: f32) -> (Leaf, Ground) {
+    let from = block[H_LAID_AT] as usize + (leaf - block[H_OWN] as usize) * LAID;
+    let given: [f32; LAID] = std::array::from_fn(|n| block[from + n]);
+    let [x, y, z, along, across, size, red, green, blue, loose] = given;
+    let chance = |n: u32| random(block[H_SEED] as u32 ^ 0x61, leaf as u32, n);
+    let own = chance(0);
+    let colors = [block[H_LAID_COLORS], block[H_LAID_COLORS + 1]];
+    let color = if red < 0.0 {
+        tint(block, colors, [chance(1), chance(2)], own)
+    } else {
+        [red, green, blue]
+    };
+    let mut l = [0.0; LEAF];
+    set(&mut l, L_PLACE, [x, y, z]);
+    set(&mut l, L_COLOR, color);
+    l[L_SIZE] = if size > 0.0 {
+        size
+    } else {
+        length(block, chance(3))
+    };
+    l[L_CHANCE] = own;
+    l[L_LOOSE] = loose;
+    l[L_BIRTH] = step - GROW_STEPS;
+    let slope = [along, across];
+    (l, Ground { y, slope })
+}
+
+/// Lays a place's leaves where the page wants them, at most `most` of them. The page's list is in an
+/// order of chance, so the first ones are spread over the whole place.
+pub fn lay_place(block: &mut [f32], place: usize, most: usize) {
+    look(block, place);
+    let at = place_at(block, place);
+    let step = block[H_STEP];
+    let samples = (block[H_SIDE] as usize).pow(2);
+    let gusts = squares(block).pow(2) * GUST;
+    for (map, floats) in [
+        (H_FILL_AT, samples),
+        (H_HEAD_AT, samples),
+        (H_GUST_AT, gusts),
+    ] {
+        let from = block[map] as usize;
+        block[from..from + floats].fill(0.0);
+    }
+    let grip = Air::at(block, steps(block, step) / RATE).ordinary();
+    let first = block[at + P_FIRST] as usize;
+    let count = block[at + P_COUNT] as usize;
+    let shown = count.min(most);
+    let mut least = f32::MAX;
+    for leaf in first..first + count {
+        let (mut l, ground) = laid(block, leaf, step);
+        l[L_HOME] = place as f32;
+        l[L_GRIP] = grip;
+        if leaf < first + shown {
+            lay_down(block, leaf, &mut l);
+            l[L_LAYER] = l[L_LAYER].min(DEEPEST);
+            let turn = resting_turn(block, &l, ground.slope, l[L_LAYER]);
+            l[L_PLACE + 1] += LAID_RISE + lying_height(block, &l);
+            set(&mut l, L_TURN, turn);
+            enter(&mut l, LYING, step);
+            least = least.min(hold(l[L_CHANCE], l[L_LOOSE]));
+        }
+        write(block, leaf, &l);
+    }
+    for (n, value) in [
+        (P_IN_USE, 1.0),
+        (P_ROWS, shown as f32),
+        (P_LEAST, least),
+        (P_GRIP, grip),
+        (P_STIRS, -ROUND),
+    ] {
+        block[at + n] = value;
+    }
+}
+
+/// Takes a place's leaves out of use.
+pub fn clear_place(block: &mut [f32], place: usize) {
+    let at = place_at(block, place);
+    block[at + P_IN_USE] = 0.0;
+    let first = block[at + P_FIRST] as usize;
+    let own = first..first + block[at + P_COUNT] as usize;
+    let list = block[H_ACTIVE_AT] as usize;
+    let mut kept = 0;
+    for n in 0..block[H_ACTIVE] as usize {
+        let leaf = block[list + n];
+        if !own.contains(&(leaf as usize)) {
+            block[list + kept] = leaf;
+            kept += 1;
+        }
+    }
+    block[H_ACTIVE] = kept as f32;
+    for leaf in own {
+        let state = leaf_at(block, leaf) + L_STATE;
+        block[state] = FREE;
+    }
+}
+
+/// Scatters most of the crowns' leaves close over the ground around them, long before the start.
+/// Without crowns there is nothing to scatter, so the block is ready at once.
 pub fn begin(block: &mut [f32]) {
-    crate::ground::survey(block);
+    for place in 0..block[H_PLACES] as usize {
+        look(block, place);
+        survey(block);
+        let at = place_at(block, place);
+        block[at + P_LEAST] = LOOSE_GRIP;
+        block[at + P_GRIP] = f32::MAX;
+        block[at + P_STIRS] = -ROUND;
+    }
+    block[H_ACTIVE] = 0.0;
+    if block[H_OWN] == 0.0 {
+        block[H_STEP] = block[H_FIRST];
+        return;
+    }
+    look(block, 0);
     let step = block[H_FIRST] - SCATTER_STEPS - WARM_STEPS;
     block[H_STEP] = step;
-    block[H_ACTIVE] = 0.0;
     let seed = block[H_SEED] as u32;
-    let count = block[H_COUNT] as usize;
+    let count = block[H_OWN] as usize;
     for leaf in 0..(count as f32 * SCATTERED) as usize {
         let mut l = born(block, leaf, step);
         let crown = crown_of(block, l[L_PLACE], l[L_PLACE + 2]);
