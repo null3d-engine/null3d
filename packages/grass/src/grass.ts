@@ -19,6 +19,11 @@ import grassShader from './grass.wgsl';
 import bladesShader from './grass-blades.wgsl';
 import { unitAt } from './hash';
 
+declare const __NULL3D_DEV__: boolean | undefined;
+
+/** True in development builds, and whenever no bundler has defined the constant. */
+const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
+
 /** The share of the High count that each preset draws. */
 const PRESET_SHARE: Record<QualityPreset, number> = {
 	low: 0.35,
@@ -623,11 +628,28 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 	// the frame before's, so a moving camera's cull lags one frame, and the tile's radius covers
 	// the hill that the lag moves past the view's edge.
 	const world = new Float64Array(16);
+	// The camera that the blade list follows, until the page destroys it. The list then keeps the
+	// last view that it was given.
+	let followed = options.camera;
+	const readCamera = (camera: PerspectiveCamera): boolean => {
+		try {
+			camera.getWorldMatrix(world);
+			return true;
+		} catch (error) {
+			if ((error as { code?: string }).code !== 'E1101') throw error;
+			followed = undefined;
+			if (DEV)
+				console.warn(
+					'null3D grass: the camera that createGrass() got was destroyed. The grass keeps the last view that it had, so it may miss from other views. Keep that camera, and move it, for as long as the grass draws.',
+				);
+			return false;
+		}
+	};
 	const followCamera = (camera: PerspectiveCamera, { pass, values }: GradedPass): void => {
+		if (!readCamera(camera)) return;
 		const tanY = Math.tan((camera.fov * Math.PI) / 360);
 		const view = ctx.engine.viewport;
 		const aspect = view.width / Math.max(1, view.height);
-		camera.getWorldMatrix(world);
 		values[0] = world[12] as number;
 		values[1] = world[13] as number;
 		values[2] = world[14] as number;
@@ -660,7 +682,6 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 		const capacity = rows.length;
 		capacities.push(capacity);
 		if (compute) {
-			const { camera } = options;
 			const draw = await ctx.scene.addComputeInstances(
 				defineFeature({
 					name: `grass-blades-${shape}`,
@@ -670,10 +691,10 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 					views: ['main'],
 					// The engine asks this once before each frame, so the blade list follows the camera
 					// with no call from the page.
-					...(camera && {
+					...(options.camera && {
 						ready: () => {
 							const filled = passes[shape];
-							if (filled) followCamera(camera, filled);
+							if (filled && followed) followCamera(followed, filled);
 							return true;
 						},
 					}),

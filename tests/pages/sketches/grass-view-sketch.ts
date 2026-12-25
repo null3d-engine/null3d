@@ -13,6 +13,9 @@
 // the field's middle and looks toward the top of the picture. The page gives no wind, so it makes no
 // call for the grass in a frame, and the picture shows which tufts the blade list still holds.
 //
+// ?camera=gone destroys the camera that the grass follows after a few frames of `above`. The grass
+// then keeps the last view, and the page draws on.
+//
 // ?look=near holds the camera a hand's width from the blades, under a sun from the side.
 import { defineSketch } from '@null3d/engine';
 import { createGrass } from '@null3d/grass';
@@ -29,6 +32,11 @@ const TURN = (Number(params.get('turn') ?? 0) * Math.PI) / 2 + ASKEW;
 /** The height of the camera's eye, and how far below it the camera looks a meter ahead. */
 const EYE = COVER ? 1.2 : 0.9;
 const DIP = COVER ? 0.15 : 0;
+
+/** The frames that ran before the page destroys the camera, so the grass has seen its view. */
+const FRAMES_WITH_CAMERA = 4;
+/** The frames that ran. */
+let frames = 0;
 
 export default defineSketch(async (ctx) => {
 	const { scene, post } = ctx;
@@ -67,4 +75,10 @@ export default defineSketch(async (ctx) => {
 		camera,
 		compute: params.get('cull') !== 'views',
 	});
+	if (params.get('camera') !== 'gone') return;
+	return {
+		onUpdate() {
+			if (frames++ === FRAMES_WITH_CAMERA) camera.destroy();
+		},
+	};
 });
