@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: The occlusion map keeps direct light out of cracks, by the cosine test of Uncharted 4, which fades where the light runs almost along the surface. It adds no texture read and no material option.
+Summary: The occlusion map keeps direct light out of cracks. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. A shallow dip takes the full sun. It adds no texture read and no material option.
 
 ## Question
 
@@ -16,48 +16,58 @@ Sunlit stone looks flat in null3D. How should a surface keep its cracks dark in 
 
 ## Cracks in direct light
 
+### What an occlusion value says of the sun
+
+The occlusion is the share of the sky that a point sees. Read as a long gap `k` times as deep as it is wide, the middle of its floor sees `1 / sqrt(1 + 4 k²)` of the sky.
+
+| Depth over width | Occlusion at the floor | What the floor sees of the sun |
+| --- | --- | --- |
+| 0 | 1 | The whole disc |
+| 0.25 | 0.89 | The whole disc, except from a sun near the horizon |
+| 0.44 | 0.75 | The rule's upper end: the full light |
+| 0.5 | 0.71 | The whole disc for most of the day. The gap's sides turn from a low sun by their normals |
+| 0.87 | 0.5 | The disc only where the sun stands high or shines along the gap. |
+| 1 | 0.45 | The disc for less of the day |
+| 1.6 | 0.3 | The rule's lower end: hardly ever the disc |
+| 2 | 0.24 | None of the disc. The light has bounced off the gap's upper walls |
+
+How the data was produced: by hand from the formula of the gap.
+
+A hidden floor still gets the light that its lit upper walls send on. Dry stone and mortar send back about a third, so the light ends at 0.3 and not at 0. Without that bounce, the joints of a sunlit wall look like soot.
+
 ### Data
 
-Each factor multiplies the light of one lamp. `c` is the cosine between the normal and the light, and `o` is the occlusion.
+Each number is the share of the sun's light that a scanned surface of the island keeps: the mean, and the mean of its darkest tenth. The map is read at an eighth of its width, as the paving a few meters from the camera reads it. `c` is the cosine between the normal and the light.
 
-| Measure | Uncharted 4: `saturate(c + 2 o² - 1)` | Call of Duty: WWII: `saturate(c / sqrt(1 - o))²` |
-| --- | --- | --- |
-| Factor at `o` = 1 | 1 | 1, with a guard against a divide by zero |
-| Factor at `o` = 0.5, light straight above | 0.5 | 1 |
-| Factor at `o` = 0.5, light at 60 degrees from the normal | 0 | 0.5 |
-| Factor at `o` = 0.8, light at 60 degrees from the normal | 0.78 | 1 |
-| Work for each surface | One multiply and one add | A square root and a divide |
-| Work for each light | One add and one multiply | Two multiplies |
+| Rule | Paving, `c` = 0.8 | Paving, `c` = 0.2 | Rubble wall, `c` = 0.5 |
+| --- | --- | --- | --- |
+| Uncharted 4, `saturate(c + 2 o² - 1)`, with a floor of `o (1 - c)²` | 0.75, 0.40 | 0.44, 0.35 | 0.47, 0.10 |
+| By depth, from 0.42 to 0.64 | 0.97, 0.72 | 0.97, 0.72 | 0.85, 0.31 |
+| By depth, from 0.5 to 0.7 | 0.89, 0.42 | 0.89, 0.42 | 0.76, 0.30 |
+| By depth, from 0.3 to 0.75 | 0.93, 0.70 | 0.93, 0.70 | 0.84, 0.40 |
 
-How the data was produced: by hand from the two formulas.
+How the data was produced: a script that decodes the occlusion of the island's scans and applies each rule to every texel. The rules by depth end at 0.3.
 
 ### Decision
 
-The form of Uncharted 4, with a floor for a low light. At midday the sun stands high, and the other form then leaves every crack in the ground fully lit. That is the fault that this work corrects.
+The rule by depth, `mix(0.3, 1, smoothstep(0.3, 0.75, o))`.
 
-Both forms take nearly all of a low sun from a surface whose map is only a little dark. On the island's paved square, the patches of the setting sun disappeared. So the factor never falls below `o (1 - c)²`:
+- **Open tops keep the sun at each hour.** The tops of the paving hold 0.75 to 0.81 in the map. A rule by the light's angle took 40% of a low sun's light from the paved square, tops and all. The map holds no direction, so it cannot say which tops a low sun reaches.
+- **Deep cracks stay dark at each hour.** The joints of the paving hold about 0.45 to 0.6, inside the ramp.
+- **The ramp is wide.** A steep one, from 0.42 to 0.64, cut the creek's fallen leaves into dark patches with hard edges. Their map holds broad, shallow shade.
+- **It is cheaper.** The rule runs once for each surface. A rule by angle runs for each light.
+- **The form of Call of Duty: WWII, `saturate(c / sqrt(1 - o))²`, was rejected.** It leaves the cracks of the ground fully lit at midday, and it takes a low sun from flat tops.
 
-| Factor at `o` = 0.68 | `c` = 0.05 | 0.15 | 0.3 | 0.5 | 1 |
-| --- | --- | --- | --- | --- | --- |
-| Without the floor | 0 | 0.07 | 0.22 | 0.42 | 0.92 |
-| With the floor | 0.61 | 0.49 | 0.33 | 0.42 | 0.92 |
+The two ends and the bounce are not taste alone. A change of the lower end says that the sun reaches a deeper floor, a change of the upper end that a shallower dip hides it, and a change of the bounce that the walls are paler or darker than stone.
 
-As the sun climbs from 5 to 25 degrees over paving whose map runs from 0.4 to 0.95, the light on it grows by nearly even steps of 0.013 to 0.017 of the sun's full strength for each 2 degrees. A stronger floor, `saturate(4 o²) saturate(1.5 - 2 c)`, keeps more of a low sun. It also gives a half-open crack nine tenths of the light at `c` = 0.3, where this one gives a quarter. The noon sun meets walls and trunks at that angle, so their cracks would fill with light.
-
-How the data was produced: by calculation from the formulas.
-
-The floor times the cosine stays under 0.15 of the light, so a deep crack still reads as dark. For `o` = 0.5 the lit crack holds between 0.05 and 0.08 of the light over most of that range, so no bright ring shows where the light turns low.
+A map whose open surface is much darker than white puts that whole surface in a crack. The island's scanned soil is one: the median of its map is 0.47, against 0.73 to 0.75 for paving and asphalt, and the soil lost a quarter to a third of the midday sun. Such a map needs a scale of its own, and the materials guide says how.
 
 - The shade comes from the surface's own occlusion alone. Ambient occlusion on the screen stays out of it. It holds the shade of shapes that the shadow maps already see.
 - A surface with `occlusionByMinimum` set takes no shade in direct light, for the same reason.
 - The clear coat keeps its full light, since lacquer fills the cracks. Light that comes through a surface from behind keeps its full strength too.
 
-### Look
-
-On the island's paved square at midday, the joints between the setts are dark and the tops stay bright, where the paving was one flat gray. At golden hour the long streaks of low sun on the paving are softer, and they still show. Pits in the limestone of the fountain and joints in the walls show at both hours.
-
 ## Consequences
 
-- `crack_light` in `lighting.wgsl` gives the factor, and `PbrMaterial` holds the openness for every light.
+- `crack_light` in `lighting.wgsl` gives the share, and `PbrMaterial` holds it for every light.
 - Each picture with an occlusion map and a direct light changes.
 - The materials guide has a section on cracks in direct light. The custom material guide, the porting guides and the skills say the same.

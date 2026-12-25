@@ -2163,14 +2163,8 @@ fn direct_light_takes_the_shade_of_cracks_at_both_precisions() {
     // The library's page runs the full-precision copy alone, so this check holds the half copy to
     // the same factor.
     for (name, factor) in [
-        (
-            "lighting",
-            "n_dot_l * crack_light(m.openness, n_dot_l) * light",
-        ),
-        (
-            "half",
-            "n_dot_l * f16(crack_light(m.openness, f32(n_dot_l))) * half_color(light)",
-        ),
+        ("lighting", "n_dot_l * m.openness * light"),
+        ("half", "n_dot_l * f16(m.openness) * half_color(light)"),
     ] {
         let module = library_module(name);
         let direct = function_text(&module, "direct_light");

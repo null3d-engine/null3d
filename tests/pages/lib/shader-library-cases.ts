@@ -611,8 +611,7 @@ function pbrMaterial(base: V3, metalness: number, roughness: number, kernel: num
 	};
 }
 /** `null3d::lighting::crack_light`. */
-const crackLight = (openness: number, cosine: number) =>
-	Math.max(saturate(cosine + 2 * openness ** 2 - 1), openness * (1 - cosine) ** 2);
+const crackLight = (openness: number) => 0.3 + 0.7 * smooth(0.3, 0.75, openness);
 /** The material that the test shader's cases build from the first two texels. */
 const materialOf = (i: Inputs) => {
 	const [r, g, b, metalness] = i.f(0);
@@ -1225,7 +1224,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				xyz(i.f(k)),
 			);
 			const cosine = saturate(dot(normal!, toLight!));
-			const irradiance = scale(light!, cosine * crackLight(i.f(6)[3], cosine));
+			const irradiance = scale(light!, cosine * i.f(6)[3]);
 			const brdf = brdfGgx(toLight!, toView!, normal!, m.blended, m.grazing, m.roughness);
 			const vDotH = saturate(dot(toView!, halfVector(toLight!, toView!)));
 			const fresnel = fSchlick(m.specular, m.grazing, vDotH);
@@ -2525,12 +2524,12 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	},
 	{
 		name: 'lighting::crack_light',
-		// From a closed crack to a plain surface, under a light along it, low, slanted and above.
+		// From a closed crack, through the depths where the sun's disc comes into view, to a plain surface.
 		cases: () =>
-			[0, 0.3, 0.5, 0.7, 0.9, 1].flatMap((openness) =>
-				[0, 0.1, 0.3, 0.6, 1].map((cosine) => new Inputs().setF(0, [openness, cosine])),
+			[0, 0.2, 0.3, 0.35, 0.45, 0.5, 0.6, 0.7, 0.75, 0.9, 1].map((openness) =>
+				new Inputs().setF(0, [openness]),
 			),
-		expected: (i) => scalar(crackLight(i.f(0)[0], i.f(0)[1])),
+		expected: (i) => scalar(crackLight(i.f(0)[0])),
 	},
 ];
 

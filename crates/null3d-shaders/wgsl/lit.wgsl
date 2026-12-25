@@ -133,7 +133,7 @@ enable draw_index;
 // in their WGSL too. Names that only the MAPS builds declare stay free for custom materials, which
 // build without maps.
 #import null3d::lighting::{PbrMaterial, dfg_lut, multiscatter_compensation, pbr_material}
-#import null3d::lighting::{specular_aa_kernel, with_specular}
+#import null3d::lighting::{crack_light, specular_aa_kernel, with_specular}
 #ifdef HALF
 #import null3d::half::{direct_light, indirect_diffuse}
 #else
@@ -2642,11 +2642,11 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     // the direct light takes their shade from the map too. A surface whose occlusion comes from the
     // shapes that shadows and ambient occlusion see has no such cracks.
 #ifdef CUSTOM_OCCLUSION_MINIMUM
-    pbr.openness = select(saturate(s.occlusion), 1.0, s.occlusionByMinimum);
+    pbr.openness = select(crack_light(s.occlusion), 1.0, s.occlusionByMinimum);
 #else ifdef CUSTOM
-    pbr.openness = saturate(s.occlusion);
+    pbr.openness = crack_light(s.occlusion);
 #else ifdef MAPS
-    pbr.openness = saturate(s.occlusion);
+    pbr.openness = crack_light(s.occlusion);
 #endif
     let n_dot_v = saturate(dot(normal, input.viewDirection));
     let dfg = dfg_lut(n_dot_v, pbr.roughness);

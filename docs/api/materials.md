@@ -210,20 +210,22 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 A mortar joint, a crack in stone and the gaps in moss are too small for a shadow map. The `aoMap` holds their shade, so the sun and the lamps read it too.
 
-- A slanted light leaves a shallow crack dark. A light straight above darkens only the deep ones.
-- The effect fades as the light sinks toward the surface. So a low sun still lights the flat tops of paving stones.
+- The deeper a gap is for its width, the darker it gets. In the deepest gaps, about a third of the light still bounces in from its walls, so it never turns black.
+- A dip much less than half as deep as it is wide keeps the full light. Stone tops and gentle hollows therefore stay bright.
+- The effect is the same at each height of the sun.
 - A white texel changes nothing. A surface without an `aoMap` draws the full direct light.
 - `aoMapIntensity` scales the shade of both the ambient and the direct light.
-- It costs a few multiplies and adds for each light, and no texture read of its own.
+- A map that is dark all over takes sunlight from the whole surface, so its open faces should be near white. Divide the map's values by the value of its open faces and cut them off at 1, in the image or in a custom material's `s.occlusion`. A lower `aoMapIntensity` helps too, but it also makes the cracks lighter.
+- It costs a few multiplies and adds for each pixel, no work for each light, and no texture read of its own.
 
 A custom material gets the same shade from [`s.occlusion`](../shaders/surface-functions.md#occlusion-counted-once). The highlight of a clear coat keeps its full light, because the lacquer fills the cracks.
 
 <details>
 <summary>Technical details: the formula</summary>
 
-Each light's cosine is multiplied by a second factor, the larger of two. The first is `saturate(cosine + 2 * occlusion * occlusion - 1)`, which comes from Naughty Dog's work on Uncharted 4. The second is `occlusion * (1 - cosine)²`, which brings the light back where it runs almost along the surface. `crack_light` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds it.
+Each light is multiplied by `mix(0.3, 1, smoothstep(0.3, 0.75, occlusion))`. The occlusion is the share of the sky that a point sees. From the floor of a long gap, that share is about 0.7 where the gap is half as deep as it is wide. It is about 0.3 where the gap is one and a half times as deep as it is wide. Past that depth the floor hardly sees the sun, and only light from the gap's own walls reaches it. `crack_light` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds it.
 
-An area light uses the angle of its middle. Light that passes through a surface from behind takes no such shade.
+Light that passes through a surface from behind takes no such shade.
 
 </details>
 
