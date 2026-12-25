@@ -323,3 +323,10 @@ export const PipelineLost6 = 93;
 export const PipelineLost7 = 94;
 /** How many more such pipelines the thread that draws holds, which found no free place. */
 export const PipelinesLostWaiting = 95;
+/**
+ * The pipelines whose new version has taken over from the old one, as a lit one's does when the
+ * soft edges of the sun's shadow arrive. The thread that draws counts them on its GPU device. A
+ * change starts the accumulation of a still view again, because the same draw list now draws another
+ * picture.
+ */
+export const PipelinesReplaced = 96;

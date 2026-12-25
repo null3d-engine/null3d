@@ -122,8 +122,12 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	bump: { group: 'Materials', downloads: 'with the first material with a bump map' },
 	displacement: {
 		group: 'Materials',
-		downloads:
-			'with the first material with a displacement map, which also loads the builds of parallax',
+		downloads: 'with the first material with a displacement map',
+		untilBuilt: 'Its mesh draws nothing until they are built',
+	},
+	parallax: {
+		group: 'Materials',
+		downloads: 'with the first displacement map whose relief the pixels march through (`parallax`)',
 		untilBuilt: 'Its mesh draws nothing until they are built',
 	},
 	subsurface: {

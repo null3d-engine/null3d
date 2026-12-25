@@ -68,13 +68,14 @@ describe('the shader library test', () => {
 			name,
 			...(defs ?? '').split(',').map((def) => def.trim().replaceAll('"', '')),
 		]);
-		// A module whose WebGL2 build differs carries the engine's WebGL2 def in a GLSL variant of its
-		// own beside the module's WebGPU build: the reflection's rows start at the bottom, and the
+		// Each module has a WebGPU build and a GLSL build. Where the two differ, the GLSL build carries
+		// the engine's WebGL2 def: the reflection's rows start at the bottom, and the
 		// lighting's split-sum table sits in the material table.
 		const split = ['lighting_glsl', 'reflection_glsl'];
-		const expected = [...new Set([...modules, ...split])].sort().map((module) => {
-			const base = module.replace(/_glsl$/, '').toUpperCase();
-			return split.includes(module) ? [module, base, 'WEBGL2'] : [module, base];
+		const expected = [...new Set(modules)].sort().flatMap((module) => {
+			const base = module.toUpperCase();
+			const glsl = `${module}_glsl`;
+			return [[module, base], split.includes(glsl) ? [glsl, base, 'WEBGL2'] : [glsl, base]];
 		});
 		expect(variants).toEqual(expected);
 	});

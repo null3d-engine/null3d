@@ -68,6 +68,8 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     /// The newest frame that the thread that draws drew with every pipeline built, or `u32::MAX`
     /// for the frame being recorded, as when every pipeline is always built.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline took over before the next frame.
+    pub pipelines_replaced: bool,
     /// True when the frames that record next draw, false for frames that load only, whose draws
     /// and dispatches the thread that draws drops.
     pub draws: bool,
@@ -219,6 +221,7 @@ impl<B: FrameBuilder> World<B> {
             lights: Vec::new(),
             shadow_lights: Vec::new(),
             pipelines_built: u32::MAX,
+            pipelines_replaced: false,
             draws: true,
             light_table: None,
             render_scale: RenderScale::FULL,
@@ -410,6 +413,7 @@ impl<B: FrameBuilder> World<B> {
             shadow_lights: &self.shadow_lights,
             light_table: self.light_table.as_ref(),
             pipelines_built: built,
+            pipelines_replaced: self.pipelines_replaced,
             draws: self.draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -561,11 +565,19 @@ impl<B: FrameBuilder> World<B> {
         material + 1
     }
 
-    /// Adds a light-mapped grid as `add_light_mapped` does, whose material takes parallax from a
-    /// displacement map of `size` texels on each side, and turns parallax on. Returns the engine id
-    /// of the material.
+    /// Adds a light-mapped grid as `add_displaced` does, whose material takes parallax from its
+    /// displacement map, and turns parallax on. Returns the engine id of the material.
     pub fn add_parallax(&mut self, size: u32) -> u32 {
-        let material = self.add_light_mapped(size, false, feature::PARALLAX);
+        let material = self.add_displaced(size, feature::PARALLAX);
+        self.renderer.settings_mut().set_parallax(true);
+        material
+    }
+
+    /// Adds a light-mapped grid as `add_light_mapped` does, whose material has the features
+    /// `features` and a displacement map of `size` texels on each side. Returns the engine id of the
+    /// material.
+    pub fn add_displaced(&mut self, size: u32, features: u32) -> u32 {
+        let material = self.add_light_mapped(size, false, features);
         let settings = self.renderer.settings_mut();
         let height = settings.textures_mut().create(map_desc(size)).unwrap();
         settings
@@ -576,7 +588,6 @@ impl<B: FrameBuilder> World<B> {
             .materials_mut()
             .set_displacement_map(material - 1, height, false)
             .unwrap();
-        settings.set_parallax(true);
         material
     }
 

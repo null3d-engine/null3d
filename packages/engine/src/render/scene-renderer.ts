@@ -44,13 +44,25 @@ interface SceneBackend {
 	 * the builds that wait.
 	 */
 	readonly holding: boolean;
+	/**
+	 * True while a new version of what the newest frame drew with builds, in a backend that does not
+	 * hold the frames for it. Read it after `building`.
+	 */
+	readonly replacing?: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/** The pipelines whose new version has taken over from the old one. */
+	readonly replaced: number;
 	/**
 	 * Set while the frames wait for builds: a backend that would skip a draw for a program that has
 	 * not started to build then builds it before the frame draws.
 	 */
 	waitForPrograms?: boolean;
+	/**
+	 * Set beside `waitForPrograms` until a frame has drawn: the frames then also wait for the new
+	 * versions of what they draw with. Later the old versions draw until each new one is there.
+	 */
+	waitForReplacements?: boolean;
 	/**
 	 * Set during a capture's replay, which draws no frame: a backend whose queue steps by the
 	 * frames' replays leaves its state as it was.
@@ -306,7 +318,10 @@ export class FrameReplay {
 			this.complete = false;
 			this.drewWaiting = false;
 		}
+		this.backend.waitForReplacements = !this.complete && !this.drewWaiting;
 		this.backend.compileStep?.();
+		// A view at rest replays no frame, and it must learn of a new version too.
+		Atomics.store(this.slots, Slot.PipelinesReplaced, this.backend.replaced);
 		this.backend.waitForPrograms = !this.complete;
 		this.restOf(frame);
 		// The frames stop waiting only here, before a frame, where the frame loop's read of the
@@ -469,8 +484,10 @@ export class FrameReplay {
 			// that waits does, and not for programs of hidden objects that a queue holds: before a
 			// frame has drawn, those wait for it, and the capture would wait for good.
 			const list = this.captureRange(frame);
-			if (list && !(this.backend.building && this.backend.holding)) return list;
-			if (!list && !this.backend.building) {
+			// It also waits for new versions of the pipelines that the frames draw with.
+			const waits = this.backend.building && (this.backend.holding || !!this.backend.replacing);
+			if (list && !waits) return list;
+			if (!list && !waits) {
 				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
 				if (stopped === 0) stoppedSince = undefined;
 				else {

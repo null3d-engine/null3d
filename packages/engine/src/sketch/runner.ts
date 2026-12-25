@@ -113,6 +113,7 @@ import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers'
 import {
 	type BuildsAsker,
 	type BuildsSender,
+	type DebugShaderLoader,
 	type ImageSender,
 	imagesArrived,
 	type PreloadSender,
@@ -270,6 +271,8 @@ export interface SketchCore {
 	onAskBuilds(handler: BuildsAsker): void;
 	/** Asks the thread that draws to load the shader files of features that the sketch will use. */
 	sendPreload: PreloadSender;
+	/** Has the thread that draws load a debug view's shaders, for development builds. */
+	loadDebugShaders?: DebugShaderLoader;
 	/**
 	 * True when the page asked for the development probe of the two-step pass, whose answers it
 	 * reads from the control block after each frame.
@@ -748,8 +751,8 @@ export async function runPipelined(
 				if (change) await change;
 				continue;
 			}
-			if (sketch.swapping) {
-				await sketch.settledSwap();
+			if (sketch.stepsWait) {
+				await sketch.stepsResume();
 				continue;
 			}
 			const taken = Atomics.load(slots, Slot.FramesTaken);
@@ -931,6 +934,8 @@ export class SketchRunner {
 	private gpuEpoch = 0;
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
+	/** The pipelines that new versions had replaced when the frame loop last read their count. */
+	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
 	private cloudReference = false;
 	/** True once the development probe of the two-step pass asked the core for its answers. */
@@ -1368,6 +1373,12 @@ export class SketchRunner {
 		const host: DebugHost = {
 			showStats: sketch.showStats,
 			probePixel: sketch.probePixel,
+			loadDebugShaders: sketch.loadDebugShaders,
+			failed: (error) => {
+				// Each failed load is an event of its own, so the same message counts again.
+				this.reported.delete(error.message);
+				this.tellFailure(error);
+			},
 			metrics,
 			threads: sketch.threads,
 			sources: {
@@ -1676,14 +1687,53 @@ export class SketchRunner {
 		if (error) throw error;
 	}
 
-	/** True while a scene swap frees the old scene and builds the new one, when no frame steps. */
-	get swapping(): boolean {
-		return this.swappingNow;
+	/**
+	 * True while no frame steps: a scene swap frees the old scene and builds the new one, or the
+	 * thread that draws loads the shaders of a debug view that the first frame shows.
+	 */
+	get stepsWait(): boolean {
+		return (
+			this.swappingNow ||
+			(DEV && this.recorded.frame === 0 && this.debugDraw?.viewLoading !== undefined)
+		);
 	}
 
-	/** Settles when the swap in progress has ended, or at once when none runs. */
-	async settledSwap(): Promise<void> {
+	/** Settles when the wait in progress has ended, or at once when none runs. */
+	async stepsResume(): Promise<void> {
 		await this.swapBarrier;
+		await this.debugViewLoaded();
+	}
+
+	/**
+	 * Settles once a debug view that the sketch asked for shows from the next frame on, or its
+	 * shaders did not load and the view before it stays. A frame that must show the view waits here.
+	 */
+	private async debugViewLoaded(): Promise<void> {
+		while (DEV && this.debugDraw?.viewLoading) await this.debugDraw.viewLoading;
+	}
+
+	/**
+	 * Waits for the debug view that the sketch asked for, for a session whose picture must show it.
+	 * Throws when its shaders did not load, as the picture would show another view.
+	 */
+	private async heldViewLoaded(): Promise<void> {
+		await this.debugViewLoaded();
+		const failed = this.debugDraw?.viewFailed;
+		if (failed) throw failed;
+	}
+
+	/**
+	 * Waits for the debug view that the held frame's own code asked for, which one more frame shows,
+	 * and resolves with true. Throws when the session `drewBefore` that frame, as it then draws no more.
+	 */
+	private async lateViewLoaded(drewBefore: boolean): Promise<boolean> {
+		await this.heldViewLoaded();
+		if (drewBefore)
+			throw new EngineError(
+				'E1451',
+				'the sketch asked for a debug view in the last frame of a session that draws the frame before it too, and the shaders came after both. Ask for the view in an earlier frame.',
+			);
+		return true;
 	}
 
 	/**
@@ -2670,6 +2720,7 @@ export class SketchRunner {
 			Atomics.load(slots, Slot.Running) !== 0
 		)
 			await reached(slots, Slot.FramesTaken, this.recorded.frame);
+		await this.debugViewLoaded();
 		const frame = this.frame(false);
 		if (this.holdsPipelines) Atomics.store(slots, Slot.PipelineHold, frame);
 		Atomics.store(slots, Slot.FramesPublished, frame);
@@ -2690,6 +2741,7 @@ export class SketchRunner {
 		this.channel = undefined;
 		// Before the check below: a runner whose core stopped first still stops hearing add-ons.
 		if (DEV) this.stopAddonNotes?.();
+		if (DEV) this.debugDraw?.end();
 		if (this.core.stopped) return;
 		try {
 			this.callbacks.onDestroy?.();
@@ -3023,6 +3075,7 @@ export class SketchRunner {
 		this.cardThinning = settings.cardThinning;
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
+		this.preloads.setUsable('parallax', settings.parallax);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
 		this.bloomSetting = settings.bloomSize;
 		governor.setBloom(this.bloomOn, this.bloomSetting);
@@ -3492,6 +3545,7 @@ export class SketchRunner {
 			releasePlans();
 			if (tasksPending() > 0) await this.settleTasks();
 			for (let step = 0; step <= steps; step++) {
+				if (DEV && this.debugDraw?.viewMissing) await this.heldViewLoaded();
 				this.clock.holdStep(step, steps, seconds);
 				const now = this.clock.now;
 				// Input and property writes land before the frame at their time, so the frame reads
@@ -3536,7 +3590,10 @@ export class SketchRunner {
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
 			// more frame at the same time draws what they wrote.
-			if (this.wantsSettleFrame(held - first)) {
+			// A view that the held frame's own code asked for shows in the settle frame.
+			let viewed = false;
+			if (DEV && this.debugDraw?.viewMissing) viewed = await this.lateViewLoaded(held !== first);
+			if (this.wantsSettleFrame(held - first, viewed)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
@@ -3587,13 +3644,15 @@ export class SketchRunner {
 	 * that a pass reads from the frame before. A session that drew `earlier` frames before the held
 	 * one needs none: the held frame read what they prepared, and the tasks settled before each of
 	 * them. The thread that draws keeps two frames' lists, and a third would write over the list of
-	 * the first, which creates every GPU object that the others name.
+	 * the first, which creates every GPU object that the others name. `viewed` says that a debug view
+	 * loaded after the held frame.
 	 */
-	private wantsSettleFrame(earlier: number): boolean {
+	private wantsSettleFrame(earlier: number, viewed: boolean): boolean {
 		const { glue } = this.sketch;
 		return (
 			earlier === 0 &&
-			(glue.readsLastFrame() !== 0 ||
+			(viewed ||
+				glue.readsLastFrame() !== 0 ||
 				glue.probesWaiting() !== 0 ||
 				glue.lightImagesWaiting() !== 0 ||
 				tasksPending() > 0)
@@ -3677,6 +3736,7 @@ export class SketchRunner {
 			for (let at = 0; at < frames; at++) {
 				const step = program.steps[at] as number;
 				now += step;
+				if (DEV && this.debugDraw?.viewMissing) await this.heldViewLoaded();
 				this.clock.replayStep(now, step);
 				const start = program.starts[at] as number;
 				const count = program.counts[at] as number;
@@ -3700,7 +3760,10 @@ export class SketchRunner {
 			}
 			held = frame;
 			Atomics.store(slots, Slot.HeldFrom, frame);
-			if (this.wantsSettleFrame(held - first)) {
+			// A view that the held frame's own code asked for shows in the settle frame.
+			let viewed = false;
+			if (DEV && this.debugDraw?.viewMissing) viewed = await this.lateViewLoaded(held !== first);
+			if (this.wantsSettleFrame(held - first, viewed)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.replayStep(now, 0);
 				// The settle frame draws what the recording's last frame prepared, such as a
@@ -4102,6 +4165,11 @@ export class SketchRunner {
 			this.stillEnabled = stillEnabled;
 			glue.setStillEnabled(stillEnabled);
 		}
+		const replaced = Atomics.load(slots, Slot.PipelinesReplaced);
+		if (replaced !== this.replacedPipelines) {
+			this.replacedPipelines = replaced;
+			glue.pipelinesReplaced();
+		}
 		if (DEV && !this.cloudReference && Atomics.load(slots, Slot.CloudReference) !== 0) {
 			this.cloudReference = true;
 			glue.setCloudReference(true);
@@ -4178,7 +4246,10 @@ export class SketchRunner {
 		// The first frame that records after a restart, whether the sketch asked for it between
 		// frames or in this frame's own code, has the new settings, so the thread that draws holds it
 		// until its pipelines are built.
-		if ((this.quality.takeRestart() || restart) && this.holdsPipelines)
+		// A new debug view's shaders load and build with its first frame, and the picture before it
+		// stays on screen until they are there.
+		const viewed = DEV && this.debugDraw?.takeViewChange() === true;
+		if (((this.quality.takeRestart() || restart) && this.holdsPipelines) || viewed)
 			Atomics.store(slots, Slot.PipelineHold, frame);
 		this.core.refresh();
 		this.endPhase(Phase.Record);

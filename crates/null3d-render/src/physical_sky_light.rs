@@ -12,7 +12,7 @@
 use crate::background::Sky;
 use crate::cloud_layers::{EXTINCTION_PER_DENSITY, FARTHEST, FlatClouds};
 use crate::physical_sky::{Air, Atmosphere, BOTTOM_RADIUS, TOP_RADIUS, unit};
-use crate::sky_light::{Sh, Vec3, cloud_fbm, cloud_noise, project, project_coarse};
+use crate::sky_light::{Sh, Vec3, cloud_fbm, cloud_heights, cloud_noise, project, project_coarse};
 
 const PI: f32 = std::f32::consts::PI;
 
@@ -679,8 +679,7 @@ fn clouds(a: &Atmosphere, d: Vec3, sky: Vec3, lit: &Lit, through: Vec3) -> Vec3 
     let evolve = a.time * a.cloud_speed * 300.0;
     let density = (cloud_fbm([uv[0] * 1000.0, uv[1] * 1000.0], evolve) * 0.7 + 0.5).clamp(0.0, 1.0);
     let region = cloud_noise([uv[0] * 300.0, uv[1] * 300.0]) * 0.37 + 0.5;
-    let coverage = (a.cloud_coverage + (region - 0.5) * 0.6).clamp(0.0, 1.0);
-    let threshold = 1.0 - coverage;
+    let (density, threshold) = cloud_heights(density, region, a.cloud_coverage);
     let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * a.cloud_elevation, d[1]);
     let mask = smoothstep(threshold, threshold + 0.3, density) * horizon_fade;
     if mask <= 0.0 {
