@@ -85,7 +85,26 @@ const WAKE = {
 	full: 0.25,
 	riffle: 0.75,
 	current: 0.85,
-	solid: 0.6,
+	solid: 0.5,
+} as const;
+/**
+ * The strands that a wake breaks into, so clear water shows between them: how many stand in each
+ * meter of its width, and the least; the share of them that leave from the stone's two shoulders;
+ * the latest start and the earliest end, as shares of the wake's length; the radius of their foam
+ * from least to most, the reach past it and the step between two marks, in meters; how far a strand
+ * wanders over the wake's half width; and how much the wake of a stone under the water keeps.
+ */
+const STRANDS = {
+	each: 4,
+	least: 2,
+	shoulders: 0.7,
+	starts: 0.3,
+	ends: 0.25,
+	radius: [0.03, 0.1],
+	reach: 0.22,
+	step: 0.14,
+	wander: 0.3,
+	under: 0.45,
 } as const;
 /**
  * The rocks in the current and at the lips, copies of the finished boulders: how far each one's top
@@ -429,7 +448,7 @@ const RAPIDS = {
 	reach: 0.34,
 	near: 0.9,
 	far: 0.35,
-	solid: 0.8,
+	solid: 0.62,
 } as const;
 
 /** The marks of the rapids' foam: a ragged white line at each step, and the tongues below it. */
@@ -502,6 +521,8 @@ export function rocksInCurrent(places: readonly StonePlace[], next: () => number
 /** The foam that breaks round the rocks in the current and trails behind them. */
 export function wakes(rocks: readonly CurrentRock[], next: () => number): Obstacle[] {
 	const marks: Obstacle[] = [];
+	const strand = random(59);
+	const stray = new Noise(61);
 	for (const { x, z, size, wake, crown, sunken } of rocks) {
 		// Where a stone in the stream meets the water's plane, or lies just under it, the water
 		// breaks white around it and in a trail behind it. The stones that line the banks leave the
@@ -529,22 +550,50 @@ export function wakes(rocks: readonly CurrentRock[], next: () => number): Obstac
 					2,
 					Math.round(TRAIL.links * reach * wake * (WAKE.shortest + (1 - WAKE.shortest) * next())),
 				);
+				if (sunken) continue;
+				// The wake's middle line, from the stone's downstream side.
+				const line: { x: number; z: number; angle: number }[] = [];
 				let [px, pz] = [x, z];
 				let angle = Math.atan2(vz, vx) + slant;
 				for (let k = 0; k <= links; k++) {
 					const step = k === 0 ? r + 0.2 : TRAIL.step;
 					px += Math.cos(angle) * step;
 					pz += Math.sin(angle) * step;
+					line.push({ x: px, z: pz, angle });
 					angle += bend;
-					if (sunken) continue;
-					const spread = Math.min(1, 0.4 + 0.15 * k) * (1 - k / (links + 1));
-					marks.push({
-						x: px,
-						z: pz,
-						r: r * TRAIL.width * wake * spread * foamArmFactor(x),
-						strength: TRAIL.near + (TRAIL.far - TRAIL.near) * (k / links),
-						solid: WAKE.solid * Math.max(0, 1 - (1.6 * k) / links),
-					});
+				}
+				const wide = r * TRAIL.width * wake * foamArmFactor(x);
+				const white = top < WATER ? STRANDS.under * (1 - (WATER - top) / SHALLOW) : 1;
+				const count = Math.max(STRANDS.least, Math.round(2 * wide * STRANDS.each * white));
+				const length = links * TRAIL.step;
+				for (let n = 0; n < count; n++) {
+					// Most strands leave from the stone's shoulders, where the water shears past it.
+					const hand = strand() < 0.5 ? -1 : 1;
+					const side =
+						hand * (strand() < STRANDS.shoulders ? 0.55 + 0.45 * strand() : 0.55 * strand());
+					const from = STRANDS.starts * strand();
+					const to = math.lerp(Math.max(STRANDS.ends, from + 0.1), 1, strand() ** 1.6);
+					const radius = math.lerp(STRANDS.radius[0], STRANDS.radius[1], strand());
+					const lane = strand() * 100;
+					for (let along = from * length; along <= to * length; along += STRANDS.step) {
+						const k = Math.min(links - 1, Math.floor(along / TRAIL.step));
+						const a = line[k] as { x: number; z: number; angle: number };
+						const b = line[k + 1] as { x: number; z: number; angle: number };
+						const t = along / TRAIL.step - k;
+						const share = along / length;
+						// The wake starts narrow and widens, and each strand thins toward its own end.
+						const half = wide * Math.min(1, 0.4 + 0.15 * (k + t));
+						const out = half * (side + STRANDS.wander * 2 * stray.value2(along * 1.3, lane));
+						const left = 1 - (share - from) / (to - from);
+						marks.push({
+							x: math.lerp(a.x, b.x, t) - Math.sin(a.angle) * out,
+							z: math.lerp(a.z, b.z, t) + Math.cos(a.angle) * out,
+							r: radius * (0.4 + 0.6 * left),
+							reach: STRANDS.reach,
+							strength: math.lerp(TRAIL.far, TRAIL.near, left),
+							solid: WAKE.solid * left,
+						});
+					}
 				}
 			}
 		}
