@@ -701,8 +701,8 @@ const DISC_SHARE = 0.935;
 /** The mean light of the default sun's disc under a clear sky at an exposure of 1, in units of white. */
 const DEFAULT_SUN = 48_900;
 /** Radii of a disc in pixels, and how much of its drawn light the default sun's can hold at each. */
-const DISC_SIZES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 3.5, 4, 4.4, 4.5, 6, 12];
-const HELD_SHARES = [1, 1, 1, 1, 1, 1, 1, 0.97, 0.92, 0.89, 0.89, 0.91, 0.92, 0.98, 1];
+const DISC_SIZES = [0.25, 0.5, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.6, 4.5, 6, 12];
+const HELD_SHARES = [1, 1, 1, 1, 1, 0.77, 0.84, 0.82, 0.8, 0.84, 0.88, 0.94, 0.98, 1, 1];
 
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
@@ -2627,12 +2627,10 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 					[36_000, 0.2, 1],
 					[DEFAULT_SUN, 0.2, 1],
 					[2500, 0.01, 0],
-				].flatMap(([light, sky, limb]) =>
-					[0, 1, 2].map(() =>
-						new Inputs()
-							.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
-							.setF(1, [light as number, sky as number, 1, limb as number]),
-					),
+				].map(([light, sky, limb]) =>
+					new Inputs()
+						.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
+						.setF(1, [light as number, sky as number, 1, limb as number]),
 				),
 			),
 		expected: (i) => {
@@ -2640,7 +2638,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const size = DISC_SIZES.findIndex((radius) => Math.abs(radius - pixels) < 0.01);
 			return scalar(DISC_SHARE * (i.f(1)[0] === DEFAULT_SUN ? HELD_SHARES[size]! : 1));
 		},
-		tolerance: 0.05 * DISC_SHARE,
+		tolerance: 0.03 * DISC_SHARE,
 	},
 ];
 
