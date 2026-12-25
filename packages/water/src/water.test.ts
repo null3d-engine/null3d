@@ -440,6 +440,7 @@ describe('the view from under the water', () => {
 		let removed = 0;
 		const asked: number[] = [];
 		const waves = [0, 0, 0];
+		let covered = 1;
 		const effects: { uniforms: Record<string, unknown> }[] = [];
 		const set: Record<string, unknown> = {};
 		const water = {
@@ -451,6 +452,7 @@ describe('the view from under the water', () => {
 				out[1] = 0;
 				out[2] = 0;
 				out.set(waves, 3);
+				out[6] = covered;
 			},
 		} as unknown as Water;
 		const camera = {
@@ -498,6 +500,9 @@ describe('the view from under the water', () => {
 			camera: camera as unknown as { fov: number; lensShift: number[] },
 			moveTo(next: number) {
 				height = next;
+			},
+			cover(next: boolean) {
+				covered = next ? 1 : 0;
 			},
 			removed: () => removed,
 		};
@@ -581,6 +586,19 @@ describe('the view from under the water', () => {
 		view.moveTo(1.8);
 		frame();
 		expect(view.effects).toHaveLength(1);
+	});
+
+	it('stays off for a low camera that no water covers, and goes when the camera leaves the water', () => {
+		const beside = viewAt(-2);
+		beside.cover(false);
+		beside.view.update([1, 1, 1], [1, 1, 1]);
+		expect(beside.effects).toHaveLength(0);
+		beside.cover(true);
+		beside.view.update([1, 1, 1], [1, 1, 1]);
+		expect(beside.effects).toHaveLength(1);
+		beside.cover(false);
+		beside.view.update([1, 1, 1], [1, 1, 1]);
+		expect(beside.removed()).toBe(1);
 	});
 
 	it('turns the camera’s axes with it in every frame, and its lens when it zooms', () => {
