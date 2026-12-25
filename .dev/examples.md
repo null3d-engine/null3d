@@ -1182,6 +1182,7 @@ At the low-sun moods, haze can hide the garden under a bright veil. Two settings
 
 - **The fog follows the sky's mean light as the sun drops.** A fog color taken from the sky 3 degrees up, averaged all around, holds the sunset's glow at dusk. The rest of the sky has gone dark by then. The exposure rises to make up for the dark sky. That fog then shows about four times brighter than the sky around it, and hides every shaded surface. So the physical model's fog turns from the horizon's color to the sky's mean color over the sun's last ten degrees of height. The analytic model does the same ([D-143](decisions/D-143-physical-sky.md#fog-follows-the-mean-sky-light)).
 - **The haze is thin.** Creek's stage takes 1.4 of its fog's density in the morning, 1.2 at golden hour and 1.5 at dusk (`haze` in `look.ts`).
+- **The shade under a tree takes its leaves' light.** Creek's baked bounce light (`bounce-light.json`) counts each tree's crown as a cloud of small balls (`crowns.ts`), as open as the drawn crown is from below: 10 percent for the maples, 45 for the pines. Without them, shade under a crown takes the light of the whole blue sky. Only the bake makes the balls. Bake again after a tree moves or changes its color, with the dev server running: `bun tools/bake-grid.ts "https://localhost:5174/examples/?demo=creek&grown&mood=Midday&ui=off" examples/showcase/creek/bounce-light.json`.
 
 The device plans time the Creek with `?grown`, so they measure the finished garden. Their runs are in [tested devices](tested-devices.md).
 
