@@ -230,6 +230,8 @@ export class Presenter {
 	private readonly lastPresented = Float64Array.of(-1);
 	/** The newest frame whose pipelines the presenter reported built to the sketch thread. */
 	private builtFrame = 0;
+	/** The newest frame published as one whose own pipelines are built, for the warm-ups. */
+	private warmFrame = 0;
 	private readonly input: ReusableInput = { frame: 0, background: [0, 0, 0] };
 	private readonly refresh = new RefreshMeter();
 	private readonly pacer: FramePacer;
@@ -455,19 +457,34 @@ export class Presenter {
 
 	/**
 	 * True when a frame may draw. The first call for a frame starts to build the pipelines that its
-	 * list creates, and the frame waits for them until the renderer has drawn a frame with every
-	 * pipeline built. A stale frame never waits, since it draws nothing. Once no pipeline is building,
-	 * the frame's number goes to the sketch thread, whose warm-ups wait for it. A caller that judges
-	 * the frame's staleness itself passes that answer, so that a wake inside the call cannot change it.
+	 * list creates, and the frame waits for those that it draws with until the renderer has drawn a
+	 * frame with them built. A stale frame never waits, since it draws nothing. Once no pipeline is
+	 * building, the frame's number goes to the sketch thread as the newest frame drawn with every
+	 * pipeline built, by which the frame builder knows what to draw again, as a cached shadow map
+	 * whose casters' draws a frame skipped. The warm-ups wait for a second number, which follows the
+	 * first after the first frame is on screen. Until then only the pipelines that the frames wait
+	 * for count for it, so a setup's warm-up waits for what the first frame draws with, and the
+	 * rest build behind that frame. A caller that judges the frame's staleness itself passes that
+	 * answer, so that a wake inside the call cannot change it.
 	 */
 	ready(frame: number, stale = this.deviceStale(frame)): boolean {
 		if (stale) return true;
 		const ready = this.renderer.prepare(frame);
-		if ((this.lastPresented[0] as number) < 0) this.record.markWarmUp(this.renderer.building);
-		if (!this.renderer.building && frameAfter(frame, this.builtFrame)) {
+		const building = this.renderer.building;
+		let waits = building;
+		if ((this.lastPresented[0] as number) < 0) {
+			waits &&= this.renderer.holding;
+			this.record.markWarmUp(waits);
+		}
+		if (!building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
 			Atomics.store(this.slots, Slot.PipelinesBuilt, frame);
 			notifySlot(this.slots, Slot.PipelinesBuilt, this.wake);
+		}
+		if (!waits && frameAfter(frame, this.warmFrame)) {
+			this.warmFrame = frame;
+			Atomics.store(this.slots, Slot.FramePipelinesBuilt, frame);
+			notifySlot(this.slots, Slot.FramePipelinesBuilt, this.wake);
 		}
 		return ready;
 	}

@@ -1441,6 +1441,8 @@ variants.noise_glsl = { defs = ["NOISE"], targets = ["glsl"] }
 # build has the def that says its view's rows start at the bottom, as the engine's WebGL2 builds do.
 variants.reflection = { defs = ["REFLECTION"], targets = ["wgsl"] }
 variants.reflection_glsl = { defs = ["REFLECTION", "WEBGL2"], targets = ["glsl"] }
+variants.relief = { defs = ["RELIEF"], targets = ["wgsl"] }
+variants.relief_glsl = { defs = ["RELIEF"], targets = ["glsl"] }
 variants.sdf = { defs = ["SDF"], targets = ["wgsl"] }
 variants.sdf_glsl = { defs = ["SDF"], targets = ["glsl"] }
 variants.temporal = { defs = ["TEMPORAL"], targets = ["wgsl"] }
@@ -1501,9 +1503,14 @@ bits = ["INSTANCE_INDEX"]
 bits = ["ROW_VALUES"]
 
 # A page downloads the builds of the standard material that move vertices by a displacement map,
-# with their parallax and caster builds, with its first displaced material.
+# with their caster builds, with its first displaced material.
 [first_use.displacement]
-bits = ["DISPLACEMENT", "PARALLAX"]
+bits = ["DISPLACEMENT"]
+
+# A page downloads the parallax builds, which hold the marches through the relief, with its first
+# material that turns parallax on.
+[first_use.parallax]
+bits = ["PARALLAX"]
 
 # A page downloads the builds of the standard material with a bump map with its first bump-mapped
 # material.

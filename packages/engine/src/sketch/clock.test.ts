@@ -39,6 +39,19 @@ describe('FrameClock', () => {
 		expect(step(clock, 2000, 0)).toBe(MAX_STEP_SECONDS);
 	});
 
+	it("counts a slow frame in full in the frames' own time, and a pause not at all", () => {
+		const clock = new FrameClock();
+		step(clock, 0, 0);
+		step(clock, 2000, 0);
+		expect(clock.ms).toBe(250);
+		expect(clock.frameMs).toBe(2000);
+		step(clock, 62_000, 1);
+		step(clock, 62_016, 1);
+		expect(clock.frameMs).toBe(2016);
+		clock.reset();
+		expect(clock.frameMs).toBe(0);
+	});
+
 	it('starts the sketch time at 0 again after a reset, with no time on the next frame', () => {
 		const clock = new FrameClock();
 		step(clock, 1000, 0);

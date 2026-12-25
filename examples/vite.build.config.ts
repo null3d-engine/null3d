@@ -15,7 +15,7 @@ import {
 	servesHttps,
 } from '../tools/lib/dev-https.ts';
 import { samplesServer } from '../tools/lib/samples.ts';
-import { ensureShaderModules } from '../tools/lib/shader-modules.ts';
+import { ensureShaderModules, refuseStaleCompiler } from '../tools/lib/shader-modules.ts';
 import { sourceResolve } from '../tools/lib/source-condition.ts';
 
 const repo = join(import.meta.dirname, '..');
@@ -32,6 +32,7 @@ export default defineConfig(({ command, isPreview }) => {
 	// already holds them.
 	if (!isPreview) {
 		refuseStaleCore(repo);
+		refuseStaleCompiler(repo);
 		// The production build of the showcases compiles only the words that the demos draw with. A
 		// caller that names another list, or names one as empty for a full build, decides for itself.
 		if (existsSync(PERMUTATIONS) && process.env.NULL3D_SHADER_PERMUTATIONS === undefined)

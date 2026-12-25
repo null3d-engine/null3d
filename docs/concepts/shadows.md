@@ -309,12 +309,15 @@ import { defineSketch, type Mesh } from '@null3d/engine';
 
 export default defineSketch(async ({ scene, assets, materials }) => {
   const level = await assets.loadGltf('/models/level.glb');
-  const ground = scene.instantiate(level).find('ground') as Mesh;
+  const copy = scene.instantiate(level, { castShadows: true, receiveShadows: true });
+  const ground = copy.find('ground') as Mesh;
   const file = level.materialValues.find((entry) => entry.name === 'ground');
   if (file && !file.unlit)
     ground.setMaterial(materials.standard({ ...file.values, ...file.maps, shadowSide: 'both' }));
 });
 ```
+
+The copied values leave out what depends on the part. If the ground's mesh has no normals, add `flatShading: true`, and if it has vertex colors, add `vertexColors: true`. [The materials of a model](../api/assets.md#the-materials-of-a-model) lists the rest.
 
 Two limits remain. A thin gray line can show along a sharp fold between two large triangles. Add `doubleSided: true` beside the option to remove almost all of it. And where a triangle leans away from the sun but its smooth normals still face it, the triangle shades itself and looks dark. Use a finer mesh or height field there.
 

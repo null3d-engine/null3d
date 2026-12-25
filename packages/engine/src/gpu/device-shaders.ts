@@ -228,9 +228,17 @@ export class DeviceShaderSet {
 /**
  * The keys among `files`, keys of modules of features that load on first use, whose features
  * `features` all hold: those modules hold only builds that a page with those features may draw.
+ * Every parallax build is a displacement build too, so parallax alone asks for the modules of both,
+ * and not for the builds without parallax.
  */
 export function filesFor(files: readonly string[], features: ReadonlySet<string>): string[] {
-	return files.filter((file) => file.split(FEATURE_JOIN).every((feature) => features.has(feature)));
+	return files.filter((file) => {
+		const needs = file.split(FEATURE_JOIN);
+		return needs.every(
+			(feature) =>
+				features.has(feature) || (feature === 'displacement' && needs.includes('parallax')),
+		);
+	});
 }
 
 /** The key of a module: the key of its features that load on first use, if any, and the fixed bits. */
