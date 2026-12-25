@@ -27,12 +27,14 @@ function fakeContext() {
 	const destroyed: string[] = [];
 	const shaders: { uniforms: Record<string, unknown> }[] = [];
 	const meshes: { mesh: { uvs: Float32Array } }[] = [];
+	/** The textures that the add-on made and has not destroyed. */
+	const textures = new Set<object>();
 	const ctx = {
 		time: { now: 0, dt: 1 / 60 },
 		scene: {
 			createMesh: (options: { mesh: { uvs: Float32Array } }) => {
 				meshes.push(options);
-				return { destroy: () => destroyed.push('mesh') };
+				return { destroy: () => destroyed.push('object') };
 			},
 			createParticleBuffer: async () => {
 				const record: BufferRecord = { values: [], destroyed: false };
@@ -62,7 +64,9 @@ function fakeContext() {
 				};
 			},
 		},
-		geometry: { fromArrays: (arrays: unknown) => arrays },
+		geometry: {
+			fromArrays: (arrays: object) => ({ ...arrays, destroy: () => destroyed.push('mesh') }),
+		},
 		materials: {
 			shader: (options: { uniforms: Record<string, unknown> }) => {
 				shaders.push(options);
@@ -75,9 +79,15 @@ function fakeContext() {
 				};
 			},
 		},
-		textures: { fromData: () => ({ destroy() {} }) },
+		textures: {
+			fromData: () => {
+				const texture = { destroy: () => textures.delete(texture) };
+				textures.add(texture);
+				return texture;
+			},
+		},
 	};
-	return { ctx: ctx as unknown as SketchContext, buffers, destroyed, shaders, meshes };
+	return { ctx: ctx as unknown as SketchContext, buffers, destroyed, shaders, meshes, textures };
 }
 
 /** A creek 5 m wide that falls 16 m off a lip at (2, 3), running along +x. */
@@ -307,10 +317,13 @@ describe('a waterfall’s particle systems', () => {
 		fall.destroy();
 	});
 
-	it('removes its systems, its sheet and its material', async () => {
-		const { buffers, destroyed, fall } = await fallWith();
+	it('removes its systems, and its sheet before the mesh and the material that it draws', async () => {
+		const { buffers, destroyed, textures, fall } = await fallWith();
+		// One picture for the puffs, and one for the drops of every emitter.
+		expect(textures.size).toBe(2);
 		fall.destroy();
+		expect(textures.size).toBe(0);
 		expect(buffers.every((record) => record.destroyed)).toBe(true);
-		expect(destroyed.sort()).toEqual(['material', 'mesh']);
+		expect(destroyed).toEqual(['object', 'mesh', 'material']);
 	});
 });
