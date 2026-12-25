@@ -484,6 +484,8 @@ dotted fringe there.
 
 - The search ran for 5% to 22% of the water's pixels in the Water demo, and for 11% to 16% in the
   Terrain demo. That is 1.3 and 1.6 more reads for each pixel of water on average.
+- Where the bed looks turned from the sun, the light on it takes 4 more, as the sun's side of a stone
+  tells below.
 - No timing on a phone exists yet. A quiet run must time both demos before and after.
 - `tests/image/water-stones.spec.ts` draws round balls under the water, seen from high and from low
   over it. Each band of their color must show once, and no column of a ball may break into parts.
@@ -612,7 +614,11 @@ the seen point. The light also falls with the angle between that ray and the gro
 the change of the ground's place between pixels. The wall now takes 0.3 levels, and the bed the same
 as before. `tests/image/water-caustics-wall.spec.ts` holds the wall under two fifths of the bed.
 
-- It reads no more textures.
+- The change between two pixels also reads as a steep side where one thing ends in front of another,
+  which drew a thin dark line round tiles and stones. So where the bed looks turned from the sun, the
+  shader reads the depth at the four neighbors, and takes the shorter step each way. To leave the light
+  whole there was tried first, and it drew a light line round a ball instead.
+- Elsewhere it reads no more textures.
 - With `bed: 'shape'` the surface does not know what stands on the bed, so only the place moves.
 
 ## Patterns that ride the current
