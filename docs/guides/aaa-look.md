@@ -122,7 +122,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })` ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
-| Haze and height fog | Every outdoor scene, for distance and scale | `scene.setFog` ([Fog](../api/environment.md#fog)) |
+| Haze and height fog | Every outdoor scene, for distance and scale. Leave the fog's `background` at 0 under a physical sky, or the blue turns gray | `scene.setFog` ([Fog](../api/environment.md#fog)) |
 | Volumetric light | Sun between trees, windows, lamps and mist | `volumetric` in the fog ([Volumetric fog](../api/environment.md#volumetric-fog)) |
 | A layer of your own in the sky, such as an aurora | Northern nights | `scene.setSkyLayer`. The [aurora add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) is one to copy |
 
@@ -186,7 +186,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Grade and white balance | Every scene: one mild grade for each time of day | `grading`, or `lut` with a table ([Color grading](../api/post.md#color-grading)) |
 | Night sight: dim things lose color and lean to blue, and lamps keep theirs | Moonlit scenes | A `lut` from `assets.lutFromData` that changes the dim colors but not the orange of lamplight, with `lutIntensity` rising as the light leaves the sky. Copy [night-eye.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/night-eye.ts) |
 | Automatic exposure | Routes between sun and shade | `autoExposure` with narrow `minEv` and `maxEv` ([Automatic exposure](../api/post.md#automatic-exposure)) |
-| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
+| Local exposure | A bright sky over a shaded street. Set `shadows: 1` where black must stay black, and raise `highlights` toward 1 where sunlit white turns gray | `localExposure` ([Local exposure](../api/post.md#local-exposure)) |
 | Bloom | Sun glints, lamps and fire. A white wall must not glow | `bloom` ([Bloom](../api/post.md#bloom)) |
 | Smooth edges | Every scene | No call. The preset picks MSAA or FXAA ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)) |
 | Temporal anti-aliasing | Leaves and highlights that shimmer, where it looks better than MSAA in motion | `taa: true` ([Temporal anti-aliasing](../api/post.md#temporal-anti-aliasing)) |
@@ -248,6 +248,7 @@ Compare the scene with a photograph of a similar place. Ask these questions of a
 5. Are repeats hidden?
 6. Do the lens effects go unnoticed until you look for them?
 7. Do leaves, water and shiny edges stay calm when the camera moves?
+8. At noon, does sunlit white measure about 200 to 225 of 255, and is the 99th percentile above 200? If not, raise the exposure ([Local exposure](../api/post.md#local-exposure)).
 
 ## Related pages
 
