@@ -220,7 +220,9 @@ test(
 		// The retry leaves that time out of Medium's estimate, and Medium's round comes.
 		const retry = { switches: { ...stored, warm: 'medium' as const } };
 		const fits = await calibrate({ buildsAtSwitch: true }, retry);
-		expect(fits.measured?.slice(0, 2)).toEqual(['low', 'medium']);
+		expect(fits.measured).toEqual(['low', 'medium']);
+		// The mark spares Medium's build alone: High's stored estimate still stops the climb.
+		expect(fits.result).toMatchObject({ endedAt: 'medium', unfinished: true });
 		// A retry that froze too says so, and the store then holds Medium back.
 		const froze = await calibrate({ buildsAtSwitch: true, stallsOn: 'medium' }, retry);
 		expect(froze.result).toMatchObject({
@@ -636,6 +638,43 @@ test('the result gives where the limit went: the reading, the warm-up, each roun
 	);
 	expect(probed.result?.times?.stallProbeMs).toBe(37);
 	expect(probed.result?.times?.room).toEqual(room);
+});
+
+test('takes the first round after the load as the room where the reading during it found none, and the switches build nothing', async () => {
+	const loadReading = {
+		round: { preset: 'low', presentedFps: 4, completedFps: 4 } as PresetCheckRound,
+		targetFps: 60,
+		found: false,
+	};
+	// The builds ahead begin once the round after the load, which left room, replaced the reading.
+	const { host, result, measured } = await calibrate({
+		roomReading: loadReading,
+		aheadAfterRoomMs: 800,
+	});
+	expect(host.roomsAfterLoad.map(({ round, found }) => [round.preset, found])).toEqual([
+		['low', true],
+	]);
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	// The climb waited for them, so neither switch built a pipeline.
+	expect(result?.rounds.slice(1).map((round) => round.pipelines)).toEqual([0, 0]);
+	// Medium builds ahead first and its round comes before High builds, so a slow build of High
+	// cannot take the time of Medium's round: Medium is measured and kept. One pass of both, which
+	// Medium's switch waited for, would leave Medium unmeasured.
+	const slowHigh = { roomReading: loadReading, aheadAfterRoomMs: { medium: 300, high: 4000 } };
+	const stepwise = await calibrate(slowHigh);
+	expect(stepwise.measured).toEqual(['low', 'medium']);
+	expect(stepwise.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	expect(stepwise.result?.rounds[1]?.pipelines).toBe(0);
+	const whole = await calibrate({ ...slowHigh, aheadAfterRoomWhole: true });
+	expect(whole.measured).toEqual(['low']);
+	// A Low that leaves no room after the load hands nothing over, so nothing builds ahead.
+	const busy = await calibrate({
+		roomReading: loadReading,
+		aheadAfterRoomMs: 800,
+		rates: { low: 20 },
+	});
+	expect(busy.measured).toEqual(['low']);
+	expect(busy.host.roomsAfterLoad).toEqual([]);
 });
 
 test('the time that went by before the calibration counts in its limit and its reports', async () => {

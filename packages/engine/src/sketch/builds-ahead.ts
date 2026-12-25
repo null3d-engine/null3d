@@ -84,6 +84,11 @@ export class BuildsAhead {
 	prebuilding = false;
 	/** True when a scene whose calibration waits gets a second pass once its work has arrived. */
 	private again = false;
+	/**
+	 * True once a reading of the room after the load began the builds ahead: from then on, each
+	 * heavier preset builds ahead as the climb reaches it.
+	 */
+	private afterLoad = false;
 	private keepsSkyTiers = false;
 	/** The newest frame that built ahead. */
 	private probeFrame = 0;
@@ -152,6 +157,35 @@ export class BuildsAhead {
 		if (!this.builds()) return;
 		this.queueProbes();
 		this.again = this.prebuilding && this.host.calibratesSettled;
+	}
+
+	/**
+	 * Takes `reading`, the calibration's first round after the load, which left room, as the room's
+	 * reading where the one during the load found none and nothing built ahead. On a phone the load
+	 * decodes textures, parses and compiles beside the frames that the reading during it judges, so a
+	 * verdict of no room then mostly reads the load. The builds ahead then begin with the next preset
+	 * up alone, and the climb waits for them. Each preset after it builds ahead once its round ended,
+	 * as the climb reaches it: the time is the same as for one pass of all of them, but the next
+	 * preset's round comes sooner, so a slow build of a later preset cannot take the time that the
+	 * next one's round needs. A GPU that stays busy leaves no room in that round either, so the
+	 * calibration climbs no further, and nothing builds ahead. Where builds stall, each preset builds
+	 * at its switch, so nothing begins.
+	 */
+	reread(reading: RoomReading): void {
+		if (
+			this.room !== 'none' ||
+			this.builtAhead >= 0 ||
+			!this.host.mayBuild() ||
+			this.host.stalled()
+		)
+			return;
+		this.room = 'room';
+		this.roomRead = { ...reading, afterLoad: true };
+		this.afterLoad = true;
+		const { calibrateTo } = this.host;
+		const next = QUALITY_PRESETS[presetIndex(this.host.preset) + 1];
+		if (next && calibrateTo && presetIndex(next) <= presetIndex(calibrateTo))
+			this.queuePass([next]);
 	}
 
 	/**
@@ -289,20 +323,28 @@ export class BuildsAhead {
 	}
 
 	/**
-	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record, the
-	 * thread that draws has not taken the last one, or a pipeline that the preset's frames building
-	 * ahead created or drew with still builds. The builds of the scene's own content and of the other
-	 * presets do not count, apart from a pipeline that the preset shares with them. A pipeline that
-	 * started after the preset's last pass, before the calibration began to wait for the switch to
-	 * it, shows content that the pass did not see, as a part that arrived during a trial, so one
-	 * more pass of the preset builds what that content needs. Content that starts during the wait
-	 * builds at the switch, as the scene's own content does, so a scene that streams on cannot hold
-	 * every switch.
+	 * True while the builds ahead of `preset` run: a frame that builds it ahead waits to record,
+	 * the thread that draws has not yet taken the frame after the last one, or a pipeline that the
+	 * preset's frames building ahead created or drew with still builds. The thread publishes the
+	 * builds that still run before it takes a frame, and creates a frame's pipelines as it draws
+	 * it, so only once it took the next frame does what it published hold the last one's builds.
+	 * The builds of the scene's own content and of the other presets do not count, apart from a
+	 * pipeline that the preset shares with them. A pipeline that started after the preset's last
+	 * pass, before the calibration began to wait for the switch to it, shows content that the pass
+	 * did not see, as a part that arrived during a trial, so one more pass of the preset builds
+	 * what that content needs. Content that starts during the wait builds at the switch, as the
+	 * scene's own content does, so a scene that streams on cannot hold every switch.
 	 */
 	buildsAheadOf(preset: QualityPreset): boolean {
 		if (this.probes.some((probe) => probe.preset === preset)) return true;
 		const frame = this.aheadFrames.get(preset);
-		if (frame === undefined) return false;
+		if (frame === undefined) {
+			// After a reading of the room after the load, a heavier preset builds ahead once the climb
+			// reaches it, after the pass before it has ended.
+			if (!this.afterLoad || presetIndex(preset) <= presetIndex(this.host.preset)) return false;
+			if (!this.prebuilding) this.queuePass([preset]);
+			return true;
+		}
 		const { slots } = this.host;
 		let waitFrom = this.aheadWaitFrom.get(preset);
 		if (waitFrom === undefined) {
@@ -314,7 +356,7 @@ export class BuildsAhead {
 			return true;
 		}
 		return (
-			!frameReached(Atomics.load(slots, Slot.FramesTaken), frame) ||
+			!frameReached(Atomics.load(slots, Slot.FramesTaken), nextFrame(frame)) ||
 			(Atomics.load(slots, Slot.AheadWaiting) & (1 << presetIndex(preset))) !== 0
 		);
 	}

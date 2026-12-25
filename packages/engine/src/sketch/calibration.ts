@@ -301,6 +301,8 @@ export async function calibratePreset(
 	let switchFrom = 0;
 	/** The pipelines that the start counted for the switch that runs. */
 	let switchCounted = 0;
+	/** True once the climb handed a round to the builds ahead as the room's reading after the load. */
+	let roomHanded = false;
 	/** The last preset that held its trial, or that an earlier run held. */
 	let lastHeld: QualityPreset | undefined;
 	/** Notes that the preset that runs held. */
@@ -590,6 +592,12 @@ export async function calibratePreset(
 			// would only cost the frames of a switch and a miss.
 			const round = rounds.findLast((each) => each.preset === held);
 			if (round && !roomAbove(round, targetFps)) return at(held);
+			// A reading of the room during the load shares the frames with the load, so where it found
+			// none, this round after the load replaces it, and the builds ahead begin.
+			if (round && !roomHanded) {
+				roomHanded = true;
+				host.roomAfterLoad?.({ round, targetFps, found: true });
+			}
 			// Where the preset builds at its switch, the build must fit beside the trial, or the frames
 			// would freeze for a preset that no round measures. The second switch to a preset whose
 			// cold switch froze builds from the browser's cache, so only its round must fit.

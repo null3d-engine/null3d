@@ -119,6 +119,12 @@ export interface CheckHost {
 	/** The reading of the room for the next preset up, once one ended. */
 	roomReading?(): RoomReading | undefined;
 	/**
+	 * Hands the builds ahead the calibration's first round of the preset that runs, after the load,
+	 * where it left room for the next preset up. Where their reading during the load found no room
+	 * and nothing built ahead, that round replaces the reading, and the builds ahead begin.
+	 */
+	roomAfterLoad?(reading: RoomReading): void;
+	/**
 	 * True where a preset builds its pipelines at the switch to it, so the switch costs their whole
 	 * build: where builds ahead stalled a frame, or where pipelines build in the frame, as on WebGL2
 	 * without parallel compiles.

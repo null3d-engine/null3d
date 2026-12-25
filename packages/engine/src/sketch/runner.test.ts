@@ -8,7 +8,13 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
-import type { CalibrationTimes, KnownSwitches, PresetCheck } from '../quality/check';
+import type {
+	CalibrationTimes,
+	KnownSwitches,
+	PresetCheck,
+	PresetCheckRound,
+	RoomReading,
+} from '../quality/check';
 import type { HeadroomWatch } from '../quality/headroom';
 import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
 import { WINDOW_MS } from '../quality/target';
@@ -5405,7 +5411,7 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"tells the calibration that a preset builds ahead until the thread that draws took its frame and built that preset's pipelines",
+		"tells the calibration that a preset builds ahead until the thread that draws took the frame after its frame and built that preset's pipelines",
 		async () => {
 			const original = calibrationModule.calibratePreset;
 			let host: CheckHost | undefined;
@@ -5437,8 +5443,9 @@ describe('SketchRunner and quality presets', () => {
 			ahead.probes.push({ preset: 'medium' });
 			expect([building('medium'), building('high')]).toEqual([true, false]);
 			ahead.probes.length = 0;
-			// Medium's frame is 5: not yet taken, then taken while its pipelines build, then built
-			// while High's and Ultra's still build.
+			// Medium's frame is 5: not yet taken; taken, while what the thread published before it took
+			// the frame holds none of the frame's builds; the next frame taken while Medium's pipelines
+			// build; then built while High's and Ultra's still build.
 			ahead.aheadFrames.set('medium', 5);
 			const at = (taken: number, ...presets: number[]) => {
 				Atomics.store(slots, Slot.FramesTaken, taken);
@@ -5450,10 +5457,89 @@ describe('SketchRunner and quality presets', () => {
 				return building('medium');
 			};
 			expect(at(4)).toBe(true);
-			expect(at(5, 1)).toBe(true);
-			expect(at(5, 1, 3)).toBe(true);
-			expect(at(5)).toBe(false);
-			expect(at(6, 2, 3)).toBe(false);
+			expect(at(5)).toBe(true);
+			expect(at(6, 1)).toBe(true);
+			expect(at(6, 1, 3)).toBe(true);
+			expect(at(6)).toBe(false);
+			expect(at(7, 2, 3)).toBe(false);
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'begins the builds ahead once the round after the load replaces a reading during it that found no room',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			type Ahead = {
+				probes: { preset: string }[];
+				room: string | undefined;
+				builtAhead: number;
+				roomRead: RoomReading | undefined;
+				host: { mayBuild(): boolean };
+				aheadFrames: Map<string, number>;
+				prebuilding: boolean;
+			};
+			let runner: { ahead?: Ahead } | undefined;
+			try {
+				Atomics.store(slots, Slot.WebglParallel, 1);
+				const started = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				started.stopDrawing();
+				runner = started.runner as unknown as typeof runner;
+			} finally {
+				spy.mockRestore();
+			}
+			const ahead = runner?.ahead;
+			if (!ahead || !host?.roomAfterLoad) throw new Error('no calibration ran');
+			const round = { preset: 'low', presentedFps: 60, completedFps: 60 } as PresetCheckRound;
+			const after: RoomReading = { round, targetFps: 60, found: true };
+			// The start's calibration has ended; here it still may build ahead, and runs Low below a
+			// ceiling of High.
+			ahead.host.mayBuild = () => true;
+			Object.defineProperty(ahead.host, 'preset', { get: () => 'low' });
+			Object.defineProperty(ahead.host, 'calibrateTo', { get: () => 'high' });
+			// The reading during the load found no room, and nothing built ahead.
+			ahead.probes.length = 0;
+			ahead.aheadFrames.clear();
+			ahead.room = 'none';
+			ahead.builtAhead = -1;
+			host.roomAfterLoad(after);
+			expect(ahead.room).toBe('room');
+			expect(ahead.roomRead).toEqual({ ...after, afterLoad: true });
+			expect(ahead.probes.length).toBeGreaterThan(0);
+			// The pass after the load builds the next preset up alone, so its round comes sooner.
+			expect(new Set(ahead.probes.map((probe) => probe.preset))).toEqual(new Set(['medium']));
+			// Once Medium's frames built, the climb's ask for High queues High's frames, and waits.
+			ahead.probes.length = 0;
+			ahead.prebuilding = false;
+			ahead.aheadFrames.set('medium', 1);
+			Atomics.store(slots, Slot.FramesTaken, 9);
+			Atomics.store(slots, Slot.AheadWaiting, 0);
+			expect(host.aheadBuilding?.('medium')).toBe(false);
+			expect(host.aheadBuilding?.('high')).toBe(true);
+			expect(new Set(ahead.probes.map((probe) => probe.preset))).toEqual(new Set(['high']));
+			// A round handed over where a pass built already, or where the reading found room, begins
+			// nothing more.
+			for (const [room, builtAhead] of [
+				['none', 3],
+				['room', -1],
+			] as const) {
+				ahead.probes.length = 0;
+				ahead.room = room;
+				ahead.builtAhead = builtAhead;
+				host.roomAfterLoad(after);
+				expect([ahead.room, ahead.probes.length]).toEqual([room, 0]);
+			}
 		},
 		scaledBudget(30_000),
 	);

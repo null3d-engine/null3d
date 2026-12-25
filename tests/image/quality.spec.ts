@@ -25,6 +25,7 @@ import {
 	type QualitySettings,
 } from '../../packages/engine/src/quality/presets.ts';
 import type { Tier } from '../../packages/engine/src/shared/tier.ts';
+import { roomCostMs, roomLineMs } from '../lib/build-ahead-checks.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult, pageResultWhileProgressing } from '../lib/page-result.ts';
 import {
@@ -419,12 +420,19 @@ test.describe('on a phone', () => {
 				reportFirstRun(gpu, result);
 				const rounds = result.mode.presetCheck?.rounds ?? [];
 				expect(rounds[0]?.preset).toBe('low');
-				// Where pipelines compile in the background, the load built Medium's pass ahead, so its
-				// switch built nothing and its round came. Elsewhere nothing builds ahead, and Medium's
-				// switch builds its own pipelines. A GPU that compiles a pipeline at its first draw, as
-				// the software GPU does, stops the frames meanwhile, and once that leaves no room for a
-				// whole round in the time left, Medium gives none and Low stays.
-				if (result.backgroundCompiles) {
+				// Where the reading of Low's frames during the load found no room, the calibration's
+				// first round of Low after the load replaces it once that round leaves room, and the
+				// builds ahead then run. A GPU that other work keeps busy leaves no room in either, and
+				// then nothing builds ahead. A verdict must match its reading's cost against its line.
+				const room = result.mode.presetCheck?.times?.room;
+				const noRoom = room !== undefined && !room.found;
+				if (room) expect(room.found).toBe(roomCostMs(room) <= roomLineMs(room));
+				// Where pipelines compile in the background and Low left room, the load built Medium's
+				// pass ahead, so its switch built nothing and its round came. Elsewhere nothing builds
+				// ahead, and Medium's switch builds its own pipelines. A GPU that compiles a pipeline at
+				// its first draw, as the software GPU does, stops the frames meanwhile, and once that
+				// leaves no room for a whole round in the time left, Medium gives none and Low stays.
+				if (result.backgroundCompiles && !noRoom) {
 					expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
 					expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
 						rounds.slice(1).map(() => 0),

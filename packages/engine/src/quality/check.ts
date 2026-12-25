@@ -338,6 +338,11 @@ export interface RoomReading {
 	targetFps: number;
 	/** True when the round left room for the next preset up. */
 	found: boolean;
+	/**
+	 * True where the reading during the load found no room and the calibration's first round
+	 * after the load, which found room, replaced it: the builds ahead then began.
+	 */
+	afterLoad?: true;
 }
 
 /**

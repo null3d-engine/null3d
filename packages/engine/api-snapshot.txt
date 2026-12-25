@@ -2656,6 +2656,7 @@ export interface RingOptions extends ShapeLevels {
 }
 
 export interface RoomReading {
+	afterLoad?: true;
 	found: boolean;
 	round: PresetCheckRound;
 	targetFps: number;

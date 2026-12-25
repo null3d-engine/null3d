@@ -2198,6 +2198,7 @@ export class SketchRunner {
 				Atomics.load(this.sketch.control.slots, Slot.PipelinesCompiling) !== 0,
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 			roomReading: () => this.ahead?.roomRead,
+			roomAfterLoad: (reading) => this.ahead?.reread(reading),
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
 			aheadBuilding: (preset) => this.ahead?.buildsAheadOf(preset) === true,
 			switchPipelines: (preset) => this.ahead?.switchPipelines(preset),

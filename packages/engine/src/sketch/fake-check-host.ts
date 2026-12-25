@@ -5,7 +5,7 @@
 
 import { STUCK_BUILD_MS } from '../gpu/running-builds';
 import type { CalibrationTiming, PresetCheck, RoomReading } from '../quality/check';
-import { presetIndex, type QualityPreset } from '../quality/presets';
+import { presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
 import { createMetricsBuffer, FrameRecorder, Role, SAMPLED_EVERY } from '../shared/metrics';
 import type { CheckHost } from './preset-check';
 
@@ -91,6 +91,14 @@ export interface HostOptions {
 	 * frames.
 	 */
 	aheadUntil?: number | Partial<Record<QualityPreset, number>>;
+	/**
+	 * The ms that the builds ahead of each preset above the start take after the calibration handed
+	 * its round after the load as the room's reading, where the reading during the load found none:
+	 * the next preset's begin at once, and each later one's when the climb first asks for it.
+	 */
+	aheadAfterRoomMs?: number | Partial<Record<QualityPreset, number>>;
+	/** With `aheadAfterRoomMs`, all of them build in one pass, which each switch waits for. */
+	aheadAfterRoomWhole?: boolean;
 	/** The engine stops once the check has switched back to this preset. */
 	stopsAfterRestore?: QualityPreset;
 	/** The display's refresh rate, 60 without it. */
@@ -187,12 +195,43 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	/** The presets whose pipelines are built. */
 	const built = new Set<QualityPreset>([start]);
 	const { aheadUntil = 0 } = options;
-	/** True while `preset`, one of the `prebuilt` presets, still builds ahead. */
-	const aheadBuilding = (preset: QualityPreset) =>
-		clock < (typeof aheadUntil === 'number' ? aheadUntil : (aheadUntil[preset] ?? 0));
+	/** The readings of the room that the calibration handed over after the load. */
+	const roomsAfterLoad: RoomReading[] = [];
+	/** The clock time at which each preset's builds ahead after a reading after the load began. */
+	const aheadAfterRoom = new Map<QualityPreset, number>();
+	const above = QUALITY_PRESETS.filter((each) => presetIndex(each) > presetIndex(start));
+	/** The ms that `preset`'s builds ahead take after a reading after the load. */
+	const afterRoomMs = (preset: QualityPreset) => {
+		const ms = options.aheadAfterRoomMs ?? 0;
+		return typeof ms === 'number' ? ms : (ms[preset] ?? 0);
+	};
+	/** The clock time at which `preset`'s builds ahead after a reading after the load end. */
+	const afterRoomEnd = (preset: QualityPreset): number => {
+		const began = aheadAfterRoom.get(preset);
+		if (began === undefined) return Number.POSITIVE_INFINITY;
+		if (!options.aheadAfterRoomWhole) return began + afterRoomMs(preset);
+		return above.reduce((end, each) => end + afterRoomMs(each), began);
+	};
+	/** The presets that build ahead: the `prebuilt` ones, and those above the start after a reading. */
+	const aheadPresets = (): readonly QualityPreset[] =>
+		aheadAfterRoom.size === 0 ? (options.prebuilt ?? []) : above;
+	/** True while `preset`, one of the presets that build ahead, still builds ahead. */
+	const aheadBuilding = (preset: QualityPreset) => {
+		if (aheadAfterRoom.size === 0)
+			return clock < (typeof aheadUntil === 'number' ? aheadUntil : (aheadUntil[preset] ?? 0));
+		// A later preset begins as the climb asks for it, once the one before it has built.
+		if (!aheadAfterRoom.has(preset)) {
+			const before = above[above.indexOf(preset) - 1];
+			if (before === undefined || clock < afterRoomEnd(before)) return true;
+			aheadAfterRoom.set(preset, clock);
+		}
+		return clock < afterRoomEnd(preset);
+	};
 	/** Adds the presets built ahead once their builds ended. */
 	const builtAhead = () => {
-		for (const each of options.prebuilt ?? []) if (!aheadBuilding(each)) built.add(each);
+		for (const each of aheadPresets())
+			if (aheadAfterRoom.size === 0 ? !aheadBuilding(each) : clock >= afterRoomEnd(each))
+				built.add(each);
 	};
 	builtAhead();
 	let draws = 0;
@@ -212,6 +251,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		changedAt: number[];
 		held: QualityPreset[];
 		heard: PresetCheck[];
+		roomsAfterLoad: RoomReading[];
 		draws: number;
 		drawsSinceRestore: number;
 		clock: number;
@@ -236,6 +276,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		changedAt,
 		held,
 		heard,
+		roomsAfterLoad,
 		get draws() {
 			return draws;
 		},
@@ -387,10 +428,15 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		switchPipelines: (to) => options.switchPipelines?.[to],
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,
+		roomAfterLoad: (reading: RoomReading) => {
+			roomsAfterLoad.push(reading);
+			if (options.aheadAfterRoomMs === undefined || options.roomReading?.found !== false) return;
+			for (const each of options.aheadAfterRoomWhole ? above : above.slice(0, 1))
+				if (!aheadAfterRoom.has(each)) aheadAfterRoom.set(each, clock);
+		},
 		buildsAtSwitch: () => options.buildsAtSwitch === true,
-		...(options.aheadUntil !== undefined && {
-			aheadBuilding: (to: QualityPreset) =>
-				aheadBuilding(to) && (options.prebuilt ?? []).includes(to),
+		...((options.aheadUntil !== undefined || options.aheadAfterRoomMs !== undefined) && {
+			aheadBuilding: (to: QualityPreset) => aheadBuilding(to) && aheadPresets().includes(to),
 		}),
 	};
 	return host;
