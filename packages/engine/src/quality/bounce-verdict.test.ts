@@ -8,9 +8,9 @@ import {
 	NEGLIGIBLE_STATES,
 	negligible,
 	RESETTLE_MS,
-	SceneComposition,
 	SETTLE_FRAMES,
 } from './bounce-verdict';
+import { SceneComposition } from './scene-composition';
 
 /** The milliseconds of one frame at 60 frames a second. */
 const FRAME_MS = 16;
@@ -278,6 +278,51 @@ describe('BounceVerdict', () => {
 		// A change of the lighting after the step's measure still holds and waits the gap.
 		run.frames(framesOf(RESETTLE_MS) + 1, { lighting: 'moved', hdr: false });
 		expect(run.verdict.state).toBe('negligible');
+	});
+
+	it('holds a step of the settings to the hold and the gap after another change', () => {
+		const run = foundNegligible();
+		run.frames(2, { lighting: 'moved', hdr: false });
+		run.frames(1, { settings: 'ultra', lighting: 'moved', hdr: false });
+		expect(run.verdict.state).toBe('negligible');
+		run.frames(framesOf(RESETTLE_MS) + 1, { settings: 'ultra', lighting: 'moved', hdr: false });
+		expect(run.verdict.state).toBe('negligible');
+		// So does a step on the same frame as a change of the scene.
+		const again = foundNegligible();
+		again.frames(1, { settings: 'ultra', scene: 1, hdr: false });
+		expect(again.verdict.state).toBe('negligible');
+	});
+
+	it('keeps the gap on a page that steps its settings every 2 seconds while new lights come', () => {
+		for (const seed of [1, 2, 3, 4, 5]) {
+			const next = stream(seed);
+			const lights: number[] = [];
+			for (let at = 1000 + next() * 4000; at < 120_000; at += 1000 + next() * 4000) lights.push(at);
+			const { stretches } = follow(120, (now) => ({
+				settings: `setting ${Math.floor(now / 2000) % 3}`,
+				lighting: `light ${lights.filter((at) => at <= now).length}`,
+				scene: 0,
+			}));
+			// A measure sooner than the gap after the one before follows a step alone, with the
+			// lighting that the measure before ended on.
+			for (let k = 1; k < stretches.length; k++) {
+				const [before, after] = [stretches[k - 1], stretches[k]];
+				if ((after?.from ?? 0) - (before?.to ?? 0) < MEASURE_GAP_MS)
+					expect(after?.lighting).toBe(before?.lighting);
+			}
+			expect(stretches.length).toBeLessThanOrEqual(24);
+		}
+	});
+
+	it('measures a sun that crosses a quarter of the sky a few times, the gap apart', () => {
+		// The core's steps of a light's height: bands of a sixteenth of a turn, centered on 0.
+		const band = (degrees: number) => Math.round(degrees / 22.5);
+		const { stretches, verdicts } = follow(120, (now) => ({
+			lighting: `sun ${band((90 * now) / 120_000)}`,
+			scene: 0,
+		}));
+		expect(verdicts.length).toBe(4);
+		expectGaps(stretches);
 	});
 
 	it('measures each setting once when the settings step back and forth', () => {

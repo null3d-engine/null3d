@@ -359,6 +359,9 @@ run('demo-device', async () => {
 	const drawingBuffer = { width: canvas.width, height: canvas.height };
 	const { tier } = engine.capabilities;
 	const mode = { ...engine.mode };
+	// What the newest frame drew with: in compatibility mode, MSAA means the 8-bit path, and FXAA
+	// means HDR color.
+	const quality = { ...engine.quality };
 	if (OVERLAY) engine.stats(false);
 	await engine.destroy();
 	// The overlay's own frame rate, for a page that measures nothing.
@@ -381,6 +384,7 @@ run('demo-device', async () => {
 	return {
 		tier,
 		mode,
+		quality,
 		viewport,
 		drawingBuffer,
 		demo: demo.name,

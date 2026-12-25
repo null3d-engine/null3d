@@ -1793,18 +1793,20 @@ export class Pipelines {
 			multisampledLayouts: [LAYOUT_TRANSMISSION_COPY_MS],
 			vertexBuffers: [],
 		});
+		// The transparency layers' composites read the camera's frame group, whose output settings
+		// their 8-bit builds apply, then their own sums.
 		this.defineTemplate(TEMPLATE_WEIGHTED_COMPOSITE, {
 			label: 'weighted composite',
 			shader: shaders.weighted_composite,
 			pipeline: 'main',
-			layouts: [LAYOUT_WEIGHTED_COMPOSITE],
+			layouts: [LAYOUT_FRAME, LAYOUT_WEIGHTED_COMPOSITE],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_MOMENT_COMPOSITE, {
 			label: 'moment composite',
 			shader: shaders.moment_composite,
 			pipeline: 'main',
-			layouts: [LAYOUT_MOMENT_COMPOSITE],
+			layouts: [LAYOUT_FRAME, LAYOUT_MOMENT_COMPOSITE],
 			vertexBuffers: [],
 		});
 		this.defineTemplate(TEMPLATE_MOMENT_DEPTH, {

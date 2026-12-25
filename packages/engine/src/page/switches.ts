@@ -1,8 +1,8 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
-// ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?depth=, ?compile=wait, ?shaders=fresh,
-// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression= and
-// ?load-frames=on or off. Twelve more
-// set what the benchmarks vary: ?fps= for a fixed frame rate, ?jobs= for the job worker count,
+// ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?float-readback=off, ?depth=,
+// ?compile=wait, ?shaders=fresh, ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=,
+// ?compression= and ?load-frames=on or off. Twelve more set what the benchmarks vary: ?fps= for
+// a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
 // ?cells=off for culling without grid cells, ?prepass=on or off for the depth prepass,
 // ?moments=on or off for moment transparency, ?prepass-color= for how a prepass that a screen
@@ -150,6 +150,12 @@ export interface Switches {
 	 * The engine probes and draws as if the browser never offered it.
 	 */
 	multiDraw: boolean;
+	/**
+	 * False when ?float-readback=off reports the WebGL2 path's float targets as a device whose
+	 * float framebuffers are complete but read nothing back, so the scene draws into 8-bit color
+	 * while the passes that only need complete targets, such as the weighted layer's, still draw.
+	 */
+	floatReadback: boolean;
 	/**
 	 * The depth mode that ?depth= asks the WebGL2 path to draw with, or undefined for the device's
 	 * own. A device without `EXT_clip_control` cannot draw `reversed`, and draws its own instead.
@@ -656,6 +662,7 @@ function readSwitches(params: SwitchValues): Switches {
 		latency: oneOf(params.get('latency'), ['pipelined', 'low'] as const),
 		copyUploads: params.get('uploads') === 'copy',
 		multiDraw: params.get('multidraw') !== 'off',
+		floatReadback: params.get('float-readback') !== 'off',
 		depth: oneOf(params.get('depth'), ['reversed', 'reversed-gl', 'standard'] as const),
 		compression: params
 			.get('compression')

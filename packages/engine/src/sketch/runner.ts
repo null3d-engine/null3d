@@ -58,7 +58,7 @@ import {
 	materialTableWarning,
 	type SceneOutput,
 } from '../page/limits';
-import { type BounceMeasure, BounceVerdict } from '../quality/bounce-verdict';
+import type { BounceMeasure, BounceVerdict } from '../quality/bounce-verdict';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
 import { CALIBRATION_CEILING } from '../quality/chooser';
@@ -507,9 +507,9 @@ const SETTLE_QUIET_MS = 300;
  */
 const BOUNCE_SETTLE_WAIT_FRAMES = 600;
 /**
- * The frames between two checks of the camera's view for the bounce light's verdict, while the
- * verdict says the light is negligible: a check walks every object of the scene, and a view
- * change must hold for a second anyway before the verdict measures again.
+ * The frames between two checks of where the lights stand and of the camera's view, for the
+ * bounce light's verdict: the view check walks every object of the scene, and a change must hold
+ * for a second anyway before the verdict measures again.
  */
 const VIEW_CHECK_FRAMES = 10;
 /**
@@ -1106,10 +1106,22 @@ export class SketchRunner {
 	 * light's measure can send back to the 8-bit path with MSAA.
 	 */
 	private bounceHdr = false;
-	/** The bounce light's verdict, on a device that keeps the 8-bit path for MSAA alone. */
-	private readonly bounceVerdict = new BounceVerdict();
+	/**
+	 * The bounce light's verdict, on a device that keeps the 8-bit path for MSAA alone, from the
+	 * setup on. Its code loads only on such a device.
+	 */
+	private bounceVerdict: BounceVerdict | undefined;
+	/** The load of the verdict's code, which starts with the runner on such a device. */
+	private readonly verdictCode: Promise<typeof import('../quality/bounce-verdict')> | undefined;
 	/** The frames that the canvas has kept HDR color for the bounce light with the verdict open. */
 	private bounceOpenFrames = 0;
+	/**
+	 * The newest frame that recorded after a restart, until the thread that draws reports that
+	 * frame drawn with every pipeline built; 0 for none. Until then each frame counts every pipeline
+	 * as built and holds until they are, so no frame leaves out a pass whose pipeline the restart
+	 * made new, and the frame before stays on screen meanwhile.
+	 */
+	private restartHold = 0;
 	/** The core's run of the bounce light's measure, 0 while it does not measure, and the last. */
 	private measureRun = 0;
 	private measureRuns = 0;
@@ -1117,8 +1129,17 @@ export class SketchRunner {
 	private measureSlot = 0;
 	/** The changes of the scene or the view as a whole that the bounce light's verdict has seen. */
 	private sceneChanges = 0;
-	/** The frames since the last check of the camera's view for the bounce light's verdict. */
+	/** The frames since the last check of the lights' places and the view, for the verdict. */
 	private viewCheckFrames = 0;
+	/**
+	 * The core's key of where the lights stand, as of the last check (`bounceLightPlaces`), or -1
+	 * before the first.
+	 */
+	private lightPlaces = -1;
+	/** The bounce light's lighting key, and the lighting state and places that it was made of. */
+	private lightingKey = '';
+	private keyState = '';
+	private keyPlaces = -1;
 	/** The parts of the bounce light's key as of the key that they last made. */
 	private bounceKey = '';
 	private keyPreset: QualityPreset | '' = '';
@@ -1254,6 +1275,15 @@ export class SketchRunner {
 		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		this.output = device;
+		// A device whose MSAA keeps the 8-bit path, as compatibility mode's does, decides between
+		// MSAA and the bounce light by measure.
+		if (
+			Object.values(device.outputs).some(
+				(output) =>
+					output.sceneColor === FORMAT_CANVAS && output.effectsSceneColor !== FORMAT_CANVAS,
+			)
+		)
+			this.verdictCode = import('../quality/bounce-verdict');
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
 			sketch.jobWorkers,
@@ -1631,6 +1661,7 @@ export class SketchRunner {
 			// ready before the setup's first load.
 			this.textures.setCacheStore(this.sketch.device.derivedCache ? options.cache : false);
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
+			if (this.verdictCode) this.bounceVerdict ??= new (await this.verdictCode).BounceVerdict();
 			// A sketch whose own thread limits its frames keeps the governor out of the lowest tier:
 			// its smaller render cannot speed the sketch work, so the cut only loses the picture.
 			if (options.lowestTier === false) this.governor.setLowestTier(false);
@@ -2310,7 +2341,9 @@ export class SketchRunner {
 	 */
 	private bounceOpen(): boolean {
 		return (
-			this.bounceHdr && this.bounceVerdict.open && this.bounceOpenFrames < BOUNCE_SETTLE_WAIT_FRAMES
+			this.bounceHdr &&
+			this.bounceVerdict?.open === true &&
+			this.bounceOpenFrames < BOUNCE_SETTLE_WAIT_FRAMES
 		);
 	}
 
@@ -2693,7 +2726,7 @@ export class SketchRunner {
 	 * verdict is open, and the measure is readied.
 	 */
 	private get heldMeasures(): boolean {
-		return this.bounceHdr && this.bounceVerdict.open && this.measureSlot !== 0;
+		return this.bounceHdr && this.bounceVerdict?.open === true && this.measureSlot !== 0;
 	}
 
 	/** True when the sketch asked for a preset of its own during the calibration's switch. */
@@ -3426,8 +3459,9 @@ export class SketchRunner {
 	/**
 	 * Follows the sketch's bloom, which the governor's bloom step needs on, and its other effects.
 	 * The first time bloom, depth of field, temporal anti-aliasing, a custom effect, a custom tone
-	 * curve, a reflection pass, volumetric fog with slices to draw, or a subsurface blur that will
-	 * draw turns on, on a device that started on the 8-bit path only for MSAA, the core moves to HDR
+	 * curve, a reflection pass, screen-space reflections, volumetric fog with slices to draw, a
+	 * subsurface blur that will draw, a material that blends, lets light through or is a decal, or
+	 * a sky layer turns on, on a device that started on the 8-bit path only for MSAA, the core moves to HDR
 	 * color with FXAA for the engine's life. High's and Ultra's light moves it too, so those presets
 	 * draw it on every GPU path. The bounce light alone moves it while the light's verdict says that
 	 * the light shows: the measure can send it back to MSAA (D-499). Returns true when the output
@@ -3452,25 +3486,35 @@ export class SketchRunner {
 		if (this.effectsHdr && !this.bounceHdr) return false;
 		const facts = this.hdrLightFacts;
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
-		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
-		// it again.
-		if (this.post.needsHdr || fog || drawsScatterLight(facts) || this.render.hasReflection) {
+		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it, or that
+		// lets light through from its copy, tone maps it again. A surface or a sky layer that blends
+		// mixes tone mapped colors there, where HDR color mixes light.
+		if (
+			this.post.needsHdr ||
+			fog ||
+			drawsScatterLight(facts) ||
+			this.render.hasReflection ||
+			this.ssrDrawn ||
+			this.context.materials.blends ||
+			this.context.scene.drawsSkyLayer
+		) {
 			this.setMeasure(false);
 			this.bounceHdr = false;
 			if (this.effectsHdr) return false;
 			this.effectsHdr = true;
 			return this.setOutput(this.output, 'post.set');
 		}
-		if (!drawsBounceLight(facts)) {
+		const verdict = this.bounceVerdict;
+		if (!verdict || !drawsBounceLight(facts)) {
 			this.setMeasure(false);
 			return false;
 		}
-		const verdict = this.bounceVerdict;
 		if (!held) {
+			const scene = this.bounceScene(verdict.state);
 			const measuring = verdict.frame({
 				settings: this.bounceSettings(),
-				lighting: this.context.scene.lightingState,
-				scene: this.bounceScene(),
+				lighting: this.bounceLighting(),
+				scene,
 				loaded: this.sceneLoaded(),
 				hdr: this.effectsHdr,
 				now: this.frameMs,
@@ -3521,16 +3565,36 @@ export class SketchRunner {
 	}
 
 	/**
-	 * The changes of the scene or of the camera's view as a whole so far, which the bounce light's
-	 * verdict measures again after. Only a light found negligible measures again, so the view is
-	 * checked only then, every few frames. An object that comes or goes on its own changes neither.
+	 * The scene's lighting state and where its lights stand, as one key. The key comes back with
+	 * the same values, and is made again only when one changes.
 	 */
-	private bounceScene(): number {
+	private bounceLighting(): string {
+		// The first key holds where the lights stand from the start, so the first check does not
+		// read as a move.
+		if (this.lightPlaces < 0) this.lightPlaces = this.sketch.glue.bounceLightPlaces();
+		const state = this.context.scene.lightingState;
+		if (state !== this.keyState || this.lightPlaces !== this.keyPlaces) {
+			this.keyState = state;
+			this.keyPlaces = this.lightPlaces;
+			this.lightingKey = `${state} ${this.lightPlaces}`;
+		}
+		return this.lightingKey;
+	}
+
+	/**
+	 * The changes of the scene or of the camera's view as a whole so far, which the bounce light's
+	 * verdict measures again after. Every few frames until the verdict is final, it also reads the
+	 * core's key of where the lights stand, and while the light is negligible it checks the view:
+	 * only a light found negligible measures again. An object that comes or goes on its own
+	 * changes neither.
+	 */
+	private bounceScene(state: BounceVerdict['state']): number {
 		if (this.context.scene.composition.changedAsWhole()) this.sceneChanges++;
-		if (this.bounceVerdict.state !== 'negligible') this.viewCheckFrames = 0;
-		else if (++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
+		if (state !== 'shows' && ++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
 			this.viewCheckFrames = 0;
-			if (this.sketch.glue.bounceViewChanged(0) !== 0) this.sceneChanges++;
+			const { glue } = this.sketch;
+			this.lightPlaces = glue.bounceLightPlaces();
+			if (state === 'negligible' && glue.bounceViewChanged(0) !== 0) this.sceneChanges++;
 		}
 		return this.sceneChanges;
 	}
@@ -3802,9 +3866,11 @@ export class SketchRunner {
 					);
 				return;
 			}
-			this.bounceVerdict.decideHeld(measure);
+			const verdict = this.bounceVerdict;
+			if (!verdict) return;
+			verdict.decideHeld(measure);
 			this.markMeasured();
-			if (this.bounceVerdict.drawsHdr) return;
+			if (verdict.drawsHdr) return;
 			atHeldTime();
 			const from = this.heldFrame(mode);
 			last = from;
@@ -4356,14 +4422,21 @@ export class SketchRunner {
 		this.checkResidency();
 		this.checkSettled();
 		const loadsOnly = this.loadsOnlyFrame(play);
-		// A held frame that may measure the bounce light counts every pipeline as built, as the held
-		// frames recorded before the thread that draws reports one do: that thread draws a held frame
-		// only once no pipeline builds, so every run records and draws the same frames, whenever
-		// that thread gets to them.
+		// The first frame that records after a restart, whether the sketch asked for it between
+		// frames or in this frame's own code, has the new settings, and so do the frames after it.
+		if (this.quality.takeRestart()) restart = true;
+		const builtFrame = Atomics.load(slots, Slot.PipelinesBuilt);
+		if (this.restartHold !== 0 && frameReached(builtFrame, this.restartHold)) this.restartHold = 0;
+		if (restart && this.holdsPipelines) this.restartHold = frame;
+		// A frame after a restart counts every pipeline as built, and so does a held frame that may
+		// measure the bounce light, as the held frames recorded before the thread that draws reports
+		// one do: that thread draws such a frame only once no pipeline builds, so every run records
+		// and draws the same frames, whenever that thread gets to them.
 		const built =
-			(this.holding || this.replaying) && this.time.drawn && this.heldMeasures
+			this.restartHold !== 0 ||
+			((this.holding || this.replaying) && this.time.drawn && this.heldMeasures)
 				? 0
-				: Atomics.load(slots, Slot.PipelinesBuilt);
+				: builtFrame;
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
@@ -4446,11 +4519,8 @@ export class SketchRunner {
 		const planEpoch = glue.planEpoch();
 		Atomics.store(slots, Slot.PlanEpoch, planEpoch);
 		Atomics.store(slots, Slot.FramePlan0 + parity, planEpoch);
-		// The first frame that records after a restart, whether the sketch asked for it between
-		// frames or in this frame's own code, has the new settings, so the thread that draws holds it
-		// until its pipelines are built.
-		if ((this.quality.takeRestart() || restart) && this.holdsPipelines)
-			Atomics.store(slots, Slot.PipelineHold, frame);
+		// The thread that draws holds each frame after a restart until its pipelines are built.
+		if (this.restartHold !== 0) Atomics.store(slots, Slot.PipelineHold, frame);
 		this.core.refresh();
 		this.endPhase(Phase.Record);
 		this.frameOpen = false;

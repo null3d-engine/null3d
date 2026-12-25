@@ -1279,6 +1279,11 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	bounceViewChanged(mark: number): number;
 	/**
+	 * A key of where the lights that give light stand and which way they point, in coarse steps,
+	 * from the frame that last ran, for the bounce light's verdict.
+	 */
+	bounceLightPlaces(): number;
+	/**
 	 * Grades the canvas color with the color grading table in a 3D texture, or with none for 0,
 	 * from the next frame on, with the post-processing values' intensity and domain.
 	 */
@@ -1829,6 +1834,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'takeBounceMeasure',
 	'bounceMeasurePending',
 	'bounceViewChanged',
+	'bounceLightPlaces',
 	'setLut',
 	'setGrade',
 	'setVignette',

@@ -5977,6 +5977,13 @@ pub fn bounce_view_changed(mark: u32) -> u32 {
     })
 }
 
+/// A key of where the lights that give light stand and which way they point, in coarse steps,
+/// from the frame that last ran, for the bounce light's verdict ([`LightTable::place_key`]).
+#[wasm_bindgen(js_name = bounceLightPlaces)]
+pub fn bounce_light_places() -> u32 {
+    with_engine(|e| e.lights.place_key(&e.scene, e.scene.parity()))
+}
+
 /// 1 while a pipeline that a live start builds behind its first frame is not yet built or not yet
 /// asked for, so frames still draw without it; 0 once every such pipeline is built.
 #[wasm_bindgen(js_name = latePipelinesPending)]

@@ -1249,6 +1249,7 @@ export const TIMED_PLANS: ReadonlySet<string> = new Set([
 	'terrain-shadow',
 	'island-phones',
 	'webgpu-stall',
+	'hdr-cost',
 ]);
 
 /**

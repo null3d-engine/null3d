@@ -14,7 +14,7 @@ import { controlViews, DIGEST_FAULT, frameAfter, frameReached, Slot } from '../s
 import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
-import { FrameDigests, plantFault } from './frame-digest';
+import type { FrameDigests } from './frame-digest';
 import type { PipelineLists } from './renderer';
 
 /** How often a capture checks whether the pipelines it waits for are built. */
@@ -148,6 +148,8 @@ export class FrameReplay {
 	/** Where the list that `restOf` found last starts, and where it ends. */
 	private start = 0;
 	private end = 0;
+	/** The digests' code, which loads only for a page whose test switch asks for them. */
+	private readonly digestCode: PipelineLists['frameDigests'];
 	/** The digests of the replayed lists, while the page's test switch asks for them. */
 	private digests: FrameDigests | undefined;
 	/** True once the test switch's fault has changed an upload. */
@@ -209,6 +211,7 @@ export class FrameReplay {
 		};
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
+		this.digestCode = lists.frameDigests;
 		this.warnsOfWaits = DEV && lists.device?.softwareRenderer !== true;
 	}
 
@@ -287,11 +290,12 @@ export class FrameReplay {
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
 		const digest = Atomics.load(this.slots, Slot.DigestLists);
-		if (digest !== 0) {
+		const code = this.digestCode;
+		if (digest !== 0 && code) {
 			const bytes = this.views.heap(Uint8Array);
 			if (digest === DIGEST_FAULT && draws && !this.faulted)
-				this.faulted = plantFault(words, bytes, from, this.end);
-			this.digests ??= new FrameDigests();
+				this.faulted = code.plantFault(words, bytes, from, this.end);
+			this.digests ??= new code.FrameDigests();
 			this.digests.add(frame, draws, words, bytes, this.start, this.end);
 		}
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
@@ -335,9 +339,10 @@ export class FrameReplay {
 	replayForCapture(list: CaptureList): string[] | undefined {
 		const words = this.views.heap(Uint32Array);
 		const floats = this.views.heap(Float32Array);
+		const code = this.digestCode;
 		const digests =
-			Atomics.load(this.slots, Slot.DigestLists) !== 0
-				? (this.digests ?? new FrameDigests()).take(
+			Atomics.load(this.slots, Slot.DigestLists) !== 0 && code
+				? (this.digests ?? new code.FrameDigests()).take(
 						list.frame,
 						words,
 						this.views.heap(Uint8Array),

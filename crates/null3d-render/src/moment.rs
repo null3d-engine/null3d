@@ -29,8 +29,8 @@
 //! pass, as surfaces of normal blending.
 
 use null3d_gpu::drawlist::{
-    DrawList, Op, address, compare, format, layout as bind_layout, resource_kind, state_flags,
-    template, texture_usage, view,
+    DrawList, Op, address, compare, format, layout as bind_layout, permutation, resource_kind,
+    state_flags, template, texture_usage, view,
 };
 
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
@@ -121,16 +121,18 @@ impl MomentLayer {
     }
 
     /// Asks `pipelines` for the composite's pipeline into a scene color of `color_format` with
-    /// `samples` samples, and returns its id.
+    /// `samples` samples, and returns its id. On the 8-bit path, `tone_map`, it takes the build that
+    /// applies the output transform to the layer's light.
     pub(crate) fn request_composite(
         &mut self,
         pipelines: &mut PipelineCache,
         color_format: u32,
         samples: u32,
+        tone_map: bool,
     ) -> u32 {
         let key = PipelineKey {
             template: template::MOMENT_COMPOSITE,
-            permutation: 0,
+            permutation: if tone_map { permutation::TONE_MAP } else { 0 },
             vertex_format: 0,
             color_format,
             depth_format: format::NONE,
@@ -417,9 +419,21 @@ impl MomentLayer {
     }
 
     /// Records the composite inside the render pass that the render graph began into the scene
-    /// color.
-    pub(crate) fn record_composite(&self, list: &mut DrawList) -> Result<(), RecordError> {
-        record(list, self.composite, self.ids.first_group)
+    /// color: it binds its own group at index 1, and `bind_frame` binds the camera's frame group at
+    /// index 0, whose output settings the 8-bit build reads.
+    pub(crate) fn record_composite(
+        &self,
+        list: &mut DrawList,
+        bind_frame: impl FnOnce(&mut DrawList) -> Result<(), RecordError>,
+    ) -> Result<(), RecordError> {
+        let Some((pipeline, ..)) = self.composite else {
+            return Ok(());
+        };
+        list.push(Op::SetPipeline, &[pipeline])?;
+        list.push(Op::SetBindGroup, &[1, self.ids.first_group, 0])?;
+        bind_frame(list)?;
+        list.push(Op::Draw, &[3, 1, 0, 0])?;
+        Ok(())
     }
 
     /// Records the depth copy inside the moment pass's render pass, before its surfaces.

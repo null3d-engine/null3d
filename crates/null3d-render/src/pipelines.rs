@@ -309,10 +309,12 @@ impl DrawKey {
     /// The key of the pipeline that draws the pair in the camera's weighted layer (see
     /// [`crate::weighted`]): the build that writes the weighted color sum and the coverage, which
     /// both add into their targets, so the order of draws does not matter. It writes no depth, and
-    /// a double-sided pair draws both faces in one draw. It lets no light through a thin surface.
+    /// a double-sided pair draws both faces in one draw. It lets no light through a thin surface,
+    /// and leaves out the output transform, which the composite applies on the 8-bit path.
     pub const fn weighted(self) -> DrawKey {
         DrawKey {
-            permutation: (self.permutation & !permutation::TRANSLUCENCY) | permutation::WEIGHTED,
+            permutation: (self.permutation & !(permutation::TRANSLUCENCY | permutation::TONE_MAP))
+                | permutation::WEIGHTED,
             state: (self.state & !state_flags::BLEND)
                 | state_flags::BLEND_ADDITIVE
                 | state_flags::NO_DEPTH_WRITE,
@@ -355,7 +357,8 @@ impl DrawKey {
     /// True for a pair that the moment layer draws: a blended pair of a template that has moment
     /// builds, whose key holds only the bits that those builds carry. A double-sided pair draws
     /// both faces in one draw, and a pair that lets light through, tests no depth or blends
-    /// additively or by multiplication keeps the sort.
+    /// additively or by multiplication keeps the sort. The layer's builds leave out the output
+    /// transform, which the composite applies on the 8-bit path.
     pub const fn moment_drawn(self) -> bool {
         let bits = Self::moment_bits(self.template);
         bits != 0
@@ -374,7 +377,9 @@ impl DrawKey {
     /// both faces in one draw.
     pub const fn moment(self) -> DrawKey {
         DrawKey {
-            permutation: (self.permutation & Self::moment_bits(self.template))
+            permutation: (self.permutation
+                & Self::moment_bits(self.template)
+                & !permutation::TONE_MAP)
                 | permutation::OUTLINE_VISIBLE,
             state: (self.state & !state_flags::BLEND)
                 | state_flags::BLEND_ADDITIVE
@@ -389,7 +394,9 @@ impl DrawKey {
     pub const fn moment_colour(self) -> DrawKey {
         DrawKey {
             template: template::moment_colour(self.template),
-            permutation: self.permutation & Self::moment_bits(self.template),
+            permutation: self.permutation
+                & Self::moment_bits(self.template)
+                & !permutation::TONE_MAP,
             state: (self.state & !state_flags::BLEND)
                 | state_flags::BLEND_ADDITIVE
                 | state_flags::NO_DEPTH_WRITE,
@@ -897,10 +904,11 @@ mod tests {
             ..lit(vertex::UV0)
         };
         assert!(pair.moment_drawn());
+        // Neither build tone maps: the composite applies the output transform to the average.
         let moment = pair.moment();
         assert_eq!(
             moment.permutation,
-            permutation::TONE_MAP | permutation::VERTEX_COLOR | permutation::OUTLINE_VISIBLE
+            permutation::VERTEX_COLOR | permutation::OUTLINE_VISIBLE
         );
         assert_eq!(
             moment.state & state_flags::BLEND,
@@ -908,10 +916,7 @@ mod tests {
         );
         let colour = pair.moment_colour();
         assert_eq!(colour.template, template::MOMENT_LIT);
-        assert_eq!(
-            colour.permutation,
-            permutation::TONE_MAP | permutation::VERTEX_COLOR
-        );
+        assert_eq!(colour.permutation, permutation::VERTEX_COLOR);
         // Each of these keeps the transparent pass's sort.
         for unsupported in [
             // A feature that no moment build carries.

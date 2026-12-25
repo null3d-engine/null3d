@@ -3873,7 +3873,11 @@ impl GpuDrivenRenderer {
                     }
                 }
                 Role::DebugLines => lines.record(list, ids::frame_group(ViewId::CAMERA), &[]),
-                Role::FogLight(_) => bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[]),
+                // The fog's light step and the transparency layers' composites read the camera's
+                // frame values.
+                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
+                    bind_frame_group(list, ids::frame_group(ViewId::CAMERA), &[])
+                }
                 Role::Clouds(_) => {
                     background.record_cloud_step(list, ids::frame_group(ViewId::CAMERA), &[])
                 }

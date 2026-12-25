@@ -127,6 +127,13 @@ export interface RendererOptions {
 	 */
 	gpuSamples?: 'every';
 	/**
+	 * True for a page whose `?digest=` test switch asks for the digests of the lists that the
+	 * thread draws. The digests' code then loads with the renderer, and no other page downloads it.
+	 */
+	digests?: boolean;
+	/** The digests' code, which the renderer's start loads for a page that asks for digests. */
+	frameDigests?: typeof import('./frame-digest');
+	/**
 	 * Hears a GPU failure that the engine draws on after: a WebGPU error that no error scope caught,
 	 * as the GPU had no room for an object or rejected a command, or a pipeline of the scene's
 	 * objects that the GPU's driver refused twice, on either GPU path. `message` is the GPU path's
@@ -156,7 +163,7 @@ export interface RendererOptions {
 }
 
 /** What a scene's renderer does with pipeline lists, as `RendererOptions` gives it. */
-export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds'> & {
+export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds' | 'frameDigests'> & {
 	/** In development builds, no warning of slow builds comes from a software renderer. */
 	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'>;
 };
@@ -299,6 +306,10 @@ const loadWebGPURenderers = () => import('./webgpu-renderers');
 /** Loads the renderers of the WebGL2 path, which a thread downloads only to draw with WebGL2. */
 const loadWebGL2Renderers = () => import('./webgl2-renderers');
 
+/** Loads the digests' code for a page whose test switch asks for digests, and nothing for others. */
+const loadDigests = (options: RendererOptions) =>
+	options.digests ? import('./frame-digest') : undefined;
+
 /**
  * Starts what a renderer that `preload` describes needs first: the downloads of its GPU path's
  * renderers, of its device module of shaders and of the modules of the features that it preloads,
@@ -346,17 +357,24 @@ export async function createRenderer(
 			// After a loss, the context must come back before the engine can draw with it again. A
 			// context that an earlier engine on the canvas gave up comes back when asked. A scene's
 			// shaders and the path's renderers download meanwhile.
-			const [, , shaders, timing, renderers] = await Promise.all([
+			const [, , shaders, timing, renderers, frameDigests] = await Promise.all([
 				reclaimContext(canvas),
 				contextRestored(gl),
 				scene && deviceShaders(device, options, path),
 				options.glTiming && import('../gpu/webgl2/call-timing'),
 				loadWebGL2Renderers(),
+				loadDigests(options),
 			]);
 			// The context may have been lost again during the downloads. The renderer starts on a
 			// context that is back, in the same task, so its own listener hears the next loss.
 			while (gl.isContextLost()) await contextRestored(gl);
-			const renderer = renderers.webgl2Renderer(canvas, gl, options, shaders, timing || undefined);
+			const renderer = renderers.webgl2Renderer(
+				canvas,
+				gl,
+				{ ...options, frameDigests },
+				shaders,
+				timing || undefined,
+			);
 			steps?.mark('renderer');
 			return renderer;
 		} finally {
@@ -366,12 +384,13 @@ export async function createRenderer(
 	const request: DeviceRequest = { ...options, timestamps: options.metrics !== undefined };
 	const gpuRequest = options.early?.takeDevice(request) ?? requestDevice(request, steps);
 	try {
-		const [gpu, shaders, renderers] = await Promise.all([
+		const [gpu, shaders, renderers, frameDigests] = await Promise.all([
 			gpuRequest,
 			scene && deviceShaders(device, options, path),
 			loadWebGPURenderers(),
+			loadDigests(options),
 		]);
-		const renderer = renderers.webgpuRenderer(gpu, canvas, options, shaders);
+		const renderer = renderers.webgpuRenderer(gpu, canvas, { ...options, frameDigests }, shaders);
 		steps?.mark('renderer');
 		return renderer;
 	} catch (error) {

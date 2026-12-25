@@ -14,7 +14,9 @@
  * `MEASURE_GAP_MS` has passed since the last measure ended. A change of the engine's settings
  * that the light reads (the preset, the bounce light's setting, the probe grid or the screen's
  * light) is a deliberate step that never flashes, and it builds pipelines, so it is measured
- * again at once, as soon as the settle frames allow, and its builds land with the step.
+ * again at once, as soon as the settle frames allow, and its builds land with the step. That holds
+ * only for a step alone: a step after any other change since the last measure ended keeps the
+ * hold and the gap.
  * An object that comes or goes on its own changes none of it, and a light that flashes for less
  * than the hold never starts a measure. The verdict keeps the lighting states found negligible in
  * the scene and view as they stand, so a light that turns off and on again measures each state
@@ -81,73 +83,6 @@ export const NEGLIGIBLE_STATES = 32;
  */
 export type BounceVerdictState = 'waiting' | 'measuring' | 'shows' | 'negligible';
 
-/**
- * The share of the objects alive at the last mark that must be gone, or the share of them that new
- * objects must outnumber, for the scene to have changed as a whole, as a level that loads in
- * place of another does.
- */
-export const SCENE_GONE_SHARE = 0.5;
-export const SCENE_NEW_SHARE = 1;
-
-/**
- * The fewest objects that a change of the scene as a whole moves, so that one object that comes or
- * goes never counts as one, even in a scene of one object.
- */
-export const SCENE_CHANGE_LEAST = 2;
-
-/**
- * Counts the objects that come and go against those alive at a mark, to find a change of the scene
- * as a whole: more than half of the marked objects gone, or more new objects than marked ones, and
- * at least two either way. The verdict marks the scene that it measured, and each change found
- * moves the mark. Objects that come and go between two marks, such as shots and effects, count for
- * nothing once they are gone. Each step costs a compare.
- */
-export class SceneComposition {
-	/** The objects made so far, which numbers each one, and those alive. */
-	private made = 0;
-	private live = 0;
-	/** The objects made and alive at the mark, and those of them gone since. */
-	private markedMade = 0;
-	private markedLive = 0;
-	private gone = 0;
-	private markedOnce = false;
-
-	/** Notes an object that comes, and returns its number, which `remove` takes back. */
-	add(): number {
-		this.live++;
-		return this.made++;
-	}
-
-	/** Notes the object numbered `serial` going. */
-	remove(serial: number): void {
-		this.live--;
-		if (serial < this.markedMade) this.gone++;
-	}
-
-	/**
-	 * True when the scene changed as a whole since the mark, which then moves to the scene as it
-	 * stands. The first call marks the scene as it stands and finds no change.
-	 */
-	changedAsWhole(): boolean {
-		const marked = this.markedLive;
-		const fresh = this.live - (marked - this.gone);
-		const changed =
-			this.markedOnce &&
-			((this.gone >= SCENE_CHANGE_LEAST && this.gone > marked * SCENE_GONE_SHARE) ||
-				(fresh >= SCENE_CHANGE_LEAST && fresh > marked * SCENE_NEW_SHARE));
-		if (changed || !this.markedOnce) this.mark();
-		return changed;
-	}
-
-	/** Marks the scene as it stands, as the verdict does once it measured the scene. */
-	mark(): void {
-		this.markedOnce = true;
-		this.markedMade = this.made;
-		this.markedLive = this.live;
-		this.gone = 0;
-	}
-}
-
 /** What a frame tells the verdict. */
 export interface BounceFrameFacts {
 	/** A key of the engine's settings that the bounce light reads. */
@@ -181,9 +116,11 @@ export class BounceVerdict {
 	private key = ' ';
 	/**
 	 * True when the settings stepped to a state not found negligible since the last measure ended,
-	 * so the next measure starts at once.
+	 * and nothing else changed, so the next measure starts at once.
 	 */
 	private stepped = false;
+	/** True when the lighting, the scene or the view changed since the last measure ended. */
+	private moved = false;
 	/** The frames in a row that the measure's wait has settled for, in HDR color. */
 	private settled = 0;
 	/** The measured frames that found the bounce light negligible since the measure started. */
@@ -200,19 +137,24 @@ export class BounceVerdict {
 	frame(facts: BounceFrameFacts): boolean {
 		this.now = facts.now;
 		const stepped = facts.settings !== this.settings;
-		const keyed = stepped || facts.lighting !== this.lighting;
+		const relit = facts.lighting !== this.lighting;
+		const rescened = facts.scene !== this.scene;
+		const keyed = stepped || relit;
 		if (keyed) {
 			this.settings = facts.settings;
 			this.lighting = facts.lighting;
 			this.key = `${facts.settings} ${facts.lighting}`;
 		}
-		if (facts.scene !== this.scene) {
+		if (rescened) {
 			this.scene = facts.scene;
 			this.quietStates.clear();
 			this.change();
 		} else if (keyed) this.change();
 		// Set after the change, which may end a measure and with it an earlier step.
-		if (stepped) this.stepped = true;
+		if (relit || rescened) {
+			this.moved = true;
+			this.stepped = false;
+		} else if (stepped && !this.moved) this.stepped = true;
 		if (this.state === 'shows') return false;
 		// A load is a change too: it starts the hold over, and ends a measure that starts again.
 		if (!facts.loaded) {
@@ -309,6 +251,7 @@ export class BounceVerdict {
 		this.state = state;
 		this.again = false;
 		this.stepped = false;
+		this.moved = false;
 		this.settled = 0;
 		this.quiet = 0;
 		this.ended = this.now;

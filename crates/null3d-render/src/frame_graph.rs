@@ -2638,11 +2638,13 @@ impl FrameGraph {
         }
     }
 
-    /// Gives the frame the camera's cloud step, or none with `None`. The 8-bit path keeps no
-    /// history. The passes are declared again only when the step starts or stops.
+    /// Gives the frame the camera's cloud step, or none with `None`. The histories hold the
+    /// clouds' light in targets of their own, and the camera's draw tone maps what it reads from
+    /// them as it tone maps the sky, so the 8-bit path keeps them as HDR color does. The passes are
+    /// declared again only when the step starts or stops.
     pub(crate) fn set_clouds(&mut self, clouds: Option<CloudFrame>) {
         let was = self.clouds.is_some();
-        self.clouds = clouds.filter(|_| self.scene_color.is_hdr());
+        self.clouds = clouds;
         self.clouds_restarted = false;
         if self.clouds.is_some() != was {
             self.declared = false;
@@ -3070,6 +3072,7 @@ impl FrameGraph {
     /// `scene`, or `None` where the device cannot draw the layer.
     pub(crate) fn moment_targets(&self, scene: PassTargets) -> Option<PassTargets> {
         self.moment_targets.then_some(PassTargets {
+            permutation: scene.permutation & !permutation::TONE_MAP,
             color_format: moment::STORE_FORMAT,
             depth_format: DEPTH_FORMAT,
             samples: 1,
@@ -3089,9 +3092,12 @@ impl FrameGraph {
     }
 
     /// The textures of the camera's weighted layer, for the pipelines of a pass whose targets are
-    /// `scene`, or `None` where the device cannot draw the layer.
+    /// `scene`, or `None` where the device cannot draw the layer. The sums hold the surfaces' light
+    /// on every path, so the 8-bit path's builds leave out the output transform here, and the
+    /// composite applies it.
     pub(crate) fn weighted_targets(&self, scene: PassTargets) -> Option<PassTargets> {
         self.weighted_targets.then_some(PassTargets {
+            permutation: scene.permutation & !permutation::TONE_MAP,
             color_format: weighted::SUM_FORMAT,
             depth_format: DEPTH_FORMAT,
             samples: 1,
@@ -5465,9 +5471,12 @@ impl FrameGraph {
                 pipelines.built(id, pipelines_built)
             };
         let weighted_built = self.weighted_wanted && {
-            let composite =
-                self.weighted
-                    .request_composite(pipelines, self.scene_color.format(), self.samples);
+            let composite = self.weighted.request_composite(
+                pipelines,
+                self.scene_color.format(),
+                self.samples,
+                !self.scene_color.is_hdr(),
+            );
             let depth = self
                 .weighted_copies_depth()
                 .then(|| self.weighted.request_depth(pipelines, DEPTH_FORMAT));
@@ -5494,9 +5503,12 @@ impl FrameGraph {
         self.note_built(BuiltGroup::Single, single_built, FrameGraph::declare_again);
         let moment_built = self.moment_wanted && {
             let format = self.scene_color.format();
-            let composite = self
-                .moment
-                .request_composite(pipelines, format, self.samples);
+            let composite = self.moment.request_composite(
+                pipelines,
+                format,
+                self.samples,
+                !self.scene_color.is_hdr(),
+            );
             let (edges, blend, resolve) = self.moment.request_aliasing(pipelines, format);
             let depth = self
                 .moment_copies_depth()
@@ -7200,7 +7212,11 @@ impl FrameGraph {
                                 }
                                 record(list, Role::Weighted)?;
                             }
-                            Role::WeightedComposite => self.weighted.record_composite(list)?,
+                            Role::WeightedComposite => {
+                                self.weighted.record_composite(list, |list| {
+                                    record(list, Role::WeightedComposite)
+                                })?
+                            }
                             Role::Single => {
                                 self.single.record_depth(list)?;
                                 record(list, Role::Single)?;
@@ -7213,7 +7229,11 @@ impl FrameGraph {
                                 record(list, Role::Moment)?;
                             }
                             Role::MomentColour => record(list, Role::MomentColour)?,
-                            Role::MomentComposite => self.moment.record_composite(list)?,
+                            Role::MomentComposite => {
+                                self.moment.record_composite(list, |list| {
+                                    record(list, Role::MomentComposite)
+                                })?
+                            }
                             Role::MomentSmaaEdges => self.moment.record_edges(list)?,
                             Role::MomentSmaaBlend => self.moment.record_blend(list)?,
                             Role::MomentSmaaResolve => self.moment.record_resolve(list)?,
@@ -11124,13 +11144,24 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_without_a_high_range_scene_draws_the_clouds_with_no_history() {
+    fn the_8_bit_path_keeps_the_cloud_histories_as_hdr_color_does() {
         let mut list = DrawList::with_capacity(8192);
-        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
-        let without = pass_names(&mut frames, &mut list);
-        frames.set_clouds(Some(CloudFrame::still(0, true)));
-        assert!(!frames.clouds_on());
-        assert_eq!(pass_names(&mut frames, &mut list), without);
+        for gpu_culling in [true, false] {
+            let names = |scene_color, list: &mut DrawList| {
+                let mut frames = frame_graph(scene_color, Antialias::Msaa, gpu_culling, false);
+                let without = pass_names(&mut frames, list);
+                frames.set_clouds(Some(CloudFrame::still(0, true)));
+                assert!(frames.clouds_on());
+                let with = pass_names(&mut frames, list);
+                assert_ne!(with, without);
+                with.into_iter()
+                    .filter(|name| CLOUD_PASSES.contains(&name.as_str()))
+                    .collect::<Vec<_>>()
+            };
+            let hdr = names(format::RGBA16_FLOAT, &mut list);
+            assert!(!hdr.is_empty());
+            assert_eq!(names(format::CANVAS, &mut list), hdr);
+        }
     }
 
     /// The names of the graph's passes for one camera view, in the order of its steps, as the

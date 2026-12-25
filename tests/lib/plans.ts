@@ -2750,6 +2750,62 @@ export function demosPlan(): PlanItem<Check>[] {
 }
 
 /**
+ * The demos of the compatibility mode HDR cost plan: Creek, the glass pavilion of the weighted
+ * transparency demo, the Island with its sea, and the aurora under its sky layer.
+ */
+const HDR_COST_DEMOS = ['creek', 'weighted-transparency', 'island', 'aurora'] as const;
+/**
+ * The HDR cost plan's variants: MSAA as the engine takes it, which effects that need HDR color
+ * trade for FXAA; MSAA held on the 8-bit path; and HDR color with FXAA.
+ */
+const HDR_COST_VARIANTS = [
+	['msaa', ['antialias=msaa']],
+	['msaa-8bit', ['antialias=msaa', 'hdr=off']],
+	['fxaa', ['antialias=fxaa']],
+] as const;
+/** The HDR cost plan's rounds. */
+const HDR_COST_ROUNDS = 2;
+
+/**
+ * What HDR color with FXAA costs a device in compatibility mode against the 8-bit path with MSAA,
+ * at Medium, for D-499: the frame rate, the GPU time and the first frame of each demo. The variants
+ * take turns within a round, and swap their order in the second round, so a phone that warms up
+ * slows them alike. Each page reports the anti-aliasing mode that its frames drew with.
+ */
+export function hdrCostPlan(): PlanItem<Check>[] {
+	const items: PlanItem<Check>[] = [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+	];
+	for (let round = 0; round < HDR_COST_ROUNDS; round++)
+		for (const demo of HDR_COST_DEMOS)
+			for (const [name, switches] of round % 2 === 0
+				? HDR_COST_VARIANTS
+				: HDR_COST_VARIANTS.toReversed())
+				items.push(
+					pageItem(
+						`hdr-cost-${demo}-${name}-${round + 1}`,
+						'demo-device',
+						{ kind: 'probe', tier: 'webgpu' },
+						{
+							switches: [
+								'gpu=compat',
+								`demo=${demo}`,
+								'preset=medium',
+								// The governor's target stays at a rate that no frame misses, so it holds the
+								// whole render scale and each variant's own cost shows.
+								'target-fps=1',
+								'seconds=8',
+								...grownFirst(demo),
+								...switches,
+							],
+							timeoutSeconds: VEGETATION_TIMEOUT_SECONDS,
+						},
+					),
+				);
+	return items;
+}
+
+/**
  * What the shadow map's shape costs the Showroom at Low: the same page four times in one session,
  * twice with Low's two cascades at 1024 and twice with Medium's three at 2048. A check that lowers
  * the preset carries the starting preset's shape, so this pair separates the map's sampling inside
@@ -3555,6 +3611,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'wind-stress': windStressPlan,
 	'fading-leaves': () => [FADING_LEAVES],
 	'webgpu-stall': webgpuStallPlan,
+	'hdr-cost': hdrCostPlan,
 	reflection: reflectionPlan,
 	antialias: antialiasPlan,
 	occlusion: occlusionPlan,

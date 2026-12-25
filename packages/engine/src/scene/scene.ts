@@ -36,7 +36,7 @@ import {
 import type { EulerOrder, Mat4Like, QuatLike, Vec3Like } from '../math/types';
 import { transformQuat } from '../math/vec3';
 import { rowLimitWarning } from '../page/limits';
-import { SceneComposition } from '../quality/bounce-verdict';
+import { SceneComposition } from '../quality/scene-composition';
 import { controlViews, createControlBuffer, nextFrame } from '../shared/control';
 import { importOnce } from '../shared/import-once';
 import type { Animator, SceneAnimations } from './animation';
@@ -6681,6 +6681,14 @@ export class Scene implements ViewHolder {
 	/** @internal True while the scene's fog is volumetric, which needs HDR color. */
 	get needsHdr(): boolean {
 		return this.fogVolume;
+	}
+
+	/**
+	 * @internal True while a sky layer draws over the background. The layer blends over the sky,
+	 * which on the 8-bit path mixes display colors, so it needs HDR color as transparency does.
+	 */
+	get drawsSkyLayer(): boolean {
+		return this.skyLayerKey !== 0;
 	}
 
 	/**

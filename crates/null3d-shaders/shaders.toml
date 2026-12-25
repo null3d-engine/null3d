@@ -839,8 +839,8 @@ bits = ["COAT_SHEEN"]
 file = "weighted_layer.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "composite" }
-variants.webgpu = { targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 [shaders.weighted_depth]
 file = "weighted_layer.wgsl"
 by_device = true
@@ -890,8 +890,8 @@ shaders = ["single_composite", "single_depth"]
 file = "moment_layer.wgsl"
 by_device = true
 pipelines.main = { vertex = "vs", fragment = "composite" }
-variants.webgpu = { targets = ["wgsl"] }
-variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 [shaders.moment_depth]
 file = "moment_layer.wgsl"
 by_device = true

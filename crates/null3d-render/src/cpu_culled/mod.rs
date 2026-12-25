@@ -2972,7 +2972,9 @@ impl CpuCulledRenderer {
                         culling.patch_view(frame, ViewId::CAMERA),
                     )
                 }
-                Role::FogLight(_) => {
+                // The fog's light step and the transparency layers' composites read the camera's
+                // frame values.
+                Role::FogLight(_) | Role::WeightedComposite | Role::MomentComposite => {
                     let slot = opaque.frame_slot(ViewId::CAMERA);
                     let group =
                         ids::frame_group(ViewId::CAMERA) + light_textures.slot(ViewId::CAMERA);

@@ -18,6 +18,7 @@ describe('parseSwitches', () => {
 			latency: undefined,
 			copyUploads: false,
 			multiDraw: true,
+			floatReadback: true,
 			depth: undefined,
 			compression: undefined,
 			parallelCompile: true,

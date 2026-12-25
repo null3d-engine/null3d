@@ -2494,6 +2494,87 @@ describe('SketchRunner', () => {
 		expect(moves(page.calls)).toHaveLength(1);
 	});
 
+	it('moves an 8-bit device to HDR color in the frame whose update makes a material that blends, lets light through or is a decal', async () => {
+		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
+		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
+		const answers = { createMaterial: () => 1 };
+		const makers: [string, (materials: SketchContext['materials']) => void, number][] = [
+			['an opaque material', (materials) => materials.standard({}), 0],
+			['a material that blends', (materials) => materials.standard({ alphaMode: 'blend' }), 1],
+			[
+				'a material of additive blending',
+				(materials) => materials.unlit({ alphaMode: 'blend', blending: 'additive' }),
+				1,
+			],
+			[
+				'a material that lets light through',
+				(materials) => materials.standard({ transmission: 1 }),
+				1,
+			],
+			['a shadow catcher', (materials) => materials.shadowCatcher(), 1],
+			['a decal', (materials) => materials.decal(), 1],
+		];
+		for (const [name, make, expected] of makers) {
+			let now = false;
+			const { runner, calls, control } = await start(
+				({ materials }) => ({
+					onUpdate: () => {
+						if (now) make(materials);
+						now = false;
+					},
+				}),
+				undefined,
+				{ device: eightBit, answers },
+			);
+			runner.step(0);
+			expect([name, moves(calls).length]).toEqual([name, 0]);
+			now = true;
+			const frame = runner.step(1000 / 60);
+			expect([name, moves(calls).length]).toEqual([name, expected]);
+			if (expected === 0) continue;
+			// The frame that moves records with the new targets, and holds until its pipelines are built.
+			expect(calls.findLast((call) => call[0] === 'recordFrame')?.[5]).toBe(0);
+			expect(Atomics.load(control.slots, Slot.PipelineHold)).toBe(frame);
+		}
+	});
+
+	it('moves an 8-bit device to HDR color once screen-space reflections draw', async () => {
+		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
+		const { runner, context, calls } = await start(() => ({}), undefined, { device: eightBit });
+		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
+		context.quality.set({ ssrScale: 0 });
+		context.post.set({ ssr: {} });
+		runner.step(0);
+		expect(moves()).toEqual([]);
+		context.quality.set({ ssrScale: 0.5 });
+		runner.step(1000 / 60);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false]]);
+	});
+
+	it('moves an 8-bit device to HDR color in the frame whose update sets a sky layer', async () => {
+		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
+		const { runner, context, calls } = await start(() => ({}), undefined, { device: eightBit });
+		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
+		runner.step(0);
+		expect(moves()).toEqual([]);
+		context.scene.setSkyLayer(
+			{
+				name: 'test-layer',
+				frame: 'background',
+				kind: 'draw',
+				provides: ['sky'],
+				views: ['main', 'scenePass', 'reflection'],
+			},
+			{
+				wgsl: { kind: 'skyLayer', variants: {}, map: {} } as unknown as Parameters<
+					typeof context.scene.setSkyLayer
+				>[1]['wgsl'],
+			},
+		);
+		runner.step(1000 / 60);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false]]);
+	});
+
 	it("keeps HDR color that High's light moved to, through a change to Medium", async () => {
 		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
 		const msaa: SceneOutput = {
@@ -3312,6 +3393,8 @@ describe('SketchRunner and the settled signal', () => {
 		// the measured view is noted.
 		let viewChanges = false;
 		let viewMarks = 0;
+		// The core's key of where the lights stand.
+		let places = 1;
 		const scene = await settling(undefined, {
 			quality: high,
 			device: compat,
@@ -3322,6 +3405,7 @@ describe('SketchRunner and the settled signal', () => {
 					runs.push(slot === Slot.BounceMeasure ? run : -1);
 					return 0;
 				},
+				bounceLightPlaces: () => places,
 				bounceViewChanged: (mark: number) => {
 					if (mark !== 0) viewMarks++;
 					else if (viewChanges) {
@@ -3407,13 +3491,23 @@ describe('SketchRunner and the settled signal', () => {
 		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
 		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
 		expect(viewMarks).toBe(3);
+		// So does a light that the core finds moved past a step, once the gap has passed.
+		places = 2;
+		scene.frames(MEASURE_GAP_MS - 200);
+		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
+		scene.frames(RESETTLE_MS + 200);
+		const moved: ('fxaa' | 'msaa')[] = [...decided, 'fxaa', 'msaa', 'fxaa'];
+		expect(moves()).toEqual(moved);
+		scene.frames(50 * (SETTLE_FRAMES + 2));
+		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
+		expect(moves()).toEqual([...moved, 'msaa']);
 		// So does a view that the core finds changed as a whole, once the gap has passed.
 		viewChanges = true;
 		scene.frames(MEASURE_GAP_MS - 200);
 		expect(viewChanges).toBe(false);
-		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
+		expect(moves()).toEqual([...moved, 'msaa']);
 		scene.frames(RESETTLE_MS + 200);
-		expect(moves()).toEqual([...decided, 'fxaa', 'msaa', 'fxaa']);
+		expect(moves()).toEqual([...moved, 'msaa', 'fxaa']);
 		// A frame that shows the light keeps HDR color for good, through any later change.
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		land(160 * 90);
@@ -3422,7 +3516,7 @@ describe('SketchRunner and the settled signal', () => {
 			scene.frames(MEASURE_GAP_MS + RESETTLE_MS);
 			land(0);
 		}
-		expect(moves()).toEqual([...decided, 'fxaa', 'msaa', 'fxaa']);
+		expect(moves()).toEqual([...moved, 'msaa', 'fxaa']);
 	});
 
 	it('settles one quiet window after the first frame, and never before that frame', async () => {
@@ -4672,6 +4766,43 @@ describe('SketchRunner and quality presets', () => {
 			// Later frames draw at once.
 			publish(runner.step(32));
 			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(frame);
+		} finally {
+			stopDrawing();
+		}
+	});
+
+	it("counts every pipeline as built in a restart's frames until the thread that draws reports the restart drawn", async () => {
+		const drawing = { presentedMs: 16, completedMs: 16 };
+		const { runner, control, context, calls, stopDrawing } = await start(() => ({}), undefined, {
+			drawing,
+		});
+		try {
+			const { slots } = control;
+			const publish = (frame: number) => Atomics.store(slots, Slot.FramesPublished, frame);
+			const built = () => calls.findLast((call) => call[0] === 'recordFrame')?.[5];
+			const drawn = async (frame: number) => {
+				while (Atomics.load(slots, Slot.PipelinesBuilt) !== frame)
+					await new Promise((resolve) => setTimeout(resolve, 2));
+			};
+			const before = runner.step(0);
+			publish(before);
+			await drawn(before);
+			const changed = context.quality.setPreset('low');
+			// The restart makes new targets and pipelines, which a frame recorded against the last
+			// drawn frame would leave out, so the restart's frames count them all as built and hold.
+			const restart = runner.step(16);
+			expect(built()).toBe(0);
+			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(restart);
+			const next = runner.step(32);
+			expect(built()).toBe(0);
+			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(next);
+			publish(next);
+			await changed;
+			await drawn(next);
+			// Once the thread that draws reports them drawn, frames count the pipelines as it reports.
+			runner.step(48);
+			expect(built()).toBe(next);
+			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(next);
 		} finally {
 			stopDrawing();
 		}

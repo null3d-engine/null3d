@@ -830,7 +830,7 @@ pub mod layout {
     /// [`permutation::TRANSMISSION`], so those builds read no copy. Only WebGPU has this layout:
     /// the parallax passes bind it in place of [`FRAME`].
     pub const FRAME_PARALLAX: u32 = 48;
-    /// Group 0 of the moment transparency layer's composite: the moment store and the colour sum,
+    /// Group 1 of the moment transparency layer's composite: the moment store and the colour sum,
     /// both read with `textureLoad` as unfilterable floats.
     pub const MOMENT_COMPOSITE: u32 = 65;
     /// The copy of a multisampled scene depth for the moment layer's two passes: the depth, read
@@ -962,9 +962,9 @@ pub mod layout {
     /// Group 0 of screen-space reflections' trace: its uniform block, then ambient occlusion's depth
     /// copy and the pyramid's six levels above it, which it reads with `textureLoad`.
     pub const SSR_TRACE: u32 = 31;
-    /// The weighted layer's blend: the weighted color sum and the coverage, both read with
-    /// `textureLoad` as unfilterable floats. The copy of the camera's opaque color for
-    /// transmission binds its scene color and depth the same way.
+    /// The weighted layer's blend, as its group 1: the weighted color sum and the coverage, both
+    /// read with `textureLoad` as unfilterable floats. The copy of the camera's opaque color for
+    /// transmission binds its scene color and depth the same way, as its group 0.
     pub const WEIGHTED_COMPOSITE: u32 = 41;
     /// The copy of a multisampled scene depth for the weighted layer and the one-sample layer: the
     /// depth, read with `textureLoad` as multisampled unfilterable floats. Only WebGPU has it.
@@ -2196,8 +2196,10 @@ pub mod template {
     pub const SUBSURFACE_COMPOSITE_MS: u32 = 68;
     /// The blend of weighted blended transparency's layer over the scene color: one triangle that
     /// reads the weighted color sum and the coverage, each one texel per pixel, with the layout
-    /// [`WEIGHTED_COMPOSITE`](super::layout::WEIGHTED_COMPOSITE), and writes their average color
-    /// premultiplied by the share that the layer covers.
+    /// [`WEIGHTED_COMPOSITE`](super::layout::WEIGHTED_COMPOSITE) at group 1, and writes their
+    /// average color premultiplied by the share that the layer covers. It binds the camera's frame
+    /// group at 0, as [`layout::FRAME`](super::layout::FRAME) does, whose output settings its 8-bit
+    /// build applies to the average.
     pub const WEIGHTED_COMPOSITE: u32 = 64;
     /// The copy of the first sample of a multisampled scene depth into a depth target of one
     /// sample, which the weighted layer's pass tests against: one triangle that writes each
@@ -2304,7 +2306,9 @@ pub mod template {
     pub const LIGHT_FIT: u32 = 88;
     /// The moment transparency layer's composite: one triangle that reads the moment store and the
     /// colour sum, one texel per pixel, works out from the moments the share that shows through,
-    /// and blends the summed colour over the scene color. It binds as
+    /// and blends the summed colour over the scene color. It binds the camera's frame group at 0,
+    /// as [`layout::FRAME`](super::layout::FRAME) does, whose output settings its 8-bit build
+    /// applies to the colour, and the textures at 1, as
     /// [`layout::MOMENT_COMPOSITE`](super::layout::MOMENT_COMPOSITE) does.
     pub const MOMENT_COMPOSITE: u32 = 89;
     /// The copy of the first sample of a multisampled scene depth into a depth target of one
@@ -2859,7 +2863,7 @@ pub mod groups {
         (template::DECAL_MAPS, DECAL_MESH),
         (
             template::WEIGHTED_COMPOSITE,
-            own!(layout::WEIGHTED_COMPOSITE),
+            &[&[layout::FRAME], &[layout::WEIGHTED_COMPOSITE]],
         ),
         (template::WEIGHTED_DEPTH, own!(layout::WEIGHTED_DEPTH_MS)),
         (template::SINGLE_COMPOSITE, SINGLE_COMPOSITE),
@@ -2867,7 +2871,10 @@ pub mod groups {
             template::SINGLE_DEPTH,
             own!(layout::WEIGHTED_DEPTH_MS, layout::VIEW_COPY),
         ),
-        (template::MOMENT_COMPOSITE, own!(layout::MOMENT_COMPOSITE)),
+        (
+            template::MOMENT_COMPOSITE,
+            &[&[layout::FRAME], &[layout::MOMENT_COMPOSITE]],
+        ),
         (template::MOMENT_DEPTH, own!(layout::MOMENT_DEPTH_MS)),
         (template::MOMENT_SMAA_EDGES, own!(layout::MOMENT_SMAA_EDGES)),
         (template::MOMENT_SMAA_BLEND, own!(layout::MOMENT_SMAA_BLEND)),

@@ -1,6 +1,6 @@
 # D-510: the core WebAssembly budget is 503 KB after Brotli
 
-Status: decided. Task: the island scene's memory limit and its ray stalls.
+Status: decided, and the WebGPU cores' budget raised to 509 KB by [D-499](D-499-every-preset-on-every-path.md#the-webgpu-cores-budget). Task: the island scene's memory limit and its ray stalls.
 
 Summary: Each core WebAssembly file may take 503 KB after Brotli, 515,072 bytes. The owner raised the budget from 500 KB in writing. With the island fix, the scene draws its whole camera route at 320 MB, and no ray stalls a frame. That fix puts the threaded WebGPU core 1,236 bytes over the old limit.
 

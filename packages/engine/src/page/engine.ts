@@ -3895,7 +3895,10 @@ async function startEngine(
 	startTried = true;
 	try {
 		const report = await abortable(
-			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw),
+			probeCapabilities(powerPreference, presetRequest.hints, {
+				multiDraw: switches.multiDraw,
+				floatReadback: switches.floatReadback,
+			}),
 			signal,
 		);
 		const probeMs = performance.now() - startedAt;
@@ -4174,6 +4177,7 @@ async function startEngine(
 			hold: hold !== undefined || replay !== undefined,
 			glTiming: switches.glTiming,
 			gpuSamples: switches.gpuSamples,
+			digests: switches.digest !== undefined,
 			preload: options.preload,
 			// The recording run lists the words that the scene draws with, for a narrowed build.
 			recordPermutations: switches.permutations === 'record',

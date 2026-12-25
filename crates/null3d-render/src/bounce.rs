@@ -141,7 +141,7 @@ impl Default for Bounce {
 
 /// The steps' block, as `bounce.wgsl` lays out its `Settings` struct.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Block {
     projection: Mat4,
     inverse_projection: Mat4,
@@ -286,7 +286,7 @@ impl BouncePass {
             self.created = true;
         }
         let blocks = blocks(frame, canvas, scale, corner);
-        if self.uploaded != Some(blocks) {
+        if !same_bytes(self.uploaded.as_ref(), &blocks) {
             for (step, block) in blocks.iter().enumerate() {
                 let (at, bytes) = arena.push(bytes_of(block))?;
                 list.push(
@@ -521,7 +521,7 @@ impl BounceMeasure {
             0.0,
         ];
         block.shape = [MEASURE_GRID.0 as f32, MEASURE_GRID.1 as f32, 0.0, 0.0];
-        if self.uploaded != Some(block) {
+        if !same_bytes(self.uploaded.as_ref(), &block) {
             let (at, bytes) = arena.push(bytes_of(&block))?;
             list.push(Op::WriteBuffer, &[ids.block, 0, at, bytes])?;
             self.uploaded = Some(block);
@@ -678,6 +678,12 @@ fn blocks(
         mirrors: frame.mirrors,
     };
     [block; STEPS]
+}
+
+/// True when `uploaded` holds the same bytes as `block`: a block that is bit for bit the one
+/// uploaded last needs no upload. A compare of the bytes costs less code than one of each field.
+fn same_bytes<T: Copy>(uploaded: Option<&T>, block: &T) -> bool {
+    uploaded.is_some_and(|uploaded| bytes_of(uploaded) == bytes_of(block))
 }
 
 /// Writes screen-space bounce light's values into the camera's frame values: the strength, 0 when

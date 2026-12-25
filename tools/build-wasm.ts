@@ -200,9 +200,16 @@ const BASE_TREE = `${BASE_DIR}/tree`;
  * base's build script rewrites the record with `--update-size`.
  */
 const COMMITTED_RECORD = 'tools/size-baseline.json';
-/** Brotli budget for each core WebAssembly file, in KB. */
+/** Brotli budget for each core WebAssembly file of the WebGL2 path, in KB. */
 const WASM_BUDGET_KB = 503;
-const WASM_BUDGET_BYTES = WASM_BUDGET_KB * 1024;
+/**
+ * Brotli budget for each core WebAssembly file of the WebGPU path, in KB, which also holds the
+ * GPU-culled renderer's passes (D-499).
+ */
+const WEBGPU_WASM_BUDGET_KB = 509;
+/** The Brotli budget of the core WebAssembly file `file`, in KB, by its GPU path. */
+const wasmBudgetKb = (file: string) =>
+	file.includes('webgpu') ? WEBGPU_WASM_BUDGET_KB : WASM_BUDGET_KB;
 /** Where the size report builds the engine test page, apart from the build the browser tests serve. */
 const JS_BUILD_DIR = 'target/js-size';
 /**
@@ -1672,10 +1679,14 @@ async function main(): Promise<void> {
 			.map(([name, size]) => [name, size] as const),
 	]);
 	console.log(
-		`\nsize report (budget for each .wasm file of the core: ${WASM_BUDGET_KB} KB after Brotli)`,
+		`\nsize report (budget for each .wasm file of the core: ${WEBGPU_WASM_BUDGET_KB} KB after Brotli on WebGPU, ${WASM_BUDGET_KB} KB on WebGL2)`,
 	);
 	for (const [file, size] of Object.entries(sizes))
-		printSize(file, size, file.endsWith('.wasm') ? { brotli: WASM_BUDGET_BYTES } : undefined);
+		printSize(
+			file,
+			size,
+			file.endsWith('.wasm') ? { brotli: wasmBudgetKb(file) * 1024 } : undefined,
+		);
 	printSize('js total', totalSize(parts.values()));
 	console.log(
 		`\nthe engine's JavaScript that a page downloads at its start in each thread mode, besides the core's glue (${budgetNote(START_BUDGET)})`,
@@ -1709,9 +1720,11 @@ async function main(): Promise<void> {
 	const problems = Object.entries(sizes)
 		.filter(
 			([file, size]) =>
-				file.endsWith('.wasm') && !firstUseFiles.has(file) && size.brotli > WASM_BUDGET_BYTES,
+				file.endsWith('.wasm') &&
+				!firstUseFiles.has(file) &&
+				size.brotli > wasmBudgetKb(file) * 1024,
 		)
-		.map(([file]) => `${file} is over its ${WASM_BUDGET_KB} KB Brotli budget`);
+		.map(([file]) => `${file} is over its ${wasmBudgetKb(file)} KB Brotli budget`);
 	problems.push(...budgetProblems(parts));
 	const growth = options.checkSize ? checkGrowth(sizes, options.base) : [];
 	for (const warning of budgetWarnings(parts)) console.warn(warningLine(warning));
