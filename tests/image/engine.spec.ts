@@ -331,12 +331,16 @@ function partPatterns(modules: readonly string[], { builtOnly = false } = {}): R
 }
 
 /**
- * The modules of the calibration of a first run, its store and its card. A page that leaves the
- * preset to the engine calibrates at its first run on every device, so a cold start of such a page
- * loads them.
+ * The modules of the calibration of a first run: its rounds, its rules, the builds ahead of the
+ * other presets, its store and its card. A page that leaves the preset to the engine calibrates at
+ * its first run on every device, so a cold start of such a page loads them. The check that
+ * calibrates again after lasting headroom loads only at a later start, so a cold start that
+ * fetches it has loaded code early.
  */
 const CALIBRATION_MODULES: readonly string[] = [
 	'sketch/calibration.ts',
+	'quality/check.ts',
+	'sketch/builds-ahead.ts',
 	'page/calibration-store.ts',
 	'page/calibration-screen.ts',
 ];
