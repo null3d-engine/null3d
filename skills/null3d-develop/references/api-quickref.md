@@ -439,7 +439,8 @@ const brick = materials.standard({   // setMaps changes the maps later; the mesh
   // bumpMap: heights, bumpScale: 1,          // linear; a normalMap wins over it
   // displacementMap: heights,                // linear; moves vertices along their normals,
   // displacementScale: 1, displacementBias: 0, // shadows and bounds follow; parallax: true adds
-                                              // parallax occlusion mapping from the same map
+                                              // parallax occlusion mapping from the same map,
+                                              // with the relief's own shade under a sun with shadows
   emissiveMap: glow, emissive: '#ffffff',    // sRGB; multiplies emissive times emissiveIntensity
   lightMap: baked, lightMapIntensity: 1,     // baked light; load it with loadLightMap(url, { uvSet: 1 })
   lightMapMinRadiance: 0.05,                 // the least light a texel draws, in the file's decoded light;
