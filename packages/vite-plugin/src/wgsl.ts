@@ -514,7 +514,7 @@ export interface WgslError {
 /**
  * The error for WGSL that did not compile. It lists every problem, and shows the first one that has
  * a place in the WGSL's own file or in a shared module, or else the WGSL's start. `id` is the WGSL
- * file's module id, and `text` its text.
+ * file's module id, and `text` its text. `say` gives the line of the message about a problem.
  */
 export function wgslError(
 	failed: Extract<WgslCompile, { ok: false }>,
@@ -522,6 +522,7 @@ export function wgslError(
 	origin: WgslOrigin,
 	id: string,
 	text: string,
+	say: (problem: ShaderProblem) => string = (problem) => describe(problem, failed.builds),
 ): WgslError {
 	const problems = failed.problems.map((problem) => inFile(problem, source, origin));
 	const shown = problems.find(
@@ -529,7 +530,7 @@ export function wgslError(
 	);
 	const line = shown?.line ?? origin.line;
 	const column = shown ? (shown.column ?? 1) : origin.column;
-	const lines = problems.map((problem) => describe(problem, failed.builds));
+	const lines = problems.map(say);
 	return {
 		message: `null3D could not compile the WGSL:\n${lines.join('\n')}`,
 		id,
@@ -557,8 +558,53 @@ function warningLines(
  * works on every browser that the warnings do not name.
  */
 export type ShaderOrError =
-	| { readonly shader: CompiledWgsl; readonly warnings: readonly string[] }
+	| {
+			readonly shader: CompiledWgsl;
+			readonly warnings: readonly string[];
+			readonly source: WgslSource;
+	  }
 	| { readonly error: WgslError };
+
+/** WGSL and where a file holds it, from which a later build's problem finds its place. */
+export interface WgslSource {
+	/** The WGSL. */
+	readonly text: string;
+	readonly origin: WgslOrigin;
+	/** The module id and the text of the file. */
+	readonly id: string;
+	readonly file: string;
+}
+
+/** The most builds that a message about a problem names. */
+const NAMED_BUILDS = 3;
+
+/**
+ * A problem of single builds as one line of a message: its place, what is wrong, and the builds
+ * that have it, whose names give their GPU path and features.
+ */
+function describeBuilds(problem: ShaderProblem): string {
+	const names = problem.variants.slice(0, NAMED_BUILDS).join(', ');
+	const more = problem.variants.length - NAMED_BUILDS;
+	const builds = problem.variants.length === 1 ? 'build' : 'builds';
+	const line = describe({ ...problem, variants: [] }, []);
+	return `${line} (in the ${builds} ${names}${more > 0 ? ` and ${more} more` : ''})`;
+}
+
+/**
+ * The error for WGSL that compiles without features, and not in builds that a page draws with. The
+ * message names those builds.
+ */
+export function buildsError(problems: readonly ShaderProblem[], source: WgslSource): WgslError {
+	const failed = { ok: false, problems, builds: [] } as const;
+	return wgslError(failed, source.text, source.origin, source.id, source.file, describeBuilds);
+}
+
+/** The warnings of single builds of WGSL, each as one line of a message. */
+export function buildsWarnings(problems: readonly ShaderProblem[], source: WgslSource): string[] {
+	return problems.map(
+		(problem) => `null3D: ${describeBuilds(inFile(problem, source.text, source.origin))}`,
+	);
+}
 
 /** A `.wgsl` file's compile as the shader that takes its place, or the error that stops it. */
 function fileOutcome(
@@ -568,7 +614,11 @@ function fileOutcome(
 	id: string,
 ): ShaderOrError {
 	if (compiled.ok)
-		return { shader: compiled.shader, warnings: warningLines(compiled, source, origin) };
+		return {
+			shader: compiled.shader,
+			warnings: warningLines(compiled, source, origin),
+			source: { text: source, origin, id, file: source },
+		};
 	return { error: wgslError(compiled, source, origin, id, source) };
 }
 
@@ -608,7 +658,11 @@ export async function compileLiteral(
 	const origin = { path, ...placeOf(code, literal.start + 1) };
 	const compiled = await compileWgsl(path, literal.source, TAG_HINT, compiler, glsl);
 	if (compiled.ok)
-		return { shader: compiled.shader, warnings: warningLines(compiled, literal.source, origin) };
+		return {
+			shader: compiled.shader,
+			warnings: warningLines(compiled, literal.source, origin),
+			source: { text: literal.source, origin, id, file: code },
+		};
 	return { error: wgslError(compiled, literal.source, origin, id, code) };
 }
 
@@ -617,6 +671,7 @@ export interface TaggedShader {
 	readonly start: number;
 	readonly end: number;
 	readonly shader: CompiledWgsl;
+	readonly source: WgslSource;
 }
 
 /**
@@ -642,7 +697,7 @@ export async function compileTaggedWgsl(
 	for (const [k, result] of results.entries()) {
 		if ('error' in result) return result;
 		const { start, end } = literals[k] as TaggedWgsl;
-		shaders.push({ start, end, shader: result.shader });
+		shaders.push({ start, end, shader: result.shader, source: result.source });
 		warnings.push(...result.warnings);
 	}
 	return { shaders, warnings };

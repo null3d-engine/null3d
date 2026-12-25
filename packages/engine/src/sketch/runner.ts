@@ -383,6 +383,12 @@ export interface SketchCore {
 	 */
 	reportSketchError?(message: string): void;
 	/**
+	 * Tells the page of the error that stops the frames now, each time that it differs from the one
+	 * before. A cause that returns before the frames recover is reported no second time, and a capture
+	 * that fails must still name it.
+	 */
+	frameStopped?(message: string): void;
+	/**
 	 * Calls `heard` with each add-on that checks its version for the sketch, and returns a function
 	 * that stops it. A development build's runner names the controls with it when the page writes no
 	 * input. The thread's own code gives it: a worker hears from before the sketch's module loads,
@@ -492,7 +498,9 @@ const WARM_QUIET_FRAMES = 16;
 /**
  * How long, in milliseconds, the scene stays quiet after its first frame before it reports that it
  * settled: long enough that a load which starts as soon as the last one ends does not settle it
- * between them.
+ * between them. The window counts the frames' own time, not the sketch's, so on a GPU that takes
+ * seconds over each frame, a single step after the scene first stands quiet ends it, and the
+ * step cap does not stretch it over more frames.
  */
 const SETTLE_QUIET_MS = 300;
 
@@ -803,9 +811,9 @@ export class SketchRunner {
 	private settledReported = false;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
-	/** When the scene last became quiet, on the sketch's clock, or -1 while work runs. */
+	/** When the scene last became quiet, in the frames' own time, or -1 while work runs. */
 	private quietSince = -1;
-	/** When the scene last became built, on the sketch's clock, or -1 while work runs. */
+	/** When the scene last became built, in the frames' own time, or -1 while work runs. */
 	private builtQuietSince = -1;
 	/**
 	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
@@ -862,6 +870,8 @@ export class SketchRunner {
 	private frameOutOfMemory = false;
 	/** The number of the error that stopped the frame which records now, or 0. */
 	private frameStopped = 0;
+	/** The message of the error that stopped a frame last. */
+	private stopCause = '';
 	/**
 	 * The scene time in seconds at which the current upload stall began, or -1 while no frame has
 	 * failed for memory with a texture waiting.
@@ -1058,6 +1068,10 @@ export class SketchRunner {
 	private canvasSceneColor = FORMAT_CANVAS;
 	/** The code of the anti-aliasing mode that the canvas draws with now. */
 	private canvasAntialias = 0;
+	/** The preset whose anti-aliasing mode the canvas follows. */
+	private antialiasPreset: QualityPreset = 'low';
+	/** True once a frame copied its scene in the middle, where Low then leaves MSAA. */
+	private sceneCopied = false;
 	/** The output of the anti-aliasing mode that the preset asks for. */
 	private output: SceneOutput;
 	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
@@ -1289,7 +1303,7 @@ export class SketchRunner {
 		this.quality = new SketchQuality(
 			sketch.quality,
 			(update, changed) => {
-				this.applyFrameSettings(update.settings);
+				this.applyFrameSettings(update.settings, update.preset);
 				this.applyQualityGates(update.settings);
 				textures.applyQuality(update.settings, changed);
 				sketch.applyQuality(update);
@@ -1347,7 +1361,7 @@ export class SketchRunner {
 			);
 			this.tierChanges = this.governor.tierChanges;
 		}
-		this.applyFrameSettings(this.quality.settings);
+		this.applyFrameSettings(this.quality.settings, this.quality.preset);
 		this.readViewport();
 		const host: DebugHost = {
 			showStats: sketch.showStats,
@@ -2247,7 +2261,7 @@ export class SketchRunner {
 			this.residency.loads !== 0 ||
 			this.textures.waitingFullGroups !== 0 ||
 			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0;
-		const now = this.clock.ms;
+		const now = this.clock.frameMs;
 		if (!this.builtReported) {
 			if (busy) {
 				this.builtQuietSince = -1;
@@ -2566,7 +2580,7 @@ export class SketchRunner {
 		const target = this.setUp
 			? nextFrame(this.recorded.frame)
 			: await this.setupFrameBuilt(await this.queueSetupFrame());
-		await reached(slots, Slot.PipelinesBuilt, target);
+		await reached(slots, Slot.FramePipelinesBuilt, target);
 		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
 		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
 		// caster's shadow keys can be asked for then. The warm-up waits through them until a built
@@ -2577,7 +2591,7 @@ export class SketchRunner {
 			let started = Atomics.load(slots, Slot.PipelinesStarted);
 			for (let k = 0; k < WARM_QUIET_FRAMES; k++) {
 				frame = nextFrame(frame);
-				await reached(slots, Slot.PipelinesBuilt, frame);
+				await reached(slots, Slot.FramePipelinesBuilt, frame);
 				const builds = Atomics.load(slots, Slot.PipelinesStarted);
 				const building = Atomics.load(slots, Slot.PipelinesBuilding) !== 0;
 				if (!building && builds === started) break;
@@ -2597,9 +2611,9 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		for (let target = frame; ; target = await this.queueSetupFrame()) {
 			const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (target & 1));
-			await reached(slots, Slot.PipelinesBuilt, target, epoch);
+			await reached(slots, Slot.FramePipelinesBuilt, target, epoch);
 			if (
-				frameReached(Atomics.load(slots, Slot.PipelinesBuilt), target) ||
+				frameReached(Atomics.load(slots, Slot.FramePipelinesBuilt), target) ||
 				Atomics.load(slots, Slot.Running) === 0
 			)
 				return target;
@@ -2777,6 +2791,10 @@ export class SketchRunner {
 		this.frameStopped = Number(error.code.slice(1));
 		this.framesRecorded = 0;
 		this.frameFailures.add(error.message);
+		if (error.message !== this.stopCause) {
+			this.stopCause = error.message;
+			this.sketch.frameStopped?.(error.message);
+		}
 		this.report(error);
 	}
 
@@ -2965,7 +2983,8 @@ export class SketchRunner {
 	 * holds the highest scale alone. Hold mode draws at the highest scale of the range, with the
 	 * passes that play draws the range with.
 	 */
-	private applyFrameSettings(settings: QualitySettings): void {
+	private applyFrameSettings(settings: QualitySettings, preset: QualityPreset): void {
+		this.antialiasPreset = preset;
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
 		const { governor } = this;
@@ -2987,6 +3006,7 @@ export class SketchRunner {
 		this.cardThinning = settings.cardThinning;
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
+		this.preloads.setUsable('parallax', settings.parallax);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
 		this.bloomSetting = settings.bloomSize;
 		governor.setBloom(this.bloomOn, this.bloomSetting);
@@ -3092,10 +3112,30 @@ export class SketchRunner {
 	/**
 	 * Moves the canvas to the output of the anti-aliasing mode that the preset asks for. The frame's
 	 * passes and pipelines follow the change. An effect that moved an 8-bit start to HDR color keeps
-	 * HDR color in every mode.
+	 * HDR color in every mode. Where the engine chose MSAA for a phone, Low draws with FXAA once the
+	 * frame has copied its scene in the middle: MSAA's samples then leave tile memory, which costs
+	 * far more than FXAA (D-498).
 	 */
 	private followAntialias(settings: QualitySettings): void {
-		this.setOutput(this.sketch.device.outputs[settings.antialias], 'quality.setPreset');
+		const mode =
+			settings.antialias === 'msaa' && this.antialiasPreset === 'low' && this.sceneCopied
+				? 'fxaa'
+				: settings.antialias;
+		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset');
+	}
+
+	/**
+	 * Notes the first frame whose compiled plan stores the scene's multisampled color between
+	 * render passes, as a copy of the scene in the middle of the frame makes it, where the engine
+	 * chose MSAA for a phone. Low then moves to FXAA before the next frame culls, so its draw tables
+	 * and pipelines take the new mode. The choice stays for the rest of the run, so a scene whose
+	 * copies come and go never builds its pipelines twice over.
+	 */
+	private watchSceneCopy(): void {
+		if (this.sceneCopied || this.sketch.quality.msaaUntilSceneCopy !== true) return;
+		if (!this.sketch.glue.sceneSamplesLeaveTiles()) return;
+		this.sceneCopied = true;
+		this.followAntialias(this.quality.settings);
 	}
 
 	/**
@@ -4051,6 +4091,7 @@ export class SketchRunner {
 		}
 		this.frameOutOfMemory = false;
 		this.frameStopped = 0;
+		this.watchSceneCopy();
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);

@@ -174,7 +174,7 @@ export type JobWorkerInit = CoreHandoff & {
  * the canvas for the next engine.
  */
 export type RendererRequest =
-	| { type: 'capture'; image?: boolean }
+	| { type: 'capture'; id: number; image?: boolean }
 	| { type: 'lose-gpu' }
 	| { type: 'page-cache'; cached: boolean }
 	| { type: 'stop-drawing' }
@@ -279,6 +279,8 @@ export type WorkerReply =
 	 * engine keeps drawing; the page reports it through `onSketchError`.
 	 */
 	| { type: 'sketch-error'; message: string }
+	/** The error that stops the frames now, each time that it changes, which a failed capture names. */
+	| { type: 'frame-stopped'; message: string }
 	/**
 	 * The quality preset and settings after a change, for the settings that the page applies, with
 	 * the preset check's result once it has run.
@@ -367,9 +369,10 @@ export type WorkerReply =
 	| { type: 'swap-cancelled'; id: number }
 	/** The answer to a development build's inspection call: its value, or why it failed. */
 	| ({ type: 'inspect-reply'; id: number } & InspectReply)
-	| ({ type: 'captured' } & CapturedFrame)
-	| { type: 'captured-image'; image: Blob }
-	| { type: 'capture-failed'; message: string };
+	/** The answers to a capture, with the capture's own id: captures end in any order. */
+	| ({ type: 'captured'; id: number } & CapturedFrame)
+	| { type: 'captured-image'; id: number; image: Blob }
+	| { type: 'capture-failed'; id: number; message: string };
 
 /**
  * A message that the page posts to the sketch with `engine.postToSketch`, a video's frames among
@@ -465,16 +468,19 @@ export function sendPipelineList(list: Uint32Array): void {
 }
 
 /**
- * Sends the page a captured frame, as pixels or as an image file, once `capture` resolves, or the
- * reason it failed.
+ * Sends the page the answer to its capture `id`: the captured frame, as pixels or as an image file,
+ * once `capture` resolves, or the reason it failed.
  */
-export async function replyWithCapture(capture: Promise<CapturedFrame | Blob>): Promise<void> {
+export async function replyWithCapture(
+	id: number,
+	capture: Promise<CapturedFrame | Blob>,
+): Promise<void> {
 	try {
 		const captured = await capture;
-		if (captured instanceof Blob) replyToPage({ type: 'captured-image', image: captured });
-		else replyToPage({ type: 'captured', ...captured }, [captured.pixels.buffer]);
+		if (captured instanceof Blob) replyToPage({ type: 'captured-image', id, image: captured });
+		else replyToPage({ type: 'captured', id, ...captured }, [captured.pixels.buffer]);
 	} catch (e) {
-		replyToPage({ type: 'capture-failed', message: messageOf(e) });
+		replyToPage({ type: 'capture-failed', id, message: messageOf(e) });
 	}
 }
 

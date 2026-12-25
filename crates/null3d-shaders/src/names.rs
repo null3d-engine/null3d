@@ -196,7 +196,7 @@ fn item_names(module: &Module) -> impl Iterator<Item = &str> {
 /// depend on the functions before it. With it, each function's names depend on that function
 /// alone, which the pieces of joined effects need: a piece's items must read the same in every
 /// build that holds them. The GLSL writer still counts the names that it makes for values without
-/// a name across the module, and `pieces.rs` numbers those again in each function of a piece.
+/// a name across the module, and `glsl.rs` numbers those again in each function.
 ///
 /// Fails where a tied name meets a name of another function or of the module's items, as naga's
 /// writers see names: they would rename one of the two, and the function's text would then follow

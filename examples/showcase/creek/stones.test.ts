@@ -49,10 +49,10 @@ test('a few stones of different height sit in the bed of each lip and part the w
 		expect(new Set(stones.map(({ top }) => top)).size).toBe(stones.length);
 		const slope = streamSlope(lip);
 		for (const { x, z, size, top, foot } of stones) {
-			// Its middle stands on the bed, up the creek from the edge, and its front reaches the edge.
+			// It stands wholly on the bed, close up the creek from the edge, so no part of it hangs free.
 			const out = (Math.sign(lip) * (x - lip + slope * (z - streamZ(lip)))) / Math.hypot(1, slope);
-			expect(out).toBeLessThan(0);
-			expect(out).toBeGreaterThan(-size);
+			expect(out).toBeLessThan(-size);
+			expect(out).toBeGreaterThan(-1.5 * size);
 			// At the least a third of its height is sunk in the bed all round its middle.
 			const height = WATER + top - foot;
 			for (const [dx, dz] of [

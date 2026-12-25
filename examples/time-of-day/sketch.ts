@@ -45,7 +45,8 @@ export default defineSketch(async (ctx) => {
 	const environment = await assets.skyEnvironment();
 	post.set({ bloom: { intensity: 0.25, threshold: 1 }, ao: { radius: 0.6 }, vignette: {} });
 	const sun = scene.createDirectionalLight({ castShadows: true, shadow: { distance: 60 } });
-	// A fill light in the horizon's color that grows at dusk, so the island keeps its mid-tones.
+	// A fill light in the fog's color that grows at dusk, so the island keeps its mid-tones. The
+	// camera sees the side that faces away from the sunset, so the fill holds it until the moon does.
 	const fill = scene.createAmbientLight();
 	const camera = scene.createPerspectiveCamera({ fov: 40, far: 5000, position: [22, 8, 30] });
 	camera.lookAt(...TARGET);
@@ -136,7 +137,10 @@ export default defineSketch(async (ctx) => {
 			sun.setColor(day.light.color);
 			sun.setIntensity(day.light.intensity);
 			fill.setColor(day.fog.color);
-			fill.setIntensity(day.skyIntensity + Math.min(0.75, 1.5 * (day.exposure - 1)));
+			const sunset = math.smoothstep(day.exposure, 2.2, 3);
+			const moonless = 1 - math.smoothstep(day.light.intensity, 0, 0.4);
+			const dusk = Math.min(0.75, 1.5 * (day.exposure - 1)) + 9 * sunset * moonless;
+			fill.setIntensity(day.skyIntensity + dusk);
 			scene.setEnvironment(environment, { intensity: day.skyIntensity });
 			scene.setFog({ ...day.fog, density: 0.003, height: 0, heightFalloff: 0.1 });
 			post.set({ exposure: day.exposure });

@@ -10,6 +10,14 @@
 import { createEngine } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { startDemo } from '../../examples/lib/run';
+import {
+	PROGRAM_TIMING_CHANNEL,
+	PROGRAM_TIMING_REQUEST,
+	type ProgramTime,
+	type ProgramTimingReport,
+} from '../../packages/engine/src/gpu/webgl2/call-timing';
+import { measureLoading } from './lib/loading-stretch';
+import { closeWithOverlayRate } from './lib/overlay-rate';
 import { progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -21,6 +29,15 @@ const SECONDS = Number(params.get('seconds') ?? 5);
  * into its play: a route's full circuit takes about that long.
  */
 const SETTLE = Number(params.get('settle') ?? 0);
+/** How long the page waits for the scene to finish loading before it measures anyway. */
+const SETTLED_WAIT_MS = 30_000;
+/** The length of each window of the loading stretch, in seconds. */
+const LOADING_WINDOW_S = 1;
+/**
+ * The interval, in ms, past which a frame of the loading stretch is listed with its time: above the
+ * slowest steady frames of the slowest phone measured.
+ */
+const LOADING_SLOW_MS = 300;
 /** The windows of `SECONDS` that the page measures, one after another. The default is 1. */
 const WINDOWS = Math.max(1, Math.floor(Number(params.get('windows') ?? 1)));
 /**
@@ -244,6 +261,21 @@ run('demo-device', async () => {
 		);
 	const bytesBeforeFirstFrame = downloadedBytes();
 	note('the first frame drew');
+	// The loading overlay covers the scene, and a showcase's route stands still, until the scene has
+	// settled. Wait for that, so the measure covers the scene that a viewer sees. Meanwhile the page
+	// measures the loading stretch in short windows, so a pause while the scene still loads, such as
+	// a compile, shows in the figures too.
+	const stretch = await measureLoading(
+		engine.settled,
+		(seconds, options) => engine.measure(seconds, options),
+		{
+			waitMs: SETTLED_WAIT_MS,
+			windowSeconds: LOADING_WINDOW_S,
+			slowMs: LOADING_SLOW_MS,
+			measure: MEASURE,
+		},
+	);
+	const sceneSettled = stretch.settled;
 	// A bisect turns shared switches off before the measure, so a pass that hangs is absent from the
 	// frames that follow.
 	for (const id of OFF) {
@@ -348,12 +380,15 @@ run('demo-device', async () => {
 	const drawingBuffer = { width: canvas.width, height: canvas.height };
 	const { tier } = engine.capabilities;
 	const mode = { ...engine.mode };
-	if (OVERLAY) engine.stats(false);
-	await engine.destroy();
-	// The overlay's own frame rate, for a page that measures nothing.
-	const overlayFps = OVERLAY
-		? Number(/([\d.]+)\s*fps/.exec(overlayFigure('fps') ?? '')?.[1] ?? 0)
-		: pageFrames.count / DRAW_SECONDS;
+	// What the frames drew with at the end, such as the anti-aliasing mode that the engine chose.
+	const quality = { ...engine.quality };
+	const programTimes = params.get('gl-timing') === 'programs' ? await programTiming() : undefined;
+	// The overlay's own frame rate, for a page that measures nothing, read before the overlay hides.
+	const shownFps = await closeWithOverlayRate(
+		engine,
+		OVERLAY ? () => overlayFigure('fps') : undefined,
+	);
+	const overlayFps = shownFps ?? pageFrames.count / DRAW_SECONDS;
 	// A frame that the engine drew without its GPU still counts, so a run that lost its device must
 	// fail: its figures describe a scene that the GPU never drew.
 	if (failures.length > 0) throw new Error(`the engine failed: ${failures.join('; ')}`);
@@ -370,11 +405,20 @@ run('demo-device', async () => {
 	return {
 		tier,
 		mode,
+		quality,
+		...(programTimes && { programTimes }),
 		viewport,
 		drawingBuffer,
 		demo: demo.name,
 		heading,
 		measured: metrics !== undefined,
+		// False when the measure began before the scene had loaded, so the route may have stood still.
+		sceneSettled,
+		// The moment the scene settled and the start of the loading stretch, in ms from the page's
+		// start, and the stretch's windows. A slow frame's time counts from its window's first frame.
+		...(stretch.settledMs !== undefined && { settledMs: Math.round(stretch.settledMs) }),
+		loadingFromMs: Math.round(stretch.fromMs),
+		loading: stretch.windows,
 		overlay: OVERLAY,
 		keepCopies: KEEP_COPIES,
 		pageFrames: pageFrames.count,
@@ -410,3 +454,86 @@ run('demo-device', async () => {
 		failures,
 	};
 });
+
+/**
+ * The thread that draws's program times, for ?gl-timing=programs, summed for each phase, with the
+ * programs that held the most and the slow replays. Undefined when no answer comes.
+ */
+async function programTiming(): Promise<Record<string, unknown> | undefined> {
+	const channel = new BroadcastChannel(PROGRAM_TIMING_CHANNEL);
+	const report = await new Promise<ProgramTimingReport | undefined>((resolve) => {
+		const timeout = setTimeout(() => resolve(undefined), 2000);
+		channel.onmessage = (event: MessageEvent<ProgramTimingReport>) => {
+			if (event.data?.type !== 'program-timing') return;
+			clearTimeout(timeout);
+			resolve(event.data);
+		};
+		channel.postMessage(PROGRAM_TIMING_REQUEST);
+	}).finally(() => channel.close());
+	if (!report) return undefined;
+	const round = (ms: number) => Math.round(ms * 10) / 10;
+	const held = (time: ProgramTime) =>
+		time.linkMs + time.statusMs + time.prepareMs + Math.max(0, time.firstDrawMs);
+	const phases: Record<string, unknown> = {};
+	for (const phase of ['first', 'queued', 'now'] as const) {
+		const times = report.programs.filter((time) => time.phase === phase);
+		const sum = (pick: (time: ProgramTime) => number) =>
+			round(times.reduce((s, t) => s + pick(t), 0));
+		const drawn = times.filter((time) => time.firstDrawMs >= 0);
+		phases[phase] = {
+			programs: times.length,
+			drawn: drawn.length,
+			linkMs: sum((t) => t.linkMs),
+			statusMs: sum((t) => t.statusMs),
+			prepareMs: sum((t) => t.prepareMs),
+			firstDrawMs: round(drawn.reduce((s, t) => s + t.firstDrawMs, 0)),
+			longestFirstDrawMs: round(Math.max(0, ...drawn.map((t) => t.firstDrawMs))),
+			longestPrepareMs: round(Math.max(0, ...times.map((t) => t.prepareMs))),
+		};
+	}
+	const slowest = [...report.programs]
+		.sort((a, b) => held(b) - held(a))
+		.slice(0, 30)
+		.map((time) => ({
+			name: time.name,
+			phase: time.phase,
+			at: round(time.at),
+			frame: time.frame,
+			linkMs: round(time.linkMs),
+			statusMs: round(time.statusMs),
+			prepareMs: round(time.prepareMs),
+			firstDrawMs: round(time.firstDrawMs),
+		}));
+	// Each frame's first draws, for the frames whose first draws waited longest.
+	const frames = new Map<number, { frame: number; firstDraws: number; firstDrawMs: number }>();
+	for (const time of report.programs) {
+		if (time.firstDrawMs < 0) continue;
+		const entry = frames.get(time.frame) ?? { frame: time.frame, firstDraws: 0, firstDrawMs: 0 };
+		entry.firstDraws++;
+		entry.firstDrawMs = round(entry.firstDrawMs + time.firstDrawMs);
+		frames.set(time.frame, entry);
+	}
+	// For each template, its programs' permutation words, and how many of them drew.
+	const templates = new Map<number, { programs: number; drawn: number; words: string[] }>();
+	for (const time of report.programs) {
+		const entry = templates.get(time.template) ?? { programs: 0, drawn: 0, words: [] };
+		entry.programs++;
+		if (time.firstDrawMs >= 0) entry.drawn++;
+		entry.words.push(
+			`${time.permutation.toString(16).padStart(8, '0')}${time.firstDrawMs >= 0 ? ' drawn' : ''}`,
+		);
+		templates.set(time.template, entry);
+	}
+	return {
+		phases,
+		slowest,
+		templates: Object.fromEntries([...templates].sort((a, b) => b[1].programs - a[1].programs)),
+		frames: [...frames.values()].sort((a, b) => b.firstDrawMs - a.firstDrawMs).slice(0, 20),
+		slowReplays: report.slowReplays.slice(0, 80).map((replay) => ({
+			at: round(replay.at),
+			ms: round(replay.ms),
+			frame: replay.frame,
+			firstDraws: replay.firstDraws,
+		})),
+	};
+}

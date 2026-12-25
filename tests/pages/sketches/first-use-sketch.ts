@@ -108,6 +108,21 @@ function morphedCard({ scene, geometry, materials }: SketchContext) {
 /** A case that joins the sketch: it draws the feature, and may load a file before it does. */
 type Case = SketchSetup | ((context: SketchContext) => void);
 
+/** A card that a displacement map moves, with `parallax` or without. */
+function displaced(context: SketchContext, parallax: boolean): void {
+	const { scene, geometry, materials } = context;
+	scene.createMesh({
+		mesh: geometry.plane({ width: 1.5, height: 1.5, widthSegments: 32, heightSegments: 32 }),
+		material: materials.standard({
+			color: '#b8b0a8',
+			displacementMap: waves(context),
+			displacementScale: 0.15,
+			parallax,
+		}),
+		position: [0, 1, 0],
+	});
+}
+
 /** The cases, by the shader manifest's names of the features. */
 const CASES: Record<string, Case> = {
 	ao: ({ post }) => post.set({ ao: {} }),
@@ -170,18 +185,8 @@ const CASES: Record<string, Case> = {
 			position: [0, 1, 0],
 		});
 	},
-	displacement: (context) => {
-		const { scene, geometry, materials } = context;
-		scene.createMesh({
-			mesh: geometry.plane({ width: 1.5, height: 1.5, widthSegments: 32, heightSegments: 32 }),
-			material: materials.standard({
-				color: '#b8b0a8',
-				displacementMap: waves(context),
-				displacementScale: 0.15,
-			}),
-			position: [0, 1, 0],
-		});
-	},
+	displacement: (context) => displaced(context, false),
+	parallax: (context) => displaced(context, true),
 	hash: (context) => card(context, { alphaMode: 'hash' }),
 	// A crown of three leaf cards: the engine thins them by distance and grows the ones that stay,
 	// from the record that a card mesh keeps. The mask cuts each card's round shape.
@@ -310,6 +315,11 @@ const CASES: Record<string, Case> = {
 				},
 			},
 		});
+	},
+	// Clouds that cast shadows and draw nowhere, so the page loads no sky's file.
+	cloud_shadow: ({ scene }) => {
+		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
+		scene.setCloudShadows({ clouds: { layers: [{ kind: 'cumulus', coverage: 0.5 }] } });
 	},
 	// The page's ?occlusion=on switch runs GPU occlusion culling, which a marked occluder starts.
 	occlusion: ({ scene, geometry, materials }) => {

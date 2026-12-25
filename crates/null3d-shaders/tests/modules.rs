@@ -83,6 +83,7 @@ fn material(
             source: source.to_owned(),
             share: None,
             words: None,
+            build: None,
             modules,
         },
     )

@@ -389,6 +389,11 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   time of each thread, the GPU time per frame and per pass, the draw calls, the triangles, the
   uploads, and the bytes that the page downloaded. On WebGL2 most phones offer no timer queries, so
   the GPU times are absent there and only the frame rate answers.
+- The windows open once the scene has settled, which the page waits up to 30 s for. The loading
+  stretch before that has figures of its own: `loading` holds a window of each second from the
+  first frame until the scene settled, with its frame count, its intervals' percentiles and each
+  frame slower than 300 ms. `settledMs` is the moment the scene settled on the page's clock, beside
+  `firstFrameMs`. A pause while the scene still loads, such as a long compile, shows only there.
 - `?slow=<ms>` reports every frame whose interval breaks that many milliseconds, each with its own
   passes rather than an average over frames: the frame's index, the time it presented, the
   intervals before and after it, whether it is the measurement's first frame, and any resize or
@@ -562,6 +567,13 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The governor is off, so both modes draw the same pixels. The two modes take turns, and swap their order in every second of the 4 rounds. Each page warms up for 10 seconds and measures 10. The plan takes about 25 minutes on a phone.
 - Compare the GPU time per frame within one session, for the reason that the reflection plan gives. The first round also saves a picture of each page.
 - Run it with `bun run devices:cloud --only bsgalaxys25-chrome,bspixel9-chrome,bspixel10-chrome --plan antialias`.
+
+## The Creek cost plan
+
+- The `creek-cost` plan splits Creek's frame on one phone: Creek at Low and Medium on WebGPU and WebGL2, on its still route with the garden grown, once whole and once without each part or with each setting in turn. Without clouds, water or plants, without ambient occlusion, shadows or bloom, at half the render scale, with each anti-aliasing mode, with the depth prepass, and with HDR color off. The differences name the part that costs the most there.
+- The `rule-` and `msaa-` loads take turns, three of each: the engine's own anti-aliasing choice against MSAA forced on, for [D-498](decisions/D-498-msaa-on-low-phones.md). Its last item plays the phone town at Low in the engine's choice, for its GPU time; the quality test page's `glass` load checks in a browser which mode the frames draw with.
+- The `live` loads stand the garden after the first frame, as a visitor sees it. A `prod` load fetches the production build cold, from the startup build, and a `trail` load reads 40 windows of 8 seconds with every frame over 3 seconds, for a start that stops drawing.
+- Compare the GPU time per frame within one session. Run it with `bun run devices:cloud --only bspixel9-chrome --plan creek-cost -- --only capabilities,creek-cost-low-webgpu-rule-a,creek-cost-low-webgpu-msaa-a`, naming the loads that the question needs.
 
 ## The occlusion plan
 

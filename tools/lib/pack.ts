@@ -23,6 +23,7 @@ import {
 	shaderFiles,
 	shaderModuleJsFiles,
 } from './packages.ts';
+import { refuseStaleCompiler } from './shader-modules.ts';
 
 /** The folder that the packed tarballs go to by default. */
 export const DEFAULT_PACK_DIR = 'target/packages';
@@ -84,6 +85,7 @@ export async function packPackages(
 	release?: string,
 ): Promise<PackedPackage[]> {
 	refuseStaleCore(root);
+	refuseStaleCompiler(root);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	const folders = publicPackages(root);

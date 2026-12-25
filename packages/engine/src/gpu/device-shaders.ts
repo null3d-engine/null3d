@@ -20,6 +20,7 @@ import {
 	type ShaderVariant,
 	type ShaderVariants,
 } from '../generated/shaders';
+import { ShaderLoadError } from './shader-load-error';
 import { variantFor } from './variants';
 
 /**
@@ -55,20 +56,9 @@ export type DeviceModuleLoader = (
 	file: string | undefined,
 ) => Promise<FirstUseShaders>;
 
-/** The error for a shader file that did not load, which a pipeline needs. Its cause is the load's. */
-export class ShaderLoadError extends Error {
-	constructor(
-		readonly reason: unknown,
-		message: string,
-	) {
-		super(message, { cause: reason });
-		this.name = 'ShaderLoadError';
-	}
-}
-
 /** What the console says before why a pipeline kept a custom material's shader of before a hot update. */
 export const NEW_WGSL_REFUSED =
-	'null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader';
+	'null3D could not build the new WGSL of a custom material, so its objects keep the old shader';
 
 /** The error for `what`, a file of shaders or of the code that joins them, whose load failed. */
 export function loadError(what: string, reason: unknown): ShaderLoadError {
@@ -213,9 +203,17 @@ export class DeviceShaderSet {
 /**
  * The keys among `files`, keys of modules of features that load on first use, whose features
  * `features` all hold: those modules hold only builds that a page with those features may draw.
+ * Every parallax build is a displacement build too, so parallax alone asks for the modules of both,
+ * and not for the builds without parallax.
  */
 export function filesFor(files: readonly string[], features: ReadonlySet<string>): string[] {
-	return files.filter((file) => file.split(FEATURE_JOIN).every((feature) => features.has(feature)));
+	return files.filter((file) => {
+		const needs = file.split(FEATURE_JOIN);
+		return needs.every(
+			(feature) =>
+				features.has(feature) || (feature === 'displacement' && needs.includes('parallax')),
+		);
+	});
 }
 
 /** The key of a module: the key of its features that load on first use, if any, and the fixed bits. */

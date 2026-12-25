@@ -132,10 +132,10 @@ struct SurfaceField {
 
 /// The surface's fields that only WGSL which names them gets: a normal for the diffuse and ambient
 /// light, a normal for the sky's light alone, the switch that joins the surface's occlusion with
-/// screen-space occlusion by the smaller of the two, the place where lamps light the surface, and
-/// the fade of a light where the mesh turns away from it, and the color of the light that passes
-/// through it.
-const SURFACE_FIELDS: [SurfaceField; 6] = [
+/// screen-space occlusion by the smaller of the two, the place where lamps light the surface, the
+/// fade of a light where the mesh turns away from it, the color of the light that passes through it,
+/// and the share of the sun's light that the surface's own relief lets through.
+const SURFACE_FIELDS: [SurfaceField; 7] = [
     SurfaceField {
         field: "diffuseNormal",
         def: "CUSTOM_DIFFUSE_NORMAL",
@@ -159,6 +159,10 @@ const SURFACE_FIELDS: [SurfaceField; 6] = [
     SurfaceField {
         field: "transmissionColor",
         def: "CUSTOM_TRANSMISSION_COLOR",
+    },
+    SurfaceField {
+        field: "sunlight",
+        def: "CUSTOM_SUNLIGHT",
     },
 ];
 
@@ -623,9 +627,52 @@ pub struct MaterialSource {
     /// word without the bits that a device fixes, is listed are made. `None` makes every build.
     #[serde(default)]
     pub words: Option<BTreeSet<u32>>,
+    /// The one build to make, in place of every build, as a page asks for it on the dev server.
+    #[serde(default)]
+    pub build: Option<OneBuild>,
     /// The modules of the project that the WGSL may import.
     #[serde(default)]
     pub modules: Vec<ModuleSource>,
+}
+
+impl MaterialSource {
+    /// The builds that the request takes, or `None` for all of them.
+    fn pick(&self) -> Option<Pick> {
+        let one = self.build.map(Pick::One);
+        one.or_else(|| self.share.map(Pick::Share))
+    }
+}
+
+/// One build of a custom material: the build of exactly this permutation word, for one target, or
+/// for every target without one. A material that has no such build gives none.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OneBuild {
+    pub word: u32,
+    #[serde(default)]
+    pub target: Option<Target>,
+}
+
+/// The builds that a request for a custom material takes out of all of them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Pick {
+    Share(Share),
+    One(OneBuild),
+}
+
+impl Pick {
+    /// True when the request takes the build at `place` in the build order, of `variant`.
+    pub(crate) fn holds(self, place: usize, variant: &Variant, permutation: u32) -> bool {
+        match self {
+            Self::Share(share) => share.holds(place, variant, permutation),
+            Self::One(one) => {
+                permutation == one.word
+                    && one
+                        .target
+                        .is_none_or(|target| variant.targets.contains(&target))
+            }
+        }
+    }
 }
 
 /// One share of a custom material's builds, so that several threads build one material at once
@@ -1046,7 +1093,7 @@ impl Compiler {
             &source,
             &template.pipelines,
             &variants,
-            material.share,
+            material.pick(),
             words.as_ref(),
             None,
             &str::to_owned,
@@ -1076,8 +1123,10 @@ impl Compiler {
     /// Builds a full shader, a `@vertex` and a `@fragment` entry point, into the variants of the
     /// engine's mesh templates: for WebGPU, and for WebGL2 with and without the draw index of
     /// `WEBGL_multi_draw`, each with and without the tone mapping that `finish` applies on the
-    /// 8-bit path. The WebGPU builds also come with and without RECEIVE_SHADOWS, which the engine
-    /// asks for where an object receives shadows. Problems name the lines of the WGSL.
+    /// 8-bit path, and with and without RECEIVE_SHADOWS, which the engine asks for where an object
+    /// receives shadows. WebGL2 has the same builds again for skinned meshes, whose joints and weights
+    /// come with the instance. A shader whose vertex entry point takes the joints or the weights
+    /// itself has none of those. Problems name the lines of the WGSL.
     fn compile_full_shader(
         &mut self,
         material: &MaterialSource,
@@ -1086,12 +1135,10 @@ impl Compiler {
     ) -> Result<MaterialOutput, BuildError> {
         let path = material.path.as_str();
         let mut problems = directive_problems(material);
-        if let Err(found) = textures::read(
-            &tokenize(&material.source),
-            &material.source,
-            path,
-            TextureOwner::FullShader,
-        ) {
+        let tokens = tokenize(&material.source);
+        if let Err(found) =
+            textures::read(&tokens, &material.source, path, TextureOwner::FullShader)
+        {
             problems.extend(found);
         }
         let (&[vertex_entry], &[fragment_entry]) = (vertex_entries, fragment_entries) else {
@@ -1112,12 +1159,14 @@ impl Compiler {
                 fragment: fragment_entry.to_owned(),
             },
         )]);
-        let variants = BTreeMap::from([
+        let names =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+        let mut variants = BTreeMap::from([
             (
                 "webgpu".to_owned(),
                 Variant {
                     defs: Vec::new(),
-                    permutations: vec!["TONE_MAP".to_owned(), "RECEIVE_SHADOWS".to_owned()],
+                    permutations: names(&["TONE_MAP", "RECEIVE_SHADOWS"]),
                     required: Vec::new(),
                     targets: vec![Target::Wgsl],
                 },
@@ -1125,27 +1174,49 @@ impl Compiler {
             (
                 "webgl2".to_owned(),
                 Variant {
-                    defs: vec!["WEBGL2".to_owned()],
-                    permutations: vec!["DRAW_INDEX".to_owned(), "TONE_MAP".to_owned()],
+                    defs: names(&["WEBGL2"]),
+                    permutations: names(&["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS"]),
                     required: Vec::new(),
                     targets: vec![Target::Glsl],
                 },
             ),
         ]);
+        let skinned = BTreeMap::from([(
+            "webgl2_skinned".to_owned(),
+            Variant {
+                defs: names(&["WEBGL2", "SKINNED_INSTANCE"]),
+                permutations: names(&["DRAW_INDEX", "TONE_MAP", "RECEIVE_SHADOWS", "SKIN"]),
+                required: names(&["SKIN"]),
+                targets: vec![Target::Glsl],
+            },
+        )]);
         let source = format!("{FULL_SHADER_HEADER}{}", material.source);
         let mut errors = BuildError::default();
         let words = listed_words(material.words.as_ref());
-        let built = self.variants(
-            path,
-            &source,
-            &pipelines,
-            &variants,
-            material.share,
-            words.as_ref(),
-            None,
-            &str::to_owned,
-            &mut errors,
-        );
+        let mut build = |variants: &BTreeMap<String, Variant>, errors: &mut BuildError| {
+            self.variants(
+                path,
+                &source,
+                &pipelines,
+                variants,
+                material.pick(),
+                words.as_ref(),
+                None,
+                &str::to_owned,
+                errors,
+            )
+        };
+        let mut built = build(&variants, &mut errors);
+        if errors.problems.is_empty() {
+            let mut refused = BuildError::default();
+            let more = build(&skinned, &mut refused);
+            if refused.problems.is_empty() {
+                built.extend(more);
+                variants.extend(skinned);
+            } else if !takes_joints(&tokens) {
+                errors = refused;
+            }
+        }
         for problem in &mut errors.problems {
             if problem.file.as_deref() == Some(path) {
                 problem.line = problem.line.map(|line| line.saturating_sub(1).max(1));
@@ -1166,6 +1237,18 @@ impl Compiler {
             permutations: every_bit(&variants),
         })
     }
+}
+
+/// True when a full shader's WGSL names the location of a mesh's joints or weights, so its vertex
+/// entry point may take them itself.
+fn takes_joints(tokens: &[Token]) -> bool {
+    let locations = ["6", "7"];
+    tokens.windows(4).any(|at| {
+        at[0].text == "@"
+            && at[1].text == "location"
+            && at[2].text == "("
+            && locations.contains(&at[3].text.trim_end_matches(['u', 'i']))
+    })
 }
 
 /// The render pipeline that a full shader draws with.
