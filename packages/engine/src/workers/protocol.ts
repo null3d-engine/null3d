@@ -65,6 +65,11 @@ export interface CapturedFrame {
 	refused?: string;
 }
 
+/** A captured frame as an image file, with what the capture found, as a `CapturedFrame` holds it. */
+export interface CapturedImage extends Pick<CapturedFrame, 'refused'> {
+	image: Blob;
+}
+
 /** What the thread that draws needs: its canvas, the GPU path and how it paces its frames. */
 export interface RendererSetup extends FramePacing {
 	canvas: OffscreenCanvas;
@@ -380,7 +385,7 @@ export type WorkerReply =
 	| ({ type: 'inspect-reply'; id: number } & InspectReply)
 	/** The answers to a capture, with the capture's own id: captures end in any order. */
 	| ({ type: 'captured'; id: number } & CapturedFrame)
-	| { type: 'captured-image'; id: number; image: Blob }
+	| ({ type: 'captured-image'; id: number } & CapturedImage)
 	| { type: 'capture-failed'; id: number; message: string };
 
 /**
@@ -489,11 +494,11 @@ export function sendPipelineList(list: Uint32Array): void {
  */
 export async function replyWithCapture(
 	id: number,
-	capture: Promise<CapturedFrame | Blob>,
+	capture: Promise<CapturedFrame | CapturedImage>,
 ): Promise<void> {
 	try {
 		const captured = await capture;
-		if (captured instanceof Blob) replyToPage({ type: 'captured-image', id, image: captured });
+		if ('image' in captured) replyToPage({ type: 'captured-image', id, ...captured });
 		else replyToPage({ type: 'captured', id, ...captured }, [captured.pixels.buffer]);
 	} catch (e) {
 		replyToPage({ type: 'capture-failed', id, message: messageOf(e) });

@@ -118,6 +118,7 @@ import type { ListedFiles, SceneSwapStage, SketchRunner } from '../sketch/runner
 import type { LabelSlotSender } from '../sketch/ui';
 import type {
 	CapturedFrame,
+	CapturedImage,
 	CoreHandoff,
 	RendererRequest,
 	RendererSetup,
@@ -4801,6 +4802,10 @@ async function startEngine(
 					new Error(`the frame could not be captured${cause ? `: ${cause}` : ''}`),
 			);
 		};
+		/** Says which calls WebGL2 refused before a capture, whose picture can lack what they draw. */
+		const reportRefused = (refused: string | undefined): void => {
+			if (DEV && refused) console.error(refusedCallsError(refused));
+		};
 		/** Draws a frame offscreen on the thread that draws, and reads it back. */
 		const capture = async (): Promise<CapturedFrame> => {
 			let taken: CapturedFrame;
@@ -4812,7 +4817,7 @@ async function startEngine(
 				taken = reply;
 			}
 			const { width, height, pixels, frame, refused } = taken;
-			if (DEV && refused) console.error(refusedCallsError(refused));
+			reportRefused(refused);
 			return { width, height, pixels, frame };
 		};
 		/**
@@ -4821,10 +4826,16 @@ async function startEngine(
 		 */
 		const captureImage = async (): Promise<Blob> => {
 			if (held) return encodeFrame({ ...held, pixels: held.pixels.slice() }, device.transparent);
-			if (localDrawing && draw) return draw.captureImage(localDrawing, slots).catch(failCapture);
-			const reply = await rendererHost?.capture(true);
-			if (reply?.type === 'captured-image') return reply.image;
-			return captureFailure(reply);
+			let taken: CapturedImage;
+			if (localDrawing && draw)
+				taken = await draw.captureImage(localDrawing, slots).catch(failCapture);
+			else {
+				const reply = await rendererHost?.capture(true);
+				if (reply?.type !== 'captured-image') return captureFailure(reply);
+				taken = reply;
+			}
+			reportRefused(taken.refused);
+			return taken.image;
 		};
 		/**
 		 * The pixel that the sketch's probe asks the page for, from the next frame it reads back. A

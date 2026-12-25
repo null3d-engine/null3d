@@ -7,6 +7,7 @@ import {
 	refusedCallsError,
 } from '../../packages/engine/src/gpu/variants.ts';
 import { test as declared } from '../lib/browser-test.js';
+import { prefixEngineScripts, restoreEngineScripts } from '../lib/engine-scripts.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /** Says on a page's console what the engine says for a shader that a build's list lacks. */
@@ -64,15 +65,19 @@ declared.describe('a page whose console a runner cannot hear', () => {
 	});
 });
 
-/** Makes a call that WebGL2 refuses each time the page puts a program in use, as every draw needs. */
-const REFUSE = `
+/**
+ * Makes a call that WebGL2 refuses each time a thread puts a program in use, as every draw needs.
+ * A thread that runs this more than once changes its contexts once.
+ */
+const REFUSE = `if (typeof WebGL2RenderingContext !== 'undefined' && !globalThis.refusesCalls) {
+	globalThis.refusesCalls = true;
 	const context = WebGL2RenderingContext.prototype;
 	const use = context.useProgram;
 	context.useProgram = function (program) {
 		this.enable(0);
 		use.call(this, program);
 	};
-`;
+}`;
 
 declared.describe('a page whose WebGL2 context refuses a call', () => {
 	// The browser names the call and the engine the error, once it reads the picture back.
@@ -85,4 +90,18 @@ declared.describe('a page whose WebGL2 context refuses a call', () => {
 		await pageResult(page, 60_000);
 		expect(heard).toContain(refusedCallsError('INVALID_ENUM'));
 	});
+
+	for (const [where, switches] of [
+		['the page', '&threads=off'],
+		['a worker', ''],
+	] as const)
+		declared(`says so with an image file that ${where} draws`, async ({ page }) => {
+			const heard: string[] = [];
+			page.on('console', (message) => heard.push(message.text()));
+			await prefixEngineScripts(page, REFUSE);
+			await page.goto(`capture.html?gpu=webgl2&image${switches}`);
+			await pageResult(page, 60_000);
+			restoreEngineScripts(page);
+			expect(heard).toContain(refusedCallsError('INVALID_ENUM'));
+		});
 });

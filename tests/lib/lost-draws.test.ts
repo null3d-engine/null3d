@@ -22,6 +22,7 @@ const REFUSED = refusedCallsError('INVALID_OPERATION');
 const BROWSER =
 	'[.WebGL-0x11c00] GL_INVALID_OPERATION: glDrawArraysInstanced: It is undefined behaviour to use a uniform buffer that is too small.';
 const CALL = 'WebGL: INVALID_VALUE: bufferSubData: buffer overflow';
+const FULL = '[.WebGL-0x11c00] GL_OUT_OF_MEMORY: glBufferData: Failed to allocate the buffer.';
 const lost = (...texts: string[]): LostDraw[] => texts.map((text) => ({ page: PAGE, text }));
 
 /** A console message of `page`, as a context's listener hears it. */
@@ -56,7 +57,7 @@ function fakeBrowser() {
 
 describe('a console message about a lost draw', () => {
 	it('is each of the engine texts that leave something out of the picture', () => {
-		for (const text of [WORD, JOINTS, FILE, LINES, REFUSED, BROWSER, CALL])
+		for (const text of [WORD, JOINTS, FILE, LINES, REFUSED, BROWSER, CALL, FULL])
 			expect(saysLostDraw(text)).toBe(true);
 	});
 
@@ -72,6 +73,18 @@ describe('a console message about a lost draw', () => {
 });
 
 describe('the error of a test whose page lacks a draw', () => {
+	it('gives the advice about the shader list only where a shader is missing', () => {
+		const list = 'NULL3D_SHADER_PERMUTATIONS';
+		expect(lostDrawError(lost(REFUSED, CALL, BROWSER))?.message).not.toContain(list);
+		expect(lostDrawError(lost(REFUSED, WORD))?.message).toContain(list);
+	});
+
+	it('refuses an expected text that every message of a refused call holds', () => {
+		for (const part of ['WebGL2', 'WebGL2 refused calls', 'INVALID_', 'picture', 'WebGL:'])
+			expect(lostDrawError(lost(REFUSED, CALL), [part])?.message).toContain('names no shader');
+		expect(lostDrawError(lost(REFUSED), ['INVALID_OPERATION'])).toBeUndefined();
+	});
+
 	it('names the word and the page once for each different message', () => {
 		const text = lostDrawError(lost(WORD, WORD, FILE))?.message ?? '';
 		expect(text.split(PAGE)).toHaveLength(3);
