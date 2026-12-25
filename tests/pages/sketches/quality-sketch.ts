@@ -7,9 +7,21 @@
 // the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
 // that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
 // ends. With ?addon=wind, it makes the wind add-on, whose grid pass exists only from Medium up.
+// When the page sends 'glass', it adds a box that lets light through, which makes each frame copy
+// its scene, and answers 'glass'. With the message's data 'unused', it makes a glass material, a
+// material that reads the scene's depth and a decal material, which no object takes, so no frame
+// copies its scene.
 import { defineSketch } from '@null3d/engine';
 import { createWind, type Wind } from '@null3d/wind';
 
+/** A surface function that fades with the scene's depth behind it. */
+const DEPTH_WGSL = /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.alpha = 1.0 - sceneDepth(input.fragCoord.xy / frame.resolution);
+    return s;
+}
+`;
 const own = new URL(import.meta.url).searchParams;
 const calibrate = own.get('calibrate');
 /** The boxes of the later work, and the width and height of each one's map. */
@@ -71,6 +83,21 @@ export default defineSketch(
 			if (name === 'budget') textures.setUploadBudget(data as number);
 			if (name === 'calibrate') void measure();
 			if (name === 'now') page.post('now', state());
+			if (name === 'glass') {
+				const material = materials.standard({ transmission: 1 });
+				if (data === 'unused') {
+					materials.shader({
+						wgsl: DEPTH_WGSL,
+						sceneInputs: ['sceneDepth'],
+						alphaMode: 'blend',
+						depthWrite: false,
+					});
+					materials.decal({ color: '#b05a28' });
+				} else {
+					scene.createMesh({ mesh: geometry.box(), material });
+				}
+				page.post('glass', null);
+			}
 			if (name === 'pick')
 				void quality
 					.setPreset(data as Parameters<typeof quality.setPreset>[0])

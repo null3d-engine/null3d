@@ -40,7 +40,7 @@ const engine = await createEngine({
   storageKey: 'my-game',     // the name of the player's pick and the calibration's result in localStorage; default the page's address, without its query and fragment address, which a new build can change
   maxPixelRatio: 2,      // cap for devicePixelRatio in place of the preset's cap
   minPixelRatio: 1,      // fewest device pixels per CSS pixel that the scene draws at: a floor for the render scale that follows the pixel ratio; default 1 where maxPixelRatio is below the preset's cap, else none; 0 takes it away
-  antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above; on a phone or tablet with full WebGPU: MSAA at every preset with transient attachments, FXAA at every preset without them)
+  antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above; on a phone or tablet with full WebGPU: MSAA at every preset with transient attachments, though Low takes FXAA once a frame copies its scene, FXAA at every preset without them)
   depthPrepass: false,   // true draws opaque depth first, so each pixel shades once; presets: on for WebGL2, off for WebGPU
   gpuOcclusion: false,   // false keeps the GPU from skipping what large opaque objects hide (WebGPU only); on at High and Ultra on desktops
   softwareOcclusion: false,  // the same on WebGL2, on the job workers; presets leave it off; measure before keeping it

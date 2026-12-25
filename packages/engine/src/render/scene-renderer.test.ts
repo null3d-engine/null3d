@@ -14,16 +14,19 @@ import {
 import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
 
 /**
- * A backend whose pipelines build while `building` is true, and whose lists draw with a pipeline
- * that still builds while `drawsWithBuilding` is true as well. Each list it prepares is seen with one
- * pipeline op at its front, and each list it scans holds three, so a list that the sketch records
- * again after a prepare moves its draw section. It lists where each list it prepared starts, whether
- * that list built ahead, and where each replay started.
+ * A backend whose pipelines build while `building` is true, and the frames wait for all of them,
+ * and whose lists draw with a pipeline that still builds while `drawsWithBuilding` is true as well.
+ * Each list it prepares is seen with one pipeline op at its front, and each list it scans holds
+ * three, so a list that the sketch records again after a prepare moves its draw section. It lists
+ * where each list it prepared starts, whether that list built ahead, and where each replay started.
  */
 function fakeBackend() {
 	return {
 		building: false,
 		drawsWithBuilding: true,
+		get holding(): boolean {
+			return this.building;
+		},
 		pendingBuilds: 0,
 		holdBuilds: false,
 		holdAhead: false,
@@ -281,26 +284,75 @@ describe('FrameReplay', () => {
 		backend.building = false;
 		expect(replay.prepare(1)).toBe(true);
 		replay.replay(1);
-		backend.building = true;
+		// The frame after one that drew finds no build running, so the frames wait no more.
 		expect(replay.prepare(2)).toBe(true);
+		replay.replay(2);
+		backend.building = true;
+		expect(replay.prepare(3)).toBe(true);
+	});
+
+	it('keeps the frames waiting after a load-only frame, which draws nothing', () => {
+		const { backend, replay } = setup();
+		expect(replay.prepare(1)).toBe(true);
+		replay.replay(1, false);
+		backend.building = true;
+		expect(replay.prepare(2)).toBe(false);
 	});
 
 	it('holds frames again from the frame that a change of preset names', () => {
 		const { slots, backend, replay } = setup();
+		replay.prepare(1);
 		replay.replay(1);
 		Atomics.store(slots, Slot.PipelineHold, 3);
-		backend.building = true;
 		// A frame recorded before the change still draws at once.
 		expect(replay.prepare(2)).toBe(true);
 		replay.replay(2);
+		backend.building = true;
 		expect(replay.prepare(3)).toBe(false);
 		expect(replay.prepare(4)).toBe(false);
 		backend.building = false;
 		expect(replay.prepare(4)).toBe(true);
 		replay.replay(4);
-		// The hold ends once a frame has drawn with every pipeline built.
-		backend.building = true;
+		// The hold ends at the frame after one that drew, once no build runs.
 		expect(replay.prepare(5)).toBe(true);
+		replay.replay(5);
+		backend.building = true;
+		expect(replay.prepare(6)).toBe(true);
+	});
+
+	it('makes each frame wait for the programs it draws with until no build runs at all', () => {
+		const { backend, replay } = setup();
+		let holding = false;
+		Object.defineProperty(backend, 'holding', { get: () => holding });
+		// Each replay tells the backend whether the frames wait, so that a draw whose program still
+		// waits builds it rather than skip.
+		const waits: (boolean | undefined)[] = [];
+		const replayList = backend.replay.bind(backend);
+		backend.replay = (...args: Parameters<typeof backend.replay>) => {
+			waits.push((backend as { waitForPrograms?: boolean }).waitForPrograms);
+			replayList(...args);
+		};
+		// The first frame draws while programs that it does not draw with still build.
+		backend.building = true;
+		expect(replay.prepare(1)).toBe(true);
+		replay.replay(1);
+		// A later frame that draws with one of them waits for it, so it skips no draw whose result a
+		// cache keeps, as a shadow map's.
+		holding = true;
+		expect(replay.prepare(2)).toBe(false);
+		holding = false;
+		expect(replay.prepare(2)).toBe(true);
+		replay.replay(2);
+		// Once no build runs before a frame, that frame draws with every pipeline, and later frames
+		// wait no more.
+		backend.building = false;
+		expect(replay.prepare(3)).toBe(true);
+		replay.replay(3);
+		backend.building = true;
+		holding = true;
+		expect(replay.prepare(4)).toBe(true);
+		replay.replay(4);
+		expect(waits).toEqual([true, true, false, false]);
 	});
 
 	it('holds a frame only for the pipelines that it draws with, not for builds ahead for another preset', () => {
@@ -361,14 +413,17 @@ describe('FrameReplay', () => {
 
 	it('holds again for each new change, and never for the same one twice', () => {
 		const { slots, backend, replay } = setup();
+		replay.prepare(1);
 		replay.replay(1);
 		Atomics.store(slots, Slot.PipelineHold, 2);
 		expect(replay.prepare(2)).toBe(true);
 		replay.replay(2);
-		backend.building = true;
 		expect(replay.prepare(3)).toBe(true);
-		Atomics.store(slots, Slot.PipelineHold, 4);
-		expect(replay.prepare(4)).toBe(false);
+		replay.replay(3);
+		backend.building = true;
+		expect(replay.prepare(4)).toBe(true);
+		Atomics.store(slots, Slot.PipelineHold, 5);
+		expect(replay.prepare(5)).toBe(false);
 	});
 
 	it('waits for the builds, then gives the frame taken last, whose list the sketch has not reused', async () => {
@@ -517,6 +572,40 @@ describe('FrameReplay', () => {
 		expect(list.frame).toBe(4);
 		replay.replayForCapture(list);
 		expect(backend.replayedFrom).toEqual([103]);
+	});
+
+	it('waits for the builds that the frames wait for before a capture, and has its draws compile the rest', async () => {
+		const { slots, backend, replay, words } = setup();
+		Atomics.store(slots, Slot.DrawListAddress0, 400);
+		Atomics.store(slots, Slot.DrawListWords0, 10);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		words[100] = 0x0104;
+		words[103] = 5;
+		Atomics.store(slots, Slot.FramesTaken, 4);
+		let holding = true;
+		Object.defineProperty(backend, 'holding', { get: () => holding });
+		backend.building = true;
+		let resolved = false;
+		const taken = replay.builtTaken().then((list) => {
+			resolved = true;
+			return list;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(resolved).toBe(false);
+		// Only builds that hold no frame are left, as a hidden object's program in a queue: before
+		// the first drawn frame those wait for that frame, so the capture goes on without them.
+		holding = false;
+		const list = await taken;
+		expect(list.frame).toBe(4);
+		// Its replay has each draw whose program still waits compile that program at once.
+		const waits: (boolean | undefined)[] = [];
+		const replayList = backend.replay.bind(backend);
+		backend.replay = (...args: Parameters<typeof backend.replay>) => {
+			waits.push((backend as { waitForPrograms?: boolean }).waitForPrograms);
+			replayList(...args);
+		};
+		replay.replayForCapture(list);
+		expect(waits).toEqual([true]);
 	});
 
 	it('stops a capture that waits for builds when the renderer is destroyed', async () => {

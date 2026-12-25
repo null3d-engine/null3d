@@ -48,14 +48,14 @@ const FIRST_FRAME_PIPELINES = 5;
 /**
  * The control block, the metrics and a renderer that lists the frames it draws and the frames it
  * was asked to prepare. Its pipelines build while `builds.left` is above 0: each check of a frame
- * counts it down.
+ * counts it down. With `builds.behind`, pipelines that no frame waits for build too.
  */
 function setup(shared = false) {
 	const control = createControlBuffer(shared);
 	const metrics = createMetricsBuffer(false, 0);
 	const drawn: number[] = [];
 	const prepared: number[] = [];
-	const builds = { left: 0, drawn: false };
+	const builds = { left: 0, drawn: false, behind: false };
 	const { slots } = controlViews(control);
 	const renderer = {
 		prepare(frame: number) {
@@ -65,6 +65,9 @@ function setup(shared = false) {
 			return builds.drawn || builds.left === 0 || frameLoadsOnly(slots, frame);
 		},
 		get building() {
+			return builds.left > 0 || builds.behind;
+		},
+		get holding() {
 			return builds.left > 0;
 		},
 		drawFrame: (input: FrameInput) => {
@@ -388,6 +391,29 @@ describe('the render loop', () => {
 		expect(render?.intervals[3]).toBeCloseTo(1000 / DISPLAY_HZ, 4);
 		// The load-only frame carries its counter, which the frame sums read to leave it out.
 		expect(render?.counters[Counter.LoadOnly]).toEqual([0, 1, 0, 0]);
+	});
+
+	it('lets a warm-up before the first frame wait only for the pipelines that the frames wait for', () => {
+		const { control, metrics, slots, drawn, builds, renderer } = setup();
+		builds.left = 1;
+		builds.behind = true;
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 2);
+		expect(drawn).toEqual([1]);
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(1);
+		// The frame builder hears of no frame drawn with every pipeline while any still builds, so
+		// it draws again what that frame's skipped draws left out, as a cached shadow map.
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+		// Once the first frame is on screen, the pipelines behind it count until they are built.
+		refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, 2));
+		expect(drawn).toEqual([1, 2]);
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+		builds.behind = false;
+		refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, 3));
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(3);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(3);
 	});
 
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {

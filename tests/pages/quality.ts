@@ -177,6 +177,19 @@ run('quality', async () => {
 		engine.postToSketch('pick', pick);
 		picked = await message('picked');
 	}
+	// With ?glass, the sketch adds a box that lets light through, and the page reads the mode that the
+	// frames draw with before it and once the mode moves, or when the wait for it ends. With
+	// ?glass=unused, the sketch makes glass, scene-depth and decal materials that no object takes.
+	let glass: unknown;
+	if (params.get('glass') !== null) {
+		const before = engine.quality.antialias;
+		engine.postToSketch('glass', params.get('glass') === 'unused' ? 'unused' : null);
+		await message('glass');
+		const start = performance.now();
+		while (engine.quality.antialias === before && performance.now() - start < ANSWER_MS)
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		glass = { before, after: engine.quality.antialias };
+	}
 	const wait = Number(params.get('wait') ?? 0);
 	if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
@@ -201,6 +214,7 @@ run('quality', async () => {
 		changed,
 		refused,
 		picked,
+		glass,
 		calibration,
 		calibrationAtStart,
 		calibrated,

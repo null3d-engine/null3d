@@ -56,12 +56,14 @@ export interface Renderer extends CanvasHolder {
 	/**
 	 * Starts to build the pipelines that a frame's list creates, the first time it is asked for that
 	 * frame, and returns true when the frame may draw. Until the renderer has drawn a frame with
-	 * every pipeline built, a frame waits for its pipelines. After that, a frame draws at once, and
+	 * every pipeline that it draws with built, a frame waits for those pipelines. After that, a frame draws at once, and
 	 * objects whose pipelines are still building appear once they are built.
 	 */
 	prepare(frame: number): boolean;
 	/** True while a pipeline is building. */
 	readonly building: boolean;
+	/** True while a pipeline that the frames wait for is building. Read it after `building`. */
+	readonly holding: boolean;
 	/**
 	 * Submits work that asks the GPU for nothing and resolves with the ms until the GPU reports it
 	 * finished, or with undefined where no report came, or where pipelines build in the frame. Work

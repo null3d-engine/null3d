@@ -134,7 +134,7 @@ URL switches for the dev server and other development builds, such as the CDN bu
 | `?display-check=off` | Where the main thread draws, stop the two frame callbacks that draw nothing now and then to measure the display's refresh rate while the frames run slower than it, to measure their cost (`guides/testing`) |
 | `?sketch-thread=main` | Run the sketch on the main thread, over the `sketchThread` option |
 | `?uploads=copy` | On WebGL2, copy each upload out of shared memory first, as browsers that refuse shared memory need |
-| `?compile=wait` | On WebGL2, wait for each shader program's compile at its first draw, as browsers without `KHR_parallel_shader_compile` do |
+| `?compile=wait` | On WebGL2, compile shader programs one at a time between frames, the drawn ones first, as on browsers without `KHR_parallel_shader_compile` |
 | `?shaders=fresh` | Make the browser compile every shader again, as on a first visit, to time a cold warm-up |
 | `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the calibration's stored result (`concepts/quality-presets`) |
 | `?builds=fresh` | Start each pipeline build when the first frame asks for it, as on a first visit, instead of building the stored list of an earlier start's first frame ahead (`guides/loading-screens`) |

@@ -348,6 +348,53 @@ describe('the WebGL2 completion tracker', () => {
 		expect(completions.unfinished()).toBe(0);
 	});
 
+	it('shares the GPU time of frames that finish together among them', () => {
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0));
+		completions.afterSubmit(1);
+		completions.afterSubmit(2);
+		now = 900;
+		finish(2);
+		expect(completions.unfinished()).toBe(0);
+		// Three frames finish together 4.5 s after the last completion: 1.5 s each, so the next
+		// frame counts for four of those, 6 s, and not for four of the whole 4.5 s.
+		for (let frame = 3; frame <= 5; frame++) completions.afterSubmit(frame);
+		now = 5400;
+		finish(3);
+		expect(completions.unfinished()).toBe(0);
+		completions.afterSubmit(6);
+		now = 11399;
+		expect(completions.unfinished()).toBe(1);
+		now = 11401;
+		expect(completions.unfinished()).toBe(0);
+	});
+
+	it('shares the GPU time of a batch that holds frames it gave up', () => {
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0));
+		// The first two frames wait on a GPU that builds their pipelines while it draws them. The
+		// tracker gives them up at 1 and 3 s, and two more frames go in.
+		completions.afterSubmit(1);
+		completions.afterSubmit(2);
+		now = 1001;
+		expect(completions.unfinished()).toBe(1);
+		completions.afterSubmit(3);
+		now = 3001;
+		expect(completions.unfinished()).toBe(1);
+		completions.afterSubmit(4);
+		// The GPU finishes all four together at 6 s, 1.5 s a frame. The frames after them count for
+		// four of those, 6 s, not for four of the whole 6 s, which would hold the drawing for 24 s.
+		now = 6000;
+		finish(4);
+		expect(completions.unfinished()).toBe(0);
+		completions.afterSubmit(5);
+		completions.afterSubmit(6);
+		now = 11999;
+		expect(completions.unfinished()).toBe(2);
+		now = 12001;
+		expect(completions.unfinished()).toBe(1);
+	});
+
 	it('leaves a frame untracked when every slot holds an unfinished one', () => {
 		const { gl, fences } = fakeGl();
 		const completions = new FenceCompletion(gl, createMetricsBuffer(false, 0));

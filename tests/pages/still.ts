@@ -2,7 +2,11 @@
 // tier that the switches ask for, with the still-camera accumulation on (?still-camera=on). The view
 // blends its frames and then rests: the thread that draws takes frames without drawing them, while
 // the sketch keeps stepping. The page reports the frames until the view rested, then moves the box
-// once and reports whether the next frames drew and whether the view rested again. With ?image it
+// once and reports whether the next frames drew and whether the view rested again. With
+// ?late-object the page first adds an object whose pipeline builds while the view accumulates, and
+// reports how bright the object is in the resting view, then again after the box moved, when its
+// pipeline had long been built: a view that blended frames drawn without the object leaves it
+// fainter the first time. With ?image it
 // instead captures the converged frame of the resting view, for the image tests. With ?scale the
 // sketch fixes the render scale at that value, and the page reports the share of the resting
 // view's pixels that its bars and box light.
@@ -23,6 +27,21 @@ const REST_LIMIT_MS = 60_000;
 const DRAW_LIMIT_MS = 5000;
 /** A channel above this value of 255 marks a pixel that the bars or the box light. */
 const LIT_CHANNEL = 64;
+
+/** A channel this far above the other two marks a pixel of the added green object. */
+const GREEN_MARGIN = 32;
+
+/** The sum of the green channel over the pixels of the added green object in the RGBA `pixels`. */
+function greenSum(pixels: Uint8Array): number {
+	let sum = 0;
+	for (let i = 0; i < pixels.length; i += 4) {
+		const r = pixels[i] ?? 0;
+		const g = pixels[i + 1] ?? 0;
+		const b = pixels[i + 2] ?? 0;
+		if (g > r + GREEN_MARGIN && g > b + GREEN_MARGIN) sum += g;
+	}
+	return sum;
+}
 
 /** The share of the RGBA `pixels` that the scene lights, from 0 to 1. */
 function litShare(pixels: Uint8Array): number {
@@ -112,10 +131,21 @@ run('still', async () => {
 		return { ...reported, width, height, pixels: toBase64(pixels) };
 	}
 	const lit = first ? litShare((await engine.captureFrame()).pixels) : undefined;
+	const late = new URLSearchParams(location.search).has('late-object');
+	let lateObject: number | undefined;
+	if (late) {
+		const shown = Atomics.load(slots, Slot.FramePresented);
+		engine.postToSketch('add', null);
+		const drew = await drawsAfter(slots, shown);
+		const settled = await rest(slots);
+		progress(settled ? 'rested with the added object' : 'did not rest with the added object');
+		if (drew && settled) lateObject = greenSum((await engine.captureFrame()).pixels);
+	}
 	const presented = Atomics.load(slots, Slot.FramePresented);
 	engine.postToSketch('move', null);
 	const drewAfterChange = await drawsAfter(slots, presented);
 	const again = await rest(slots);
+	const builtObject = late && again ? greenSum((await engine.captureFrame()).pixels) : undefined;
 	await engine.destroy();
 	stopWatch();
 	return {
@@ -126,5 +156,7 @@ run('still', async () => {
 		drewAfterChange,
 		restedAgain: again !== undefined,
 		restAgainFrames: again?.frames,
+		lateObject,
+		builtObject,
 	};
 });

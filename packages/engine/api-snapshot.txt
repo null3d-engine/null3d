@@ -1603,6 +1603,7 @@ export interface LoadFigures {
 	firstFrameMs: null | number;
 	firstFramePipelines: null | number;
 	firstFramePreset: string;
+	firstFrameSkippedDraws: null | number;
 	probeMs: number;
 	warmUpMs: null | number;
 }

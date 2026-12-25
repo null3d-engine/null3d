@@ -2521,6 +2521,103 @@ export function webgpuStallPlan(): PlanItem<Check>[] {
 }
 
 /**
+ * The parts of Creek's frame on one device: Creek at a preset on a GPU path, on its still route with
+ * the garden grown, once whole and once without each part or with each setting in turn, so the
+ * differences name the part that costs the most there. The `rule` and `msaa` loads take turns: the
+ * engine's own anti-aliasing choice against MSAA forced on. The `live` loads stand the garden after
+ * the first frame, as a visitor sees it; a `prod` load fetches the production build cold, and a
+ * `trail` load reads 40 windows and every slow frame, for a start that stops drawing. The phone
+ * town at Low checks that the engine's choice keeps MSAA where the frame copies no scene.
+ */
+export function creekCostPlan(): PlanItem<Check>[] {
+	const variants: [string, string[]][] = [
+		['whole', []],
+		['no-clouds', ['without=clouds']],
+		['no-water', ['without=water']],
+		['no-plants', ['without=plants']],
+		['no-ao', ['off=ao']],
+		['no-shadows', ['off=shadows']],
+		['no-bloom', ['off=bloom']],
+		['fxaa', ['antialias=fxaa']],
+		['half', ['render-scale=0.5']],
+		['bare', ['without=plants', 'off=shadows']],
+		['aa-none', ['antialias=none']],
+		['prepass', ['prepass=on']],
+		['hdr-off', ['hdr=off']],
+		['half-float', ['half=on']],
+		['live', []],
+		['live-settled', ['settle=150', 'windows=2']],
+		['live-prod', ['settle=150', 'windows=2']],
+		['live-prod-long', ['settle=600', 'windows=2']],
+		['live-prod-trail', ['windows=40', 'slow=3000']],
+		['live-prod-trail-np', ['windows=40', 'slow=3000', 'without=plants']],
+		['live-trail-programs', ['windows=40', 'slow=3000', 'gl-timing=programs']],
+		['live-prod-programs', ['windows=40', 'slow=3000', 'gl-timing=programs']],
+		['rule-a', []],
+		['msaa-a', ['antialias=msaa']],
+		['msaa-b', ['antialias=msaa']],
+		['rule-b', []],
+		['rule-c', []],
+		['msaa-c', ['antialias=msaa']],
+		['no-water-aa-none', ['without=water', 'antialias=none']],
+		['no-clouds-aa-none', ['without=clouds', 'antialias=none']],
+		['no-plants-aa-none', ['without=plants', 'antialias=none']],
+	];
+	const items: PlanItem<Check>[] = [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+	];
+	for (const [path, tier] of [
+		['webgpu', 'webgpu'],
+		['webgl2', 'webgl2'],
+	] as const)
+		for (const preset of ['low', 'medium'] as const)
+			for (const [name, switches] of variants)
+				items.push(
+					pageItem(
+						`creek-cost-${preset}-${path}-${name}`,
+						'demo-device',
+						{ kind: 'probe', tier },
+						{
+							switches: [
+								`gpu=${path}`,
+								'demo=creek',
+								`preset=${preset}`,
+								'target-fps=1',
+								'seconds=8',
+								// Every frame is timed, so a frame rate of a few frames a second still gives
+								// enough GPU readings in the window.
+								'gpu-samples=every',
+								'still-route=on',
+								// A live page stands the garden after its first frame, as a visitor sees it.
+								...(name.startsWith('live') ? [] : grownFirst('creek')),
+								...switches,
+							],
+							// A settled live page waits for its garden to stand before it measures.
+							timeoutSeconds: name.endsWith('-long') ? 900 : name.startsWith('live-') ? 600 : 300,
+							// A production load fetches each shader file on first use, as a visitor's does.
+							...(name.includes('-prod') && {
+								load: {
+									kind: 'cold' as const,
+									key: runnerKey(`creek-cost-${preset}-${path}-${name}`),
+								},
+							}),
+						},
+					),
+				);
+	// The phone town at Low in the mode that the engine chooses, which keeps MSAA on a phone that
+	// keeps its samples in tile memory, as the town copies no scene in the middle of its frames.
+	items.push(
+		benchItem(
+			'creek-cost-town-low-webgpu',
+			'null3d-webgpu',
+			{ seconds: 10, variant: 'preset=low&governor=off' },
+			's4',
+		),
+	);
+	return items;
+}
+
+/**
  * The water's reflection while the camera moves, against the same page holding still. The pages are
  * the ocean's, whose sketch passes its camera into the water and whose camera circles it: at Low the
  * reflection draws in every second frame at rest and in every frame while the view moves, so the
@@ -3823,6 +3920,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'wind-stress': windStressPlan,
 	'fading-leaves': () => [FADING_LEAVES],
 	'webgpu-stall': webgpuStallPlan,
+	'creek-cost': creekCostPlan,
 	reflection: reflectionPlan,
 	antialias: antialiasPlan,
 	occlusion: occlusionPlan,

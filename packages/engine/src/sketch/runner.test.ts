@@ -570,12 +570,15 @@ function drawFrames(
 		if (drawing.losses) {
 			drawing.losses--;
 			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
 			Atomics.add(slots, Slot.GpuEpoch, 1);
 		}
 		// A frame that was recorded for a device that is gone is taken, and reports nothing.
 		const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (published & 1));
-		if (epoch === Atomics.load(slots, Slot.GpuEpoch))
+		if (epoch === Atomics.load(slots, Slot.GpuEpoch)) {
 			Atomics.store(slots, Slot.PipelinesBuilt, published);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, published);
+		}
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
 		if (Atomics.load(slots, Slot.BuildAheadFrame0 + (published & 1)) === published) {
@@ -2400,6 +2403,48 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
+	it('draws Low with FXAA from the first frame that copies its scene, where the engine chose MSAA', async () => {
+		let copies = 0;
+		const msaa = { ...GOVERNED, antialias: 'msaa' as const };
+		const low = (msaaUntilSceneCopy: boolean): QualityStart => ({
+			preset: 'low',
+			settings: presetSettings('low', msaa),
+			options: msaa,
+			highest: 'ultra',
+			msaaUntilSceneCopy,
+		});
+		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
+		const chosen = await start(() => ({}), undefined, {
+			quality: low(true),
+			answers: { sceneSamplesLeaveTiles: () => copies },
+		});
+		chosen.runner.step(0);
+		expect(moves(chosen.calls)).toEqual([]);
+		copies = 1;
+		chosen.runner.step(1000 / 60);
+		const fxaa = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
+		expect(moves(chosen.calls)).toEqual([fxaa]);
+		// The choice stays when the copies stop, and a preset that keeps MSAA takes it again.
+		copies = 0;
+		chosen.runner.step(2000 / 60);
+		expect(moves(chosen.calls)).toEqual([fxaa]);
+		const quality = chosen.context.quality as unknown as SketchQuality;
+		await quality.step(undefined, 'medium');
+		chosen.runner.step(3000 / 60);
+		expect(moves(chosen.calls)).toEqual([
+			fxaa,
+			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false],
+		]);
+		copies = 1;
+		const asked = await start(() => ({}), undefined, {
+			quality: low(false),
+			answers: { sceneSamplesLeaveTiles: () => copies },
+		});
+		asked.runner.step(0);
+		asked.runner.step(1000 / 60);
+		expect(moves(asked.calls)).toEqual([]);
+	});
+
 	it("keeps the HDR color that an effect moved an 8-bit start to when the calibration lowers the preset to FXAA's", async () => {
 		const { runner, context, calls } = await start(
 			({ quality }) => {
@@ -3765,7 +3810,7 @@ describe('SketchRunner and the settled signal', () => {
 		settlesAfterWindow(scene, quiet);
 	});
 
-	it("times the quiet window on the sketch's clock, which a pause of the page stops", async () => {
+	it("times the quiet window in the frames' own time, which a pause of the page stops", async () => {
 		const scene = await settling();
 		scene.firstFrame();
 		scene.frames(50);
@@ -3780,6 +3825,18 @@ describe('SketchRunner and the settled signal', () => {
 		scene.frames(100);
 		expect(scene.heard.length).toBe(1);
 		expect(scene.heard[0]).toBeGreaterThan(quiet + 10_000);
+	});
+
+	it('ends the quiet window on the step after the scene stands quiet when each frame takes seconds', async () => {
+		const scene = await settling();
+		scene.firstFrame();
+		// On a GPU that takes seconds over each frame, the step cap counts a quarter second of
+		// sketch time for each. The scene first stands quiet at the first of these steps, and the
+		// next step, seconds later, ends the window.
+		scene.pause(4000);
+		expect(scene.heard).toEqual([]);
+		scene.pause(4000);
+		expect(scene.heard).toEqual([scene.now()]);
 	});
 
 	it('reports once: work, loads and builds after the scene settled do not report it again', async () => {

@@ -245,10 +245,15 @@ const DRAWING_START = CHECK_MEASURES + 1;
  */
 const REPORT_MS = DRAWING_START + DRAWING_STEPS.length;
 /**
+ * Float64 index of the number of draws that the first frame skipped because their pipelines were
+ * still building.
+ */
+const FIRST_FRAME_SKIPPED = REPORT_MS + 1;
+/**
  * Int32 word of the readers that want the GPU's frame times alone, such as the watch for lasting
  * headroom: the GPU timer runs for them, while the other costly figures stay off.
  */
-const GPU_TIMES = 2 * (REPORT_MS + 1);
+const GPU_TIMES = 2 * (FIRST_FRAME_SKIPPED + 1);
 /**
  * Int32 word of the readers that want the GPU timer on every frame, such as a calibration's round,
  * whose short window would hold too few of the sampled frames.
@@ -650,7 +655,7 @@ export class FrameRecorder {
 	 * Records when the first frame reached the screen, as epoch milliseconds, once per engine, with
 	 * `pipelines`, the distinct pipelines that the device built up to and including that frame. It
 	 * also records how long the frame's draw took, which holds the compiles that the first draw
-	 * waited for.
+	 * waited for, and the draws that the frame's record counts as skipped.
 	 */
 	markFirstFrame(drawMs: number, pipelines: number): void {
 		const { times } = this.views;
@@ -658,6 +663,9 @@ export class FrameRecorder {
 		times[FIRST_FRAME] = performance.timeOrigin + performance.now();
 		times[FIRST_FRAME_PIPELINES] = pipelines;
 		times[FIRST_DRAW] = drawMs;
+		times[FIRST_FRAME_SKIPPED] = this.views.words[
+			this.at + COUNTERS + Counter.SkippedDraws
+		] as number;
 	}
 
 	/**
@@ -807,6 +815,15 @@ export class MetricsReader {
 	get firstFramePipelines(): number | null {
 		const { times } = this.views;
 		return (times[FIRST_FRAME] as number) > 0 ? (times[FIRST_FRAME_PIPELINES] as number) : null;
+	}
+
+	/**
+	 * The draws that the first frame skipped because their pipelines were still building, or null
+	 * before the first frame.
+	 */
+	get firstFrameSkippedDraws(): number | null {
+		const { times } = this.views;
+		return (times[FIRST_FRAME] as number) > 0 ? (times[FIRST_FRAME_SKIPPED] as number) : null;
 	}
 
 	/** Epoch milliseconds at which the sketch's setup function started, or 0 before it. */
