@@ -15,7 +15,7 @@ import {
 	type SketchContext,
 	type Texture,
 } from '@null3d/engine';
-import { type GroundPicture, groundPicture } from '@null3d/engine/ground';
+import { type GroundMaps, type GroundPicture, groundPicture } from '@null3d/engine/ground';
 import type { TerrainGround } from '@null3d/terrain';
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
@@ -40,6 +40,7 @@ import {
 	BAY,
 	formHeight,
 	GOLF,
+	GROUND,
 	HARBOUR,
 	harbourShare,
 	hypot,
@@ -76,13 +77,12 @@ import {
 	planter,
 	quad,
 	sailboat,
-	shrub,
 	streetLamp,
-	triangle,
 	turned,
 	wallLantern,
 } from './kit';
 import { loadLandmarks, TOWN_MODEL } from './landmarks';
+import { lawnSurface } from './lawn';
 import { tieBoats } from './mooring';
 import {
 	dressDoorstep,
@@ -100,18 +100,23 @@ import {
 	doorOf,
 	drawnGround,
 	facedGround,
+	faceHeight,
+	faceSpan,
 	groundHeight,
 	HOLES,
+	inPlot,
 	inWater,
 	KEEPS,
 	LOTS,
 	type Lot,
+	NEAR_GRID,
 	ROAD_CROWN,
 	ROAD_LIFT,
 	ROAD_SKIRT,
 	ROAD_VERGE,
 	ROADS,
 	roadEdge,
+	type ShrubSpot,
 	SKIRT_END,
 	SQUARE,
 	STAIR_APRONS,
@@ -130,7 +135,6 @@ import {
 	loungerStands,
 	type ModelStanding,
 	PROPS_MODEL,
-	type PropForm,
 	replaceBatch,
 	replaceWithForms,
 	standsOf,
@@ -153,9 +157,8 @@ import { footprints, trackLine, trackMesh } from './tracks';
 import { climberOf } from './vines';
 import { insideHouses } from './weeds';
 
-/** How far a road's surface lies above the ground it cuts, in meters. */
-/** How far past a road's edge a retaining wall stands, how far behind it the cut is read, and its limits. */
-const WALL_BEHIND = 1.5;
+/** How far behind a retaining wall the height that it holds is read, in meters. */
+const WALL_BEHIND = 3.8;
 /** The depth below the land's form at which a road's wall runs on past a road's mouth, in meters. */
 const DEEP_ROAD = 5;
 /** The most that a retaining wall's top may change from one stretch to the next, in meters. */
@@ -423,6 +426,7 @@ function strip(
  * A ribbon that lies on the ground across its width too, for turf, with a color along its length
  * and across it. `across` is the number of bands from one edge to the other, so mown stripes show.
  * The color takes a station's place along the line and the point's offset across it, from -1 to 1.
+ * The first texture coordinate is the way in from the nearest edge, in meters.
  */
 function ribbon(
 	b: Build,
@@ -433,11 +437,19 @@ function ribbon(
 	across = 4,
 ): void {
 	const first = b.positions.length / 3;
+	let along = 0;
+	const ways = line.map((p, k) => {
+		const last = line[k - 1] ?? p;
+		along += hypot(p.x - last.x, p.z - last.z);
+		return along;
+	});
 	line.forEach((p, k) => {
 		const a = line[Math.max(0, k - 1)] ?? p;
 		const c = line[Math.min(line.length - 1, k + 1)] ?? p;
 		const length = hypot(c.x - a.x, c.z - a.z) || 1;
 		const [nx, nz] = [-(c.z - a.z) / length, (c.x - a.x) / length];
+		// The way in from the nearer end, so an edge that breaks up runs round the ends too.
+		const end = Math.min(ways[k] as number, along - (ways[k] as number));
 		for (let w = 0; w <= across; w++) {
 			const t = (w / across) * 2 - 1;
 			const off = t * half(k);
@@ -445,7 +457,7 @@ function ribbon(
 			const tint = color(k, t);
 			b.positions.push(x, groundHeight(x, z) + lift, z);
 			b.colors.push(tint[0], tint[1], tint[2]);
-			b.uvs.push(0, 0);
+			b.uvs.push(Math.min(half(k) * (1 - Math.abs(t)), end), 0);
 		}
 		if (k + 1 < line.length)
 			for (let w = 0; w < across; w++) {
@@ -535,61 +547,109 @@ function patch(
 		}
 }
 
-/** Adds one length of dry stone wall, with its top and its two faces from the ground up. */
+/** A point on a wall's line, on the ground or the road that the wall stands on. */
+interface WallPoint {
+	readonly x: number;
+	readonly y: number;
+	readonly z: number;
+}
+
+/** Half a dry stone wall's thickness, and the longest corner between two lengths, in meters. */
+const WALL_HALF = 0.26;
+const WALL_CORNER = 0.42;
+/** How far a wall's foot lies under the ground beside it, and how far beside it looks, in meters. */
+const WALL_SUNK = 0.3;
+const WALL_BESIDE = 0.5;
+/** The places along a length of wall that its foot reaches under the ground at. */
+const WALL_FEET = [0, 0.25, 0.5, 0.75, 1] as const;
+
+/** Half the thickness at `at` of a wall that runs from `from` to `to` there, cut so both lengths meet. */
+function wallCorner(from: WallPoint, at: WallPoint, to: WallPoint): readonly [number, number] {
+	const side = (a: WallPoint, c: WallPoint): readonly [number, number] => {
+		const length = hypot(c.x - a.x, c.z - a.z) || 1;
+		return [-(c.z - a.z) / length, (c.x - a.x) / length];
+	};
+	const [one, two] = [
+		from === at ? side(at, to) : side(from, at),
+		at === to ? side(from, at) : side(at, to),
+	];
+	const [sx, sz] = [one[0] + two[0], one[1] + two[1]];
+	const long = hypot(sx, sz);
+	if (long < 1e-3) return [one[0] * WALL_HALF, one[1] * WALL_HALF];
+	const reach = Math.min(WALL_CORNER, (2 * WALL_HALF) / long);
+	return [(sx / long) * reach, (sz / long) * reach];
+}
+
+/**
+ * Adds one length of dry stone wall, with its top and its two faces from under the ground up. The
+ * lengths before and after it, by their far ends, share its corners, so a bend shows no gap.
+ */
 function wallStretch(
 	b: Build,
-	a: { x: number; y: number; z: number },
-	c: { x: number; y: number; z: number },
+	a: WallPoint,
+	c: WallPoint,
 	high: number,
 	color: Color,
 	cHigh = high,
+	before: WallPoint = a,
+	after: WallPoint = c,
 ): void {
+	const [[ax, az], [cx, cz]] = [wallCorner(before, a, c), wallCorner(a, c, after)];
 	const length = hypot(c.x - a.x, c.z - a.z) || 1;
-	const [nx, nz] = [(-(c.z - a.z) / length) * 0.26, ((c.x - a.x) / length) * 0.26];
-	const [a0, a1] = [a.y - 0.6, a.y + high];
-	const [c0, c1] = [c.y - 0.6, c.y + cHigh];
+	const [bx, bz] = [(-(c.z - a.z) / length) * WALL_BESIDE, ((c.x - a.x) / length) * WALL_BESIDE];
+	// The foot follows the ground on the wall's lower side, however steep the ground falls away.
+	const deep = Math.max(
+		0.6,
+		...WALL_FEET.map((t) => {
+			const [x, z] = [a.x + (c.x - a.x) * t, a.z + (c.z - a.z) * t];
+			const low = Math.min(groundHeight(x + bx, z + bz), groundHeight(x - bx, z - bz));
+			return a.y + (c.y - a.y) * t - low + WALL_SUNK;
+		}),
+	);
+	const [a0, a1] = [a.y - deep, a.y + high];
+	const [c0, c1] = [c.y - deep, c.y + cHigh];
 	b.mapped = true;
 	quad(
 		b,
-		[a.x + nx, a0, a.z + nz],
-		[c.x + nx, c0, c.z + nz],
-		[c.x + nx, c1, c.z + nz],
-		[a.x + nx, a1, a.z + nz],
+		[a.x + ax, a0, a.z + az],
+		[c.x + cx, c0, c.z + cz],
+		[c.x + cx, c1, c.z + cz],
+		[a.x + ax, a1, a.z + az],
 		color,
 	);
 	quad(
 		b,
-		[c.x - nx, c0, c.z - nz],
-		[a.x - nx, a0, a.z - nz],
-		[a.x - nx, a1, a.z - nz],
-		[c.x - nx, c1, c.z - nz],
+		[c.x - cx, c0, c.z - cz],
+		[a.x - ax, a0, a.z - az],
+		[a.x - ax, a1, a.z - az],
+		[c.x - cx, c1, c.z - cz],
 		color,
 	);
 	b.mapped = false;
 	const cap: Color = [color[0] * 1.15, color[1] * 1.12, color[2] * 1.06];
-	const [wx, wz] = [nx * 1.25, nz * 1.25];
+	const [px, pz, qx, qz] = [ax * 1.25, az * 1.25, cx * 1.25, cz * 1.25];
 	quad(
 		b,
-		[a.x + wx, a1 + 0.08, a.z + wz],
-		[c.x + wx, c1 + 0.08, c.z + wz],
-		[c.x - wx, c1 + 0.08, c.z - wz],
-		[a.x - wx, a1 + 0.08, a.z - wz],
+		[a.x + px, a1 + 0.08, a.z + pz],
+		[c.x + qx, c1 + 0.08, c.z + qz],
+		[c.x - qx, c1 + 0.08, c.z - qz],
+		[a.x - px, a1 + 0.08, a.z - pz],
 		cap,
 	);
 	quad(
 		b,
-		[a.x + wx, a1 - 0.02, a.z + wz],
-		[c.x + wx, c1 - 0.02, c.z + wz],
-		[c.x + wx, c1 + 0.08, c.z + wz],
-		[a.x + wx, a1 + 0.08, a.z + wz],
+		[a.x + px, a1 - 0.02, a.z + pz],
+		[c.x + qx, c1 - 0.02, c.z + qz],
+		[c.x + qx, c1 + 0.08, c.z + qz],
+		[a.x + px, a1 + 0.08, a.z + pz],
 		cap,
 	);
 	quad(
 		b,
-		[c.x - wx, c1 - 0.02, c.z - wz],
-		[a.x - wx, a1 - 0.02, a.z - wz],
-		[a.x - wx, a1 + 0.08, a.z - wz],
-		[c.x - wx, c1 + 0.08, c.z - wz],
+		[c.x - qx, c1 - 0.02, c.z - qz],
+		[a.x - px, a1 - 0.02, a.z - pz],
+		[a.x - px, a1 + 0.08, a.z - pz],
+		[c.x - qx, c1 + 0.08, c.z - qz],
 		cap,
 	);
 }
@@ -597,10 +657,14 @@ function wallStretch(
 /** How far a retaining wall's foot runs under its road, so it meets ground that falls away. */
 const RETAINING_FOOT = 3.5;
 
+/** The least height of a retaining wall's end that turns into its bank, and how far it runs in, in meters. */
+const WING_LEAST = 1.5;
+const WING = 4.4;
+
 /** One unbroken run of retaining wall through its stations, with its face, its back and a stone cap. */
 function retainingRun(
 	b: Build,
-	stations: readonly { x: number; y: number; z: number; high: number }[],
+	stations: readonly { x: number; y: number; z: number; high: number; wing?: boolean }[],
 	color: Color,
 ): void {
 	const cap: Color = [color[0] * 1.12, color[1] * 1.1, color[2] * 1.04];
@@ -610,10 +674,10 @@ function retainingRun(
 		const length = hypot(c.x - a.x, c.z - a.z) || 1;
 		return [(-(c.z - a.z) / length) * 0.3, ((c.x - a.x) / length) * 0.3] as const;
 	});
-	// The run's ends slope down into the ground, so it starts and stops with no cut face.
+	// An end that no wing holds slopes down into the ground, so the run starts and stops with no cut face.
 	const last = stations.length - 1;
 	const buried = (p: (typeof stations)[0], k: number) =>
-		k === 0 || k === last ? { ...p, high: -0.1 } : p;
+		(k === 0 || k === last) && !p.wing ? { ...p, high: -0.1 } : p;
 	for (let k = 0; k + 1 < stations.length; k++) {
 		const [p, q] = [
 			buried(stations[k] as (typeof stations)[0], k),
@@ -747,7 +811,7 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 		// A hill road's edge is worn earth, and only the town's streets have a pale kerb.
 		const paved = half >= MAIN && half < 2.8;
 		const b = paved ? kerbs : verges;
-		const dust: Color = paved ? [0.42, 0.36, 0.27] : [0.32, 0.26, 0.155];
+		const dust: Color = paved ? [0.42, 0.36, 0.27] : VERGE_SOIL;
 		const startSlope =
 			end === 'loop' ? 0 : mouthSlope(road, points[0] as RoadPoint, points[1] as RoadPoint);
 		// A far end's stretch runs the other way along the road, so its normal is the other way round.
@@ -894,10 +958,61 @@ export function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 	// A house set back from its road has its own graded strip, from the road's edge to its front door.
 	for (const lot of LOTS) {
 		const way = wayOf(lot);
-		if (way) strip(kerbs, way, WAY_HALF, [0.34, 0.3, 0.24], ROAD_LIFT - 0.02);
+		if (way) layWay(kerbs, way);
 	}
 	return { tar: tarmac, kerbs, verges };
 }
+
+/** The color of a house's way, the sides of its squares in meters, and how far it lies over the ground. */
+const WAY_COLOR: Color = [0.34, 0.3, 0.24];
+const WAY_STEP = 0.9;
+const WAY_LIFT = 0.03;
+/** How near a road's edge a way keeps to its graded line, in meters. */
+const WAY_ROAD = 1;
+/** How far over a road's bed a way lies beneath its asphalt, in meters. */
+const WAY_UNDER = 0.3;
+
+/** Lays a house's way on its graded line, or on the ground's faces where they stand over that line. */
+function layWay(b: Build, way: readonly { x: number; y: number; z: number }[]): void {
+	const line = way.flatMap((p, k) => {
+		const q = way[k + 1];
+		if (!q) return [p];
+		const count = Math.max(1, Math.ceil(hypot(q.x - p.x, q.z - p.z) / WAY_STEP));
+		return Array.from({ length: count }, (_, i) => ({
+			x: p.x + ((q.x - p.x) * i) / count,
+			y: p.y + ((q.y - p.y) * i) / count,
+			z: p.z + ((q.z - p.z) * i) / count,
+		}));
+	});
+	const first = b.positions.length / 3;
+	const wide = PATH_ACROSS.length;
+	line.forEach((p, k) => {
+		const a = line[Math.max(0, k - 1)] ?? p;
+		const c = line[Math.min(line.length - 1, k + 1)] ?? p;
+		const long = hypot(c.x - a.x, c.z - a.z) || 1;
+		for (const t of PATH_ACROSS) {
+			const x = p.x - ((c.z - a.z) / long) * t * WAY_HALF;
+			const z = p.z + ((c.x - a.x) / long) * t * WAY_HALF;
+			const edge = roadEdge(x, z);
+			const graded = p.y + ROAD_LIFT - 0.02;
+			// By a road the way keeps to its line, and beneath one it runs in under the asphalt.
+			let y = graded;
+			if (edge < 0) y = Math.min(graded, groundHeight(x, z) + WAY_UNDER);
+			else if (edge > WAY_ROAD) y = Math.max(graded, facedGround(x, z) + WAY_LIFT);
+			b.positions.push(x, y, z);
+			b.colors.push(...WAY_COLOR);
+			b.uvs.push(0, 0);
+		}
+		if (k + 1 === line.length) return;
+		for (let i = 0; i + 1 < wide; i++) {
+			const at = first + k * wide + i;
+			b.indices.push(at, at + 1, at + wide, at + 1, at + wide + 1, at + wide);
+		}
+	});
+}
+
+/** The soil's color by a hill road, as the road's shoulder has it. */
+const VERGE_SOIL: Color = [0.32, 0.26, 0.155];
 
 /** The half width of a footpath's trodden earth, with the ragged edge that crumbles off it, in meters. */
 const PATH_HALF = 0.95;
@@ -1122,11 +1237,25 @@ function fieldStoneTone(x: number, z: number): Color {
 	return [tone + warm, tone * 0.95, tone * 0.82 - warm * 0.5];
 }
 
+/** One station of a retaining wall: its place, its height, its run, and the way that leads off its road. */
+interface RetainingPost {
+	x: number;
+	z: number;
+	high: number;
+	top: number;
+	run: number;
+	out: Place;
+	/** Whether the wall stands at its full height here, and does not slope into the ground. */
+	held: boolean;
+	/** Whether the wall turns into its bank here, so its level cap runs along the soil's edge. */
+	turns: boolean;
+}
+
 /** The dry stone walls: one side of a whole run along each lane, and each terrace of the worked slopes. */
 export function stoneWalls(): {
 	mesh: Build;
 	stretches: { x: number; z: number }[][];
-	retaining: { x: number; z: number; high: number; top: number; run: number }[];
+	retaining: RetainingPost[];
 } {
 	const b = build();
 	const stretches: { x: number; z: number }[][] = [];
@@ -1154,14 +1283,23 @@ export function stoneWalls(): {
 	for (const { points, half } of ROADS) {
 		if ((half < LANE && half !== MAIN) || half === STREET + 0.5) continue;
 		// The wall stands on the road's downhill side, chosen once for each run of road.
-		let run: { a: { x: number; y: number; z: number }; c: { x: number; y: number; z: number } }[] =
-			[];
+		let run: { a: WallPoint; c: WallPoint }[] = [];
 		const flush = () => {
 			if (run.length * 6 >= 18) {
+				// Each length keeps its own way out from the road, so two that meet share the middle of their ends.
+				const line = [...run.map(({ a }) => a), (run[run.length - 1] as { c: WallPoint }).c].map(
+					(p, k, all): WallPoint => {
+						const end = k > 0 && k + 1 < all.length ? (run[k - 1] as { c: WallPoint }).c : p;
+						return { x: (p.x + end.x) / 2, y: p.y, z: (p.z + end.z) / 2 };
+					},
+				);
+				const last = line.length - 1;
+				const at = (k: number) => line[Math.max(0, Math.min(last, k))] as WallPoint;
 				// The wall's ends slope down into the ground.
-				for (const [k, { a, c }] of run.entries())
-					wallStretch(b, a, c, k === 0 ? -0.1 : 0.62, stone, k === run.length - 1 ? -0.1 : 0.62);
-				stretches.push(run.flatMap(({ a, c }) => [a, c]));
+				const top = (k: number) => (k === 0 || k === last ? -0.1 : 0.62);
+				for (let k = 0; k < last; k++)
+					wallStretch(b, at(k), at(k + 1), top(k), stone, top(k + 1), at(k - 1), at(k + 2));
+				stretches.push(line.slice(1).flatMap((c, k) => [at(k), c]));
 			}
 			run = [];
 		};
@@ -1195,13 +1333,13 @@ export function stoneWalls(): {
 	}
 	// A stone retaining wall stands where a road lies in a cut and the ground behind it stands higher than
 	// a low step. Its top follows that ground, and it runs on without a break. A short run stands for nothing.
-	const retaining: { x: number; z: number; high: number; top: number; run: number }[] = [];
+	const retaining: RetainingPost[] = [];
 	const rubble: Color = [0.72, 0.66, 0.56];
 	let run = 0;
 	for (const { points, half } of ROADS) {
 		if (half < SIDE_LANE || half === STREET + 0.5) continue;
 		for (const side of [1, -1]) {
-			let stations: { x: number; y: number; z: number; high: number }[] = [];
+			let stations: { x: number; y: number; z: number; high: number; out: Place }[] = [];
 			const flushWall = () => {
 				if ((stations.length - 1) * 6 >= SHORTEST_RETAINING) {
 					run++;
@@ -1213,9 +1351,29 @@ export function stoneWalls(): {
 							p.high = Math.min(p.high, q.high + WALL_STEP);
 						}
 					}
-					retainingRun(b, stations, rubble);
-					for (const w of stations)
-						retaining.push({ x: w.x, z: w.z, high: w.high, top: w.y + w.high, run });
+					// Where a run must stop beside a high bank, it turns into the bank at its full height.
+					const wing = (end: (typeof stations)[0] | undefined) =>
+						end && end.high > WING_LEAST
+							? [{ ...end, x: end.x + end.out[0] * WING, z: end.z + end.out[1] * WING, wing: true }]
+							: [];
+					const [before, after] = [wing(stations[0]), wing(stations[stations.length - 1])];
+					retainingRun(b, [...before, ...stations, ...after], rubble);
+					stations.forEach((w, k) => {
+						const end = [k === 0 && before, k + 1 === stations.length && after].filter(
+							(turned) => turned !== false,
+						);
+						const held = end.every((turned) => turned.length > 0);
+						retaining.push({
+							x: w.x,
+							z: w.z,
+							high: w.high,
+							top: w.y + w.high,
+							run,
+							out: w.out,
+							held,
+							turns: held && end.length > 0,
+						});
+					});
 				}
 				stations = [];
 			};
@@ -1243,48 +1401,351 @@ export function stoneWalls(): {
 					flushWall();
 					continue;
 				}
-				stations.push({ x, y: p.y, z, high: Math.min(MOST_RETAINING, high) });
+				stations.push({ x, y: p.y, z, high: Math.min(MOST_RETAINING, high), out: [nx, nz] });
 			}
 			flushWall();
 		}
 	}
-	// A terrace's chain of walls slopes down into the ground at each end, with no cut face.
-	const terraces = terraceWalls();
-	const continues = (x: number, z: number, self: TerraceWall) =>
-		terraces.some(
-			(t) => t !== self && (hypot(t.ax - x, t.az - z) < 0.5 || hypot(t.bx - x, t.bz - z) < 0.5),
-		);
+	// A terrace's chain of walls slopes down into the ground at each end, with no cut face. None crosses
+	// a park, whose lawn lies level.
+	const inPark = (x: number, z: number) =>
+		PARKS.some(([px, pz, radius]) => hypot(x - px, z - pz) < radius);
+	const terraces = terraceWalls().filter(
+		({ ax, az, bx, bz }) => !inPark(ax, az) && !inPark(bx, bz) && !crossesWay(ax, az, bx, bz),
+	);
+	// The far end of the length that joins one at a point, or nothing where the chain ends.
+	const beyond = (x: number, z: number, self: TerraceWall): WallPoint | undefined => {
+		for (const t of terraces) {
+			if (t === self) continue;
+			if (hypot(t.ax - x, t.az - z) < 0.5) return { x: t.bx, y: t.by, z: t.bz };
+			if (hypot(t.bx - x, t.bz - z) < 0.5) return { x: t.ax, y: t.ay, z: t.az };
+		}
+		return undefined;
+	};
 	for (const terrace of terraces) {
 		const { ax, ay, az, bx, by, bz } = terrace;
-		if (crossesWay(ax, az, bx, bz)) continue;
-		wallStretch(
-			b,
+		const [a, c] = [
 			{ x: ax, y: ay, z: az },
 			{ x: bx, y: by, z: bz },
-			continues(ax, az, terrace) ? 0.5 : -0.1,
-			fieldStoneTone(ax, az),
-			continues(bx, bz, terrace) ? 0.5 : -0.1,
-		);
+		];
+		const [before, after] = [beyond(ax, az, terrace), beyond(bx, bz, terrace)];
+		const tone = fieldStoneTone(ax, az);
+		wallStretch(b, a, c, before ? 0.5 : -0.1, tone, after ? 0.5 : -0.1, before, after);
 	}
 	return { mesh: b, stretches, retaining };
 }
 
-/** Whether a place stands within a tree trunk's width of a retaining wall. */
-export function onRetainingWall(): (x: number, z: number) => boolean {
+/** The cells of the ground that some lines pass through, each line drawn between its two places. */
+function cellsAlong(
+	lines: readonly (readonly [Place, Place])[],
+): (x: number, z: number) => boolean {
 	const cells = new Set<number>();
 	const key = (x: number, z: number) =>
 		Math.round(x / WALL_CELL) * 8192 + Math.round(z / WALL_CELL);
-	const along = (ax: number, az: number, bx: number, bz: number) => {
+	for (const [[ax, az], [bx, bz]] of lines) {
 		const steps = Math.ceil(hypot(bx - ax, bz - az) / (WALL_CELL / 2));
 		for (let t = 0; t <= steps; t++)
 			cells.add(key(ax + ((bx - ax) * t) / steps, az + ((bz - az) * t) / steps));
-	};
-	const { retaining } = stoneWalls();
-	retaining.forEach((wall, k) => {
-		const next = retaining[k + 1];
-		if (next && next.run === wall.run) along(wall.x, wall.z, next.x, next.z);
-	});
+	}
 	return (x, z) => cells.has(key(x, z));
+}
+
+/** The lengths of retaining wall, each between two stations of one run. */
+const retainingLengths = (): (readonly [RetainingPost, RetainingPost])[] => {
+	const { retaining } = stoneWalls();
+	return retaining.flatMap((a, k) => {
+		const c = retaining[k + 1];
+		return c && c.run === a.run ? [[a, c] as const] : [];
+	});
+};
+
+/** How far before a retaining wall its soil must lie level, in meters, and how high a face may stand there. */
+const CLEAR_BEFORE = [0.35, 0.8, 1.3] as const;
+const CLEAR_RISE = 0.05;
+
+/**
+ * The height that the ground is drawn from. It is the ground's own, but for the corners of the few
+ * squares whose faces would stand out through the front of a retaining wall: those lie level with the
+ * road, and the soil behind the wall covers them.
+ */
+export function wallClearGround(): (x: number, z: number) => number {
+	const side = GROUND / NEAR_GRID;
+	const lowered = new Map<number, number>();
+	const at = (i: number, k: number) => k * (NEAR_GRID + 1) + i;
+	const grid = (v: number) => Math.round((v + GROUND / 2) / side);
+	const height = (x: number, z: number) =>
+		Math.min(groundHeight(x, z), lowered.get(at(grid(x), grid(z))) ?? Number.POSITIVE_INFINITY);
+	for (const [a, c] of retainingLengths()) {
+		const steps = Math.ceil(hypot(c.x - a.x, c.z - a.z) / (side / 2));
+		for (let k = 0; k <= steps; k++) {
+			const t = k / steps;
+			const road = (a.top - a.high) * (1 - t) + (c.top - c.high) * t;
+			for (const before of CLEAR_BEFORE) {
+				const x = a.x + (c.x - a.x) * t - a.out[0] * before;
+				const z = a.z + (c.z - a.z) * t - a.out[1] * before;
+				if (faceHeight(x, z, NEAR_GRID, height) <= road + CLEAR_RISE) continue;
+				const [i, j] = [Math.floor((x + GROUND / 2) / side), Math.floor((z + GROUND / 2) / side)];
+				for (const corner of [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)])
+					lowered.set(corner, Math.min(lowered.get(corner) ?? Number.POSITIVE_INFINITY, road));
+			}
+		}
+	}
+	return height;
+}
+
+/** Whether a place stands within a reach in meters of a retaining wall. */
+export function onRetainingWall(): (x: number, z: number, reach?: number) => boolean {
+	const near = cellsAlong(
+		retainingLengths().map(([a, c]) => [
+			[a.x, a.z],
+			[c.x, c.z],
+		]),
+	);
+	return (x, z, reach = 0) => within(near, x, z, reach);
+}
+
+/** Whether any cell of a reach in meters round a place is marked. */
+function within(
+	marked: (x: number, z: number) => boolean,
+	x: number,
+	z: number,
+	reach: number,
+): boolean {
+	for (let dx = -reach; dx <= reach; dx += WALL_CELL)
+		for (let dz = -reach; dz <= reach; dz += WALL_CELL) if (marked(x + dx, z + dz)) return true;
+	return false;
+}
+
+/**
+ * The soil that fills in behind a retaining wall: how far it runs from the wall, how much it rises on
+ * the way, how far under the wall's cap it starts, and how far under the road it ends at a wall's ends,
+ * in meters.
+ */
+const BACKFILL = 6;
+const BACKFILL_RISE = 0.22;
+const BACKFILL_UNDER = 0.1;
+const BACKFILL_END = 0.6;
+/** The sides of the squares of the soil's mesh, along its wall and away from it, in meters. */
+const BACKFILL_ALONG = 1.5;
+const BACKFILL_ACROSS = 1;
+
+/** The soil's height behind a length of retaining wall, `t` along it and `d` meters away from it. */
+function backfillHeight(
+	[a, c]: readonly [RetainingPost, RetainingPost],
+	t: number,
+	d: number,
+): number {
+	const [from, to] = [a, c].map((post) =>
+		post.held ? post.top - BACKFILL_UNDER : post.top - post.high - BACKFILL_END,
+	) as [number, number];
+	const [x, z] = [a.x + (c.x - a.x) * t + a.out[0] * d, a.z + (c.z - a.z) * t + a.out[1] * d];
+	// The soil lies level against a wall that turns into the bank, so it never stands over the cap.
+	const free = (a.turns ? 0 : 1 - t) + (c.turns ? 0 : t);
+	return (
+		from + (to - from) * t + free * BACKFILL_RISE * d + 0.16 * noise.value2(x * 0.4, z * 0.4) - 0.08
+	);
+}
+
+/** How far past a wall's end its scrub grows, and how far into the bank, in meters. */
+const END_ALONG = [0.9, 1.9, 3.1, 4.5] as const;
+const END_BACK = [0.3, 1.4, 2.7, 4.1] as const;
+/** The least fall of the ground that the scrub at a wall's end covers, and its room to the road, in meters. */
+const END_SLOPE = 0.35;
+const END_ROOM = 1.4;
+
+/** The scrub that grows over the bank where a retaining wall ends, which hides the bank's cut slope. */
+export function wallEndScrub(): ShrubSpot[] {
+	const near = onRetainingWall();
+	return retainingLengths().flatMap(([a, c]) =>
+		[
+			[a, c],
+			[c, a],
+		].flatMap(([end, from]) => {
+			if (!end?.turns || !from) return [];
+			const length = hypot(end.x - from.x, end.z - from.z) || 1;
+			const [ux, uz] = [(end.x - from.x) / length, (end.z - from.z) / length];
+			return END_ALONG.flatMap((along) =>
+				END_BACK.flatMap((back): ShrubSpot[] => {
+					const at = [end.x + ux * along, end.z + uz * along] as const;
+					const share = (salt: number) => placeShare(at[0] + back * 3.7, at[1], salt);
+					const [x, z] = [
+						at[0] + end.out[0] * back + 0.9 * (share(161) - 0.5),
+						at[1] + end.out[1] * back + 0.9 * (share(162) - 0.5),
+					];
+					if (slopeAt(x, z) < END_SLOPE || roadEdge(x, z) < END_ROOM || near(x, z)) return [];
+					return [{ x, y: groundHeight(x, z), z, scale: 0.6 + 0.6 * share(163), wild: true }];
+				}),
+			);
+		}),
+	);
+}
+
+/** How far the ground lies under a garden's floor where scrub grows at its wall's foot, in meters. */
+const FOOT_FACE = 0.7;
+/** The distance between the places that may bear it, how many do, and how far out they stand, in meters. */
+const FOOT_STEP = 1.9;
+const FOOT_SHARE = 0.45;
+const FOOT_OUT = 0.55;
+
+/** The scrub at the foot of the gardens' walls where the ground falls away under them. */
+export function gardenFootScrub(): ShrubSpot[] {
+	const spots: ShrubSpot[] = [];
+	const near = onRetainingWall();
+	for (const lot of LOTS) {
+		if (lot.garden < 0) continue;
+		const [w, back, front] = (GARDEN_KINDS[lot.garden] as (typeof GARDEN_KINDS)[number]).plot;
+		const [sin, cos] = [Math.sin(lot.yaw), Math.cos(lot.yaw)];
+		const place = (u: number, v: number) => {
+			const [x, z] = [lot.x + u * cos + v * sin, lot.z - u * sin + v * cos];
+			const share = (salt: number) => placeShare(x, z, salt);
+			const y = groundHeight(x, z);
+			if (share(171) > FOOT_SHARE || lot.y - y < FOOT_FACE) return;
+			if (roadEdge(x, z) < END_ROOM || near(x, z)) return;
+			spots.push({ x, y, z, scale: 0.35 + 0.45 * share(172), wild: true });
+		};
+		for (let u = -w; u <= w; u += FOOT_STEP) place(u, -back - FOOT_OUT);
+		for (let v = -back; v <= front; v += FOOT_STEP)
+			for (const side of [-1, 1]) place(side * (w + FOOT_OUT), v);
+	}
+	return spots;
+}
+
+/** Adds the soil that fills in behind the retaining walls and runs out into the hillside. */
+function addBackfill(b: Build): Build {
+	for (const length of retainingLengths()) {
+		const [a, c] = length;
+		const along = Math.max(1, Math.round(hypot(c.x - a.x, c.z - a.z) / BACKFILL_ALONG));
+		const across = Math.round(BACKFILL / BACKFILL_ACROSS);
+		const first = b.positions.length / 3;
+		for (let i = 0; i <= along; i++)
+			for (let k = 0; k <= across; k++) {
+				const [t, d] = [i / along, k * BACKFILL_ACROSS];
+				const [ox, oz] = [0, 1].map(
+					(axis) => (a.out[axis] as number) * (1 - t) + (c.out[axis] as number) * t,
+				) as [number, number];
+				const [x, z] = [a.x + (c.x - a.x) * t + ox * d, a.z + (c.z - a.z) * t + oz * d];
+				b.positions.push(x, backfillHeight(length, t, d), z);
+				const tone = 0.86 + 0.28 * noise.value2(x * 0.8, z * 0.8);
+				b.colors.push(VERGE_SOIL[0] * tone, VERGE_SOIL[1] * tone, VERGE_SOIL[2] * tone);
+				b.uvs.push(0, 0);
+			}
+		// The faces look up on whichever side of the wall the soil lies.
+		const turned = (c.x - a.x) * a.out[1] - (c.z - a.z) * a.out[0] > 0;
+		for (let i = 0; i < along; i++)
+			for (let k = 0; k < across; k++) {
+				const at = first + i * (across + 1) + k;
+				const [p, q] = turned ? [at + 1, at + across + 1] : [at + across + 1, at + 1];
+				b.indices.push(at, p, q, p, at + across + 2, q);
+			}
+	}
+	return b;
+}
+
+/** A place beside a retaining wall: `d` meters behind its middle, or before it below 0, and `t` along it. */
+interface BesideWall {
+	readonly length: readonly [RetainingPost, RetainingPost];
+	readonly t: number;
+	readonly d: number;
+}
+
+/** The lengths of retaining wall that a place lies beside, as near as the soil behind them reaches. */
+function wallsBeside(): (x: number, z: number) => BesideWall[] {
+	const side = BACKFILL * 2;
+	const key = (x: number, z: number) => Math.floor(x / side) * 8192 + Math.floor(z / side);
+	const cells = new Map<number, ReturnType<typeof retainingLengths>>();
+	for (const length of retainingLengths()) {
+		const keys = new Set<number>();
+		for (const { x, z } of length)
+			for (const dx of [-BACKFILL, 0, BACKFILL])
+				for (const dz of [-BACKFILL, 0, BACKFILL]) keys.add(key(x + dx, z + dz));
+		for (const cell of keys) cells.set(cell, [...(cells.get(cell) ?? []), length]);
+	}
+	return (x, z) =>
+		(cells.get(key(x, z)) ?? []).flatMap((length) => {
+			const [a, c] = length;
+			const [dx, dz] = [c.x - a.x, c.z - a.z];
+			const t = ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1);
+			const d = (x - a.x - dx * t) * a.out[0] + (z - a.z - dz * t) * a.out[1];
+			return t < 0 || t > 1 || Math.abs(d) > BACKFILL ? [] : [{ length, t, d }];
+		});
+}
+
+/** The height that a plant stands at: the ground's, or that of the soil behind a retaining wall. */
+export function plantedGround(): (x: number, z: number, ground: number) => number {
+	const beside = wallsBeside();
+	return (x, z, ground) =>
+		beside(x, z).reduce(
+			(high, { length, t, d }) => (d < 0 ? high : Math.max(high, backfillHeight(length, t, d))),
+			ground,
+		);
+}
+
+/** How far a plant's foot sinks into the ground, in meters for each meter of its reach. */
+const FOOT_SUNK = 0.08;
+
+/**
+ * The height at which a plant stands: the lowest of the drawn ground's faces under its foot, whose
+ * radius is `reach` in meters, so no side of it hangs over a slope. Behind a retaining wall it is the
+ * soil's own height.
+ */
+export function plantFoot(): (x: number, z: number, reach: number) => number {
+	const held = plantedGround();
+	const drawn = wallClearGround();
+	const low = (x: number, z: number) => faceSpan(x, z, NEAR_GRID, drawn)[0];
+	return (x, z, reach) => {
+		const ground = groundHeight(x, z);
+		const soil = held(x, z, ground);
+		const foot =
+			soil > ground
+				? soil
+				: Math.min(
+						low(x, z),
+						low(x - reach, z),
+						low(x + reach, z),
+						low(x, z - reach),
+						low(x, z + reach),
+					);
+		return foot - reach * FOOT_SUNK;
+	};
+}
+
+/** The room that a trunk with its roots leaves to a retaining wall's middle, in meters. */
+const TRUNK_ROOM = 2.2;
+
+/**
+ * Moves the trees that stand in a retaining wall, or close behind it, back into the soil, so no root
+ * breaks through the wall. The few that stand before a wall, or that no single step clears, are left out.
+ */
+export function clearOfWalls(): <T extends { x: number; z: number }>(spots: readonly T[]) => T[] {
+	const beside = wallsBeside();
+	const near = onRetainingWall();
+	return (spots) =>
+		spots.flatMap((spot) => {
+			const tight = beside(spot.x, spot.z).find(({ d }) => Math.abs(d) < TRUNK_ROOM);
+			if (!tight) return near(spot.x, spot.z) ? [] : [spot];
+			if (tight.d < -0.5) return [];
+			const [ox, oz] = tight.length[0].out;
+			const back = TRUNK_ROOM - tight.d;
+			const [x, z] = [spot.x + ox * back, spot.z + oz * back];
+			const still = beside(x, z).some(({ d }) => Math.abs(d) < TRUNK_ROOM - 0.3);
+			return still ? [] : [{ ...spot, x, z }];
+		});
+}
+
+/** Whether a plant of a reach in meters would grow through the low wall along a road at a place. */
+export function besideRoadWall(): (x: number, z: number, reach: number) => boolean {
+	const near = cellsAlong(
+		stoneWalls().stretches.flatMap((run) =>
+			run.slice(1).map((c, k): [Place, Place] => {
+				const a = run[k] as { x: number; z: number };
+				return [
+					[a.x, a.z],
+					[c.x, c.z],
+				];
+			}),
+		),
+	);
+	return (x, z, reach) => within(near, x, z, reach);
 }
 
 /** The length of each run of retaining wall, in meters, from the walls' list. */
@@ -1662,7 +2123,7 @@ interface Surfaces {
 	ashlar: Material;
 	tile: Material;
 	/**
-	 * Dresses a code-built mesh or batch in one of the town's scanned surfaces once the scans land.
+	 * Dresses a code-built mesh in one of the town's scanned surfaces once the scans land.
 	 * Its vertex colors go on setting its tone.
 	 */
 	readonly later: (dressed: Dressed, name: ScanName, look?: TownSurface) => void;
@@ -1671,7 +2132,7 @@ interface Surfaces {
 /** The rubble of the town's field walls, steps and terraces, whose own colors set its tone. */
 const WALL_STONE: TownSurface = { hue: 0.6, drift: 0.4, climb: 0.12 };
 
-/** What a scanned surface dresses: a mesh or an instance batch. */
+/** What a scanned surface dresses: a mesh. */
 interface Dressed {
 	setMaterial(material: Material): void;
 }
@@ -1784,15 +2245,31 @@ function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
 	GARDEN_KINDS.forEach((kind, k) => {
 		const lots = LOTS.filter((lot) => lot.garden === k);
 		if (lots.length === 0) return;
-		const batch = scene.createInstances(geometry.fromArrays(finish(kind.mesh)), lots.length, {
-			material: surfaces.rubble,
-			castShadows: true,
-			receiveShadows: true,
-		});
-		lots.forEach((lot, i) => {
-			row(batch, i, lot.x, lot.y, lot.z, lot.yaw);
-		});
-		batch.markDirty();
+		const stand = (mesh: Build, material: Material): InstanceBatch => {
+			const batch = scene.createInstances(geometry.fromArrays(finish(mesh)), lots.length, {
+				material,
+				castShadows: true,
+				receiveShadows: true,
+			});
+			lots.forEach((lot, i) => {
+				row(batch, i, lot.x, lot.y, lot.z, lot.yaw);
+			});
+			batch.markDirty();
+			return batch;
+		};
+		stand(kind.mesh, surfaces.rubble);
+		// A batch keeps the material that it is made with, so the walls stand again in the scanned stone.
+		let walls = stand(kind.walls, surfaces.rubble);
+		surfaces.later(
+			{
+				setMaterial(material) {
+					walls.destroy();
+					walls = stand(kind.walls, material);
+				},
+			},
+			'rubble',
+			WALL_STONE,
+		);
 	});
 	return { byKind, waterfront };
 }
@@ -1839,6 +2316,8 @@ const POT_REACH = 0.95;
 export function squarePropPlaces(): {
 	covered: [number, number][];
 	open: [number, number][];
+	/** The open tables before the church, which are laid with a cloth. */
+	clothed: [number, number][];
 	pots: [number, number][];
 	awnings: { x: number; z: number; yaw: number }[];
 } {
@@ -1860,9 +2339,15 @@ export function squarePropPlaces(): {
 		open.push([px, z + hz - 2 - (i % 2) * 2.4]);
 		if (i % 4 === 1) covered.push([px, z + hz + 1.8]);
 	}
-	// Two pairs flank the church's steps, and a second row on each side makes the cafes' fronts full.
+	// A row of laid tables stands before the church's steps and leaves the way to its door free. A second
+	// row on each side makes the cafes' fronts full.
+	const clothed: [number, number][] = [];
 	for (const side of [-1, 1]) {
-		open.push([x + side * 10.4, z - hz + 1], [x + side * 7.4, z - hz + 2.6]);
+		clothed.push(
+			[x + side * 4.6, z - hz + 2.6],
+			[x + side * 7.9, z - hz + 1],
+			[x + side * 11.2, z - hz + 2.6],
+		);
 		for (const [out, along] of [
 			[18, -1.2],
 			[18.4, 2.2],
@@ -1896,6 +2381,7 @@ export function squarePropPlaces(): {
 	return {
 		covered: settled(covered, TABLE_REACH),
 		open: settled(open, TABLE_REACH),
+		clothed: settled(clothed, TABLE_REACH),
 		pots: settled(pots, POT_REACH),
 		awnings,
 	};
@@ -2170,7 +2656,7 @@ function createSquare(
 	};
 	const furniture = [
 		put(cafeTable(), places.covered),
-		put(bareTable(), places.open),
+		put(bareTable(), [...places.open, ...places.clothed]),
 		put(planter(), places.pots),
 	];
 	// Canvas awnings hang from the fronts of the houses at the square's southern corners.
@@ -2213,15 +2699,38 @@ fn surface(input: SurfaceInput) -> Surface {
  * multiplies into the map.
  */
 const WET_STONE = /* wgsl */ `
+#import null3d::noise::{value2}
 var colorMap: texture_2d<f32>;
 var normalMap: texture_2d<f32>;
 var ormMap: texture_2d<f32>;
 
+struct Uniforms {
+    // The lowest height at which the stone draws, in meters.
+    lowest: f32,
+    // The height of the bed for a row's alpha of 0, and how much more it is at 1, in meters.
+    bed: vec2f,
+}
+
+/// The bright net that the waves throw on what lies under them, from 0 to 1.
+fn light_net(p: vec2f, time: f32) -> f32 {
+    let bend = vec2f(value2(p * 0.9 + time * 0.2), value2(p * 0.9 + 17.0 - time * 0.17));
+    let q = p * 1.5 + bend * 1.6;
+    let a = 1.0 - abs(2.0 * value2(q + vec2f(time * 0.25, 0.0)) - 1.0);
+    let b = 1.0 - abs(2.0 * value2(q * 1.3 + vec2f(9.0, -time * 0.22)) - 1.0);
+    return pow(a * b, 4.0);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let texel = textureSample(colorMap, colorMapSampler, input.uv);
-    s.baseColor *= texel.rgb;
-    let bent = textureSample(normalMap, normalMapSampler, input.uv).xyz * 2.0 - 1.0;
+    // The same maps, repeated finer, give the stone a grain that holds up from a step away.
+    let grain = textureSample(colorMap, colorMapSampler, input.uv * 4.3).g / 0.18;
+    let speckle = textureSample(colorMap, colorMapSampler, input.uv * 11.0).g / 0.18;
+    s.baseColor *= texel.rgb * mix(1.0, clamp(grain, 0.4, 1.9), 0.65) * mix(1.0, clamp(speckle, 0.4, 1.9), 0.4);
+    let broad = textureSample(normalMap, normalMapSampler, input.uv).xyz * 2.0 - 1.0;
+    let fine = textureSample(normalMap, normalMapSampler, input.uv * 4.3).xyz * 2.0 - 1.0;
+    let pits = textureSample(normalMap, normalMapSampler, input.uv * 11.0).xyz * 2.0 - 1.0;
+    let bent = vec3f(broad.xy * 1.4 + fine.xy * 1.1 + pits.xy * 0.8, broad.z);
     let orm = textureSample(ormMap, ormMapSampler, input.uv).rgb;
     s.occlusion *= orm.r;
     s.roughness *= orm.g;
@@ -2242,17 +2751,43 @@ fn surface(input: SurfaceInput) -> Surface {
     s.normal = mapped;
     s.diffuseNormal = mapped;
     s.ambientNormal = mapped;
-    // The sea's level is 0, in the island's plan.
-    let wet = 1.0 - smoothstep(-0.6, 0.25, input.worldPosition.y);
-    s.baseColor *= mix(1.0, 0.16, wet);
-    // No stone stands under the surface, where its underside would show through thin water as a bright ring.
-    s.alpha = step(-0.3, input.worldPosition.y);
+    // The sea's level is 0, in the island's plan. The swell keeps a ragged band dark and wet over it.
+    let at = input.worldPosition;
+    let ragged = at.y + 0.12 * sin(at.x * 3.1 + sin(at.z * 2.3) * 1.7) * sin(at.z * 2.7 + at.x);
+    let wet = 1.0 - smoothstep(0.0, 0.2, ragged);
+    // Under the surface the water itself darkens the stone, so only the wet band above it turns dark.
+    let band = wet * smoothstep(-0.35, 0.0, at.y);
+    s.baseColor *= mix(mix(1.0, 0.8, wet), 0.42, band);
+    // Dry stone has no sheen: only the wet band shines.
+    s.roughness = mix(max(s.roughness, 0.92), 0.35, wet * smoothstep(-0.1, 0.05, at.y));
+    // Weed grows in tufts from the waterline down, thickest on what faces up, and thins in the deep.
+    let tufts = smoothstep(-0.25, 0.5, sin(at.x * 5.3 + at.y * 4.1) * sin(at.z * 4.7 - at.y * 3.3)
+        + 0.6 * sin(at.x * 13.1) * sin(at.z * 11.7 + at.y * 9.0) + 0.5 * mapped.y);
+    let weed = (1.0 - smoothstep(-0.12, 0.12, ragged)) * smoothstep(-1.6, -0.2, at.y) * tufts;
+    s.baseColor = mix(s.baseColor, vec3f(0.045, 0.065, 0.022) * (0.6 + texel.g), 0.85 * weed);
+    // Sand lies against the stone's foot, and ends in a ragged line a hand's breadth above the bed.
+    let above = at.y - (material.bed.x + material.bed.y * input.vertexColor.a);
+    let drift = 0.09 * value2(at.xz * 2.6) + 0.05 * value2(at.xz * 9.0) + 0.04 * mapped.y;
+    let foot = 1.0 - smoothstep(drift, drift + 0.07, above);
+    // It settles thinly in patches on what faces up below the waves' reach too.
+    let settled = smoothstep(0.62, 0.9, mapped.y + 0.35 * (value2(at.xz * 3.7) - 0.5))
+        * smoothstep(-0.7, -1.4, at.y) * 0.6 * step(-50.0, material.bed.x);
+    let sand = max(foot, settled);
+    s.baseColor = mix(s.baseColor, vec3f(0.6, 0.49, 0.34) * (0.55 + 0.45 * smoothstep(0.0, 0.1, above))
+        * (0.75 + 0.5 * value2(at.xz * 38.0)), sand);
+    // The net falls from above, so a stone's sides keep little of it, and the deep blurs it away.
+    let sunk = smoothstep(-0.1, -0.6, at.y) * smoothstep(-9.0, -1.5, at.y);
+    s.baseColor *= 1.0 + sunk * max(mapped.y, 0.0) * 2.4 * light_net(at.xz, frame.time);
+    s.alpha = step(material.lowest, at.y);
     return s;
 }
 `;
 
-/** A stone material of the model's own maps, with the sea's wet darkening and underwater cut. */
-function wetStone({ materials, textures }: SketchContext, part: Part) {
+/**
+ * A stone material of the model's own maps, with the sea's wet band and the weed under it. What lies
+ * under the lowest height, in meters, does not draw.
+ */
+function wetStone({ materials, textures }: SketchContext, part: Part, lowest: number) {
 	const white = () => textures.fromData({ width: 1, height: 1, data: new Uint8Array(4).fill(255) });
 	return materials.shader({
 		wgsl: WET_STONE,
@@ -2260,6 +2795,8 @@ function wetStone({ materials, textures }: SketchContext, part: Part) {
 		roughness: 1,
 		alphaMode: 'mask',
 		alphaCutoff: 0.5,
+		// A coast stone's rows carry no bed, so the sand's height for them lies far under every stone.
+		uniforms: { lowest, bed: lowest === RUBBLE_LOWEST ? BED_CODE : [-100, 0] },
 		textures: {
 			colorMap: part.maps.map ?? white(),
 			normalMap:
@@ -2275,6 +2812,12 @@ function wetStone({ materials, textures }: SketchContext, part: Part) {
 		},
 	});
 }
+
+/** The bed's height that an alpha of 0 stands for in a stone's row, and the span up to 1, in meters. */
+const BED_CODE = [-14, 16] as const;
+/** The lowest height that the coast's stones draw at, and that of the stones on the harbor's bed, in meters. */
+const COAST_LOWEST = -0.3;
+const RUBBLE_LOWEST = -30;
 
 /** How deep a wall's foot goes into the sea's bed, in meters. */
 const FOOT_DEEP = 0.8;
@@ -2292,59 +2835,37 @@ function wallFootOver([ax, az]: Place, [bx, bz]: Place): number {
 
 /** The distance between the stones that lie at a sea wall's foot, in meters, and their sizes. */
 const RUBBLE_STEP = 0.65;
-const RUBBLE_SIZES = [0.3, 1.25] as const;
-/** The tones of the stones at a wall's foot: gray limestone, and stone grown over with weed. */
-const RUBBLE_TONES: readonly Color[] = [
-	[0.56, 0.58, 0.46],
-	[0.42, 0.5, 0.34],
-	[0.3, 0.4, 0.21],
-	[0.2, 0.3, 0.14],
-];
-/** The rings of a stone between its poles, and its sides. */
-const RUBBLE_RINGS = 3;
-const RUBBLE_SIDES = 6;
+const RUBBLE_SIZES = [0.22, 1.05] as const;
+/** The share of the places along a wall whose stone is missing, so the sand shows between the rest. */
+const RUBBLE_GAPS = 0.32;
+/** One stone at a sea wall's foot: the place of its middle, and its scales along its axes. */
+interface RubbleStone {
+	readonly at: readonly [number, number, number];
+	readonly scales: readonly [number, number, number];
+}
 
-/** One rough stone, whose middle lies `lift` meters over the ground, so a low one is half sunk. */
-function rubbleStone(
-	b: Build,
-	x: number,
-	z: number,
-	size: number,
-	lift: number,
-	color: Color,
-): void {
-	const y = groundHeight(x, z) + lift;
-	const turn = placeShare(x, z, 141) * Math.PI * 2;
-	const at = (ring: number, side: number): readonly [number, number, number] => {
-		const up = Math.PI * (ring / (RUBBLE_RINGS + 1));
-		const way = turn + ((side % RUBBLE_SIDES) / RUBBLE_SIDES) * Math.PI * 2;
-		const pole = ring === 0 || ring > RUBBLE_RINGS;
-		const rough =
-			0.78 + 0.42 * placeShare(x + ring * 3.7, z + (pole ? 0 : side % RUBBLE_SIDES), 142);
-		const out = pole ? 0 : Math.sin(up) * size * rough;
-		return [
-			x + Math.cos(way) * out * 1.25,
-			y + Math.cos(up) * size * 0.72 * rough,
-			z + Math.sin(way) * out,
-		];
-	};
-	for (let ring = 0; ring <= RUBBLE_RINGS; ring++)
-		for (let side = 0; side < RUBBLE_SIDES; side++) {
-			const [a, c, d, e] = [
-				at(ring, side),
-				at(ring, side + 1),
-				at(ring + 1, side + 1),
-				at(ring + 1, side),
-			];
-			if (ring === 0) triangle(b, a, d, e, color);
-			else if (ring === RUBBLE_RINGS) triangle(b, a, c, d, color);
-			else quad(b, a, c, d, e, color);
-		}
+/** The field that says where stones are heaped up to the surface, and the value that a heap starts at. */
+const HEAP_GRAIN = 0.11;
+const HEAP_FROM = 0.02;
+/** The distance between a heap's columns of stones, in steps, and the rise from a stone to the next, in meters. */
+const HEAP_EVERY = 2;
+const HEAP_RISE = 0.85;
+/** The room that a heap leaves to the middle of a moored boat's hull, in meters. */
+const HEAP_ROOM = 3.4;
+
+/** Whether a heap may stand at a place of a sea wall: in the heaps' own patches, clear of every boat. */
+function heapsAt(x: number, z: number): boolean {
+	if (noise.fbm2(x * HEAP_GRAIN + 71, z * HEAP_GRAIN, 2) < HEAP_FROM) return false;
+	return mooringSpots().every(([bx, bz, yaw]) => {
+		const [ux, uz] = [Math.sin(yaw), Math.cos(yaw)];
+		const along = math.clamp((x - bx) * ux + (z - bz) * uz, -HULL_HALF[1], HULL_HALF[1]);
+		return hypot(x - bx - ux * along, z - bz - uz * along) > HEAP_ROOM;
+	});
 }
 
 /** Heaps loose stones on the bed along a sea wall's foot, which break the line where the two meet. */
 function footRubble(
-	b: Build,
+	stones: RubbleStone[],
 	[ax, az]: Place,
 	[bx, bz]: Place,
 	[nx, nz]: readonly [number, number],
@@ -2357,12 +2878,36 @@ function footRubble(
 		if (groundHeight(mx + nx, mz + nz) > SEA_LEVEL - 0.8) continue;
 		const share = (salt: number) => placeShare(mx, mz, salt);
 		const size = RUBBLE_SIZES[0] + (RUBBLE_SIZES[1] - RUBBLE_SIZES[0]) * share(143) ** 2;
+		// In places the heap climbs the wall, and its last stones stand half out of the water.
+		if (k % HEAP_EVERY === 0 && heapsAt(mx, mz)) {
+			const bed = groundHeight(mx + nx, mz + nz);
+			const top = SEA_LEVEL - 0.3 + 0.45 * share(151);
+			for (let y = bed + 0.3, layer = 0; y < top + HEAP_RISE; y += HEAP_RISE, layer++) {
+				const pick = (salt: number) => placeShare(mx + layer * 7.3, mz, salt);
+				const high = Math.min(y, top);
+				const wide = 0.75 + 0.35 * pick(152);
+				const off = 0.35 + 0.28 * (top - high) + 0.4 * pick(153);
+				stones.push({
+					at: [mx + nx * off, high, mz + nz * off],
+					scales: [wide * (0.9 + 0.3 * pick(154)), wide * 0.85, wide * (0.85 + 0.3 * pick(155))],
+				});
+			}
+		}
+		if (share(149) < RUBBLE_GAPS) continue;
 		// Near the wall the stones lie on one another, and farther out one by one on the bed.
 		const far = share(144) ** 1.6;
 		const out = size * 0.25 + 1.7 * far;
 		const lift = size * 0.12 + 1.1 * share(146) * (1 - far) ** 3;
-		const tone = RUBBLE_TONES[Math.floor(share(145) * RUBBLE_TONES.length)] as Color;
-		rubbleStone(b, mx + nx * out, mz + nz * out, size, lift, tone);
+		const [x, z] = [mx + nx * out, mz + nz * out];
+		// Each stone is flattened and stretched its own way, and a low one lies half sunk.
+		stones.push({
+			at: [x, groundHeight(x, z) + lift, z],
+			scales: [
+				size * (0.9 + 0.5 * share(145)),
+				size * (0.6 + 0.4 * share(147)),
+				size * (0.8 + 0.4 * share(148)),
+			],
+		});
 	}
 }
 
@@ -2600,10 +3145,12 @@ function createHarbour(
 	sailboats: InstanceBatch;
 	skiffs: InstanceBatch;
 	stones: InstanceBatch;
+	rubble: InstanceBatch;
 } {
 	const { scene, geometry, materials } = ctx;
 	const b = build();
 	const wallStone = build();
+	const rubble: RubbleStone[] = [];
 	const paving: Color = [0.62, 0.57, 0.47];
 	const edge: Color = [0.86, 0.82, 0.74];
 	// The quay's stone wall runs along the harbour's head, where the bed drops away, and paving runs from
@@ -2628,7 +3175,7 @@ function createHarbour(
 		const foot = wallFootOver([p.x + p.nx, p.z + p.nz], [q.x + q.nx, q.z + q.nz]);
 		quad(wallStone, [q.x, foot, q.z], [p.x, foot, p.z], [p.x, p.y, p.z], [q.x, q.y, q.z], edge);
 		quad(wallStone, [p.x, foot, p.z], [q.x, foot, q.z], [q.x, q.y, q.z], [p.x, p.y, p.z], edge);
-		footRubble(wallStone, [p.x, p.z], [q.x, q.z], [p.nx, p.nz]);
+		footRubble(rubble, [p.x, p.z], [q.x, q.z], [p.nx, p.nz]);
 		wallStone.mapped = false;
 		coping(b, [p.x, p.y, p.z], [q.x, q.y, q.z], [p.nx, p.nz], edge);
 	}
@@ -2712,13 +3259,13 @@ function createHarbour(
 		);
 		for (const side of [1, -1])
 			footRubble(
-				wallStone,
+				rubble,
 				[ax + nx * side, az + nz * side],
 				[bx + nx * side, bz + nz * side],
 				[(nx / half) * side, (nz / half) * side],
 			);
 		footRubble(
-			wallStone,
+			rubble,
 			[bx + nx, bz + nz],
 			[bx - nx, bz - nz],
 			[(bx - ax) / length, (bz - az) / length],
@@ -2834,6 +3381,22 @@ function createHarbour(
 		);
 	}
 	breakwater.markDirty();
+	const footStones = scene.createInstances(rockMesh, rubble.length, {
+		material,
+		layers: INTERIOR_LAYER,
+		colors: true,
+		castShadows: true,
+		receiveShadows: true,
+	});
+	rubble.forEach(({ at: [x, y, z], scales }, k) => {
+		const bed = Math.min(1, Math.max(0, (groundHeight(x, z) - BED_CODE[0]) / BED_CODE[1]));
+		// From pale limestone to gray and to rusty brown.
+		const [pale, warm] = [0.75 + 1.15 * placeShare(x, z, 156), placeShare(x, z, 157) - 0.35];
+		const tint = [pale * (1 + 0.2 * warm), pale, pale * (1 - 0.3 * warm), bed];
+		row(footStones, k, x, y, z, placeShare(x, z, 141) * Math.PI * 2, tint, 1);
+		footStones.scales.set(scales, k * 3);
+	});
+	footStones.markDirty();
 	const end = curve(1);
 	const light = scene.createMesh({
 		mesh: geometry.fromArrays(finish(lighthouse())),
@@ -2926,6 +3489,7 @@ function createHarbour(
 		sailboats: yachts,
 		skiffs: small,
 		stones: breakwater,
+		rubble: footStones,
 	};
 }
 
@@ -3281,9 +3845,14 @@ export interface ParkSeat extends ParkPoint {
 	yaw: number;
 }
 
-/** A shrub of a park's beds, with its size. */
+/** A shrub of a park's beds, with its size, its turn, how wide it grows for its height and its lean. */
 export interface ParkHedge extends ParkPoint {
 	scale: number;
+	yaw: number;
+	width: number;
+	lean: number;
+	/** Whether its flowers are pale and not pink. */
+	pale: boolean;
 }
 
 /** One stretch of a park's lookout wall. */
@@ -3383,9 +3952,11 @@ function parkBranch(x: number, z: number, walk: readonly { x: number; z: number 
  */
 const PARK_BASE = 0.02;
 const LAWN_LIFT = 0.3;
+/** How deep a lawn's hollows are, in meters: less than its lift over the apron. */
+const LAWN_DIP = 0.028;
 const APRON_LIFT = 0.26;
-const WALK_LIFT = 0.33;
-const BRANCH_LIFT = 0.34;
+const WALK_LIFT = 0.318;
+const BRANCH_LIFT = 0.326;
 /** How far the apron reaches past the lawn, and the half width of the walk and the branch, in meters. */
 const APRON_REACH = 3;
 const WALK_STRIP = 1.5;
@@ -3394,6 +3965,9 @@ const SPUR_STRIP = 1.2;
 /** The radius of a gazebo's lowest step, and how far a bench reaches around its own middle, in meters. */
 const GAZEBO_STEP = 4.7;
 const BENCH_REACH = 1;
+/** The beds of shrubs around a park's lawn, and the meters between two shrubs of one bed. */
+const HEDGE_BEDS = 21;
+const HEDGE_STEP = 1.05;
 /** How far a lamp's foot reaches around its own post, in meters. */
 const LAMP_REACH = 0.3;
 /** The half length and half depth of a bench's footprint, in meters. */
@@ -3430,10 +4004,17 @@ export function parkSurface(plan: ParkPlan, x: number, z: number): number {
 		height = Math.max(height, ground + PARK_BASE + BRANCH_LIFT);
 	if (gapToLine(plan.spur, x, z) <= SPUR_STRIP)
 		height = Math.max(height, ground + PARK_BASE + WALK_LIFT);
-	if (d <= edge) height = Math.max(height, ground + PARK_BASE + LAWN_LIFT);
+	if (d <= edge) height = Math.max(height, lawnHeight(x, z));
 	else if (d <= edge + APRON_REACH) height = Math.max(height, ground + PARK_BASE + APRON_LIFT);
 	return height > Number.NEGATIVE_INFINITY ? height : ground;
 }
+
+/** The height of a lawn's turf at a place, whose mown ground dips a little here and there. */
+const lawnHeight = (x: number, z: number): number =>
+	groundHeight(x, z) +
+	PARK_BASE +
+	LAWN_LIFT -
+	LAWN_DIP * math.clamp(0.5 + noise.fbm2(x * 0.7 + 5, z * 0.7 + 41, 2), 0, 1);
 
 /** The highest surface under a bench's footprint, so that the bench rests on it. */
 function seatHeight(plan: ParkPlan, x: number, z: number, yaw: number): number {
@@ -3501,42 +4082,63 @@ export function parkPlans(): ParkPlan[] {
 				break;
 			}
 		});
-		// A lamp stands clear of every bench, on either side of the walk, and on the surface below it.
+		// A lamp stands beside the walk, clear of every bench, the branch and the gazebo's steps, and on the
+		// surface below it.
 		walk.forEach((p, k) => {
 			if (k % 13 !== 6) return;
+			const q = walk[Math.min(walk.length - 1, k + 1)] as ParkPoint;
+			const along = Math.atan2(q.z - p.z, q.x - p.x);
 			for (const side of [1, -1]) {
-				const x = p.x + side * Math.sin(k) * 2;
-				const z = p.z + side * Math.cos(k) * 2;
+				const x = p.x - side * Math.sin(along) * 2;
+				const z = p.z + side * Math.cos(along) * 2;
+				if (hypot(x - gx, z - gz) < GAZEBO_STEP + LAMP_REACH) continue;
+				if (gapToLine(branch, x, z) < BRANCH_STRIP + LAMP_REACH) continue;
 				if (plan.seats.some((seat) => hypot(seat.x - x, seat.z - z) < BENCH_REACH + LAMP_REACH))
 					continue;
 				plan.lamps.push({ x, y: parkSurface(plan, x, z), z });
 				break;
 			}
 		});
-		// Beds of leafy shrubs lie along the lawn's edge, thick around the gazebo. Each bed sits on the
-		// ground that it grows on.
-		for (let k = 0; k < 54; k++) {
-			const a = (k / 54) * Math.PI * 2;
-			const rr = shape(a) + 1.5 + ((k * 7) % 5) * 0.5;
-			if (Math.abs(Math.atan2(Math.sin(a - gate), Math.cos(a - gate))) < 0.22) continue;
-			const [hx, hz] = [x + Math.cos(a) * rr, z + Math.sin(a) * rr];
+		// Beds of flowering shrubs lie along the lawn's edge and around the gazebo. Two or three stand
+		// close and grow into each other as a hedge, then a gap follows. Each shrub has a height, a
+		// width and a lean of its own.
+		const grow = (
+			hx: number,
+			hz: number,
+			lift: number,
+			out: number,
+			size: number,
+			pale: boolean,
+		): void => {
+			const own = (channel: number) => placeShare(hx, hz, channel);
 			plan.hedges.push({
 				x: hx,
-				y: groundHeight(hx, hz) + PARK_BASE + APRON_LIFT,
+				y: groundHeight(hx, hz) + PARK_BASE + lift,
 				z: hz,
-				scale: 0.8 + ((k * 3) % 4) * 0.25,
+				scale: size * (0.72 + 0.62 * own(201)),
+				width: 0.85 + 0.5 * own(202),
+				// A shrub leans out of its bed, away from the shade that its neighbors cast.
+				yaw: Math.PI / 2 - out + (own(203) - 0.5) * 2.4,
+				lean: 0.02 + 0.2 * own(204),
+				pale,
 			});
+		};
+		for (let bed = 0; bed < HEDGE_BEDS; bed++) {
+			const middle = ((bed + 0.35 * placeShare(bed, r, 205)) / HEDGE_BEDS) * Math.PI * 2;
+			const [count, out] = [bed % 3 === 1 ? 2 : 3, 1.2 + 1.6 * placeShare(bed, r, 206)];
+			for (let k = 0; k < count; k++) {
+				const a = middle + ((k - (count - 1) / 2) * HEDGE_STEP) / shape(middle);
+				if (Math.abs(Math.atan2(Math.sin(a - gate), Math.cos(a - gate))) < 0.22) continue;
+				const rr = shape(a) + out + 0.5 * placeShare(k, bed, 207);
+				grow(x + Math.cos(a) * rr, z + Math.sin(a) * rr, APRON_LIFT, a, 0.8, bed % 9 === 4);
+			}
 		}
-		for (let k = 0; k < 14; k++) {
-			const a = (k / 14) * Math.PI * 2;
-			const [hx, hz] = [gx + Math.cos(a) * 6.5, gz + Math.sin(a) * 6.5];
-			plan.hedges.push({
-				x: hx,
-				y: groundHeight(hx, hz) + PARK_BASE + LAWN_LIFT,
-				z: hz,
-				scale: 0.6 + (k % 3) * 0.25,
-			});
-		}
+		for (let bed = 0; bed < 6; bed++)
+			for (let k = 0; k < 2 + (bed % 2); k++) {
+				const a = (bed / 6) * Math.PI * 2 + k * 0.17 + 0.2 * placeShare(bed, r, 208);
+				const rr = 6.3 + 0.5 * placeShare(k, bed, 209);
+				grow(gx + Math.cos(a) * rr, gz + Math.sin(a) * rr, LAWN_LIFT, a, 0.52, bed === 2);
+			}
 		// A low stone wall stands at the lookout, on the park's downhill side, and follows the ground.
 		for (let a = 1; a < 2.4; a += 0.08) {
 			const [ra, rb] = [shape(a) + 5, shape(a + 0.08) + 5];
@@ -3557,12 +4159,17 @@ export function parkPlans(): ParkPlan[] {
 export function parkLawns() {
 	return parkPlans().map((plan) => {
 		const { x, z, r, shape, walk } = plan;
-		const paths = [...walk, ...plan.branch, ...plan.spur];
+		const paths = [
+			...walk.map((p) => ({ ...p, clear: WALK_STRIP - BLADES_OVER_WALK })),
+			...plan.branch.map((p) => ({ ...p, clear: BRANCH_STRIP - BLADES_OVER_WALK })),
+			...plan.spur.map((p) => ({ ...p, clear: SPUR_STRIP - BLADES_OVER_WALK })),
+		];
 		return {
 			x,
 			z,
 			size: r * 2.6,
-			height: (px: number, pz: number) => groundHeight(px, pz) + PARK_BASE + LAWN_LIFT,
+			height: lawnHeight,
+			color: (px: number, pz: number) => lawnColor(plan, px, pz),
 			where: (px: number, pz: number) => {
 				const [dx, dz] = [px - x, pz - z];
 				const inside = shape(Math.atan2(dz, dx)) - 0.3 - hypot(dx, dz);
@@ -3572,7 +4179,7 @@ export function parkLawns() {
 				if (inside < LAWN_EDGE_FADE && edgeHash(px, pz) > inside / LAWN_EDGE_FADE) return false;
 				if (hypot(px - (x + 3), pz - (z + 2)) < GAZEBO_CLEAR) return false;
 				// The points along a walk stand about 2 m apart, so this also covers the walk between them.
-				return !paths.some((p) => hypot(px - p.x, pz - p.z) < WALK_CLEAR);
+				return !paths.some((p) => hypot(px - p.x, pz - p.z) < p.clear);
 			},
 		};
 	});
@@ -3589,70 +4196,77 @@ function edgeHash(x: number, z: number): number {
 	return (h >>> 0) / 4294967296;
 }
 
-/** The parks: mottled lawns with a winding gravel walk, a gazebo, benches, hedges, lamps and a low wall. */
-/** How far grass keeps from a walk and a gazebo, in meters. */
-const WALK_CLEAR = 2;
-const GAZEBO_CLEAR = 7;
+/** Adds a copy of a shape to another at a place, turned about +y. */
+function standIn(into: Build, from: Build, { x, y, z, yaw }: ParkSeat): void {
+	const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+	const first = into.positions.length / 3;
+	for (let k = 0; k < from.positions.length; k += 3) {
+		const [px, py, pz] = [0, 1, 2].map((n) => from.positions[k + n]) as [number, number, number];
+		into.positions.push(x + px * cos + pz * sin, y + py, z - px * sin + pz * cos);
+	}
+	for (const color of from.colors) into.colors.push(color);
+	for (const uv of from.uvs) into.uvs.push(uv);
+	for (const index of from.indices) into.indices.push(first + index);
+}
+
+/** How far the lawn's blades stand over the edge of a walk, and how far they keep from a gazebo, in meters. */
+const BLADES_OVER_WALK = 0.15;
+const GAZEBO_CLEAR = 5.1;
 /** The last stretch of a lawn, in meters, over which its cover and its colour fade into the ground. */
 const LAWN_EDGE_FADE = 0.5;
 
-function createParks(ctx: SketchContext, surfaces: Surfaces, night: Nightwork): InstanceBatch {
+/** The colors of a lawn's grass, of the parts that the summer dried, and of the apron past it. */
+const LAWN: Color = [0.078, 0.112, 0.036];
+const LAWN_STRAW: Color = [0.2, 0.17, 0.075];
+const LAWN_APRON: Color = [0.07, 0.095, 0.034];
+
+/** The color of a park's lawn at a place, which fades into the apron at the lawn's rim. */
+function lawnColor({ x, z, shape }: Pick<ParkPlan, 'x' | 'z' | 'shape'>, px: number, pz: number) {
+	const [dx, dz] = [px - x, pz - z];
+	const inside = shape(Math.atan2(dz, dx)) - hypot(dx, dz);
+	const k = math.smoothstep(inside, 0, LAWN_EDGE_FADE);
+	// The summer dries the lawn in patches, and the grass grows darker in others.
+	const dry = 0.55 * math.smoothstep(noise.fbm2(px * 0.11 + 71, pz * 0.11, 3), -0.05, 0.35);
+	const tone = 0.8 + 0.8 * noise.fbm2(px * 0.4, pz * 0.4 + 23, 2);
+	const part = (c: 0 | 1 | 2) => {
+		const grass = LAWN[c] * tone * (1 - dry) + LAWN_STRAW[c] * dry;
+		return LAWN_APRON[c] + (grass - LAWN_APRON[c]) * k;
+	};
+	return [part(0), part(1), part(2)] as Color;
+}
+
+function createParks(ctx: SketchContext, surfaces: Surfaces, maps?: GroundMaps): void {
 	const { scene, geometry, materials } = ctx;
 	const b = build();
+	const turf = build();
 	const walls = build();
+	const material = materials.standard({ vertexColors: true, roughness: 0.92 });
 	const seats: ParkSeat[] = [];
-	const hedges: ParkHedge[] = [];
-	const lamps: ParkPoint[] = [];
-	const lawn: Color = [0.078, 0.112, 0.036];
-	const straw: Color = [0.2, 0.17, 0.075];
 	const gravel: Color = [0.5, 0.45, 0.34];
 	for (const plan of parkPlans()) {
 		const { x, z, shape, walk, branch, spur, gazebo } = plan;
 		// An uneven lawn, and a gravel walk that winds around it with a branch to the gazebo. Every
 		// layer follows the ground that it crosses, so the park meets the hillside at its rim. The lawn
 		// fades into its darker apron over its last half metre, so its outline does not read as a line.
-		const apron: Color = [0.07, 0.095, 0.034];
 		patch(
-			b,
+			turf,
 			x,
 			z,
 			(a) => shape(a) + APRON_REACH,
-			apron,
+			LAWN_APRON,
 			PARK_BASE + APRON_LIFT,
 			groundHeight,
 			64,
 			12,
 		);
-		patch(
-			b,
-			x,
-			z,
-			shape,
-			(px, pz) => {
-				const [dx, dz] = [px - x, pz - z];
-				const edge = shape(Math.atan2(dz, dx));
-				const t = Math.min(1, Math.max(0, (edge - hypot(dx, dz)) / LAWN_EDGE_FADE));
-				const k = t * t * (3 - 2 * t);
-				// The summer dries the lawn in patches, and the grass grows darker in others.
-				const dry = 0.55 * math.smoothstep(noise.fbm2(px * 0.11 + 71, pz * 0.11, 3), -0.05, 0.35);
-				const tone = 0.8 + 0.8 * noise.fbm2(px * 0.4, pz * 0.4 + 23, 2);
-				const part = (c: 0 | 1 | 2) => {
-					const grass = lawn[c] * tone * (1 - dry) + straw[c] * dry;
-					return apron[c] + (grass - apron[c]) * k;
-				};
-				return [part(0), part(1), part(2)];
-			},
-			PARK_BASE + LAWN_LIFT,
-			groundHeight,
-			64,
-			12,
-		);
+		patch(turf, x, z, shape, (px, pz) => lawnColor(plan, px, pz), 0, lawnHeight, 144, 40);
 		ribbon(
 			b,
 			walk,
 			() => WALK_STRIP,
 			() => gravel,
 			PARK_BASE + WALK_LIFT,
+			8,
 		);
 		ribbon(
 			b,
@@ -3660,6 +4274,7 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, night: Nightwork): 
 			() => BRANCH_STRIP,
 			() => gravel,
 			PARK_BASE + BRANCH_LIFT,
+			8,
 		);
 		ribbon(
 			b,
@@ -3667,67 +4282,65 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, night: Nightwork): 
 			() => SPUR_STRIP,
 			() => gravel,
 			PARK_BASE + WALK_LIFT,
+			8,
 		);
 		const hall = pavilion();
 		const place = [gazebo.x, gazebo.y, gazebo.z] as [number, number, number];
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(hall.stone)),
-			material: surfaces.ashlar,
-			position: place,
-			castShadows: true,
-			receiveShadows: true,
-		});
-		scene.createMesh({
-			mesh: geometry.fromArrays(finish(hall.roof)),
-			material: surfaces.tile,
-			position: place,
-			castShadows: true,
-			receiveShadows: true,
-		});
+		for (const [part, plain, scan, look] of [
+			[hall.stone, surfaces.ashlar, 'limestone', { hue: 0.5, drift: 0.7 }],
+			[hall.roof, surfaces.tile, 'tile', { color: '#c98a68', hue: 0.75, drift: 0.7, relief: 1.2 }],
+			[hall.timber, material, 'boards', { tile: 1.2 }],
+		] as const)
+			surfaces.later(
+				scene.createMesh({
+					mesh: geometry.fromArrays(finish(part)),
+					material: plain,
+					position: place,
+					castShadows: true,
+					receiveShadows: true,
+				}),
+				scan,
+				look,
+			);
 		seats.push(...plan.seats);
-		lamps.push(...plan.lamps);
-		hedges.push(...plan.hedges);
 		for (const { a, b: c } of plan.wall) wallStretch(walls, a, c, 0.7, [0.9, 0.86, 0.78]);
 	}
-	const material = materials.standard({ vertexColors: true, roughness: 0.92 });
-	scene.createMesh({ mesh: geometry.fromArrays(finish(b)), material, receiveShadows: true });
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(b)),
+			material,
+			receiveShadows: true,
+		}),
+		'soil',
+		{ crumble: 0.7, loose: 0.28, dust: false, drift: 0.6, hue: 0.12, stones: 0.022, tile: 1.4 },
+	);
 	scene.createMesh({
-		mesh: geometry.fromArrays(finish(walls)),
-		material: surfaces.rubble,
-		castShadows: true,
+		mesh: geometry.fromArrays(finish(turf)),
+		material: (maps && lawnSurface(ctx, maps)) ?? material,
 		receiveShadows: true,
 	});
-	const benches = scene.createInstances(geometry.fromArrays(finish(bench())), seats.length, {
-		material,
-		castShadows: true,
-		receiveShadows: true,
-	});
-	seats.forEach((p, k) => {
-		row(benches, k, p.x, p.y, p.z, p.yaw);
-	});
-	benches.markDirty();
-	const posts = scene.createInstances(geometry.fromArrays(finish(streetLamp())), lamps.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
-		castShadows: true,
-	});
-	lamps.forEach((p, k) => {
-		row(posts, k, p.x, p.y, p.z, 0);
-	});
-	posts.markDirty();
-	standHeads(ctx, night, lamps);
-	const green = scene.createInstances(geometry.fromArrays(finish(shrub())), hedges.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.95, doubleSided: true }),
-		colors: true,
-		castShadows: true,
-		receiveShadows: true,
-	});
-	hedges.forEach((p, k) => {
-		const tint =
-			k % 11 === 0 ? [0.5, 0.06, 0.26, 1] : k % 3 ? [0.11, 0.22, 0.07, 1] : [0.17, 0.27, 0.09, 1];
-		row(green, k, p.x, p.y, p.z, k * 1.7, tint, p.scale);
-	});
-	green.markDirty();
-	return benches;
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(walls)),
+			material: surfaces.rubble,
+			castShadows: true,
+			receiveShadows: true,
+		}),
+		'rubble',
+		{ ...WALL_STONE, climb: 0 },
+	);
+	const benches = build();
+	for (const seat of seats) standIn(benches, bench(), seat);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(benches)),
+			material,
+			castShadows: true,
+			receiveShadows: true,
+		}),
+		'boards',
+		{ unwrapped: 1, planks: 12, hue: 0.45, drift: 0.5, color: '#c9b79c' },
+	);
 }
 
 /** The keeps on the hilltops: each stands on the crest, at the middle of its village. */
@@ -3760,23 +4373,6 @@ function createKeeps(ctx: SketchContext, surfaces: Surfaces): Object3D[] {
 		}),
 	);
 }
-
-/**
- * The kit boulder's size, in meters, which its rows were set for: the mean of its two spans across
- * the ground, from 1.78 m and 2.53 m, and its height.
- */
-const KIT_ROCK = { across: 2.15, tall: 1.94 } as const;
-/**
- * How far each rock form grows to stand at the kit boulder's size. Each form measures 2.74 x 1.09
- * x 1.97 m, 4.09 x 0.81 x 1.89 m and 1.83 x 1.60 x 1.65 m in its file: one factor across the
- * ground, from the mean of its two spans, keeps its own footprint, and one in height squares its
- * flatness with the kit boulder's.
- */
-const ROCK_FITS: Readonly<Partial<Record<PropForm, readonly [number, number, number]>>> = {
-	'rock-a': [KIT_ROCK.across / 2.355, KIT_ROCK.tall / 1.09, KIT_ROCK.across / 2.355],
-	'rock-b': [KIT_ROCK.across / 2.99, KIT_ROCK.tall / 0.81, KIT_ROCK.across / 2.99],
-	'rock-c': [KIT_ROCK.across / 1.74, KIT_ROCK.tall / 1.6, KIT_ROCK.across / 1.74],
-};
 
 /** The rocks of the coast: angular boulders in several sizes, tumbled below the cliffs and offshore. */
 function createRocks(ctx: SketchContext): InstanceBatch {
@@ -3812,12 +4408,17 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 				: 0.4 + size * 0.7,
 		});
 	}
-	const batch = scene.createInstances(geometry.fromArrays(finish(boulder())), rocks.length, {
-		material: wetRock(ctx),
-		layers: INTERIOR_LAYER,
-		castShadows: true,
-		receiveShadows: true,
-	});
+	const loose = [...knobPlan().rocks, ...cutStones()];
+	const batch = scene.createInstances(
+		geometry.fromArrays(finish(boulder())),
+		rocks.length + loose.length,
+		{
+			material: wetRock(ctx),
+			layers: INTERIOR_LAYER,
+			castShadows: true,
+			receiveShadows: true,
+		},
+	);
 	rocks.forEach((rock, k) => {
 		row(
 			batch,
@@ -3839,8 +4440,61 @@ function createRocks(ctx: SketchContext): InstanceBatch {
 			k * 3,
 		);
 	});
+	loose.forEach((stone, n) => {
+		const k = rocks.length + n;
+		row(batch, k, stone.x, stone.y, stone.z, stone.turn, undefined, stone.scale);
+		batch.scales.set(
+			stone.shape.map((side) => side * stone.scale),
+			k * 3,
+		);
+	});
 	batch.markDirty();
 	return batch;
+}
+
+/** The slope from which a bank is a cut of bare rock, as rise over run. */
+const CUT_SLOPE = 1.25;
+/** The distance between the places that may bear a block of rock on a cut, in meters. */
+const CUT_STEP = 2.6;
+/** The least and the most scale of a block, and how far into the face its middle lies, in its scale. */
+const CUT_SIZES = [0.35, 1.25] as const;
+const CUT_SUNK = 0.35;
+/** The room that a block keeps to a road, a house and a wall, in meters. */
+const CUT_ROOM = 1.5;
+
+/** The blocks of rock that stand out of the steep cuts, in broken ledges with bare face between them. */
+export function cutStones(): LooseStone[] {
+	const stones: LooseStone[] = [];
+	const walled = onRetainingWall();
+	for (let i = -800; i < 800; i += CUT_STEP)
+		for (let j = -560; j < 560; j += CUT_STEP) {
+			const share = (salt: number) => placeShare(i, j, salt);
+			const [x, z] = [i + CUT_STEP * share(181), j + CUT_STEP * share(182)];
+			const y = groundHeight(x, z);
+			if (y < 1.5 || slopeAt(x, z) < CUT_SLOPE) continue;
+			// Ledges follow the height, broken along the face.
+			const ledge = Math.sin(y * 1.9 + 3 * noise.fbm2(x * 0.06, z * 0.06, 2));
+			if (ledge + 0.9 * noise.fbm2(x * 0.13 + 27, z * 0.13, 2) < 0.25) continue;
+			const scale = CUT_SIZES[0] + (CUT_SIZES[1] - CUT_SIZES[0]) * share(183) ** 1.7;
+			const room = CUT_ROOM + scale;
+			if (roadEdge(x, z) < room || inPlot(x, z) || walled(x, z, room)) continue;
+			// The way into the hill, so a block sits in its face and not on it.
+			const [gx, gz] = [
+				groundHeight(x + 1, z) - groundHeight(x - 1, z),
+				groundHeight(x, z + 1) - groundHeight(x, z - 1),
+			];
+			const length = hypot(gx, gz) || 1;
+			const sunk = (CUT_SUNK * scale) / length;
+			stones.push({
+				x: x + gx * sunk,
+				y: y - 0.15 * scale,
+				z: z + gz * sunk,
+				turn: Math.atan2(gx, gz) + 0.7 * (share(184) - 0.5),
+				scale,
+				shape: [1.1 + 0.6 * share(185), 0.6 + 0.35 * share(186), 0.8 + 0.3 * share(187)],
+			});
+		}
+	return stones;
 }
 
 /** The bare knob under the highest keep: the band of its cone that scrub and rock fill, in meters. */
@@ -3850,39 +4504,35 @@ const KNOB_FAR = 30;
 const KNOB_STAIR_CLEAR = 3;
 /** The least steepness of the cone that a knob plant takes, as rise over run. */
 const KNOB_SLOPE = 0.35;
-/** The tints of the knob's scrub: olive and lentisk greens, with a share of grey-green. */
-const SCRUB_TINTS = [
-	[0.2, 0.3, 0.14, 1],
-	[0.25, 0.36, 0.17, 1],
-	[0.3, 0.4, 0.2, 1],
-	[0.23, 0.3, 0.17, 1],
-	[0.36, 0.42, 0.26, 1],
-] as const;
-/** The tints that take the knob's loose stone from the earth's brown toward a cool limestone. */
-const KNOB_ROCK_TINTS = [
-	[1.2, 1.26, 1.32, 1],
-	[1.04, 1.08, 1.12, 1],
-	[1.32, 1.3, 1.28, 1],
-	[0.9, 0.92, 0.96, 1],
-] as const;
-
-/** A place on the knob that takes a plant, with its own turn, size and tint. */
+/** A place on the knob that takes a plant or a stone, with its own turn and size. */
 interface KnobSpot {
 	x: number;
 	y: number;
 	z: number;
 	turn: number;
 	scale: number;
-	tint: readonly number[];
 }
+
+/** A loose stone inland, with how it is flattened and stretched. */
+interface LooseStone extends KnobSpot {
+	shape: readonly [number, number, number];
+}
+
+/** The bare knob's loose stones, each with a shape of its own, and its bushes. */
+interface KnobPlan {
+	readonly rocks: readonly LooseStone[];
+	readonly scrub: readonly KnobSpot[];
+}
+let knob: KnobPlan | undefined;
+/** The bare knob's stones and bushes, which are placed at their first read. */
+export const knobPlan = (): KnobPlan => (knob ??= placeKnob());
 
 /**
  * Plants the bare knob under the highest keep, and buries the court wall's corners and foot in stone.
  * The scrub and the rocks keep off the court, the stair through the knob, and the ground too flat to
  * be the cone, so they read as grown on its slope.
  */
-function createKnob(ctx: SketchContext): void {
-	const { scene, geometry, materials } = ctx;
+function placeKnob(): KnobPlan {
 	const [kx, kz] = KEEPS[0] as readonly [number, number, number];
 	// The climb through the knob keeps clear of plants.
 	const climb: { x: number; z: number }[] = [];
@@ -3907,7 +4557,7 @@ function createKnob(ctx: SketchContext): void {
 		noise.fbm2(x * 0.09 + 11, z * 0.09 - 4, 2) > least;
 	const rock = random(731);
 	const scrubNext = random(947);
-	const rocks: (KnobSpot & { shape: readonly [number, number, number] })[] = [];
+	const rocks: LooseStone[] = [];
 	const scrub: KnobSpot[] = [];
 	const addRock = (x: number, z: number, y: number, scale: number) => {
 		rocks.push({
@@ -3918,7 +4568,6 @@ function createKnob(ctx: SketchContext): void {
 			scale,
 			// Each stone is flattened and stretched its own way, so a heap shows ledges and not beads.
 			shape: [0.8 + rock() * 0.35, 0.68 + rock() * 0.32, 0.78 + rock() * 0.35],
-			tint: KNOB_ROCK_TINTS[Math.floor(rock() * KNOB_ROCK_TINTS.length)] as readonly number[],
 		});
 	};
 	const addScrub = (x: number, z: number, y: number, scale: number) => {
@@ -3928,7 +4577,6 @@ function createKnob(ctx: SketchContext): void {
 			z,
 			turn: scrubNext() * 6.3,
 			scale,
-			tint: SCRUB_TINTS[Math.floor(scrubNext() * SCRUB_TINTS.length)] as readonly number[],
 		});
 	};
 	/**
@@ -4019,30 +4667,7 @@ function createKnob(ctx: SketchContext): void {
 			addScrub(x, z, groundHeight(x, z), 1.3 + scrubNext() * 1.7 - (d / 3.6) * 0.5);
 		}
 	}
-	const stone = scene.createInstances(geometry.fromArrays(finish(boulder())), rocks.length, {
-		material: materials.standard({ vertexColors: true, roughness: 1 }),
-		colors: true,
-		layers: INTERIOR_LAYER,
-		castShadows: true,
-		receiveShadows: true,
-	});
-	rocks.forEach((r, k) => {
-		row(stone, k, r.x, r.y, r.z, r.turn, r.tint, r.scale);
-		stone.scales.set([r.scale * r.shape[0], r.scale * r.shape[1], r.scale * r.shape[2]], k * 3);
-	});
-	stone.markDirty();
-	const bushes = scene.createInstances(geometry.fromArrays(finish(shrub(140))), scrub.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.95, doubleSided: true }),
-		colors: true,
-		castShadows: true,
-		receiveShadows: true,
-	});
-	scrub.forEach((s, k) => {
-		row(bushes, k, s.x, s.y, s.z, s.turn, s.tint, s.scale);
-		// A bush spreads wider than it rises, as scrub does on open ground.
-		bushes.scales.set([s.scale * 1.35, s.scale * 0.85, s.scale * 1.35], k * 3);
-	});
-	bushes.markDirty();
+	return { rocks, scrub };
 }
 
 /** The town's night: the lamps' glass and the houses' windows light up, and lights follow the view. */
@@ -4344,6 +4969,12 @@ const BALCONY_HOUSE = 7;
  */
 const HOUSE_LANTERN = { x: -2.35, y: -0.95, z: 0.44, out: 2.1 } as const;
 
+/** The places of every lamp on a post: the streets', the square's and the parks'. */
+const lampPosts = () => [
+	...streetLampPlaces(),
+	...parkPlans().flatMap(({ lamps }) => lamps.map((lamp) => ({ ...lamp, yaw: 0 }))),
+];
+
 /** The lanterns at the doors of the town's balcony houses, whose tall fronts no street lamp reaches. */
 function houseLanterns() {
 	return LOTS.filter(
@@ -4369,7 +5000,7 @@ function createLamps(
 	night: Nightwork,
 ): { posts: InstanceBatch; glow: InstanceBatch } {
 	const { scene, geometry, materials } = ctx;
-	const places = streetLampPlaces();
+	const places = lampPosts();
 	const lamps = scene.createInstances(geometry.fromArrays(finish(streetLamp())), places.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
 		castShadows: true,
@@ -4491,7 +5122,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			castShadows: false,
 		}),
 		'soil',
-		{ crumble: 0.8, loose: 0.3, dust: 0, hue: 0.15, drift: 0.7, relief: 0.8, tile: 1.6 },
+		{ crumble: 0.8, loose: 0.3, dust: false, hue: 0.15, drift: 0.7, relief: 0.8, tile: 1.6 },
 	);
 	surfaces.later(
 		scene.createMesh({
@@ -4501,11 +5132,11 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			castShadows: false,
 		}),
 		'soil',
-		{ crumble: 0.75, loose: 0.45, dust: 0, hue: 0.12, drift: 0.8, relief: 1.2, tile: 1.6 },
+		{ crumble: 0.75, loose: 0.45, dust: false, hue: 0.12, drift: 0.8, relief: 1.2, tile: 1.6 },
 	);
 	for (const [mesh, name, look] of [
 		[roads.kerbs, 'flags', { ...onGround, drift: 0.4, hue: 0.7 }],
-		[roads.verges, 'soil', { ...onGround, drift: 0.5, hue: 0.08 }],
+		[addBackfill(roads.verges), 'soil', { ...onGround, drift: 0.5, hue: 0.08 }],
 	] as const)
 		surfaces.later(
 			scene.createMesh({
@@ -4549,10 +5180,9 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	const night = createTownNight(ctx, options.lights ?? POOL_COUNT);
 	const parasols = createBeach(ctx);
 	createGolf(ctx);
-	const benches = createParks(ctx, surfaces, night);
+	createParks(ctx, surfaces, options.ground?.maps);
 	const keeps = createKeeps(ctx, surfaces);
 	const coast = createRocks(ctx);
-	createKnob(ctx);
 	const lamps = createLamps(ctx, night);
 	const kit: KitLandmarks = {
 		church: square.church,
@@ -4567,8 +5197,8 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			sailboats: harbour.sailboats,
 			skiffs: harbour.skiffs,
 			stones: harbour.stones,
+			rubble: harbour.rubble,
 			parasols,
-			benches,
 			coast,
 		},
 	};
@@ -4599,8 +5229,8 @@ interface KitLandmarks {
 		readonly sailboats: InstanceBatch;
 		readonly skiffs: InstanceBatch;
 		readonly stones: InstanceBatch;
+		readonly rubble: InstanceBatch;
 		readonly parasols: InstanceBatch;
-		readonly benches: InstanceBatch;
 		readonly coast: InstanceBatch;
 	};
 }
@@ -4626,7 +5256,7 @@ function landmarkSurfaces(
 	});
 	const shaft = townSurface(ctx, scans, 'plaster', { unwrapped: 1.6, drift: 0.3 });
 	const walls = townSurface(ctx, scans, 'plaster', {
-		color: '#cfc8bb',
+		color: '#f7f5f3',
 		foot: WALL_TILE,
 		stains: 1,
 		// The cornices of the aisles, the nave, the tower's middle and its top.
@@ -4688,7 +5318,7 @@ let quayLamps: ReturnType<typeof streetLampPlaces> | undefined;
 
 /** The cafes' sets on the square, each at its place on the paving. */
 export function squareCafes(): CafeSet[] {
-	const { covered, open, awnings } = squarePropPlaces();
+	const { covered, open, clothed, awnings } = squarePropPlaces();
 	// An awning shades the tables under it, and an umbrella there would stand in its canvas.
 	const underAwning = ([x, z]: readonly [number, number]) =>
 		awnings.some((a) => Math.abs(x - a.x) < 4.6 && Math.abs(z - a.z) < 4.6);
@@ -4698,7 +5328,14 @@ export function squareCafes(): CafeSet[] {
 			shaded,
 			shaded && !underAwning(spot),
 		);
-	return [...covered.map((spot) => set(spot, true)), ...open.map((spot) => set(spot, false))];
+	return [
+		...covered.map((spot) => set(spot, true)),
+		...open.map((spot) => set(spot, false)),
+		...clothed.map(([x, z]) => ({
+			...cafeSet({ x, y: squarePavingHeight(x, z), z }, true, false),
+			laid: true,
+		})),
+	];
 }
 
 /**
@@ -4712,7 +5349,7 @@ export function objectPlaces(): ObjectPlaces {
 	addCafes(places, [...squareCafes(), ...quayCafes(underQuayLamp)]);
 	dressQuayside(places, underQuayLamp);
 	for (const spot of square.pots) potGroup(places, paved(spot));
-	places.lamp = streetLampPlaces().map((lamp) => ({ ...lamp, size: LAMP_SIZE }));
+	places.lamp = lampPosts().map((lamp) => ({ ...lamp, size: LAMP_SIZE }));
 	places['church-door'] = [
 		{
 			x: CHURCH_AT.x + CHURCH_DOOR.x,
@@ -4869,7 +5506,7 @@ async function settleLandmarks(
 			: ctx.materials.standard({ vertexColors: true, roughness: 0.4 });
 		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
-		standGlow(ctx, night, streetLampPlaces(), SCANNED_LANTERN);
+		standGlow(ctx, night, lampPosts(), SCANNED_LANTERN);
 		night.dropHead(kit.lampGlow);
 	}
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
@@ -4884,14 +5521,21 @@ async function settleLandmarks(
 		};
 		// A stone's origin is its base; the code-built boulder's origin lay 0.9 m above it.
 		const stone = {
-			material: (part: Part) => wetStone(ctx, part),
+			// No stone of the open coast stands under the surface, where its underside would show through
+			// thin water as a bright ring.
+			material: (part: Part) => wetStone(ctx, part, COAST_LOWEST),
 			drop: 0.9,
 			layers: INTERIOR_LAYER,
-			fits: ROCK_FITS,
 		};
 		try {
 			replaceWithForms(ctx, props.rocks, kit.props.stones, { ...stone, castShadows: false });
 			replaceWithForms(ctx, props.rocks, kit.props.coast, { ...stone, castShadows: true });
+			replaceWithForms(ctx, props.rocks, kit.props.rubble, {
+				...stone,
+				material: (part: Part) => wetStone(ctx, part, RUBBLE_LOWEST),
+				tint: ['stone'],
+				castShadows: true,
+			});
 		} catch (error) {
 			missed('a stone model could not stand, so its code-built stones stay', error);
 		}
@@ -4915,10 +5559,6 @@ async function settleLandmarks(
 					options: { castShadows: true },
 				},
 			]);
-		const benches: ModelStanding[] = props.bench
-			? [{ model: props.bench, options: { castShadows: true } }]
-			: [];
-		swap(kit.props.benches, benches);
 	}
 	return failure;
 }

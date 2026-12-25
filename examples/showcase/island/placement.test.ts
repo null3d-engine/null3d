@@ -19,6 +19,7 @@ import {
 	planter,
 	streetLamp,
 } from './kit';
+import { packTurf, TURF_BRIGHTEST, TURF_CORNER, TURF_ERRORS, TURF_SCALE, turf } from './lawn';
 import {
 	fillSpots,
 	groundHeight,
@@ -116,10 +117,15 @@ function lineGap(line: readonly { x: number; z: number }[], x: number, z: number
 	return least;
 }
 
+const LAWNS = parkLawns();
+/** The height that a park's lawn is drawn at. */
+const lawnGround = (plan: { x: number; z: number }, x: number, z: number): number =>
+	LAWNS.find((lawn) => lawn.x === plan.x && lawn.z === plan.z)?.height(x, z) ?? Number.NaN;
+
 /**
  * The height of the surface that a park draws at a place, from the lifts that its meshes use over
- * the ground that they cross: the lawn's and the apron's lift, and the gravel's on the walk and the
- * branch. Off the apron it is the open ground.
+ * the ground that they cross: the lawn's own height, the apron's lift, and the gravel's on the walk
+ * and the branch. Off the apron it is the open ground.
  */
 function parkGround(plan: ReturnType<typeof parkPlans>[number], x: number, z: number): number {
 	const [dx, dz] = [x - plan.x, z - plan.z];
@@ -127,9 +133,9 @@ function parkGround(plan: ReturnType<typeof parkPlans>[number], x: number, z: nu
 	const d = hypot(dx, dz);
 	const ground = groundHeight(x, z);
 	let height = -Infinity;
-	if (lineGap(plan.walk, x, z) <= 1.5) height = Math.max(height, ground + 0.02 + 0.33);
-	if (lineGap(plan.branch, x, z) <= 1.2) height = Math.max(height, ground + 0.02 + 0.34);
-	if (d <= edge) height = Math.max(height, ground + 0.02 + 0.3);
+	if (lineGap(plan.walk, x, z) <= 1.5) height = Math.max(height, ground + 0.02 + 0.318);
+	if (lineGap(plan.branch, x, z) <= 1.2) height = Math.max(height, ground + 0.02 + 0.326);
+	if (d <= edge) height = Math.max(height, lawnGround(plan, x, z));
 	else if (d <= edge + 3) height = Math.max(height, ground + 0.02 + 0.26);
 	return height > -Infinity ? height : ground;
 }
@@ -277,8 +283,8 @@ describe('the island props stand on their surfaces', () => {
 	});
 
 	it('keeps the square cafe tables apart', () => {
-		const { covered, open } = squarePropPlaces();
-		const places = [...covered, ...open];
+		const { covered, open, clothed } = squarePropPlaces();
+		const places = [...covered, ...open, ...clothed];
 		const offenders: string[] = [];
 		for (let i = 0; i < places.length; i++)
 			for (let j = i + 1; j < places.length; j++) {
@@ -330,7 +336,7 @@ describe('the island props stand on their surfaces', () => {
 
 	it('stands the square tables and pots on its paving', () => {
 		const floor = squareFloor();
-		const { covered, open, pots } = squarePropPlaces();
+		const { covered, open, clothed, pots } = squarePropPlaces();
 		const tableReach = footprintReach(groundFootprint(bareTable()));
 		const potReach = footprintReach(groundFootprint(planter()));
 		const offenders: string[] = [];
@@ -347,7 +353,7 @@ describe('the island props stand on their surfaces', () => {
 				}
 			return high - low;
 		};
-		for (const [x, z] of [...covered, ...open]) {
+		for (const [x, z] of [...covered, ...open, ...clothed]) {
 			// Each table's ground contacts are on the piazza's level floor, and its base meets the paving.
 			if (!inside(tableReach, x, z)) offenders.push(`table ${x.toFixed(1)},${z.toFixed(1)}`);
 			if (spread(tableReach, x, z) > 0.07)
@@ -573,6 +579,26 @@ describe('the island props stand on their surfaces', () => {
 	});
 });
 
+describe('the lawns of the parks', () => {
+	it('dip under their own height by less than their lift over the apron', () => {
+		for (const lawn of LAWNS)
+			for (let k = 0; k < 400; k++) {
+				const [x, z] = [lawn.x + ((k * 7) % 41) - 20, lawn.z + ((k * 13) % 43) - 21];
+				const lift = lawn.height(x, z) - groundHeight(x, z);
+				expect(lift).toBeGreaterThan(0.29);
+				expect(lift).toBeLessThanOrEqual(0.32 + 1e-9);
+			}
+	});
+
+	it('color their blades as the ground under them, never black and never white', () => {
+		for (const lawn of LAWNS)
+			for (const part of lawn.color(lawn.x + 6, lawn.z - 4)) {
+				expect(part).toBeGreaterThan(0.015);
+				expect(part).toBeLessThan(0.4);
+			}
+	});
+});
+
 describe('the island keeps everything dry out of the water', () => {
 	it('keeps every tree and shrub out of the sea, the wet sand, the pools and the fountain', () => {
 		for (const [name, list] of [
@@ -599,7 +625,7 @@ describe('the island keeps everything dry out of the water', () => {
 			}
 		}
 		const places = squarePropPlaces();
-		for (const [x, z] of [...places.covered, ...places.open, ...places.pots])
+		for (const [x, z] of [...places.covered, ...places.open, ...places.clothed, ...places.pots])
 			expect(inWater(x, z), 'a square table or pot in water').toBe(false);
 		// The climbing flowers grow on the fronts of the houses, so their walls stand on dry ground.
 		for (const lot of LOTS) {
@@ -650,5 +676,25 @@ describe('the island keeps everything dry out of the water', () => {
 			inWater(FOUNTAIN_WATER.x + FOUNTAIN_WATER.basin + 1, FOUNTAIN_WATER.z),
 			'the piazza beside the fountain',
 		).toBe(false);
+	});
+});
+
+describe('the blades of the lawns', () => {
+	it('keeps every vertex of a pad in place through its packing', () => {
+		for (const level of TURF_ERRORS.keys()) {
+			const pad = turf(level);
+			const packed = packTurf(pad);
+			const places = packed.positions as Uint16Array;
+			const worst = pad.positions.reduce(
+				(most, place, k) =>
+					Math.max(
+						most,
+						Math.abs((places[k] as number) * TURF_SCALE + (k % 3 === 1 ? 0 : TURF_CORNER) - place),
+					),
+				0,
+			);
+			expect(worst).toBeLessThan(TURF_SCALE);
+			expect(Math.max(...pad.colors)).toBeLessThanOrEqual(TURF_BRIGHTEST);
+		}
 	});
 });

@@ -152,10 +152,15 @@ export const MOST_OFF_GROUND = 1;
 /** The steepest grade of a drive, from the road to the door. */
 export const STEEPEST_DRIVE = 0.13;
 
-/** The least and most that a retaining wall holds, in meters, and how far past a road's edge it stands. */
+/**
+ * The least and most that a retaining wall holds, in meters, and how far past a road's edge it stands.
+ * The ground behind it starts to rise a cell's width farther out. So the slope that spans the step
+ * lies behind the wall, and the soil before the wall stays level.
+ */
 export const WALL_LEAST = 1.5;
 export const MOST_WALL = 4;
-export const WALL_EDGE = 3.2;
+export const WALL_EDGE = 2.4;
+const WALL_RISE = 4.6;
 /** The run over which a ground face is read, and the most height that a plot's pad may stand in one, in meters. */
 const FACE_RUN = 4;
 const MOST_FACE = 13;
@@ -606,13 +611,14 @@ export function bake(lots: readonly Lot[], stairs: readonly (readonly Tread[])[]
 				// Where a road lies in a cut, a stone wall takes the first of it, and the ground behind stands level with the wall's top.
 				const cut = h - road;
 				const wall = near < 0.5 && cut >= WALL_LEAST ? Math.min(cut, MOST_WALL) : 0;
-				const y = road + wall * smoothstep(edge, WALL_EDGE, WALL_EDGE + 0.6);
+				const y = road + wall * smoothstep(edge, WALL_RISE, WALL_RISE + 0.6);
+				const shoulder = wall > 0 ? Math.max(SHOULDER, WALL_RISE) : SHOULDER;
 				const verge = Math.min(MOST_BANK, Math.max(2.5, Math.abs(h - y)));
 				// A plot keeps its own level past the road's shoulder.
 				const w =
-					(1 - smoothstep(edge, SHOULDER, SHOULDER + verge)) * (edge <= SHOULDER ? 1 : 1 - near);
+					(1 - smoothstep(edge, shoulder, shoulder + verge)) * (edge <= shoulder ? 1 : 1 - near);
 				h += (y - h) * w;
-				if (edge <= SHOULDER) pinned[at] = 2;
+				if (edge <= shoulder) pinned[at] = 2;
 			}
 			// A piazza is one level: inside the square's terrace, and clear of the houses that stand
 			// on it, the flags hold the square's level rather than an average of the plots around them.

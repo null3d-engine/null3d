@@ -1,7 +1,7 @@
 // What grows in the kitchen gardens: tomatoes tied to sticks, heads of lettuce, beans that climb
 // poles, and low gray herbs. Each is one mesh with plainer levels for the distance.
 import { hash01 } from '../../lib/compare-scene';
-import { type Build, box, build, type Color, quad, triangle } from './kit';
+import { type Build, box, build, type Color, type Point, quad, triangle } from './kit';
 
 /** The crops, in the order that a row's number names them. */
 export const CROP_KINDS = ['tomato', 'lettuce', 'beans', 'herb'] as const;
@@ -14,8 +14,6 @@ export const CROP_STEP: Record<CropKind, number> = {
 	beans: 0.58,
 	herb: 0.55,
 };
-
-type Point = readonly [number, number, number];
 
 const STICK: Color = [0.36, 0.27, 0.16];
 const FRUIT: readonly Color[] = [
