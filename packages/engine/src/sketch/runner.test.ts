@@ -6037,8 +6037,8 @@ describe('SketchRunner and quality presets', () => {
 		'loads the builds ahead on a start that calibrates, first or again, and on no other start',
 		async () => {
 			/**
-			 * Whether a start at `quality` fetched and loaded the builds ahead, began them and built
-			 * any, after play.
+			 * Whether a start at `quality` fetched the builds ahead by the end of its setup, before its
+			 * first frame, and whether it loaded them, began them and built any after play.
 			 */
 			const loads = async (quality: QualityStart) => {
 				const control = controlViews(createControlBuffer(false));
@@ -6050,15 +6050,14 @@ describe('SketchRunner and quality presets', () => {
 					{ quality, drawing: { presentedMs: 16, completedMs: 16 }, control },
 				);
 				try {
+					const early =
+						(runner as unknown as { aheadModule?: Promise<unknown> }).aheadModule !== undefined;
 					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
 					let frames = 0;
 					await play(runner, control, () => ++frames > 40);
-					const { ahead, aheadModule: fetch } = runner as unknown as {
-						ahead?: aheadModule.BuildsAhead;
-						aheadModule?: Promise<unknown>;
-					};
+					const { ahead } = runner as unknown as { ahead?: aheadModule.BuildsAhead };
 					return {
-						fetched: fetch !== undefined,
+						fetched: early,
 						loaded: ahead !== undefined,
 						begun: begun.mock.calls.length,
 						built: Atomics.load(control.slots, Slot.BuildingAhead) !== 0,
