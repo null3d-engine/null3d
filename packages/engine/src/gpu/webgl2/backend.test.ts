@@ -1174,6 +1174,11 @@ describe('WebGL2Backend', () => {
 			shadow_cutout: builds('cutout', 4),
 			sprite: builds('sprite', 2),
 			line: builds('line', 1),
+			background: builds('background', 2),
+			sky: builds('sky', 1),
+			sky_physical: builds('physical sky', 1),
+			sky_tables: builds('sky table', 1),
+			decal: builds('decal', 2),
 			bloom: builds('pass', 3),
 			particle: builds('plain particle', 1),
 			particle_map: builds('mapped particle', 1),
@@ -1193,7 +1198,8 @@ describe('WebGL2Backend', () => {
 		// Each program compiles a vertex and a fragment shader.
 		const compiled = () =>
 			Object.fromEntries(
-				['maps', 'unlit', 'cutout', 'sprite', 'line', 'pass', 'plain particle', 'mapped particle']
+				Object.values(module)
+					.map((shader) => shader.build0?.glsl?.main?.vertex.source as string)
 					.map((name): [string, number] => [
 						name,
 						log.filter(([call, , text]) => call === 'shaderSource' && text === name).length / 2,
@@ -1220,7 +1226,7 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
-	it('compiles preloaded sprites and lines behind the first frame, so one that comes later draws at once', async () => {
+	it('compiles preloaded sprites, lines, backgrounds and decals behind the first frame, so one that comes later draws at once', async () => {
 		const { backend, compiled } = await preloading(true);
 		// The renderer holds the builds back while the GPU still draws the first frame.
 		backend.holdBuilds = true;
@@ -1229,7 +1235,16 @@ describe('WebGL2Backend', () => {
 		expect(compiled()).toEqual({ 'mapped particle': 1 });
 		backend.holdBuilds = false;
 		void backend.building;
-		const ready = { 'mapped particle': 1, sprite: 2, line: 1 };
+		const ready = {
+			'mapped particle': 1,
+			sprite: 2,
+			line: 1,
+			background: 2,
+			sky: 1,
+			'physical sky': 1,
+			'sky table': 1,
+			decal: 2,
+		};
 		expect(compiled()).toEqual(ready);
 		const list = creates(G.TEMPLATE_LINE, 0, 5);
 		backend.prepare(list, 0, list.length);
@@ -1237,7 +1252,7 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
-	it('compiles no preloaded sprite or line ahead where a compile would hold a frame', async () => {
+	it('compiles none of those ahead where a compile would hold a frame', async () => {
 		const { backend, compiled } = await preloading(false);
 		backend.takeListing();
 		void backend.building;
