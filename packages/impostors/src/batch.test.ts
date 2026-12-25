@@ -8,7 +8,9 @@ import { encodeImpostorSurface } from './surface';
 function fakeBatch(count: number) {
 	const marks: [number, number][] = [];
 	const radii: number[] = [];
+	const destroyed: string[] = [];
 	return {
+		destroyed,
 		count,
 		positions: new Float32Array(count * 3),
 		scales: new Float32Array(count * 3),
@@ -21,7 +23,9 @@ function fakeBatch(count: number) {
 		setBoundingRadius(radius: number) {
 			radii.push(radius);
 		},
-		destroy() {},
+		destroy() {
+			destroyed.push('cards');
+		},
 	};
 }
 
@@ -64,13 +68,14 @@ function fakeContext(count: number) {
 					setUniform: (_name: string, value: readonly number[]) => {
 						seen.setCells = value;
 					},
+					destroy: () => batch.destroyed.push('material'),
 				} as never;
 			},
 		} as unknown as ImpostorContext['materials'],
 		geometry: {
 			fromArrays: (arrays: MeshArrays) => {
 				seen.quad = arrays;
-				return {} as never;
+				return { destroy: () => batch.destroyed.push('quad') } as never;
 			},
 		},
 	};
@@ -254,7 +259,12 @@ describe('createImpostors', () => {
 		const { cards, batch } = cardsOf([0, 0, 0]);
 		expect(cards).toBeInstanceOf(ImpostorBatch);
 		expect(cards.batch).toBe(batch as unknown as InstanceBatch);
+	});
+
+	test('frees its cards before the quad and the material that they draw with', () => {
+		const { cards, batch } = cardsOf([0, 0, 0]);
 		cards.destroy();
+		expect(batch.destroyed).toEqual(['cards', 'quad', 'material']);
 	});
 });
 

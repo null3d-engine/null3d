@@ -172,6 +172,12 @@ export interface CoreGlue extends CoreErrors {
 		draws: number,
 	): number;
 	/**
+	 * Records a frame that only uploads textures, before the scene has a frame to draw. `apart` is 1
+	 * where the frames around it never draw, which then leave the textures alone until the frame that
+	 * uploads everything.
+	 */
+	recordLoads(frame: number, apart: number): number;
+	/**
 	 * The index list entries that a recorded frame draws, where the path culls on the CPU, or
 	 * `CORE_NOT_COUNTED` where the GPU culls.
 	 */
@@ -190,6 +196,12 @@ export interface CoreGlue extends CoreErrors {
 	patchRanges(frame: number): number;
 	/** True when the last recorded frame rebuilt its draw tables after a structure change. */
 	drawTablesRebuilt(): boolean;
+	/**
+	 * True when the last compiled frame stores the camera's multisampled color between render
+	 * passes, as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave
+	 * tile memory.
+	 */
+	sceneSamplesLeaveTiles(): boolean;
 	/** True when the last recorded frame's still view has accumulated enough frames to rest. */
 	frameRests(): boolean;
 	/**
@@ -197,6 +209,11 @@ export interface CoreGlue extends CoreErrors {
 	 * turn the accumulation off, so a captured frame is the frame the sketch drew once.
 	 */
 	setStillEnabled(enabled: boolean): void;
+	/**
+	 * Says that a new version of a pipeline has taken over from the old one on the thread that draws.
+	 * The next recorded frame then starts the accumulation of a still view again.
+	 */
+	pipelinesReplaced(): void;
 	/**
 	 * Says whether the page records its shader list. The frames then also ask for the pipelines that
 	 * measured levels of detail fade with once the governor raises their threshold, and draw nothing
@@ -1587,10 +1604,12 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'updateBatches',
 	'cullFrame',
 	'recordFrame',
+	'recordLoads',
 	'visibleEntries',
 	'occludedEntries',
 	'patchRanges',
 	'drawTablesRebuilt',
+	'sceneSamplesLeaveTiles',
 	'resetGpu',
 	'drawListAddress',
 	'drawListWords',

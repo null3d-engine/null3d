@@ -6,7 +6,7 @@ from integer hashes. One seed therefore places the same grass on every device. T
 air of the wind add-on's field, so the grass answers the same gusts as the rest of the scene.
 
 On WebGPU a compute pass builds the blade list each frame. It culls the list to the view, thins the
-far tufts and widens their blades, so the cover stays the same. The near shadow cascades draw from
+far tufts and widens their blades, so the ground stays covered. The near shadow cascades draw from
 the count that it writes. WebGL2 draws the same rows as an instance batch. Each quality preset draws
 its own share of the tufts.
 

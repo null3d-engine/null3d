@@ -35,6 +35,7 @@ import {
 } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
 import { onEngineStop } from '../shared/helper-workers';
+import type { DebugShaderLoader } from '../shared/images';
 import {
 	createMetricsBuffer,
 	FrameRecorder,
@@ -125,6 +126,7 @@ const KEPT_ARGUMENTS = new Set([
 	'drawDebugLines',
 	'setBounceRays',
 	'setContactSteps',
+	'pipelinesReplaced',
 ]);
 
 /** How the log shows a change of one of the core's texture settings. */
@@ -484,7 +486,7 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 };
 
 /** Calls of the test glue whose answers a test gives. */
-type GlueAnswers = Partial<Record<keyof CoreGlue, (field: number) => number>>;
+type GlueAnswers = Partial<Record<keyof CoreGlue, (...operands: number[]) => number>>;
 
 /**
  * The core's texture figures while `waiting()` textures wait to upload, in the residency groups
@@ -554,12 +556,15 @@ function drawFrames(
 		if (drawing.losses) {
 			drawing.losses--;
 			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
 			Atomics.add(slots, Slot.GpuEpoch, 1);
 		}
 		// A frame that was recorded for a device that is gone is taken, and reports nothing.
 		const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (published & 1));
-		if (epoch === Atomics.load(slots, Slot.GpuEpoch))
+		if (epoch === Atomics.load(slots, Slot.GpuEpoch)) {
 			Atomics.store(slots, Slot.PipelinesBuilt, published);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, published);
+		}
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
@@ -694,6 +699,7 @@ async function start(
 		jobs = { most: 0, handedMs: 0, asked: [] },
 		device,
 		loadFrames,
+		loadDebugShaders,
 		answers,
 		hearAddons = onAddonChecked,
 		listed,
@@ -746,6 +752,8 @@ async function start(
 		device?: Partial<CoreDevice>;
 		/** The page's ?load-frames= switch, or undefined for the engine to keep load-only frames on. */
 		loadFrames?: boolean;
+		/** How the thread that draws loads the shaders of a debug view. */
+		loadDebugShaders?: DebugShaderLoader;
 		answers?: GlueAnswers;
 		/** How the runner hears add-ons, which a worker gives as `onAddonChecked`. */
 		hearAddons?: (heard: (name: string) => void) => () => void;
@@ -841,6 +849,7 @@ async function start(
 				...device,
 			},
 			loadFrames,
+			loadDebugShaders,
 			capabilities: CAPABILITIES,
 			quality:
 				quality.check === undefined || quality.checkTiming !== undefined
@@ -2429,6 +2438,48 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
+	it('draws Low with FXAA from the first frame that copies its scene, where the engine chose MSAA', async () => {
+		let copies = 0;
+		const msaa = { ...GOVERNED, antialias: 'msaa' as const };
+		const low = (msaaUntilSceneCopy: boolean): QualityStart => ({
+			preset: 'low',
+			settings: presetSettings('low', msaa),
+			options: msaa,
+			highest: 'ultra',
+			msaaUntilSceneCopy,
+		});
+		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
+		const chosen = await start(() => ({}), undefined, {
+			quality: low(true),
+			answers: { sceneSamplesLeaveTiles: () => copies },
+		});
+		chosen.runner.step(0);
+		expect(moves(chosen.calls)).toEqual([]);
+		copies = 1;
+		chosen.runner.step(1000 / 60);
+		const fxaa = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
+		expect(moves(chosen.calls)).toEqual([fxaa]);
+		// The choice stays when the copies stop, and a preset that keeps MSAA takes it again.
+		copies = 0;
+		chosen.runner.step(2000 / 60);
+		expect(moves(chosen.calls)).toEqual([fxaa]);
+		const quality = chosen.context.quality as unknown as SketchQuality;
+		await quality.step(undefined, 'medium');
+		chosen.runner.step(3000 / 60);
+		expect(moves(chosen.calls)).toEqual([
+			fxaa,
+			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false],
+		]);
+		copies = 1;
+		const asked = await start(() => ({}), undefined, {
+			quality: low(false),
+			answers: { sceneSamplesLeaveTiles: () => copies },
+		});
+		asked.runner.step(0);
+		asked.runner.step(1000 / 60);
+		expect(moves(asked.calls)).toEqual([]);
+	});
+
 	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
 		const { runner, context, calls } = await start(
 			({ quality }) => {
@@ -2508,6 +2559,21 @@ describe('SketchRunner', () => {
 			['setLightDefault', C.LIGHT_VALUE_SHADOW_MAP_SIZE, medium.shadowMapSize],
 			['setLightDefault', C.LIGHT_VALUE_HERO_SIZE, medium.heroTileSize],
 		]);
+	});
+
+	it('tells the core once, before the next frame records, that new versions of pipelines took over', async () => {
+		const { runner, calls, control } = await start(() => ({}));
+		const step = (time: number) => {
+			calls.length = 0;
+			runner.step(time);
+			return calls
+				.map(([name]) => name)
+				.filter((name) => /pipelinesReplaced|recordFrame/.test(`${name}`));
+		};
+		expect(step(0)).toEqual(['recordFrame']);
+		Atomics.store(control.slots, Slot.PipelinesReplaced, 2);
+		expect(step(1000 / 60)).toEqual(['pipelinesReplaced', 'recordFrame']);
+		expect(step(2000 / 60)).toEqual(['recordFrame']);
 	});
 
 	it('draws the frame being drawn at a range that the sketch fixes in its update', async () => {
@@ -2968,6 +3034,139 @@ describe('SketchRunner', () => {
 		expect(drawing.overwritten).toEqual([]);
 	});
 
+	describe('sending texels during the setup', () => {
+		const TEXTURE = 8 * 8 * 4;
+		/** A core whose load-only frames upload one texture each, and the frames it recorded. */
+		function textureCore(perFrame = TEXTURE) {
+			const state = { waiting: 0, last: 0, loads: [] as number[][] };
+			let made = 0;
+			const answers: GlueAnswers = {
+				createTexture: () => ++made,
+				setTextureData: () => {
+					state.waiting += TEXTURE;
+					return LINES_AT - TEXTURE;
+				},
+				textureStat: (field) => {
+					if (field === C.TEXTURE_STAT_WAITING_BYTES) return state.waiting;
+					if (field === C.TEXTURE_STAT_WAITING) return state.waiting > 0 ? 1 : 0;
+					if (field === C.TEXTURE_STAT_LAST_FRAME_BYTES) return state.last;
+					if (field === C.TEXTURE_STAT_UPLOAD_BUDGET) return 2 * TEXTURE;
+					return field === C.TEXTURE_STAT_MAX_SIZE ? 4096 : 0;
+				},
+				recordLoads: (frame, apart) => {
+					state.loads.push([frame, apart]);
+					state.last = Math.min(state.waiting, perFrame);
+					state.waiting -= state.last;
+					return 0;
+				},
+			};
+			return { state, answers };
+		}
+		const data = new Uint8Array(TEXTURE);
+		const textures = (count: number) => async (context: SketchContext) => {
+			for (let k = 0; k < count; k++) {
+				context.textures.fromData({ width: 8, height: 8, data });
+				await Bun.sleep(5);
+			}
+			await Bun.sleep(40);
+			return {};
+		};
+
+		it('starts once a full upload budget waits, and leaves the rest to the frame loop', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const { stopDrawing, runner } = await start(textures(4), undefined, { drawing, answers });
+			stopDrawing();
+			expect(state.loads).toEqual([
+				[1, 0],
+				[2, 0],
+				[3, 0],
+			]);
+			expect(state.waiting).toBe(TEXTURE);
+			expect(runner.step(0)).toBe(4);
+		});
+
+		it('sends the textures of a swapped scene during its setup too', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const { state, answers } = textureCore();
+			const { control, runner, stopDrawing } = await start(textures(4), undefined, {
+				drawing,
+				answers,
+			});
+			try {
+				Atomics.store(control.slots, Slot.FramesPublished, runner.step(0));
+				Atomics.notify(control.slots, Slot.FramesPublished);
+				state.waiting = 0;
+				state.loads = [];
+				await runner.swap(defineSketch(textures(4)), 'http://localhost/swapped.ts', undefined, {
+					stage: () => {},
+				});
+				expect(state.loads).toHaveLength(3);
+				expect(state.waiting).toBe(TEXTURE);
+			} finally {
+				stopDrawing();
+			}
+		});
+
+		it('holds the first step for a debug view, though the setup used up frame numbers', async () => {
+			const { state, answers } = textureCore();
+			let arrive: (failure?: string) => void = () => {};
+			const { runner, stopDrawing } = await start(
+				async (context) => {
+					const callbacks = await textures(4)(context);
+					context.debug.view('normals');
+					return callbacks;
+				},
+				undefined,
+				{
+					drawing: { presentedMs: 16, completedMs: 16 },
+					answers,
+					loadDebugShaders: () => new Promise((resolve) => (arrive = resolve)),
+				},
+			);
+			stopDrawing();
+			expect(state.loads.length).toBeGreaterThan(0);
+			expect(runner.stepsWait).toBe(true);
+			arrive();
+			await runner.stepsResume();
+			expect(runner.stepsWait).toBe(false);
+			runner.step(0);
+			// A view that changes during play keeps the frames going while its shaders load.
+			runner.context.debug.view('motion');
+			expect(runner.stepsWait).toBe(false);
+		});
+
+		it('sends nothing for a scene of less than one budget, or once a frame failed', async () => {
+			const drawing = { presentedMs: 16, completedMs: 16 };
+			const small = textureCore();
+			(await start(textures(1), undefined, { drawing, answers: small.answers })).stopDrawing();
+			expect(small.state.loads).toEqual([]);
+			const failing = textureCore();
+			let failed = 0;
+			failing.answers.recordLoads = () => ++failed;
+			(await start(textures(4), undefined, { drawing, answers: failing.answers })).stopDrawing();
+			expect(failed).toBe(1);
+		});
+
+		it('keeps the number of the held frame however many frames loaded', async () => {
+			for (const count of [1, 4]) {
+				const drawing = { presentedMs: 16, completedMs: 16 };
+				const { state, answers } = textureCore();
+				const { control, stopDrawing } = await start(textures(count), undefined, {
+					drawing,
+					answers,
+					holdSeconds: 0.05,
+				});
+				stopDrawing();
+				expect(state.loads.every(([frame, apart]) => (frame as number) < 0 && apart === 1)).toBe(
+					true,
+				);
+				expect(state.waiting).toBe(count === 1 ? TEXTURE : 0);
+				expect(Atomics.load(control.slots, Slot.HeldFrame)).toBe(4);
+			}
+		});
+	});
+
 	it('records the scene again when the GPU is lost while the setup waits for its pipelines', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, losses: 2 };
 		const { calls, control, stopDrawing } = await start(
@@ -3413,7 +3612,7 @@ describe('SketchRunner and the settled signal', () => {
 		settlesAfterWindow(scene, quiet);
 	});
 
-	it("times the quiet window on the sketch's clock, which a pause of the page stops", async () => {
+	it("times the quiet window in the frames' own time, which a pause of the page stops", async () => {
 		const scene = await settling();
 		scene.firstFrame();
 		scene.frames(50);
@@ -3428,6 +3627,18 @@ describe('SketchRunner and the settled signal', () => {
 		scene.frames(100);
 		expect(scene.heard.length).toBe(1);
 		expect(scene.heard[0]).toBeGreaterThan(quiet + 10_000);
+	});
+
+	it('ends the quiet window on the step after the scene stands quiet when each frame takes seconds', async () => {
+		const scene = await settling();
+		scene.firstFrame();
+		// On a GPU that takes seconds over each frame, the step cap counts a quarter second of
+		// sketch time for each. The scene first stands quiet at the first of these steps, and the
+		// next step, seconds later, ends the window.
+		scene.pause(4000);
+		expect(scene.heard).toEqual([]);
+		scene.pause(4000);
+		expect(scene.heard).toEqual([scene.now()]);
 	});
 
 	it('reports once: work, loads and builds after the scene settled do not report it again', async () => {

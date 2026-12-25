@@ -2,7 +2,7 @@
 
 Status: decided and built. Open: older and weaker phones, tablets, and MSAA's cost on a phone's WebGL2, which no phone tested could time.
 
-Summary: A phone or tablet with full WebGPU and transient attachments takes MSAA at Low, where other devices take FXAA. On a Galaxy S25, a Pixel 9 and a Pixel 10, MSAA changed a frame's GPU time by -0.3 to +0.6 ms in the phone town. In a scene that is all edges, it added 0.7 to 1.8 ms. It keeps thin lines that FXAA breaks into dots.
+Summary: A phone or tablet with full WebGPU and transient attachments takes MSAA at Low, where other devices take FXAA, while its frames keep the scene in one render pass. On a Galaxy S25, a Pixel 9 and a Pixel 10, MSAA changed a frame's GPU time by -0.3 to +0.6 ms in the phone town. In a scene that is all edges, it added 0.7 to 1.8 ms. It keeps thin lines that FXAA breaks into dots. Once a frame copies its scene in the middle, Low takes FXAA for the rest of the run: on a Pixel 9, MSAA cost the Creek showcase 17 to 20 ms a frame.
 
 ## Question
 
@@ -61,8 +61,43 @@ Rejected:
 - **MSAA at Low on every phone.** WebGL2 gives no way to ask for tile memory and no GPU time on these phones, and compatibility mode with MSAA loses HDR color.
 - **FXAA with a guide to `antialias: 'msaa'`.** Every page with thin geometry would show the breaks first, for a saving under 1 ms in the town.
 
+## Low leaves MSAA once the frame copies its scene
+
+The phone town copies nothing in the middle of its frames. Creek does: its water lets light through and reads the scene's depth, and its clouds read the depth too. Each of these makes the frame copy its scene between the opaque objects and the later work, so the camera's scene draws in two render passes. The scene's targets leave tile memory between them, MSAA's samples with them, and the multisampled color resolves twice.
+
+On a Pixel 9 (Mali-G715) in Chrome, Creek at Low on WebGPU, with the garden grown, on its still route, in one session, loads taking turns:
+
+| Load | Mode drawn | GPU time per frame, ms | Frames a second |
+| --- | --- | ---: | ---: |
+| MSAA forced on, as this record first chose | MSAA | 75.5, 75.4, 78.6 | 12.6, 12.7, 12.1 |
+| The engine's choice with the rule below | FXAA | 58.0, 58.7, 58.4 | 16.5, 15.9, 16.3 |
+
+The run is `20261223-050536-creek-cost`, `bun run devices:cloud --only bspixel9-chrome --plan creek-cost`. The phone town at Low, in the same session with the engine's choice, drew with MSAA at 8.8 ms a frame.
+
+Earlier loads in the same plan split the cost. MSAA off took Creek from 76 to 58 ms. Without the plants MSAA cost 6 ms, and without the water 13.6 ms, so the leaves' edges and the split pass each take a share. The leaves' coverage math itself cost under 2 ms: a plain cut in its place took 74.4 ms.
+
+The owner ruled that Low uses MSAA only where it stays cheap, and FXAA elsewhere, decided by what the frame does and never by the GPU's name.
+
+Rule:
+
+- **Where the engine chose MSAA for a phone or tablet, Low draws with FXAA from the first frame whose compiled render graph stores the multisampled scene color between render passes.** The graph marks that color transient while it stays in one render pass; a copy of the scene in the middle of the frame takes the mark away. The copy draws while an object that lets light through draws, a blended object whose material reads the scene's depth draws, a decal draws, or particles fade near the surfaces behind them. A material that no object takes makes no copy: the copy of the scene's depth follows the blended objects drawn, as the copy of the color already did. The frame graph keeps the answer from its last compile, so the per-frame check reads a flag, and the move to FXAA lands before the next frame culls, so its draw tables and pipelines take the new mode, and no pipeline is built twice.
+- **The choice holds for the rest of the run.** A scene whose copies come and go would otherwise build every pipeline again at each change.
+- **The presets from Medium up keep MSAA**, as before. The page's `antialias` option and the `?aa=` switch still win.
+- `engine.quality.antialias` says which mode the frames draw with.
+
+Creek's clouds split the pass alone: they are a blended material that reads the scene's depth, so the frame copies that depth for them whether or not the water draws.
+
+The leaves get no condition of their own. Creek takes FXAA by its copies alone, and a scene with cut leaves and no copy keeps MSAA, so its leaves keep their edges. No run has timed such a scene on a phone.
+
+Rejected:
+
+- **A condition by the GPU's name.** Hard rule 14 forbids it, and the split pass costs on every tile-based GPU.
+- **Switching back to MSAA when the copies stop.** Each switch rebuilds the scene's pipelines.
+
 ## Consequences
 
-- `packages/engine/src/quality/chooser.ts` makes the choice in `antialiasChoice`, and `packages/engine/src/page/engine.ts` passes it with the page's settings.
+- `packages/engine/src/quality/chooser.ts` makes the choice in `antialiasChoice`, and `packages/engine/src/page/engine.ts` passes it with the page's settings, with `msaaUntilSceneCopy` when the engine chose it.
+- `packages/engine/src/sketch/runner.ts` moves Low to FXAA in `watchSceneCopy`, from the core's `sceneSamplesLeaveTiles` (`FrameGraph::scene_samples_leave_tiles` in `crates/null3d-render/src/frame_graph.rs`).
+- The builders turn the copy of the scene's depth on from the blended buckets that read it (`SortedLayout::reads_scene_depth` in `crates/null3d-render/src/sorted.rs`), in place of every live material that reads it. Every such live material still takes the bind groups, whose blank texel a draw before the copy binds.
 - `packages/cli/src/shader-record.js` lists the runs of a recording in `recordSwitches`, which the demos' own list uses too.
 - `tests/image/quality.spec.ts` starts a page as a phone and reads the mode that it draws with.

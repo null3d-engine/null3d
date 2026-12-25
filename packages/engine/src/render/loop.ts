@@ -94,6 +94,9 @@ const MICROSECONDS_PER_MS = 1000;
  * waits for work.
  */
 const MAX_FRAMES_IN_FLIGHT = 2;
+
+/** How often hold mode's loop looks for textures to upload, in milliseconds. */
+const LOAD_POLL_MS = 4;
 /**
  * The intervals of each measurement of the display on the page's thread. Under load, one comes
  * with each check, so few keep the measurement quick.
@@ -230,6 +233,8 @@ export class Presenter {
 	private readonly lastPresented = Float64Array.of(-1);
 	/** The newest frame whose pipelines the presenter reported built to the sketch thread. */
 	private builtFrame = 0;
+	/** The newest frame published as one whose own pipelines are built, for the warm-ups. */
+	private warmFrame = 0;
 	private readonly input: ReusableInput = { frame: 0, background: [0, 0, 0] };
 	private readonly refresh = new RefreshMeter();
 	private readonly pacer: FramePacer;
@@ -455,19 +460,34 @@ export class Presenter {
 
 	/**
 	 * True when a frame may draw. The first call for a frame starts to build the pipelines that its
-	 * list creates, and the frame waits for them until the renderer has drawn a frame with every
-	 * pipeline built. A stale frame never waits, since it draws nothing. Once no pipeline is building,
-	 * the frame's number goes to the sketch thread, whose warm-ups wait for it. A caller that judges
-	 * the frame's staleness itself passes that answer, so that a wake inside the call cannot change it.
+	 * list creates, and the frame waits for those that it draws with until the renderer has drawn a
+	 * frame with them built. A stale frame never waits, since it draws nothing. Once no pipeline is
+	 * building, the frame's number goes to the sketch thread as the newest frame drawn with every
+	 * pipeline built, by which the frame builder knows what to draw again, as a cached shadow map
+	 * whose casters' draws a frame skipped. The warm-ups wait for a second number, which follows the
+	 * first after the first frame is on screen. Until then only the pipelines that the frames wait
+	 * for count for it, so a setup's warm-up waits for what the first frame draws with, and the
+	 * rest build behind that frame. A caller that judges the frame's staleness itself passes that
+	 * answer, so that a wake inside the call cannot change it.
 	 */
 	ready(frame: number, stale = this.deviceStale(frame)): boolean {
 		if (stale) return true;
 		const ready = this.renderer.prepare(frame);
-		if ((this.lastPresented[0] as number) < 0) this.record.markWarmUp(this.renderer.building);
-		if (!this.renderer.building && frameAfter(frame, this.builtFrame)) {
+		const building = this.renderer.building;
+		let waits = building;
+		if ((this.lastPresented[0] as number) < 0) {
+			waits &&= this.renderer.holding;
+			if (!frameLoadsOnly(this.slots, frame)) this.record.markWarmUp(waits);
+		}
+		if (!building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
 			Atomics.store(this.slots, Slot.PipelinesBuilt, frame);
 			notifySlot(this.slots, Slot.PipelinesBuilt, this.wake);
+		}
+		if (!waits && frameAfter(frame, this.warmFrame)) {
+			this.warmFrame = frame;
+			Atomics.store(this.slots, Slot.FramePipelinesBuilt, frame);
+			notifySlot(this.slots, Slot.FramePipelinesBuilt, this.wake);
 		}
 		return ready;
 	}
@@ -545,15 +565,38 @@ export class HoldLoop implements RenderLoop {
 	private readonly presenter: Presenter;
 	private drawn: Promise<void> | undefined;
 	private stopped = false;
+	/** The last frame that only loaded, or 0 before the first. */
+	private loaded = 0;
 
 	constructor(
 		private readonly slots: Int32Array,
-		renderer: Renderer,
+		private readonly renderer: Renderer,
 		metrics: ArrayBufferLike,
 		presented?: (at: number) => void,
 	) {
 		this.presenter = new Presenter(slots, renderer, metrics, {}, undefined, presented);
+		this.load();
 	}
+
+	/**
+	 * Uploads the textures that the sketch thread sends before the held frame, until the page asks
+	 * for that frame. Nothing shows, so a timer runs it, and it takes a frame once the upload is done.
+	 */
+	private readonly load = (): void => {
+		if (this.stopped || this.drawn) return;
+		const frame = Atomics.load(this.slots, Slot.FramesPublished);
+		if (
+			frame < 0 &&
+			frame !== this.loaded &&
+			(this.renderer.completions?.unfinished() ?? 0) < MAX_FRAMES_IN_FLIGHT
+		) {
+			this.loaded = frame;
+			this.presenter.draw(frame, 0);
+			Atomics.store(this.slots, Slot.FramesTaken, frame);
+			Atomics.notify(this.slots, Slot.FramesTaken);
+		}
+		setTimeout(this.load, LOAD_POLL_MS);
+	};
 
 	drawHeld(clockMs = CAPTURE_CLOCK_MS): Promise<void> {
 		this.drawn ??= new Promise((resolve, reject) => {

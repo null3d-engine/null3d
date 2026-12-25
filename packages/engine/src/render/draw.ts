@@ -4,10 +4,12 @@
 // (load-draw.ts). A page then downloads the GPU layer once, for the thread that draws, and only the
 // renderers of the GPU path that it draws with (renderer.ts).
 
+import { loadDebugShaders } from '../gpu/debug-shaders';
 import { controlViews, Slot } from '../shared/control';
+import { DEV } from '../shared/dev';
 import { encodeFrame } from '../shared/frame-image';
 import type { GpuState, LossFacts } from '../shared/gpu-state';
-import { ImageTable, receiveImages } from '../shared/images';
+import { ImageTable, loadDebugWith, receiveImages } from '../shared/images';
 import { headerTimes } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
 import type { SketchRunner } from '../sketch/runner';
@@ -86,6 +88,10 @@ export async function startDrawing(
 	early.steps.publish(headerTimes(metrics));
 	const imageTable = setup.imageTable ?? new ImageTable();
 	imageTable.loadGeneratorsWith(generatorLoader(setup.tier, (setup.cloudSteps ?? 0) > 0));
+	if (DEV)
+		loadDebugWith(imageTable, (names) =>
+			loadDebugShaders(setup.tier === 'webgl2' ? 'glsl' : 'wgsl', names),
+		);
 	const receiving = setup.imagePort && receiveImages(setup.imagePort, imageTable, slots);
 	let listed = false;
 	const listBuilds =

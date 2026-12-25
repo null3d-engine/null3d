@@ -546,6 +546,8 @@ const leaf = ctx.materials.shader({
 
 The first three vectors hold the air's steady settings. They hold the base wind's speed, heading, ground sink and seed, the gust's strength, radius, wave number and speed, and the swirl's shape. A material takes them once, and again after `setBase` or a change to the air. The fourth, `sent`, holds the gust that the page sent last: its place, its strength and the time it was sent. Give it to the material again after each `wind.gust` call. The fifth, `surge`, holds the long gusts: their strength, the time from one to the next, their hold and their turn. Give it to the material again after `setSurges`.
 
+Uniforms hold these numbers in full. A half-float texture rounds the time of a sent gust to a second or more after an hour. A reader that keeps the settings in such a texture should split that time in two. The grass and the water put a multiple of 32 s in `sent`, and the rest in the last number of `swirl`, which the field leaves free. Their shaders add the two.
+
 The pass keeps two states, so the texture is an array. `layer` names the first layer of the newest state, which `field.texture.layer` gives. Give it to the material once and again in each frame, through `setUniform`. That call takes one number and allocates nothing.
 
 A vertex offset reads the air at the vertex's own place and moves the vertex with it. The material's WGSL declares the field's texture and the uniforms above, then the two sampling blocks, then the offset:
@@ -578,6 +580,8 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     return vec3f(air_at_place.r, 0.0, air_at_place.b) * (0.08 * input.uv.y);
 }
 ```
+
+The offset is in the mesh's own space, and the air is in the world's. A plant that is turned or scaled must undo that, or it leans the wrong way. Multiply the offset by `object.normalMatrix` from the right: `return lean * object.normalMatrix;`. The example leaves it out because its cards are not turned.
 
 The box follows the camera, so update the material's `origin` values in each frame with the field's. `field.origin` holds the box's near corner across the ground.
 

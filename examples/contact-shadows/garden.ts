@@ -372,6 +372,7 @@ export async function garden(
 		height: () => 0,
 		area: { x: 0, z: -1, size: 8 },
 		count: 1500,
+		clump: 0,
 		blades: 22,
 		color: '#86b83a',
 		seed: 9,

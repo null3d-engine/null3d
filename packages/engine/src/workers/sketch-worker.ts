@@ -12,7 +12,6 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import {
-	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
@@ -50,6 +49,7 @@ import {
 } from '../sketch/runner';
 import { DrawingHost } from './drawing-host';
 import {
+	relayMissingVariants,
 	replyToPage,
 	replyWithCapture,
 	type SketchWorkerMessage,
@@ -265,9 +265,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					recordPermutations((word) =>
 						replyToPage({ type: 'recorded-word', role: 'sketch', word }),
 					);
-				receiveMissingVariants((pipeline, word) =>
-					replyToPage({ type: 'missing-word', role: 'sketch', pipeline, word }),
-				);
+				relayMissingVariants('sketch');
 				receiveUnavailableShaders((pipeline, reason) =>
 					replyToPage({ type: 'unavailable-shader', role: 'sketch', pipeline, reason }),
 				);

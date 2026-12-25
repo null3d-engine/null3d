@@ -66,6 +66,7 @@ use crate::alloc::filled;
 use crate::bitset::Bitset;
 use crate::cells::{self, CellCoords, CellPosition, CellTable, HALF_CELL, ORIGIN_CELL};
 use crate::error::{CoreError, Resource};
+use crate::frames::next_frame;
 use crate::handle::{Handle, SlotAllocator};
 use crate::jobs::JobSystem;
 use crate::layers::DEFAULT_LAYERS;
@@ -78,6 +79,7 @@ use crate::scene::flags;
 use crate::sprites::{self, SpriteLook};
 use crate::world::{
     COLOR_FLOATS, MATRIX_FLOATS, ROW_VALUE_FLOATS, VALUE_FLOATS, WorldArrays, WorldPtrs,
+    free_retired,
 };
 
 /// Rows per chunk of the parallel update: a whole number of 64-row bitset words.
@@ -1061,7 +1063,7 @@ impl InstanceBatch {
         }
         let parity = (frame & 1) as usize;
         if frame != self.frame {
-            if frame != crate::frames::next_frame(self.frame) {
+            if frame != next_frame(self.frame) {
                 // After a gap the other buffer may be stale: recompute every active row.
                 self.dirty.set_range(0, self.active);
                 self.dirty_any = true;
@@ -1769,6 +1771,9 @@ pub struct BatchTable {
     /// accumulation reads it: a frame with no other change is still only when no batch row moved.
     changed: bool,
     epoch: AtomicU32,
+    /// The world output of destroyed batches, each with the frame that frees it: until then a
+    /// thread may still read it for a frame that drew the batch.
+    retired: Vec<(u32, [WorldArrays; 2])>,
 }
 
 impl BatchTable {
@@ -1786,6 +1791,10 @@ impl BatchTable {
         for batch in self.batches.iter().flatten() {
             use_.add(batch.memory_use());
         }
+        for (_, [even, odd]) in &self.retired {
+            use_.add(even.memory_use());
+            use_.add(odd.memory_use());
+        }
         register.add(area::INSTANCES, use_);
     }
 
@@ -1800,6 +1809,7 @@ impl BatchTable {
             work_needed: 0,
             changed: true,
             epoch: AtomicU32::new(0),
+            retired: Vec::new(),
         }
     }
 
@@ -1949,7 +1959,8 @@ impl BatchTable {
     }
 
     /// Destroys a batch, gives its rows' places back to `cells`, the scene's cell table, and frees
-    /// its arrays. `frame` is recorded for stale-id errors.
+    /// its arrays. The world output of a batch that a frame drew waits until no reader holds that
+    /// frame. `frame` is recorded for stale-id errors.
     pub fn destroy(
         &mut self,
         id: Handle,
@@ -1960,6 +1971,10 @@ impl BatchTable {
         if let Some(mut batch) = self.batches[id.slot() as usize].take() {
             batch.release_cells(cells);
             self.work_needed -= batch.capacity().div_ceil(ROW_CHUNK) as usize;
+            if batch.frame != 0 {
+                let free_at = next_frame(next_frame(batch.frame));
+                self.retired.push((free_at, batch.world));
+            }
         }
         Ok(())
     }
@@ -1991,6 +2006,7 @@ impl BatchTable {
     /// Updates every batch for frame `frame` in one parallel loop over chunks of all batches. Rows
     /// that change cells move in `cells`, the scene's cell table. Allocates nothing.
     pub fn update(&mut self, jobs: &JobSystem, frame: u32, cells: &mut CellTable) {
+        free_retired(&mut self.retired, frame);
         self.work.clear();
         for slot in self.ids.live().iter_ones() {
             let rows = self.rows_of(slot);
@@ -2762,6 +2778,27 @@ mod tests {
                 "row {row}: {sphere:?} against {want:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_destroyed_batch_keeps_its_world_output_until_no_frame_reads_it() {
+        let jobs = JobSystem::new(0);
+        let mut cells = CellTable::new();
+        let mut table = BatchTable::with_capacity(2);
+        let [first, second] = [0; 2].map(|_| table.create(9, false, false, 1, 2, 0.5).unwrap());
+        // No frame drew this batch, so nothing waits.
+        table.destroy(second, 0, &mut cells).unwrap();
+        assert!(table.retired.is_empty());
+        table.get_mut(first).unwrap().set_active_count(9).unwrap();
+        table.update(&jobs, 1, &mut cells);
+        let drawn = table.get(first).unwrap().world(1).matrices().as_ptr();
+        table.destroy(first, 1, &mut cells).unwrap();
+        // The thread that draws may still replay frame 1's list, which points into the rows.
+        table.update(&jobs, 2, &mut cells);
+        assert_eq!(table.retired.len(), 1);
+        assert_eq!(table.retired[0].1[1].matrices().as_ptr(), drawn);
+        table.update(&jobs, 3, &mut cells);
+        assert!(table.retired.is_empty());
     }
 
     #[test]

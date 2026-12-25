@@ -137,7 +137,8 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
     // The pixel's width in radians, found before any branch.
     let pixel = length(fwidth(d));
     let r = values.view.x;
-    var color = sky_view(d);
+    let air = sky_view(d);
+    var color = air;
     let below = ground_hit(vec3f(0.0, r, 0.0), d, values.air.ground.w) >= 0.0;
     if !below {
         let through = through_air(d.y);
@@ -160,6 +161,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             color = clouds(
                 d,
                 color,
+                air,
                 zenith,
                 sun_light,
                 moon_light,
@@ -169,6 +171,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
                 values.sun.xyz,
                 values.moon.xyz,
                 pixel,
+                1.0,
             );
         }
     }
@@ -181,6 +184,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
         color = cloud_planes(
             d,
             color,
+            air,
             zenith,
             sun_light,
             moon_light,
@@ -194,6 +198,7 @@ fn fs(in: SkyOut) -> @location(0) vec4f {
             values.cloud_layers[2],
             values.cloud_layers[3],
             pixel,
+            1.0,
         );
     }
     let scale = values.view.z * frame.output.exposure;

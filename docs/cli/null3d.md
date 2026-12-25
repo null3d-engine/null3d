@@ -855,8 +855,18 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees --views 25 -
 | `--out <folder>` | The folder for the three files | The model's folder |
 | `--views <count>` | The fewest views in the grid: the command takes the squarest grid that holds them | 25, a five by five grid |
 | `--texels <count>` | The texels on each side of a cell | 64 |
+| `--samples <count>` | The samples on each side of a texel, from 1 to 8, so leaves thinner than a texel keep their share of the picture | 1 |
+| `--keep <share>` | The share of a crown's leaf cards to keep, past 0 and up to 1 | 1, all of them |
+| `--mip <level>` | The smaller level that the textures are read at, from 0. The bake rounds it to a whole level | 0, the full textures |
+| `--occlusion <share>` | How strongly the crown's own shade darkens the color, from 0 to 1 | 0 |
+| `--normal-trim-viewer <share>` | The share to take off each normal's part toward the viewer, from 0 to below 1 | 0 |
+| `--normal-trim-up <share>` | The share to take off each normal's vertical part, from 0 to below 1 | 0 |
 
-It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth, the middle of the model's bounds as its offset, and the roughness that the cards light with. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage.
+`--samples`, `--keep` and `--mip` do as the options of the same names in `bakeImpostorAtlas`. `--mip` reads every texture of the model at the one level. `--keep` thins a crown that `assets optimize` finds as leaf cards, by the same rule. The command says so when it finds no such crown.
+
+The last three options set how the card takes the light, as `occlusion` and `normalTrim` do in `bakeImpostorAtlas`. For a tree, start with `--occlusion 0.7 --normal-trim-viewer 0.2`. [Find the light settings for a new tree](../api/impostors.md#find-the-light-settings-for-a-new-tree) says how to go on from there.
+
+It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room, its depth, the middle of the model's bounds as its offset, and the roughness that the cards light with. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the distance from each view's outline. Keep it as PNG, as `loadImpostorAtlas` reads it. A file of an older format is refused with a message that says to bake it again.
 
 Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 
@@ -1675,7 +1685,7 @@ The command loads up to four pages at once in a headless browser, each with the 
 
 A live page may load later [residency groups](../guides/loading-screens.md#a-later-loading-stage), such as a model that streams in after the first frame. The recorder waits until every group that the page named is resident, no load runs, and no pipeline has built for `--settle-ms`. It reads the page's words only then, so a group that arrives after the first frame reaches the list. A page that names a group and never makes it resident fails the run with E1231, naming the group. The command exits with 1 without writing the list.
 
-A held page draws one frame, and that frame uploads every texture that the setup's loads made, later groups included. So a later group whose objects the held sketch creates before its held frame is in the recording. A group whose objects the held sketch never creates cannot reach the recording or be named: record that page live with `--live`. The recorder also warns about a group that a held load names and the held frame does not make resident.
+A held page draws one frame, and every texture that the setup's loads made is on the GPU by then, later groups included. So a later group whose objects the held sketch creates before its held frame is in the recording. A group whose objects the held sketch never creates cannot reach the recording or be named: record that page live with `--live`. The recorder also warns about a group that a held load names and the held frame does not make resident.
 
 The live loading state is a fixed contract for tools. While the page records or a check drives it, the engine writes `data-null3d-loading` on its canvas. The attribute holds a JSON text with `loading`, `groups`, `resident`, `running`, `builds` and `building`. A tool reads it without knowing the app's UI.
 
