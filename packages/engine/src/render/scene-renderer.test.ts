@@ -11,7 +11,13 @@ import {
 	Role,
 	sampleFrames,
 } from '../shared/metrics';
-import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
+import {
+	BUILD_WAIT_LIMIT_MS,
+	FrameReplay,
+	figuresUncounted,
+	recordCounts,
+	STOPPED_WAIT_MS,
+} from './scene-renderer';
 
 /**
  * A backend whose pipelines build while `building` is true, and the frames wait for all of them.
@@ -486,6 +492,23 @@ describe('FrameReplay', () => {
 		words[100] = 0x0104;
 		words[103] = 5;
 		expect((await replay.builtTaken()).frame).toBe(4);
+	});
+
+	it('names the error that stopped the frames while only programs that no frame waits for build', async () => {
+		const { slots, backend, replay } = setup();
+		Atomics.store(slots, Slot.DrawListAddress0, 400);
+		Atomics.store(slots, Slot.DrawListAddress1, 800);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		Atomics.store(slots, Slot.DrawListFrame1, 5);
+		Atomics.store(slots, Slot.FramesTaken, 5);
+		Atomics.store(slots, Slot.FrameStopped, 1109);
+		// A hidden object's program waits in the queue, which steps only as frames draw.
+		Object.defineProperty(backend, 'holding', { get: () => false });
+		backend.building = true;
+		const late = new Promise((resolve) => setTimeout(resolve, 4 * STOPPED_WAIT_MS, 'still waits'));
+		await expect(Promise.race([replay.builtTaken(), late])).rejects.toMatchObject({
+			code: 'E1109',
+		});
 	});
 
 	it('captures a frame that draws soon after the newest frames stopped', async () => {
