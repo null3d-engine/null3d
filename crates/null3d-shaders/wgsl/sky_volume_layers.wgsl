@@ -19,9 +19,7 @@
 // with it (see null3d::cloud_volume): the same history read by direction, and the same noise
 // filtered to the pixel's footprint, with the edge widened by the detail that the footprint leaves
 // out. The physical sky's uniform block carries the layers.
-#import null3d::fog
-#import null3d::globals::Frame
-#import null3d::tonemap
+#import null3d::cloud_blend::{cloud_over_sky, frame}
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::backdrop::box_corner
 #import null3d::atmosphere::{cloud_body, cloud_glow, cloud_slant, hg_phase}
@@ -42,8 +40,6 @@
 #ifdef SHADOW_MAP
 /// The values of the map of the clouds' shadows, which its own draw binds in the frame's place.
 @group(0) @binding(0) var<uniform> shadow_map: CloudShadowMap;
-#else
-@group(0) @binding(0) var<uniform> frame: Frame;
 #endif
 @group(1) @binding(0) var<uniform> values: SkyValues;
 @group(1) @binding(1) var transmittance_table: texture_2d<f32>;
@@ -1448,27 +1444,7 @@ fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
 /// `layered_clouds` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
     let scale = values.view.z * frame.output.exposure;
-    // The clouds take the fog that the sky behind them takes, so they fade into the same haze.
-    let cloud = null3d::fog::fogged_cloud(
-        frame.fog,
-        clouds,
-        scale,
-        direction,
-        frame.camera_range.y,
-        frame.sun_direction.xyz,
-        frame.sun_color.xyz,
-    );
-    let color =
-        null3d::tonemap::finish(
-            cloud.rgb,
-            position,
-            frame.occlusion.y,
-            frame.output,
-            frame.target_size.xy,
-            frame.vignette,
-        );
-    // Blending adds the premultiplied light over the sky and keeps the rest of the sky.
-    return vec4f(color.rgb * cloud.a, cloud.a);
+    return cloud_over_sky(clouds, sky_view(direction), scale, direction, position);
 }
 
 /// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held

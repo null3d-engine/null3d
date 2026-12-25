@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: A volumetric cloud's light is weighted by its opacity once, and the cloud takes the background fog's color as the sky behind it does. One library function, `fogged_cloud`, does both for the three cloud shaders. An add-on's sky layer takes the fog in the same way.
+Summary: A volumetric cloud's light is weighted by its opacity once, and the cloud takes the background fog's color as the sky behind it does. One library function, `fogged_cloud`, does both for the three cloud shaders. On the 8-bit path, the cloud and the sky mix as light, before the tone curve. An add-on's sky layer takes the fog in the same way.
 
 ## Question
 
@@ -35,7 +35,13 @@ The new blend looks better. Thin edges lose their dark outline, and far clouds f
 
 The sky layer passes its color through `fogged_background` before the tone curve. A layer that only adds light, such as an aurora, fades into the haze in the same way.
 
-`fogged_cloud` divides the march's light by the opacity, takes the result through `fogged_background`, and returns the opacity for the blend. The draw applies the tone curve to that color and multiplies by the opacity once. The tone curve therefore reads the cloud's own light on the 8-bit path too.
+`fogged_cloud` divides the march's light by the opacity, takes the result through `fogged_background`, and returns the opacity for the blend. The library function `cloud_over_sky` gives the three draws their color for the blend. On the HDR path that is the cloud's light times its opacity, once.
+
+The 8-bit path has the sky in the target after the tone curve. A mix of two colors after the curve is darker and grayer than the curve of the mixed light, so half-opaque clouds before a bright sky drew gray. There the draw reads the sky's own light again and mixes it with the cloud's. It puts the mix through the tone curve and takes off the share of the sky that the blend keeps. The target then holds the color that the HDR path shows. This costs one more read of the sky for each pixel, on that path alone.
+
+The sky behind the clouds comes from the function that draws it, for each kind of sky. The analytic sky's clouds also take their soft light from it, times 2.1, since a cloud gathers light from the whole sky and not from one direction.
+
+A star or a moon behind a cloud is in the target and not in that read of the sky, so it keeps the plain blend.
 
 The division takes an opacity of at least 0.001. A pixel under that stays nearly clear, because the blend still uses its true opacity.
 

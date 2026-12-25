@@ -314,15 +314,19 @@ fn cloud_cover(d: vec3f, clouds: vec4f, place: vec4f, pixel: f32) -> CloudCover 
     return CloudCover(closed, threshold, horizon_fade, mask);
 }
 
-/// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
-/// disc where `sun_disc` is 1. `pixel` is the width of a pixel in radians, for the clouds' detail.
-fn sky_light(
-    direction: vec3f,
-    whole: SkyWhole,
-    settings: SkySettings,
-    sun_disc: f32,
-    pixel: f32,
-) -> vec3f {
+/// The sky's light where no cloud stands, and the parts of it that light a cloud before it.
+struct ClearSky {
+    /// The light, with the night sky and the sun's disc.
+    color: vec3f,
+    /// The light scattered in, the light of the night sky, and the share that the air lets through.
+    scattered: vec3f,
+    night: vec3f,
+    fex: vec3f,
+}
+
+/// The sky's light toward the unit `direction` where no cloud stands. `forward` is the directional
+/// factor of the haze's scattering, and `sun_disc` the brightness of the sun's disc.
+fn clear_sky(direction: vec3f, whole: SkyWhole, forward: f32, sun_disc: f32) -> ClearSky {
     let sun_direction = whole.sun_direction;
     let beta_r = whole.beta_r;
     let beta_m = whole.beta_m;
@@ -341,7 +345,7 @@ fn sky_light(
     let fex = exp(-(beta_r * s_r + beta_m * s_m));
     let cos_theta = dot(direction, sun_direction);
     let beta_r_theta = beta_r * rayleigh_phase(cos_theta * 0.5 + 0.5);
-    let beta_m_theta = beta_m * hg_phase(cos_theta, settings.scattering.w);
+    let beta_m_theta = beta_m * hg_phase(cos_theta, forward);
     let scattered = sun_e * ((beta_r_theta + beta_m_theta) / (beta_r + beta_m));
     var lin = pow_three_halves(scattered * (1.0 - fex));
     lin *= mix(vec3f(1.0), sqrt(scattered * fex), whole.sun.y);
@@ -351,7 +355,21 @@ fn sky_light(
     let above = clamp(direction.y * 500.0, 0.0, 1.0);
     let disc = clamp((cos_theta - SUN_ANGULAR_DIAMETER_COS) * 50000.0, 0.0, 1.0) * above * sun_disc;
     let sun_disc_color = (760.0 * disc) * min(sun_e * fex, vec3f(80.0));
-    var color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
+    let color = (lin + night) * 0.04 + sun_disc_color + vec3f(0.0, 0.0003, 0.00075);
+    return ClearSky(color, lin, night, fex);
+}
+
+/// The sky's light in the unit `direction`, before its intensity and the exposure, with the sun's
+/// disc where `sun_disc` is 1. `pixel` is the width of a pixel in radians, for the clouds' detail.
+fn sky_light(
+    direction: vec3f,
+    whole: SkyWhole,
+    settings: SkySettings,
+    sun_disc: f32,
+    pixel: f32,
+) -> vec3f {
+    let clear = clear_sky(direction, whole, settings.scattering.w, sun_disc);
+    var color = clear.color;
 
     if direction.y > 0.0 && settings.clouds.z > 0.0 {
         let cover = cloud_cover(direction, settings.clouds, settings.cloud_place, pixel);
@@ -359,8 +377,9 @@ fn sky_light(
 
         // Light from the sky itself, a self shadow, and a silver lining toward the sun.
         let day = whole.sun.z;
-        let sun_color = sun_e * fex * 0.22 * 0.04;
-        let sky_ambient = lin * 0.04 + vec3f(0.0, 0.0003, 0.00075);
+        let cos_theta = dot(direction, whole.sun_direction);
+        let sun_color = whole.sun.x * clear.fex * 0.22 * 0.04;
+        let sky_ambient = clear.scattered * 0.04 + vec3f(0.0, 0.0003, 0.00075);
         let depth = max(0.0, cover.density - cover.threshold);
         let beer = exp(depth * -4.0);
         let powder = 1.0 - beer * beer;
@@ -374,8 +393,8 @@ fn sky_light(
 
         // The clouds' opacity, which hides the sun behind them, seen through the air.
         let alpha = (1.0 - exp(depth * settings.clouds.w * -12.0)) * cover.horizon_fade;
-        color -= night * 0.04 * alpha;
-        let aerial = mix(color, cloud_color, fex);
+        color -= clear.night * 0.04 * alpha;
+        let aerial = mix(color, cloud_color, clear.fex);
         color = mix(color, aerial, alpha);
     }
     return color;

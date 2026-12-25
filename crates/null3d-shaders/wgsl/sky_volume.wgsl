@@ -13,17 +13,14 @@
 // The noise field and the shader load on the tier's first use, so a page that draws the flat layer
 // downloads neither. The shader binds the background's own uniform block, whose second layer value
 // carries the march's step count.
-#import null3d::fog
-#import null3d::globals::Frame
-#import null3d::tonemap
+#import null3d::cloud_blend::{cloud_over_sky, frame}
 #import null3d::backdrop::{Backdrop, box_corner}
-#import null3d::atmosphere::{PI, SkySettings, SkyWhole, sky_whole}
+#import null3d::atmosphere::{clear_sky, second_sun, sky_whole}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{CLOUD_OPAQUE, CloudField, CloudLight, cloud_march, cloud_start}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
 #import null3d::cloud_volume::{cloud_ray, cloud_stored}
 
-@group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> backdrop: Backdrop;
 
 struct CloudOut {
@@ -43,55 +40,24 @@ fn vs(@builtin(vertex_index) vertex: u32) -> CloudOut {
     return out;
 }
 
-/// The air's transmittance along the unit `direction`, as the sky's model gives it.
-fn through_air(direction: vec3f, whole: SkyWhole, settings: SkySettings) -> vec3f {
-    let zenith_cos = max(0.0, direction.y);
-    let zenith_angle = acos(zenith_cos);
-    let inverse =
-        1.0 / (zenith_cos + 0.15 * pow(93.885 - ((zenith_angle * 180.0) / PI), -1.253));
-    return exp(-(whole.beta_r * 8.4e-3 * inverse + whole.beta_m * 1.25e-3 * inverse));
-}
-
-/// The sky's own light where no cloud stands, before the intensity and the exposure, which the
-/// clouds take as their ambient light.
-fn clear_sky(direction: vec3f, whole: SkyWhole, settings: SkySettings) -> vec3f {
-    let zenith_cos = max(0.0, direction.y);
-    let zenith_angle = acos(zenith_cos);
-    let inverse =
-        1.0 / (zenith_cos + 0.15 * pow(93.885 - ((zenith_angle * 180.0) / PI), -1.253));
-    let s_r = 8.4e-3 * inverse;
-    let s_m = 1.25e-3 * inverse;
-    let fex = exp(-(whole.beta_r * s_r + whole.beta_m * s_m));
-    let cos_theta = dot(direction, whole.sun_direction);
-    let beta_r_theta = whole.beta_r * (0.05968310365946075 * (2.0 + 2.0 * cos_theta * cos_theta));
-    let g = settings.scattering.w;
-    let base = 1.0 - 2.0 * g * cos_theta + g * g;
-    let beta_m_theta = whole.beta_m * ((0.07957747154594767 * (1.0 - g * g)) / (base * sqrt(base)));
-    let scattered = whole.sun.x * ((beta_r_theta + beta_m_theta) / (whole.beta_r + whole.beta_m));
-    var lin = scattered * (1.0 - fex);
-    lin = lin * sqrt(lin);
-    lin *= mix(vec3f(1.0), sqrt(scattered * fex), whole.sun.y);
-    let night = vec3f(0.1) * fex;
-    return (lin + night) * 0.04 + vec3f(0.0, 0.0003, 0.00075);
-}
+/// How much more of the sky's light a cloud gathers from all round it than from the one direction
+/// that the ray looks in.
+const SKY_GATHERED: f32 = 2.1;
 
 /// The clouds toward the unit `direction`, as `cloud_march` gives them, for a march of `steps`
 /// that starts at `start` of a step, at a pixel of footprint `footprint`.
 fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> vec4f {
     let whole = sky_whole(backdrop.sun.xyz, backdrop.scattering);
-    let settings =
-        SkySettings(backdrop.sun, backdrop.scattering, backdrop.clouds, backdrop.cloud_place);
-    let through = through_air(direction, whole, settings);
-    let clear = clear_sky(direction, whole, settings);
+    let clear = clear_sky(direction, whole, backdrop.scattering.w, 0.0);
     // The sun's light reaches the clouds dimmed by the air along the view, as the flat layer's
     // light is, and its own brightness scales by how much daylight the sky holds.
-    let sun = vec3f(whole.sun.x * 0.0088) * through * max(whole.sun.z, 0.03);
+    let sun = vec3f(whole.sun.x * 0.0088) * clear.fex * max(whole.sun.z, 0.03);
     let light = CloudLight(
         whole.sun_direction,
         sun,
         -whole.sun_direction,
         vec3f(0.0),
-        clear * max(whole.sun.z, 0.03),
+        clear.color * SKY_GATHERED * max(whole.sun.z, 0.03),
         CLOUD_OPAQUE,
     );
     let field = CloudField(
@@ -101,31 +67,24 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
     return cloud_march(direction, light, field, steps, start, footprint);
 }
 
+/// The sky that the clouds draw over toward the unit `direction`, with the light of a second sun
+/// where the sky has one.
+fn sky_behind(direction: vec3f) -> vec3f {
+    let whole = sky_whole(backdrop.sun.xyz, backdrop.scattering);
+    var sky = clear_sky(direction, whole, backdrop.scattering.w, 0.0).color;
+    let second = backdrop.params.w;
+    if second > 0.0 {
+        let other = sky_whole(second_sun(backdrop.cloud_place), backdrop.scattering);
+        sky += second * clear_sky(direction, other, backdrop.scattering.w, 0.0).color;
+    }
+    return sky;
+}
+
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
 /// `cloud_march` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
     let scale = backdrop.params.x * frame.output.exposure;
-    // The clouds take the fog that the sky behind them takes, so they fade into the same haze.
-    let cloud = null3d::fog::fogged_cloud(
-        frame.fog,
-        clouds,
-        scale,
-        direction,
-        frame.camera_range.y,
-        frame.sun_direction.xyz,
-        frame.sun_color.xyz,
-    );
-    let color =
-        null3d::tonemap::finish(
-            cloud.rgb,
-            position,
-            frame.occlusion.y,
-            frame.output,
-            frame.target_size.xy,
-            frame.vignette,
-        );
-    // Blending adds the premultiplied light over the sky and keeps the rest of the sky.
-    return vec4f(color.rgb * cloud.a, cloud.a);
+    return cloud_over_sky(clouds, sky_behind(direction), scale, direction, position);
 }
 
 /// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held
