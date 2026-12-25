@@ -3192,8 +3192,12 @@ impl GpuDrivenRenderer {
             opaque::record_bundle(list, view, casters, meshes, targets, kind, 0, &|_| false)?;
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
+        // The scene's layout holds no blended object, which can still cast and take an outline.
+        let drawing = [&self.layout, &self.casters, &self.outlined];
+        let draws = |slot: usize| drawing.iter().any(|layout| layout.draws(slot));
+        let everything = upload_everything;
         self.layout
-            .upload_matrices(list, arena, input, parity, upload_everything, changed)?;
+            .upload_matrices(list, arena, input, parity, everything, draws, changed)?;
         self.layout
             .upload_row_values(list, input, parity, upload_everything || values_remade)?;
         self.layout.upload_object_ranges(list, arena)?;

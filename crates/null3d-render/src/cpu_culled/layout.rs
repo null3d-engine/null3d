@@ -780,7 +780,9 @@ impl Layout {
         );
         self.depthless = key_counts
             .iter()
-            .any(|&((pipeline, ..), _)| !pipeline.writes_depth());
+            .any(|&((pipeline, _, _, _, material, _), _)| {
+                !pipeline.writes_depth() && !settings.only_casts(material)
+            });
 
         // A caster's two pipelines draw into the cascades and into the tiles.
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| match drawn {

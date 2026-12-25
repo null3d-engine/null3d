@@ -754,30 +754,29 @@ fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
 }
 
 #[test]
-fn a_moved_surface_that_only_casts_shadows_takes_its_shadow_along() {
-    let mut world = shadowed(SUN);
-    let table = world.renderer.settings_mut().materials_mut();
-    let material = table
-        .create(Shading::Unlit, feature::ONLY_CASTS, [1.0; 4])
-        .unwrap()
-        + 1;
-    let object = world.objects[0];
-    let commands = [Command::set_material(object, material)];
-    world.scene.apply_commands(&commands, world.frame).unwrap();
-    world.record(true);
-    world.frame += 1;
-    world.scene.begin_frame(world.frame);
-    world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
-    world.record(false);
-    let slot = world.scene.resolve(object).unwrap();
-    // The scene's matrices, 48 bytes each: the write must cover the moved object's own.
-    let matrix = slot * 48;
-    assert!(
-        operands(&world.commands(), Op::WriteBuffer)
-            .iter()
-            .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
-        "the frame uploads the moved caster's matrix"
-    );
+fn a_moved_object_that_no_opaque_pass_draws_takes_its_shadow_along() {
+    for features in [feature::ONLY_CASTS, feature::BLEND] {
+        let mut world = shadowed(SUN);
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+        let object = world.objects[0];
+        let commands = [Command::set_material(object, material)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        world.frame += 1;
+        world.scene.begin_frame(world.frame);
+        world.scene.set_position(object, [0.0, 1.0, 0.0]).unwrap();
+        world.record(false);
+        let slot = world.scene.resolve(object).unwrap();
+        // The scene's matrices, 48 bytes each: the write must cover the moved object's own.
+        let matrix = slot * 48;
+        assert!(
+            operands(&world.commands(), Op::WriteBuffer)
+                .iter()
+                .any(|o| o[0] == 2 && o[1] <= matrix && matrix + 48 <= o[1] + o[3]),
+            "the frame uploads the moved caster's matrix: {features:#x}"
+        );
+    }
 }
 
 #[test]

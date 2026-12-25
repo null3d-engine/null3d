@@ -134,14 +134,19 @@ const _: () = assert!(
         && null3d_core::cells::CELL_SHIFT == null3d_gpu::drawlist::sizes::CELL_SHIFT
 );
 
-/// The part of scene rows `start..start + count` from the first to the last row whose bucket is
-/// not [`HIDDEN`], by each slot's bucket in `buckets`, or `None` when no row of it draws. A camera,
-/// a light or an empty group moves without anything to upload.
-pub(crate) fn drawn_rows(buckets: &[u32], start: u32, count: u32) -> Option<(u32, u32)> {
-    let end = start.saturating_add(count).min(buckets.len() as u32);
-    let draws = |slot: &u32| buckets[*slot as usize] != HIDDEN;
-    let first = (start..end).find(draws)?;
-    let last = (first..end).rev().find(draws)?;
+/// The part of scene rows `start..start + count` from the first to the last row that some view
+/// draws, as `draws` says of each slot below `slots`, or `None` when no row of it draws. A camera, a
+/// light or an empty group moves without anything to upload.
+pub(crate) fn drawn_rows(
+    draws: impl Fn(usize) -> bool,
+    slots: usize,
+    start: u32,
+    count: u32,
+) -> Option<(u32, u32)> {
+    let end = start.saturating_add(count).min(slots as u32);
+    let draws = |slot: &u32| draws(*slot as usize);
+    let first = (start..end).find(&draws)?;
+    let last = (first..end).rev().find(&draws)?;
     Some((first, last + 1 - first))
 }
 
@@ -2894,17 +2899,6 @@ impl SceneSettings {
         material
             .checked_sub(1)
             .is_some_and(|id| self.materials.only_casts(id))
-    }
-
-    /// True when a mesh with the material, both by engine id, only casts shadows at every level.
-    pub fn only_casts_at_every_level(&self, mesh: u32, material: u32) -> bool {
-        self.only_casts(material)
-            && self.levels().of(mesh).is_none_or(|set| {
-                (1..set.len()).all(|level| {
-                    let own = set.material(level);
-                    own == 0 || self.only_casts(own)
-                })
-            })
     }
 
     /// True when the material, by engine id, keeps its color as the display shows it.
@@ -6222,12 +6216,13 @@ mod tests {
 
     #[test]
     fn drawn_rows_trim_the_rows_that_draw_nowhere() {
-        let buckets = [HIDDEN, 3, HIDDEN, 4, HIDDEN, HIDDEN];
-        assert_eq!(drawn_rows(&buckets, 0, 6), Some((1, 3)));
-        assert_eq!(drawn_rows(&buckets, 2, 2), Some((3, 1)));
-        assert_eq!(drawn_rows(&buckets, 4, 2), None);
-        assert_eq!(drawn_rows(&buckets, 5, 9), None);
-        assert_eq!(drawn_rows(&buckets, 1, 0), None);
+        let drawn = [false, true, false, true, false, false];
+        let rows = |start, count| drawn_rows(|slot| drawn[slot], drawn.len(), start, count);
+        assert_eq!(rows(0, 6), Some((1, 3)));
+        assert_eq!(rows(2, 2), Some((3, 1)));
+        assert_eq!(rows(4, 2), None);
+        assert_eq!(rows(5, 9), None);
+        assert_eq!(rows(1, 0), None);
     }
 
     #[test]
