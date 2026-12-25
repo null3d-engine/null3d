@@ -177,6 +177,7 @@ A layer in `terrainMaps` is a name or a set of maps:
 
 - `'grass'`, `'soil'`, `'rock'`, `'snow'` and `'sand'` are made in code from the seed.
 - Maps of your own take `color`, and optionally `height`, `normal` and `occlusionRoughness`. Each is an `ImageBitmap`, or RGBA bytes of `size` × `size` texels. The color's alpha holds the height unless `height` gives one, and `occlusionRoughness` holds occlusion in red and roughness in green, as glTF packs them.
+- The occlusion also keeps the sun and the lamps [out of the ground's cracks](materials.md#cracks-in-direct-light), always at full strength. Pack it so that open ground is near white and only cracks are dark. A map that is dark all over takes light from the whole ground.
 - Load images with `assets.loadImageBitmap`, and pass `colorSpace: 'linear'` for every map but the color. It puts an image's top row last, which is the order that normal maps from glTF and OpenGL tools need: their green points to the image's top.
 - A plain `createImageBitmap` multiplies the color by the alpha, so an image with its height in alpha draws black in its hollows. Pass it `premultiplyAlpha: 'none'`, or use `assets.loadImageBitmap`, which keeps the color.
 - Bytes start with the row at v = 0, and the green of a normal then points toward the later rows. Texels in glTF's own order start with the top row, so turn the rows over first.

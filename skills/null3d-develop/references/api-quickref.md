@@ -436,6 +436,7 @@ const brick = materials.standard({   // setMaps changes the maps later; the mesh
   map: color,                        // sRGB texture; multiplies color (its alpha multiplies opacity)
   metalnessRoughnessMap: orm,        // linear: roughness in G, metalness in B, as glTF packs them
   aoMap: orm, aoMapIntensity: 1,     // linear: occlusion in R darkens ambient light
+  aoMapDirectIntensity: 1,           // 0 to 1, default 0: the map also shades direct light in cracks; 1 for scanned stone, wood and ground
   normalMap: normals, normalScale: [1, 1],   // linear, tangent space
   // bumpMap: heights, bumpScale: 1,          // linear; a normalMap wins over it
   // displacementMap: heights,                // linear; moves vertices along their normals,

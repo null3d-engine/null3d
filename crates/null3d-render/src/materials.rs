@@ -769,6 +769,9 @@ pub mod param {
     /// intensity, which [`LIGHT_MAP_INTENSITY`] multiplies: one float. The debug views compare a
     /// texel with the black threshold at this scale, as the pixel probe does.
     pub const LIGHT_MAP_BAKE_SCALE: usize = 76;
+    /// How much the occlusion map also shades direct light, from 0 to 1. It shares the light map
+    /// scale's vec4f, which the shaders read only where an occlusion map draws.
+    pub const OCCLUSION_DIRECT: usize = 77;
     /// The first of the transforms that the row keeps apart from the base color map's: the row that
     /// gives u, 3 floats, then the row that gives v, 3 floats, and two spares that keep each pair on
     /// a texel boundary, for each map row slot from [`MapSlot::MetalRough`](super::MapSlot::MetalRough)
@@ -819,6 +822,7 @@ pub mod param {
             | METALNESS
             | ROUGHNESS
             | OCCLUSION_STRENGTH
+            | OCCLUSION_DIRECT
             | LIGHT_MAP_INTENSITY
             | LIGHT_MAP_MIN_RADIANCE
             | ALPHA_COVERAGE_SHIFT
@@ -2625,6 +2629,8 @@ mod tests {
             &[1.0; 2]
         );
         assert_eq!(row[param::OCCLUSION_STRENGTH], 1.0);
+        // An occlusion map leaves direct light whole, as glTF has it.
+        assert_eq!(row[param::OCCLUSION_DIRECT], 0.0);
         assert_eq!(row[param::LIGHT_MAP_INTENSITY], 1.0);
         // A light map with no least radiance draws every texel as the file holds it.
         assert_eq!(row[param::LIGHT_MAP_MIN_RADIANCE], 0.0);
@@ -2683,6 +2689,7 @@ mod tests {
             (param::ROUGHNESS, 1),
             (param::NORMAL_SCALE, 2),
             (param::OCCLUSION_STRENGTH, 1),
+            (param::OCCLUSION_DIRECT, 1),
             (param::LIGHT_MAP_INTENSITY, 1),
             (param::FLAGS, 1),
             (param::EMISSIVE_INTENSITY, 1),
