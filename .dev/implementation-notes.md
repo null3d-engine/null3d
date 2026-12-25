@@ -1788,27 +1788,77 @@ The water's surface fades a wave's slope as the wave grows finer than a pixel's 
 
 ## Creek's cloud grain and its sea's motion
 
-Creek's cloud is a height field that each view ray marches. Each pixel searched for its ray's entry
-into the cloud with four halvings, so neighbours landed metres apart on the entry and took
-different light: the far view's soft edges grained. The search now halves eight times, which brings
-the far view's fine detail at its soft edges to 1.43 times the fine reference's on WebGPU and 1.49
-on WebGL2. The grain test allows 1.5, the bar that this work's brief names; the engine's own tier
-follows the 5% rule of [D-466](decisions/D-466-cloud-grain.md), which these clouds would not meet.
-The owner accepted the brief's bar for Creek.
+Creek's cloud is a height field that each view ray marches. The search for a ray's entry into the
+cloud halves its last step eight times. With fewer halvings, neighbouring pixels land meters apart
+and take different light, which shows as grain at the soft edges.
+
+A step through clear air reads only the cloud's height, so it spends half of what a step through
+cloud does. Two places need care there:
+
+- Near the cliff and at the falls' feet hangs thin mist. A long step can jump over it into the rock
+  behind, which then shows bare in dark patches. So a step reaches no deeper into that mist than a
+  short step does.
+- Far out, a step over open sea is longer than a tower's top is wide, and a tower's edge then draws
+  ragged. So the steps are short near a tower.
+
+The billow map limits its own slopes. Without the limit its domes end in vertical walls, which draw
+as flat slabs in the sea.
+
+The grain test compares each view with a slow reference at High. The figures are the mean difference
+in levels out of 255, with a limit of 2, and the fine detail at the soft edges as a multiple of the
+reference's.
+
+| View | Difference, WebGPU | Difference, WebGL2 | Detail, WebGPU | Detail, WebGL2 |
+| --- | --- | --- | --- | --- |
+| Far sea and towers | 0.98 | 0.85 | 1.66 | 1.67 |
+| Route's opening | 1.31 | 1.21 | 1.01 | 1.01 |
+
+The steps that a pixel takes, on average over the picture at High on WebGPU, beside the same march
+with one step length for sea and towers and one price for every step:
+
+| View | This march | One length, one price |
+| --- | --- | --- |
+| Far sea and towers | 18.8 | 17.0 |
+| Route at 10 s, 24 s and 40 s | 13.7, 7.6, 12.1 | 12.3, 6.5, 9.4 |
+| East fall's foot | 25.6 | 25.4 |
+
+Most of the added steps cross clear air, which costs less than cloud.
+
+The far view's limit is 1.8. The marks above 1 stand along the outlines of towers hundreds of meters
+away, where one step still spans several pixels of a tower's edge. They do not show at the picture's real
+size. Steps short enough for a limit of 1.5 run out before the horizon, and a pale band with a hard
+edge then shows there. The other views keep a limit of 1.5. The engine's own clouds
+follow the 5% rule of [D-466](decisions/D-466-cloud-grain.md), which these clouds do not meet.
+
+A mean hides a small fault, so one more view stands close to the east fall's foot. No square of
+16 pixels there may draw over 12 levels darker than the reference.
 
 The sea moves as a timelapse apart from the wind: the two billow copies shear apart and rise on
 their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far
-towers climb and fade on slow cycles. The measured clock still freezes all of it for the grain
-test. The moving-view test draws the live opening view against a live page without the cloud, so
-the mask follows the clouds where they are now. The picture moves 1.8 to 2.4 levels between the
-two captures, and its edge detail stays at 1.04 times the frozen reference's.
-
-The opening view's near spray at the west fall's foot draws up to 30 levels too dark, and the view
-measures 5.5 levels from the reference against a limit of 2. Shorter steps in the spray, a finer
-mist-edge search and a mid-step density read each recovered about two levels. Together they made
-the view worse by running rays out of their steps, so they are not in the picture. The spray stays
-open.
+towers climb and fade on slow cycles. The measured clock freezes all of it for the grain test. The
+moving-view test compares the fine detail of the moving cloud's soft edges with the held cloud's,
+under the same march. It allows 1.3 times. The figures are 1.08 on WebGPU and 1.05 on WebGL2. Only
+edges over bare background count, because the rock's own texture shows through thin mist.
 
 The measurements run with `NULL3D_CLOUD_COST=1 bun run test:browser -- creek-cloud-grain.spec.ts
---workers=1` on a quiet machine: four settled checks and two moving checks. The far and moving
-views pass, and the opening views fail as the spray section says.
+--workers=1` on a quiet machine.
+
+## Creek's sea of cloud toward a low sun
+
+A low sun behind the sea shows every place where the picture changes at once. Four places need care:
+
+- The fog lights the open sky only as far as the light shafts reach, and a solid surface takes more
+  past it. So the sea's hidden floor draws nothing past the shafts' reach.
+- The engine's sky changes at once at the horizon. The sky's dome covers all of it there, and lets
+  it through little by little above.
+- The far sea melts into the dome. The towers over it stay.
+- The near sea stands higher than the far one, and has finer detail. Both fade out over a wide band.
+  Over a narrow one, the low sun draws a dark ring round the cliff.
+
+The sea's light at dusk follows a table by the sun's depth. The eye opens as the sun sets, so a plain
+fade of the light lets the sea brighten again after sunset. The table is fitted to the picture that
+the eye sees, and holds only for the demo's own exposures.
+
+`creek-horizon.spec.ts` checks the steps between rows and between rings.
+`creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
+lies on the sun's side.

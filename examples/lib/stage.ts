@@ -289,6 +289,11 @@ export interface StageOptions {
 	 */
 	clouds?: CloudLayers;
 	/**
+	 * The time in seconds at which the sky's clouds hold still, so a measurement can compare two
+	 * pictures of one sky. Left out, they drift with the scene's time.
+	 */
+	cloudClock?: number;
+	/**
 	 * A factor on each channel of the fog's color while the sun stands high, such as a cool tint that
 	 * keeps the haze blue on a clear day. It fades out as the sun sinks, so the low sun colors the
 	 * haze alone. The default is none.
@@ -831,7 +836,7 @@ export function createMoods(
 
 	/** Writes the eased values into the scene, leaving out each part that is off. */
 	const apply = (): void => {
-		clouds.time = time.now;
+		clouds.time = options.cloudClock ?? time.now;
 		const air = look.background.atmosphere;
 		air.sunIntensity = current.sunLight;
 		air.moonIntensity = current.moonLight;

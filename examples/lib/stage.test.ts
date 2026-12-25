@@ -83,6 +83,7 @@ function staged(
 		time: { now: 0 },
 		engine: { settleAfter: (work: Promise<unknown>) => last.settles.push(work) },
 	};
+	const { time } = context;
 	const stage = createMoods(
 		context as never,
 		sun as never,
@@ -100,7 +101,7 @@ function staged(
 	const frames = (count: number) => {
 		for (let k = 0; k < count; k++) stage.update(1 / 60);
 	};
-	return { stage, last, frames };
+	return { stage, last, frames, time };
 }
 
 const MOODS: readonly Mood[] = ['Night', 'Auto', 'Midday', 'Studio', 'Dawn'];
@@ -122,6 +123,19 @@ test('a part that is off stays off through later frames and every mood', () => {
 			}
 			if (part === 'fog') expect(last.fog).toBeNull();
 		}
+	}
+});
+
+test("the sky's clouds drift with the scene's time, or hold at the clock of a measurement", () => {
+	for (const [cloudClock, wanted] of [
+		[undefined, 40],
+		[8, 8],
+	] as const) {
+		const { last, frames, time } = staged(cloudClock === undefined ? {} : { cloudClock });
+		time.now = 40;
+		frames(1);
+		const { atmosphere } = last.background as { atmosphere: { time: number } };
+		expect(atmosphere.time).toBe(wanted);
 	}
 });
 

@@ -1,0 +1,139 @@
+// Creek's sea of cloud toward a low sun, on the three GPU paths. The light shafts, the sea's hidden
+// floor, the far sea and the sky must meet without a line: neither where the floor ends nor at the
+// horizon may the picture's brightness step from one row to the next. Seen from straight above, no
+// ring may show round the cliff, where the near sea's own detail ends.
+import { expect, type Page, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+test.describe.configure({ mode: 'parallel' });
+
+const SKETCH = '/tests/pages/sketches/creek-horizon-sketch.ts';
+const [WIDTH, HEIGHT] = [1280, 720];
+/** The columns, side by side, whose middle step counts, so no single billow or the sun's disc does. */
+const COLUMNS = 16;
+/** The rows between two that are compared: a line may lie across two rows. */
+const APART = 2;
+/** The most levels of 255 by which the brightness of two such rows may differ. */
+const STEP = 3;
+
+/** The brightness of the pixel that starts at a byte, in levels of 255. */
+const luminance = (pixels: Buffer, at: number): number =>
+	0.2126 * (pixels[at] ?? 0) + 0.7152 * (pixels[at + 1] ?? 0) + 0.0722 * (pixels[at + 2] ?? 0);
+
+/** The largest step in the picture between two rows close together, in levels, and its row. */
+function largestStep(pixels: Buffer, width: number, height: number): { step: number; row: number } {
+	const band = Math.floor(width / COLUMNS);
+	const rowOf = (y: number) =>
+		Array.from({ length: COLUMNS }, (_, column) => {
+			let sum = 0;
+			for (let x = column * band; x < (column + 1) * band; x++) {
+				sum += luminance(pixels, 4 * (y * width + x));
+			}
+			return sum / band;
+		});
+	let largest = { step: 0, row: 0 };
+	const rows = Array.from({ length: height }, (_, y) => rowOf(y));
+	for (let y = APART; y < height; y++) {
+		const above = rows[y - APART] ?? [];
+		const steps = (rows[y] ?? []).map((level, k) => level - (above[k] ?? 0)).sort((a, b) => a - b);
+		const step = Math.abs(((steps[COLUMNS / 2 - 1] ?? 0) + (steps[COLUMNS / 2] ?? 0)) / 2);
+		if (step > largest.step) largest = { step, row: y };
+	}
+	return largest;
+}
+
+/** The least mean difference, in levels, between the sea's pixels a few columns apart. */
+const BILLOWS = 0.5;
+/** The columns between two such pixels. */
+const BESIDE = 24;
+
+/** How much the picture's brightness changes along its lower rows, in levels: the sea's billows. */
+function billows(pixels: Buffer, width: number, height: number): number {
+	let sum = 0;
+	let count = 0;
+	for (let y = Math.round(height * 0.7); y < height; y++)
+		for (let x = BESIDE; x < width; x++, count++) {
+			const at = 4 * (y * width + x);
+			sum += Math.abs(luminance(pixels, at) - luminance(pixels, at - 4 * BESIDE));
+		}
+	return sum / count;
+}
+
+/**
+ * The rings that the view from above compares, by their distance from the cliff's middle and their
+ * width, in pixels: a band round the edge of the disc where the near sea stands higher. Farther in,
+ * the rings are short, so single billows would move their means.
+ */
+const RINGS = { from: 190, to: 282, wide: 4 };
+/** The most levels by which a ring's mean brightness may differ from the next ring's. */
+const RING_STEP = 2;
+
+interface Frame {
+	error?: string;
+	width: number;
+	height: number;
+	pixels: string;
+}
+
+/** The low sun's scene as one GPU path draws it. */
+async function draw(page: Page, tier: string, query: string): Promise<Frame & { data: Buffer }> {
+	const sketch = encodeURIComponent(SKETCH + query).replaceAll('%2F', '/');
+	await page.goto(
+		`/tests/pages/image.html?gpu=${tier}&hold=0.25&preset=high&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`,
+	);
+	const frame = await pageResult<Frame>(page, 200_000);
+	expect(frame.error).toBeUndefined();
+	const data = Buffer.from(frame.pixels, 'base64');
+	const relief = billows(data, frame.width, frame.height);
+	console.log(`HORIZON ${tier} ${query}: billows ${relief.toFixed(2)}`);
+	expect(relief, 'the sea of cloud is in the picture').toBeGreaterThan(BILLOWS);
+	return { ...frame, data };
+}
+
+/** The largest step between two neighboring rings round the picture's middle, in levels. */
+function largestRing(pixels: Buffer, width: number, height: number): { step: number; at: number } {
+	const count = Math.floor((RINGS.to - RINGS.from) / RINGS.wide);
+	const sums = new Float64Array(count);
+	const counts = new Float64Array(count);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const ring = Math.floor(
+				(Math.hypot(x - width / 2, y - height / 2) - RINGS.from) / RINGS.wide,
+			);
+			if (ring < 0 || ring >= count) continue;
+			sums[ring] = (sums[ring] ?? 0) + luminance(pixels, 4 * (y * width + x));
+			counts[ring] = (counts[ring] ?? 0) + 1;
+		}
+	let largest = { step: 0, at: 0 };
+	for (let k = 1; k < count; k++) {
+		const step = Math.abs(
+			(sums[k] ?? 0) / (counts[k] ?? 1) - (sums[k - 1] ?? 0) / (counts[k - 1] ?? 1),
+		);
+		if (step > largest.step) largest = { step, at: RINGS.from + k * RINGS.wide };
+	}
+	return largest;
+}
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	for (const [name, query] of [
+		['evening', '?hour=17.8'],
+		['morning', '?hour=6.2'],
+		['evening, with half the slices of the shafts', '?hour=17.8&slices=32'],
+	] as const)
+		test(`${tier}: no line crosses the sea toward a low sun: ${name}`, async ({ page }) => {
+			test.setTimeout(240_000);
+			const { data, width, height } = await draw(page, tier, query);
+			const { step, row } = largestStep(data, width, height);
+			console.log(`HORIZON ${tier} ${query}: largest step ${step.toFixed(2)} at row ${row}`);
+			expect.soft(step, `the step at row ${row}`).toBeLessThan(STEP);
+		});
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	for (const hour of [17.2, 17.8])
+		test(`${tier}: no ring shows round the cliff from above at ${hour} h`, async ({ page }) => {
+			test.setTimeout(240_000);
+			const { data, width, height } = await draw(page, tier, `?above&hour=${hour}`);
+			const { step, at } = largestRing(data, width, height);
+			console.log(`HORIZON ${tier} above ${hour}: largest ring ${step.toFixed(2)} at ${at} pixels`);
+			expect.soft(step, `the step ${at} pixels from the middle`).toBeLessThan(RING_STEP);
+		});
