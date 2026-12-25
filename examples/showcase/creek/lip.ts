@@ -178,7 +178,7 @@ function gridNormals(positions: Float32Array, columns: number, rows: number): Fl
 	return normals;
 }
 
-/** Stands the rock of both lips. It wears the cliff's own rock, wet through. */
+/** Stands the rock of both lips. It wears the cliff's own rock, wet at the water. */
 export function createLips({ scene, geometry, materials }: SketchContext, scans: Scans): void {
 	const material = mossyRock(materials, scans, {
 		rockTile: 1.8,
@@ -186,6 +186,10 @@ export function createLips({ scene, geometry, materials }: SketchContext, scans:
 		cracks: 0.7,
 		wet: 0.9,
 		growth: 0,
+		// The rock leaves the bed at a slant, so the bed's gravel runs up it and thins out toward the edge.
+		foot: 0.12,
+		drowned: 1,
+		splash: 4,
 	});
 	for (const lip of [LIPS.west, LIPS.east]) {
 		const mesh = geometry.fromArrays({ ...lipLedge(lip), levels: false });

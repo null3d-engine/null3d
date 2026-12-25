@@ -454,13 +454,24 @@ export interface LooseStone {
 	readonly rest: Quat;
 }
 
+/**
+ * The gravel that gathers where the bed meets the rock of each lip: one of how many pebbles lies there,
+ * and the meters back from the lip between which it lies, thickest in the middle.
+ */
+const LIP_GRAVEL = { every: 15, from: 0.4, to: 2.8 } as const;
+
 /** The pebbles on the bed and the shore, all inside the rim. */
 export function pebblePlaces(count: number): LooseStone[] {
-	const next = random(47);
+	const bed = random(47);
+	const gravel = random(48);
 	const places: LooseStone[] = [];
 	while (places.length < count) {
-		const x = LIPS.west + 1 + (LIPS.east - LIPS.west - 2) * next();
-		const z = streamZ(x) + (next() * 2 - 1) * 1.3 * streamHalf(x);
+		const atLip = places.length % LIP_GRAVEL.every === 0;
+		const next = atLip ? gravel : bed;
+		const back = math.lerp(LIP_GRAVEL.from, LIP_GRAVEL.to, (gravel() + gravel()) / 2);
+		const lip = gravel() < 0.5 ? LIPS.west + back : LIPS.east - back;
+		const x = atLip ? lip : LIPS.west + 1 + (LIPS.east - LIPS.west - 2) * next();
+		const z = streamZ(x) + (next() * 2 - 1) * (atLip ? 1 : 1.3) * streamHalf(x);
 		const size = 0.04 + 0.11 * next() ** 2;
 		const turn = next() * Math.PI * 2;
 		if (fromStream(x, z) > 1.25 || !insideRim(x, z, size + 0.1)) continue;
