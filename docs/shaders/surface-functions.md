@@ -334,7 +334,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
 - 0 leaves direct light whole, and 1 gives the full shade. [Cracks in direct light](../api/materials.md#cracks-in-direct-light) says how much light a crack keeps, and what a map needs.
 - It dims the sun, every lamp, and the `irradiance` that a material's own `lobe` gets.
-- The engine compiles it into the material's builds alone, where its WGSL names the field. A material that does not name it pays nothing, and its builds stay as they were.
+- The engine compiles the field into the material's builds alone, where its WGSL names it. Every lit shader holds the rule for the shade itself, which adds about 1% to the size of its file.
 
 ## A material's own lobe
 
