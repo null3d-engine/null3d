@@ -23,6 +23,17 @@ use crate::pipelines::{DrawKey, PipelineCache};
 /// the builder's own.
 pub(crate) type BucketKey = (DrawKey, u32, u32, u32, u32, u32);
 
+/// Sorts a table of bucket keys and their values by key. Every such table sorts through this one
+/// function, so the core holds a single copy of the sort.
+pub(crate) fn sort_by_bucket(table: &mut [(BucketKey, u32)]) {
+    table.sort_unstable_by_key(|&(key, _)| key);
+}
+
+/// The place of `key` in a table that [`sort_by_bucket`] sorted, as a binary search gives it.
+pub(crate) fn bucket_place(table: &[(BucketKey, u32)], key: &BucketKey) -> Result<usize, usize> {
+    table.binary_search_by_key(key, |&(k, _)| k)
+}
+
 /// The most levels a mesh has, its base mesh included.
 pub const MAX_LEVELS: usize = 16;
 
@@ -461,7 +472,7 @@ pub(crate) fn expand_level_keys(
     if keys.len() == original {
         return;
     }
-    keys.sort_unstable_by_key(|&(key, _)| key);
+    sort_by_bucket(keys);
     keys.dedup_by(|next, kept| {
         let same = next.0 == kept.0;
         if same {
@@ -614,7 +625,7 @@ pub(crate) fn links_of(
         };
     }
     let find = |key: Option<BucketKey>| {
-        key.and_then(|key| keys.binary_search_by_key(&key, |&(k, _)| k).ok())
+        key.and_then(|key| bucket_place(keys, &key).ok())
             .map(|place| place as u32)
     };
     let set = levels.of(base).filter(|_| level > 0 || eligible(&key));

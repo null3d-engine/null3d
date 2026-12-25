@@ -1,5 +1,6 @@
 // The draws that make a reflection probe's map from its six capture views (D-149), as both
-// backends run them: `gather` copies each view's image into its layer of the chain, `half` makes
+// backends run them: `gather` copies each view's image into its layer of the chain, decoding the
+// light that a capture view on the 8-bit path stored encoded (D-499), `half` makes
 // the chain's smaller levels (on WebGPU; WebGL2's own mip filter makes them), and `prefilter` fills
 // each level of the probe's octahedral map for its roughness. The sizes of a probe's maps never
 // change between filters, so each draw's uniform values are the same in every filter, and a
@@ -16,8 +17,12 @@ const MOST_SAMPLES = 1024;
 
 /** A probe filter's draws, by place in its block of uniform values. */
 export interface ProbeSteps {
-	/** The place of the draw that copies a view's image, which every face shares. */
-	readonly gather: number;
+	/**
+	 * The place of the draw that copies a view's image, which every face shares, for the way the
+	 * image holds its light, as the draw list's `ProbeFilter` command says: 0 as it is, 1 encoded
+	 * by a capture view on the 8-bit path, 2 encoded and in the sRGB code.
+	 */
+	gather(encoded: number): number;
 	/** The place of the draw that makes level `level` of layer `layer` of the chain. */
 	half(layer: number, level: number): number;
 	/** The place of the draw that fills level `level` of the probe's map. */
@@ -42,18 +47,29 @@ export function probeSteps(
 ): ProbeSteps {
 	const chainLevels = Math.log2(chainSize) + 1;
 	const halves = 6 * (chainLevels - 1);
-	const count = 1 + halves + levels;
+	const gathers = 3;
+	const count = gathers + halves + levels;
 	const values = new ArrayBuffer(count * stride);
 	const words = new Uint32Array(values);
 	const floats = new Float32Array(values);
-	const write = (place: number, layer: number, samples: number, out: number, roughness: number) => {
+	const write = (
+		place: number,
+		layer: number,
+		samples: number,
+		out: number,
+		roughness: number,
+		encoded = 0,
+	) => {
 		const at = (place * stride) / 4;
 		words.set([layer, samples, chainSize, out], at);
 		floats[at + 4] = roughness;
+		words[at + 5] = encoded;
 	};
-	const half = (layer: number, level: number) => 1 + layer * (chainLevels - 1) + level - 1;
-	const prefilter = (level: number) => 1 + halves + level;
-	write(0, 0, 0, chainSize, 0);
+	const gather = (encoded: number) => Math.min(encoded, gathers - 1);
+	const half = (layer: number, level: number) => gathers + layer * (chainLevels - 1) + level - 1;
+	const prefilter = (level: number) => gathers + halves + level;
+	for (let encoded = 0; encoded < gathers; encoded++)
+		write(gather(encoded), 0, 0, chainSize, 0, encoded);
 	for (let layer = 0; layer < 6; layer++)
 		for (let level = 1; level < chainLevels; level++)
 			write(half(layer, level), layer, 0, chainSize >> level, 0);
@@ -62,5 +78,5 @@ export function probeSteps(
 		const samples = level === 0 ? 0 : Math.min(FIRST_SAMPLES << (level - 1), MOST_SAMPLES);
 		write(prefilter(level), 0, samples, size >> level, roughness);
 	}
-	return { gather: 0, half, prefilter, count, values };
+	return { gather, half, prefilter, count, values };
 }

@@ -85,6 +85,43 @@ The two times that pace the measures again, and the two steps of a light's place
 
 The threshold does not rise for cut-outs, though FXAA turns alpha to coverage into a plain alpha test in compatibility mode. The grass's 22% of visible light outweighs the 2.8% of edge pixels that the plain test costs.
 
+### Masked and fading surfaces in the measure
+
+The measure reads the depth copy, which holds only what the depth prepass draws. The masked surfaces of the standard and basic materials stayed out of the prepass, and so did their levels of detail while they faded. A scene of them measured no light because its surfaces were absent, so the verdict kept MSAA where the bounce light showed.
+
+Now these surfaces join the prepass on every GPU path. Their prepass draws with the mask entry of their own shading build, so it drops the same fragments as their shading does. The table holds pictures of the fading-level scene at 480 by 270 in compatibility mode, where a cell is one texel of the measure's grid:
+
+| Scene | Old rule | New rule |
+| --- | --- | --- |
+| Plain levels, cells in the depth copy | 1,674 | 3,062 |
+| Masked levels, cells in the depth copy | 0 | 3,062 |
+| Masked levels, cells the light can change | 0 | 538 |
+| Masked levels, smoothing that the verdict chooses where MSAA is asked | MSAA | FXAA |
+| Masked levels with FXAA, pixels that change when the screen's light is left out | 0 of 129,600 | 1,037 (0.80%), largest 26 levels |
+| Masked levels on WebGPU, pixels that change when the screen's light is left out | 0 of 129,600 | 871 (0.67%), largest 6 levels |
+
+The masked scene with every level shown whole holds 3,021 cells. So the fading scenes hold the share of the screen that their surfaces cover. With the old rule planted again, two unit tests and two depth prepass tests fail, and the masked scene measures 0 again.
+
+WebGL2 has no bounce light verdict. But its ambient occlusion, contact shadows, bounce light and screen-space reflections read the prepass depth. Every preset there draws the prepass, except on the lowest quality tier. So masked and fading surfaces join WebGL2's prepass too: the cut needs depth and the alpha test, and no color.
+
+A masked custom material that reads the scene's depth stays out of WebGL2's prepass, because the prepass draws before the depth copy exists. A masked custom material whose shader does not name its mask stays out on both paths.
+
+Masked standard surfaces with a displacement map and parallax join as well. The mask entry runs the shading's own vertex shader, the same height-offset reads and the same alpha test, so the two cannot disagree. The shading after the prepass draws only at its depth where the cut keeps a fragment whole, so a pixel where they disagreed would show.
+
+The `relief-mask` picture test draws a parallax card at a grazing view with the prepass on and off, against one reference. Its screen effects are off, so the prepass draws only where the test asks for it.
+
+The prepass leaves 0 of its 129,600 pixels changed on each path.
+
+To prove the test, the prepass's build was planted without the parallax shift on both backends. Then 9,230 pixels (7.1%) changed between the prepass on and off on each path, by up to 186 levels.
+
+The mask entry belongs to the build that shades the pair, so the prepass adds no shader build. The builds follow the scene's content, as the shading builds do.
+
+The prepass draws these surfaces once more, and the opaque pass then shades only their nearest layer. The cost was timed on the M3 Max in Chrome with no frame cap. The forest demo, whose leaf cards are masked standard surfaces, and Creek ran at Low and Medium on WebGPU and in compatibility mode. Each ran three rounds of the old rule against the new.
+
+The opaque pass, which holds the prepass, takes 2.6 to 12.5 ms on those pages. The GPU's clock moved the passes that the change does not touch, the shadow cascades and bloom, by up to 25% between runs. So each round is corrected by them. Corrected, the opaque pass moved by -0.27 to +0.13 ms, with no sign that holds across rounds.
+
+The rounds whose untouched passes match within 5% moved the opaque pass by -0.19 to +0.17 ms uncorrected. The verdict chose the same anti-aliasing in both builds on every page.
+
 ### What else moves compatibility mode to HDR color
 
 The 8-bit path tone maps each color in the scene's shaders and stores the color for the display. That is exact for a surface that writes its pixel once. A pass that mixes pixels, or reads the picture back, then works on display colors in place of light.
@@ -149,6 +186,33 @@ Every screen effect draws on one screen grid, at the largest scale that any of t
 
 A cloud Galaxy S25 (Adreno 830) timed it on core WebGPU, on S1's polished floor at High with the governor off. Three rounds at each scale ran alternately, and each round reports the median GPU time of the whole frame. A quarter took 24.77, 24.77 and 24.84 ms (mean 24.79). Half took 25.53, 25.40 and 25.30 ms (mean 25.41). The quarter saves 0.62 ms a frame, 2.4 per cent, and no round of one scale overlaps a round of the other. The display ran at 30 Hz, so frames a second say nothing here. Each reflection pass alone takes less than the timer's step of about 0.07 ms, so only the whole frame shows the saving. A run on a Mac with an Apple GPU was void: other programs took most of the GPU's time.
 
+### Reflection probes on the 8-bit path
+
+A reflection probe captures its six faces in views that share the camera's pipelines. On the 8-bit path those pipelines tone map, encode and dither in the shader, so each face held display color. The probe's filter blurred that display color as if it were light, and the surface that reflected the probe tone mapped it a second time. With bounce light off on both sides, the four probe scenes and the capture test drew the floor and ceiling darker in compatibility mode than on core WebGPU: 37 to 42 per cent of the pixels away from edges were 25 or more levels off. A port of the punchy tone curve gives the yellow wall (199, 160, 25) once and (171, 129, 0) twice, and compatibility mode drew (171, 129, 0). A white wall gives 186 once and 151 twice; core WebGPU drew 186 and compatibility mode 151 to 152.
+
+A capture view on the 8-bit path now stores its exposed light as log2(1 + 16x) / 20 in each channel, with the sRGB code and the dither on top, and clears to its background the same way. The filter's first step decodes it, x = (2^(20e) - 1) / 16, held to the scene shaders' light limit, before any blur. One word of the filter's command says how the faces hold light: as they are on HDR color, encoded in sRGB textures where a copy fills each view's target (WebGPU), or encoded under the sRGB code with no sampler to decode it (WebGL2, whose views draw straight into 8-bit targets).
+
+The logarithm spreads the 8-bit codes evenly over the light's stops up to 65,472, the most light that the scene shaders give, and the sRGB code on top gives dark light finer codes. Neighbouring codes lie 6 per cent apart at a light of 0.01, 4 to 5 per cent apart from 0.1 to 1, and 13 per cent apart at the top. A first form, x / (1 + x), kept the dark codes as fine but gave every light above about 110 one of its top two codes and decoded the top code to 999, so a bright lamp reflected wrong. In the probe room with a rough floor and a small lamp, compatibility mode against core WebGPU at Medium:
+
+| Lamp's light | Blocks moved, x / (1 + x) | Blocks moved, logarithm | Floor's mean, logarithm against HDR |
+| --- | --- | --- | --- |
+| 50 | 0.3% | 0.3% | -0.4 levels |
+| 500 | 49% | 0.3% | -1.1 levels |
+| 5,000 | 76% | 0.5% | -1.3 levels |
+
+With the logarithm no pixel away from an edge is 25 or more levels off at any lamp, and the four probe scenes and the capture test match core WebGPU with no such pixel and no 4 x 4 block moved. The decode's limit matters: the top code decodes to 65,535, past the largest 16-bit float, 65,504. A lamp past the scene shaders' limit fills the top code with the dither, and SwiftShader then holds infinity in the filter's chain, which turns 95.6 per cent of the room black at a lamp of 100,000. A Mac's GPU writes such a value as the largest float, so it draws the room alike either way, and only a software-GPU run of the probe spec sees the limit go. MSAA's resolve and the filter average stored codes, not light, so a pixel at a lamp's edge decodes darker than the average of its samples' light, but always between their lights. A unit test holds that.
+
+Glass reads the camera's copy of the opaque scene, which holds display color on the 8-bit path, but only the camera's view binds it: every other view, a capture view among them, binds a blank copy. In a capture the light from behind is none on both paths, so the 8-bit path's sum after the tone curve gives what HDR color's gives. With that sum swapped for one that adds the camera's copy, by a rewrite of the built shaders on their way to the page (8 WebGPU and 24 WebGL2 rewrites), a glass ball that only the probe captures drew byte for byte alike. Capture views draw no decals on any path. A half see-through ball that only the probe captures differs from core WebGPU's in 1.3 per cent of 4 x 4 blocks on the 8-bit path, 0.44 per cent of pixels away from edges by 25 or more levels, since the blend there mixes stored values, as the camera's blend on such a page mixes display colors.
+
+### Bloom scenes under FXAA
+
+Compared with core WebGPU at its default MSAA, compatibility mode's HDR pictures of `lens-grade`, `lens-sharpen` and `lens-vignette` moved 60 to 67 per cent of 4 x 4 blocks, and `hdr-limit-bloom` and `hdr-limit-nan-bloom` drew a narrower, weaker glow around the sphere. None of it is a fault of bloom or of the mode. Core WebGPU drawn at `antialias=fxaa` draws all five byte for byte as compatibility mode does, and compatibility mode started on HDR color draws them as it does after its move from the 8-bit path. The pairs differ by MSAA against one sample a pixel:
+
+- The lens scenes differ as much with bloom off (66 per cent of blocks) as with it on, at every preset and with the screen's light left out. The inside of each box has the same value in every mode; only box borders differ, where MSAA keeps a half-covered pixel and one sample puts it fully in or out. The wall is boxes 10 pixels apart, so nearly every block holds a border, while no pixel away from an edge is 25 or more levels off. FXAA against no anti-aliasing moves 0.33 per cent of blocks.
+- The sphere of `hdr-limit` is 100,000 times white, far over bloom's input cap of 128 times the threshold. MSAA averages a half-covered edge pixel to about half of that, still over the cap, so each edge pixel feeds the glow as a whole one does, and the glow grows wider and brighter. With the sphere at 300, under the cap, FXAA and MSAA move 0.06 per cent of blocks, at the edge only; at 100,000 they move 8.19 per cent. With bloom off they move 0.08 per cent.
+
+Compatibility mode cannot multisample 16-bit float color, and bloom needs HDR color, so FXAA is the only anti-aliasing it has there (see above). A comparison of compatibility mode's pictures with core WebGPU therefore pairs its HDR pictures with core WebGPU at `antialias=fxaa`, and its 8-bit pictures with core WebGPU at MSAA.
+
 ### Thread modes on Apple's GPU
 
 Every figure below is S5's held frame at 640 x 360 without multisampling on an M3 Max in Chrome 156, with both thread modes in each run.
@@ -160,6 +224,7 @@ Every figure below is S5's held frame at 640 x 360 without multisampling on an M
 - With half the crowd, S5 still fell into three exact states (13, 3 and 2 of 18 pictures), so the states do not come from a buffer of geometry that fills up.
 - Across 29 pairs of differing pictures, the most pixels that differed was 12,108 of 230,400, 5.3 per cent, and the largest step of a channel was 43 levels of 255; most differed by 1 level.
 - With FXAA, which compatibility mode draws at High where its bounce light draws, the states remain and FXAA spreads each change to the pixels beside it. In compatibility mode, S5 differed in 3 of 27 runs, each time by the same 27,393 pixels, 11.9 per cent, by up to 38 levels. On WebGPU with FXAA, it differed in none of 26 runs.
+- Without the order pass, compatibility mode without MSAA does not repeat on Apple's GPU. Creek uses bloom, so compatibility mode draws it on HDR color with FXAA, while core WebGPU keeps MSAA. On main, three runs of Creek's held frame differed pairwise by 155 to 234 pixels in compatibility mode, by up to 21 levels and mostly by 1, on its plants, rocks and small objects. Core WebGPU and WebGL2 repeated exactly. The same held at main's head, at this branch's base on main, and at the commit before the order pass (93 to 167 pixels). At the order pass's commit and at this branch's head, compatibility mode repeated in every run: 3 of 3 at each step, and 17 more drawings at Medium and High at this branch's head.
 
 ### The WebGPU core's budget
 
@@ -213,13 +278,17 @@ S5 on WebGPU and WebGL2 draws with MSAA at High and matched in every run, as did
 
 9. On a device that keeps the 8-bit path only for MSAA, a material that blends, lets light through or is a decal moves the engine to HDR color with FXAA for the engine's life, in the frame whose update makes the material, as bloom does. Normal, additive, multiply and weighted blending all count, as do a shadow catcher, which blends, and a custom material that lets light through. The rule reads the materials that exist, not the surfaces that draw: as with the skin blur, a material made and not yet drawn moves the device. A sky layer moves it from the frame whose update sets it; of the shipped demos, only the aurora sets one. Screen-space reflections move it too, once they draw. So do volumetric clouds, which blend over the sky by their density: the first frame in which the settings march the cloud tier, at a preset or setting with cloud steps, over a sky or an atmosphere with clouds moves the device. A later step to a preset without cloud steps keeps HDR color, as every move of this rule does.
 10. A restart of the output builds new pipelines in the frames that the sketch thread records before the thread that draws reports the restart drawn. Those frames count every pipeline as built, as held frames do, and the thread that draws holds them until nothing builds, while the frame before stays on screen. So no frame of the restart draws with one of its pipelines left out. The joined effects are the exception: their build fails when a file that joins them never arrives, and the effects then draw alone. Those frames count a join as built only once the thread that draws reports it built, as every frame did before this change, so a failed join never enters a frame. Counted as built at once, a join that failed left its frame without the effects.
+11. A reflection probe's capture views on the 8-bit path store light encoded as log2(1 + 16x) / 20 under the sRGB code, in the same pipelines as the camera, and the probe's filter decodes it before its blur. A surface that reflects the probe then takes the tone curve once, as on HDR color, and the probe keeps MSAA.
 
 Rejected:
 
 - **Keep blending display colors in compatibility mode (C).** The model's mixes are off by a mean of 24.5 levels and by 118.2 at most, and 79% are off by more than 8. A pane of glass or a cloud of smoke would draw another color on the same device in the same preset, depending on the path.
 - **Blend in light into an sRGB target (B).** The mean falls to 10.9 levels, but 53% of mixes stay more than 8 levels off and the worst is 73.1, since the tone curve still bends each layer before the mix.
 - **Multisample HDR color in the packed small float format where the device offers it.** The phones that run compatibility mode on OpenGL ES do not offer it: BrowserStack's Moto G71 5G (Adreno 619) and Galaxy M32 (Mali-G57), on Android 11 with Chrome 152, listed no `rg11b10ufloat-renderable`. The devices that do offer it in the mode, a Mac with an Apple GPU and the Galaxy Tab A9 Plus, run core WebGPU for a visitor. The option would add a third output that no visitor's device takes.
-
+- **Capture probe faces into 16-bit float targets with plain light.** That is exact and needs no new word, but every pipeline that draws a scene keys on the format of its targets and the 8-bit path's shading, at 64 places in 14 files of the render crate. Each probe scene would build every pipeline twice, one set for the camera and one for the faces, which doubles the compile time that already holds back phones. The faces would also take about 0.8 MB a probe in place of 0.4 MB.
+- **Move to HDR color with FXAA wherever a probe draws.** Every probe scene would lose MSAA for a fault of how the faces store their light.
+- **Store a shared exponent in the faces' alpha.** Its codes are finer, but MSAA's resolve averages the exponent with the color at every edge, so an edge between a lamp and the dark decodes to neither, and the faces would need their alpha for it.
+- **Keep x / (1 + x) and state its limit.** Every light above about 110 shares two codes, so a lamp or the sun that a probe sees reflects dimmer, or brighter where the top code decodes to 999.
 - **Keep the ceiling and say why in the menu.** The owner ruled against it: a device that can run High on WebGL2 could not pick it.
 - **Keep MSAA in compatibility mode at High and leave out the light that needs HDR color.** That draws Medium's look under High's name, which the ruling forbids.
 - **Start High on HDR color with FXAA.** The start cannot know whether the scene will set a light probe grid or make a scattering material, so it would trade MSAA for FXAA in scenes that gain no light.
@@ -271,4 +340,11 @@ Rejected:
 - The weighted and moment layers' draws leave out the output transform on the 8-bit path, and their composites read the camera's frame group for it (`weighted_layer.wgsl`, `moment_layer.wgsl`). The `?float-readback=off` switch reports a WebGL2 device's float targets as targets that read nothing back, and `tests/image/eight-bit-layers.spec.ts` compares each layer's average on the 8-bit path of WebGPU and WebGL2 with HDR color's.
 - On CI's SwiftShader, 380 core WebGPU pictures differ from their references by a few levels. Main's own drawings at the same time match this branch's byte for byte, so they come from CI's renderer, not this change, and they keep their references.
 - The size gate gives each WebGPU core 510 KB after Brotli and each WebGL2 core 503 KB (`tools/build-wasm.ts`). AGENTS.md's budget line, the README's download-size line, the benchmark gate's wording and the release checklist say so ([The WebGPU core's budget](#the-webgpu-cores-budget)).
+- `output.rs` gives the capture views' tone-mapping code and clear color, `probe.wgsl` decodes the faces in the filter's first step, and the probe steps of both backends keep one first step for each way the faces hold light. The fake GPU of the core tests refuses a filter whose word does not fit its faces' format. The probe spec (`tests/image/probes.spec.ts`) compares the probe room with a bright lamp on the 8-bit path against HDR color, a panel that keeps its display color, and a lit glass ball that only the probe captures, each against HDR color. The picture test `probe-lamp-compat` draws the room with a bright lamp at Medium in compatibility mode, on the 8-bit path, so a reference holds those captures over time; the other probe pictures draw at High, in HDR color.
 - Three WebGPU pictures that also fail on main stay as they are: demo-replay, demo-translucency and demo-vertex-updates.
+- The masked and fading pairs of the standard and basic materials draw their depth in the prepass on every GPU path. Displaced and parallax pairs are included, and the rule is `cuts_in_prepass` in `pipelines.rs`. The prepass draws the shading build's `mask` pipeline (`fs_mask` in `lit.wgsl`, `unlit.wgsl` and `unlit_map.wgsl`). Ambient occlusion, contact shadows, the bounce light, its verdict and screen-space reflections now see these surfaces.
+- Twelve Mac references of the alpha mask, coverage and hash scenes change with the cut-out prepass on WebGPU and in compatibility mode. Eight change on WebGL2: the same scenes, whose ambient occlusion, contact shadows and bounce light now see the cards.
+- WebGL2's change follows WebGPU's. In each of five scenes the two changes correlate at 0.95 to 0.97, with the same mean. The new `relief-mask` test needs a reference on each path.
+- The examples' shader list needs no new word, as the prepass draws the shading build.
+- The WebGL2 mask programs first added 5,512 bytes after Brotli to the pipelined WebGL2 start. That took it to 267,303, past its 256 KB budget. naga numbers the names inside each function across the whole program. So a function's text differed in each program and each build, and the generated files kept every copy.
+- The WebGL2 writer now names each function's parameters and locals from the function's own start (`number_names_by_function` in `glsl.rs`). The start's WebGL2 shader file fell from 59.2 KB at the base to 39.8 KB. The pipelined WebGL2 start fell from 261,791 bytes to 235.7 KB. Of the 630 WebGL2 pictures, 620 pass. The other 10 are the eight that the prepass changes and the two new `relief-mask` pictures, which have no reference yet. The 21 that were also drawn before the rename are identical to the pixel.

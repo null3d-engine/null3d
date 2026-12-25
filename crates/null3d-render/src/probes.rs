@@ -204,8 +204,8 @@ pub struct Probes {
     /// The probe whose views draw in this frame.
     capturing: Option<usize>,
     /// The words of this frame's filter command, which the render graph records after the
-    /// capture views' passes.
-    filter: Option<[u32; 10]>,
+    /// capture views' passes. The graph fills the last word, how the faces hold their light.
+    filter: Option<[u32; 11]>,
     /// The next probe to refresh in turns.
     turn: usize,
     /// The textures of the capture views' targets in this frame, by face.
@@ -388,7 +388,8 @@ impl Probes {
 
     /// The words of this frame's filter command, which the render graph records after the
     /// capture views' passes and before the camera's, or `None` in a frame that captures nothing.
-    pub fn filter(&self) -> Option<[u32; 10]> {
+    /// The last word is the render graph's to fill.
+    pub fn filter(&self) -> Option<[u32; 11]> {
         self.filter
     }
 
@@ -481,7 +482,7 @@ impl Probes {
             && self.made.is_some()
         {
             let (array, chain) = textures.pair(self.pair);
-            self.filter = Some([array, chain, slot as u32, code, a, b, c, d, e, f]);
+            self.filter = Some([array, chain, slot as u32, code, a, b, c, d, e, f, 0]);
             if !draws {
                 return Ok(());
             }
@@ -830,7 +831,7 @@ mod tests {
         assert_eq!(probes.array(), Some((7, 1)));
         assert_eq!(
             probes.filter(),
-            Some([7, 8, 0, 3, 20, 20, 20, 20, 20, 20]),
+            Some([7, 8, 0, 3, 20, 20, 20, 20, 20, 20, 0]),
             "the frame that captures filters"
         );
         assert!(!probes.waiting());

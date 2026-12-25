@@ -43,10 +43,9 @@ use crate::frame::{
     grown_size, joined_rows, words_as_bytes,
 };
 use crate::levels::{
-    BucketKey, FadeListing, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key,
-    links_of,
+    BucketKey, FadeListing, KeyLinks, bucket_place, expand_level_keys, is_fade_key, key_level,
+    level_key, links_of, sort_by_bucket,
 };
-use crate::materials::feature;
 use crate::meshes::MeshStorage;
 use crate::motion::ChangedRanges;
 use crate::object_ranges::ObjectRanges;
@@ -1448,16 +1447,13 @@ impl Layout {
                 any_key(slot)
             }
         };
-        // A custom material whose WGSL names its mask has a build of its shader that returns the
-        // surface's alpha, which the camera's depth prepass draws its depth with. A shadow catcher
-        // shades without that test, so it stays out.
-        let cuts_mask = |material: u32| {
-            if material == NO_MATERIAL {
-                return false;
-            }
-            let features = settings.materials().features(material - 1);
-            features & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER)
-                == feature::CASTER_COVERAGE
+        // A pair that drops fragments draws its depth in the prepass: a masked or fading pair of
+        // one of the engine's own mesh templates, or a custom material whose WGSL names its mask,
+        // whose prepass build returns the surface's alpha.
+        let cuts_in_prepass = |pipeline: DrawKey, material: u32| {
+            pipeline.cuts_in_prepass(
+                material != NO_MATERIAL && settings.materials().names_its_mask(material - 1),
+            )
         };
         // Instance batches cast and receive shadows as their shadow bits say, and take no
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling
@@ -1517,9 +1513,8 @@ impl Layout {
                         .scene_trees
                         .iter()
                         .any(|tree| tree.object == slot as u32);
-                    let single = key_counts
-                        .binary_search_by_key(&key, |&(key, _)| key)
-                        .is_ok_and(|at| key_counts[at].1 == 1);
+                    let single =
+                        bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                     let lines = key.0.state & state_flags::LINE_LIST != 0;
                     let by_index = self.index_instances && key.0.reads_index();
                     if scene_tree && single && !lines && !by_index {
@@ -1527,9 +1522,7 @@ impl Layout {
                     }
                     continue;
                 }
-                let single = key_counts
-                    .binary_search_by_key(&key, |&(key, _)| key)
-                    .is_ok_and(|at| key_counts[at].1 == 1);
+                let single = bucket_place(key_counts, &key).is_ok_and(|at| key_counts[at].1 == 1);
                 let Some(tree) = patches.of(key.3).filter(|_| single) else {
                     continue;
                 };
@@ -1558,7 +1551,7 @@ impl Layout {
                 (tree_patches, tree_indices) = (more_patches, more_indices);
                 treed_keys.push((key, slot as u32));
             }
-            treed_keys.sort_unstable_by_key(|&(key, _)| key);
+            sort_by_bucket(&mut treed_keys);
             treed_keys.dedup_by_key(|pair| pair.0);
             let generation = settings.patches().generation();
             let keys_hash = treed_keys_of(&treed_keys);
@@ -1570,8 +1563,7 @@ impl Layout {
             self.treed_keys_hash = keys_hash;
         }
         let tree_object = |key: &BucketKey| {
-            treed_keys
-                .binary_search_by_key(key, |&(key, _)| key)
+            bucket_place(&treed_keys, key)
                 .ok()
                 .map(|at| treed_keys[at].1)
         };
@@ -1636,7 +1628,7 @@ impl Layout {
         let measured_fades = settings.measured_levels_fade() && !self.index_instances;
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
-        let mut ranged_keys: Vec<BucketKey> = Vec::new();
+        let mut ranged_keys: Vec<(BucketKey, u32)> = Vec::new();
         if fades {
             for slot in 0..scene_rows as usize {
                 let [start, end] = scene
@@ -1644,18 +1636,18 @@ impl Layout {
                     .get(slot * 2..slot * 2 + 2)
                     .map_or([0.0, f32::INFINITY], |range| [range[0], range[1]]);
                 if start > 0.0 || end.is_finite() {
-                    ranged_keys.extend(scene_key(slot));
+                    ranged_keys.extend(scene_key(slot).map(|key| (key, 0)));
                 }
             }
             for (_, batch) in batches.iter() {
                 if !batch_ranges(batches, batch).is_none() {
-                    ranged_keys.extend(batch_key(batch));
+                    ranged_keys.extend(batch_key(batch).map(|key| (key, 0)));
                 }
             }
-            ranged_keys.sort_unstable();
-            ranged_keys.dedup();
+            sort_by_bucket(&mut ranged_keys);
+            ranged_keys.dedup_by_key(|entry| entry.0);
         }
-        let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let ranged = |key: &BucketKey| bucket_place(&ranged_keys, key).is_ok();
         expand_level_keys(
             key_counts,
             levels,
@@ -1685,7 +1677,7 @@ impl Layout {
                 }
                 Drawn::Casters => shadows.pipelines(pipelines, pipeline),
                 Drawn::Scene => {
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
+                    let masked = cuts_in_prepass(pipeline, material);
                     pipelines.opaque_with(pipeline, targets, prepass, masked)
                 }
                 Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
@@ -1929,8 +1921,11 @@ impl Layout {
                 }
                 Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0, false),
                 Drawn::Scene => {
-                    let own = pipeline.places_own_vertices();
-                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
+                    let masked = cuts_in_prepass(pipeline, material);
+                    // A cut-out pair of one of the engine's own templates draws its prepass with
+                    // that template's own build, which reads the maps' group as its shading does.
+                    let own =
+                        pipeline.places_own_vertices() || pipeline.builtin_cutout_prepass_fits();
                     let (pipeline, prepass) =
                         pipelines.opaque_with(pipeline, targets, prepass, masked);
                     (pipeline, prepass, own)

@@ -1018,6 +1018,7 @@ export class WebGPUBackend {
 			chain,
 			layer,
 			this.probeFaces,
+			words[a + 10] as number,
 			this.gpuMemory,
 		);
 	}

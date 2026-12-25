@@ -4707,35 +4707,45 @@ impl SceneSettings {
         self.lighting.fog = fog;
     }
 
-    /// The color that a view's target clears to: its own color for a view other than the
-    /// camera's that has one, else the camera's.
+    /// The color that a view's target clears to: for a probe's capture view, the background as
+    /// the view stores it; for any other view but the camera's, its own color where it has one;
+    /// else the camera's.
     pub(crate) fn clear_color_of(&self, view: ViewId) -> [f32; 4] {
-        match self.views.get(view.index()).and_then(|v| v.target().clear) {
-            Some([r, g, b, a]) if view != ViewId::CAMERA => {
+        let drawn = self.views.get(view.index());
+        let capture = drawn.is_some_and(|v| v.captured_face().is_some());
+        match drawn.and_then(|v| v.target().clear) {
+            Some([r, g, b, a]) if view != ViewId::CAMERA && !capture => {
                 let [r, g, b, _] = self.canvas.scene_color.clear_color(
                     Some([r, g, b]),
                     false,
                     self.drawn_output(),
+                    false,
                 );
                 [r * a, g * a, b * a, a]
             }
-            _ => self.clear_color(),
+            _ => self.clear_color_as(capture),
         }
     }
 
-    /// The color that clears the color targets, as the scene's render passes hold it: black in a
-    /// debug view.
-    pub(crate) fn clear_color(&self) -> [f32; 4] {
-        let background = if self.debug_view.is_debug() {
+    /// The color that clears the color targets, as the scene's render passes hold it, black in a
+    /// debug view, and as a probe's capture view stores it where `capture` is true.
+    fn clear_color_as(&self, capture: bool) -> [f32; 4] {
+        self.canvas.scene_color.clear_color(
+            self.drawn_background(),
+            self.canvas.transparent,
+            self.drawn_output(),
+            capture,
+        )
+    }
+
+    /// The linear background color that the scene's render passes clear to: black in a debug
+    /// view, and none without a background color.
+    fn drawn_background(&self) -> Option<[f32; 3]> {
+        if self.debug_view.is_debug() {
             Some([0.0; 3])
         } else {
             self.lighting.background
-        };
-        self.canvas.scene_color.clear_color(
-            background,
-            self.canvas.transparent,
-            self.drawn_output(),
-        )
+        }
     }
 
     /// What a mesh and material pair, by engine ids, asks of the pipeline that draws it, or `None`
@@ -5022,6 +5032,11 @@ impl SceneSettings {
                 output_uniform.flags |= OutputUniform::SCENE_COLOR_TRUNCATES;
             }
         }
+        // A probe's capture view on the 8-bit path stores light, which the probe's filter decodes,
+        // so the surfaces that reflect the probe take the tone curve once.
+        if view.captured_face().is_some() && self.canvas.scene_color.encodes_captures() {
+            output_uniform.tone_mapping = OutputUniform::CAPTURE_RADIANCE;
+        }
         let uniform = FrameUniform {
             view_proj,
             view: camera.view,
@@ -5192,7 +5207,7 @@ pub(crate) fn collect_bucket_keys(
             out.push((key, batch.capacity()));
         }
     }
-    out.sort_unstable_by_key(|&(key, _)| key);
+    crate::levels::sort_by_bucket(out);
     out.dedup_by(|next, kept| {
         let same = next.0 == kept.0;
         if same {
@@ -5205,8 +5220,7 @@ pub(crate) fn collect_bucket_keys(
 /// The bucket of a key in a table that [`collect_bucket_keys`] made, or `None` for no key.
 pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> Option<u32> {
     let key = key?;
-    table
-        .binary_search_by_key(&key, |&(k, _)| k)
+    crate::levels::bucket_place(table, &key)
         .ok()
         .map(|bucket| bucket as u32)
 }

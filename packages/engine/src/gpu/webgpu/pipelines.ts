@@ -84,6 +84,7 @@ import {
 	PERMUTATION_DEPTH_MULTISAMPLED,
 	PERMUTATION_DISPLACEMENT,
 	PERMUTATION_INSTANCE_INDEX,
+	PERMUTATION_LOD_FADE,
 	PERMUTATION_MOTION,
 	PERMUTATION_PARALLAX,
 	PERMUTATION_PICK,
@@ -336,12 +337,18 @@ export interface RenderTemplate {
 	 */
 	readonly ownPrepass?: boolean;
 	/**
-	 * True for a template whose shader has a masked build of its own depth prepass, whose fragment
-	 * stage returns the surface's alpha: a custom material that names its mask. A masked pair then
-	 * draws the prepass with that build, which keeps the fragments that the opaque pass keeps, and
-	 * a pair without it keeps the empty fragment.
+	 * True for a template whose shader has a cut-out build of its own depth prepass, whose fragment
+	 * stage keeps a fragment only where the shading keeps every sample of it: a custom material that
+	 * names its mask. A masked pair then draws the prepass with that build, which keeps the
+	 * fragments that the opaque pass keeps, and a pair without it keeps the empty fragment.
 	 */
 	readonly prepassCutout?: boolean;
+	/**
+	 * True for a template whose masked and fading pairs draw the depth prepass with the mask entry
+	 * of the build that shades them, which drops the fragments that the shading drops: the standard
+	 * and basic materials, each with and without its maps.
+	 */
+	readonly prepassMaskEntry?: boolean;
 	/**
 	 * True for a template whose fragment shader runs in pipelines that draw depth only, as the
 	 * masked casters' does: it discards the fragments that their alpha cuts. Other templates draw
@@ -362,13 +369,54 @@ function drawsOwnPrepass(template: RenderTemplate, permutation: number): boolean
 }
 
 /**
- * True when a prepass pipeline of `template` takes the build that shades and an empty fragment. A
- * masked pair of a material that names its mask takes its own build, which returns the surface's
- * alpha.
+ * The engine's own mesh templates whose masked and fading pairs draw the depth prepass with the mask
+ * entry of their shading build: the standard and basic materials, each with and without its maps.
+ */
+const MASK_ENTRY_PREPASS_TEMPLATES: ReadonlySet<number> = new Set([
+	TEMPLATE_INSTANCED_LIT,
+	TEMPLATE_INSTANCED_STANDARD_MAPS,
+	TEMPLATE_INSTANCED_UNLIT,
+	TEMPLATE_INSTANCED_UNLIT_MAP,
+]);
+
+/** True when a pipeline word drops fragments, by its mask or by its level fade's dither. */
+const dropsFragments = (permutation: number) =>
+	(permutation & (PERMUTATION_ALPHA_MASK | PERMUTATION_LOD_FADE)) !== 0;
+
+/**
+ * True when a pipeline of `template` draws the depth prepass of a masked pair with the template's
+ * cut-out prepass build, whose fragment keeps only the fragments that the opaque pass keeps.
+ */
+function drawsCutoutPrepass(template: RenderTemplate, permutation: number): boolean {
+	return (
+		template.prepassCutout === true &&
+		(permutation & PERMUTATION_PREPASS) !== 0 &&
+		dropsFragments(permutation)
+	);
+}
+
+/**
+ * True when a pipeline of `template` draws the depth prepass of a masked or fading pair with the
+ * mask entry of the build that shades the pair.
+ */
+function drawsMaskEntryPrepass(template: RenderTemplate, permutation: number): boolean {
+	return (
+		template.prepassMaskEntry === true &&
+		(permutation & PERMUTATION_PREPASS) !== 0 &&
+		dropsFragments(permutation)
+	);
+}
+
+/**
+ * True when a prepass pipeline of `template` takes the build that shades: with an empty fragment
+ * where the template draws its own vertices, or with the build's mask entry for a pair that drops
+ * fragments. A masked pair of a template with a cut-out prepass build takes that build instead.
  */
 function drawsShadingBuild(template: RenderTemplate, permutation: number): boolean {
-	const cutout = template.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
-	return drawsOwnPrepass(template, permutation) && !cutout;
+	return (
+		(drawsOwnPrepass(template, permutation) && !drawsCutoutPrepass(template, permutation)) ||
+		drawsMaskEntryPrepass(template, permutation)
+	);
 }
 
 /**
@@ -1623,6 +1671,7 @@ export class Pipelines {
 				meshLocations,
 				vertexBuffers: INSTANCE_BUFFERS,
 				ownPrepass: id === TEMPLATE_SPRITE || id === TEMPLATE_SPRITE_MAP,
+				prepassMaskEntry: MASK_ENTRY_PREPASS_TEMPLATES.has(id),
 				depthFragment: id === TEMPLATE_SHADOW_CUTOUT || id === TEMPLATE_SHADOW_CUTOUT_MAP,
 			});
 		}
@@ -2409,7 +2458,8 @@ export class Pipelines {
 		const t = this.templates[template];
 		if (!t) throw new Error(`unknown render template ${template}`);
 		const ownPrepass = drawsOwnPrepass(t, permutation);
-		const cutoutPrepass = ownPrepass && !drawsShadingBuild(t, permutation);
+		const cutoutPrepass = drawsCutoutPrepass(t, permutation);
+		const maskEntry = drawsMaskEntryPrepass(t, permutation);
 		const build = this.buildWord(template, permutation);
 		const shader = variantFor(t.shader, build, 'wgsl')?.wgsl;
 		if (!shader)
@@ -2421,11 +2471,21 @@ export class Pipelines {
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair
 		// keeps its coverage build, whose fragment cuts the shape's holes and writes the material
-		// row's diffuse share, so a hole never writes depth or a mask. A template without a mask
-		// build keeps every fragment and writes one, so the gather treats it as a diffuse surface.
+		// row's diffuse share, so a hole never writes depth or a mask. A masked or fading pair of an
+		// engine template draws with its shading build's mask entry, which cuts the same holes, with
+		// or without the surface term. A template without a mask build keeps every fragment and
+		// writes one, so the gather treats it as a diffuse surface.
 		const surfaceMask = colorFormat === 'r8unorm';
-		const maskPipeline = surfaceMask && !cutoutPrepass && shader.pipelines.mask !== undefined;
+		if (maskEntry && shader.pipelines.mask === undefined)
+			throw new Error(`render template ${template} has no mask entry for its cut-out prepass`);
+		const maskPipeline =
+			maskEntry || (surfaceMask && !cutoutPrepass && shader.pipelines.mask !== undefined);
 		const entryPoints = shader.pipelines[maskPipeline ? 'mask' : t.pipeline];
+		// A prepass that draws with the template's own vertex shader, or one that writes the
+		// surface term without a mask build, takes a fragment that writes nothing, or one. The
+		// cut-out prepass build keeps its own fragment, which drops the fragments that the mask or
+		// the fade drops.
+		const emptyFragment = !maskPipeline && !cutoutPrepass && (ownPrepass || surfaceMask);
 		const skins = (permutation & PERMUTATION_SKIN) !== 0;
 		const byIndex = (permutation & PERMUTATION_INSTANCE_INDEX) !== 0;
 		const multisampled =
@@ -2489,14 +2549,8 @@ export class Pipelines {
 			},
 			fragment: colorFormat
 				? {
-						module:
-							!maskPipeline && (ownPrepass ? !cutoutPrepass : surfaceMask)
-								? this.emptyFragmentModule()
-								: module,
-						entryPoint:
-							!maskPipeline && (ownPrepass ? !cutoutPrepass : surfaceMask)
-								? 'fs'
-								: entryPoints?.fragment,
+						module: emptyFragment ? this.emptyFragmentModule() : module,
+						entryPoint: emptyFragment ? 'fs' : entryPoints?.fragment,
 						targets: colorTargets(colorFormat, template, permutation, stateFlags),
 					}
 				: t.depthFragment && !ownPrepass

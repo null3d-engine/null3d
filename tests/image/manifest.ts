@@ -960,6 +960,18 @@ function probeTests(): ImageTest[] {
 		test('probe-rough', '?rough'),
 		test('probe-flat', '?flat'),
 		test('probe-blend', '?two'),
+		// The room with a bright lamp, at Medium in compatibility mode, which keeps the 8-bit path
+		// there: the probe's captures store the light encoded and its filter decodes it, so the
+		// mirror floor reflects the lamp and the walls as HDR color does. The other probe tests draw
+		// at High, in HDR color, so this one alone holds the 8-bit path's captures to a picture.
+		{
+			name: 'probe-lamp-compat',
+			sketch: `${PROBE_SKETCH}?lamp=5000`,
+			hold: 0,
+			tiers: ['compat'],
+			switches: ['preset=medium'],
+			expect: { hdr: false },
+		},
 		{
 			name: 'probe-capture',
 			page: 'tests/pages/probe-capture.html',
@@ -3191,6 +3203,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		timeoutSeconds: 60,
 	},
+	// A masked card with relief at a grazing view: parallax shifts where the card reads its maps, the
+	// alpha among them, so the holes' edges move with the view. Its prepass copies hold the depth
+	// prepass's cut to the shading's, pixel for pixel.
+	{
+		name: 'relief-mask',
+		sketch: 'tests/pages/sketches/relief-mask-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+	},
 	// Masked materials under MSAA: cards cut by vertex alpha at three cutoffs, with the standard and
 	// the unlit material, crossing each other, and a batch of tilted cards. The parity test compares
 	// it with three.js's alphaTest.
@@ -3251,8 +3272,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
 	},
 	// A masked card 0.3 m in front of thin blades, with ambient occlusion and contact shadows on.
-	// The depth prepass leaves the card out, so the screen texture holds the blades behind it, and
-	// the card must take none of their darkening: no blocks on it.
+	// The depth prepass cuts the card with its mask, so the screen texture holds the blades through
+	// its holes, and the card must take none of their darkening: no blocks on it.
 	{ name: 'alpha-mask-ao', sketch: 'tests/pages/sketches/alpha-mask-screen-sketch.ts', hold: 0 },
 	// Wide lines: widths in pixels and in world units, round joins, colors at each point, dashes, a
 	// loop and a blended line, over a floor and in front of a wall. The parity test compares it with
@@ -4227,13 +4248,14 @@ function copyWithSwitch(name: string, suffix: string, extra: string): ImageTest 
 /**
  * The scenes that draw again with the depth prepass switched the other way from their GPU path's
  * presets, which must match their images: with it on the WebGPU tiers, and without it on WebGL2,
- * whose presets draw it. The scenes are shadows, masked cards that stay out of the prepass, decals
+ * whose presets draw it. The scenes are shadows, masked cards that the prepass cuts, decals
  * whose depth bias the prepass keeps, see-through objects that draw after it, an orthographic
  * camera whose near plane cuts a slab, S2, and skinned characters with shadows. The depth debug
  * view replaces every material, and a background texture and the sky draw after the prepass,
  * behind its depth, in its render pass. Custom materials draw their prepass depth with their own
  * vertex shader, a vertex offset that samples a texture among them, and masked ones with their
- * own mask and fade, which must drop the same fragments as the pass that shades them. The shadows
+ * own mask and fade, which must drop the same fragments as the pass that shades them. A masked
+ * card with relief at a grazing view holds the prepass to the parallax's shifted reads. The shadows
  * test's ground, which the near plane cuts, caught WebGL2's prepass when it drew with a program of
  * its own (D-43).
  */
@@ -4251,6 +4273,7 @@ const PREPASS_SCENES = [
 	'custom-textures',
 	'custom-cutout',
 	'custom-cutout-hard',
+	'relief-mask',
 ];
 
 /**
