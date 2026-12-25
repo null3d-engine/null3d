@@ -2421,8 +2421,12 @@ impl CpuCulledRenderer {
             dfg::upload(list, arena, ids::MATERIALS, MATERIAL_TEXELS)?;
             ao::upload_blank(list, arena, ids::BLANK_AO)?;
         }
-        self.meshes
-            .upload(list, arena, self.settings.meshes().pages())?;
+        self.meshes.upload(
+            list,
+            arena,
+            self.settings.meshes_mut().pages_mut(),
+            input.frame,
+        )?;
         upload_patches(
             &mut self.patch_buffers,
             self.settings.patches(),
@@ -3726,7 +3730,8 @@ impl FrameBuilder for CpuCulledRenderer {
             forecast
         };
         self.pipelines.note_list(input.frame, &list);
-        let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        let mut marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
+        marks.settled &= !self.meshes.lent();
         self.lists.restore(
             input.frame,
             list,
