@@ -18,7 +18,13 @@ import { Slot } from '../shared/control';
 import { SETUP_STARTED } from '../shared/texture-progress';
 import { VERSION } from '../shared/version';
 import { relayMissingVariants, type WorkerReply } from '../workers/protocol';
-import { EngineWorker, RETRY_REPLY_MS, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
+import {
+	EngineWorker,
+	RETRY_REPLY_MS,
+	resetMissingWords,
+	routeJobReady,
+	WORKER_REPLY_LIMIT_MS,
+} from './engine';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
 
@@ -723,6 +729,7 @@ test("a worker's missing variants reach the console, once for each shader that t
 	const { postMessage } = page;
 	page.postMessage = (message: WorkerReply) => reply(message);
 	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	resetMissingWords();
 	try {
 		for (const role of ['sketch', 'render'] as const) {
 			relayMissingVariants(role);
@@ -738,7 +745,15 @@ test("a worker's missing variants reach the console, once for each shader that t
 			missingVariantWarning('custom material 41', 0x40, true),
 			missingVariantWarning('engine template 7', 0x40, false),
 		]);
-		expect(page.__null3dMissingWords).toContain(0x40);
+		// The list for a production build's check holds every word, also one that adds no warning.
+		expect(page.__null3dMissingWords).toEqual([0x40, 0x42]);
+		// The next engine on the page starts a list of its own and warns again.
+		resetMissingWords();
+		expect(page.__null3dMissingWords).toEqual([]);
+		reportMissingVariant('engine template 7', 0x40);
+		reportMissingVariant('custom material 40', 0x42, true);
+		expect(page.__null3dMissingWords).toEqual([0x40, 0x42]);
+		expect(warn).toHaveBeenCalledTimes(5);
 	} finally {
 		warn.mockRestore();
 		receiveMissingVariants();

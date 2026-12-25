@@ -1010,16 +1010,19 @@ const missingCauses = new Set<number | string>();
 
 /**
  * Publishes a word that the loaded shader set lacks, and warns: once per word, or once for each
- * shader that takes the joints itself, as each needs a change of its own. A production build's check reads `window.__null3dMissingWords`, which also holds the words in a release.
+ * shader that takes the joints itself, as each needs a change of its own. A production build's
+ * check reads `window.__null3dMissingWords`, which also holds the words in a release.
  */
 function publishMissingWord(pipeline: string, word: number, joints: boolean): void {
+	if (!missingWords.has(word)) {
+		missingWords.add(word);
+		(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [
+			...missingWords,
+		].sort((a, b) => a - b);
+	}
 	const cause = joints ? pipeline : word;
 	if (missingCauses.has(cause)) return;
 	missingCauses.add(cause);
-	missingWords.add(word);
-	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
-		(a, b) => a - b,
-	);
 	console.warn(missingVariantWarning(pipeline, word, joints));
 }
 
@@ -1040,8 +1043,9 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 }
 
 /** Starts a new engine's record of missing words, and publishes an empty list for its check. */
-function resetMissingWords(): void {
+export function resetMissingWords(): void {
 	missingWords.clear();
+	missingCauses.clear();
 	unavailableShaders.clear();
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [];
 }
