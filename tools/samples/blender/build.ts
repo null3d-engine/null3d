@@ -55,7 +55,8 @@ function readGlb(bytes: Uint8Array): { json: Gltf; bin: Uint8Array } {
 	return { json, bin };
 }
 
-function writeGlb(json: Gltf, bin: Uint8Array): Uint8Array {
+/** One binary glTF file of the JSON and the binary chunk. */
+export function writeGlb(json: Gltf, bin: Uint8Array): Uint8Array {
 	const pad = (n: number) => (4 - (n % 4)) % 4;
 	const text = new TextEncoder().encode(JSON.stringify(json));
 	const jsonBytes = new Uint8Array(text.length + pad(text.length)).fill(0x20);
@@ -340,6 +341,25 @@ export function chosenModels(
 	if (picked.length === 0 || unknown.length > 0)
 		throw new Error(`--models takes a comma-separated list of ${models.join(', ')}`);
 	return models.filter((model) => picked.includes(model));
+}
+
+/**
+ * Compresses a binary glTF file that a script of this folder wrote, and writes it as
+ * `<model>.glb` into a folder. It holds meshes alone, with levels of its own.
+ */
+export async function packGenerated(raw: string, model: string, out: string): Promise<void> {
+	const optimized = join(dirname(raw), 'optimized');
+	if ((await optimize([raw, optimized])) !== 0)
+		throw new Error(`The asset tool failed on ${model}.glb`);
+	const packed = await pack(join(optimized, `${model}.glb`));
+	const mismatched = levelMismatches(packed);
+	if (mismatched.length > 0)
+		throw new Error(
+			`${model}.glb stores levels unlike their full level:\n${mismatched.join('\n')}`,
+		);
+	writeFileSync(join(out, `${model}.glb`), packed);
+	const triangles = parts(packed).reduce((sum, part) => sum + part.triangles, 0);
+	console.log(`${model}.glb: ${(packed.length / 1024).toFixed(0)} KB, ${triangles} triangles`);
 }
 
 /**

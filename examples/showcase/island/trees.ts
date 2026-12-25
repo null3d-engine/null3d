@@ -32,6 +32,7 @@ import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/ble
 import { markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway, type Sway } from '../../lib/sway';
+import { ledgeScrub } from './cliff-shape';
 import { CROP_KINDS, crop } from './crops';
 import { gardenPlants, inGardens } from './gardens';
 import { footpath, inCore, underChurch } from './ground';
@@ -48,6 +49,7 @@ import {
 	TURF_STEP,
 	turf,
 } from './lawn';
+import { unmirrored } from './mirror';
 import {
 	loadPlants,
 	loadShadeTree,
@@ -93,6 +95,7 @@ import {
 	parkPlans,
 	plantedGround,
 	plantFoot,
+	shelfScrub,
 	squareFloor,
 	squarePavingHeight,
 	townGardens,
@@ -615,7 +618,7 @@ function standFloor(
 	});
 	batch.markDirty();
 	batch.setDrawRange(0, reach);
-	markPlant(batch);
+	unmirrored(batch);
 }
 
 /** One pad of a lawn's plants: its place, the lawn that it lies on, and its color. */
@@ -676,7 +679,7 @@ function standPads(
 	});
 	batch.markDirty();
 	batch.setDrawRange(0, reach);
-	markPlant(batch);
+	unmirrored(batch);
 }
 
 /** Where a lawn's daisies grow. */
@@ -1200,7 +1203,8 @@ export async function createTrees(
 			.filter(({ x, z }) => !walled(x, z, SCRUB_ROOM))
 			.map(footed),
 		...standing(knobPlan().scrub, TREE_SHARE[preset]).map(footed),
-		...[...wallEndScrub(), ...gardenFootScrub()].map(footed),
+		...[...wallEndScrub(), ...gardenFootScrub(), ...shelfScrub()].map(footed),
+		...ledgeScrub(onRetainingWall()),
 	].map(bushStand);
 	for (const [name, sunk, grows] of SCRUB)
 		plant(
@@ -1233,8 +1237,8 @@ export async function createTrees(
 		const { wood } = species.oleander;
 		const stem = swayingPart(sway, wood, { ...SWAY.oleander, rustle: 0, roughness: 1 }, false);
 		const leaves = swayingPart(sway, paleOleander, SWAY.oleander, true);
-		markPlant(standPart(ctx, wood, hedgeStands(true), stem, true, true));
-		markPlant(standPart(ctx, paleOleander, hedgeStands(true), leaves, true, true));
+		unmirrored(standPart(ctx, wood, hedgeStands(true), stem, true, true));
+		unmirrored(standPart(ctx, paleOleander, hedgeStands(true), leaves, true, true));
 	}
 	// The floor under the near woods: low scrub that holds the shade, and fallen litter beneath it.
 	const low = standing(floorSpots().undergrowth, FLOOR_SHARE[preset]).map(footed).map(bushStand);
@@ -1242,7 +1246,7 @@ export async function createTrees(
 		const part = species[name].leaves;
 		const stands = low.filter((spot) => grows(placeShare(spot.x, spot.z))).map(cushion(sunk));
 		const leaves = swayingPart(sway, part, SWAY[name], true);
-		markPlant(standPart(ctx, part, stands, leaves, false, true)).setDrawRange(
+		unmirrored(standPart(ctx, part, stands, leaves, false, true)).setDrawRange(
 			0,
 			FLOOR_REACH[preset],
 		);
@@ -1294,7 +1298,7 @@ export async function createTrees(
 		wind: wind.field,
 		camera,
 	});
-	for (const batch of straw.batches) markPlant(batch);
+	for (const batch of straw.batches) unmirrored(batch);
 	ctx.quality.onChange(() => straw.fit(ctx.quality.preset));
 	return {
 		// The island's sound reads the same air, for the wind's and the leaves' levels.

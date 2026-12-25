@@ -10,8 +10,15 @@ import { decodeImage } from '../../../packages/cli/src/assets/images.js';
 
 export type Basis = Awaited<ReturnType<typeof loadEncoder>>;
 
-/** A layer's red, green and blue, and its alpha if it has one, each a map file and the plane that it takes from it. */
-export type Channels = readonly (readonly [file: string, plane: 'r' | 'g' | 'b'])[];
+/**
+ * A layer's red, green and blue, and its alpha if it has one. Each is a map file, the plane that it
+ * takes from it, and the two values from 0 to 1 of that plane that become 0 and 1, if it stretches.
+ */
+export type Channels = readonly (readonly [
+	file: string,
+	plane: 'r' | 'g' | 'b',
+	levels?: readonly [number, number],
+])[];
 
 /** How an array encodes: color or data in ETC1S, which is small, or data in UASTC, which is exact. */
 export interface Codec {
@@ -27,10 +34,14 @@ const ETC1S_EFFORT = 3;
 /** A PNG image of the channels, `size` texels square. */
 export function packLayer(channels: Channels, size: number): Uint8Array {
 	const inputs = channels.flatMap(([file]) => ['-i', file]);
-	const planes = channels.map(
-		([, plane], k) =>
-			`[${k}:v]scale=${size}:${size}:flags=area,setsar=1,format=gbrp,extractplanes=${plane},format=gray[c${k}]`,
-	);
+	const planes = channels.map(([, plane, levels], k) => {
+		// The stretch works on the map's own depth, so a shallow height keeps its fine steps.
+		const share = levels && `(val/maxval-${levels[0]})/${levels[1] - levels[0]}`;
+		const stretch = share
+			? `format=gbrp16,lutrgb='${['r', 'g', 'b'].map((c) => `${c}=clip(${share},0,1)*maxval`).join(':')}',`
+			: '';
+		return `[${k}:v]scale=${size}:${size}:flags=area,setsar=1,${stretch}format=gbrp,extractplanes=${plane},format=gray[c${k}]`;
+	});
 	// The merge takes its planes in the order green, blue, red, alpha.
 	const merge =
 		channels.length > 3

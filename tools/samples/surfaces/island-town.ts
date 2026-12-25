@@ -1,16 +1,19 @@
-// Packs the nine scanned surfaces from Poly Haven that the island's town shares: plaster, rubble,
-// roof tiles, fan cobbles, asphalt, painted boards, bare boards, flagstones and soil under
-// trees, in that order. The first array holds each surface's color. The second holds the normal's two
-// leading parts, one in the color planes and one in alpha, since the small format keeps those two
-// apart and would blur them together in one. The third, at half the side, holds the roughness and
-// the occlusion in the same way, which change slowly over a surface.
+// Packs the ten scanned surfaces from Poly Haven that the island's town shares: plaster, rubble,
+// roof tiles, fan cobbles, asphalt, painted boards, bare boards, flagstones, soil under trees and a
+// rock face, in that order. The first array holds each surface's color. The second holds the
+// normal's two leading parts, one in the color planes and one in alpha, since the small format keeps
+// those two apart and would blur them together in one. The third, at half the side, holds the
+// roughness and the occlusion in the same way, which change slowly over a surface. The
+// rubble and the rock are about as rough all over, so their layers hold the height in the
+// roughness's place.
 //
 // Run: bun tools/samples/surfaces/island-town.ts <folder of the Poly Haven sets> <output folder>
 //
 // Encoding takes minutes. The name of one array after the folders builds that array alone, so they
 // can run side by side.
 //
-// Each set is a folder with the maps `color.jpg`, `normal.png` (OpenGL) and `arm.jpg`.
+// Each set is a folder with the maps `color.jpg`, `normal.png` (OpenGL) and `arm.jpg`, and
+// `height.png` for a surface with a height.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadEncoder } from '../../../packages/cli/src/assets/encoder.js';
@@ -27,7 +30,23 @@ const SURFACES = [
 	'weathered_planks',
 	'pavement_02',
 	'forrest_ground_01',
+	'marble_cliff_03',
 ] as const;
+
+/** The surfaces whose height the third array holds, and the heights that become its lowest and highest. */
+const HEIGHTS: Readonly<Record<string, readonly [number, number]>> = {
+	medieval_blocks_05: [0.34, 0.97],
+	marble_cliff_03: [0.36, 0.9],
+};
+
+/**
+ * The surfaces whose scanned shade is dark even on their open faces, and the shade that becomes full
+ * light. Without it, such a surface loses sunlight that nothing keeps from it.
+ */
+const SHADES: Readonly<Record<string, readonly [number, number]>> = {
+	pavement_02: [0, 0.91],
+	forrest_ground_01: [0, 0.625],
+};
 
 /** The arrays: each one's side in texels, its channels and how it encodes. */
 const ARRAYS: Readonly<Record<string, { size: number; channels: Channels; codec: Codec }>> = {
@@ -68,12 +87,18 @@ mkdirSync(to, { recursive: true });
 const basis = await loadEncoder();
 for (const [name, { size, channels, codec }] of Object.entries(ARRAYS)) {
 	if (only && name !== only) continue;
-	const images = SURFACES.map((set) =>
-		packLayer(
-			channels.map(([file, plane]) => [join(from, set, file), plane] as const),
+	const images = SURFACES.map((set) => {
+		const shaped = name === 'town-rough';
+		const [height, shade] = [shaped && HEIGHTS[set], shaped && SHADES[set]];
+		return packLayer(
+			channels.map(([file, plane]) => {
+				if (height && plane === 'g') return [join(from, set, 'height.png'), 'r', height] as const;
+				const map = join(from, set, file);
+				return shade && plane === 'r' ? ([map, plane, shade] as const) : ([map, plane] as const);
+			}),
 			size,
-		),
-	);
+		);
+	});
 	const file = encodeLayers(basis, images, codec);
 	writeFileSync(join(to, `${name}.ktx2`), file);
 	console.log(`${name}.ktx2: ${(file.length / 1e6).toFixed(2)} MB`);
