@@ -3051,6 +3051,7 @@ export interface StandardOptions extends StandardBaseOptions, StandardMaps {
 export interface StandardValues extends MaterialOptions {
 	anisotropy?: number;
 	anisotropyRotation?: number;
+	aoMapDirectIntensity?: number;
 	aoMapIntensity?: number;
 	attenuationColor?: ColorInput;
 	attenuationDistance?: number;
