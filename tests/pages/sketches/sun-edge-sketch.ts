@@ -2,7 +2,8 @@
 // stands across from it. `?hour=` is the time of day, `?fov=` the view's height in degrees, and
 // `?right=` and `?up=` turn the camera from the disc by parts of the view's height. `?fog=` is the share
 // of the sky that fog hides, and `?veil=` the opacity of an even sheet of high cloud, which stands as
-// a plane, or with `?steps=` is marched in so many steps. `?light=` is a share of the usual exposure.
+// a plane, or with `?steps=` is marched in so many steps. `?light=` is a share of the usual exposure,
+// and `?linear` leaves out the tone curve.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -12,7 +13,11 @@ const DEGREE = Math.PI / 180;
 export default defineSketch(({ scene, post, quality }) => {
 	quality.set({ physicalSky: true, cloudSteps: number('steps', 0) });
 	const { atmosphere, exposure } = timeOfDay(number('hour', 10), { model: 'physical' });
-	post.set({ exposure: exposure * number('light', 1), toneMapping: 'agx', bloom: false });
+	post.set({
+		exposure: exposure * number('light', 1),
+		toneMapping: params.has('linear') ? 'none' : 'agx',
+		bloom: false,
+	});
 	const fov = number('fov', 5);
 	const [px, py, pz] = atmosphere.sunPosition;
 	const far = Math.hypot(px, py, pz) * (params.has('moon') ? -1 : 1);

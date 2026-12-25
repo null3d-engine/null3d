@@ -3,7 +3,8 @@
 // fades its light in even parts shows as white steps, and the disc as a square with its corners cut.
 // The spec compares each pixel's share between the sky and white with the share that a round disc
 // covers of it, for discs of several sizes and three places between the pixels. A sun behind fog or a
-// thin cloud keeps its size and its soft edge, and one half under the horizon ends there at once.
+// thin cloud keeps its size and its soft edge, and the fog takes its share of the light. A sun half
+// under the horizon ends there at once.
 // The spec needs no reference picture, and the shader library test holds the disc's light.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
@@ -108,6 +109,32 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				expect.soft(Math.abs(across - 2 * LARGE), 'the difference in width').toBeLessThan(0.7);
 			}
 		});
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	test(`the sun shines through fog with the light that the fog lets pass on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 3 + 60_000);
+		// The fog lets a thousandth of the light pass. The same sun in a clear sky, a thousand times
+		// darker, must look the same.
+		const middle = async (query: string) => {
+			const picture = await greens(page, gpu, `linear&hour=10&${query}`, LARGE);
+			const v = (picture[Math.floor(HEIGHT / 2) * WIDTH + WIDTH / 2] as number) / 255;
+			return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+		};
+		const [foggy, clear] = [await middle('fog=0.999&light=0.016'), await middle('light=0.000016')];
+		console.log(
+			`SUNEDGE light through fog ${gpu}: ${foggy.toFixed(3)}, and ${clear.toFixed(3)} in a clear sky a thousand times darker`,
+		);
+		expect(clear, 'the disc is neither black nor white').toBeGreaterThan(0.1);
+		expect(clear, 'the disc is neither black nor white').toBeLessThan(0.8);
+		expect(Math.abs(foggy / clear - 1), 'the difference in light').toBeLessThan(0.1);
+		// Fog over the whole sky hides the sun.
+		const picture = await greens(page, gpu, 'fog=1&hour=10', LARGE);
+		const [least, most] = [Math.min(...picture), Math.max(...picture)];
+		console.log(`SUNEDGE full fog ${gpu}: ${least} to ${most} in the whole picture`);
+		expect(most - least, 'the picture shows even fog').toBeLessThan(6);
+	});
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'])
 	test(`the horizon cuts the low sun at once on ${gpu}`, async ({ page }) => {
