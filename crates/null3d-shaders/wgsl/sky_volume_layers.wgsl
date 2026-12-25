@@ -85,9 +85,9 @@ const LUMINANCE = vec3f(0.2126, 0.7152, 0.0722);
 /// step is twice as long as the one before, so six reach about five kilometres.
 const LIGHT_STEPS: u32 = 6u;
 const LIGHT_FIRST: f32 = 0.08;
-/// The optical depth at which the light march stops: past it, almost no light survives, so the
-/// far steps add nothing that the cloud's light shows.
-const LIGHT_DEPTH_LIMIT: f32 = 4.0;
+/// The optical depth at which the light march stops, and the most that it counts: past it, almost no
+/// light survives, also of the light that scatters many times.
+const LIGHT_DEPTH_LIMIT: f32 = 12.0;
 
 /// The share of the light that scatters many times inside a cloud, as a multiple of the light
 /// that scatters once at a sphere's average: a thick cloud's lit side then stands as bright as a
@@ -569,8 +569,10 @@ fn density_at(across: vec2f, h: f32, footprint: f32, distance: f32, detailed: bo
 
 /// The optical depth from `p`, relative to the planet's center, toward the unit direction
 /// `toward`, through every volumetric layer, in `steps` steps that double in length, reading the
-/// field at `footprint` kilometres and coarser along the way. `camera` is the camera's place
-/// relative to the planet's center, which the field's places count from.
+/// field at `footprint` kilometres and coarser along the way, up to [`LIGHT_DEPTH_LIMIT`]. A march
+/// that stops early counts no more than one that goes on, so no edge shows between the two.
+/// `camera` is the camera's place relative to the planet's center, which the field's places count
+/// from.
 fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u32) -> f32 {
     let bottom = values.air.ground.w;
     var depth = 0.0;
@@ -588,7 +590,7 @@ fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u
         travelled += stride;
         stride *= 2.0;
     }
-    return depth;
+    return min(depth, LIGHT_DEPTH_LIMIT);
 }
 
 /// The air between the camera at `camera_height` kilometres up and a cloud `t` kilometres along the
