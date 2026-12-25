@@ -465,6 +465,23 @@ fn rain_rings(p: vec2f, t: f32, flow: vec2f, rain: f32, footprint: f32) -> vec2f
     return tilt * RING_TILT * resolved;
 }
 
+/// The way of the sun's light under the water, as a unit vector: bent at the surface, and straight down
+/// where the sun stands at the horizon or under it.
+fn ray_of_sun() -> vec3f {
+    let sun = engine_frame.sun_direction.xyz;
+    let down = vec3f(0.0, -1.0, 0.0);
+    return select(down, refract(sun, -down, INTO_WATER), sun.y < -0.05);
+}
+
+/// How much of the sun's light a part of the bed takes under the water, from 0 where the ray grazes it
+/// to 1 where it takes as much as level ground. `bed` is its place from the camera, with its change
+/// from pixel to pixel, which gives the way that it faces.
+fn faces_sun(bed: vec3f, across: vec3f, down: vec3f, ray: vec3f) -> f32 {
+    let side = cross(across, down);
+    let normal = side * (-sign(dot(side, bed)) / max(length(side), 1e-12));
+    return saturate(dot(normal, ray) / ray.y);
+}
+
 /// The mean brightness of the caustics over a wide area, at any ridge once it is evened: the ridges'
 /// mean, 0.114 at a power of 14, times the mean of the patches that brighten and dim them.
 const CAUSTIC_MEAN: f32 = 0.077;
@@ -1424,11 +1441,15 @@ fn surface(input: SurfaceInput) -> Surface {
     // The point of the bed behind the pixel, from the camera. The waves do not move it. The rows of the
     // picture may run against the direction in which the GPU takes a change.
     let bedPoint = input.relativePosition * (ground / max(distance, 1e-4));
+    let bedAcross = dpdx(bedPoint);
+    let bedDown = dpdy(bedPoint);
+    let sunRay = ray_of_sun();
+    let faced = mix(faces_sun(bedPoint, bedAcross, bedDown, sunRay), 1.0, material.bedFromShape);
     let shore = to_shore(
         rise,
         input.relativePosition.y - w.x - bedPoint.y,
-        dpdx(bedPoint),
-        dpdy(bedPoint) * dpdy(input.fragCoord.y),
+        bedAcross,
+        bedDown * dpdy(input.fragCoord.y),
         normalize(input.relativePosition.xz + vec2f(1e-6, 0.0)),
         stillness(current.z * share, s.roughness),
     );
@@ -1648,9 +1669,13 @@ fn surface(input: SurfaceInput) -> Surface {
         s.alpha = 1.0;
         return s;
     }
-    // The caustics show on the bed, under clear water that is not too deep, and not under foam.
-    let bed = p + w.yz * depth * 0.6;
-    let reach = smoothstep(0.02, 0.15, depth) * exp(-depth * 1.4) * (1.0 - foam);
+    // The caustics show on the bed, under clear water that is not too deep, and not under foam. The
+    // view and the sun both bend into the water: the pattern belongs to the place on the surface where
+    // the sun's ray to the seen point came in, so it lies across a steep stone and draws no upright
+    // stripes down its side. A side that the ray only grazes takes little of the light.
+    let sight = refract(-input.viewDirection, vec3f(0.0, 1.0, 0.0), INTO_WATER);
+    let bed = p + (sight.xz / sight.y - sunRay.xz / sunRay.y) * -shown + w.yz * depth * 0.6;
+    let reach = smoothstep(0.02, 0.15, depth) * exp(-depth * 1.4) * (1.0 - foam) * faced;
     // The ridges are about 7 mm wide close up. Where a pixel covers more than a ridge, as a low view
     // along the water does a little way off, they would alias into even lines across the view.
     // So they broaden with the pixel, at nearly the same mean brightness, each ridge kept a few

@@ -600,6 +600,20 @@ Where a pixel covers 6 to 15 cm, the caustics give way to that mean. With the ch
 keeps the sharp ridges. Both copies of the caustics take the power as an argument, so the test
 that holds them equal still holds.
 
+### The sun's side of a stone
+
+The surface draws the caustics, and it took their pattern at the place straight over it. Down an
+upright wall that place stays the same, so the pattern drew upright stripes. A wall also took more
+light than the bed: 15.6 levels of 255 against 8.4 in the test scene.
+
+The pattern now belongs to the place on the surface where the sun's bent ray came in on its way to
+the seen point. The light also falls with the angle between that ray and the ground, which comes from
+the change of the ground's place between pixels. The wall now takes 0.3 levels, and the bed the same
+as before. `tests/image/water-caustics-wall.spec.ts` holds the wall under two fifths of the bed.
+
+- It reads no more textures.
+- With `bed: 'shape'` the surface does not know what stands on the bed, so only the place moves.
+
 ## Patterns that ride the current
 
 The waves, the caustics and the foam's flecks all slid by the current times the sketch's time. Where
