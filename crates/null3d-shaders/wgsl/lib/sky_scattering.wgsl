@@ -1,4 +1,5 @@
 #define_import_path null3d::sky_scattering
+#import null3d::color::{HDR_LIMIT}
 #import null3d::fog::{fog_height_ratio}
 
 // The physical sky's air: Rayleigh and Mie scattering and ozone over a round planet, after
@@ -258,8 +259,11 @@ const DISC_RIM: f32 = 8.0;
 /// A sun is thousands of times white, so a pixel that it covers by a hundredth would show as white,
 /// and its edge as steps. So the light of the rim stops where the eye sees white, and rises from the
 /// sky's in even ratios, which the eye sees as even steps. The rest of the light goes to the part
-/// of the disc inside the rim and fades out there, so the disc keeps its whole light. `limb` is 1
-/// for a disc whose limb darkens as a sun's, and 0 for an even one.
+/// of the disc inside the rim and fades out there, so the picture keeps the disc's shown share of
+/// its light. Where the middle would pass the most that a 16-bit float holds, it stops there in its
+/// own hue, and the light over that is lost. A disc whose radius is under a pixel has no inside, so
+/// each pixel takes its share of the disc's light. `limb` is 1 for a disc whose limb darkens as a
+/// sun's, and 0 for an even one.
 fn disc_over(
     sky: vec3f,
     light: vec3f,
@@ -273,20 +277,25 @@ fn disc_over(
     if cover <= 0.0 {
         return sky;
     }
+    if width > radius {
+        return sky + light * (cover * DISC_SHARE);
+    }
     let brightest = max(light.r, max(light.g, light.b)) * scale;
     let rim = light * min(1.0, DISC_RIM / max(brightest, 1e-6));
     let under = max(sky, vec3f(1e-9));
     let edge = under * pow(1.0 + rim / under, vec3f(cover));
-    let pixel = min(width / radius, 1.0);
+    let pixel = width / radius;
     let inside = 1.0 - 0.5 * pixel;
-    let fade = min(inside, max(0.1, 1.5 * pixel));
+    let fade = min(inside, max(0.05, 0.75 * pixel));
     let body = 1.0 - smoothstep(inside - fade, inside, angle / radius);
     let middle = inside - 0.5 * fade;
     let part = middle * middle + 0.05 * fade * fade;
     let kept = mix(part, disc_light(part), limb);
     // The share of the disc's light that the rim's own light, over the whole disc, adds up to.
     let shown = 1.0 - pixel * (0.6 - 0.25 * pixel);
-    return edge + max(light * DISC_SHARE - rim * shown, vec3f(0.0)) * (body / kept);
+    let center = max(light * DISC_SHARE - rim * shown, vec3f(0.0)) * (body / kept);
+    let most = max(center.r, max(center.g, center.b)) * scale;
+    return edge + center * min(1.0, HDR_LIMIT / max(most, 1e-6));
 }
 
 /// The share of a disc's light that its picture shows.
