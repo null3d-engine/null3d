@@ -268,6 +268,7 @@ export class Drawing<R extends Recoverable> {
 		// waits for its pipelines, and it draws at the asked render scale with every pass. The sketch
 		// thread reads the epoch first, so this comes before it.
 		Atomics.store(this.slots, Slot.PipelinesBuilt, 0);
+		Atomics.store(this.slots, Slot.FramePipelinesBuilt, 0);
 		// The new device gives its pipelines ids of its own and loads their files again.
 		this.slots.fill(0, Slot.PipelineLost0, Slot.PipelinesLostWaiting + 1);
 		Atomics.add(this.slots, Slot.GpuEpoch, 1);

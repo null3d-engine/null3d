@@ -982,6 +982,9 @@ pub(crate) struct FrameGraph {
     view_copy_built: bool,
     /// True when the graph compiled outside a frame, so the next frame makes the plan's textures.
     compiled_early: bool,
+    /// What [`FrameGraph::scene_samples_leave_tiles`] answers, from the plan that the last frame
+    /// compiled.
+    scene_samples_leave_tiles: bool,
     /// The views and their names that the declarations cover.
     declared_views: Vec<View>,
     declared_names: Vec<ViewNames>,
@@ -1493,6 +1496,7 @@ impl FrameGraph {
             view_copies: ids.view_copy.filter(|_| gpu_culling).map(ViewCopies::new),
             view_copy_built: false,
             compiled_early: false,
+            scene_samples_leave_tiles: false,
             declared_views: Vec::new(),
             declared_names: Vec::new(),
             samples: antialias.samples(),
@@ -3142,6 +3146,32 @@ impl FrameGraph {
         self.transmission_declared
     }
 
+    /// True when the plan that the last frame compiled stores the camera's multisampled color
+    /// between render passes: the frame splits the scene's work, as a copy of the scene in the
+    /// middle of the frame does, so the samples leave tile memory. False for a frame with one
+    /// sample, a scene that stays in one render pass, or a device without transient attachments,
+    /// where no target stays in tile memory.
+    pub(crate) fn scene_samples_leave_tiles(&self) -> bool {
+        self.scene_samples_leave_tiles
+    }
+
+    /// Reads [`FrameGraph::scene_samples_leave_tiles`] from the compiled plan.
+    fn plan_stores_scene_samples(&self) -> bool {
+        if !self.graph.transient_attachments() {
+            return false;
+        }
+        let (Some(plan), Some(scene)) = (self.graph.plan(), self.graph.find_resource(SCENE_COLOR))
+        else {
+            return false;
+        };
+        let Some(Surface::Texture(index)) = plan.texture_of(scene) else {
+            return false;
+        };
+        plan.textures().get(index as usize).is_some_and(|texture| {
+            texture.target.samples > 1 && texture.usage & texture_usage::TRANSIENT_ATTACHMENT == 0
+        })
+    }
+
     /// The draw list's id of the texture that the camera's frame group binds for surfaces that
     /// let light through: the copy's target while it draws, else a blank texel. Valid once the
     /// frame's [`FrameGraph::prepare`] made the plan's textures.
@@ -3266,9 +3296,9 @@ impl FrameGraph {
     }
 
     /// Turns the copy of the camera's opaque depth on while a particle system fades near the
-    /// surfaces behind it or a custom material reads the scene's depth, and off otherwise, as
-    /// [`FrameGraph::set_transmission`] turns its copy. `materials` says whether a custom material
-    /// reads it, which makes the groups that those materials bind.
+    /// surfaces behind it or a drawn blended object's custom material reads the scene's depth, and
+    /// off otherwise, as [`FrameGraph::set_transmission`] turns its copy. `materials` says whether
+    /// a live custom material reads it, which makes the groups that those materials bind.
     pub(crate) fn set_soft_particles(&mut self, on: bool, materials: bool) {
         let was = self.particle_depth_draws();
         self.particle_depth_wanted = on;
@@ -5244,6 +5274,9 @@ impl FrameGraph {
         let rescaled = self.scale != previous;
         let compiled = self.graph.compile().map_err(RecordError::Graph)?
             | std::mem::take(&mut self.compiled_early);
+        if compiled {
+            self.scene_samples_leave_tiles = self.plan_stores_scene_samples();
+        }
         let canvas = (canvas.0.max(1), canvas.1.max(1));
         let resized = canvas != self.canvas;
         if resized {
@@ -13422,6 +13455,46 @@ mod tests {
                 .unwrap();
             assert_eq!(steps(&frames), without);
         }
+    }
+
+    #[test]
+    fn the_scene_samples_leave_tile_memory_only_while_a_copy_splits_the_scene() {
+        let canvas = (320, 180);
+        let prepared = |frames: &mut FrameGraph, pipelines: &mut PipelineCache| {
+            let mut list = DrawList::with_capacity(8192);
+            frames.request_pipelines(pipelines, 2);
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+            frames.scene_samples_leave_tiles()
+        };
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, true);
+        frames.set_transparent(true);
+        let mut pipelines = PipelineCache::default();
+        // The opaque and transparent work share one render pass, so the samples stay in tiles.
+        assert!(!prepared(&mut frames, &mut pipelines));
+        // Nothing that lets light through draws, as for a glass material that no object takes,
+        // so the frame declares no copy.
+        frames.set_transmission(false);
+        assert!(!prepared(&mut frames, &mut pipelines));
+        // A drawn object that lets light through copies the scene between the two passes.
+        build_transmission(&mut frames, &mut pipelines);
+        assert!(prepared(&mut frames, &mut pipelines));
+        frames.set_transmission(false);
+        assert!(!prepared(&mut frames, &mut pipelines));
+        // A device without transient attachments keeps no target in tiles at all.
+        let mut stored = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        stored.set_transparent(true);
+        let mut pipelines = PipelineCache::default();
+        build_transmission(&mut stored, &mut pipelines);
+        assert!(!prepared(&mut stored, &mut pipelines));
+        // One sample has nothing to keep.
+        let mut fxaa = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, true);
+        fxaa.set_transparent(true);
+        let mut pipelines = PipelineCache::default();
+        build_transmission(&mut fxaa, &mut pipelines);
+        assert!(!prepared(&mut fxaa, &mut pipelines));
     }
 
     fn build_transmission(frames: &mut FrameGraph, pipelines: &mut PipelineCache) {
