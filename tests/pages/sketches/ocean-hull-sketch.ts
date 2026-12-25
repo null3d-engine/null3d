@@ -4,7 +4,8 @@
 // `?hull=off&thin=on` lays a white rope and a narrow sand bar a little under the water.
 // `?soft=` gives the gap to the ground over which the sea fades out, in meters.
 // `?view=beach` looks at a pebble beach that falls from the shore to three meters instead, and
-// `?view=deep` at the bed under eight meters of water. `?dx=` moves the camera to the side.
+// `?view=deep` at the bed under eight meters of water. `?dx=` moves the camera to the side, and `?low`
+// takes it down to a swimmer's height over the sea.
 import { defineSketch } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 
@@ -25,7 +26,7 @@ export default defineSketch((ctx) => {
 		fov: 40,
 		near: 0.1,
 		far: 400,
-		position: [side, 7, 13],
+		position: [side, params.has('low') ? 1.5 : 7, 13],
 		target: [side, 0, -1],
 	});
 	scene.setActiveCamera(camera);

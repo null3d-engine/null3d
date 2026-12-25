@@ -396,6 +396,16 @@ const holdout = materials.unlit({ colorWrite: false });
 scene.createMesh({ mesh: geometry.plane({ width: 8, height: 6 }), material: holdout });
 ```
 
+### Objects that only cast shadows
+
+Add `depthWrite: false` and `shadowSide: 'both'` to an opaque material, and its surface only casts shadows. An object with `castShadows` and such a material draws in the shadow maps, and costs nothing in the camera's passes, on every layer. Raycasts pass through it. Use it for a simple shape that casts the shadow of a detailed one.
+
+```ts
+// sketch.ts: a plain box that casts the shadow of a detailed crate, which casts none itself.
+const caster = materials.unlit({ colorWrite: false, depthWrite: false, shadowSide: 'both' });
+scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
+```
+
 ## Double-sided blended surfaces
 
 A blended surface with `doubleSided: true` draws in two draws. Its back faces draw first, then its front faces. So the near side of a glass box or a sphere always covers its far side, whatever the order of the mesh's triangles. Neighbors that share the mesh and the material draw together: all their back faces, then all their front faces.
