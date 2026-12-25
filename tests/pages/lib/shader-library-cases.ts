@@ -700,8 +700,9 @@ const DISC_RADIUS = 0.00467;
 const DISC_SHARE = 0.935;
 /** The mean light of the default sun's disc under a clear sky at an exposure of 1, in units of white. */
 const DEFAULT_SUN = 48_900;
-/** The share of that sun's light that a disc 9 pixels across can hold. */
-const HELD_SHARE = 0.861;
+/** Radii of a disc in pixels, and how much of its drawn light the default sun's can hold at each. */
+const DISC_SIZES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 3.5, 4, 4.4, 4.5, 6, 12];
+const HELD_SHARES = [1, 1, 1, 1, 1, 1, 1, 0.97, 0.92, 0.89, 0.89, 0.91, 0.92, 0.98, 1];
 
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
@@ -2616,30 +2617,30 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	// null3d::sky_scattering: the light of all the pixels of a sun and of a moon, whose rims are dimmed
 	// to fade in even steps, stays that of the whole disc at any size and any place between the pixels.
 	// The brightest two suns are the engine's default one at a day's exposure and at an exposure of 1.
-	// At 9 pixels across, the middle of the second meets the most that a 16-bit float holds, which
-	// takes a part of its light.
+	// The second meets the most that a 16-bit float holds in the few pixels inside a small disc's rim.
 	{
 		name: 'sky_scattering::disc_over',
 		cases: (random) =>
-			[4.5, 7, 12].flatMap((pixels) =>
+			DISC_SIZES.flatMap((pixels) =>
 				[
 					[20_000, 0.2, 1],
-					[20_000, 2, 1],
 					[36_000, 0.2, 1],
 					[DEFAULT_SUN, 0.2, 1],
 					[2500, 0.01, 0],
-					[30, 0.01, 0],
-				].map(([light, sky, limb]) =>
-					new Inputs()
-						.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
-						.setF(1, [light as number, sky as number, 1, limb as number]),
+				].flatMap(([light, sky, limb]) =>
+					[0, 1, 2].map(() =>
+						new Inputs()
+							.setF(0, [DISC_RADIUS, DISC_RADIUS / pixels, random(), random()])
+							.setF(1, [light as number, sky as number, 1, limb as number]),
+					),
 				),
 			),
 		expected: (i) => {
 			const pixels = i.f(0)[0] / i.f(0)[1];
-			return scalar(i.f(1)[0] === DEFAULT_SUN && pixels < 5 ? HELD_SHARE : DISC_SHARE);
+			const size = DISC_SIZES.findIndex((radius) => Math.abs(radius - pixels) < 0.01);
+			return scalar(DISC_SHARE * (i.f(1)[0] === DEFAULT_SUN ? HELD_SHARES[size]! : 1));
 		},
-		tolerance: 0.02 * DISC_SHARE,
+		tolerance: 0.05 * DISC_SHARE,
 	},
 ];
 

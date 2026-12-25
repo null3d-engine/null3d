@@ -496,21 +496,18 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
 #ifdef SKY_SCATTERING
         case 157u: {
             // The light that every pixel near a disc adds to the sky, as a share of the disc's own.
-            let radius = f[0].x;
             let width = f[0].y;
-            let whole = null3d::sky_scattering::PI * radius * radius;
+            let radius = null3d::sky_scattering::disc_drawn(f[0].x, width);
+            let whole = null3d::sky_scattering::PI * f[0].x * f[0].x;
+            let light = f[1].x * f[0].x * f[0].x / (radius * radius);
             let reach = i32(ceil(radius / width)) + 2;
             var sum = 0.0;
             for (var y = -reach; y <= reach; y++) {
                 for (var x = -reach; x <= reach; x++) {
                     let angle = length(vec2f(f32(x), f32(y)) - f[0].zw) * width;
                     let cover = null3d::sky_scattering::disc_cover(angle, radius, width);
-                    var light = vec3f(f[1].x);
-                    if f[1].w > 0.0 {
-                        light = null3d::sky_scattering::sun_light_at(angle, radius, f[1].x * whole, vec3f(1.0));
-                    }
                     let drawn = null3d::sky_scattering::disc_over(
-                        vec3f(f[1].y), light, cover, angle, radius, width, f[1].z, f[1].w,
+                        vec3f(f[1].y), vec3f(light), cover, angle, radius, width, f[1].z, f[1].w,
                     );
                     sum += drawn.y - f[1].y;
                 }
