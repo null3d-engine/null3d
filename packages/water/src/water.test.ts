@@ -409,18 +409,19 @@ describe('the water’s wind ripple', () => {
 
 describe('the water’s color along a low view', () => {
 	it('mixes the depth with the view’s whole path by the material’s share', () => {
-		const thickness =
+		const way =
 			wgslFunction(read('water.wgsl'), 'surface')
 				.split('\n')
-				.find((line) => line.startsWith('s.thickness =')) ?? '';
-		expect(thickness).toContain('mix(depth, gap,');
-		expect(thickness).toContain('material.viewPath');
+				.find((line) => line.startsWith('let colored =')) ?? '';
+		// The depth is that of the place the bent view shows, and the way there is never shorter.
+		expect(way).toContain('mix(shown, max(gap, shown),');
+		expect(way).toContain('material.viewPath');
 	});
 });
 
 describe('the water’s tint', () => {
-	it('takes the volume’s thickness from the bed, and its transmission from the foam', () => {
-		// The surface works both out itself, so a material's own thickness and transmission never
+	it('takes its color from the bed’s depth, and its transmission from the foam', () => {
+		// The surface works its thickness and transmission out itself, so a material's own never
 		// apply: a scene sets the tint with the attenuation, over the bed's own depth.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		const start = surface.indexOf('let depth = mix(');
@@ -428,9 +429,21 @@ describe('the water’s tint', () => {
 		const depth = surface.slice(start, surface.indexOf(');', start));
 		expect(depth).toContain('input.vertexColor.a');
 		expect(depth).toContain('material.bedFromShape');
-		expect(surface).toContain('s.thickness = max(mix(depth, gap,');
+		expect(surface).toContain('s.transmissionColor = s.baseColor * exp(-material.absorption');
 		expect(surface).toContain('s.transmission = 1.0 - 0.9 * foam;');
 	});
+});
+
+describe('the bend of the view through the surface', () => {
+	for (const file of ['water.wgsl', 'ocean.wgsl'])
+		it(`levels off with depth and leaves the color its whole depth, in ${file}`, () => {
+			const code = read(file);
+			const surface = wgslFunction(code, 'surface');
+			// The part of the way that bends the view takes its color in the engine, so the surface
+			// takes out the light of the rest alone.
+			expect(code).toMatch(/BEND_DEPTH \* \(1\.0 - exp\(-.*\/ BEND_DEPTH\)\)/);
+			expect(surface).toMatch(/exp\(-material\.absorption \* max\(\w+ - s\.thickness, 0\.0\)\)/);
+		});
 });
 
 describe('the view from under the water', () => {
@@ -440,6 +453,7 @@ describe('the view from under the water', () => {
 		let removed = 0;
 		const asked: number[] = [];
 		const waves = [0, 0, 0];
+		let covered = 1;
 		const effects: { uniforms: Record<string, unknown> }[] = [];
 		const set: Record<string, unknown> = {};
 		const water = {
@@ -451,6 +465,7 @@ describe('the view from under the water', () => {
 				out[1] = 0;
 				out[2] = 0;
 				out.set(waves, 3);
+				out[6] = covered;
 			},
 		} as unknown as Water;
 		const camera = {
@@ -498,6 +513,9 @@ describe('the view from under the water', () => {
 			camera: camera as unknown as { fov: number; lensShift: number[] },
 			moveTo(next: number) {
 				height = next;
+			},
+			cover(next: boolean) {
+				covered = next ? 1 : 0;
 			},
 			removed: () => removed,
 		};
@@ -581,6 +599,19 @@ describe('the view from under the water', () => {
 		view.moveTo(1.8);
 		frame();
 		expect(view.effects).toHaveLength(1);
+	});
+
+	it('stays off for a low camera that no water covers, and goes when the camera leaves the water', () => {
+		const beside = viewAt(-2);
+		beside.cover(false);
+		beside.view.update([1, 1, 1], [1, 1, 1]);
+		expect(beside.effects).toHaveLength(0);
+		beside.cover(true);
+		beside.view.update([1, 1, 1], [1, 1, 1]);
+		expect(beside.effects).toHaveLength(1);
+		beside.cover(false);
+		beside.view.update([1, 1, 1], [1, 1, 1]);
+		expect(beside.removed()).toBe(1);
 	});
 
 	it('turns the camera’s axes with it in every frame, and its lens when it zooms', () => {
