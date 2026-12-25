@@ -543,15 +543,23 @@ mode.
 A thing no wider than two pixels keeps its own depth, such as a rope or a sand bar. The sea would
 swallow it otherwise.
 
+The bent view can also land on such a thing while the pixel's own ray runs past it into deep water.
+That is common from low over the sea, where the thing covers few rows. The sea then colored the thing
+by the deep water, and a swimmer's view lost a rope 0.3 m down. So over deep water the sea takes one
+look at the place where the view lands. Ground closer to the surface than 2 m there gives the color
+its depth, as over shallow water.
+
 | Water | Reads of the depth for a pixel |
 | --- | --- |
-| Deeper than 2 m | 1 |
+| Deeper than 2 m, with deep water where the view lands | 2 |
+| Deeper than 2 m, with a thing close under the surface there | 7 to 15 |
 | Shallower | 6 |
 | Even ground close under the surface, as on a beach | 6 |
 | The outline of a thing | 9 to 19 |
 
 - In a harbor 18% of the sea's pixels lay over less than 2 m, and on a beach 78% to 100%.
-- `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar. Only the round
+- `tests/image/ocean-hull.spec.ts` draws a box, a round hull, a rope and a sand bar, the
+  last two from a boat's height and from a swimmer's. Only the round
   hull shows the pale line, since its waterline runs askew over the picture's rows. The test draws it
   with a narrow and a wide `softness`.
 

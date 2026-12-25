@@ -181,7 +181,8 @@ downstream of them less, so the white water thins into flecks.
 
 Without `solid`, the foam follows the current. Where the water runs faster than about 0.35 m/s, the
 foam turns into white water. It is closed beside the stone and right behind it, and it opens into lace
-downstream. Where the water stands or runs slower than about 0.12 m/s, the foam stays in flecks. A value that you give holds in any water, so `solid: 0` keeps flecks in a fast stream.
+downstream. Where the water stands or runs slower than about 0.12 m/s, the foam stays in flecks. A
+value that you give holds in any water, so `solid: 0` keeps flecks in a fast stream.
 
 Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
 place where the water breaks, and the bubbles stream through them with the current. Toward their

@@ -318,7 +318,8 @@ const BEND_DEPTH: f32 = 0.3;
 /// How much air and water bend light where they meet: the speed of light in water over that in air.
 const INTO_WATER: f32 = 0.75;
 /// The depth of water, in meters, under which the water's color takes its depth from the place that
-/// the bent view shows. Deeper water takes its own, since nothing close under the surface lies there.
+/// the bent view shows. Deeper water takes its own, unless the view lands on a thing closer to the
+/// surface than this.
 const CLOSE_GROUND: f32 = 2.0;
 /// The change of the gap behind the water from one pixel to the next, in meters, that marks the edge
 /// of a thing before far ground.
@@ -359,7 +360,8 @@ fn surface(input: SurfaceInput) -> Surface {
         even = gaps.x >= 0.0 && gaps.z < gaps.y + GROUND_FALL;
         gap = max(lit_gap(own.xy, gaps, onward, own, slope), 0.0);
     }
-    let depth = gap * fall_of(input.viewDirection.y, -input.relativePosition.y);
+    let fall = fall_of(input.viewDirection.y, -input.relativePosition.y);
+    let depth = gap * fall;
     // Seen from below, what lies behind the surface is air, which takes no light away.
     // The bend levels off with depth. A boat stands meters over the bed, and a bend by the whole depth
     // would land on it from far around, and draw its outline and the bed behind it a second time.
@@ -369,8 +371,14 @@ fn surface(input: SurfaceInput) -> Surface {
     // pixel itself where it lands beside a thing before the water. The picture there blends with the
     // pixels beside it, so along a hull the bed's light reaches pixels whose own depth is the hull's.
     var colored = depth;
-    if input.frontFacing && !even && depth < CLOSE_GROUND {
-        let landing = seen_place(input.relativePosition, ray * s.thickness);
+    let landing = seen_place(input.relativePosition, ray * s.thickness);
+    // How far the color belongs to the pixel's own depth. One look at the landing place finds a rope
+    // or a fish close under the surface of deep water.
+    var deep = smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, depth);
+    if input.frontFacing && deep >= 1.0 {
+        deep = smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, gap_at(landing, own, slope) * fall);
+    }
+    if input.frontFacing && !even && deep < 1.0 {
         let gaps = ground_gap(landing, own, slope);
         var light = 0.0;
         if gaps.x < 0.0 {
@@ -378,8 +386,7 @@ fn surface(input: SurfaceInput) -> Surface {
         } else {
             light = lit_gap(landing, gaps, onward, own, slope);
         }
-        let shown = max(light, 0.0) * fall_of(input.viewDirection.y, -input.relativePosition.y);
-        colored = mix(shown, depth, smoothstep(0.5 * CLOSE_GROUND, CLOSE_GROUND, depth));
+        colored = mix(max(light, 0.0) * fall, depth, deep);
     }
     // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
     let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
