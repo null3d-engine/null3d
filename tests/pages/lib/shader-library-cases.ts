@@ -698,6 +698,10 @@ function wrapAround(p: V3, center: V3, half: V3): V3 {
 /** The angular radius of the sun's disc in radians, and the share of a disc's light that is drawn. */
 const DISC_RADIUS = 0.00467;
 const DISC_SHARE = 0.935;
+/** The mean light of the default sun's disc under a clear sky at an exposure of 1, in units of white. */
+const DEFAULT_SUN = 48_900;
+/** The share of that sun's light that a disc 9 pixels across can hold. */
+const HELD_SHARE = 0.861;
 
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
@@ -2611,6 +2615,9 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	},
 	// null3d::sky_scattering: the light of all the pixels of a sun and of a moon, whose rims are dimmed
 	// to fade in even steps, stays that of the whole disc at any size and any place between the pixels.
+	// The brightest two suns are the engine's default one at a day's exposure and at an exposure of 1.
+	// At 9 pixels across, the middle of the second meets the most that a 16-bit float holds, which
+	// takes a part of its light.
 	{
 		name: 'sky_scattering::disc_over',
 		cases: (random) =>
@@ -2618,6 +2625,8 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[
 					[20_000, 0.2, 1],
 					[20_000, 2, 1],
+					[36_000, 0.2, 1],
+					[DEFAULT_SUN, 0.2, 1],
 					[2500, 0.01, 0],
 					[30, 0.01, 0],
 				].map(([light, sky, limb]) =>
@@ -2626,7 +2635,10 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 						.setF(1, [light as number, sky as number, 1, limb as number]),
 				),
 			),
-		expected: () => scalar(DISC_SHARE),
+		expected: (i) => {
+			const pixels = i.f(0)[0] / i.f(0)[1];
+			return scalar(i.f(1)[0] === DEFAULT_SUN && pixels < 5 ? HELD_SHARE : DISC_SHARE);
+		},
 		tolerance: 0.02 * DISC_SHARE,
 	},
 ];

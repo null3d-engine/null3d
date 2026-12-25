@@ -3,8 +3,8 @@
 // fades its light in even parts shows as white steps, and the disc as a square with its corners cut.
 // The spec compares each pixel's share between the sky and white with the share that a round disc
 // covers of it, for three places of the disc between the pixels. A sun half under the horizon ends
-// there at once. The spec needs no reference picture, and the shader library test holds the disc's
-// whole light.
+// there at once. The spec needs no reference picture, and the shader library test holds the
+// disc's light.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 

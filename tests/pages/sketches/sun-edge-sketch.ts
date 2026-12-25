@@ -1,6 +1,6 @@
 // The sun of a clear physical sky in the middle of the view, or with `?moon` the full moon, which
-// stands across from it. `?hour=` is the time of day, `?fov=` the view's height in degrees, `?right=`
-// and `?up=` turn the camera from the disc by parts of the view's height, and `?bloom` turns bloom on.
+// stands across from it. `?hour=` is the time of day, `?fov=` the view's height in degrees, and
+// `?right=` and `?up=` turn the camera from the disc by parts of the view's height.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -10,7 +10,7 @@ const DEGREE = Math.PI / 180;
 export default defineSketch(({ scene, post, quality }) => {
 	quality.set({ physicalSky: true });
 	const { atmosphere, exposure } = timeOfDay(number('hour', 10), { model: 'physical' });
-	post.set({ exposure, toneMapping: 'agx', bloom: params.has('bloom') ? {} : false });
+	post.set({ exposure, toneMapping: 'agx', bloom: false });
 	const fov = number('fov', 5);
 	const [px, py, pz] = atmosphere.sunPosition;
 	const far = Math.hypot(px, py, pz) * (params.has('moon') ? -1 : 1);
