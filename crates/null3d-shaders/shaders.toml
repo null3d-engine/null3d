@@ -1457,6 +1457,8 @@ variants.relief = { defs = ["RELIEF"], targets = ["wgsl"] }
 variants.relief_glsl = { defs = ["RELIEF"], targets = ["glsl"] }
 variants.sdf = { defs = ["SDF"], targets = ["wgsl"] }
 variants.sdf_glsl = { defs = ["SDF"], targets = ["glsl"] }
+variants.sky_scattering = { defs = ["SKY_SCATTERING"], targets = ["wgsl"] }
+variants.sky_scattering_glsl = { defs = ["SKY_SCATTERING"], targets = ["glsl"] }
 variants.temporal = { defs = ["TEMPORAL"], targets = ["wgsl"] }
 variants.temporal_glsl = { defs = ["TEMPORAL"], targets = ["glsl"] }
 variants.vertex = { defs = ["VERTEX"], targets = ["wgsl"] }

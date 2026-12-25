@@ -63,6 +63,18 @@ The moon is a second light of the air, as in the analytic sky's second sky (D-11
 
 The background draws the moon's disc lit from the sun's side, so it shows its phase. Stars come from a hash of the direction, faded by the air toward the horizon, or from a map of real stars ([D-520](D-520-star-map.md)). They add their light to the sky's, so they show only where the sky is dark enough.
 
+The edge of each disc fades over one pixel, whose width comes from the change of the view's direction across it. The sun is thousands of times white. An edge that fades that light in even parts turns white in the first pixel it touches, so a small sun looks like a square with its corners cut. The edge therefore fades from the sky to a rim just past white in even ratios, which the eye sees as even steps. The light that the rim gives up goes to the middle of the disc, so the picture shows 93.5% of the light that the disc's area gives. A brighter middle would pass 65,472, the most that a 16-bit float holds, so it stops there in its own hue.
+
+A small disc has too few pixels inside its rim to hold that light. A disc of up to 4 pixels across therefore gives each pixel its plain share of the light, and it goes over to the soft edge at 5 pixels. Every pixel that a plain share touches shows as white, so that disc is drawn half a pixel smaller in radius with all its light, and shows at its true width. A disc under 2.5 pixels is drawn that wide, with its light spread over it, so it holds steady while it moves between the pixels. The light stays within 2% of the 93.5% at every size, on average over the places between the pixels. One place gives a disc of 5 or 6 pixels up to 17% more or less. The one exception is the default sun at an exposure of 1, which meets the limit of the float from 3 to 7 pixels across, and there shows 72 to 88%. At a day's exposure it keeps its light.
+
+The background draws the discs last, over the clouds and the fog, with the share of their light that shows through. So the rim is as bright in the picture behind haze as in a clear sky, and the disc keeps its size and its soft edge. Two things dim the disc later, and its rim with it: the marched clouds, which draw in a pass of their own, and automatic exposure. Behind fog a sun of 9.6 pixels draws 9.8 pixels wide, and behind a thin cloud 9.9. An exposure 4 stops darker shows the sun at 0.93 of its area and the moon at 0.85.
+
+The soft rim gives bloom less light than a rim that is white to its edge. By calculation, with a sun 9 pixels across, bloom's first step takes in about a fifth less. The horizon still cuts a low disc at once. At 1600x900 with a 50 degree view, no pixel of the sun is more than 0.13 off a round disc's share. The disc is 9.2 pixels wide, and its true width is 9.0. An edge that fades the light in even parts is up to 0.43 off for the sun and 0.57 for the moon, in the test's 9.6 pixel disc, against 0.13 and 0.22. The shader library test holds the light, and `tests/image/sun-edge.spec.ts` holds the outline.
+
+Rejected: a plain share of the light in each pixel at every size. It keeps all the light, but each pixel that the sun touches turns white, so the edge shows as steps.
+
+Rejected: more samples in each pixel. Each sample is still white where it meets the sun, so the edge keeps its steps after the tone curve.
+
 ### Phones
 
 The coordinator asked that the Low preset keep the analytic sky. The quality setting `physicalSky` is off on Low. There, a physical sky's settings draw the analytic sky: the same sun, moon, air and clouds. The core matches its brightness to the physical sky's mean light, from both CPU models, so the scene's exposure fits either sky. The aerial perspective stays on, since it costs what fog costs.
