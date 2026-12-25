@@ -1419,6 +1419,8 @@ first_use = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl"] }
 variants.atmosphere_glsl = { defs = ["ATMOSPHERE"], targets = ["glsl"] }
+variants.bend = { defs = ["BEND"], targets = ["wgsl"] }
+variants.bend_glsl = { defs = ["BEND"], targets = ["glsl"] }
 variants.color = { defs = ["COLOR"], targets = ["wgsl"] }
 variants.color_glsl = { defs = ["COLOR"], targets = ["glsl"] }
 variants.depth = { defs = ["DEPTH"], targets = ["wgsl"] }

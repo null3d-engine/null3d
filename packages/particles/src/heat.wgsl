@@ -1,0 +1,116 @@
+// Air that wobbles over hot ground, roofs and fire. The scene places boxes of hot air. Each pixel
+// follows its line of sight from the eye to the thing that it shows, and adds up the hot air on the
+// way. The more of it lies there, the further the picture bends. Air is hottest at the floor of its
+// box and cools to nothing at the top.
+#import null3d::bend::{bend_waves}
+
+// Two scalars fill slots that a vector leaves free, so the block holds all that an effect may.
+struct Uniforms {
+    // The middle of each box from the eye, in meters, and how strongly its air bends the picture.
+    air_a: vec4f,
+    air_b: vec4f,
+    air_c: vec4f,
+    // Half of each box's size.
+    half_a: vec3f,
+    // The distance from the eye under which no air bends the picture, in meters.
+    start: f32,
+    half_b: vec3f,
+    // How often the ripples repeat over the view, for each meter from the eye to the box.
+    ripples: f32,
+    half_c: vec3f,
+    // The camera's turn, as a quaternion.
+    turn: vec4f,
+    // The tangent of half the camera's field of view, and the lens shift as twice its fractions of
+    // the view's width and height.
+    lens: vec3f,
+}
+
+/// The largest angle by which air of strength 1 bends a line of sight, in radians.
+const BEND: f32 = 0.0012;
+/// How fast the ripples rise, in their own lengths, and how much faster than water they change.
+const RISE: f32 = 0.35;
+const PACE: f32 = 2.6;
+/// The finest ripples, whose powers of two keep them whole over a full turn of the view.
+const FINEST: f32 = 5.0;
+/// The share of the picture's width and height over which the bend fades to nothing at its edge.
+const EDGE: f32 = 0.04;
+/// The distance that stands for the sky, in meters.
+const SKY: f32 = 1e5;
+
+/// The direction in the world of the line of sight through a place uv, and its share along the view.
+fn sight(uv: vec2f, aspect: f32) -> vec4f {
+    let across = (uv.x * 2.0 - 1.0 + uniforms.lens.y) * uniforms.lens.x * aspect;
+    let upward = (1.0 - uv.y * 2.0 + uniforms.lens.z) * uniforms.lens.x;
+    let ahead = normalize(vec3f(across, upward, -1.0));
+    let axis = uniforms.turn.xyz;
+    let aside = 2.0 * cross(axis, ahead);
+    return vec4f(ahead + uniforms.turn.w * aside + cross(axis, aside), -ahead.z);
+}
+
+/// The part of a line of sight that lies in a box: where it enters and leaves, in meters from the
+/// eye. It leaves before it enters where the line misses the box.
+fn inside(ray: vec3f, middle: vec3f, half: vec3f, reach: f32) -> vec2f {
+    // A part of the ray near 0 would divide by 0.
+    let along = select(ray, vec3f(1e-6), abs(ray) < vec3f(1e-6));
+    let one = (middle - half) / along;
+    let two = (middle + half) / along;
+    let near = min(one, two);
+    let far = max(one, two);
+    return vec2f(
+        max(max(near.x, near.y), max(near.z, uniforms.start)),
+        min(min(far.x, far.y), min(far.z, reach)),
+    );
+}
+
+/// How the air of one box bends the line of sight, as an angle in radians across and up.
+fn bent(ray: vec3f, way: vec2f, air: vec4f, half: vec3f, time: f32) -> vec2f {
+    let length = way.y - way.x;
+    if air.w <= 0.0 || length <= 0.0 {
+        return vec2f(0.0);
+    }
+    // The heat falls evenly with height, so the air halfway along the line stands for all of it.
+    let height = ray.y * 0.5 * (way.x + way.y) - (air.y - half.y);
+    let warmth = clamp(1.0 - height / (2.0 * half.y), 0.0, 1.0);
+    // A line that crosses the whole box meets most of the bend that the air can give.
+    let amount = 1.0 - exp(-2.0 * warmth * length / min(half.x, half.z));
+    // The ripples belong to directions in the world, so they stay in place as the camera turns. They
+    // keep about one size in meters, down to the finest that a picture shows.
+    let level = clamp(log2(max(dot(air.xyz, air.xyz), 1.0)) * 0.5 + uniforms.ripples, 0.0, FINEST);
+    let place = vec2f(atan2(ray.x, ray.z), ray.y / max(sqrt(ray.x * ray.x + ray.z * ray.z), 0.05));
+    let coarse = exp2(floor(level));
+    let lift = vec2f(0.0, RISE * time);
+    let waves = mix(
+        bend_waves(place * coarse - lift, time * PACE),
+        bend_waves(place * coarse * 2.0 - lift, time * PACE),
+        fract(level),
+    );
+    return waves * (BEND * air.w * amount);
+}
+
+fn effect(input: EffectInput) -> vec4f {
+    let aspect = input.size.x / input.size.y;
+    let line = sight(input.uv, aspect);
+    let ray = line.xyz;
+    let reach = min(effectDistance(input.uv), SKY) / line.w;
+    let way_a = inside(ray, uniforms.air_a.xyz, uniforms.half_a, reach);
+    let way_b = inside(ray, uniforms.air_b.xyz, uniforms.half_b, reach);
+    let way_c = inside(ray, uniforms.air_c.xyz, uniforms.half_c, reach);
+    let angle = bent(ray, way_a, uniforms.air_a, uniforms.half_a, input.time)
+        + bent(ray, way_b, uniforms.air_b, uniforms.half_b, input.time)
+        + bent(ray, way_c, uniforms.air_c, uniforms.half_c, input.time);
+    if all(angle == vec2f(0.0)) {
+        return input.color;
+    }
+    let margin = min(input.uv, 1.0 - input.uv);
+    let room = smoothstep(0.0, EDGE, min(margin.x, margin.y));
+    let uv = input.uv + angle * (0.5 * room / uniforms.lens.x) * vec2f(1.0 / aspect, 1.0);
+    // A thing that stands before the hot air keeps its place, so it must not show beside itself.
+    var entry = SKY;
+    if way_a.y > way_a.x && uniforms.air_a.w > 0.0 { entry = min(entry, way_a.x); }
+    if way_b.y > way_b.x && uniforms.air_b.w > 0.0 { entry = min(entry, way_b.x); }
+    if way_c.y > way_c.x && uniforms.air_c.w > 0.0 { entry = min(entry, way_c.x); }
+    if min(effectDistance(uv), SKY) / line.w < entry {
+        return input.color;
+    }
+    return effectColor(uv);
+}

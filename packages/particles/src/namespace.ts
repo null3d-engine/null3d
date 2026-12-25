@@ -8,12 +8,12 @@ export const NAMESPACE = declareAddonNamespace({
 	errorCodes: [2700, 2799],
 });
 
-/** An option of `createLeaves` that the add-on cannot use. */
+/** An option that the add-on cannot use. */
 export const BAD_OPTION = 2700;
-/** A call on leaves that the page destroyed. */
+/** A call on something that the page destroyed. */
 export const DESTROYED = 2701;
 
 /** An error that the add-on raises, with its own code and a message that says how to fix it. */
-export function leavesError(code: number, detail: string): Error {
+export function particlesError(code: number, detail: string): Error {
 	return new Error(`particles E${code}: ${detail}`);
 }

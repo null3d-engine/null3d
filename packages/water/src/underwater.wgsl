@@ -4,6 +4,7 @@
 // light with distance, into its own color. The test is per pixel, from the point where the pixel's
 // line of sight leaves the camera's near plane, so a camera half under the water splits the picture
 // at the waterline, as a real one does.
+#import null3d::bend::{bend_waves}
 #import null3d::noise::{value2}
 
 // Each scalar fills the slot that a vector leaves free, so the block holds all that an effect may.
@@ -268,10 +269,7 @@ fn effect(input: EffectInput) -> vec4f {
         return input.color;
     }
     // The current bends the light: a slow wobble whose waves run downstream across the picture.
-    let wobble = vec2f(
-        sin(input.uv.y * 23.0 + t * 1.7) + 0.6 * sin(input.uv.y * 41.0 + input.uv.x * 9.0 - t * 2.3),
-        cos(input.uv.x * 19.0 + t * 1.3) + 0.5 * sin(input.uv.x * 37.0 - input.uv.y * 7.0 + t * 2.9),
-    ) * 0.0022;
+    let wobble = bend_waves(input.uv, t) * 0.0022;
     let uv = input.uv + wobble;
     var color = effectColor(uv);
     // The ray from the eye through the wobbled place, in the world.

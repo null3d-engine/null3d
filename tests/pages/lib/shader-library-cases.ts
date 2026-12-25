@@ -2691,6 +2691,22 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		},
 		tolerance: 0.03 * DISC_SHARE,
 	},
+	// null3d::bend: the waves that bend a picture, at places over the view and at any time.
+	{
+		name: 'bend::bend_waves',
+		cases: (random) => [
+			new Inputs().setF(0, [0, 0, 0]),
+			...samples((r) => new Inputs().setF(0, [...values(r, 2, -2, 2), between(r, 0, 20)]))(random),
+		],
+		expected: (i) => {
+			const [x, y, t] = i.f(0);
+			return floats([
+				Math.sin(y * 23 + t * 1.7) + 0.6 * Math.sin(y * 41 + x * 9 - t * 2.3),
+				Math.cos(x * 19 + t * 1.3) + 0.5 * Math.sin(x * 37 - y * 7 + t * 2.9),
+			]);
+		},
+		tolerance: 1e-3,
+	},
 ];
 
 /** The change of the texture coordinates along `offset`, whose part out of the surface counts none. */

@@ -178,6 +178,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` ([Reflection passes](../api/render.md#reflection-passes)) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` ([Particles](../api/particles.md)) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` ([Leaves that settle](../api/particles.md#leaves-that-settle)) |
+| Heat shimmer: air wobbles over hot things | Sunny paving, roofs, sand and fire | `createHeatShimmer` ([Heat shimmer](../api/particles.md#heat-shimmer)) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` ([Weighted blending](../api/materials.md#weighted-blending)) |
 | Gaussian splats | Places and objects captured from photographs | [Gaussian splats](../api/splats.md) |
 

@@ -70,6 +70,12 @@ The options `gravity`, `drag`, `wind` and `turbulence` move the particles. With 
 `update()` before the system's in each frame. Call `system.set(values)` to change the motion and
 the look at any time.
 
+## Heat shimmer
+
+`createHeatShimmer(ctx, camera, options)` makes the view wobble behind hot air, over sunny paving,
+roofs and fire. `air` takes one to three boxes of hot air. Call its `update(strength)` once per
+frame, with a strength that follows the sun.
+
 ## Costs and limits
 
 - Each live particle costs the GPU one quad. The core writes 32 bytes per birth, and the engine

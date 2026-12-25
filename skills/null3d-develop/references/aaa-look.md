@@ -113,6 +113,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | True mirrors | Still pools and mirrors | A pass of kind `'reflection'` (`api/render#reflection-passes`) |
 | Particles with soft edges and flipbooks | Spray, smoke, dust, sparks and falling leaves | `createParticles`, with `softness` and `flipbook` (`api/particles`) |
 | Leaves that settle | Ground under trees, gardens, streams and yards | `createLeaves` (`api/particles#leaves-that-settle`) |
+| Heat shimmer: air wobbles over hot things | Sunny paving, roofs, sand and fire | `createHeatShimmer` (`api/particles#heat-shimmer`) |
 | See-through surfaces with no sort | Smoke, glass and leaves that cross each other | `alphaMode: 'blend'` with `blending: 'weighted'` (`api/materials#weighted-blending`) |
 | Gaussian splats | Places and objects captured from photographs | `api/splats` |
 

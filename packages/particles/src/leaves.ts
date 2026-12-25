@@ -22,7 +22,7 @@ import {
 import { LEVEL_ERRORS, type LeafShape, leafMesh } from './leaf-mesh';
 import * as L from './leaves-layout';
 import { LEAVES_TASK, type LeavesExports, type StartedLeaves } from './leaves-task';
-import { BAD_OPTION, DESTROYED, leavesError, NAMESPACE } from './namespace';
+import { BAD_OPTION, DESTROYED, NAMESPACE, particlesError } from './namespace';
 
 /**
  * A crown that leaves fall from.
@@ -232,7 +232,7 @@ const AIR_SETTINGS = 17;
 const SENT = L.H_AIR + AIR_SETTINGS + 12;
 
 const need = (good: boolean, detail: string): void => {
-	if (!good) throw leavesError(BAD_OPTION, `createLeaves() ${detail}`);
+	if (!good) throw particlesError(BAD_OPTION, `createLeaves() ${detail}`);
 };
 const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isPlace = (x: readonly unknown[] | undefined): boolean =>
@@ -669,7 +669,7 @@ export function showLeaves(
 
 	const update = () => {
 		if (destroyed)
-			throw leavesError(DESTROYED, 'leaves.update() was called after leaves.destroy().');
+			throw particlesError(DESTROYED, 'leaves.update() was called after leaves.destroy().');
 		setRanges();
 		writeLeafAir(block, options.wind);
 		active = leaves.leaves_run(stepAt(time.now));

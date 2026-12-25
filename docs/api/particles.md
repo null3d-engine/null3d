@@ -1,12 +1,12 @@
 ---
 id: api/particles
 title: "Particles (@null3d/particles)"
-summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away."
+summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away. createHeatShimmer: air that wobbles over hot ground, roofs and fire."
 ---
 
 # Particles (@null3d/particles)
 
-The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
+The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own, and [heat shimmer](#heat-shimmer) bends the picture behind hot air. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
 
 <details>
 <summary>Technical details: Particles at a glance</summary>
@@ -284,11 +284,59 @@ A leaf at rest costs almost no processor time and no upload, only its triangles.
 
 A maple leaf has 17 triangles from close by, 5 from about five meters away, and 2 from about fourteen. A shadow map always draws the 2 triangles, because the shadow lies half hidden under its leaf. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
 
+## Heat shimmer
+
+Hot air bends light, so what lies behind it wobbles. `createHeatShimmer` draws that over sunny paving, roofs, sand and fire. You place boxes of hot air in the world. Each pixel follows its line of sight, and bends more the more hot air it crosses. A far road therefore shimmers, and the ground at your feet stays still.
+
+```ts
+// sketch.ts: a hot road that starts to shimmer 20 m away.
+import { defineSketch } from '@null3d/engine';
+import { createHeatShimmer } from '@null3d/particles';
+
+export default defineSketch((ctx) => {
+  const { scene, geometry, materials } = ctx;
+  const camera = scene.createPerspectiveCamera({ position: [0, 1.7, 0], target: [0, 1.5, -20] });
+  scene.setActiveCamera(camera);
+  scene.createMesh({
+    mesh: geometry.box({ width: 200, height: 0.1, depth: 200 }),
+    material: materials.unlit({ color: '#8a8378' }),
+  });
+  const shimmer = createHeatShimmer(ctx, camera, {
+    air: [{ position: [0, 0, -60], size: [80, 2, 100] }],
+    start: 20,
+  });
+  const sun = 0.8; // The sun's strength, from your own time of day.
+  return {
+    onLateUpdate() {
+      shimmer.update(sun);
+    },
+  };
+});
+```
+
+| Option | What it sets | Default |
+| --- | --- | --- |
+| `air` | One to three boxes of hot air. `position` is the middle of the box's floor, where the air is hottest, and `size` its width, height and depth in meters. The air cools to nothing at the top. | None: give one or more |
+| `air[].strength` | How strongly this box bends the picture, next to the others. | 1 |
+| `start` | The distance from the camera, in meters, under which no air bends the picture. | 0 |
+| `ripple` | The length of a ripple in meters, for hot air near the camera. | 0.1 |
+
+- Call `shimmer.update(strength)` once in each frame, after the camera moves. The strength scales every box: 1 is a hot day. Lower it as the sun sinks or a cloud passes.
+- Give paving one wide, low box, 1 to 3 m high. Give a roof a box that starts at its ridge or its flat top. Give a fire a narrow box, about twice as high as its flames, and a strength of 2 to 4.
+- A camera that walks through the hot air needs a `start` of about 20, so nothing close by moves.
+- What stands in front of the hot air keeps its place. The bend also fades out at the picture's edge.
+- The ripples follow the sketch's time, so a paused sketch holds them. They belong to directions in the world, so they do not stick to the screen when the camera turns.
+- Mirrors and reflection probes show no shimmer, because the effect draws in the camera's view alone.
+- The boxes stand level, with their sides along x and z.
+- `shimmer.destroy()` removes it.
+
+The shimmer is one of the 8 [custom effects](post.md#custom-effects) that a frame can run. It reads the scene's color and depth once or twice for each pixel, whatever stands in the scene. At a strength of 0 it leaves the frame and costs nothing. Like every custom effect it needs HDR color, and it stays off on a device without it. It works with MSAA, FXAA and temporal anti-aliasing. The shader is in [heat.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/heat.wgsl).
+
 ## Limits and errors
 
 `createParticles` throws [E1108](../errors/E1108.md) for a capacity or a system that the scene cannot take. The [particle buffer's limits](../concepts/particle-buffer.md#limits) give the capacity range and the systems a scene holds, sub-emitter systems included. It throws [E1406](../errors/E1406.md) when the particle code does not download.
 
-`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. The leaves read the ground, the water's outline and the stones once, so a leaf stays where it lies when one of them moves.
+`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. `createHeatShimmer` throws the same two. The leaves read the ground, the water's outline and the stones once, so a leaf stays where it lies when one of them moves.
 
 ## Speed
 

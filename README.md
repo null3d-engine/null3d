@@ -280,7 +280,7 @@ Add-on packages add more to the world:
 | [`@null3d/grass`](packages/grass) | Grass that the GPU builds, and that sways in the wind |
 | [`@null3d/wind`](packages/wind) | One field of air that plants, flags, smoke and water read |
 | [`@null3d/cloth`](packages/cloth) | Flags, awnings, laundry, sails, bunting and ropes that move in the wind |
-| [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles and flipbooks. Leaves that settle, float and blow away |
+| [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles and flipbooks. Leaves that settle, float and blow away. Heat shimmer over hot ground and fire |
 | [`@null3d/splats`](packages/splats) | Gaussian splats, with levels of detail and depth mixing with meshes |
 | [`@null3d/impostors`](packages/impostors) | Stand-in cards and merged far geometry for many distant objects |
 | [`@null3d/sound`](packages/sound) | Sound at places in the scene: loops, groups of many sources and one-shots |
