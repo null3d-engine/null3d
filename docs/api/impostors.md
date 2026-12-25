@@ -147,12 +147,18 @@ The cards cast a shadow only if you ask. Give the batch `castShadows: true` and 
 
 Card shadows from a caster-only batch.
 
-In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored outline. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane, so a card does not darken itself. `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
+In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored outline. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane. It does not take its own cast, so bake the crown's shade into the color with `occlusion`. `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
 
 Cards receive shadow-map shadows only; contact shadows leave them out.
 
 <details>
 <summary>Technical details: how cards cast and receive shadows</summary>
+
+A card's caster is one flat sheet through the middle of the picture, square to the sun. Under a high sun the sheet leans, and it would shade the lower half of the crown that the card shows. So the card reads the sun's shadow from in front of its sheet. The lookup moves along the sun's ray, by half the object's `depth` at the most. It stays at the same place in the shadow map, so a wall or a hill between the tree and the sun still shades the card.
+
+An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. The shadows of point and spot lights read the card's own plane.
+
+A mesh does take the cast of a flat sheet. Let the sheet stand in only for trees that draw as cards, or the lower half of the mesh darkens.
 
 A card takes the shadow map's shadows alone: the contact shadows' march takes a flat card for a solid wall, as it takes a leaf card.
 
@@ -455,7 +461,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 - A card is one quad. The whole batch draws in one draw. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
 - A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
 - A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
-- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. These are the times of a repeated bake. A page's first bake takes longer, because the browser has not optimized the code yet. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.
+- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. These are the times of a repeated bake. A page's first bake takes longer, because the browser has not optimized the code yet: about 0.07 seconds for 25 views and 0.14 for 49. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.
 - A card that stands far away needs fewer texels and fewer views. Lower both for a phone's memory and its bake time.
 
 <details>
