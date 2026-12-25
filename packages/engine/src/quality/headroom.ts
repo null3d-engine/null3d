@@ -23,7 +23,7 @@
 // readings is false, and the watch counts the frames within the line instead.
 
 import { reportWithin } from '../shared/metrics';
-import { ROOM_PERCENT, WINDOW_MS } from './governor';
+import { ROOM_PERCENT, WINDOW_MS } from './target';
 
 /**
  * A mean GPU time or delay within this percentage of the budget leaves room for the next preset:

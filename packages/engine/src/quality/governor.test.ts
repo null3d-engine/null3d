@@ -39,10 +39,10 @@ import {
 	SETTLE_MS,
 	SMALLEST_BLOOM_SIZE,
 	WINDOW_END,
-	WINDOW_MS,
 } from './governor';
 import { HEADROOM_RECENT_WINDOWS, HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE } from './presets';
+import { WINDOW_MS } from './target';
 
 const BUDGET = 1000 / 60;
 /** Frames at the target rate whose GPU finished each well within one frame. */

@@ -1,6 +1,7 @@
 // The frame rate targets and the calibration's time limit, which the start code of the page and of
 // the sketch's thread needs before the calibration's own rules load. They are apart from those rules
-// (check.ts) so that a start downloads only these.
+// (check.ts) so that a start downloads only these. The governor's window and its measure of room
+// are here too: the headroom watch, which loads later, reads them without loading the governor.
 
 /**
  * The highest frame rate that the calibration asks a preset to hold, unless the page asks for more. A
@@ -14,6 +15,18 @@ export const CHECK_MAX_FPS = 60;
  * time in the background do not.
  */
 export const CALIBRATION_LIMIT_MS = 6000;
+
+/** How long one window of frames lasts, in ms. */
+export const WINDOW_MS = 250;
+/**
+ * Frames have room when their mean time since the room started is within this percentage of the
+ * budget, and each window's GPU delay is within `ROOM_DELAY_PERCENT`. The mean covers the whole
+ * stretch, not each window: where callbacks come from a timer that does not divide the display's
+ * period, as in Safari's workers, every 15th frame or so waits two callbacks, and a quarter second
+ * holds one or two such gaps. Window by window, the frames at the full rate then measured 97% to
+ * 105% of the budget.
+ */
+export const ROOM_PERCENT = 102;
 
 /**
  * The frame rate that the engine defends, as `createEngine`'s `targetFps` option and the

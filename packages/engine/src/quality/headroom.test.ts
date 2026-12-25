@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import { EARLY_CHECK_STEP_SHARE, EARLY_CHECKS } from '../gpu/completion';
-import { ROOM_PERCENT, WINDOW_MS } from './governor';
 import {
 	HEADROOM_CHECK_STEP_PERCENT,
 	HEADROOM_DELAY_PERCENT,
@@ -10,6 +9,7 @@ import {
 	HEADROOM_RECENT_WINDOWS,
 	HeadroomWatch,
 } from './headroom';
+import { ROOM_PERCENT, WINDOW_MS } from './target';
 
 const BUDGET_US = 16_667;
 const NEED_MS = 8000;

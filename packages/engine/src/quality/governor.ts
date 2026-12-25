@@ -83,7 +83,7 @@ import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
 import type { HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
-import { CHECK_MAX_FPS, checkTargetFps } from './target';
+import { CHECK_MAX_FPS, checkTargetFps, ROOM_PERCENT, WINDOW_MS } from './target';
 
 /** The longest interval between two draws of a far shadow cascade, in frames. */
 export const LONGEST_FAR_INTERVAL = QUALITY_SETTINGS.farCascadeInterval.values.max;
@@ -148,8 +148,6 @@ const OCCLUSION_STEPS = 2;
 const CONTACT_STEPS = 1;
 const FOG_STEPS = 1;
 
-/** How long one window of frames lasts, in ms. */
-export const WINDOW_MS = 250;
 /** The stretch of frames that a step down judges, in ms: the last second, as the reports count. */
 export const DROP_AFTER_MS = 1000;
 /** The windows of that stretch. */
@@ -211,15 +209,6 @@ export const BUILD_QUIET_MS = 2 * DROP_AFTER_MS;
 export const HELD_FRAME_PERCENT = 50;
 /** A GPU delay of this percentage of the budget or more means that frames queue on the GPU. */
 export const QUEUED_PERCENT = 200;
-/**
- * Frames have room when their mean time since the room started is within this percentage of the
- * budget, and each window's GPU delay is within `ROOM_DELAY_PERCENT`. The mean covers the whole
- * stretch, not each window: where callbacks come from a timer that does not divide the display's
- * period, as in Safari's workers, every 15th frame or so waits two callbacks, and a quarter second
- * holds one or two such gaps. Window by window, the frames at the full rate then measured 97% to
- * 105% of the budget.
- */
-export const ROOM_PERCENT = 102;
 /**
  * A GPU delay within this percentage of the budget means that the GPU finishes each frame within
  * about one. A WebGL2 frame that finishes after the last early check of its fence, at six tenths of
