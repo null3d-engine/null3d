@@ -2865,7 +2865,11 @@ pub mod groups {
             template::WEIGHTED_COMPOSITE,
             &[&[layout::FRAME], &[layout::WEIGHTED_COMPOSITE]],
         ),
-        (template::WEIGHTED_DEPTH, own!(layout::WEIGHTED_DEPTH_MS)),
+        // WebGL2 has no multisampled textures: its depth copies read a copy of one sample.
+        (
+            template::WEIGHTED_DEPTH,
+            own!(layout::WEIGHTED_DEPTH_MS, layout::VIEW_COPY),
+        ),
         (template::SINGLE_COMPOSITE, SINGLE_COMPOSITE),
         (
             template::SINGLE_DEPTH,
@@ -2875,7 +2879,10 @@ pub mod groups {
             template::MOMENT_COMPOSITE,
             &[&[layout::FRAME], &[layout::MOMENT_COMPOSITE]],
         ),
-        (template::MOMENT_DEPTH, own!(layout::MOMENT_DEPTH_MS)),
+        (
+            template::MOMENT_DEPTH,
+            own!(layout::MOMENT_DEPTH_MS, layout::VIEW_COPY),
+        ),
         (template::MOMENT_SMAA_EDGES, own!(layout::MOMENT_SMAA_EDGES)),
         (template::MOMENT_SMAA_BLEND, own!(layout::MOMENT_SMAA_BLEND)),
         (
