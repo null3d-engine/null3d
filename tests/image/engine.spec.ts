@@ -931,8 +931,6 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
  * surfaces catch no shadows of their own and that holds only a sun leaves out.
  */
 const ALL_BUT_CATCHER = LEFT_OUT_PARTS.filter((part) => part !== 'shadow_catcher');
-/** How long the lit water page may take to build every pipeline and give its result. */
-const PAGE_WAIT_MS = 180_000;
 
 // Apple's shader compiler once failed on a lit water build that held two copies of the sun's
 // shadow filter, for a shadow catcher and for a lit surface, with the surrounding light a constant,
@@ -940,10 +938,12 @@ const PAGE_WAIT_MS = 180_000;
 // service stopped. No kind fixes those checks, and every pipeline of the scene must build on the
 // page's GPU with the widest list that keeps the catcher, so a build that its compiler refuses fails
 // here.
-test('lit water builds with every light but the sun left out, on webgpu', async ({ page }) => {
-	// A software GPU builds the water's pipelines in minutes, and the project's own minute would
-	// stop the test before the page's wait ran out, so the test sets a limit that contains it.
-	test.setTimeout(PAGE_WAIT_MS + 60_000);
+test('lit water builds with every light but the sun left out, on webgpu', async ({
+	page,
+}, testInfo) => {
+	// The shaders that compile are the same in both builds, and the production build makes no
+	// water page.
+	test.skip(testInfo.project.name === 'production build', 'the production build has no water page');
 	await page.addInitScript(() => {
 		type Device = {
 			addEventListener(
@@ -979,7 +979,7 @@ test('lit water builds with every light but the sun left out, on webgpu', async 
 		tier: string;
 		failures: string[];
 		errors: string[];
-	}>(page, PAGE_WAIT_MS);
+	}>(page, 180_000);
 	expect(result.error).toBeUndefined();
 	expect(result.tier).toBe('webgpu');
 	expect(result.failures).toEqual([]);
