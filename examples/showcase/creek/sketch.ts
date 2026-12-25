@@ -945,9 +945,9 @@ export default defineSketch(async (ctx) => {
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
 	// The shade takes the light that the sunlit ground and rock beside it send back, and that of the
-	// crowns over it, which stand in for their leaf cards in a bake. Only a bake loads their code.
+	// trees and shrubs over it, whose balls stand in for their leaf cards in a bake. Only a bake loads their code.
 	const crowns = params.has('bake-grid')
-		? (await import('./crowns')).standCrowns(ctx, placeValley().trees)
+		? (await import('./crowns')).standCrowns(ctx, placeValley())
 		: undefined;
 	const bounce = WITHOUT.has('bounce')
 		? undefined
