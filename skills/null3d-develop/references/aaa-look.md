@@ -66,6 +66,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Technique | When to use it | Setting |
 | --- | --- | --- |
 | Full material maps | Every surface near the camera | `map`, `normalMap`, `metalnessRoughnessMap` (roughness in green, metalness in blue) and `aoMap` (`api/materials#texture-maps`) |
+| Dry plaster, clay and stone | Walls, unglazed tiles, bare rock and dry earth | `roughness` near 0.9 or above, so the surface looks chalky (`api/materials#rough-surfaces`) |
 | Dark cracks in sunlit stone | Stone, brick, bark, roof tiles and moss with joints or cracks | `aoMapDirectIntensity: 1` with an `aoMap`, or `s.occlusionDirect = 1.0` in your own WGSL. No shadow map can hold cracks this small. Keep the map near white on open faces: one that is dark all over loses sunlight everywhere (`api/materials#cracks-in-direct-light`) |
 | Anisotropic filtering | Ground, walls and roofs that the camera sees at a slant | `anisotropy: 8` when you load a texture or a model (`api/textures#options`) |
 | Relief | Paving, bark and stone close to the camera | `displacementMap` with `parallax: true` (`api/materials#relief`) |

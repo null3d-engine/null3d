@@ -109,6 +109,7 @@ values, which the add-on makes once, when it builds the meshes.
 | `currentInto` | A function of a point list and an `out` pair, which writes the velocity | None | The same current for a frame's path: it passes no fraction as an argument and builds no tuple |
 | `bed` | A function of `x` and `z` that returns a depth in meters | None | The depth of the bed at any point, where it does not follow the width and the depth. The surface reads it when the call is given `bed: 'shape'` |
 | `mesh` | `{ step, across, reach }` | The call's `mesh` | This body's mesh detail, in place of the call's |
+| `lips` | `{ start, end }`, each a lip as `{ lip, direction, lipForm }` | None | The edges that the river falls over, at the first or the last point of `middle`. The surface ends on the lip's line. See [an uneven lip](#an-uneven-lip) |
 
 ### A lake
 
@@ -133,7 +134,7 @@ the bed at a point, and the current there.
 | `shapes` | A shape or a list of shapes | Required | The bodies of water that the surface draws |
 | `level` | A number, in meters | 0 | The height of the water's surface |
 | `foam` | A `FoamMap` | None | The map of the foam around what breaks the surface. `foamMap(ctx, obstacles, { origin, size })` makes one |
-| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
+| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam or white water covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
 | `ripple` | A number from 0 | 1 | The height of the ripples, as a factor of their base height |
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
@@ -174,19 +175,27 @@ A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flec
 water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
 between them. Give the marks of a wake less strength the further they lie from the stone.
 
-A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
-water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
-blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
-high value and the marks downstream of them less, so the white water thins into flecks.
+A mark can also be `solid`, from 0 to 1. It turns the foam there into white water, as where a stream
+breaks over a step in its bed: strands that lie along the current, with gray blue troughs and torn
+edges, and clear water between them. Give the marks where the water breaks a high value and the marks
+downstream of them less, so the white water thins into flecks.
 
-Within a few meters of the camera, solid foam shows its parts. Thick white patches ride with the
-current and break into lace and crumbs at their edges. Water full of fine bubbles turns milky green
-beside and behind them. Foam piles up on the side of a stone that meets the current. The extra work
-runs only where solid foam lies close to the camera.
+Without `solid`, the foam follows the current. Where the water runs, the foam is white water. It is
+closed beside the stone and right behind it, and it opens into lace downstream. The slower the stream,
+the less foam it has: near a standstill only broken islands are left. Where the water stands, the foam
+lies in flecks. A value that you give holds in any water, so `solid: 0` keeps flecks in a fast stream.
+
+Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
+place where the water breaks, and the bubbles stream through them with the current. Toward their
+edges the bubbles open into a lace of threads, and the threads break into short pieces over clear
+water. White water covers about the same share of the water at every distance. Foam piles up on the
+side of a stone that meets the current. The extra work runs only where solid foam lies close to the
+camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your
 texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
-share in the green channel and set `solid: true` on the `FoamMap`.
+share in the green channel and set `solid: true` on the `FoamMap`. A share in the blue channel counts
+only where the water runs, so leave that channel at 0 if you do not want it.
 
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
@@ -433,20 +442,45 @@ export default defineSketch(async (ctx) => {
 });
 ```
 
-End the river's own surface at the lip. The sheet starts a meter upstream of it, on the river's
-surface, and fades in there. So the river and the fall meet without a seam.
+End the river's own surface at the lip. The river shows through the fall's first water, so its bed and
+its foam run on to the edge. Over about the last 30 cm the fall's own clear water thickens from nothing and
+takes over. So the river and the fall meet without a seam.
+
+### An uneven lip
+
+A lip is one straight line until you give it a form. Water over rock leaves from an edge with notches,
+so give a natural fall a `lipForm`. It is a list of points across the water, each with how far the
+lip stands out there. Give the same lip to the river and to the fall, and both follow one line:
+
+```ts
+const lip = {
+  lip: [0, 0],
+  direction: [1, 0],
+  // Meters across, from the water's left to its right, and meters out past the straight line.
+  lipForm: [[-2.8, 0], [-1.6, 0.05], [-1.4, -0.15], [-1, -0.12], [-0.9, 0.04], [1.1, 0], [1.3, -0.18], [2.8, 0]],
+} as const;
+const water = createWater(ctx, {
+  shapes: { kind: 'river', middle: [[-40, 0], [0, 0]], halfWidth: 2.8, speed: 1.4, lips: { end: lip } },
+});
+const fall = await createWaterfall(ctx, { ...lip, halfWidth: 2.8, speed: 1.4, drop: 18 });
+```
+
+The lip may point aside from the river's end, and the river then ends on the slanted line. A notch, or the
+slant over the river's width, must stay short of the river mesh's last `step`. Each point adds a vertex to the river's
+end and two columns to the fall, so a dozen or two are enough.
 
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
 | `lip` | `[x, z]` in meters | Required | The middle of the lip, where the river's surface ends and the water falls |
 | `direction` | `[x, z]` | Required | The way the water runs over the lip. Its length does not matter |
+| `lipForm` | A list of `[across, out]` in meters, in order across | A straight line | How far the lip stands out at places across it, from the water's left to its right. A notch stands out by less than 0. See [an uneven lip](#an-uneven-lip) |
 | `halfWidth` | A number above 0, in meters | Required | Half the river's width at the lip |
 | `level` | A number, in meters | 0 | The height of the water's surface at the lip |
 | `speed` | A number above 0, in meters a second | 1.2 | The current at the lip. It sets how far the water leaps out from the lip's line: at 1.2 m/s the back of the column is 0.6 m out 2 m down and 1.3 m out 13 m down. A wall that leans out further meets the water, and the column fades near the rock. Give the speed at the lip itself |
 | `drop` | A number above 0, in meters | Required | How far the fall drops below the lip. A gathered stream thins into mist from about the middle of the drop, and a wide sheet over its last third |
 | `spread` | A number from 0 | 0.3 | How far each side of the sheet widens for each meter that the water falls, once it has fallen a few meters: while it still falls as a stream it spreads little, and lower down it opens into a veil. At 0.3 a creek 5 m wide that falls 13 m is about three quarters as wide as the creek halfway down, and half as wide again at its foot |
 | `narrow` | A number from 0 to below 1 | 0.75 | The share of the lip's width that the water draws in over its first meters. At 0.75 the water leaves a wide lip like a funnel and falls as one narrow stream, with bare rock on both sides. At 0.4 it falls as a band a little over half as wide as the lip. At 0.1 it falls as a curtain almost as wide as the lip, and `spread` then widens it toward the foot |
-| `apron` | A number above 0, in meters | 1 | How far up the river the fall's water starts, lying on the river's surface. It fades in at uneven distances and covers the river's square end, so the water runs into the fall with no straight edge at the lip. Give the reach of the broken water before the brink |
+| `apron` | A number above 0, in meters | 0.4 | How far up the river the fall's sheet lies on the river's surface. Its clear water thickens from nothing at about 0.7 of that way to `clearColor` at the edge. A long apron hides the river's bed before the edge |
 | `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
 | `fadeDepth` | A number above 0, in meters | 2.5 | How far below `fadeBelow` the last of the water vanishes. At 2.5 the fall ends in a short, torn hem at the cloud's top. At 6 a tall fall melts slowly into the mist that climbs round its foot; set `fadeBelow` higher then, so the water is gone where the cloud starts |
 | `clearColor` | Linear red, green and blue | `[0.05, 0.075, 0.068]` | The color of the clear water that bends over the edge, before it turns white. The default is a dark gray green. Give it the color of the river above, and the river runs over the edge with no line between the two |
@@ -456,7 +490,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `mist` | A number from 0 to 3 | 1 | The mist round the fall's foot and the plume that rises from it, as a factor of the fall's own, which `spray` scales too. At 0 the fall makes neither, for a scene whose own cloud draws the mist at the fall's foot: puffs lit apart from that cloud draw a gray patch over it |
 | `layers` | A 32-bit mask | Layer 0 | The layers that the sheet and the spray draw on |
 | `wind` | A wind field, such as `createWind`'s `field` | None | The air that carries the mist |
-| `material` | The standard material values | None | The sheet's material, such as the color of its white water |
+| `material` | The standard material values | None | The sheet's material, such as the color of its white water. Leave `forceSinglePass` off: in one draw the sheet's back and front take turns on top, and squares show |
 | `mesh` | `{ across, down }` | 24 and 40 | The sections round the column, and its rows from the lip to the foot |
 
 `createWaterfall` returns a promise of a waterfall object, since the particle code downloads on
@@ -580,7 +614,8 @@ near the eye and spends its vertices far away.
   engine gives a depth-reading material room for its own maps; an engine that refuses them stops
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
-  colors and the surface reads that instead, for a bed that the scene states rather than draws.
+  colors and the surface reads that instead, for a bed that the scene states rather than draws. A
+  stone that stands nearer than that bed still gives the water over it the color of its own depth.
 - **Tight bends.** A river may turn more tightly than its half width. On the inside of such a bend,
   each row of the mesh ends where the next one would cross it, so the surface does not fold over its
   own back. The rows of the rest of the bend cover the water there. Give a sharp hairpin more than one
@@ -598,6 +633,9 @@ near the eye and spends its vertices far away.
   move their vertices in the shader. The engine plans no levels for them.
 - **Transmission.** The surface lets light through, so the engine copies the scene's colors in the
   frame that the water draws. The water draws both faces.
+- **See-through things over the water.** Water draws before the other blended objects, at the order
+  -0.5, so spray, petals and mist over it show wherever they are. An object with an order of -1 or
+  less draws before the water, which then paints over it.
 - **See-through things behind the water.** That copy holds the opaque scene only. Blended clouds, mist
   and particles are missing from what shows through the water, and the water hides them. A river's
   end that hangs over open air shows as a flat strip against the clouds. Let the bed reach out under

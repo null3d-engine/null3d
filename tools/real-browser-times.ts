@@ -56,15 +56,17 @@ function filesNamed(folder: string, name: string): string[] {
 /**
  * The page times of CI run `id`, one entry for each file that a shard kept. The artifacts' names
  * give the browser, such as real-browser-runs-Safari-3 and real-browser-runs-Safari-prebuilt.
- * Throws for a run that still goes on, whose later shards it would miss.
+ * Throws for a run that has not passed, which may lack shards.
  */
 function runTimes(id: string): RunReading {
-	const status = gh(
-		['api', `repos/{owner}/{repo}/actions/runs/${id}`, '--jq', '.status'],
+	const conclusion = gh(
+		['api', `repos/{owner}/{repo}/actions/runs/${id}`, '--jq', '.conclusion'],
 		root,
 	).trim();
-	if (status !== 'completed')
-		throw new Error(`CI run ${id} is ${status}: read it after it ends, when it holds every shard`);
+	if (conclusion !== 'success')
+		throw new Error(
+			`CI run ${id} has ${conclusion ? `ended with ${conclusion}` : 'not ended'}: read one that passed, which holds every shard`,
+		);
 	const times: ShardTimes[] = [];
 	// A run keeps more artifacts than one page of the list holds.
 	const artifacts = gh(

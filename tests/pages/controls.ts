@@ -33,7 +33,7 @@ run('controls', async () => {
 	const sketch = new URL('./sketches/controls-sketch.ts', import.meta.url);
 	if (map) sketch.searchParams.set('map', '');
 	// The reference is drawn at the preset that the engine starts with, whose edges are
-	// multisampled, so a slow device's preset check must not draw the cheaper edges of a lower
+	// multisampled, so a slow device's calibration must not draw the cheaper edges of a lower
 	// preset: this picture then differs from the reference only by the pose that the drags reach.
 	const engine = await createEngine({
 		canvas,

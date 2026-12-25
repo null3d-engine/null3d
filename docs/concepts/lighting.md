@@ -57,7 +57,7 @@ Rectangle and tube lights.
 | Rectangle | A window, a screen or a soft box: light from a glowing rectangle | Nits: the brightness of its surface | None |
 | Tube | A neon or fluorescent tube: light from a glowing tube | Nits: the brightness of its surface | None |
 
-A standard material reflects light with the physically based model of glTF's metallic-roughness materials: a Lambert diffuse term and a GGX highlight. A rough surface that is not a metal reflects close to its color divided by π, times the light that reaches it. A white directional light with an intensity of π therefore shows a white, rough surface that faces it as nearly white.
+A standard material reflects light with the physically based model of glTF's metallic-roughness materials: a diffuse term and a GGX highlight. The diffuse term is Lambert's for a smooth surface, and [flatter and drier for a rough one](../api/materials.md#rough-surfaces). A rough surface that is not a metal reflects close to its color divided by π, times the light that reaches it. A white directional light with an intensity of π therefore shows a white, rough surface that faces it as nearly white.
 
 Three defaults keep shiny surfaces clean. They are always on, and they have no settings:
 

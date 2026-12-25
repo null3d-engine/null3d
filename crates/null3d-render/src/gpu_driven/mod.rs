@@ -2781,6 +2781,10 @@ impl GpuDrivenRenderer {
                 ids::CLOUD_SAMPLER,
                 &mut self.cloud_noise_made,
             )?;
+        } else if !self.settings.keeps_sky_tiers()
+            && cloud_noise::release(list, ids::CLOUD_NOISE, &mut self.cloud_noise_made)?
+        {
+            self.background.forget_cloud_group();
         }
         physical_sky::record_frame(
             &mut self.physical_sky,
@@ -3072,7 +3076,7 @@ impl GpuDrivenRenderer {
             } else {
                 0
             };
-            // A view leaves out the objects whose maps show a target that it does not read.
+            // A view leaves out the objects whose maps show a target that is not ready for it.
             let hidden_targets = self.settings.hidden_targets(view);
             let textures = self.settings.textures();
             let hidden = |group| textures.group_pass_views(group) & hidden_targets != 0;

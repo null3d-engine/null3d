@@ -5,7 +5,7 @@
 // leaves the sky black for good. Hold mode never takes such frames, so the held frames of the image
 // tests cannot see that fault.
 //
-// The page names the preset, as a returning visitor's stored preset check does. The check of a
+// The page names the preset, as a returning visitor's stored calibration does. The check of a
 // first visit measures the first frames of play, and the engine takes no frame that only loads
 // while it measures, so a test without a preset would never meet the fault. Medium is the lowest
 // preset that draws the physical sky in every scene here, while Island draws it on every preset.

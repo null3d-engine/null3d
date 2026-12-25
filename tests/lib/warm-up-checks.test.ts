@@ -151,7 +151,7 @@ describe('warmUpProblems', () => {
 		]);
 	});
 
-	it('does not judge play after a reused preset check, whose rounds did not draw', () => {
+	it('does not judge play after a reused calibration, whose rounds did not draw', () => {
 		// A stored check starts at its preset without drawing the rounds, so play builds the
 		// pipelines those rounds would have. The first frame is still judged.
 		expect(

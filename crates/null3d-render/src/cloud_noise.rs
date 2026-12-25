@@ -1,7 +1,9 @@
 //! The noise field of the sky's volumetric cloud tier: a 64-cube of four tiling noises that the
 //! cloud march samples with a linear filter. The renderer makes it on the first frame that draws
 //! the tier and writes it into GPU memory, so no file ships and every page's clouds come from the
-//! same bytes. The field repeats at its edges, so the march wraps it without a seam.
+//! same bytes. The first frame that draws the flat layer again releases it, unless the settings
+//! keep it, as they do while a calibration may switch back to the tier. The field repeats at its
+//! edges, so the march wraps it without a seam.
 //!
 //! Each voxel holds four numbers, from 0 to 1:
 //!
@@ -48,6 +50,23 @@ const fn chain_bytes() -> usize {
 /// GPU, and none after that or while the tier draws the flat layer.
 pub(crate) fn upload_bytes(made: bool, steps: u32) -> usize {
     if made || steps == 0 { 0 } else { BYTES }
+}
+
+/// Records the release of the field's texture once the tier draws the flat layer, so a page that
+/// drew the tier, or only built its pipelines ahead, holds no field that it does not draw. Returns
+/// true when it released one: the bind groups that read the field are then made again with the
+/// next field.
+pub(crate) fn release(
+    list: &mut DrawList,
+    texture: u32,
+    made: &mut bool,
+) -> Result<bool, RecordError> {
+    if !*made {
+        return Ok(false);
+    }
+    list.push(Op::DestroyTexture, &[texture])?;
+    *made = false;
+    Ok(true)
 }
 
 /// Records the field's texture and its sampler once, and its texels. A page that never draws the

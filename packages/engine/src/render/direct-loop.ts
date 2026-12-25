@@ -5,7 +5,7 @@
 // turn under ?fps=, a callback does neither. A frame that waits for its pipelines draws in a later
 // callback, and no new frame is stepped until then. The loop starts before the sketch's setup has
 // run: until then it steps nothing, and draws the frames that the setup publishes, for its warm-ups
-// and the preset check, at the same pace as play. In a worker, each callback also sets a timer that
+// and the calibration, at the same pace as play. In a worker, each callback also sets a timer that
 // wakes the thread shortly before the next is due.
 
 import { controlViews, frameAfter, Slot } from '../shared/control';

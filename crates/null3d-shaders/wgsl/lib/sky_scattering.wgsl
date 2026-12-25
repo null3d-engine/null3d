@@ -1,4 +1,5 @@
 #define_import_path null3d::sky_scattering
+#import null3d::color::{HDR_LIMIT}
 #import null3d::fog::{fog_height_ratio}
 
 // The physical sky's air: Rayleigh and Mie scattering and ozone over a round planet, after
@@ -231,23 +232,116 @@ fn panorama_direction(uv: vec2f) -> vec3f {
     return vec3f(c * cos(azimuth), sin(elevation), c * sin(azimuth));
 }
 
-/// The light of the sun's or the moon's disc toward the unit direction `d`: its light above the
-/// air spread over its disc, times `through`, the air's transmittance toward it. `cos_radius` is
-/// the cosine of the disc's angular radius. The sun's edge darkens, and the edge of each disc
-/// fades over a tenth of its radius, so it does not alias.
-fn sun_disc(d: vec3f, toward: vec3f, light: f32, cos_radius: f32, through: vec3f) -> vec3f {
-    let cos_angle = dot(d, toward);
-    if cos_angle < cos_radius {
-        return vec3f(0.0);
+/// The angular radius of a disc whose cosine is `cos_radius`, in radians.
+fn disc_radius(cos_radius: f32) -> f32 {
+    return sqrt(2.0 * (1.0 - cos_radius));
+}
+
+/// The angle between two close unit directions, in radians. Their chord keeps the digits that the
+/// cosine of so small an angle loses.
+fn small_angle(a: vec3f, b: vec3f) -> f32 {
+    return length(a - b);
+}
+
+/// The least radius in pixels that a disc is drawn with.
+const DISC_LEAST: f32 = 1.25;
+
+/// The angular radius that a disc of angular `radius` is drawn with, for a pixel `width` radians
+/// wide. A disc near the size of a pixel or under it is drawn a little over a pixel in radius with
+/// its light spread over that, so its light holds steady while it moves between the pixels.
+fn disc_drawn(radius: f32, width: f32) -> f32 {
+    return max(radius, DISC_LEAST * width);
+}
+
+/// The share of a pixel that a disc of angular `radius` covers, for a pixel `width` radians wide
+/// whose center lies `angle` from the disc's.
+fn disc_cover(angle: f32, radius: f32, width: f32) -> f32 {
+    return clamp((radius - angle) / width + 0.5, 0.0, 1.0);
+}
+
+/// The brightness, in units of white, from which the tone curves show little but white.
+const DISC_RIM: f32 = 8.0;
+
+/// The radii in pixels between which a disc goes over from its plain share of each pixel to the
+/// soft edge.
+const DISC_SOFT: vec2f = vec2f(2.0, 2.5);
+
+/// The sky's color `sky` with a disc's `light` over it: the disc's mean light, where `cover` is
+/// its share of the pixel and `angle`, `radius` and `width` are those of [`disc_cover`], with a
+/// radius from [`disc_drawn`]. Both lights are in units of white, as the picture shows them behind any
+/// cloud or fog. `limb` is 1 for a disc whose
+/// limb darkens as a sun's, and 0 for an even one.
+///
+/// A sun is thousands of times white, so a pixel that it covers by a hundredth would show as white,
+/// and its edge as steps. So the light of the rim stops where the eye sees white, and rises from the
+/// sky's in even ratios, which the eye sees as even steps. The rest of the light goes to the part
+/// of the disc inside the rim and fades out there, so the picture keeps the disc's shown share of
+/// its light. Where the middle would pass the most that a 16-bit float holds, it stops there in its
+/// own hue, and the light over that is lost.
+///
+/// A small disc has too few pixels inside its rim to hold that light. So each pixel takes its plain
+/// share of it, and the soft edge comes in smoothly as the disc grows. Every pixel that a plain
+/// share touches shows as white, so that disc is drawn half a pixel smaller with all its light, and
+/// shows at its true width.
+fn disc_over(
+    sky: vec3f,
+    light: vec3f,
+    cover: f32,
+    angle: f32,
+    radius: f32,
+    width: f32,
+    limb: f32,
+) -> vec3f {
+    if cover <= 0.0 {
+        return sky;
     }
-    let radius = acos(cos_radius);
-    let x = clamp(acos(clamp(cos_angle, -1.0, 1.0)) / radius, 0.0, 1.0);
-    let edge = 1.0 - smoothstep(0.9, 1.0, x);
-    let mu = sqrt(max(1.0 - x * x, 0.0));
-    // Limb darkening, a common fit of the sun's: brightest at the center.
-    let limb = 1.0 - 0.6 * (1.0 - mu);
-    let solid_angle = 2.0 * PI * (1.0 - cos_radius);
-    return through * (light / solid_angle * limb * edge / 0.8);
+    let pixel = width / radius;
+    let tight = max(radius - 0.5 * width, DISC_LEAST * width);
+    // The area of the smaller disc, with the little that a ramp of one pixel adds on a round edge.
+    let area = (tight * tight + width * width / 12.0) / (radius * radius);
+    let plain = sky + held(light * (DISC_SHARE / area)) * disc_cover(angle, tight, width);
+    let soft = smoothstep(DISC_SOFT.x, DISC_SOFT.y, 1.0 / pixel);
+    if soft <= 0.0 {
+        return plain;
+    }
+    let shaded = light * mix(1.0, sun_limb(angle / radius), limb);
+    let brightest = max(shaded.r, max(shaded.g, shaded.b));
+    let rim = shaded * min(1.0, DISC_RIM / max(brightest, 1e-6));
+    let under = max(sky, vec3f(1e-9));
+    let edge = under * pow(1.0 + rim / under, vec3f(cover));
+    let inside = 1.0 - 0.5 * pixel;
+    let fade = min(inside, max(0.05, 0.3 * pixel));
+    let body = 1.0 - smoothstep(inside - fade, inside, angle / radius);
+    let middle = inside - 0.5 * fade;
+    let part = middle * middle + 0.05 * fade * fade;
+    let kept = mix(part, disc_light(part), limb);
+    // The share of the disc's light that the rim's own light, over the whole disc, adds up to.
+    let shown = 1.0 - pixel * (0.6 - 0.25 * pixel);
+    let center = max(shaded * DISC_SHARE - rim * shown, vec3f(0.0)) * (body / kept);
+    return mix(plain, edge + held(center), soft);
+}
+
+/// `light` in units of white, dimmed in its own hue to the most that a 16-bit float holds.
+fn held(light: vec3f) -> vec3f {
+    let brightest = max(light.r, max(light.g, light.b));
+    return light * min(1.0, HDR_LIMIT / max(brightest, 1e-6));
+}
+
+/// The share of a disc's light that its picture shows.
+const DISC_SHARE: f32 = 0.935;
+
+/// The share of a sun's light inside the part of its disc whose radius, squared, is `part` of the
+/// whole one's: the integral of the limb's darkening in [`sun_limb`].
+fn disc_light(part: f32) -> f32 {
+    let rest = max(1.0 - part, 0.0);
+    return 0.5 * part + 0.5 * (1.0 - rest * sqrt(rest));
+}
+
+/// The sun's light at `x` of the way from the middle of its disc to its edge, as a share of the
+/// disc's mean light. The limb darkens, by a common fit of the sun's.
+fn sun_limb(x: f32) -> f32 {
+    let inside = min(x, 1.0);
+    return (1.0 - 0.6 * (1.0 - sqrt(1.0 - inside * inside))) / 0.8;
 }
 
 /// The air between the camera and each surface: the physical sky's aerial perspective, as the

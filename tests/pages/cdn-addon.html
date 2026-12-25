@@ -113,7 +113,7 @@ export default defineSketch((ctx) => {
 				// The page reads its frame back through the engine, as the engine's tests do, and counts
 				// the pixels that the ground fills: the ground shows its green layers over the blue
 				// background that the scene sets. The sketch plays from before the first frame and
-				// while the preset check measures, so the read waits for both, and for the ground.
+				// while the calibration measures, so the read waits for both, and for the ground.
 				void Promise.all([ground, engine.firstFrame, engine.presetChecked]).then(async () => {
 					try {
 						const { width, height, pixels } = await engine.captureFrame();
