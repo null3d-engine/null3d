@@ -130,8 +130,9 @@ use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
     AddedRows, CanvasOutput, FrameBuilder, FrameInput, HIDDEN, HaltFigures, KeyCounts,
-    MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
-    bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled, unbound_buffer_bytes,
+    LayoutWanted, MaterialStorage, MeshBuffers, ParityLists, RecordError, SceneSettings,
+    StillMarks, UploadArena, bind_frame_group, drawn_rows, joined_rows, out_of_memory, settled,
+    unbound_buffer_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -675,20 +676,6 @@ pub const fn max_sources(max_texture_size: u32) -> u32 {
 
 /// Bits of a source in an index list entry: those below the cell index.
 pub const MAX_SOURCE_BITS: u32 = CELL_SHIFT;
-
-/// The layouts a frame builds besides the scene's, which its passes draw.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct LayoutWanted {
-    /// The outlined objects, which the outline view draws into the mask.
-    outlines: bool,
-    /// The objects whose material has a scatter radius, which the subsurface view draws.
-    scatters: bool,
-    /// The objects whose material keeps its display color, which the tone view draws into the
-    /// mask.
-    tones: bool,
-    /// True when the scene's draws get their motion pipelines.
-    motion: bool,
-}
 
 /// The kinds of view, each with culling of its own.
 const VIEW_KINDS: usize = 6;
@@ -1570,7 +1557,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |slot, key| skins.sorted_pipeline(slot, key),
                 weighted,
                 moment,
@@ -1589,7 +1575,6 @@ impl CpuCulledRenderer {
                 input.batches,
                 place,
                 RESIDENT,
-                shadows.any(),
                 |_, _| SkinnedPipeline::NotSkinned,
                 None,
                 None,
@@ -1612,7 +1597,6 @@ impl CpuCulledRenderer {
                     input.batches,
                     place,
                     RESIDENT,
-                    shadows.any(),
                     |slot, key| skins.sorted_pipeline(slot, key),
                     None,
                     None,
@@ -2662,7 +2646,7 @@ impl CpuCulledRenderer {
                     streamed,
                 },
             )?;
-            let shadowed = self.layouts_shadowed.any();
+            let shadowed = self.settings.object_shading.drawn().shadows;
             if self.shadow.is_none() && self.cascades_held && shadowed {
                 // Receivers of point and spot light shadows read the cascades too: none now.
                 let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
@@ -3496,17 +3480,14 @@ impl FrameBuilder for CpuCulledRenderer {
         let skinned_appear =
             self.skins
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
-        // The lit templates switch to or from their builds that shade area lights.
-        let area_switched = self
-            .settings
-            .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
-        let clouds_switched = self
-            .settings
-            .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
-        let parallax_switched = self
-            .settings
-            .update_parallax(&mut self.pipelines, input.pipelines_built);
+        let objects_switched = self.settings.step_objects(
+            shadows.any(),
+            at_once,
+            lost,
+            &self.pipelines,
+            input.pipelines_built,
+        );
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3514,23 +3495,27 @@ impl FrameBuilder for CpuCulledRenderer {
             motion,
         };
         let objects_changed = particles_changed
-            || clouds_switched
-            || parallax_switched
+            || objects_switched
             || input.structure_changed
             || !self.layout.built
-            || area_switched
             || shadows != self.layouts_shadowed
-            || wanted.outlines != self.layouts_outlined
-            || wanted.scatters != self.layouts_scattered
-            || wanted.tones != self.layouts_toned
-            || wanted.motion != self.layouts_moving
+            || outlines != self.layouts_outlined
+            || scatters != self.layouts_scattered
+            || tones != self.layouts_toned
+            || motion != self.layouts_moving
             || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
             || self.pieces_switched;
-        if objects_changed || builds_switched {
+        if objects_changed || builds_switched || self.settings.object_shading.asks() {
             self.settings.listed_builds(input.frame, !objects_changed);
+            if self.settings.object_shading.waits() {
+                self.settings.object_shading.list(&mut self.pipelines);
+                let listed = self.rebuild_layout(input, shadows, wanted, picking);
+                self.settings.object_shading.listed(&mut self.pipelines);
+                listed?;
+            }
             self.rebuild_layout(input, shadows, wanted, picking)?;
         }
         self.add_culled_views()?;

@@ -235,20 +235,7 @@ impl<B: FrameBuilder> World<B> {
     pub fn cast_sun_shadows(&mut self, cascades: u32) {
         let settings = self.renderer.settings_mut();
         settings.set_sun([0.0, -1.0, 0.0], [3.0; 3]);
-        settings.set_sun_shadow(Some(SunShadow {
-            cascades,
-            map_size: 1024,
-            bias: 0.5,
-            angular_size: 0.0,
-            normal_bias: 1.0,
-            intensity: 1.0,
-            distance: 40.0,
-            auto: false,
-            contact: 0.0,
-            layers: DEFAULT_LAYERS,
-            hero: None,
-            hero_size: 0,
-        }));
+        settings.set_sun_shadow(Some(sun_shadow(cascades)));
     }
 
     /// Adds a spot light at `position` that points straight down and casts shadows, with a range
@@ -282,7 +269,7 @@ impl<B: FrameBuilder> World<B> {
     }
 
     /// Adds a light of `light_kind`, and returns its object and its row in the light table.
-    fn add_light(&mut self, light_kind: u32, position: [f32; 3], range: f32) -> (Handle, u32) {
+    pub fn add_light(&mut self, light_kind: u32, position: [f32; 3], range: f32) -> (Handle, u32) {
         let object = self.scene.reserve().unwrap();
         self.scene.set_position(object, position).unwrap();
         // A quarter turn back about X points the light's -Z axis straight down.
@@ -708,6 +695,24 @@ pub fn base_sphere(radius: f64, segments: [u32; 2]) -> Geometry {
 /// A unit box from the engine's generator, in the base vertex format.
 pub fn base_box() -> Geometry {
     base_format(box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
+}
+
+/// The shadows that a sun casts in `cascades` cascades that reach 40 meters.
+pub fn sun_shadow(cascades: u32) -> SunShadow {
+    SunShadow {
+        cascades,
+        map_size: 1024,
+        bias: 0.5,
+        angular_size: 0.0,
+        normal_bias: 1.0,
+        intensity: 1.0,
+        distance: 40.0,
+        auto: false,
+        contact: 0.0,
+        layers: DEFAULT_LAYERS,
+        hero: None,
+        hero_size: 0,
+    }
 }
 
 pub fn count(commands: &[(Op, Vec<u32>)], op: Op) -> usize {
