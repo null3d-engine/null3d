@@ -684,6 +684,16 @@ const DOCS = {
 			"E1449: scene.setEnvironment() needs the lighting 'environment', which createEngine()'s leaveOut names.",
 		see: ['api/engine', 'guides/start-time'],
 	},
+	E1451: {
+		title: 'Debug shader not loaded',
+		cause:
+			"A debug view, or the first debug line, needs a shader file that did not load, or did not arrive in time. A development build downloads each of these files the first time that a sketch uses it. The engine keeps drawing. It stays in the view from before, normally 'lit', and the next `debug.view()` call for the view asks for the file again. That call starts a new download when the first one failed. When the first one only took too long, the call waits for that same download, which can need a reload of the page if the server never answers. When the file of the debug lines does not load, the lines stay missing until the page reloads. A production build has no debug drawing and never raises this error.",
+		example:
+			"E1451: the shader file of the debug drawing 'debug_view' did not load: Failed to fetch dynamically imported module: http://localhost:5173/src/generated/shaders-debug-view-wgsl.ts. The engine keeps the view from before.",
+		reaches:
+			"A view's error reaches `onSketchError` and the console. The lines' error is in the console alone.",
+		see: ['api/debug'],
+	},
 	E1501: {
 		title: 'Render space full',
 		cause:
