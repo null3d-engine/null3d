@@ -13,6 +13,12 @@ import type { ReadSink } from '../readback';
 /** The times that a read asks for its bytes before it gives up. */
 export const READ_TRIES = 3;
 
+/**
+ * How long, in ms, a failed call for the mapped bytes may hold the thread for the read to try again.
+ * Safari can hold it for many seconds before it fails, and another try could hold it as long.
+ */
+export const LONG_CALL_MS = 1000;
+
 /** One read: its buffer's range, and where its bytes go. */
 class BufferRead {
 	buffer: GPUBuffer | undefined;
@@ -32,6 +38,7 @@ class BufferRead {
 	readonly mapped = (): void => {
 		const { buffer, sink, slot } = this;
 		if (!buffer) return;
+		const asked = performance.now();
 		try {
 			sink?.bytes.set(
 				new Uint8Array(buffer.getMappedRange(this.offset, this.size)),
@@ -39,6 +46,7 @@ class BufferRead {
 			);
 		} catch (error) {
 			buffer.unmap();
+			if (performance.now() - asked > LONG_CALL_MS) this.failures = READ_TRIES;
 			this.failed(error);
 			return;
 		}
@@ -51,7 +59,8 @@ class BufferRead {
 	 * A map fails when the buffer is destroyed during it, which drops the read on purpose, and
 	 * when the device is lost, which the loss path reports. A map that WebGPU rejects also reports
 	 * a validation error, which the renderer's watch of uncaught GPU errors reports in every build.
-	 * Any other failure leaves the read to try again, until it has failed `READ_TRIES` times.
+	 * Any other failure leaves the read to try again, until it has failed `READ_TRIES` times
+	 * or a call held the thread for long.
 	 */
 	readonly failed = (error: unknown): void => {
 		const dropped = this.dropped || (error as { name?: string } | null)?.name === 'AbortError';

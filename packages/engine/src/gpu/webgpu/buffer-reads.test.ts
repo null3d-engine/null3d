@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { MemoryViews } from '../../shared/memory-views';
 import { ReadSink } from '../readback';
-import { BufferReads, READ_TRIES } from './buffer-reads';
+import { BufferReads, LONG_CALL_MS, READ_TRIES } from './buffer-reads';
 
 const scope = globalThis as { GPUMapMode?: unknown };
 beforeAll(() => {
@@ -81,6 +81,37 @@ describe('BufferReads', () => {
 			}
 		});
 	}
+
+	it('gives a read up at once after a failed call that held the thread for long', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		let now = 0;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			for (const [held, maps] of [
+				[LONG_CALL_MS, 2],
+				[LONG_CALL_MS + 1, 1],
+			] as const) {
+				const reads = new BufferReads();
+				const { sink, raised } = engineMemory();
+				const { buffer, calls } = failing('getMappedRange', 1);
+				const give = buffer.getMappedRange;
+				buffer.getMappedRange = () => {
+					now += held;
+					return give.call(buffer);
+				};
+				reads.add(buffer, 0, 4, 0, SLOT);
+				for (let frame = 0; frame < READ_TRIES; frame++) {
+					reads.start(sink);
+					await settle();
+				}
+				expect([held, calls.maps, raised()]).toEqual([held, maps, maps - 1]);
+			}
+			expect(warn).toHaveBeenCalledTimes(1);
+		} finally {
+			clock.mockRestore();
+			warn.mockRestore();
+		}
+	});
 
 	it('tries no read again whose buffer was destroyed while it mapped', async () => {
 		const reads = new BufferReads();
