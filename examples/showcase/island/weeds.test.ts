@@ -101,8 +101,9 @@ describe('the edge of the paving', () => {
 	const out = (spot: { x: number; z: number }) =>
 		Math.max(Math.abs(spot.x - floor.x) - floor.halfX, Math.abs(spot.z - floor.z) - floor.halfZ);
 
-	it('hangs grass over the edge and scatters grit a step inside it', () => {
-		for (const spot of tufts) expect(Math.abs(out(spot))).toBeLessThan(0.6);
+	it('roots its grass in the soil by the edge and scatters grit a step inside it', () => {
+		for (const spot of tufts) expect(out(spot)).toBeGreaterThan(0.09);
+		for (const spot of tufts) expect(out(spot)).toBeLessThan(0.45);
 		for (const spot of grit) expect(out(spot)).toBeLessThanOrEqual(1e-6);
 		for (const spot of grit) expect(out(spot)).toBeGreaterThan(-0.9);
 	});

@@ -45,6 +45,29 @@ export const finish = ({ positions, colors, uvs, indices }: Build) => ({
 	computeNormals: true,
 });
 
+/** Adds a grid of points that share their vertices, so its faces shade as one smooth skin. */
+export function skin(
+	b: Build,
+	rows: number,
+	across: number,
+	closed: boolean,
+	point: (row: number, i: number) => { at: readonly [number, number, number]; color: Color },
+): void {
+	const first = b.positions.length / 3;
+	for (let row = 0; row < rows; row++)
+		for (let i = 0; i < across; i++) {
+			const { at, color } = point(row, i);
+			b.positions.push(...at);
+			b.colors.push(...color);
+			b.uvs.push(0, 0);
+			if (row === 0 || (!closed && i === 0)) continue;
+			const here = first + row * across;
+			const before = (i + across - 1) % across;
+			b.indices.push(here - across + before, here + before, here - across + i);
+			b.indices.push(here - across + i, here + before, here + i);
+		}
+}
+
 /** Adds faces that take the map's surface, by a function that adds them. */
 function mapped(b: Build, add: () => void): void {
 	b.mapped = true;

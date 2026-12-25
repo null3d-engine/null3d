@@ -35,6 +35,7 @@ import { createSway, type Sway } from '../../lib/sway';
 import { ledgeScrub } from './cliff-shape';
 import { CROP_KINDS, crop } from './crops';
 import { HEAP_LEAVES, HEAP_LEVELS, LOOSE_LEAVES, leafDrift, leafHeaps } from './fallen';
+import { FLOWER_ERRORS, type FlowerKind, type FlowerPart, flowerClump } from './flowers';
 import { gardenPlants, inGardens } from './gardens';
 import { footpath, inCore, underChurch } from './ground';
 import { BAY, beachShare, golfShare, harbourShare, inland, TOWN, townShare } from './island';
@@ -105,10 +106,7 @@ import {
 import { loadVines, standVines, vinePlaces } from './vines';
 import {
 	bankGrowth,
-	bloom,
-	dryFlower,
 	dryTuft,
-	FLOWER_ERROR,
 	type FloorSpot,
 	fieldStone,
 	GRIT_ERROR,
@@ -1463,7 +1461,21 @@ export async function createTrees(
 				{ mesh: crop(kind, 2), error: 0.05 },
 			],
 		);
-	standFloor(ctx, dryFlower(), town.flowers.map(footed), share, reach, false);
+	/** A clump of flowers, or one part of it, with its plainer forms. */
+	const standFlowers = (
+		spots: readonly FloorSpot[],
+		kind: FlowerKind,
+		part?: FlowerPart,
+		glow?: string,
+		some = 1,
+	) => {
+		const [near, ...plainer] = FLOWER_ERRORS.map((error, level) => ({
+			mesh: flowerClump(kind, level, part),
+			error,
+		})) as [{ mesh: Build; error: number }, ...{ mesh: Build; error: number }[]];
+		standFloor(ctx, near.mesh, spots.map(footed), some, reach, false, plainer, glow);
+	};
+	standFlowers(town.flowers, 'dry', undefined, undefined, share);
 	// The sun shines red through a poppy's petals and not through its stalk, so each has its own batch.
 	for (const [kind, part, glow] of [
 		['poppy', 'petals', POPPY_GLOW],
@@ -1471,16 +1483,7 @@ export async function createTrees(
 		['chamomile'],
 		['mallow'],
 	] as const)
-		standFloor(
-			ctx,
-			bloom(kind, part),
-			town.blooms[kind].map(footed),
-			1,
-			reach,
-			false,
-			part ? [{ mesh: bloom(kind, part, true), error: FLOWER_ERROR }] : [],
-			glow,
-		);
+		standFlowers(town.blooms[kind], kind, part, glow);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();
 	standFloor(ctx, driedWeed(), wrack.weed, share, reach, false);

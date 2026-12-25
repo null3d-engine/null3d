@@ -521,7 +521,7 @@ export function createLand(ctx: SketchContext): Terrain {
 		}),
 		layers: [
 			{ tile: 3, farTile: 7.5, contrast: 0.6 },
-			{ tile: 3.5, farTile: 9.5, contrast: 0.6 },
+			{ tile: 2.2, farTile: 9.5, contrast: 0.6 },
 			{ tile: 5.5, farTile: 55, contrast: 0.6, porosity: 0.6 },
 			{ tile: 5.6, farTile: 34, contrast: 0.6, variation: 0.8, porosity: 1 },
 		],
