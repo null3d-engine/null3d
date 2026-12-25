@@ -2,7 +2,7 @@
 // walls and over the paving's edge, and grass, stones and low shrubs on the banks between the houses.
 // The places come from the town's plan alone, so every load stands the same ones.
 import { Noise, random } from '../../lib/procedural';
-import { type Build, build, type Color, HOUSE_KINDS, quad, triangle } from './kit';
+import { type Build, build, type Color, HOUSE_KINDS, quad, skin, triangle } from './kit';
 import { DOORS, placeShare } from './objects';
 import type { YardPlant } from './vines';
 
@@ -395,8 +395,8 @@ export function bankGrowth(
 const EDGE_STEP = 0.2;
 
 /**
- * The growth over the edge of a paved rectangle that meets open ground: tufts lean over the last
- * stones, and grit from the bank lies a little way in. `paved` is the paving's own height.
+ * The growth over the edge of a paved rectangle that meets open ground: tufts beside the stones
+ * lean over the last ones, and grit from the bank lies a little way in. `paved` is the paving's own height.
  */
 export function pavingEdge(
 	{ x: cx, z: cz, halfX, halfZ }: { x: number; z: number; halfX: number; halfZ: number },
@@ -423,10 +423,11 @@ export function pavingEdge(
 			const thick = Math.min(1, Math.max(0, 0.55 + 1.9 * noise.fbm2(along * 0.45, out + nx, 2)));
 			const turn = tone * 97;
 			if (grows < 0.25 + 0.7 * thick) {
-				const [x, z] = at(-0.24 - 0.2 * thick + off * 0.6);
+				// A clump roots in the soil beside the stones, and its blades lean out over them.
+				const [x, z] = at(0.1 + 0.3 * off);
 				tufts.push({
 					x,
-					y: Math.max(height(x, z), off < 0.7 ? paved(x, z) : -1e3) - 0.012,
+					y: height(x, z) - 0.012,
 					z,
 					turn,
 					scale: 0.55 + thick * 0.6 + size * 0.4,
@@ -449,7 +450,7 @@ export function pavingEdge(
 }
 
 /** A color between two, by a share from 0 to 1. */
-const mixed = (from: Color, to: Color, share: number): Color => [
+export const mixed = (from: Color, to: Color, share: number): Color => [
 	from[0] + (to[0] - from[0]) * share,
 	from[1] + (to[1] - from[1]) * share,
 	from[2] + (to[2] - from[2]) * share,
@@ -523,202 +524,17 @@ export function dryTuft(plain = false): Build {
 	return b;
 }
 
-/** What tells one wild flower's mesh from another's. */
-interface FlowerForm {
-	/** The petals, how wide each one is as half its angle, and how far they rise to the rim, by their length. */
-	readonly petals: number;
-	readonly half: number;
-	readonly cup: number;
-	/** The least length of a petal and how much longer one may be, in meters. */
-	readonly size: readonly [number, number];
-	readonly color: Color;
-	readonly heart: Color;
-	/** The heart's size, by a petal's length. */
-	readonly knob: number;
-	/** One stalk in this many has only seeds. */
-	readonly seeds: number;
-	readonly stalk: Color;
-	/** Whether the petals are broad and round, with a waved rim, and dark at their foot. */
-	readonly round?: boolean;
-}
-
-/** The part of a flower that a mesh holds: its petals, or its stalks, its hearts and its petals' dark foot. */
-export type FlowerPart = 'petals' | 'stalks';
-/** The rows of points from a round petal's foot to its rim, by its length, and the points across it. */
-const PETAL_ROWS = [0.12, 0.42, 0.74, 1] as const;
-const PETAL_ACROSS = 5;
-/** How far the plain form of a flower lies off, in meters. */
-export const FLOWER_ERROR = 0.005;
-
-/** Flowers gone dry, whose copies' colors tint them. */
-const DRY_FLOWER: FlowerForm = {
-	petals: 9,
-	half: 0.24,
-	cup: 0.25,
-	size: [0.016, 0.012],
-	color: [1, 1, 1],
-	heart: [0.52, 0.4, 0.16],
-	knob: 0.3,
-	seeds: 3,
-	stalk: [0.62, 0.68, 0.42],
-};
-
-/** The flowers in bloom. */
-const BLOOMS: Readonly<Record<Bloom, FlowerForm>> = {
-	poppy: {
-		petals: 4,
-		half: 1.05,
-		cup: 0.62,
-		size: [0.028, 0.012],
-		round: true,
-		color: [0.6, 0.03, 0.012],
-		heart: [0.025, 0.02, 0.02],
-		knob: 0.24,
-		seeds: 5,
-		stalk: [0.2, 0.26, 0.09],
-	},
-	chamomile: {
-		petals: 13,
-		half: 0.17,
-		cup: 0.02,
-		size: [0.017, 0.007],
-		color: [0.82, 0.8, 0.72],
-		heart: [0.72, 0.42, 0.03],
-		knob: 0.42,
-		seeds: 9,
-		stalk: [0.22, 0.29, 0.1],
-	},
-	mallow: {
-		petals: 5,
-		half: 0.4,
-		cup: 0.3,
-		size: [0.02, 0.009],
-		color: [0.42, 0.13, 0.5],
-		heart: [0.6, 0.5, 0.5],
-		knob: 0.16,
-		seeds: 7,
-		stalk: [0.2, 0.28, 0.1],
-	},
-};
-
-/** A clump of one of the flowers in bloom, or one part of it. The plain form has petals of one face each. */
-export const bloom = (kind: Bloom, part?: FlowerPart, plain = false): Build =>
-	dryFlower(BLOOMS[kind], part, plain);
-
-/** A clump of wild flowers: thin stalks that lean apart, with open flowers and dry heads of seeds. */
-export function dryFlower(form: FlowerForm = DRY_FLOWER, part?: FlowerPart, plain = false): Build {
-	const b = build();
-	const next = random(919);
-	const { petals, stalk, heart } = form;
-	for (let k = 0; k < 4; k++) {
-		const way = next() * Math.PI * 2;
-		const lean = 0.05 + next() * 0.14;
-		const tall = 0.2 + next() * 0.24;
-		const [x, z] = [Math.cos(way) * lean, Math.sin(way) * lean];
-		const [px, pz] = [-Math.sin(way) * 0.0022, Math.cos(way) * 0.0022];
-		const foot = 0.15;
-		if (part !== 'petals') {
-			// The stalk rises, then bows out to its flower.
-			const stem = [
-				[foot, 0],
-				[foot + 0.18, 0.4],
-				[foot + 0.52, 0.8],
-				[1, 1],
-			] as const;
-			for (let q = 0; q < stem.length - 1; q++) {
-				const [[a, low], [c, high]] = [stem[q], stem[q + 1]] as [
-					readonly [number, number],
-					readonly [number, number],
-				];
-				quad(
-					b,
-					[x * a - px, low * tall, z * a - pz],
-					[x * a + px, low * tall, z * a + pz],
-					[x * c + px, high * tall, z * c + pz],
-					[x * c - px, high * tall, z * c - pz],
-					stalk,
-				);
-			}
-		}
-		const wide = form.size[0] + next() * form.size[1];
-		const tone = 0.85 + next() * 0.35;
-		// Each head nods its own way.
-		const [nod, side] = [(next() - 0.5) * 1.5, (next() - 0.5) * 1.5];
-		const head = (a: number, out: number, up: number) => {
-			const [ox, oz] = [Math.cos(a) * out, Math.sin(a) * out];
-			return [x + ox - nod * up, tall + up + ox * nod + oz * side, z + oz - side * up] as const;
-		};
-		const seeded = (k + 1) % form.seeds === 0;
-		// A flower has narrow petals with gaps between them. One in three has dropped them and holds a
-		// small knob of seeds.
-		if (!seeded)
-			for (let q = 0; q < petals; q++) {
-				const a = way + ((q + 0.3 * next()) / petals) * Math.PI * 2;
-				const droop = wide * (form.cup + 0.35 * next());
-				const shade = tone * (0.85 + 0.2 * next());
-				if (form.round && !plain) {
-					const [wave, inner] = [next() * 6, (q % 2) * wide * 0.05];
-					/** A point of the petal, by its row's distance out and its place across from -1 to 1. */
-					const petal = (out: number, t: number, over = 0) => {
-						const reach = wide * out * (1 - 0.24 * t * t * out);
-						const lift = droop * out ** 1.5 + inner + over;
-						const ruffle = wide * 0.07 * out * out * Math.sin(t * 4.2 + wave);
-						return head(a + form.half * t * (0.72 + 0.28 * out), reach, lift + ruffle);
-					};
-					if (part !== 'stalks') {
-						const first = b.positions.length / 3;
-						PETAL_ROWS.forEach((out, row) => {
-							for (let i = 0; i < PETAL_ACROSS; i++) {
-								const t = (i / (PETAL_ACROSS - 1)) * 2 - 1;
-								b.positions.push(...petal(out, t));
-								const lit = shade * (0.45 + 0.65 * out - 0.1 * t * t);
-								b.colors.push(...mixed([0, 0, 0], form.color, lit));
-								b.uvs.push(0, 0);
-								if (row === 0 || i === 0) continue;
-								const at = first + row * PETAL_ACROSS + i;
-								const below = at - PETAL_ACROSS;
-								b.indices.push(below - 1, at - 1, below, below, at - 1, at);
-							}
-						});
-					}
-					if (part !== 'petals') {
-						// The dark foot is a fan with a round end.
-						const rim = [-0.62, -0.32, 0.1, 0.42, 0.66].map((t) =>
-							petal(0.42 - 0.3 * t * t, t, wide * 0.03),
-						);
-						for (let q = 0; q + 1 < rim.length; q++)
-							triangle(
-								b,
-								petal(0.1, 0, wide * 0.02),
-								rim[q + 1] as readonly number[],
-								rim[q] as readonly number[],
-								heart,
-							);
-					}
-					continue;
-				}
-				if (part === 'stalks') continue;
-				triangle(
-					b,
-					head(a, wide * 0.2, 0),
-					head(a + form.half, wide, droop),
-					head(a - form.half, wide, droop),
-					mixed([0, 0, 0], form.color, shade),
-				);
-			}
-		if (part === 'petals') continue;
-		const knob = wide * (seeded ? 0.42 : form.knob);
-		for (let q = 0; q < 4; q++) {
-			const [a, c] = [way + (q / 4) * Math.PI * 2, way + ((q + 1) / 4) * Math.PI * 2];
-			triangle(b, head(c, knob, 0.001), head(a, knob, 0.001), head(0, 0, knob * 0.9), heart);
-			triangle(b, head(a, knob, 0.001), head(c, knob, 0.001), head(0, 0, -knob * 1.4), stalk);
-		}
-	}
-	return b;
-}
-
 /** How far the plain form of the grit lies off, in meters. */
 export const GRIT_ERROR = 0.006;
+
+/** The rows of a pebble's skin from the soil to its crown, each as width and height by its size. */
+const PEBBLE: readonly (readonly [number, number])[] = [
+	[0.97, 0],
+	[1, 0.38],
+	[0.74, 0.82],
+	[0, 1],
+];
+const PEBBLE_SIDES = 8;
 
 /**
  * A patch of grit: small worn stones, a few of them large enough to throw a shade. The plain form
@@ -734,28 +550,30 @@ export function gritPatch(plain = false): Build {
 		const size = 0.006 + next() * next() * 0.022;
 		const turn = next() * Math.PI * 2;
 		const tone = 0.6 + next() * 0.4;
-		const color: Color = [tone, tone, tone];
-		const foot: Color = [tone * 0.7, tone * 0.68, tone * 0.64];
-		const sides = plain ? 4 : 5;
-		const [lean, bank] = [size * 0.2 * Math.cos(turn), size * 0.2 * Math.sin(turn)];
-		// Most of a pebble lies in the soil, so it shows as a low, flat back.
-		const high = size * (0.3 + 0.12 * Math.sin(k * 1.7));
-		const at = (q: number, out: number, up: number) => {
-			const a = turn + (q / sides) * Math.PI * 2;
-			const r = size * out * (0.85 + 0.25 * Math.sin((q % sides) * 2.3 + k));
-			return [x + Math.cos(a) * r + lean * up, high * up, z + Math.sin(a) * r + bank * up] as const;
+		// Most of a pebble lies in the soil, so it shows as a low back.
+		const high = size * (0.42 + 0.14 * Math.sin(k * 1.7));
+		const long = 1.05 + 0.25 * Math.sin(k * 2.9);
+		const [lx, lz] = [Math.cos(turn), Math.sin(turn)];
+		const at = (a: number, out: number, up: number) => {
+			// Water and feet have worn its corners off, but its outline is no circle.
+			const r = size * out * (1 + 0.13 * Math.sin(2 * a + k) + 0.09 * Math.sin(3 * a + 2.3 * k));
+			const [u, v] = [Math.cos(a) * r * long + size * 0.2 * up, (Math.sin(a) * r) / long];
+			return [x + u * lx - v * lz, high * up, z + u * lz + v * lx] as const;
 		};
-		const top = [x + lean, high, z + bank] as const;
-		for (let q = 0; q < sides; q++) {
-			if (plain) {
-				triangle(b, at(q + 1, 1, 0), at(q, 1, 0), top, color);
-				continue;
-			}
-			// Steep sides under a low, worn crown, whose rim is not level.
-			const rim = (n: number) => at(n, 0.72, 0.7 + 0.14 * Math.sin((n % sides) * 1.9 + k));
-			quad(b, at(q + 1, 1, 0), at(q, 1, 0), rim(q), rim(q + 1), foot);
-			triangle(b, rim(q + 1), rim(q), top, color);
+		if (plain) {
+			const corner = (q: number) => at((q / 4) * Math.PI * 2, 1, 0);
+			for (let q = 0; q < 4; q++)
+				triangle(b, corner(q + 1), corner(q), at(0, 0, 1), [tone, tone, tone]);
+			continue;
 		}
+		skin(b, PEBBLE.length, PEBBLE_SIDES, true, (row, i) => {
+			const [out, up] = PEBBLE[row] as readonly [number, number];
+			const a = (i / PEBBLE_SIDES) * Math.PI * 2;
+			// Its crown is not level, and soil darkens its foot.
+			const lit = tone * (0.66 + 0.34 * Math.min(1, up * 1.6) + 0.05 * Math.sin(a * 2 + k + row));
+			const color: Color = [lit, lit * (0.97 + 0.03 * up), lit * (0.92 + 0.08 * up)];
+			return { at: at(a, out, up + (up > 0.5 ? 0.09 * out * Math.sin(a + k) : 0)), color };
+		});
 	}
 	return b;
 }
