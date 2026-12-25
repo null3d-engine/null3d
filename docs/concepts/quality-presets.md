@@ -427,6 +427,8 @@ With the depth prepass, the engine first draws the depth of the opaque objects, 
 
 The prepass costs a second pass over the objects' vertices. So it saves GPU time where objects hide many others and their shading costs much, such as in a lit street of buildings. It costs time where a scene has many vertices and little overdraw.
 
+The mirrors of [planar reflections](../api/render.md#reflection-passes) draw no prepass. A mirror has few pixels and many vertices, and nothing reads its depth before it shades. Its picture is the same as with one.
+
 Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material has an alpha cutoff or skips depth writes or the depth test.
 
 On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.

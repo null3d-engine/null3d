@@ -16,6 +16,8 @@ use crate::pipelines::{PassTargets, built_by};
 pub(crate) struct Builds {
     /// A depth prepass comes before the pass that shades them.
     pub prepass: bool,
+    /// The mirrors draw without the prepass that the other views have.
+    pub alone: bool,
     /// The prepass writes the bounce light's surface term.
     pub mask: bool,
     /// The buckets of sources that draw in a distance band have fade buckets.
@@ -100,6 +102,7 @@ mod tests {
 
     const PREPASS: Builds = Builds {
         prepass: true,
+        alone: false,
         mask: false,
         bands: false,
         measured: false,
