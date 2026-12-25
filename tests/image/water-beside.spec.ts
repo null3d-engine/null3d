@@ -19,6 +19,8 @@ const NEXT = 8;
 const RISE = 0.3;
 /** The most that a step may exceed the open water's largest, as a factor. */
 const STEP = 1.6;
+/** How much brighter than open water a pixel is that shows the pale bed with too little water over it. */
+const PALE = 10;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Uint8Array> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
@@ -41,11 +43,13 @@ function readRows(picture: Uint8Array, tops: readonly [x: number, top: number][]
 	return { step, rise };
 }
 
-for (const [water, query] of [
+const WATERS = [
 	['the sea', '?water=ocean'],
 	['a river', '?water=river'],
 	['a lake whose shape gives its bed', '?water=lake'],
-] as const)
+] as const;
+
+for (const [water, query] of WATERS)
 	for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
 		test(`the bed of ${water} runs on up to a rock with no jump, on ${tier}`, async ({ page }) => {
 			test.setTimeout(240_000);
@@ -68,4 +72,22 @@ for (const [water, query] of [
 			expect(plain.step).toBeGreaterThan(0);
 			expect(beside.step).toBeLessThanOrEqual(plain.step * STEP);
 			expect(beside.rise).toBeGreaterThan(plain.rise * RISE);
+		});
+
+for (const [water, query] of WATERS)
+	for (const tier of ['webgpu', 'webgl2', 'compat'] as const)
+		test(`no pale line runs along a rock in ${water}, on ${tier}`, async ({ page }) => {
+			test.setTimeout(240_000);
+			// The rock is black, so its outline can only darken the water around it.
+			const rock = await draw(page, tier, `${query}&pale`);
+			const open = await draw(page, tier, `${query}&pale&rock=off`);
+			let [pale, dark] = [0, 0];
+			for (let at = 1; at < rock.length; at += 4) {
+				const more = (rock[at] as number) - (open[at] as number);
+				if (more > PALE) pale++;
+				if (more < -PALE) dark++;
+			}
+			console.log(`${tier}, ${water}: ${pale} pale pixels, ${dark} on the rock`);
+			expect(dark).toBeGreaterThan(1000);
+			expect(pale).toBe(0);
 		});
