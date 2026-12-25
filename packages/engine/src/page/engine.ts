@@ -3972,7 +3972,7 @@ async function startEngine(
 	startTried = true;
 	try {
 		const report = await abortable(
-			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw),
+			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw, signal),
 			signal,
 		);
 		const probeMs = performance.now() - startedAt;

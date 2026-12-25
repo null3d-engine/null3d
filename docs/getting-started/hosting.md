@@ -152,6 +152,8 @@ export default defineConfig({ base: 'https://cdn.example.com/my-game/', plugins:
 
 A browser starts a worker only from a script of the page's own origin. So for each worker, the engine makes a small script in the page's memory, at a `blob:` address, which has the page's origin ([worker-start.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/worker-start.ts)). That script imports the worker's real script from the CDN. You copy no worker file to your own origin.
 
+A worker's script from another origin gets one try. When it does not load, the engine starts no second copy, as it does for a script on the page's own origin. The start then fails, and the error names the cause that the engine found. If the script of the worker that tests the graphics device is lost, the start goes on, and the page draws on its own thread. A very slow line can cause both. Your page can offer a reload.
+
 The CDN must send this header on every file of the build: the scripts, the workers' scripts and the `.wasm` files.
 
 ```http
