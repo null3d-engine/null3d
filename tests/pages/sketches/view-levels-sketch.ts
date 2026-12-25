@@ -1,7 +1,8 @@
 // A mirror that picks levels of detail in its own pixels. A row of meshes stands on a mirror floor,
 // whose reflection pass takes its scale from the live `reflectionScale` setting, so the page can
 // count the triangles that the mirror draws at each scale, and without the mirror. The meshes are
-// bumpy grids, or crowns of leaf cards with `?case=cards`, which thin their cards.
+// bumpy grids, or crowns of leaf cards with `?case=cards`, which thin their cards. `?case=lamps`
+// stands small glowing balls far away, each between one and two pixels wide in the camera's view.
 import { defineSketch, type SketchContext } from '@null3d/engine';
 import { bumpyGrid } from '../../lib/level-meshes';
 
@@ -85,11 +86,14 @@ export default defineSketch(
 			scene.createPerspectiveCamera({ fov: 50, position: [0, 3, 12], target: [0, 0.5, -10] }),
 		);
 		const cards = params.get('case') === 'cards';
+		const lamps = params.get('case') === 'lamps';
 		// A fine threshold spreads the grids over many levels at these distances.
-		await quality.set({ lodThreshold: cards ? 1 : 0.25 });
-		const mesh = geometry.fromArrays(
-			cards ? { ...crown(900, 0.5, 0.3), levels: { cards: true } } : bumpyGrid(128),
-		);
+		await quality.set({ lodThreshold: cards || lamps ? 1 : 0.25 });
+		const mesh = lamps
+			? geometry.sphere({ radius: 0.1 })
+			: geometry.fromArrays(
+					cards ? { ...crown(900, 0.5, 0.3), levels: { cards: true } } : bumpyGrid(128),
+				);
 		const material = cards
 			? materials.standard({
 					map: roundLeaf(textures),
@@ -98,13 +102,15 @@ export default defineSketch(
 					alphaCutoff: 0.5,
 					alphaToCoverage: false,
 				})
-			: materials.standard({ color: '#8fa86a', roughness: 0.9 });
+			: lamps
+				? materials.unlit({ color: '#ffd080' })
+				: materials.standard({ color: '#8fa86a', roughness: 0.9 });
 		for (let k = 0; k < 16; k++)
 			scene.createMesh({
 				mesh,
 				material,
-				position: [((k % 4) - 1.5) * 4, 1, -5 * Math.floor(k / 4)],
-				scale: [3, 3, 3],
+				position: [((k % 4) - 1.5) * 4, 1, (lamps ? -34 : 0) - (lamps ? 1 : 5) * Math.floor(k / 4)],
+				...(!lamps && { scale: [3, 3, 3] }),
 			});
 		const reflection = render.addPass({
 			kind: 'reflection',

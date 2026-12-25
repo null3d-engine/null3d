@@ -44,7 +44,8 @@
 //! A source whose bounding sphere covers fewer pixels than the threshold draws nothing: the last
 //! level holds no geometry. The sphere's world diameter times the factor measures the pixels it
 //! covers, so the source hides while `diameter × factor < distance`, the same comparison that picks
-//! every level. Past that hide distance a fading band gives the dither's share of the pixels to
+//! every level. A view that counts levels in fewer rows than the camera's keeps the camera's factor
+//! here ([`LevelRule::at_share`]). Past that hide distance a fading band gives the dither's share of the pixels to
 //! nothing, which thins the coarsest level out rather than popping it away.
 //!
 //! A source also draws only inside its distance band, [`DrawRange`]: nothing nearer than the band's
@@ -395,6 +396,9 @@ pub struct LevelRule {
     /// The render height times `P[1][1]`, over twice the threshold in pixels. In a light's view, one
     /// over the texel's width times the threshold in texels.
     pub factor: f32,
+    /// The factor of the rule that hides a small bound: the same as `factor`, but the camera's in a
+    /// view that sees as the camera does with fewer rows.
+    pub bounds: f32,
     /// The camera's projection's `P[1][1]`, which a level given by screen coverage reads.
     pub p11: f32,
     /// True for an orthographic camera.
@@ -521,6 +525,7 @@ impl LevelRule {
         };
         Self {
             factor,
+            bounds: factor,
             p11: p11.abs(),
             orthographic,
             band,
@@ -542,8 +547,9 @@ impl LevelRule {
     }
 
     /// The rule of a view that sees as this rule's camera does, at `share` of its render height.
-    /// Errors, small bounds and leaf cards count that view's own pixels. A share of 1 changes
-    /// nothing.
+    /// Errors and leaf cards count that view's own pixels. Small bounds keep the camera's: a lamp
+    /// that shows in the camera's picture stays in the other one, at its coarsest level. A share of
+    /// 1 changes nothing.
     pub fn at_share(self, share: f32) -> Self {
         Self {
             factor: self.factor * share,
@@ -587,6 +593,7 @@ impl LevelRule {
         };
         Self {
             factor,
+            bounds: factor,
             p11: camera.p11,
             orthographic: camera.orthographic,
             band: 0.0,
@@ -1002,7 +1009,7 @@ impl LevelRule {
         // A bound that covers fewer pixels than the threshold draws nothing: the last level holds
         // no geometry. A mesh without levels has no such level. The band past the hide distance
         // thins the level out with the same dither, where the pipeline has a fading build.
-        let hide = 2.0 * radius * self.factor / if bias > 0.0 { bias } else { 1.0 };
+        let hide = 2.0 * radius * self.bounds / if bias > 0.0 { bias } else { 1.0 };
         let distance = distances.error;
         if self.on() && links[home as usize].has_next() && radius > 0.0 && hide < distance {
             if self.band > 0.0 && new != NO_LINK {
@@ -1791,10 +1798,14 @@ mod tests {
     }
 
     #[test]
-    fn a_share_of_the_height_moves_errors_small_bounds_and_cards_alike() {
+    fn a_share_of_the_height_moves_errors_and_cards_and_leaves_small_bounds() {
         let rule = LevelRule::new(1000.0, 1.0, false, 1.0, 0.08).with_cards(1000.0, 12.0);
         let half = LevelRule::new(500.0, 1.0, false, 1.0, 0.08).with_cards(500.0, 12.0);
-        assert_eq!(rule.at_share(0.5), half);
+        let shared = LevelRule {
+            bounds: rule.factor,
+            ..half
+        };
+        assert_eq!(rule.at_share(0.5), shared);
         assert_eq!(rule.at_share(1.0), rule);
     }
 

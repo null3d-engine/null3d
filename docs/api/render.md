@@ -187,7 +187,7 @@ Devices that draw 8-bit color apply the tone curve twice to a reflection, as to 
 
 A reflection draws the scene a second time. Its cost follows its pixels and the part of the scene that it sees. At half the render size each way it shades a quarter of the pixels. Each quality preset gives it a share of the render size. Low takes a quarter, Medium and High take half, and Ultra takes the whole size. When the engine lowers the render scale to keep up, the reflection's texture shrinks with it, so the reflection costs less too.
 
-The reflection picks its [levels of detail](../concepts/lod.md#how-the-engine-picks-a-level) for its own pixels. At half the render size it draws coarser levels than the camera's view, so it draws fewer triangles too. At the full render size it draws the levels that the camera would.
+The reflection picks its [levels of detail](../concepts/lod.md#how-the-engine-picks-a-level) for its own pixels. At half the render size it draws coarser levels than the camera's view, so it draws fewer triangles too. It leaves out a [small object](../concepts/lod.md#small-objects) only where the camera's view would, so a far lamp keeps its reflection. At the full render size it draws the levels that the camera would.
 
 Take S1, the swarm benchmark, with water under 100,000 boxes. On a MacBook Pro on WebGPU, the reflection added about 0.6 ms of GPU time per frame at half size, and 0.7 ms at full size. On WebGL2 it added 0.2 to 0.4 ms.
 

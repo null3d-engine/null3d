@@ -1,6 +1,6 @@
 // Runs the sketch whose mirror picks levels of detail in its own pixels
 // (sketches/view-levels-sketch.ts), and counts the triangles that the frames draw without the mirror
-// and with it at each scale. `?case=cards` draws crowns of leaf cards in place of bumpy grids.
+// and with it at each scale. `?case=cards` draws crowns of leaf cards in place of bumpy grids, and `?case=lamps` far balls.
 import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
 import { measureUntil } from './lib/measure';
 import { progress, run } from './lib/result';
@@ -33,7 +33,8 @@ run('view-levels', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const sketch = new URL('./sketches/view-levels-sketch.ts', import.meta.url);
-	if (location.search.includes('case=cards')) sketch.search = '?case=cards';
+	const scene = new URLSearchParams(location.search).get('case');
+	if (scene) sketch.search = `?case=${scene}`;
 	const engine = await createEngine({
 		canvas,
 		sketch,

@@ -87,6 +87,8 @@ A level can also switch by a distance in meters or by a share of the screen's he
 
 A mirror keeps the camera's distances, because its positions are relative to the camera. An eye and an object on the same side of a mirror are never farther apart than the mirrored eye and the object. So the camera's distance errs only toward more detail. A mirror at the render size draws the camera's levels.
 
+A mirror hides small objects by the camera's rows. In a review, 24 glowing balls 20 cm across lost their whole reflection when the limit counted the mirror's rows: at 80 m in a mirror at half size, and at 40 m at a quarter size. The balls themselves still showed. A lamp in black water matters more than the triangles of its coarsest level, so only the levels and the leaf cards count the mirror's rows. The kept objects cost Island's mirror 0.1 to 0.2 million of its 7.5 to 8.9 million triangles on WebGL2 at High, and Creek's nothing.
+
 A probe's capture does not count its own pixels. Its faces are 64 to 256 pixels wide, and they gather light, so what matters is the area that a lamp covers. The coarsest level of a small ball is smaller than the ball. A test drew a ring of lamps 8 cm across around a probe with faces of 64 pixels, and read the light of a white floor from it, less the sky's.
 
 | Distance of the lamps | Camera's measure | The face's own measure, with no small bound hidden |

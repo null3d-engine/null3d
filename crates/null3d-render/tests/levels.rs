@@ -1176,7 +1176,7 @@ fn a_bias_divides_the_switch_of_one_object() {
 fn the_culling_shader_hides_under_the_threshold_only_a_mesh_with_levels() {
     let cull = include_str!("../../null3d-shaders/wgsl/cull.wgsl");
     let decision = cull
-        .split("let hide = 2.0 * s.radius * factor;")
+        .split("let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);")
         .nth(1)
         .and_then(|rest| rest.split("return out;").next())
         .expect("the culling shader decides whether a source hides");
@@ -1462,6 +1462,7 @@ fn shader_pick(
     range: DrawRange,
     bias: f32,
     whole: f32,
+    bounds: f32,
     orthographic: bool,
     band: f32,
     p11: f32,
@@ -1542,7 +1543,7 @@ fn shader_pick(
             past = distance_for(&buckets[level as usize]) / switch(&buckets[level as usize]) - 1.0;
         }
     }
-    let hide = 2.0 * radius * factor;
+    let hide = 2.0 * radius * (bounds / bias);
     let small = buckets[home as usize].next != 0 && hide > 0.0 && hide < error;
     let hidden = small || distance < range.start || distance > range.end;
     let hide_past = if small { error / hide - 1.0 } else { 0.0 };
@@ -1740,8 +1741,9 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
         } else {
             camera.with_cards(height, rng.range(2.0, 40.0))
         };
-        let rule = match rng.word() % 3 {
+        let rule = match rng.word() % 4 {
             0 => camera,
+            3 => camera.at_share(rng.range(0.1, 1.0)),
             1 => LevelRule::for_light(
                 &camera,
                 LightLens::Parallel {
@@ -1794,6 +1796,7 @@ fn the_culling_shader_picks_the_levels_that_the_core_picks() {
             range,
             bias,
             rule.factor,
+            rule.bounds,
             rule.orthographic,
             rule.band,
             rule.p11,
@@ -1845,7 +1848,7 @@ fn the_culling_shader_repeats_the_core_level_rule() {
         "return bucket.value * scale * factor;",
         "return bucket.value * scale / bias;",
         "return radius * p11 / (bucket.value * bias);",
-        "let hide = 2.0 * s.radius * factor;",
+        "let hide = 2.0 * s.radius * (bitcast<f32>(params.debug.w) / bias);",
         "append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);",
     ] {
         assert!(
