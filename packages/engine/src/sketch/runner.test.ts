@@ -2578,10 +2578,13 @@ describe('SketchRunner', () => {
 				capabilities: { ...CAPABILITIES, tier },
 				updates,
 			});
-			const loop = (runner as unknown as { governorLoop: { headroom: HeadroomWatch } })
+			const loop = (runner as unknown as { governorLoop: { headroom?: HeadroomWatch } })
 				.governorLoop;
+			// The watch loads on its own, after the start.
+			while (!loop.headroom) await Bun.sleep(1);
+			const { headroom } = loop;
 			for (let now = WINDOW_MS; now <= roomMs + WINDOW_MS; now += WINDOW_MS)
-				loop.headroom.judge(now, budgetUs, delayUs, budgetUs, true, frames, late, 0, 0);
+				headroom.judge(now, budgetUs, delayUs, budgetUs, true, frames, late, 0, 0);
 			marked[tier] = updates.some((update) => update.room === true);
 		}
 		expect(marked).toEqual({ webgl2: true, webgpu: false, 'webgpu-compat': false });

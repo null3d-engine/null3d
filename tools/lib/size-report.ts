@@ -331,10 +331,11 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * before the first frame counts it. The calibration of a first run loads in that thread too, and its
  * card on the page, where the page asks for one and the browser holds no result. The store of the
  * calibration's result, the report of its progress and the note of a running game load on the page
- * at each start that asks for a calibration. The stats overlay loads on the page when the sketch
- * first asks for it, and the frame figures that it and `debug.frameStats` read load with it, or in
- * the thread that runs the sketch at the first call of `debug.frameStats`. No download counts them
- * either.
+ * at each start that asks for a calibration. The watch for lasting headroom loads in the thread
+ * that runs the sketch, at a start whose stored calibration asks for it. The stats overlay loads on
+ * the page when the sketch first asks for it, and the frame figures that it and `debug.frameStats`
+ * read load with it, or in the thread that runs the sketch at the first call of `debug.frameStats`.
+ * No download counts them either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
  * the errors' messages load in each thread at its first error, so a page that measures and throws
  * nothing downloads neither.
@@ -530,6 +531,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'sketch/calibration.ts',
 		loadedBy: 'page-sketch-runner.js',
 	},
+	{
+		name: 'page-headroom.js',
+		module: 'quality/headroom.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
 	{ name: 'page-first-run.js', module: 'page/calibration-store.ts', loadedBy: 'page.js' },
 	{
 		name: 'page-calibration-screen.js',
@@ -715,6 +721,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{
 		name: 'sketch-worker-calibration.js',
 		module: 'sketch/calibration.ts',
+		loadedBy: 'sketch-worker.js',
+	},
+	{
+		name: 'sketch-worker-headroom.js',
+		module: 'quality/headroom.ts',
 		loadedBy: 'sketch-worker.js',
 	},
 	{ name: 'sketch-worker-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'sketch-worker.js' },

@@ -69,7 +69,6 @@ import {
 	roomAbove,
 } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
-import { HeadroomWatch } from '../quality/headroom';
 import {
 	lowestTierCuts,
 	lowestTierSettings,
@@ -1397,11 +1396,20 @@ export class SketchRunner {
 						sketch.maxTargetFps,
 					)
 				: undefined;
+		// The watch for lasting headroom loads only on a start whose stored calibration asks for it.
+		// Where its file does not arrive, the start calibrates again only once the result is old.
 		const { roomMs } = sketch.quality;
-		if (roomMs !== undefined)
-			this.governorLoop?.watchHeadroom(
-				new HeadroomWatch(roomMs, sketch.capabilities.tier === 'webgl2', () => this.heardRoom()),
-			);
+		const loop = this.governorLoop;
+		if (roomMs !== undefined && loop)
+			void import('../quality/headroom')
+				.then(({ HeadroomWatch }) =>
+					loop.watchHeadroom(
+						new HeadroomWatch(roomMs, sketch.capabilities.tier === 'webgl2', () =>
+							this.heardRoom(),
+						),
+					),
+				)
+				.catch((error) => console.warn(error));
 		// Alpha to coverage fades a mask's edges only on targets with MSAA.
 		this.preloads = new ShaderPreloads(sketch.sendPreload);
 		this.preloads.setUsable('coverage', device.antialias === ANTIALIAS_MSAA);
