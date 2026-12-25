@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown in place of the scene. A game translates them, or leaves a text empty to show its own
+         message. The first is for a device whose maker declares no Vulkan 1.1. The engine's error
+         code follows the second and the third when the error has one; the third is for graphics that
+         stop while the game runs. The fourth is for a device that is too weak for the scene. The last
+         is the button below each text, which closes the app when the view sits in an activity's
+         window. -->
+    <string name="null3d_no_vulkan">This device cannot show the 3D graphics of this app. It needs a graphics driver with Vulkan 1.1 or later.</string>
+    <string name="null3d_start_failed">This game could not start. Close it and open it again.</string>
+    <string name="null3d_stopped">The graphics of this game stopped. Close it and open it again.</string>
+    <string name="null3d_too_heavy">This device is not powerful enough for this game.</string>
+    <string name="null3d_close">Close</string>
+</resources>

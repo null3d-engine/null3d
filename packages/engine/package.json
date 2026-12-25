@@ -42,6 +42,11 @@
 			"types": "./lib/cache.d.ts",
 			"default": "./lib/cache.js"
 		},
+		"./store": {
+			"null3d-source": "./src/store.ts",
+			"types": "./lib/store.d.ts",
+			"default": "./lib/store.js"
+		},
 		"./version": {
 			"null3d-source": "./src/version.ts",
 			"types": "./lib/version.d.ts",
@@ -75,6 +80,71 @@
 		"./early-core": {
 			"null3d-source": "./src/page/early-core.ts",
 			"default": "./lib/page/early-core.js"
+		},
+		"./host/services/device": {
+			"null3d-source": "./src/host/services/device.ts",
+			"types": "./lib/host/services/device.d.ts",
+			"default": "./lib/host/services/device.js"
+		},
+		"./host/services/audio": {
+			"null3d-source": "./src/host/services/audio.ts",
+			"types": "./lib/host/services/audio.d.ts",
+			"default": "./lib/host/services/audio.js"
+		},
+		"./host/services/blob": {
+			"null3d-source": "./src/host/services/blob.ts",
+			"types": "./lib/host/services/blob.d.ts",
+			"default": "./lib/host/services/blob.js"
+		},
+		"./host/services/clone": {
+			"null3d-source": "./src/host/services/clone.ts",
+			"types": "./lib/host/services/clone.d.ts",
+			"default": "./lib/host/services/clone.js"
+		},
+		"./host/services/canvas2d": {
+			"null3d-source": "./src/host/services/canvas2d.ts",
+			"types": "./lib/host/services/canvas2d.d.ts",
+			"default": "./lib/host/services/canvas2d.js"
+		},
+		"./host/services/images": {
+			"null3d-source": "./src/host/services/images.ts",
+			"types": "./lib/host/services/images.d.ts",
+			"default": "./lib/host/services/images.js"
+		},
+		"./host/services/log": {
+			"null3d-source": "./src/host/services/log.ts",
+			"types": "./lib/host/services/log.d.ts",
+			"default": "./lib/host/services/log.js"
+		},
+		"./host/services/text": {
+			"null3d-source": "./src/host/services/text.ts",
+			"types": "./lib/host/services/text.d.ts",
+			"default": "./lib/host/services/text.js"
+		},
+		"./host/services/url": {
+			"null3d-source": "./src/host/services/url.ts",
+			"types": "./lib/host/services/url.d.ts",
+			"default": "./lib/host/services/url.js"
+		},
+		"./host/services/network": {
+			"null3d-source": "./src/host/services/network.ts",
+			"types": "./lib/host/services/network.d.ts",
+			"default": "./lib/host/services/network.js"
+		},
+		"./host/services/wasm": {
+			"null3d-source": "./src/host/services/wasm.ts",
+			"types": "./lib/host/services/wasm.d.ts",
+			"default": "./lib/host/services/wasm.js"
+		},
+		"./host/services/streams": {
+			"null3d-source": "./src/host/services/streams.ts",
+			"types": "./lib/host/services/streams.d.ts",
+			"default": "./lib/host/services/streams.js"
+		},
+		"./host/services/timers": {
+			"null3d-source": "./src/host/services/timers.ts",
+			"types": "./lib/host/services/timers.d.ts",
+			"default": "./lib/host/services/timers.js"
 		},
 		"./levels-planner": {
 			"types": "./levels/planner.d.ts",

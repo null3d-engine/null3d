@@ -46,3 +46,25 @@ describe('the check of a generated core module', () => {
 		expect(error?.message).toContain('the single engine core lacks batchArrays.');
 	});
 });
+
+/** A native core binding with every call except `initSync`, which the native binding lacks. */
+function nativeBinding(without?: string): LoadedGlue {
+	return new Proxy(
+		{},
+		{
+			get: (_target, name) => {
+				if (name === 'then' || name === 'initSync' || name === 'coreSources') return undefined;
+				return name === without ? undefined : () => 0;
+			},
+		},
+	) as LoadedGlue;
+}
+
+describe('the check of a core binding that the host installed', () => {
+	test('passes a binding without initSync, and names any other missing function', () => {
+		expect(glueMismatch('threaded', nativeBinding(), undefined, true)).toBeUndefined();
+		const missing = glueMismatch('threaded', nativeBinding('batchArrays'), undefined, true);
+		expect(missing?.code).toBe('E1402');
+		expect(missing?.message).toContain('the threaded engine core lacks batchArrays.');
+	});
+});

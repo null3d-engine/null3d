@@ -25,6 +25,7 @@ import {
 	startValues,
 } from '../quality/presets';
 import type { TextureMemory } from '../scene/textures';
+import type { CalibrationCheck } from '../shared/calibration-check';
 import type { Tier } from '../shared/tier';
 
 /** The preset and the settings that the page starts a sketch with. */
@@ -711,7 +712,8 @@ export class SketchQuality implements Quality {
 	 * the check's result when it measured one.
 	 */
 	report(check: PresetCheck | undefined): void {
-		if (check?.rounds.length) this.automatic = this.preset;
+		if (check?.rounds.length && (check as CalibrationCheck).withoutStore !== true)
+			this.automatic = this.preset;
 		this.apply(
 			{
 				preset: this.preset,

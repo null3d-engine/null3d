@@ -8,6 +8,14 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
+import { createImageBitmap } from '../host/services/images';
+import { logWarn } from '../host/services/log';
+import {
+	cancelFrame,
+	frameClockAvailable,
+	now as hostNow,
+	requestFrame,
+} from '../host/services/timers';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 
 /**
@@ -226,7 +234,7 @@ export class PageVideos {
 	 */
 	private tick(item: Item): void {
 		if (item.ticking !== undefined || !item.followed) return;
-		if (typeof globalThis.requestAnimationFrame !== 'function') return;
+		if (!frameClockAvailable()) return;
 		const step = () => {
 			item.ticking = undefined;
 			if (this.items.get(item.name) !== item || !item.followed) return;
@@ -234,7 +242,7 @@ export class PageVideos {
 			this.tick(item);
 			this.send(item, true);
 		};
-		item.ticking = globalThis.requestAnimationFrame(step);
+		item.ticking = requestFrame(step);
 	}
 
 	/** Stops the loops that wait for the video's frames. */
@@ -244,7 +252,7 @@ export class PageVideos {
 			item.waiting = undefined;
 		}
 		if (item.ticking !== undefined) {
-			globalThis.cancelAnimationFrame?.(item.ticking);
+			cancelFrame(item.ticking);
 			item.ticking = undefined;
 		}
 	}
@@ -258,7 +266,7 @@ export class PageVideos {
 	private send(item: Item, compare: boolean): void {
 		const { video } = item;
 		if (!item.followed || item.decoding) return;
-		const now = performance.now();
+		const now = hostNow();
 		if (item.leastMs > 0 && now - item.lastSent < item.leastMs) return;
 		// A video without metadata or data has no frame to give yet.
 		const width = video.videoWidth;
@@ -291,7 +299,7 @@ export class PageVideos {
 				// without its CORS headers, leaves the texture with the frame before it.
 				if (DEV && !item.warned) {
 					item.warned = true;
-					console.warn(
+					logWarn(
 						`null3D could not copy a frame of the video "${item.name}", so its texture keeps the frame before it: ${messageOf(error)} A video from another origin needs video.crossOrigin = 'anonymous' and the server's CORS headers.`,
 					);
 				}

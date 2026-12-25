@@ -3,6 +3,7 @@
 // thread parses the text once, so the sketch gets its own copy on every thread.
 
 import { EngineError } from '../errors/engine-error';
+import { utf8Encode } from '../host/services/text';
 
 /** The most bytes that the start data takes as JSON text, in UTF-8. */
 export const MAX_SKETCH_DATA_BYTES = 65_536;
@@ -17,7 +18,7 @@ export function sketchDataText(data: unknown): string | undefined {
 	if (data === undefined) return undefined;
 	checkValue(data, 'sketchData', new Set());
 	const text = JSON.stringify(data);
-	const bytes = new TextEncoder().encode(text).length;
+	const bytes = utf8Encode(text).length;
 	if (bytes > MAX_SKETCH_DATA_BYTES)
 		throw new EngineError(
 			'E1213',

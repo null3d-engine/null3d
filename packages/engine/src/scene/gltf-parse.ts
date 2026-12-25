@@ -12,10 +12,13 @@
 // Buffer views compressed with meshopt, and primitives compressed with Draco, decode through the
 // decoders that the caller passes in. The worker loads each decoder only for a file that needs it.
 //
-// The module imports only its sibling modules of the glTF worker and the plain-JS light-map
-// placement that the asset tool shares, so the worker's bundle holds no engine code.
+// The module imports its sibling modules of the glTF worker, the host text service and the
+// plain-JS light-map placement that the asset tool shares.
 
 import { needleLightMap } from '@null3d/baked-light/placement';
+import { decodeBase64 } from '../host/services/base64';
+import { utf8Decode } from '../host/services/text';
+import { url as hostUrl } from '../host/services/url';
 import { FILE_LIMITS, FileBudget, type FileLimits, imageSize, imageTooLarge } from './file-limits';
 import {
 	type AnimationData,
@@ -1147,7 +1150,7 @@ export function readContainer(
 	} else text = file;
 	let json: Json;
 	try {
-		json = JSON.parse(new TextDecoder().decode(text)) as Json;
+		json = JSON.parse(utf8Decode(text)) as Json;
 	} catch (error) {
 		broken(`its JSON does not parse: ${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -2807,7 +2810,7 @@ function wrapOf(value: unknown): 'clamp' | 'repeat' | 'mirror' {
 /** An address relative to the file's own. */
 function resolve(uri: string, base: string): string {
 	try {
-		return new URL(uri, base).href;
+		return hostUrl(uri, base).href;
 	} catch {
 		broken(`it names the address ${uri}, which does not resolve`);
 	}
@@ -2820,7 +2823,7 @@ function fromDataUri(uri: string, what: string): Uint8Array {
 		broken(`${what} has a data: address that is not base64`);
 	let binary: string;
 	try {
-		binary = atob(uri.slice(comma + 1));
+		binary = decodeBase64(uri.slice(comma + 1));
 	} catch {
 		broken(`${what} has a data: address whose base64 does not decode`);
 	}

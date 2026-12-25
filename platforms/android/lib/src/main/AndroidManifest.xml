@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- An app that fetches network addresses adds android.permission.INTERNET to its own manifest.
+         The library keeps offline apps free of the permission. -->
+
+    <!-- The host draws with Dawn, which needs a driver with Vulkan 1.1. A store then offers the app
+         to no other device. -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:required="true"
+        android:version="0x00401000" />
+    <!-- A store takes a touch screen as needed when no manifest speaks of it. The host also reads a
+         mouse, keys and gamepads. A game that needs touch asks for it in its own manifest. -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+</manifest>

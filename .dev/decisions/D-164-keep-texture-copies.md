@@ -35,6 +35,6 @@ The texture store keeps each texture's texels after its upload while a `keep_cop
 ## Consequences
 
 - `crates/null3d-render/src/textures.rs` holds the flag and re-uploads a kept source after a reset; a kept copy is released when the texture is destroyed or gets other texels.
-- `texture_option::KEEP_COPIES` joins the texture store's options in `crates/null3d-wasm/src/constants.rs`, and `Textures.setKeepCopies` sets it.
+- `texture_option::KEEP_COPIES` joins the texture store's options in `crates/null3d-engine/src/constants.rs`, and `Textures.setKeepCopies` sets it.
 - `keepTextureCopies` joins the `createEngine` options and `engine.mode`, with its default from `deviceKind`. [Page API](../../docs/api/engine.md#options), [Backends](../../docs/concepts/backends.md#when-the-gpu-goes-away) and [Textures](../../docs/api/textures.md#when-the-browser-takes-the-gpu-away) describe it.
 - Unit tests cover both settings. A freed copy leaves the map off after a reset once the upload is done. A kept copy uploads again, and goes when its texture is destroyed.

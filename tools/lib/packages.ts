@@ -102,6 +102,8 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'levels/planner.d.ts',
 			'levels/pieces.js',
 			'levels/pieces.d.ts',
+			'levels/level-stop.js',
+			'levels/level-stop.native.js',
 			'baked-light/half-float.js',
 			'baked-light/half-float.d.ts',
 			'baked-light/payload.js',
@@ -238,6 +240,19 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'templates/empty/.claude/settings.json',
 			'templates/empty/.codex/hooks.json',
 			'templates/empty/src/sketch.ts',
+			'templates/empty/shader-permutations.txt',
+			'templates/game/shader-permutations.txt',
+			'templates/product/shader-permutations.txt',
+			'android-template/gitignore',
+			'android-template/settings.gradle',
+			'android-template/app/build.gradle',
+			'android-template/app/src/main/AndroidManifest.xml',
+			'android-template/app/src/main/res/values/strings.xml',
+			'android-template/gradlew',
+			'android-template/gradle/wrapper/gradle-wrapper.properties',
+			'android-template/app/src/main/java/dev/null3d/app/MainActivity.java',
+			'src/android/OKHTTP-NOTICES.txt',
+			'android-template/gradle/wrapper/gradle-wrapper.jar',
 			'vendor/basis/basis_encoder.js',
 			'vendor/basis/basis_encoder.wasm',
 			'vendor/basis/package.json',
@@ -377,6 +392,116 @@ function scriptAddress(node: ts.Node): ts.StringLiteralLike | undefined {
 	return base?.getText() === 'import.meta.url' ? address : undefined;
 }
 
+/** An import binding of the URL service's `assetUrl` in a module. */
+interface AssetUrlImport {
+	readonly local: string;
+	readonly declaration: ts.ImportDeclaration;
+	readonly removable: boolean;
+}
+
+/** The import bindings that `source` declares for the URL service's `assetUrl`. */
+function assetUrlImports(source: ts.SourceFile): AssetUrlImport[] {
+	const imports: AssetUrlImport[] = [];
+	const visit = (node: ts.Node): void => {
+		if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+			const clause = node.importClause;
+			const bindings = clause?.namedBindings;
+			if (
+				clause &&
+				!clause.isTypeOnly &&
+				/(?:^|\/)host\/services\/url(?:\.js)?$/.test(node.moduleSpecifier.text) &&
+				bindings &&
+				ts.isNamedImports(bindings)
+			) {
+				for (const element of bindings.elements) {
+					if ((element.propertyName ?? element.name).text !== 'assetUrl') continue;
+					imports.push({
+						local: element.name.text,
+						declaration: node,
+						removable: clause.name === undefined && bindings.elements.length === 1,
+					});
+				}
+			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return imports;
+}
+
+/** True when the binding name `binding` declares `name`. */
+function bindingDeclares(binding: ts.BindingName, name: string): boolean {
+	if (ts.isIdentifier(binding)) return binding.text === name;
+	return binding.elements.some((element) =>
+		ts.isOmittedExpression(element) ? false : bindingDeclares(element.name, name),
+	);
+}
+
+/** True when the node's own lexical scope declares `name`. */
+function scopeDeclares(node: ts.Node, name: string): boolean {
+	const variableStatement = (statement: ts.Statement): boolean => {
+		if (!ts.isVariableStatement(statement)) return false;
+		if ((statement.declarationList.flags & ts.NodeFlags.BlockScoped) === 0) return false;
+		return statement.declarationList.declarations.some((decl) => bindingDeclares(decl.name, name));
+	};
+	if (ts.isBlock(node) || ts.isModuleBlock(node)) {
+		return node.statements.some(
+			(statement) =>
+				variableStatement(statement) ||
+				((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+					statement.name?.text === name),
+		);
+	}
+	if (
+		ts.isFunctionDeclaration(node) ||
+		ts.isFunctionExpression(node) ||
+		ts.isArrowFunction(node) ||
+		ts.isMethodDeclaration(node)
+	) {
+		if (node.parameters.some((parameter) => bindingDeclares(parameter.name, name))) return true;
+		if (
+			(ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) &&
+			node.name?.text === name
+		)
+			return true;
+		let found = false;
+		const scan = (child: ts.Node): void => {
+			if (found || (child !== node && ts.isFunctionLike(child))) return;
+			if (ts.isVariableStatement(child)) {
+				for (const declaration of child.declarationList.declarations) {
+					if (bindingDeclares(declaration.name, name)) {
+						found = true;
+						return;
+					}
+				}
+			}
+			ts.forEachChild(child, scan);
+		};
+		if (node.body) ts.forEachChild(node.body, scan);
+		return found;
+	}
+	if (ts.isCaseBlock(node)) {
+		return node.clauses.some((clause) => clause.statements.some(variableStatement));
+	}
+	if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+		const initializer = node.initializer;
+		if (initializer && ts.isVariableDeclarationList(initializer))
+			return initializer.declarations.some((decl) => bindingDeclares(decl.name, name));
+	}
+	if (ts.isCatchClause(node) && node.variableDeclaration)
+		return bindingDeclares(node.variableDeclaration.name, name);
+	return false;
+}
+
+/** True when `node` sits inside a scope that shadows the top-level import `name`. */
+function isShadowed(name: string, node: ts.Node): boolean {
+	for (let parent = node.parent; parent !== undefined; parent = parent.parent) {
+		if (ts.isSourceFile(parent)) break;
+		if (scopeDeclares(parent, name)) return true;
+	}
+	return false;
+}
+
 /**
  * Rewrites the relative module addresses in the built file `path`, with text `text`, to the built
  * files they mean: its imports, exports, `import()` calls and import types, and the scripts it
@@ -391,9 +516,34 @@ export function rewriteAddresses(
 	exists: (path: string) => boolean,
 ): { text: string; unresolved: string[] } {
 	const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+	const assetImports = assetUrlImports(source);
+	const assetNames = new Set(assetImports.map(({ local }) => local));
+	const replaced = new Set<ts.Node>();
 	const edits: Edit[] = [];
 	const unresolved: string[] = [];
 	const visit = (node: ts.Node): void => {
+		if (
+			assetNames.size > 0 &&
+			ts.isCallExpression(node) &&
+			ts.isIdentifier(node.expression) &&
+			assetNames.has(node.expression.text) &&
+			node.arguments.length === 1 &&
+			!isShadowed(node.expression.text, node)
+		) {
+			const argument = node.arguments[0];
+			if (argument && ts.isStringLiteralLike(argument)) {
+				const [file = '', query = ''] = argument.text.split(/(?=\?)/);
+				const rewritten = RELATIVE.test(file) ? builtAddress(path, file, exists) : file;
+				const address = (rewritten ?? file) + query;
+				replaced.add(node);
+				edits.push({
+					start: node.getStart(source),
+					end: node.end,
+					text: `new URL(${JSON.stringify(address)}, import.meta.url)`,
+				});
+				return;
+			}
+		}
 		const imported = importedAddress(node);
 		const script = imported ? undefined : scriptAddress(node);
 		const literal = imported ?? script;
@@ -415,6 +565,22 @@ export function rewriteAddresses(
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
+	if (assetImports.length > 0) {
+		const remaining = new Set<string>();
+		const countUses = (node: ts.Node): void => {
+			if (replaced.has(node) || ts.isImportDeclaration(node)) return;
+			if (ts.isIdentifier(node) && assetNames.has(node.text)) remaining.add(node.text);
+			ts.forEachChild(node, countUses);
+		};
+		countUses(source);
+		for (const { local, declaration, removable } of assetImports) {
+			if (!removable || remaining.has(local)) continue;
+			let end = declaration.end;
+			if (text[end] === '\n') end += 1;
+			else if (text[end] === '\r' && text[end + 1] === '\n') end += 2;
+			edits.push({ start: declaration.getStart(source), end, text: '' });
+		}
+	}
 	return { text: applyEdits(text, edits), unresolved };
 }
 
@@ -567,6 +733,7 @@ export async function compileShaders(
 		for (const warning of compiled.warnings) console.warn(warning);
 		const builds = new ModuleBuilds();
 		const pack = new ShaderPack();
+		pack.carry(compiled.warnings);
 		const value = builds.value(pack, compiled.shader);
 		const sets = buildSets(builds.sources);
 		const name = path.slice('src/'.length);

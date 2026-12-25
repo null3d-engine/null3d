@@ -1,0 +1,15 @@
+// Builds the engine probe, once per engine: what the engine's C API and JavaScript offer, and how
+// it behaves on the page size of the device.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.null3d.jscprobe'
+
+    defaultConfig {
+        applicationId 'dev.null3d.jscprobe'
+    }
+}
+
+apply from: "${rootDir}/engines.gradle"

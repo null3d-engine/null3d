@@ -109,6 +109,58 @@ export function appiumClient(hub, headers, options = {}) {
 			);
 			return Array.isArray(found) ? found : [];
 		},
+		/** A file of the device, as base64. Tries the W3C extension, then Appium's legacy route. */
+		async pullFile(session, path) {
+			try {
+				return await call('POST', `${sessionPath(session)}/execute/sync`, {
+					script: 'mobile: pullFile',
+					args: [{ remotePath: path }],
+				});
+			} catch (first) {
+				try {
+					return await call(
+						'POST',
+						`${sessionPath(session)}/appium/device/pull_file`,
+						{ path },
+						SCREEN_TIMEOUT_MS,
+					);
+				} catch (second) {
+					throw new AppiumError(
+						second.code ?? first.code ?? 'pull failed',
+						`${first.message}; ${second.message}`,
+					);
+				}
+			}
+		},
+		/** Runs one device shell command where a driver allows it. App Automate keeps adb_shell disabled. */
+		async shell(session, command, args = [], timeoutMs = 120_000) {
+			const value = await call(
+				'POST',
+				`${sessionPath(session)}/execute/sync`,
+				{ script: 'mobile: shell', args: [{ command, args, timeout: timeoutMs }] },
+				timeoutMs + 10_000,
+			);
+			if (typeof value === 'string') return value;
+			if (typeof value?.stdout === 'string') return value.stdout;
+			return '';
+		},
+		/** The current context, such as a browser page or `NATIVE_APP` on Android. */
+		async context(session) {
+			const value = await call('GET', `${sessionPath(session)}/context`);
+			return typeof value === 'string' ? value : '';
+		},
+		async setContext(session, name) {
+			await call('POST', `${sessionPath(session)}/context`, { name }, SCREEN_TIMEOUT_MS);
+		},
+		/** Taps or clicks an element that findElements returned. */
+		async clickElement(session, element) {
+			await call(
+				'POST',
+				`${sessionPath(session)}/element/${encodeURIComponent(element)}/click`,
+				{},
+				SCREEN_TIMEOUT_MS,
+			);
+		},
 		async deleteSession(session) {
 			await call('DELETE', sessionPath(session));
 		},

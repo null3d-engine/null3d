@@ -11,6 +11,7 @@ import type {
 	SketchContext,
 	Texture,
 } from '@null3d/engine';
+import { create2dCanvas } from '@null3d/engine/host/services/canvas2d';
 import { canvasPointAt, canvasTexelAt, type ScreenPoint } from './map';
 import screenShader from './screen.wgsl';
 
@@ -169,9 +170,15 @@ export function createScreen(ctx: SketchContext, options: ScreenOptions = {}): S
 	if (!(across > 0) || !(down > 0))
 		throw new Error(`${call}() got the size ${across} x ${down}. Give two lengths above 0.`);
 
-	const canvas = new OffscreenCanvas(width, height);
-	const context = canvas.getContext('2d', { willReadFrequently: true });
-	if (!context) throw new Error(`${call}() found no 2D context on its canvas.`);
+	let canvas: OffscreenCanvas;
+	let context: OffscreenCanvasRenderingContext2D;
+	try {
+		({ canvas, context } = create2dCanvas(width, height, { willReadFrequently: true }));
+	} catch (error) {
+		throw new Error(
+			`${call}() could not make its 2D canvas: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
 	// The first picture uploads with the texture, before a refresh rate can hold it back.
 	options.draw?.(context);
 	const texture = ctx.textures.fromCanvas(canvas, { refreshHz });

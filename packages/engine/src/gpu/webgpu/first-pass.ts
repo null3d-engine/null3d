@@ -4,6 +4,8 @@
 // compatibility mode alike (`.dev/driver-bugs.md`). The pass costs a pipeline of a few lines, which
 // builds in the background beside the frame's own pipelines, and one draw of one point.
 
+import { GPUTextureUsage } from '../../host/services/gpu';
+
 const SHADER = `@vertex fn v() -> @builtin(position) vec4f { return vec4f(0.0, 0.0, 0.0, 1.0); }
 @fragment fn f() -> @location(0) vec4f { return vec4f(1.0); }`;
 

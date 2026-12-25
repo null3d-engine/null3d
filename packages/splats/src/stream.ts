@@ -6,6 +6,15 @@
 // The loader keeps a few requests in flight, retries a chunk that a lost connection or a cut-short
 // body spoiled, and reports a chunk that stays unreachable. A chunk that arrives after the view
 // moved away stays loaded but takes no row: the selection's counts decide which chunks draw.
+import {
+	createAbortController,
+	fetch as hostFetch,
+	type NetworkAbortController,
+	type NetworkRequestInit,
+	type NetworkResponse,
+} from '@null3d/engine/host/services/network';
+import { clearTimeout, setTimeout } from '@null3d/engine/host/services/timers';
+import { url as hostUrl } from '@null3d/engine/host/services/url';
 import { chunkFrom, type SplatChunk } from './chunks';
 import { checkSplats, type SplatData, splatsError } from './format';
 
@@ -141,7 +150,7 @@ export function parseStreamIndex(
 		let address: string;
 		try {
 			address =
-				base === undefined ? new URL(url, 'http://localhost/').href : new URL(url, base).href;
+				base === undefined ? hostUrl(url, 'http://localhost/').href : hostUrl(url, base).href;
 		} catch {
 			throw splatsError(
 				2112,
@@ -205,7 +214,7 @@ export function firstViewCount(
 }
 
 /** The calls that the loader makes, which a test replaces. */
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type FetchLike = (url: string, init?: NetworkRequestInit) => Promise<NetworkResponse>;
 
 /** How the stream loader behaves, and where its answers go. */
 export interface StreamLoaderOptions {
@@ -250,7 +259,7 @@ export class SplatStreamLoader {
 	private readonly timeoutMs: number;
 	private readonly states: Uint8Array;
 	private readonly queue: number[] = [];
-	private readonly controllers = new Set<AbortController>();
+	private readonly controllers = new Set<NetworkAbortController>();
 	private readonly options: StreamLoaderOptions;
 	private inFlight = 0;
 	private stopped = false;
@@ -352,7 +361,7 @@ export class SplatStreamLoader {
 		const chunk = this.stream.chunks[index] as StreamChunk;
 		let attempt = 0;
 		for (;;) {
-			const controller = new AbortController();
+			const controller = createAbortController();
 			this.controllers.add(controller);
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
@@ -424,7 +433,9 @@ function asError(error: unknown): Error {
 }
 
 function delay(ms: number): Promise<void> {
-	return ms > 0 ? new Promise<void>((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+	return ms > 0
+		? new Promise<void>((resolve) => setTimeout(() => resolve(), ms))
+		: Promise.resolve();
 }
 
-const defaultFetch: FetchLike = (url, init) => fetch(url, init);
+const defaultFetch: FetchLike = (url, init) => hostFetch(url, init);

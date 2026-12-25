@@ -54,7 +54,7 @@ struct Uniforms {
 fn surface(input: SurfaceInput) -> Surface {
   var s = defaultSurface(input);
   let away = length(input.uv - vec2f(0.5)) * 2.0;
-  let cover = 1.0 - smoothstep(1.0 - material.softness, 1.0, away);
+  let cover = 1.0 - smoothstep(1.0 - max(material.softness, 1e-4), 1.0, away);
   s.baseColor = vec3f(0.0);
   s.emissive = input.vertexColor.rgb * (material.gain * cover);
   s.alpha = cover;

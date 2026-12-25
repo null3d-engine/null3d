@@ -14,6 +14,8 @@
 
 import type { Described } from '../errors/checks';
 import * as C from '../generated/core';
+import { logWarn } from '../host/services/log';
+import { now as hostNow, setTimeout } from '../host/services/timers';
 import type { QuatLike, Vec3Like } from '../math/types';
 import { DEV } from '../shared/dev';
 import type { RigClip, RigData, RigJoint, RigTrack } from './gltf-animation';
@@ -568,7 +570,7 @@ export class SceneAnimations implements ViewHolder, SlotSource {
 		const count = this.totals[0] as number;
 		if (DEV && !this.warnedDropped && (this.totals[1] as number) > 0) {
 			this.warnedDropped = true;
-			console.warn(
+			logWarn(
 				`null3D: animated objects passed more than ${C.ANIMATION_EVENT_CAPACITY} clip events in one frame; the animator dropped the rest.`,
 			);
 		}
@@ -1540,8 +1542,8 @@ async function finishLoad(start: RigStart, data: RigData): Promise<AnimationRig>
 	const ids = new Array<number>(tickets.length).fill(0);
 	let failure: unknown;
 	for (let left = tickets.length; left > 0; ) {
-		const round = performance.now();
-		for (let k = 0; k < tickets.length && performance.now() - round < CLIP_ROUND_MS; k++) {
+		const round = hostNow();
+		for (let k = 0; k < tickets.length && hostNow() - round < CLIP_ROUND_MS; k++) {
 			if (ids[k] !== 0) continue;
 			const id = core.glue.clipReady(tickets[k] as number);
 			if (id === C.ANIMATION_CLIP_PENDING) continue;
@@ -1556,7 +1558,8 @@ async function finishLoad(start: RigStart, data: RigData): Promise<AnimationRig>
 					failure = error;
 				}
 		}
-		if (left > 0) await new Promise((resolve) => setTimeout(resolve, CLIP_WAIT_MS));
+		if (left > 0)
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), CLIP_WAIT_MS));
 	}
 	if (failure !== undefined) throw failure;
 	return finishRig(start, data, ids);

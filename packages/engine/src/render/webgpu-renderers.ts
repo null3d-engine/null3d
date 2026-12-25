@@ -7,11 +7,15 @@ import { clearWebGPUCanvas } from '../gpu/canvas-release';
 import { QueueCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
 import { captureWebGPU } from '../gpu/readback';
-import { WebGPUBackend } from '../gpu/webgpu/backend';
+import type { WebGPUBackend } from '../gpu/webgpu/backend';
 import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
+import { preferredCanvasFormat } from '../host/services/gpu';
+import { createWebGpuBackend } from '../host/services/gpu-replay';
+import { logWarn } from '../host/services/log';
+import { now as hostNow } from '../host/services/timers';
 import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
@@ -21,6 +25,7 @@ import {
 	deviceLoss,
 	type GpuErrorReport,
 	GpuErrorWatch,
+	type LossReport,
 	refusalText,
 } from './loss';
 import {
@@ -75,7 +80,7 @@ class WebGPURenderer implements Renderer {
 	readonly completions: QueueCompletion | undefined;
 	private simulated = false;
 	private readonly lossState: DeviceLossState;
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	readonly errors: GpuErrorWatch;
 
 	constructor(
@@ -91,7 +96,7 @@ class WebGPURenderer implements Renderer {
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
 		this.context = context;
-		this.format = navigator.gpu.getPreferredCanvasFormat();
+		this.format = preferredCanvasFormat();
 		this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
 		this.timer = metrics && GpuTimer.create(device, metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
@@ -128,11 +133,11 @@ class WebGPURenderer implements Renderer {
 	readonly firstFramePipelines = 0;
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
-		const start = performance.now();
+		const start = hostNow();
 		this.timer?.beginFrame(input.frame);
 		this.clear(this.context.getCurrentTexture().createView(), input.background);
 		this.completions?.afterSubmit(input.frame);
-		record.addPhase(Phase.Replay, performance.now() - start);
+		record.addPhase(Phase.Replay, hostNow() - start);
 	}
 
 	async capture(input: FrameInput): Promise<{
@@ -191,7 +196,7 @@ class WebGPUSceneRenderer implements Renderer {
 	private culledLoading = false;
 	private destroyed = false;
 	private readonly lossState: DeviceLossState;
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	readonly errors: GpuErrorWatch;
 
 	/**
@@ -222,20 +227,20 @@ class WebGPUSceneRenderer implements Renderer {
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
 		this.context = context;
-		this.format = navigator.gpu.getPreferredCanvasFormat();
+		this.format = preferredCanvasFormat();
 		context.configure({
 			device,
 			format: this.format,
 			alphaMode: transparent ? 'premultiplied' : 'opaque',
 		});
-		this.backend = new WebGPUBackend(
+		this.backend = createWebGpuBackend(
 			device,
 			context,
 			this.format,
 			shaders.shaders,
-			undefined,
 			images,
 			lists.device?.leaveOut,
+			control,
 		);
 		this.backend.moreShaders = shaders;
 		this.backend.refused = (message, shader) =>
@@ -244,7 +249,7 @@ class WebGPUSceneRenderer implements Renderer {
 		if (skinning === SKINNING_FULL || skinning === SKINNING_SKIP_ONLY)
 			this.backend.skinWithFloatDirections();
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
-		this.backend.timer = metrics && GpuTimer.create(device, metrics, this.backend.gpuMemory);
+		this.backend.timer = this.backend.createTimer(metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
 		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}
@@ -274,7 +279,7 @@ class WebGPUSceneRenderer implements Renderer {
 	 * the pipelines that started to build for it.
 	 */
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
-		const start = performance.now();
+		const start = hostNow();
 		const { backend } = this;
 		backend.timer?.beginFrame(input.frame);
 		const figures = record.figures;
@@ -288,7 +293,7 @@ class WebGPUSceneRenderer implements Renderer {
 		this.firstPass.draw();
 		this.frames.replay(input.frame, !frameLoadsOnly(this.slots, input.frame));
 		this.completions?.afterSubmit(input.frame);
-		record.addPhase(Phase.Replay, performance.now() - start);
+		record.addPhase(Phase.Replay, hostNow() - start);
 		const culled = backend.culled;
 		// A frame that culls on the CPU draws each group of objects directly, with the count that it
 		// found, so it knows its figures at once. Only a frame whose draws the GPU culls leaves them
@@ -304,10 +309,13 @@ class WebGPUSceneRenderer implements Renderer {
 
 	private loadCulledCounts(): void {
 		this.culledLoading = true;
-		import('../gpu/webgpu/culled-counts').then(({ CulledCounts }) => {
-			if (!this.destroyed)
-				this.backend.culled = new CulledCounts(this.device, this.backend.gpuMemory);
-		}, console.warn);
+		import('../gpu/webgpu/culled-counts').then(
+			({ CulledCounts }) => {
+				if (!this.destroyed)
+					this.backend.culled = new CulledCounts(this.device, this.backend.gpuMemory);
+			},
+			(reason) => logWarn(reason),
+		);
 	}
 
 	/**

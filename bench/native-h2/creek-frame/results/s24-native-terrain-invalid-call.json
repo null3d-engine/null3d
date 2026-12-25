@@ -1,0 +1,89 @@
+{
+	"generatedAt": "2026-12-18T11:58:58.487Z",
+	"demo": "terrain",
+	"commit": "54a918e7a9591b99e9ac7a024c181b4f892c5adc",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://393ca6b324a81308813146c73c9995bcfb3a369e",
+		"source": "uploaded",
+		"path": "target/ws2/apk/terrain.apk",
+		"fileName": "terrain.apk",
+		"sizeBytes": 434840294,
+		"sha256": "06bac52e4ebc4b26da998d7a347bf84888a4d4fd4a6d7e72976c7388c0165ec1"
+	},
+	"device": {
+		"key": "galaxys24",
+		"device": "Samsung Galaxy S24",
+		"os": "Android 16.0"
+	},
+	"rule": {
+		"kind": "no-browser-reference",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-terrain.json",
+			"sha256": "55c2bced748e5549c4f42c308e8800bce95d52ba81866f3114dd6b14bece10dc",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 0,
+			"threshold": 0.1,
+			"blankPictures": "refused"
+		},
+		"emulator": {
+			"picture": "bench/native-h2/creek-frame/results/addon-terrain-emulator.png",
+			"pngSha256": "539256272a938d0dc24d141f294591bb9eeaf907fad6f28e49400b23edd99afe"
+		},
+		"pixel9": {
+			"picture": "bench/native-h2/creek-frame/results/pixel9-native-terrain.png",
+			"pngSha256": "e9f4f011f06c786eb0390d85583946fc343693f97a6aba91bdd53076e9f543f6"
+		}
+	},
+	"sessionId": "4b7c2b5eacc7191f232980aaffc2ec04626a4995",
+	"session": "https://app-automate.browserstack.com/builds/25521cae88100ea1f9ecb8f115628601fc2af662/sessions/4b7c2b5eacc7191f232980aaffc2ec04626a4995",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://393ca6b324a81308813146c73c9995bcfb3a369e --apk target/ws2/apk/terrain.apk --demo terrain --device Samsung Galaxy S24 --invalid-call --accepted-run bench/native-h2/creek-frame/results/s24-native-terrain-run.json --out bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.png --run bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.json --log bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/s24-native-terrain.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.png",
+	"pictureSha256AtRun": "0f006cb2160fc52457d4c1ba182845fb14daa3362ee4da1e532994f1a1a53e38",
+	"passedPictureSha256": "0f006cb2160fc52457d4c1ba182845fb14daa3362ee4da1e532994f1a1a53e38",
+	"pictureRgbaSha256AtRun": "92d50a315ce9cca1ff91157543343005f275f6d436a18e43102ebcdbc85661df",
+	"passedPictureRgbaSha256": "92d50a315ce9cca1ff91157543343005f275f6d436a18e43102ebcdbc85661df",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

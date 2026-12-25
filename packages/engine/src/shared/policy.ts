@@ -2,6 +2,10 @@
 // name the directive that blocked it. A browser reports a blocked request only through an event,
 // never through the failure itself, and it may send the event a moment after the failure.
 
+import { addPageListener } from '../host/services/dom';
+import { now as hostNow, setTimeout } from '../host/services/timers';
+import { pageOrigin } from '../host/services/url';
+
 /** A request that the page's policy blocked. */
 export interface Violation {
 	/** The directive that blocked it, such as `worker-src` or `connect-src`. */
@@ -23,14 +27,17 @@ let watching = false;
  * failure may need its violation.
  */
 export function watchPolicy(): void {
-	if (watching || typeof addEventListener !== 'function') return;
+	if (watching) return;
+	if (
+		!addPageListener('securitypolicyviolation', (event) => {
+			const { effectiveDirective: directive, blockedURI: blocked } =
+				event as SecurityPolicyViolationEvent;
+			seen.push({ directive, blocked });
+			if (seen.length > KEPT) seen.shift();
+		})
+	)
+		return;
 	watching = true;
-	addEventListener('securitypolicyviolation', (event) => {
-		const { effectiveDirective: directive, blockedURI: blocked } =
-			event as SecurityPolicyViolationEvent;
-		seen.push({ directive, blocked });
-		if (seen.length > KEPT) seen.shift();
-	});
 }
 
 /**
@@ -43,16 +50,16 @@ export async function violationFor(target: URL | 'blob'): Promise<Violation | un
 		target === 'blob'
 			? blocked === 'blob' || blocked.startsWith('blob:')
 			: blocked === target.origin || blocked.startsWith(`${target.origin}/`);
-	const deadline = performance.now() + REPORT_WAIT_MS;
+	const deadline = hostNow() + REPORT_WAIT_MS;
 	for (;;) {
 		const found = seen.findLast(matches);
-		if (found || performance.now() >= deadline) return found;
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		if (found || hostNow() >= deadline) return found;
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), 10));
 	}
 }
 
 /** True when `url` has another origin than this thread's. A blob: address has its maker's origin. */
 export function isCrossOrigin(url: URL): boolean {
-	const own = globalThis.origin;
+	const own = pageOrigin();
 	return typeof own === 'string' && own !== 'null' && url.origin !== own;
 }

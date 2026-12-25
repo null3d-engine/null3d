@@ -8,6 +8,14 @@
 // Storage that cannot be read or written counts as a normal start. Each note names the page load
 // that wrote it, so the engines of one page never count each other's starts as crashes.
 
+import {
+	addPageListener,
+	documentVisibilityHidden,
+	observeDocumentVisibility,
+	removePageListener,
+} from '../host/services/dom';
+import { localStorage as hostLocalStorage } from '../host/services/storage';
+import { clearTimeout, timeOrigin as hostTimeOrigin, setTimeout } from '../host/services/timers';
 import type { Tier } from '../shared/tier';
 
 /** How long the engine draws after its first frame before the page removes the note. */
@@ -22,7 +30,7 @@ interface StartNote {
 	crashed: number;
 	/** The GPU path of the start under way. */
 	tier: Tier;
-	/** The page load that wrote the note: its `performance.timeOrigin`. */
+	/** The page load that wrote the note: its `hostTimeOrigin()`. */
 	page: number;
 }
 
@@ -69,18 +77,14 @@ export function historyOf(text: string | null, page: number): StartHistory {
 }
 
 /** The name of this page load, which each note holds. */
-export const thisPage = (): number => globalThis.performance?.timeOrigin ?? 0;
+export const thisPage = (): number => hostTimeOrigin();
 
 /** True while the visitor sees another page or app. */
-export const pageHidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
+export const pageHidden = (): boolean => documentVisibilityHidden();
 
 /** The page's localStorage, or undefined where the browser refuses it, as in a sandboxed frame. */
 export function pageStorage(): Storage | undefined {
-	try {
-		return globalThis.localStorage ?? undefined;
-	} catch {
-		return undefined;
-	}
+	return hostLocalStorage() as Storage | undefined;
 }
 
 /** The crash marker of one sketch, for one start of it. */
@@ -89,6 +93,8 @@ export class StartMarker {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	/** The note of the start under way, or undefined before it and once it ended. */
 	private note: StartNote | undefined;
+	/** Stops hearing that the document's visibility changed. */
+	private stopVisibility: (() => void) | undefined;
 	private readonly onPageHide = () => this.end();
 	private readonly onVisibility = () => {
 		if (pageHidden()) this.remove();
@@ -125,8 +131,9 @@ export class StartMarker {
 		clearTimeout(this.timer);
 		this.note = { crashed: history.crashed, tier, page: this.page };
 		this.onVisibility();
-		globalThis.addEventListener?.('pagehide', this.onPageHide);
-		globalThis.document?.addEventListener('visibilitychange', this.onVisibility);
+		addPageListener('pagehide', this.onPageHide);
+		this.stopVisibility?.();
+		this.stopVisibility = observeDocumentVisibility(this.onVisibility);
 	}
 
 	/**
@@ -154,8 +161,9 @@ export class StartMarker {
 		if (!this.note) return;
 		this.note = undefined;
 		clearTimeout(this.timer);
-		globalThis.removeEventListener?.('pagehide', this.onPageHide);
-		globalThis.document?.removeEventListener('visibilitychange', this.onVisibility);
+		removePageListener('pagehide', this.onPageHide);
+		this.stopVisibility?.();
+		this.stopVisibility = undefined;
 		this.remove();
 	}
 

@@ -1,0 +1,97 @@
+{
+	"generatedAt": "2026-12-19T13:02:21.582Z",
+	"build": "ws7 forms h",
+	"commit": "5fa6be94cd1acb581d56e248a2cb89d5258ce89f",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://89c7ddd2427e24c5289c92b8d21e8d22f3a32985",
+			"customId": "h2-android-ad5b740f",
+			"fileName": "forms-h.apk",
+			"sha256": "ad5b740fa2bfd828bb39b84968d9a72a8309f1e77872d9ae7ca1e2c45bfb60e3",
+			"sizeBytes": 108152657
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://89c7ddd2427e24c5289c92b8d21e8d22f3a32985",
+			"startedAt": "2026-12-19T13:01:00.811Z",
+			"sessionSeconds": 81,
+			"resultVersion": "frame",
+			"commit": "5fa6be94cd1acb581d56e248a2cb89d5258ce89f",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/d4eba472a66bb43749135e933b71989d33217526/sessions/4250ccf33712229c764941d33e2db49ea6485951",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "low-window-skip-exact",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "low-window-skip-exact",
+					"engine": {
+						"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 8.6,
+						"calls": 23521.9,
+						"gpuWait": 54.7
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": ["artifacts/ws7-forms-h/galaxys24-low-window-skip-exact.png"],
+				"screenshot": "artifacts/ws7-forms-h/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

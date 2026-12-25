@@ -1,0 +1,289 @@
+{
+	"generatedAt": "2026-12-15T11:39:16.697Z",
+	"commit": "90ab9e7beaad37bebcaa3ddb27e347c8fafcbb71",
+	"dirty": false,
+	"apk": {
+		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+		"bytes": 148294162,
+		"sha256": "68e7b83ded064fe88bea0ae24332d10a636e6a9166b5e83be22b6b72a6375ad1"
+	},
+	"device": {
+		"serial": "emulator-5582",
+		"model": "sdk_gphone16k_arm64",
+		"apiLevel": 36,
+		"pageSize": 16384,
+		"wmSize": "Physical size: 1080x2400\nOverride size: 960x540",
+		"wmDensity": "Physical density: 420\nOverride density: 160"
+	},
+	"conditions": {
+		"seconds": 10,
+		"pairs": 2,
+		"inputProbe": false,
+		"native": {
+			"preset": "low",
+			"width": "device",
+			"drawPath": "indirect"
+		},
+		"web": {
+			"query": "demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off",
+			"width": 960,
+			"height": 540,
+			"pixelRatio": 1
+		}
+	},
+	"pairs": [
+		{
+			"pair": 1,
+			"order": "native-first",
+			"ratio": 0.9964765355684941,
+			"native": {
+				"seconds": 10,
+				"frames": 592,
+				"frameTimeMs": 16.892,
+				"presentedFps": 59.188,
+				"cpuMs": {
+					"count": 592,
+					"median": 2.1277290284633636,
+					"p95": 2.896833154559135,
+					"p99": 3.669174179732801,
+					"max": 142.7545394897461,
+					"min": 1.7903330028057098,
+					"mean": 2.465183028850604
+				},
+				"gpuMs": {
+					"count": 54,
+					"median": 6.291455984115601,
+					"p95": 7.8872574090957634,
+					"p99": 9.405726594924925,
+					"max": 9.961471557617188,
+					"min": 4.063231945037842,
+					"mean": 6.184656575874046
+				},
+				"slowFrames": 1,
+				"view": {
+					"canvasWidth": 960,
+					"canvasHeight": 540,
+					"cssWidth": 960,
+					"cssHeight": 540,
+					"rectWidth": 960,
+					"rectHeight": 540,
+					"pixelRatio": 1,
+					"innerWidth": 960,
+					"innerHeight": 540,
+					"hidden": false
+				},
+				"visibility": {
+					"hiddenAtStart": false,
+					"changes": 0,
+					"hiddenAtEnd": false
+				},
+				"inputProbeStats": null,
+				"memory": {
+					"steadySeconds": 10,
+					"elapsedMs": 10001,
+					"inputProbe": false,
+					"pssBeforeKb": 1001726,
+					"pssAfterKb": 1014107,
+					"rssBeforeKb": 1131616,
+					"rssAfterKb": 1144624,
+					"nativeHeapBeforeBytes": 303673344,
+					"nativeHeapAfterBytes": 304960448,
+					"gcCountDelta": 2,
+					"gcTimeMsDelta": 5,
+					"javaAllocatedBytesDelta": 5963776,
+					"javaFreedBytesDelta": 7722224
+				},
+				"replayProfile": {
+					"inlineWorkers": false,
+					"jsWrapped": true,
+					"error": null,
+					"recording": {
+						"count": 0
+					},
+					"finish": {
+						"count": 0
+					},
+					"submitCall": {
+						"count": 0
+					},
+					"onSubmittedWorkDone": {
+						"count": 591,
+						"totalMs": 4057.439,
+						"medianMs": 6.629,
+						"p95Ms": 9.341,
+						"maxMs": 14.874
+					},
+					"native": {
+						"submitCalls": 646,
+						"submitMs": 574.2323349999998,
+						"presentCalls": 592,
+						"presentMs": 117.41486899999998,
+						"processEventsCalls": 2097,
+						"processEventsMs": 2461.745676999999
+					}
+				}
+			},
+			"web": {
+				"canvas": {
+					"width": 960,
+					"height": 540,
+					"cssWidth": 960,
+					"cssHeight": 540
+				},
+				"devicePixelRatio": 1,
+				"seconds": 10.001519999980927,
+				"frames": 590,
+				"frameTimeMs": 16.951728813526994,
+				"presentedFps": 59.00235802136966,
+				"cpuMs": {
+					"count": 590,
+					"median": 0.7599999904632568,
+					"p95": 1.5959998965263358,
+					"p99": 2.416649947166443,
+					"max": 190.73500680923462,
+					"min": 0.6050000190734863,
+					"mean": 1.2260339155035505
+				},
+				"gpuMs": {
+					"count": 54,
+					"median": 5.1651084423065186,
+					"p95": 16.1793719768524,
+					"p99": 25.956488971710197,
+					"max": 29.410844802856445,
+					"min": 4.179519176483154,
+					"mean": 6.847721196987011
+				},
+				"slowFrames": 1
+			}
+		},
+		{
+			"pair": 2,
+			"order": "web-first",
+			"ratio": 1.0169394932544948,
+			"native": {
+				"seconds": 10.002,
+				"frames": 590,
+				"frameTimeMs": 16.952,
+				"presentedFps": 58.999,
+				"cpuMs": {
+					"count": 590,
+					"median": 2.541437491774559,
+					"p95": 3.4126366615295405,
+					"p99": 4.111729958951474,
+					"max": 178.64628529548645,
+					"min": 1.9410420060157776,
+					"mean": 2.89562964899055
+				},
+				"gpuMs": {
+					"count": 54,
+					"median": 8.257535934448242,
+					"p95": 10.11548137664795,
+					"p99": 10.47396372795105,
+					"max": 10.682368278503418,
+					"min": 3.9976959228515625,
+					"mean": 7.858251863055759
+				},
+				"slowFrames": 1,
+				"view": {
+					"canvasWidth": 960,
+					"canvasHeight": 540,
+					"cssWidth": 960,
+					"cssHeight": 540,
+					"rectWidth": 960,
+					"rectHeight": 540,
+					"pixelRatio": 1,
+					"innerWidth": 960,
+					"innerHeight": 540,
+					"hidden": false
+				},
+				"visibility": {
+					"hiddenAtStart": false,
+					"changes": 0,
+					"hiddenAtEnd": false
+				},
+				"inputProbeStats": null,
+				"memory": {
+					"steadySeconds": 10,
+					"elapsedMs": 10007,
+					"inputProbe": false,
+					"pssBeforeKb": 1007555,
+					"pssAfterKb": 1017361,
+					"rssBeforeKb": 1138944,
+					"rssAfterKb": 1147376,
+					"nativeHeapBeforeBytes": 297250688,
+					"nativeHeapAfterBytes": 298768592,
+					"gcCountDelta": 2,
+					"gcTimeMsDelta": 5,
+					"javaAllocatedBytesDelta": 5963776,
+					"javaFreedBytesDelta": 7607536
+				},
+				"replayProfile": {
+					"inlineWorkers": false,
+					"jsWrapped": true,
+					"error": null,
+					"recording": {
+						"count": 0
+					},
+					"finish": {
+						"count": 0
+					},
+					"submitCall": {
+						"count": 0
+					},
+					"onSubmittedWorkDone": {
+						"count": 589,
+						"totalMs": 5166.507,
+						"medianMs": 9.152,
+						"p95Ms": 11.376,
+						"maxMs": 18.234
+					},
+					"native": {
+						"submitCalls": 644,
+						"submitMs": 669.8862519999997,
+						"presentCalls": 590,
+						"presentMs": 146.78512700000005,
+						"processEventsCalls": 1889,
+						"processEventsMs": 3582.069091000003
+					}
+				}
+			},
+			"web": {
+				"canvas": {
+					"width": 960,
+					"height": 540,
+					"cssWidth": 960,
+					"cssHeight": 540
+				},
+				"devicePixelRatio": 1,
+				"seconds": 10.001774999856949,
+				"frames": 600,
+				"frameTimeMs": 16.66962499976158,
+				"presentedFps": 60.0023978848285,
+				"cpuMs": {
+					"count": 600,
+					"median": 1.0850000381469727,
+					"p95": 2.1007501363754266,
+					"p99": 2.535250082015991,
+					"max": 3.4800000190734863,
+					"min": 0.7699997425079346,
+					"mean": 1.2438083299001057
+				},
+				"gpuMs": {
+					"count": 55,
+					"median": 8.02608585357666,
+					"p95": 11.932977104187009,
+					"p99": 13.62521842956543,
+					"max": 14.462363243103027,
+					"min": 5.472957134246826,
+					"mean": 8.333434928547252
+				},
+				"slowFrames": 0
+			}
+		}
+	],
+	"medianRatio": 1.0067080144114944,
+	"meanRatio": 1.0067080144114944,
+	"standardDeviation": 0.010231478843000352,
+	"passesRatioRule": true,
+	"note": "Emulator or device pair result; a section 8 phone pass needs the Pixel 9 and Galaxy S25 with Chrome on the same phone."
+}

@@ -4,6 +4,8 @@
 // taxi with a lit roof sign waits in its lane. The still parts join one mesh per material, so the
 // whole street draws in a few calls.
 import { type Material, math, type SketchContext } from '@null3d/engine';
+import { create2dCanvas } from '@null3d/engine/host/services/canvas2d';
+import { createImageBitmap } from '@null3d/engine/host/services/images';
 import { extrude, Shape } from '@null3d/geometry';
 
 /** The street's ends along z, the half width of the road, and the width of each walk. */
@@ -160,8 +162,7 @@ export async function street(ctx: SketchContext) {
 	const windows = empty();
 
 	// The shop signs' names, drawn in neon tubes on one canvas. Each sign keeps its place on it.
-	const atlas = new OffscreenCanvas(ATLAS, ATLAS);
-	const pen = atlas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+	const { canvas: atlas, context: pen } = create2dCanvas(ATLAS, ATLAS);
 	pen.fillStyle = '#000000';
 	pen.fillRect(0, 0, ATLAS, ATLAS);
 	pen.textAlign = 'center';
@@ -190,8 +191,7 @@ export async function street(ctx: SketchContext) {
 
 	// The rooms behind the shop windows, dim and seen through dark glass, one row of the canvas for
 	// each kind of shop. A window shows a stretch of its kind's row as wide as the window.
-	const interiors = new OffscreenCanvas(ROOM_WIDTH, ROOM * KINDS);
-	const brush = interiors.getContext('2d') as OffscreenCanvasRenderingContext2D;
+	const { canvas: interiors, context: brush } = create2dCanvas(ROOM_WIDTH, ROOM * KINDS);
 	let state = 7;
 	// The rooms take their own sequence, so the street keeps the layout of the seeded generator.
 	const hash = () => {
@@ -416,8 +416,7 @@ export async function street(ctx: SketchContext) {
 
 	// A yellow taxi with a lit roof sign, which drives up the street toward the camera. Its parts
 	// join one mesh per material under one group, and its headlights light the road ahead.
-	const label = new OffscreenCanvas(128, 48);
-	const ink = label.getContext('2d') as OffscreenCanvasRenderingContext2D;
+	const { canvas: label, context: ink } = create2dCanvas(128, 48);
 	ink.fillStyle = '#ffe9a0';
 	ink.fillRect(0, 0, 128, 48);
 	ink.fillStyle = '#141414';

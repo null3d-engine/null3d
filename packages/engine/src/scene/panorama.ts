@@ -13,6 +13,8 @@
 // class.
 
 import type { EngineError } from '../errors/engine-error';
+import { createMessageChannel, workerPostMessage } from '../host/services/messaging';
+import { panoramaWorker } from '../host/services/panorama-thread';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
 import type { PanoramaAnswer, PanoramaRequest } from '../workers/panorama-worker';
@@ -90,20 +92,13 @@ class Reader {
 		if (helpersAreHosted()) {
 			// A worker thread whose page owns the helper workers: ask it for the port to the worker
 			// that it starts and ends.
-			self.postMessage({ type: 'panorama-worker' } satisfies WorkerReply);
+			workerPostMessage({ type: 'panorama-worker' } satisfies WorkerReply);
 			return;
 		}
-		const worker = spawnWorker(
-			() =>
-				new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
-					type: 'module',
-					name: 'null3d-panorama',
-				}),
-			error,
-		);
+		const worker = spawnWorker(() => panoramaWorker(), error);
 		this.worker = worker;
 		watchWorkerError(worker, (message) => this.fail(message || 'its script did not load'));
-		const channel = new MessageChannel();
+		const channel = createMessageChannel();
 		worker.postMessage({ type: 'panorama-port', port: channel.port1 }, [channel.port1]);
 		this.adopt(channel.port2);
 	}

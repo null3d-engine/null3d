@@ -1,0 +1,85 @@
+{
+	"generatedAt": "2026-12-19T10:42:50.397Z",
+	"kind": "ci-emulator-invalid-call",
+	"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"tool": {
+		"commit": "a66a29b3de3948e7886b22d8a6a5d8b245ac7819",
+		"dirty": true
+	},
+	"apk": {
+		"path": "target/ws5/ci-arm64-clean.apk",
+		"fileName": "ci-arm64-clean.apk",
+		"sizeBytes": 75278633,
+		"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+		"dirty": false,
+		"sha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"nativeLibrarySha256": "99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550",
+		"sketchSha256": "d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3",
+		"ciBootSha256": "a05ff05cee04eb406f15edbbce54040d7d142729c03280f500ca2e08bf8978dc"
+	},
+	"device": {
+		"serial": "emulator-5586",
+		"model": "sdk_gphone16k_arm64",
+		"device": "emu64a16k",
+		"apiLevel": 36,
+		"pageSize": 16384,
+		"density": "Override density: 160",
+		"reported": {
+			"manufacturer": "Google",
+			"model": "sdk_gphone16k_arm64",
+			"device": "emu64a16k",
+			"hardware": "ranchu",
+			"release": "16",
+			"apiLevel": 36
+		},
+		"gpu": {
+			"vendor": "apple",
+			"architecture": "",
+			"device": "Apple M3 Max",
+			"description": "Vulkan driver version 26.2.99"
+		}
+	},
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/ci-emulator.mjs --serial emulator-5586 --apk target/ws5/ci-arm64-clean.apk --invalid-call --accepted-run bench/native-h2/creek-frame/results/emulator-host-gpu-ci-run.json --out bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call.png --run bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call.json --log bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call-log.txt",
+	"pullCommand": "adb pull /storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call.png",
+	"picture": "bench/native-h2/creek-frame/results/emulator-host-gpu-ci.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call.png",
+	"pictureSha256AtRun": "c99ea7d0cb942afabb2f30d175735c64ebf8ff707503118e48faf638d84f60a1",
+	"passedPictureSha256": "c99ea7d0cb942afabb2f30d175735c64ebf8ff707503118e48faf638d84f60a1",
+	"pictureRgbaSha256AtRun": "2a435dc43856663f49f2745343b5e8efa6cb3ce65a33c8c2b7aca8e19d89d089",
+	"passedPictureRgbaSha256": "2a435dc43856663f49f2745343b5e8efa6cb3ce65a33c8c2b7aca8e19d89d089",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 320,
+			"height": 180,
+			"cssWidth": 320,
+			"cssHeight": 180,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

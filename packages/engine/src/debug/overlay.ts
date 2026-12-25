@@ -14,6 +14,7 @@
 // stats-panel.ts holds the panel on the page, which a three.js page shows too, and overlay-look.ts
 // holds its look.
 
+import { clearInterval, setInterval } from '../host/services/timers';
 import type { EngineMode } from '../page/engine';
 import type { FeatureStats } from '../scene/features';
 import { MEMORY_AREA_COUNT, MEMORY_AREA_NAMES } from '../shared/memory-area';

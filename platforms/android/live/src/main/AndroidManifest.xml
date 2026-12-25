@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:dataExtractionRules="@xml/null3d_data_extraction_rules"
+        android:fullBackupContent="@xml/null3d_backup_rules"
+        android:label="null3D live"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- One process runs one game, so a start from another app or a notification brings the open
+             game to the front. -->
+        <activity
+            android:name=".CreekActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
+            android:launchMode="singleTask"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".HeatActivity"
+            android:exported="true">
+        </activity>
+        <activity
+            android:name=".CiActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
+        <activity
+            android:name=".LabelProbeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
+        <activity
+            android:name=".LabelBenchmarkActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
+        <activity
+            android:name=".NetworkProbeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
+        <activity
+            android:name=".SoundActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
+    </application>
+</manifest>

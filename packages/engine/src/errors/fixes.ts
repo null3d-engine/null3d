@@ -2,7 +2,8 @@
 // error table that runtime code needs. A thread loads the table when it first reports an error, so
 // the text does not weigh on a page's start. The rest of each code's docs text is in codes.ts,
 // which only the docs generator and the tests import. Codes group by area: 11xx objects
-// and handles, 12xx values, 13xx browsers and GPUs, 14xx setup and loading, 15xx rendering.
+// and handles, 12xx values, 13xx browsers and GPUs, 14xx setup and loading, 15xx rendering, 16xx
+// saved values.
 
 export const ERROR_FIXES = {
 	E1101:
@@ -71,7 +72,7 @@ export const ERROR_FIXES = {
 	E1226:
 		"Name a residency group with a non-empty string, such as 'detail', or leave the option out for 'first-view', the group that the first frame waits for. Give one group to the loads that arrive together, so a scene names at most 30 groups: name the groups by what the player sees, not by file.",
 	E1301:
-		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings.',
+		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings. In the native app, the device offers no usable hardware graphics adapter: update the system software, or use a device with a supported GPU.',
 	E1302:
 		'Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start.',
 	E1303:
@@ -137,7 +138,7 @@ export const ERROR_FIXES = {
 	E1424:
 		'Deploy every file that the build wrote, the material-*.js, effect-*.js and curve-*.js files among them, from one build, and serve them as JavaScript at the paths that the build gave them. A strict Content-Security-Policy must allow them in its script-src. On the dev server, reload the page. After a failure during play, destroy the engine: the fault is deterministic, so fix the deploy and reload rather than starting another engine.',
 	E1425:
-		"Call engine.requestPointerLock() inside a click or key handler on the page, as browsers lock the pointer only right after the user acts. A page in an iframe needs allow-pointer-lock in the iframe's sandbox attribute. Browsers on phones have no pointer lock, so give touch screens other controls. Pressing Esc ends the lock, and Chrome then refuses a new lock for about a second.",
+		'Call engine.requestPointerLock() from a click or key handler; browsers lock only after a user acts. An iframe needs allow-pointer-lock in its sandbox attribute. Phones and native hosts without pointer capture refuse; give touch screens other controls. Esc ends the lock, and Chrome refuses a new one for about a second.',
 	E1426:
 		"Lock the pointer through the code that records the page's input, which reads the mouse's movement: call canvas.requestPointerLock() there. Or start the engine without input: false, so that the sketch reads the movement through engine.requestPointerLock().",
 	E1427:
@@ -178,6 +179,16 @@ export const ERROR_FIXES = {
 		"Draw into targets of one size and one sample count in each pass, and into at most four color targets. If the message names only the engine's own passes, report it with the message, the browser and the quality preset.",
 	E1506:
 		"Create the draw in the sketch's setup, and await addComputeInstances() there, before the first frame. A device that draws directly fixes that choice at its first frame, and cannot take a draw whose count the GPU writes after it. Destroy the draw to let the frames draw again.",
+	E1601:
+		'Name stores and values with 1 to 64 letters, digits, dots, dashes and underscores. Save text or bytes: turn an object into text with JSON.stringify() first. Cut text between whole characters, not inside an emoji.',
+	E1602:
+		'Tell the player that the game cannot save or load now, and try again later. Do not start a new game and save it: the old progress may still be there. A private window, a blocked third-party frame, a browser setting or a device without free space can refuse storage.',
+	E1603:
+		'Keep the damaged value until the player agrees to lose it. Then save a new value under the same name, or delete the name. To lose less, keep an earlier save under a second name.',
+	E1604:
+		'Save less: leave out what the game can work out again, delete old saves with delete(), and split a large value over several names. The value that was saved before is still there.',
+	E1605:
+		'Ask the player to free space on the device, and then save again. The value that was saved before is still there.',
 } satisfies Record<string, string>;
 
 /**

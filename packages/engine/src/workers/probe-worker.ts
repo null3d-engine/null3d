@@ -8,6 +8,11 @@ import { type DrawPathReason, probeDrawPath } from '../gpu/webgpu/draw-path-prob
 import { needsOwnArguments } from '../gpu/webgpu/indirect-arguments';
 import { probeSceneColorRounding } from '../gpu/webgpu/scene-color-rounding';
 import { probeTransientAttachments } from '../gpu/webgpu/transient';
+import { createOffscreenCanvas } from '../host/services/canvas2d';
+import { userAgent as hostUserAgent } from '../host/services/device';
+import { preferredCanvasFormat, webgpu } from '../host/services/gpu';
+import { setWorkerMessageHandler, workerPostMessage } from '../host/services/messaging';
+import { frameClockAvailable } from '../host/services/timers';
 import type { PowerPreference } from '../page/capabilities';
 
 /**
@@ -52,7 +57,7 @@ export interface ProbeRequest {
 	powerPreference?: PowerPreference;
 }
 
-const post = (message: ProbeMessage) => postMessage(message);
+const post = (message: ProbeMessage) => workerPostMessage(message);
 
 /**
  * Tests the worker's GPU paths on the GPU that `powerPreference` picks, the one that the engine will
@@ -60,9 +65,7 @@ const post = (message: ProbeMessage) => postMessage(message);
  */
 async function probe(powerPreference: PowerPreference | undefined): Promise<WorkerProbe> {
 	const result: WorkerProbe = {
-		requestAnimationFrame:
-			typeof (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame ===
-			'function',
+		requestAnimationFrame: frameClockAvailable(),
 		offscreenWebGL2: false,
 		offscreenWebGPU: false,
 		directDraws: false,
@@ -72,9 +75,9 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 	};
 	// The adapter request runs while the WebGL2 test, which blocks this thread, does.
 	const adapterRequest = (async () =>
-		navigator.gpu?.requestAdapter({ featureLevel: 'compatibility', powerPreference }))();
+		webgpu()?.requestAdapter({ featureLevel: 'compatibility', powerPreference }))();
 	try {
-		const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { powerPreference });
+		const gl = createOffscreenCanvas(1, 1).getContext('webgl2', { powerPreference });
 		result.offscreenWebGL2 = gl !== null;
 		// A browser holds only a few WebGL contexts at once, and frees this one when it collects it.
 		gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -91,11 +94,11 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 				small ? { requiredFeatures: ['rg11b10ufloat-renderable' as GPUFeatureName] } : {},
 			);
 			result.transientAttachments = await probeTransientAttachments(device);
-			const context = new OffscreenCanvas(1, 1).getContext('webgpu');
+			const context = createOffscreenCanvas(1, 1).getContext('webgpu');
 			if (context) {
-				context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+				context.configure({ device, format: preferredCanvasFormat() });
 				result.offscreenWebGPU = true;
-				const userAgent = globalThis.navigator?.userAgent ?? '';
+				const userAgent = hostUserAgent();
 				const choice = await probeDrawPath(
 					device,
 					adapter.info,
@@ -115,7 +118,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 }
 
 post('loaded');
-self.onmessage = ({ data }: MessageEvent<ProbeRequest>) => {
-	self.onmessage = null;
+setWorkerMessageHandler(({ data }: MessageEvent<ProbeRequest>) => {
+	setWorkerMessageHandler(null);
 	probe(data.powerPreference).then(post);
-};
+});

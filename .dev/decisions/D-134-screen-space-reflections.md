@@ -114,7 +114,7 @@ Option D: a depth pyramid and a trace at the screen texture's size run before th
 
 ## Consequences
 
-- Rust: `crates/null3d-render/src/ssr.rs` holds the steps, their blocks, the frame's values and the reprojection. `frame_graph.rs` places the steps between the depth copy and ambient occlusion's search. It also holds the shared grid, the color copy as a kept target and the last view. In `ao.rs` the denoise copies z. `frame.rs` and both builders set the steps. `crates/null3d-wasm/src/lib.rs` adds `setSsr`, `setSsrQuality` and `readsLastFrame`.
+- Rust: `crates/null3d-render/src/ssr.rs` holds the steps, their blocks, the frame's values and the reprojection. `frame_graph.rs` places the steps between the depth copy and ambient occlusion's search. It also holds the shared grid, the color copy as a kept target and the last view. In `ao.rs` the denoise copies z. `frame.rs` and both builders set the steps. `crates/null3d-engine/src/lib.rs` adds `setSsr`, `setSsrQuality` and `readsLastFrame`.
 - Shaders: `ssr.wgsl`, `lib/ssr.wgsl`, `lit.wgsl`, `ao.wgsl` and the frame's values in `globals.wgsl`.
 - TypeScript: `packages/engine/src/scene/post.ts` (`ssr`), the preset table's `ssrScale` and `ssrSteps`, the governor's step after ambient occlusion's, and hold mode's second frame (`HeldFrom`).
 - Hold mode: when the last frame reads the frame before, the sketch thread records it twice and the thread that draws draws both. Motion vectors use the same rule ([D-140](D-140-motion-vectors.md)), so it is a general rule, not one for reflections.

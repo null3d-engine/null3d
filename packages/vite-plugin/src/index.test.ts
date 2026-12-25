@@ -1580,6 +1580,33 @@ export const FILES = {
 			expect(names.some((name) => name.includes('glsl'))).toBe(false);
 		});
 
+		/** A listed project whose shader set leaves out WebGL2, as the set of an app does. */
+		function webgpuSetProject(list: string): string {
+			const root = listedProject(list);
+			writeFileSync(
+				join(root, 'shader-permutations.ts'),
+				"export const LISTED_PERMUTATIONS: readonly number[] | null = null;\nexport const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = ['webgpu'];\nexport const WEBGL2_PERMUTATIONS: readonly number[] = [256, 1024];\n",
+			);
+			return root;
+		}
+
+		it('holds a word that a set without WebGL2 names as a word of WebGL2 alone', async () => {
+			const root = webgpuSetProject('0x00000000\n0x00000400\n');
+			expect(existsSync((await buildListed(root, 'list.txt', ['webgpu'])).out)).toBe(true);
+			await expect(
+				buildListed(webgpuSetProject('0x00000000\n0x00000800\n'), 'list.txt', ['webgpu']),
+			).rejects.toThrow(/names 0x00000800, which no shader build/);
+		});
+
+		it('refuses a set without WebGL2 for a build that ships both GPU paths', async () => {
+			await expect(buildListed(webgpuSetProject('0x00000000\n'))).rejects.toThrow(
+				/holds WebGPU shaders alone, and this build ships WebGL2 too/,
+			);
+			await expect(buildListed(webgpuSetProject('0x00000000\n'), null)).rejects.toThrow(
+				/holds WebGPU shaders alone/,
+			);
+		});
+
 		/**
 		 * The files of an add-on package whose module holds a custom material of the words 0, 4, 16
 		 * and 64, with its sets of builds beside it, as the package build writes them.

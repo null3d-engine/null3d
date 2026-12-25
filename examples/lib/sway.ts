@@ -401,8 +401,12 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         return vec3f(0.0);
     }
     let root = object.position;
-    let away = length(root - camera.position);
-    let fade = 1.0 - smoothstep(material.swayDistance * 0.8, material.swayDistance, away);
+    // A sway distance of 0 sways at every distance, as the engine's shadows and the grass take it.
+    var fade = 1.0;
+    if (material.swayDistance > 0.0) {
+        let away = length(root - camera.position);
+        fade -= smoothstep(material.swayDistance * 0.8, material.swayDistance, away);
+    }
     if (fade <= 0.0) {
         return vec3f(0.0);
     }

@@ -1,0 +1,507 @@
+{
+	"brands": {
+		"basis": "Android devices of more than 100 million monthly users, tablets and TV sticks among them",
+		"date": "2026-12",
+		"source": "https://www.appbrain.com/stats/top-manufacturers",
+		"shares": {
+			"Samsung": 30.37,
+			"Xiaomi": 16.03,
+			"vivo": 10.71,
+			"Oppo": 9.15,
+			"Honor": 5.32,
+			"realme": 4.79,
+			"Infinix": 4.58,
+			"Tecno": 4.35,
+			"Motorola": 2.14,
+			"Huawei": 2.11,
+			"Itel": 1.1,
+			"Google": 0.78,
+			"OnePlus": 0.68
+		}
+	},
+	"versions": {
+		"basis": "Android devices that use Google Play",
+		"date": "2026-10-01",
+		"source": "https://dl.google.com/android/studio/metadata/distributions.json",
+		"shares": {
+			"10": 5.7,
+			"11": 10.5,
+			"12": 9.6,
+			"13": 11.8,
+			"14": 15.3,
+			"15": 14.7,
+			"16": 25.4,
+			"17": 0.9
+		}
+	},
+	"services": {
+		"browserstack": "BrowserStack App Automate",
+		"testmu": "TestMu AI",
+		"partner-labs": "Google's Android Device Streaming"
+	},
+	"age": {
+		"mostYears": 5,
+		"countedOn": "2026-12-20",
+		"source": ".dev/decisions/D-482-native-release-devices.md"
+	},
+	"classes": [
+		{
+			"id": "cheap-mali",
+			"name": "Cheap Mali: G52 and G57",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "2 to 6",
+			"phones": [
+				{
+					"key": "vivo-y22",
+					"device": "Vivo Y22",
+					"osVersion": "14",
+					"brand": "vivo",
+					"firstSold": "2022-09",
+					"firstSoldSource": "https://www.notebookcheck.net/Vivo-Y22.657492.0.html",
+					"service": "testmu",
+					"gpu": "Mali-G52 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53567",
+					"listed": "api"
+				},
+				{
+					"key": "infinix-smart-8",
+					"device": "Infinix SMART 8",
+					"osVersion": "13",
+					"brand": "Infinix",
+					"firstSold": "2023-11",
+					"firstSoldSource": "https://www.gsmarena.com/infinix_smart_8_brings_90hz_refresh_rate_and_5000_mah_battery_-news-60529.php",
+					"service": "partner-labs",
+					"gpu": "Mali-G57",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=30881",
+					"listed": "page",
+					"later": true
+				},
+				{
+					"key": "tecno-spark-10c",
+					"device": "TECNO SPARK 10C",
+					"osVersion": "12",
+					"brand": "Tecno",
+					"firstSold": "2023-03",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Tecno_Spark_10",
+					"service": "partner-labs",
+					"gpu": "Mali-G57",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=22150",
+					"listed": "page",
+					"later": true
+				},
+				{
+					"key": "galaxy-a06",
+					"device": "Galaxy A06",
+					"osVersion": "15",
+					"brand": "Samsung",
+					"firstSold": "2024-08-22",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_A06",
+					"service": "partner-labs",
+					"gpu": "Mali-G52 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=44528",
+					"listed": "page",
+					"later": true
+				},
+				{
+					"key": "galaxy-a16",
+					"device": "Galaxy A16",
+					"osVersion": "15",
+					"brand": "Samsung",
+					"firstSold": "2024-11",
+					"firstSoldSource": "https://news.samsung.com/be_fr/samsung-presente-la-serie-galaxy-a16-composee-de-deux-nouveaux-appareils",
+					"service": "partner-labs",
+					"gpu": "Mali-G57 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=42840",
+					"listed": "page",
+					"later": true
+				}
+			]
+		},
+		{
+			"id": "cheap-adreno",
+			"name": "Cheap Adreno: 610 and 619",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "4 to 8",
+			"phones": [
+				{
+					"key": "huawei-nova-11-se",
+					"device": "Huawei Nova 11 SE",
+					"osVersion": "12.0",
+					"brand": "Huawei",
+					"firstSold": "2023-11-03",
+					"firstSoldSource": "https://www.lowyat.net/2023/310165/huawei-nova-11-se-launches-china/",
+					"service": "browserstack",
+					"gpu": "Adreno 610",
+					"gpuSource": "https://gadgets.beebom.com/mobile/huawei-nova-11-se",
+					"listed": "api",
+					"noBrowser": "the rental services offer no Chrome on this phone, and its Adreno 610 draws Chrome only in compatibility mode, not on the app's WebGPU path"
+				},
+				{
+					"key": "galaxy-tab-a9-plus",
+					"device": "Samsung Galaxy Tab A9 Plus",
+					"osVersion": "14.0",
+					"brand": "Samsung",
+					"firstSold": "2023-10-17",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_Tab_A9",
+					"service": "browserstack",
+					"gpu": "Adreno 619",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=45634",
+					"listed": "api"
+				},
+				{
+					"key": "vivo-t1-5g",
+					"device": "Vivo T1 5G",
+					"osVersion": "12",
+					"brand": "vivo",
+					"firstSold": "2022-02-14",
+					"firstSoldSource": "https://www.techradar.com/news/vivo-t1-5g-goes-on-sale-for-the-first-time-today-in-india",
+					"service": "testmu",
+					"gpu": "Adreno 619",
+					"gpuSource": "https://www.gsmarena.com/vivo_t1_5g-11351.php",
+					"listed": "seen"
+				},
+				{
+					"key": "oppo-a96",
+					"device": "Oppo A96",
+					"osVersion": "11",
+					"brand": "Oppo",
+					"firstSold": "2022-03",
+					"firstSoldSource": "https://gadgets.beebom.com/mobile/oppo-a96",
+					"service": "testmu",
+					"gpu": "Adreno 610",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=15559",
+					"listed": "api"
+				},
+				{
+					"key": "honor-x9a",
+					"device": "HONOR X9a 5G",
+					"osVersion": "13",
+					"brand": "Honor",
+					"firstSold": "2023-01-04",
+					"firstSoldSource": "https://www.honor.com/global/news/honor-x9a-honor-x7a-launch/",
+					"service": "testmu",
+					"gpu": "Adreno 619",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=27178",
+					"listed": "api"
+				}
+			]
+		},
+		{
+			"id": "cheap-powervr",
+			"name": "Old cheap PowerVR: GE8320",
+			"tier": "webgpu-compat",
+			"targetFps": 30,
+			"memoryGb": "2 to 4",
+			"phones": [
+				{
+					"key": "moto-g22",
+					"device": "Moto G22",
+					"osVersion": "12",
+					"brand": "Motorola",
+					"firstSold": "2022-03",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Moto_G22",
+					"service": "testmu",
+					"gpu": "PowerVR GE8320",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=19627",
+					"listed": "api"
+				}
+			]
+		},
+		{
+			"id": "narrow-powervr",
+			"name": "Cheap PowerVR with narrow stages: BXM-8-256",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "4 to 12",
+			"phones": [
+				{
+					"key": "moto-g54-5g",
+					"device": "Moto G54 5G",
+					"osVersion": "15",
+					"brand": "Motorola",
+					"firstSold": "2023-09-05",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Moto_G54_5G",
+					"service": "testmu",
+					"gpu": "PowerVR BXM-8-256",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46943",
+					"listed": "api"
+				}
+			]
+		},
+		{
+			"id": "middle",
+			"name": "Middle: Mali-G68, Adreno 642L, 710 and 810",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "6 to 8",
+			"phones": [
+				{
+					"key": "realme-p3-5g",
+					"device": "realme P3 5G",
+					"osVersion": "16",
+					"brand": "realme",
+					"firstSold": "2025-03-19",
+					"firstSoldSource": "https://www.businesstoday.in/technology/news/story/realme-p3-to-cost-rs16999-in-india-launch-on-19-march-alongside-p3-ultra-and-buds-air-7-468169-2025-03-17",
+					"service": "testmu",
+					"gpu": "Adreno 810",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51486",
+					"listed": "page"
+				},
+				{
+					"key": "realme-p3-5g-android-15",
+					"device": "realme P3 5G",
+					"osVersion": "15",
+					"brand": "realme",
+					"firstSold": "2025-03-19",
+					"firstSoldSource": "https://www.businesstoday.in/technology/news/story/realme-p3-to-cost-rs16999-in-india-launch-on-19-march-alongside-p3-ultra-and-buds-air-7-468169-2025-03-17",
+					"service": "testmu",
+					"gpu": "Adreno 810",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51486",
+					"listed": "page",
+					"standsInFor": "realme-p3-5g"
+				},
+				{
+					"key": "oneplus-nord-ce-3",
+					"device": "OnePlus Nord CE 3",
+					"osVersion": "14",
+					"brand": "OnePlus",
+					"firstSold": "2023-08-04",
+					"firstSoldSource": "https://www.gizmochina.com/2023/08/01/oneplus-nord-ce-3-5g-first-sale-date-for-india-officially-confirmed/",
+					"service": "testmu",
+					"gpu": "Adreno 642L",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=48878",
+					"listed": "api"
+				},
+				{
+					"key": "redmi-note-13-pro",
+					"device": "Redmi Note 13 Pro",
+					"osVersion": "14",
+					"brand": "Xiaomi",
+					"firstSold": "2023-09-21",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Redmi_Note_13",
+					"service": "testmu",
+					"gpu": "Adreno 710",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49549",
+					"listed": "seen"
+				},
+				{
+					"key": "galaxy-a35-5g",
+					"device": "Galaxy A35 5G",
+					"osVersion": "14",
+					"brand": "Samsung",
+					"firstSold": "2024-03-15",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_A35_5G",
+					"service": "partner-labs",
+					"gpu": "Mali-G68",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=41475",
+					"listed": "page",
+					"later": true
+				},
+				{
+					"key": "galaxy-a36-5g",
+					"device": "Galaxy A36 5G",
+					"osVersion": "16",
+					"brand": "Samsung",
+					"firstSold": "2025-03",
+					"firstSoldSource": "https://news.samsung.com/uk/samsung-galaxy-a56-5g-galaxy-a36-5g-and-galaxy-a26-5g-are-now-available-worldwide",
+					"service": "partner-labs",
+					"gpu": "Adreno 710",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=50147",
+					"listed": "page",
+					"later": true
+				}
+			]
+		},
+		{
+			"id": "fast-mali",
+			"name": "Fast Mali: G77, G710, G715 and G720",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8 to 12",
+			"phones": [
+				{
+					"key": "pixel-7",
+					"device": "Google Pixel 7",
+					"osVersion": "13.0",
+					"brand": "Google",
+					"firstSold": "2022-10-13",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_7",
+					"service": "browserstack",
+					"gpu": "Mali-G710",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46266",
+					"listed": "api"
+				},
+				{
+					"key": "galaxy-tab-s10-plus",
+					"device": "Samsung Galaxy Tab S10 Plus",
+					"osVersion": "15.0",
+					"brand": "Samsung",
+					"firstSold": "2024-10-03",
+					"firstSoldSource": "https://news.samsung.com/global/galaxy-tab-s10-series",
+					"service": "browserstack",
+					"gpu": "Mali-G720",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=50964",
+					"listed": "api"
+				},
+				{
+					"key": "pixel-9",
+					"device": "Google Pixel 9",
+					"osVersion": "16.0",
+					"brand": "Google",
+					"firstSold": "2024-08-22",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_9",
+					"service": "browserstack",
+					"gpu": "Mali-G715",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=52097",
+					"listed": "api"
+				},
+				{
+					"key": "oppo-reno8",
+					"device": "Oppo Reno8",
+					"osVersion": "14",
+					"brand": "Oppo",
+					"firstSold": "2022-06-01",
+					"firstSoldSource": "https://www.techadvisor.com/news/mobile-phone/oppo-reno-8-3815010/",
+					"service": "testmu",
+					"gpu": "Mali-G77 MC9",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=32260",
+					"listed": "api"
+				}
+			]
+		},
+		{
+			"id": "fast-adreno",
+			"name": "Fast Adreno: 740, 750 and 830",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8 to 16",
+			"phones": [
+				{
+					"key": "galaxy-s23",
+					"device": "Samsung Galaxy S23",
+					"osVersion": "13.0",
+					"brand": "Samsung",
+					"firstSold": "2023-02-17",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S23",
+					"service": "browserstack",
+					"gpu": "Adreno 740",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53287",
+					"listed": "api"
+				},
+				{
+					"key": "galaxy-s24-ultra",
+					"device": "Samsung Galaxy S24 Ultra",
+					"osVersion": "14.0",
+					"brand": "Samsung",
+					"firstSold": "2024-01-31",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S24",
+					"service": "browserstack",
+					"gpu": "Adreno 750",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53683",
+					"listed": "api"
+				},
+				{
+					"key": "galaxy-s25",
+					"device": "Samsung Galaxy S25",
+					"osVersion": "15.0",
+					"brand": "Samsung",
+					"firstSold": "2025-02-07",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S25",
+					"service": "browserstack",
+					"gpu": "Adreno 830",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49865",
+					"listed": "api"
+				}
+			]
+		},
+		{
+			"id": "xclipse",
+			"name": "Samsung Xclipse: 530, 920 and 940",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8",
+			"phones": [
+				{
+					"key": "galaxy-s22",
+					"device": "Samsung Galaxy S22",
+					"osVersion": "12.0",
+					"brand": "Samsung",
+					"firstSold": "2022-02-25",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S22",
+					"service": "browserstack",
+					"gpu": "Xclipse 920 or Adreno 730",
+					"gpuSource": [
+						"https://vulkan.gpuinfo.org/displayreport.php?id=14243",
+						"https://vulkan.gpuinfo.org/displayreport.php?id=15803"
+					],
+					"listed": "api"
+				},
+				{
+					"key": "galaxy-s24",
+					"device": "Samsung Galaxy S24",
+					"osVersion": "16.0",
+					"brand": "Samsung",
+					"firstSold": "2024-01-31",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S24",
+					"service": "browserstack",
+					"gpu": "Xclipse 940",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49028",
+					"listed": "api"
+				},
+				{
+					"key": "galaxy-a55-5g",
+					"device": "Galaxy A55 5G",
+					"osVersion": "16",
+					"brand": "Samsung",
+					"firstSold": "2024-03-15",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_A55_5G",
+					"service": "partner-labs",
+					"gpu": "Xclipse 530",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=52796",
+					"listed": "page",
+					"later": true
+				}
+			]
+		},
+		{
+			"id": "new-powervr",
+			"name": "New PowerVR: Pixel 10 and 11",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "12 to 16",
+			"phones": [
+				{
+					"key": "pixel-10",
+					"device": "Google Pixel 10",
+					"osVersion": "16.0",
+					"brand": "Google",
+					"firstSold": "2025-08-28",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_10",
+					"service": "browserstack",
+					"gpu": "PowerVR DXT-48-1536",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51806",
+					"listed": "api"
+				},
+				{
+					"key": "pixel-11",
+					"device": "Google Pixel 11",
+					"osVersion": "17.0",
+					"brand": "Google",
+					"firstSold": "2026-08-20",
+					"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_11",
+					"service": "browserstack",
+					"gpu": "PowerVR CXTP-48-1536",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53788",
+					"listed": "api"
+				}
+			]
+		}
+	],
+	"listed": {
+		"api": "the service's own list for this account names the phone for automatic tests",
+		"page": "the service's public page marks the phone for automatic tests, and this account's list does not show it",
+		"seen": "a session opened on this phone, and it named its GPU"
+	}
+}

@@ -1,0 +1,630 @@
+12-18 12:05:20.310 I/nativehost.live(18239): Late-enabling -Xcheck:jni
+12-18 12:05:20.323 I/nativehost.live(18239): Using CollectorTypeCMC GC.
+12-18 12:05:20.328 D/nativeloader(18239): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-18 12:05:20.329 D/ActivityThread(18239): setConscryptValidator
+12-18 12:05:20.330 D/ActivityThread(18239): setConscryptValidator - put
+12-18 12:05:20.346 D/nativeloader(18239): Configuring clns-9 for other apk /data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/lib/arm64:/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.nativehost.live
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): Currently set values for:
+12-18 12:05:20.351 V/GraphicsEnvironment(18239):   angle_gl_driver_selection_pkgs=[]
+12-18 12:05:20.351 V/GraphicsEnvironment(18239):   angle_gl_driver_selection_values=[]
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): dev.null3d.nativehost.live is not listed in per-application setting
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): ANGLE allowlist from config:
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): dev.null3d.nativehost.live is not listed in ANGLE allowlist or settings, returning default
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): App is not on the allowlist for updatable production driver.
+12-18 12:05:20.376 D/ActivityThread(18239): dev.null3d.nativehost.live will use render engine as VK
+12-18 12:05:20.376 D/HWUI    (18239): HWUI - treat SMPTE_170M as sRGB
+12-18 12:05:20.378 I/DisplayManager(18239): Choreographer implicitly registered for the refresh rate.
+12-18 12:05:20.379 D/HWUI    (18239): CacheManager constructor. deviceInfo=(1080, 1920)
+12-18 12:05:20.379 D/vulkan  (18239): searching for layers in '/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/lib/arm64'
+12-18 12:05:20.379 D/vulkan  (18239): searching for layers in '/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk!/lib/arm64-v8a'
+12-18 12:05:20.379 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.379 V/XGL     (18239): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:05:20.379 V/XGL     (18239): SUMD version revision number   = 1fc295b0d2
+12-18 12:05:20.379 V/XGL     (18239): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:05:20.379 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.379 V/XGL     (18239): Entering: Create
+12-18 12:05:20.381 E/ashmem  (18239): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-18 12:05:20.390 V/XGL     (18239): Exiting: Create
+12-18 12:05:20.392 D/CompatChangeReporter(18239): Compat change id reported: 377864165; UID 10896; state: ENABLED
+12-18 12:05:20.393 D/DesktopModeFlags(18239): Toggle override initialized to: OVERRIDE_UNSET
+12-18 12:05:20.395 I/DecorView(18239): setWindowBackground: isPopOver=false color=ff303030 d=android.graphics.drawable.ColorDrawable@de642f7
+12-18 12:05:20.395 I/Null3DCreek(18239): NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-18 12:05:20.395 I/Null3DCreek(18239): NULL3D_CREEK_START
+12-18 12:05:20.401 D/ViewRootImpl(18239): desktopMode is false
+12-18 12:05:20.402 I/ViewRootImpl(18239): dVRR is disabled
+12-18 12:05:20.402 D/HardwareRenderer(18239): onDisplayChanged. displayId=0 current wxh=1080x2340 mLargest wxh=0x0
+12-18 12:05:20.402 D/HardwareRenderer(18239): Set largestWidth and largestHeight as logical resolution. (1080x2340)
+12-18 12:05:20.402 D/HWUI    (18239): setMaxSurfaceArea requested wxh=(1080,2340) requestedSurfaceArea(2527200) mMaxSurfaceArea(2073600)
+12-18 12:05:20.403 D/NativeCustomFrequencyManager(18239): [NativeCFMS] BpCustomFrequencyManager::BpCustomFrequencyManager()
+12-18 12:05:20.404 I/nativehost.live(18239): [HIDL_FETCH_IMapper] android.hardware.graphics.mapper@4.0: Loaded Mapper successfully.
+12-18 12:05:20.406 D/InputTransport(18239): Input channel constructed: 'a028d20', fd=111
+12-18 12:05:20.407 I/InsetsController(18239): onStateChanged: host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {972c0000 mType=statusBars mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {972c0005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {972c0006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {54090001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {54090004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {54090005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {54090006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {54090024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-18 12:05:20.407 I/VRI[CreekActivity]@2e8cfc(18239): synced displayState. AttachInfo displayState=2
+12-18 12:05:20.408 I/VRI[CreekActivity]@2e8cfc(18239): setView = com.android.internal.policy.DecorView@7557ce8 IsHRR=false mFlingFrameRateChange=0 TM=true
+12-18 12:05:20.408 I/IDS_TAG (18239): Starting IDS observe window
+12-18 12:05:20.408 I/IDS_TAG (18239): Getting Shared Preference for android.app.Application@2e722d2 uid = 10896
+12-18 12:05:20.410 I/IDS_TAG (18239): App android.app.Application@2e722d2 has not finished training
+12-18 12:05:20.410 D/HWUI    (18239): HWUI - treat SMPTE_170M as sRGB
+12-18 12:05:20.410 I/IDS_TAG (18239): Closing IDS observe window
+12-18 12:05:20.410 I/IDS_TAG (18239): Getting Shared Preference for android.app.Application@2e722d2 uid = 10896
+12-18 12:05:20.411 I/IDS_TAG (18239): IDS count updated to 1 for android.app.Application@2e722d2
+12-18 12:05:20.412 I/SV[71129292 CreekActivity](18239): onWindowVisibilityChanged(0) true dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......I. 0,0-0,0} of VRI[CreekActivity]@2e8cfc
+12-18 12:05:20.412 D/SurfaceView(18239): 71129292 updateSurface: has no frame
+12-18 12:05:20.418 I/BLASTBufferQueue_Java(18239): new BLASTBufferQueue, mName= VRI[CreekActivity]@2e8cfc mNativeObject= 0xb40000797a2a28d0 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3585 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 android.view.Choreographer.doCallbacks:1367 android.view.Choreographer.doFrame:1292 android.view.Choreographer$FrameDisplayEventReceiver.run:1870
+12-18 12:05:20.418 I/BLASTBufferQueue_Java(18239): update, w= 1080 h= 2340 mName = VRI[CreekActivity]@2e8cfc mNativeObject= 0xb40000797a2a28d0 sc.mNativeObject= 0xb40000786a20a1d0 format= -3 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3590 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901
+12-18 12:05:20.419 I/VRI[CreekActivity]@2e8cfc(18239): Relayout returned: old=(0,0,1080,2340) new=(0,0,1080,2340) relayoutAsync=false req=(1080,2340)0 dur=3 res=0x3 s={true 0xb40000781a2342e0} ch=true seqId=0
+12-18 12:05:20.419 I/VRI[CreekActivity]@2e8cfc(18239): performConfigurationChange setNightDimText nightDimLevel=0
+12-18 12:05:20.420 D/VRI[CreekActivity]@2e8cfc(18239): mThreadedRenderer.initialize() mSurface={isValid=true 0xb40000781a2342e0} hwInitialized=true
+12-18 12:05:20.420 D/SurfaceView(18239): 71129292 updateSurface: has no frame
+12-18 12:05:20.420 I/SV[71129292 CreekActivity](18239): windowStopped(false) true dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......ID 0,0-960,540} of VRI[CreekActivity]@2e8cfc
+12-18 12:05:20.420 D/SurfaceView(18239): 71129292 updateSurface: has no frame
+12-18 12:05:20.421 D/VRI[CreekActivity]@2e8cfc(18239): reportNextDraw android.view.ViewRootImpl.performTraversals:5443 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910
+12-18 12:05:20.421 I/SurfaceView(18239): 71129292 Changes: creating=true format=true size=true visible=true alpha=false hint=false left=true top=true z=false attached=true lifecycleStrategy=false
+12-18 12:05:20.423 I/BLASTBufferQueue_Java(18239): new BLASTBufferQueue, mName= 43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb40000797a29f8a0 caller= android.view.SurfaceView.createBlastSurfaceControls:1781 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 android.view.ViewRootImpl.performTraversals:5448 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901
+12-18 12:05:20.423 I/BLASTBufferQueue_Java(18239): update, w= 960 h= 540 mName = 43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb40000797a29f8a0 sc.mNativeObject= 0xb40000786a20bcd0 format= 1 caller= android.view.SurfaceView.createBlastSurfaceControls:1782 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 Cur surface: Surface(name=null mNativeObject=0)/@0xaad2d2c
+12-18 12:05:20.423 D/SurfaceComposerClient(18239): setCornerRadius ## 43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#57746 cornerRadius=0.000000
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): pST: sr = Rect(0, 0 - 960, 540) sw = 960 sh = 540
+12-18 12:05:20.423 D/SurfaceView(18239): 71129292 performSurfaceTransaction RenderWorker position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): updateSurface: mVisible = true mSurface.isValid() = true
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): updateSurface: mSurfaceCreated = false surfaceChanged = true visibleChanged = true
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 visibleChanged -- surfaceCreated
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): surfaceCreated 1 #8 dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......ID 0,0-960,540}
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 surfaceChanged -- format=1 w=960 h=540
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): surfaceChanged (960,540) 1 #8 dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......ID 0,0-960,540}
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 surfaceRedrawNeeded
+12-18 12:05:20.424 I/SurfaceView(18239): 71129292 finishedDrawing
+12-18 12:05:20.424 V/SurfaceView(18239): Layout: x=0 y=0 w=960 h=540, frame=Rect(0, 0 - 960, 540)
+12-18 12:05:20.424 D/VRI[CreekActivity]@2e8cfc(18239): Setup new sync=wmsSync-VRI[CreekActivity]@2e8cfc#1
+12-18 12:05:20.424 I/VRI[CreekActivity]@2e8cfc(18239): Creating new active sync group VRI[CreekActivity]@2e8cfc#2
+12-18 12:05:20.424 D/VRI[CreekActivity]@2e8cfc(18239): registerCallbacksForSync syncBuffer=false
+12-18 12:05:20.425 D/SurfaceView(18239): 71129292 updateSurfacePosition RenderWorker, frameNr = 1, position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:05:20.426 I/SV[71129292 CreekActivity](18239): uSP: rtp = Rect(0, 0 - 960, 540) rtsw = 960 rtsh = 540
+12-18 12:05:20.426 I/SV[71129292 CreekActivity](18239): onSSPAndSRT: pl = 0 pt = 0 sx = 1.0 sy = 1.0
+12-18 12:05:20.426 I/SV[71129292 CreekActivity](18239): aOrMT: VRI[CreekActivity]@2e8cfc t = android.view.SurfaceControl$Transaction@a4eba71 fN = 1 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 android.graphics.RenderNode$CompositePositionUpdateListener.positionChanged:401
+12-18 12:05:20.426 I/VRI[CreekActivity]@2e8cfc(18239): mWNT: t=0xb4000078ea237e50 mBlastBufferQueue=0xb40000797a2a28d0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.SurfaceView.applyOrMergeTransaction:1863 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932
+12-18 12:05:20.426 D/VRI[CreekActivity]@2e8cfc(18239): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-18 12:05:20.426 I/VRI[CreekActivity]@2e8cfc(18239): mWNT: t=0xb4000078ea239890 mBlastBufferQueue=0xb40000797a2a28d0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:15441 android.view.ThreadedRenderer$1.onFrameDraw:718 <bottom of call stack>
+12-18 12:05:20.426 I/VRI[CreekActivity]@2e8cfc(18239): Setting up sync and frameCommitCallback
+12-18 12:05:20.431 I/GSC     (18239): SID[0] : 3fbab2d0b9a11634, Kind: 1, time : 1.319 ms
+12-18 12:05:20.436 I/GSC     (18239): SID[1] : 9fb7104710fc7e74, Kind: 0, time : 4.485 ms
+12-18 12:05:20.437 I/GSC     (18239): SID[2] : fe6ff4e467193f9c, Kind: 1, time : 0.745 ms
+12-18 12:05:20.439 I/GSC     (18239): SID[3] : 9fb7104710fc7e74, Kind: 0, time : 1.796 ms
+12-18 12:05:20.440 I/BLASTBufferQueue(18239): [VRI[CreekActivity]@2e8cfc#0](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:05:20.440 I/VRI[CreekActivity]@2e8cfc(18239): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-18 12:05:20.441 D/HWUI    (18239): CFMS:: SetUp Pid : 18239    Tid : 18259
+12-18 12:05:20.441 D/VRI[CreekActivity]@2e8cfc(18239): reportDrawFinished seqId=0
+12-18 12:05:20.455 I/InsetsSourceConsumer(18239): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:05:20.456 I/InsetsSourceConsumer(18239): applyRequestedVisibilityToControl: visible=true, type=statusBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:05:20.491 D/VRI[CreekActivity]@2e8cfc(18239): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb40000781a2342e0}
+12-18 12:05:20.491 D/InputMethodManagerUtils(18239): startInputInner - Id : 0
+12-18 12:05:20.491 I/InputMethodManager(18239): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:05:20.493 I/InputMethodManager(18239): handleMessage: setImeVisibility visible=false
+12-18 12:05:20.493 D/InsetsController(18239): hide(ime(), fromIme=false)
+12-18 12:05:20.493 I/ImeTracker(18239): dev.null3d.nativehost.live:b2515fc1: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-18 12:05:20.494 D/InputTransport(18239): Input channel constructed: 'ClientS', fd=120
+12-18 12:05:20.673 I/nativehost.live(18239): Compiler allocated 5101KB to compile void android.view.ViewRootImpl.performTraversals()
+12-18 12:05:20.841 D/nativeloader(18239): Load /data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk!/lib/arm64-v8a/libnative_host.so using class loader ns clns-9 (caller=/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk): ok
+12-18 12:05:20.858 I/Null3DCreek(18239): NULL3D_CREEK_REPLAY native
+12-18 12:05:20.883 D/InputMethodManagerUtils(18239): startInputInner - Id : 0
+12-18 12:05:20.883 I/InputMethodManager(18239): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:05:20.885 D/InputTransport(18239): Input channel constructed: 'ClientS', fd=135
+12-18 12:05:20.979 I/null3d  (18239): [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-18 12:05:20.988 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.988 V/XGL     (18239): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:05:20.988 V/XGL     (18239): SUMD version revision number   = 1fc295b0d2
+12-18 12:05:20.988 V/XGL     (18239): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:05:20.988 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.988 V/XGL     (18239): Entering: Create
+12-18 12:05:20.991 V/XGL     (18239): Exiting: Create
+12-18 12:05:20.992 W/Dawn    (18239): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 24 to 16 to fit dynamic offset allocation limit.
+12-18 12:05:21.006 I/GSC     (18239): SID[4] : b68f9250eb98acaa, Kind: 1, time : 0.800 ms
+12-18 12:05:21.009 I/GSC     (18239): SID[5] : 90fe69c75c550b08, Kind: 0, time : 3.154 ms
+12-18 12:05:21.012 I/GSC     (18239): SID[6] : 66cf4fa6ea52fc2f, Kind: 1, time : 0.640 ms
+12-18 12:05:21.021 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS core
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 I/GSC     (18239): SID[7] : c3ab19379cad0dc4, Kind: 1, time : 0.896 ms
+12-18 12:05:21.055 I/GSC     (18239): SID[8] : a0f3fac418a87bee, Kind: 0, time : 1.526 ms
+12-18 12:05:21.065 I/GSC     (18239): SID[9] : b38bdfe6b9c316d0, Kind: 3, time : 3.251 ms
+12-18 12:05:21.069 I/GSC     (18239): SID[10] : 01e054765396c939, Kind: 1, time : 6.681 ms
+12-18 12:05:21.069 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-18 12:05:21.069 I/GSC     (18239): SID[11] : 8afb25dc88447aab, Kind: 1, time : 7.049 ms
+12-18 12:05:21.072 I/GSC     (18239): SID[12] : d56930ef89c5f109, Kind: 0, time : 2.669 ms
+12-18 12:05:21.072 I/GSC     (18239): SID[13] : 3abb914969209ace, Kind: 0, time : 2.474 ms
+12-18 12:05:21.112 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-18 12:05:21.164 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 2373KB AllocSpace bytes, 2(104KB) LOS objects, 91% free, 2328KB/26MB, paused 54us,1.182ms total 9.599ms
+12-18 12:05:21.168 I/GSC     (18239): SID[14] : 56183dadaabdd65b, Kind: 1, time : 20.724 ms
+12-18 12:05:21.170 I/GSC     (18239): SID[15] : cc477b329866838f, Kind: 0, time : 1.885 ms
+12-18 12:05:21.176 D/InputTransport(18239): Input channel destroyed: 'ClientS', fd=135
+12-18 12:05:21.191 I/GSC     (18239): SID[16] : bd4dc44290f40b54, Kind: 1, time : 7.404 ms
+12-18 12:05:21.203 I/GSC     (18239): SID[17] : 2c71d15b8e5e88ec, Kind: 1, time : 54.864 ms
+12-18 12:05:21.213 I/GSC     (18239): SID[18] : 377a5c76c9cceb13, Kind: 1, time : 8.554 ms
+12-18 12:05:21.230 I/GSC     (18239): SID[19] : 575cb26fb988496e, Kind: 1, time : 16.257 ms
+12-18 12:05:21.250 I/GSC     (18239): SID[20] : ca298c5facb20344, Kind: 1, time : 7.166 ms
+12-18 12:05:21.255 I/GSC     (18239): SID[21] : 23e26312efef6346, Kind: 1, time : 1.666 ms
+12-18 12:05:21.257 I/GSC     (18239): SID[22] : ea83f27e80c868fc, Kind: 0, time : 1.366 ms
+12-18 12:05:21.263 I/GSC     (18239): SID[23] : a2a3dfd50f24da99, Kind: 1, time : 1.650 ms
+12-18 12:05:21.275 I/GSC     (18239): SID[24] : 3afdafc68c4bfb19, Kind: 1, time : 47.684 ms
+12-18 12:05:21.279 I/GSC     (18239): SID[25] : 37d15d52075917eb, Kind: 1, time : 11.344 ms
+12-18 12:05:21.376 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 212KB AllocSpace bytes, 1(20KB) LOS objects, 91% free, 2316KB/26MB, paused 60us,1.030ms total 7.722ms
+12-18 12:05:22.332 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-18 12:05:22.390 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Setting the statue, the gate and the stones"
+12-18 12:05:24.659 D/io_stats(  628): !@ Read_top(KB): kworker/u20:0(14445) 928 nativehost.live(18239) 768 gle.android.gms(13093) 192
+12-18 12:05:25.603 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","current":{"address":"<gltf> image 2","seconds":0.000929374999999709,"stalled":false},"group":"first-view"}
+12-18 12:05:25.603 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":0.4397807039999998,"stalled":false},"group":"first-view"}
+12-18 12:05:26.085 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","current":{"address":"<gltf> image 2","seconds":0.4831479680000002,"stalled":false},"group":"first-view"}
+12-18 12:05:26.085 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":0.9219992970000003,"stalled":false},"group":"first-view"}
+12-18 12:05:27.085 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":0,"current":{"address":"<gltf> image 2","seconds":1.483708632,"stalled":false},"group":"first-view"}
+12-18 12:05:27.086 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":1.922559961,"stalled":false},"group":"first-view"}
+12-18 12:05:28.086 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":0,"current":{"address":"<gltf> image 2","seconds":2.4841826950000003,"stalled":false},"group":"first-view"}
+12-18 12:05:28.086 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":2.9230340240000006,"stalled":false},"group":"first-view"}
+12-18 12:05:29.087 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":9,"unit":"textures","perSecond":0.8610791518155543,"group":"first-view"}
+12-18 12:05:29.087 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":5767368,"current":{"address":"<gltf> image 2","seconds":3.9237809770000003,"stalled":false},"group":"first-view"}
+12-18 12:05:30.964 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":12,"unit":"textures","perSecond":0.5596132617805896,"etaSeconds":5.360845078000001,"current":{"address":"<gltf> image 2","seconds":0.0021917970000013155,"stalled":false},"group":"first-view"}
+12-18 12:05:30.964 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":5767368,"current":{"address":"<gltf> image 2","seconds":5.800625782000001,"stalled":false},"group":"first-view"}
+12-18 12:05:31.450 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":12,"total":15,"unit":"textures","perSecond":1.026058793810172,"etaSeconds":2.9238090625,"current":{"address":"<gltf> image 2","seconds":0.001210352000000057,"stalled":false},"group":"first-view"}
+12-18 12:05:31.450 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":12,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":9262688,"current":{"address":"<gltf> image 2","seconds":6.287398829,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":18,"unit":"textures","perSecond":1.4643596409016066,"etaSeconds":2.0486770573333333,"current":{"address":"<gltf> image 2","seconds":0.002211366999999882,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":10136568,"current":{"address":"<gltf> image 2","seconds":8.068591133,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":18,"unit":"textures","perSecond":1.4643033072042844,"etaSeconds":2.048755872666667,"current":{"address":"<gltf> image 2","seconds":0.0024478130000006788,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":10136568,"current":{"address":"<gltf> image 2","seconds":8.068827579,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":1.721887540296204,"etaSeconds":1.7422740625000002,"current":{"address":"<gltf> image 2","seconds":0.006536445000001549,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":18,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":13631888,"current":{"address":"<gltf> image 2","seconds":9.892130274000001,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":1.7218262177921946,"etaSeconds":1.74233611325,"current":{"address":"<gltf> image 2","seconds":0.006784648000000743,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":18,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":13631888,"current":{"address":"<gltf> image 2","seconds":9.892378477,"stalled":false},"group":"first-view"}
+12-18 12:05:35.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":21,"total":24,"unit":"textures","perSecond":1.89041123614716,"etaSeconds":1.5869562890000002,"current":{"address":"<gltf> image 2","seconds":0.0010552340000012919,"stalled":false},"group":"first-view"}
+12-18 12:05:35.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":21,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":17127208,"current":{"address":"<gltf> image 2","seconds":10.271606133,"stalled":false},"group":"first-view"}
+12-18 12:05:35.666 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Planting the garden"
+12-18 12:05:36.044 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":2.9525723008494706,"group":"first-view"}
+12-18 12:05:36.044 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":10.88094168,"stalled":false},"group":"first-view"}
+12-18 12:05:36.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":10.892489219000002,"stalled":false},"group":"first-view"}
+12-18 12:05:36.665 D/io_stats(  628): !@ Read_top(KB): nativehost.live(18239) 168 ng.android.lool(16762) 88 id.agent:remote(19825) 84
+12-18 12:05:41.326 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":31,"unit":"textures","perSecond":1.2151131021412551,"etaSeconds":5.760780611833334,"current":{"address":"<gltf> image 0","seconds":0.2759813280000017,"stalled":false},"group":"first-view"}
+12-18 12:05:41.326 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":16.163022735000002,"stalled":false},"group":"first-view"}
+12-18 12:05:42.972 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 328KB AllocSpace bytes, 1(20KB) LOS objects, 91% free, 2316KB/26MB, paused 72us,1.543ms total 11.126ms
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":35,"unit":"textures","perSecond":1.2118374674472612,"etaSeconds":3.30077267575,"current":{"address":"<gltf> image 0","seconds":0.003290468000002875,"stalled":false},"group":"first-view"}
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"current":{"address":"<gltf> image 2","seconds":21.271681836000003,"stalled":false},"group":"first-view"}
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":35,"unit":"textures","perSecond":1.211811947613748,"etaSeconds":3.3008421875000002,"current":{"address":"<gltf> image 0","seconds":0.0035685150000026623,"stalled":false},"group":"first-view"}
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"current":{"address":"<gltf> image 2","seconds":21.271959883000005,"stalled":false},"group":"first-view"}
+12-18 12:05:47.722 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":1.3420639444348406,"etaSeconds":2.2353629366470584,"current":{"address":"<gltf> image 0","seconds":0.002576367999998183,"stalled":false},"group":"first-view"}
+12-18 12:05:47.723 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":35,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"current":{"address":"<gltf> image 2","seconds":22.559186914999998,"stalled":false},"group":"first-view"}
+12-18 12:05:47.723 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":1.3420106699112868,"etaSeconds":2.2354516750588234,"current":{"address":"<gltf> image 0","seconds":0.0030792189999992842,"stalled":false},"group":"first-view"}
+12-18 12:05:47.723 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":35,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"current":{"address":"<gltf> image 2","seconds":22.559689766,"stalled":false},"group":"first-view"}
+12-18 12:05:48.165 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":38,"total":42,"unit":"textures","perSecond":1.3353684978696923,"etaSeconds":2.9954278585882346,"current":{"address":"<gltf> image 0","seconds":0.0011594139999979234,"stalled":false},"group":"first-view"}
+12-18 12:05:48.165 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":38,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":26914304,"current":{"address":"<gltf> image 2","seconds":23.002174531999998,"stalled":false},"group":"first-view"}
+12-18 12:05:48.364 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-18 12:05:48.671 D/io_stats(  628): !@ Read_top(KB): nativehost.live(18239) 1768 system_server(1427) 752 earchbox:search(9811) 220
+12-18 12:05:48.901 I/scudo   (18239): Can't populate more pages for size class 98320.
+12-18 12:05:49.469 I/scudo   (18239): Can't populate more pages for size class 131088.
+12-18 12:05:49.855 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.894 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":1.2996785520416765,"group":"first-view"}
+12-18 12:05:49.894 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"current":{"address":"<gltf> image 2","seconds":24.730520079,"stalled":false},"group":"first-view"}
+12-18 12:05:49.894 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"current":{"address":"<gltf> image 2","seconds":24.730895313,"stalled":false},"group":"first-view"}
+12-18 12:05:49.899 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.944 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.952 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.953 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":3.0196706179842296,"texelBytesDone":33555424,"texelBytesTotal":33555424,"group":"first-view"}
+12-18 12:05:49.958 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.966 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.973 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.981 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:50.520 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS sketch
+12-18 12:05:50.632 I/scudo   (18239): Can't populate more pages for size class 163856.
+12-18 12:05:51.059 I/GSC     (18239): SID[26] : ce52d2c7a6180be4, Kind: 3, time : 463.782 ms
+12-18 12:05:51.222 I/scudo   (18239): Can't populate more pages for size class 196624.
+12-18 12:05:51.604 I/GSC     (18239): SID[27] : e12495c2314f484f, Kind: 1, time : 900.665 ms
+12-18 12:05:51.616 I/GSC     (18239): SID[28] : 03372681e5fa1cd2, Kind: 0, time : 11.017 ms
+12-18 12:05:51.828 I/GSC     (18239): SID[29] : 5e9555aef89ec2c7, Kind: 1, time : 665.089 ms
+12-18 12:05:51.836 I/GSC     (18239): SID[30] : 5c723592ea740ce7, Kind: 0, time : 8.124 ms
+12-18 12:05:52.422 I/GSC     (18239): SID[31] : de036707de170808, Kind: 1, time : 692.337 ms
+12-18 12:05:52.431 I/GSC     (18239): SID[32] : 615480a618c24124, Kind: 0, time : 7.862 ms
+12-18 12:05:52.673 D/io_stats(  628): !@ Read_top(KB): nativehost.live(18239) 2384 kworker/u20:1(22193) 164 system_server(1427) 80
+12-18 12:05:52.818 I/GSC     (18239): SID[33] : 968fd84e4a6f2e12, Kind: 1, time : 885.490 ms
+12-18 12:05:52.827 I/GSC     (18239): SID[34] : 3f82528644da3901, Kind: 0, time : 9.172 ms
+12-18 12:05:53.450 I/GSC     (18239): SID[35] : 9c7e655c1c49d6a2, Kind: 1, time : 910.138 ms
+12-18 12:05:53.460 I/GSC     (18239): SID[36] : 8b4bd65c70508689, Kind: 0, time : 9.698 ms
+12-18 12:05:53.863 I/GSC     (18239): SID[37] : fd081e32fc68f86b, Kind: 1, time : 898.569 ms
+12-18 12:05:53.971 I/GSC     (18239): SID[38] : 978c2076162a351b, Kind: 0, time : 106.969 ms
+12-18 12:05:53.973 I/GSC     (18239): SID[39] : 978c2076162a351b, Kind: 0, time : 109.675 ms
+12-18 12:05:54.942 I/GSC     (18239): SID[40] : 228afe4d3b7c878d, Kind: 1, time : 869.715 ms
+12-18 12:05:55.037 I/GSC     (18239): SID[41] : 84275098fad78341, Kind: 0, time : 94.398 ms
+12-18 12:05:55.073 I/GSC     (18239): SID[42] : 1dd055ef8b7bd0b9, Kind: 1, time : 961.595 ms
+12-18 12:05:55.160 I/GSC     (18239): SID[43] : e1fc43e9875254fa, Kind: 0, time : 86.530 ms
+12-18 12:05:55.259 I/GSC     (18239): SID[44] : e1fc43e9875254fa, Kind: 0, time : 86.761 ms
+12-18 12:05:56.135 I/GSC     (18239): SID[45] : b1a40fa0a05a2c60, Kind: 1, time : 757.499 ms
+12-18 12:05:56.222 I/GSC     (18239): SID[46] : 630c1f9749935fd5, Kind: 0, time : 86.567 ms
+12-18 12:05:56.336 I/GSC     (18239): SID[47] : c928cf0d3a0f09f1, Kind: 1, time : 1051.803 ms
+12-18 12:05:56.479 I/GSC     (18239): SID[48] : 9fb1be25ce513531, Kind: 0, time : 123.489 ms
+12-18 12:05:56.675 D/io_stats(  628): !@ Read_top(KB): gle.android.gms(13093) 72 nativehost.live(18239) 40 d.process.acore(14465) 28
+12-18 12:05:57.383 I/GSC     (18239): SID[49] : 5dba8bd4f73d8558, Kind: 1, time : 756.189 ms
+12-18 12:05:57.465 I/GSC     (18239): SID[50] : f7f365fabdf72800, Kind: 1, time : 1013.173 ms
+12-18 12:05:57.469 I/GSC     (18239): SID[51] : 398be3e779a066aa, Kind: 0, time : 85.590 ms
+12-18 12:05:57.536 I/GSC     (18239): SID[52] : 1fcfc87b9c7642f4, Kind: 1, time : 22.998 ms
+12-18 12:05:57.791 I/GSC     (18239): SID[53] : fed589aa60534ade, Kind: 0, time : 254.038 ms
+12-18 12:05:57.890 I/GSC     (18239): SID[54] : 5240fccd61cb72f4, Kind: 1, time : 68.452 ms
+12-18 12:05:57.904 I/GSC     (18239): SID[55] : 88241752b00a37e3, Kind: 0, time : 14.264 ms
+12-18 12:05:58.510 I/GSC     (18239): SID[56] : fa31723670dd81bd, Kind: 1, time : 661.623 ms
+12-18 12:05:58.519 I/GSC     (18239): SID[57] : fdde5ef0e23527c9, Kind: 0, time : 8.877 ms
+12-18 12:05:59.064 I/GSC     (18239): SID[58] : fd081e32fc68f86b, Kind: 1, time : 972.932 ms
+12-18 12:05:59.167 I/GSC     (18239): SID[59] : 978c2076162a351b, Kind: 0, time : 102.156 ms
+12-18 12:05:59.676 I/GSC     (18239): SID[60] : 09149a59f60a20d3, Kind: 1, time : 1005.822 ms
+12-18 12:05:59.824 I/GSC     (18239): SID[61] : 630c1f9749935fd5, Kind: 0, time : 147.756 ms
+12-18 12:06:00.677 D/io_stats(  628): !@ Read_top(KB): system_server(1427) 228 f2fs_ckpt-254:6(682) 28 nativehost.live(18239) 16
+12-18 12:06:00.996 I/GSC     (18239): SID[62] : d05e19178d67e71e, Kind: 1, time : 1621.203 ms
+12-18 12:06:01.091 I/GSC     (18239): SID[63] : 02bf2b8b62c4753e, Kind: 0, time : 94.625 ms
+12-18 12:06:01.467 I/GSC     (18239): SID[64] : c1e64c388a548ded, Kind: 1, time : 1478.243 ms
+12-18 12:06:01.481 I/GSC     (18239): SID[65] : 1ae19fd197528b0e, Kind: 0, time : 13.688 ms
+12-18 12:06:01.494 I/GSC     (18239): SID[66] : 81be217e31479998, Kind: 1, time : 0.789 ms
+12-18 12:06:01.508 I/GSC     (18239): SID[67] : e71125bfe33a394a, Kind: 0, time : 13.674 ms
+12-18 12:06:01.529 I/GSC     (18239): SID[68] : fa5f87a058f0d47c, Kind: 0, time : 14.379 ms
+12-18 12:06:01.565 I/GSC     (18239): SID[69] : 98a4fd12f1fb16ac, Kind: 1, time : 1.320 ms
+12-18 12:06:01.717 I/GSC     (18239): SID[70] : 43fd1a05bb73e902, Kind: 0, time : 151.457 ms
+12-18 12:06:01.851 I/GSC     (18239): SID[71] : 43fd1a05bb73e902, Kind: 0, time : 97.779 ms
+12-18 12:06:01.895 I/GSC     (18239): SID[72] : f3b80071858e2eea, Kind: 1, time : 9.204 ms
+12-18 12:06:01.991 I/GSC     (18239): SID[73] : 60ab30392db056d4, Kind: 0, time : 96.601 ms
+12-18 12:06:02.020 I/GSC     (18239): SID[74] : b4bfcee35089424e, Kind: 1, time : 1.095 ms
+12-18 12:06:02.113 I/GSC     (18239): SID[75] : 48dfcf624c46594b, Kind: 0, time : 93.527 ms
+12-18 12:06:02.159 I/GSC     (18239): SID[76] : bb238ebe75bff8f9, Kind: 1, time : 9.198 ms
+12-18 12:06:02.254 I/GSC     (18239): SID[77] : 48dfcf624c46594b, Kind: 0, time : 94.543 ms
+12-18 12:06:02.464 I/GSC     (18239): SID[78] : 1cfaffd621b21224, Kind: 0, time : 152.563 ms
+12-18 12:06:02.588 I/GSC     (18239): SID[79] : 74e31ad444ba11ef, Kind: 1, time : 1348.479 ms
+12-18 12:06:02.618 I/GSC     (18239): SID[80] : cc9edbdc963e7d20, Kind: 1, time : 132.489 ms
+12-18 12:06:02.720 I/GSC     (18239): SID[81] : d7f78a979eb604cc, Kind: 1, time : 92.433 ms
+12-18 12:06:02.725 I/GSC     (18239): SID[82] : 4231c5285143b90a, Kind: 1, time : 109.997 ms
+12-18 12:06:02.731 I/GSC     (18239): SID[83] : 5c071013cea0ceab, Kind: 1, time : 2.417 ms
+12-18 12:06:02.733 I/GSC     (18239): SID[84] : cb476d703ae26afd, Kind: 1, time : 1.661 ms
+12-18 12:06:02.734 I/GSC     (18239): SID[85] : ef5cca9051c89f67, Kind: 1, time : 1.557 ms
+12-18 12:06:02.893 I/GSC     (18239): SID[86] : 4a825f6cc5d5460b, Kind: 1, time : 127.836 ms
+12-18 12:06:02.909 I/GSC     (18239): SID[87] : 2416888a7fb649e6, Kind: 0, time : 15.277 ms
+12-18 12:06:03.497 I/GSC     (18239): SID[88] : 5602c0e16b03aea1, Kind: 1, time : 672.777 ms
+12-18 12:06:03.506 I/GSC     (18239): SID[89] : 0c481f42981ba35a, Kind: 0, time : 9.211 ms
+12-18 12:06:03.688 I/GSC     (18239): SID[90] : ec65a1705ec18f21, Kind: 3, time : 31.506 ms
+12-18 12:06:03.842 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS first-frame {"done":43,"total":43,"unit":"pipelines"}
+12-18 12:06:03.863 I/null3d  (18239): [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false}}
+12-18 12:06:03.864 I/null3d  (18239): [info] NULL3D_CREEK_FIRST_FRAME
+12-18 12:06:03.865 I/BLASTBufferQueue(18239): [43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#1](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:06:04.368 I/null3d  (18239): [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:06:04.371 I/Null3DCreek(18239): NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-18 12:06:04.371 I/Null3DCreek(18239): NULL3D_CREEK_BOOT_SCRIPT_OK
+12-18 12:06:04.404 I/null3d  (18239): [info] NULL3D_CREEK_HOLD {"hold":1,"time":1,"frame":61,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:06:04.405 I/Null3DCreek(18239): NULL3D_CREEK_FRAME_OK width=960 height=540
+12-18 12:06:04.405 I/Null3DCreek(18239): NULL3D_CREEK_SCENE_OK
+12-18 12:06:04.408 I/nativehost.live(18239): Waiting for a blocking GC NativeAlloc
+12-18 12:06:04.414 I/nativehost.live(18239): Waiting for a blocking GC ProfileSaver
+12-18 12:06:04.451 I/nativehost.live(18239): WaitForGcToComplete blocked NativeAlloc on NativeAlloc for 42.675ms
+12-18 12:06:04.451 I/nativehost.live(18239): WaitForGcToComplete blocked ProfileSaver on NativeAlloc for 37.167ms
+12-18 12:06:04.478 I/GSC     (18239): SID[91] : 965834a03a3ac491, Kind: 1, time : 14.121 ms
+12-18 12:06:04.490 I/GSC     (18239): SID[92] : 69779fb88c2bd948, Kind: 0, time : 5.860 ms
+12-18 12:06:04.642 W/nativehost.live(18239): JNI critical lock held for 23.788ms on Thread[21,tid=18319,Runnable,Thread*=0xb40000780a27e4d0,peer=0x20645b0,"null3d-live"]
+12-18 12:06:04.678 D/io_stats(  628): !@ Read_top(KB): id.app.sbrowser(6163) 4152 nativehost.live(18239) 320 ocessService0:0(6230) 232
+12-18 12:06:04.803 I/Null3DCreek(18239): NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"04882d1aa17d9ea5780ddde712e7993f111f4049a6c97dcf758366d33997022d","pngSha256":"baf918886725b72ad7df3b1e8531204b425e7f32f9c2c0f228d1063779240512","colors":81644}
+12-18 12:06:05.457 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 184KB AllocSpace bytes, 14(12MB) LOS objects, 91% free, 2380KB/26MB, paused 86us,1.819ms total 15.267ms
+
+12-18 12:05:20.310 I/nativehost.live(18239): Late-enabling -Xcheck:jni
+12-18 12:05:20.323 I/nativehost.live(18239): Using CollectorTypeCMC GC.
+12-18 12:05:20.328 D/nativeloader(18239): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-18 12:05:20.329 D/ActivityThread(18239): setConscryptValidator
+12-18 12:05:20.330 D/ActivityThread(18239): setConscryptValidator - put
+12-18 12:05:20.346 D/nativeloader(18239): Configuring clns-9 for other apk /data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/lib/arm64:/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.nativehost.live
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): Currently set values for:
+12-18 12:05:20.351 V/GraphicsEnvironment(18239):   angle_gl_driver_selection_pkgs=[]
+12-18 12:05:20.351 V/GraphicsEnvironment(18239):   angle_gl_driver_selection_values=[]
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): dev.null3d.nativehost.live is not listed in per-application setting
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): ANGLE allowlist from config: 
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): dev.null3d.nativehost.live is not listed in ANGLE allowlist or settings, returning default
+12-18 12:05:20.351 V/GraphicsEnvironment(18239): App is not on the allowlist for updatable production driver.
+12-18 12:05:20.376 D/ActivityThread(18239): dev.null3d.nativehost.live will use render engine as VK
+12-18 12:05:20.376 D/HWUI    (18239): HWUI - treat SMPTE_170M as sRGB
+12-18 12:05:20.378 I/DisplayManager(18239): Choreographer implicitly registered for the refresh rate.
+12-18 12:05:20.379 D/HWUI    (18239): CacheManager constructor. deviceInfo=(1080, 1920)
+12-18 12:05:20.379 D/vulkan  (18239): searching for layers in '/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/lib/arm64'
+12-18 12:05:20.379 D/vulkan  (18239): searching for layers in '/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk!/lib/arm64-v8a'
+12-18 12:05:20.379 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.379 V/XGL     (18239): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:05:20.379 V/XGL     (18239): SUMD version revision number   = 1fc295b0d2
+12-18 12:05:20.379 V/XGL     (18239): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:05:20.379 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.379 V/XGL     (18239): Entering: Create
+12-18 12:05:20.381 E/ashmem  (18239): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-18 12:05:20.390 V/XGL     (18239): Exiting: Create
+12-18 12:05:20.392 D/CompatChangeReporter(18239): Compat change id reported: 377864165; UID 10896; state: ENABLED
+12-18 12:05:20.393 D/DesktopModeFlags(18239): Toggle override initialized to: OVERRIDE_UNSET
+12-18 12:05:20.395 I/DecorView(18239): setWindowBackground: isPopOver=false color=ff303030 d=android.graphics.drawable.ColorDrawable@de642f7
+12-18 12:05:20.395 I/Null3DCreek(18239): NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-18 12:05:20.395 I/Null3DCreek(18239): NULL3D_CREEK_START
+12-18 12:05:20.401 D/ViewRootImpl(18239): desktopMode is false
+12-18 12:05:20.402 I/ViewRootImpl(18239): dVRR is disabled
+12-18 12:05:20.402 D/HardwareRenderer(18239): onDisplayChanged. displayId=0 current wxh=1080x2340 mLargest wxh=0x0
+12-18 12:05:20.402 D/HardwareRenderer(18239): Set largestWidth and largestHeight as logical resolution. (1080x2340)
+12-18 12:05:20.402 D/HWUI    (18239): setMaxSurfaceArea requested wxh=(1080,2340) requestedSurfaceArea(2527200) mMaxSurfaceArea(2073600)
+12-18 12:05:20.403 D/NativeCustomFrequencyManager(18239): [NativeCFMS] BpCustomFrequencyManager::BpCustomFrequencyManager()
+12-18 12:05:20.404 I/nativehost.live(18239): [HIDL_FETCH_IMapper] android.hardware.graphics.mapper@4.0: Loaded Mapper successfully.
+12-18 12:05:20.406 D/InputTransport(18239): Input channel constructed: 'a028d20', fd=111
+12-18 12:05:20.407 I/InsetsController(18239): onStateChanged: host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {972c0000 mType=statusBars mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {972c0005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {972c0006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {54090001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {54090004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {54090005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {54090006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {54090024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-18 12:05:20.407 I/VRI[CreekActivity]@2e8cfc(18239): synced displayState. AttachInfo displayState=2
+12-18 12:05:20.408 I/VRI[CreekActivity]@2e8cfc(18239): setView = com.android.internal.policy.DecorView@7557ce8 IsHRR=false mFlingFrameRateChange=0 TM=true
+12-18 12:05:20.408 I/IDS_TAG (18239): Starting IDS observe window
+12-18 12:05:20.408 I/IDS_TAG (18239): Getting Shared Preference for android.app.Application@2e722d2 uid = 10896
+12-18 12:05:20.410 I/IDS_TAG (18239): App android.app.Application@2e722d2 has not finished training
+12-18 12:05:20.410 D/HWUI    (18239): HWUI - treat SMPTE_170M as sRGB
+12-18 12:05:20.410 I/IDS_TAG (18239): Closing IDS observe window
+12-18 12:05:20.410 I/IDS_TAG (18239): Getting Shared Preference for android.app.Application@2e722d2 uid = 10896
+12-18 12:05:20.411 I/IDS_TAG (18239): IDS count updated to 1 for android.app.Application@2e722d2
+12-18 12:05:20.412 I/SV[71129292 CreekActivity](18239): onWindowVisibilityChanged(0) true dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......I. 0,0-0,0} of VRI[CreekActivity]@2e8cfc
+12-18 12:05:20.412 D/SurfaceView(18239): 71129292 updateSurface: has no frame
+12-18 12:05:20.418 I/BLASTBufferQueue_Java(18239): new BLASTBufferQueue, mName= VRI[CreekActivity]@2e8cfc mNativeObject= 0xb40000797a2a28d0 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3585 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 android.view.Choreographer.doCallbacks:1367 android.view.Choreographer.doFrame:1292 android.view.Choreographer$FrameDisplayEventReceiver.run:1870 
+12-18 12:05:20.418 I/BLASTBufferQueue_Java(18239): update, w= 1080 h= 2340 mName = VRI[CreekActivity]@2e8cfc mNativeObject= 0xb40000797a2a28d0 sc.mNativeObject= 0xb40000786a20a1d0 format= -3 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3590 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-18 12:05:20.419 I/VRI[CreekActivity]@2e8cfc(18239): Relayout returned: old=(0,0,1080,2340) new=(0,0,1080,2340) relayoutAsync=false req=(1080,2340)0 dur=3 res=0x3 s={true 0xb40000781a2342e0} ch=true seqId=0
+12-18 12:05:20.419 I/VRI[CreekActivity]@2e8cfc(18239): performConfigurationChange setNightDimText nightDimLevel=0
+12-18 12:05:20.420 D/VRI[CreekActivity]@2e8cfc(18239): mThreadedRenderer.initialize() mSurface={isValid=true 0xb40000781a2342e0} hwInitialized=true
+12-18 12:05:20.420 D/SurfaceView(18239): 71129292 updateSurface: has no frame
+12-18 12:05:20.420 I/SV[71129292 CreekActivity](18239): windowStopped(false) true dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......ID 0,0-960,540} of VRI[CreekActivity]@2e8cfc
+12-18 12:05:20.420 D/SurfaceView(18239): 71129292 updateSurface: has no frame
+12-18 12:05:20.421 D/VRI[CreekActivity]@2e8cfc(18239): reportNextDraw android.view.ViewRootImpl.performTraversals:5443 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 
+12-18 12:05:20.421 I/SurfaceView(18239): 71129292 Changes: creating=true format=true size=true visible=true alpha=false hint=false left=true top=true z=false attached=true lifecycleStrategy=false
+12-18 12:05:20.423 I/BLASTBufferQueue_Java(18239): new BLASTBufferQueue, mName= 43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb40000797a29f8a0 caller= android.view.SurfaceView.createBlastSurfaceControls:1781 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 android.view.ViewRootImpl.performTraversals:5448 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-18 12:05:20.423 I/BLASTBufferQueue_Java(18239): update, w= 960 h= 540 mName = 43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb40000797a29f8a0 sc.mNativeObject= 0xb40000786a20bcd0 format= 1 caller= android.view.SurfaceView.createBlastSurfaceControls:1782 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 Cur surface: Surface(name=null mNativeObject=0)/@0xaad2d2c
+12-18 12:05:20.423 D/SurfaceComposerClient(18239): setCornerRadius ## 43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#57746 cornerRadius=0.000000
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): pST: sr = Rect(0, 0 - 960, 540) sw = 960 sh = 540
+12-18 12:05:20.423 D/SurfaceView(18239): 71129292 performSurfaceTransaction RenderWorker position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): updateSurface: mVisible = true mSurface.isValid() = true
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): updateSurface: mSurfaceCreated = false surfaceChanged = true visibleChanged = true
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 visibleChanged -- surfaceCreated
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): surfaceCreated 1 #8 dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......ID 0,0-960,540}
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 surfaceChanged -- format=1 w=960 h=540
+12-18 12:05:20.423 I/SV[71129292 CreekActivity](18239): surfaceChanged (960,540) 1 #8 dev.null3d.nativehost.SceneSurfaceView{43d58cc VFE...... ......ID 0,0-960,540}
+12-18 12:05:20.423 I/SurfaceView(18239): 71129292 surfaceRedrawNeeded
+12-18 12:05:20.424 I/SurfaceView(18239): 71129292 finishedDrawing
+12-18 12:05:20.424 V/SurfaceView(18239): Layout: x=0 y=0 w=960 h=540, frame=Rect(0, 0 - 960, 540)
+12-18 12:05:20.424 D/VRI[CreekActivity]@2e8cfc(18239): Setup new sync=wmsSync-VRI[CreekActivity]@2e8cfc#1
+12-18 12:05:20.424 I/VRI[CreekActivity]@2e8cfc(18239): Creating new active sync group VRI[CreekActivity]@2e8cfc#2
+12-18 12:05:20.424 D/VRI[CreekActivity]@2e8cfc(18239): registerCallbacksForSync syncBuffer=false
+12-18 12:05:20.425 D/SurfaceView(18239): 71129292 updateSurfacePosition RenderWorker, frameNr = 1, position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:05:20.426 I/SV[71129292 CreekActivity](18239): uSP: rtp = Rect(0, 0 - 960, 540) rtsw = 960 rtsh = 540
+12-18 12:05:20.426 I/SV[71129292 CreekActivity](18239): onSSPAndSRT: pl = 0 pt = 0 sx = 1.0 sy = 1.0
+12-18 12:05:20.426 I/SV[71129292 CreekActivity](18239): aOrMT: VRI[CreekActivity]@2e8cfc t = android.view.SurfaceControl$Transaction@a4eba71 fN = 1 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 android.graphics.RenderNode$CompositePositionUpdateListener.positionChanged:401 
+12-18 12:05:20.426 I/VRI[CreekActivity]@2e8cfc(18239): mWNT: t=0xb4000078ea237e50 mBlastBufferQueue=0xb40000797a2a28d0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.SurfaceView.applyOrMergeTransaction:1863 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 
+12-18 12:05:20.426 D/VRI[CreekActivity]@2e8cfc(18239): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-18 12:05:20.426 I/VRI[CreekActivity]@2e8cfc(18239): mWNT: t=0xb4000078ea239890 mBlastBufferQueue=0xb40000797a2a28d0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:15441 android.view.ThreadedRenderer$1.onFrameDraw:718 <bottom of call stack> 
+12-18 12:05:20.426 I/VRI[CreekActivity]@2e8cfc(18239): Setting up sync and frameCommitCallback
+12-18 12:05:20.431 I/GSC     (18239): SID[0] : 3fbab2d0b9a11634, Kind: 1, time : 1.319 ms
+12-18 12:05:20.436 I/GSC     (18239): SID[1] : 9fb7104710fc7e74, Kind: 0, time : 4.485 ms
+12-18 12:05:20.437 I/GSC     (18239): SID[2] : fe6ff4e467193f9c, Kind: 1, time : 0.745 ms
+12-18 12:05:20.439 I/GSC     (18239): SID[3] : 9fb7104710fc7e74, Kind: 0, time : 1.796 ms
+12-18 12:05:20.440 I/BLASTBufferQueue(18239): [VRI[CreekActivity]@2e8cfc#0](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:05:20.440 I/VRI[CreekActivity]@2e8cfc(18239): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-18 12:05:20.441 D/HWUI    (18239): CFMS:: SetUp Pid : 18239    Tid : 18259
+12-18 12:05:20.441 D/VRI[CreekActivity]@2e8cfc(18239): reportDrawFinished seqId=0
+12-18 12:05:20.455 I/InsetsSourceConsumer(18239): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:05:20.456 I/InsetsSourceConsumer(18239): applyRequestedVisibilityToControl: visible=true, type=statusBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:05:20.491 D/VRI[CreekActivity]@2e8cfc(18239): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb40000781a2342e0}
+12-18 12:05:20.491 D/InputMethodManagerUtils(18239): startInputInner - Id : 0
+12-18 12:05:20.491 I/InputMethodManager(18239): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:05:20.493 I/InputMethodManager(18239): handleMessage: setImeVisibility visible=false
+12-18 12:05:20.493 D/InsetsController(18239): hide(ime(), fromIme=false)
+12-18 12:05:20.493 I/ImeTracker(18239): dev.null3d.nativehost.live:b2515fc1: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-18 12:05:20.494 D/InputTransport(18239): Input channel constructed: 'ClientS', fd=120
+12-18 12:05:20.673 I/nativehost.live(18239): Compiler allocated 5101KB to compile void android.view.ViewRootImpl.performTraversals()
+12-18 12:05:20.841 D/nativeloader(18239): Load /data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk!/lib/arm64-v8a/libnative_host.so using class loader ns clns-9 (caller=/data/app/~~FnQIdn-pY6SMrnGwLlEh1A==/dev.null3d.nativehost.live-IY9u3ELPqILUCU0VcnBojA==/base.apk): ok
+12-18 12:05:20.858 I/Null3DCreek(18239): NULL3D_CREEK_REPLAY native
+12-18 12:05:20.883 D/InputMethodManagerUtils(18239): startInputInner - Id : 0
+12-18 12:05:20.883 I/InputMethodManager(18239): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:05:20.885 D/InputTransport(18239): Input channel constructed: 'ClientS', fd=135
+12-18 12:05:20.979 I/null3d  (18239): [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-18 12:05:20.988 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.988 V/XGL     (18239): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:05:20.988 V/XGL     (18239): SUMD version revision number   = 1fc295b0d2
+12-18 12:05:20.988 V/XGL     (18239): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:05:20.988 V/XGL     (18239): ----------------------------------------------------------------------
+12-18 12:05:20.988 V/XGL     (18239): Entering: Create
+12-18 12:05:20.991 V/XGL     (18239): Exiting: Create
+12-18 12:05:20.992 W/Dawn    (18239): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 24 to 16 to fit dynamic offset allocation limit.
+12-18 12:05:21.006 I/GSC     (18239): SID[4] : b68f9250eb98acaa, Kind: 1, time : 0.800 ms
+12-18 12:05:21.009 I/GSC     (18239): SID[5] : 90fe69c75c550b08, Kind: 0, time : 3.154 ms
+12-18 12:05:21.012 I/GSC     (18239): SID[6] : 66cf4fa6ea52fc2f, Kind: 1, time : 0.640 ms
+12-18 12:05:21.021 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS core
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 D/nativehost.live(18239): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:05:21.053 I/GSC     (18239): SID[7] : c3ab19379cad0dc4, Kind: 1, time : 0.896 ms
+12-18 12:05:21.055 I/GSC     (18239): SID[8] : a0f3fac418a87bee, Kind: 0, time : 1.526 ms
+12-18 12:05:21.065 I/GSC     (18239): SID[9] : b38bdfe6b9c316d0, Kind: 3, time : 3.251 ms
+12-18 12:05:21.069 I/GSC     (18239): SID[10] : 01e054765396c939, Kind: 1, time : 6.681 ms
+12-18 12:05:21.069 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-18 12:05:21.069 I/GSC     (18239): SID[11] : 8afb25dc88447aab, Kind: 1, time : 7.049 ms
+12-18 12:05:21.072 I/GSC     (18239): SID[12] : d56930ef89c5f109, Kind: 0, time : 2.669 ms
+12-18 12:05:21.072 I/GSC     (18239): SID[13] : 3abb914969209ace, Kind: 0, time : 2.474 ms
+12-18 12:05:21.112 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-18 12:05:21.113 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-18 12:05:21.114 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-18 12:05:21.164 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 2373KB AllocSpace bytes, 2(104KB) LOS objects, 91% free, 2328KB/26MB, paused 54us,1.182ms total 9.599ms
+12-18 12:05:21.168 I/GSC     (18239): SID[14] : 56183dadaabdd65b, Kind: 1, time : 20.724 ms
+12-18 12:05:21.170 I/GSC     (18239): SID[15] : cc477b329866838f, Kind: 0, time : 1.885 ms
+12-18 12:05:21.176 D/InputTransport(18239): Input channel destroyed: 'ClientS', fd=135
+12-18 12:05:21.191 I/GSC     (18239): SID[16] : bd4dc44290f40b54, Kind: 1, time : 7.404 ms
+12-18 12:05:21.203 I/GSC     (18239): SID[17] : 2c71d15b8e5e88ec, Kind: 1, time : 54.864 ms
+12-18 12:05:21.213 I/GSC     (18239): SID[18] : 377a5c76c9cceb13, Kind: 1, time : 8.554 ms
+12-18 12:05:21.230 I/GSC     (18239): SID[19] : 575cb26fb988496e, Kind: 1, time : 16.257 ms
+12-18 12:05:21.250 I/GSC     (18239): SID[20] : ca298c5facb20344, Kind: 1, time : 7.166 ms
+12-18 12:05:21.255 I/GSC     (18239): SID[21] : 23e26312efef6346, Kind: 1, time : 1.666 ms
+12-18 12:05:21.257 I/GSC     (18239): SID[22] : ea83f27e80c868fc, Kind: 0, time : 1.366 ms
+12-18 12:05:21.263 I/GSC     (18239): SID[23] : a2a3dfd50f24da99, Kind: 1, time : 1.650 ms
+12-18 12:05:21.275 I/GSC     (18239): SID[24] : 3afdafc68c4bfb19, Kind: 1, time : 47.684 ms
+12-18 12:05:21.279 I/GSC     (18239): SID[25] : 37d15d52075917eb, Kind: 1, time : 11.344 ms
+12-18 12:05:21.376 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 212KB AllocSpace bytes, 1(20KB) LOS objects, 91% free, 2316KB/26MB, paused 60us,1.030ms total 7.722ms
+12-18 12:05:22.332 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-18 12:05:22.390 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Setting the statue, the gate and the stones"
+12-18 12:05:24.659 D/io_stats(  628): !@ Read_top(KB): kworker/u20:0(14445) 928 nativehost.live(18239) 768 gle.android.gms(13093) 192
+12-18 12:05:25.603 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","current":{"address":"<gltf> image 2","seconds":0.000929374999999709,"stalled":false},"group":"first-view"}
+12-18 12:05:25.603 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":0.4397807039999998,"stalled":false},"group":"first-view"}
+12-18 12:05:26.085 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","current":{"address":"<gltf> image 2","seconds":0.4831479680000002,"stalled":false},"group":"first-view"}
+12-18 12:05:26.085 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":0.9219992970000003,"stalled":false},"group":"first-view"}
+12-18 12:05:27.085 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":0,"current":{"address":"<gltf> image 2","seconds":1.483708632,"stalled":false},"group":"first-view"}
+12-18 12:05:27.086 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":1.922559961,"stalled":false},"group":"first-view"}
+12-18 12:05:28.086 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":0,"current":{"address":"<gltf> image 2","seconds":2.4841826950000003,"stalled":false},"group":"first-view"}
+12-18 12:05:28.086 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":2.9230340240000006,"stalled":false},"group":"first-view"}
+12-18 12:05:29.087 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":9,"unit":"textures","perSecond":0.8610791518155543,"group":"first-view"}
+12-18 12:05:29.087 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":5767368,"current":{"address":"<gltf> image 2","seconds":3.9237809770000003,"stalled":false},"group":"first-view"}
+12-18 12:05:30.964 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":12,"unit":"textures","perSecond":0.5596132617805896,"etaSeconds":5.360845078000001,"current":{"address":"<gltf> image 2","seconds":0.0021917970000013155,"stalled":false},"group":"first-view"}
+12-18 12:05:30.964 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":5767368,"current":{"address":"<gltf> image 2","seconds":5.800625782000001,"stalled":false},"group":"first-view"}
+12-18 12:05:31.450 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":12,"total":15,"unit":"textures","perSecond":1.026058793810172,"etaSeconds":2.9238090625,"current":{"address":"<gltf> image 2","seconds":0.001210352000000057,"stalled":false},"group":"first-view"}
+12-18 12:05:31.450 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":12,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":9262688,"current":{"address":"<gltf> image 2","seconds":6.287398829,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":18,"unit":"textures","perSecond":1.4643596409016066,"etaSeconds":2.0486770573333333,"current":{"address":"<gltf> image 2","seconds":0.002211366999999882,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":10136568,"current":{"address":"<gltf> image 2","seconds":8.068591133,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":18,"unit":"textures","perSecond":1.4643033072042844,"etaSeconds":2.048755872666667,"current":{"address":"<gltf> image 2","seconds":0.0024478130000006788,"stalled":false},"group":"first-view"}
+12-18 12:05:33.232 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":10136568,"current":{"address":"<gltf> image 2","seconds":8.068827579,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":1.721887540296204,"etaSeconds":1.7422740625000002,"current":{"address":"<gltf> image 2","seconds":0.006536445000001549,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":18,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":13631888,"current":{"address":"<gltf> image 2","seconds":9.892130274000001,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":1.7218262177921946,"etaSeconds":1.74233611325,"current":{"address":"<gltf> image 2","seconds":0.006784648000000743,"stalled":false},"group":"first-view"}
+12-18 12:05:35.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":18,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":13631888,"current":{"address":"<gltf> image 2","seconds":9.892378477,"stalled":false},"group":"first-view"}
+12-18 12:05:35.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":21,"total":24,"unit":"textures","perSecond":1.89041123614716,"etaSeconds":1.5869562890000002,"current":{"address":"<gltf> image 2","seconds":0.0010552340000012919,"stalled":false},"group":"first-view"}
+12-18 12:05:35.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":21,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":17127208,"current":{"address":"<gltf> image 2","seconds":10.271606133,"stalled":false},"group":"first-view"}
+12-18 12:05:35.666 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Planting the garden"
+12-18 12:05:36.044 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":2.9525723008494706,"group":"first-view"}
+12-18 12:05:36.044 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":10.88094168,"stalled":false},"group":"first-view"}
+12-18 12:05:36.055 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":10.892489219000002,"stalled":false},"group":"first-view"}
+12-18 12:05:36.665 D/io_stats(  628): !@ Read_top(KB): nativehost.live(18239) 168 ng.android.lool(16762) 88 id.agent:remote(19825) 84
+12-18 12:05:41.326 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":31,"unit":"textures","perSecond":1.2151131021412551,"etaSeconds":5.760780611833334,"current":{"address":"<gltf> image 0","seconds":0.2759813280000017,"stalled":false},"group":"first-view"}
+12-18 12:05:41.326 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":16.163022735000002,"stalled":false},"group":"first-view"}
+12-18 12:05:42.972 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 328KB AllocSpace bytes, 1(20KB) LOS objects, 91% free, 2316KB/26MB, paused 72us,1.543ms total 11.126ms
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":35,"unit":"textures","perSecond":1.2118374674472612,"etaSeconds":3.30077267575,"current":{"address":"<gltf> image 0","seconds":0.003290468000002875,"stalled":false},"group":"first-view"}
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"current":{"address":"<gltf> image 2","seconds":21.271681836000003,"stalled":false},"group":"first-view"}
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":35,"unit":"textures","perSecond":1.211811947613748,"etaSeconds":3.3008421875000002,"current":{"address":"<gltf> image 0","seconds":0.0035685150000026623,"stalled":false},"group":"first-view"}
+12-18 12:05:46.435 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"current":{"address":"<gltf> image 2","seconds":21.271959883000005,"stalled":false},"group":"first-view"}
+12-18 12:05:47.722 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":1.3420639444348406,"etaSeconds":2.2353629366470584,"current":{"address":"<gltf> image 0","seconds":0.002576367999998183,"stalled":false},"group":"first-view"}
+12-18 12:05:47.723 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":35,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"current":{"address":"<gltf> image 2","seconds":22.559186914999998,"stalled":false},"group":"first-view"}
+12-18 12:05:47.723 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":1.3420106699112868,"etaSeconds":2.2354516750588234,"current":{"address":"<gltf> image 0","seconds":0.0030792189999992842,"stalled":false},"group":"first-view"}
+12-18 12:05:47.723 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":35,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"current":{"address":"<gltf> image 2","seconds":22.559689766,"stalled":false},"group":"first-view"}
+12-18 12:05:48.165 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":38,"total":42,"unit":"textures","perSecond":1.3353684978696923,"etaSeconds":2.9954278585882346,"current":{"address":"<gltf> image 0","seconds":0.0011594139999979234,"stalled":false},"group":"first-view"}
+12-18 12:05:48.165 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":38,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":26914304,"current":{"address":"<gltf> image 2","seconds":23.002174531999998,"stalled":false},"group":"first-view"}
+12-18 12:05:48.364 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-18 12:05:48.671 D/io_stats(  628): !@ Read_top(KB): nativehost.live(18239) 1768 system_server(1427) 752 earchbox:search(9811) 220
+12-18 12:05:48.901 I/scudo   (18239): Can't populate more pages for size class 98320.
+12-18 12:05:49.469 I/scudo   (18239): Can't populate more pages for size class 131088.
+12-18 12:05:49.855 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.894 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":1.2996785520416765,"group":"first-view"}
+12-18 12:05:49.894 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"current":{"address":"<gltf> image 2","seconds":24.730520079,"stalled":false},"group":"first-view"}
+12-18 12:05:49.894 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"current":{"address":"<gltf> image 2","seconds":24.730895313,"stalled":false},"group":"first-view"}
+12-18 12:05:49.899 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.944 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.952 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.953 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":3.0196706179842296,"texelBytesDone":33555424,"texelBytesTotal":33555424,"group":"first-view"}
+12-18 12:05:49.958 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.966 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.973 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:49.981 I/null3d  (18239): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:05:50.520 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS sketch
+12-18 12:05:50.632 I/scudo   (18239): Can't populate more pages for size class 163856.
+12-18 12:05:51.059 I/GSC     (18239): SID[26] : ce52d2c7a6180be4, Kind: 3, time : 463.782 ms
+12-18 12:05:51.222 I/scudo   (18239): Can't populate more pages for size class 196624.
+12-18 12:05:51.604 I/GSC     (18239): SID[27] : e12495c2314f484f, Kind: 1, time : 900.665 ms
+12-18 12:05:51.616 I/GSC     (18239): SID[28] : 03372681e5fa1cd2, Kind: 0, time : 11.017 ms
+12-18 12:05:51.828 I/GSC     (18239): SID[29] : 5e9555aef89ec2c7, Kind: 1, time : 665.089 ms
+12-18 12:05:51.836 I/GSC     (18239): SID[30] : 5c723592ea740ce7, Kind: 0, time : 8.124 ms
+12-18 12:05:52.422 I/GSC     (18239): SID[31] : de036707de170808, Kind: 1, time : 692.337 ms
+12-18 12:05:52.431 I/GSC     (18239): SID[32] : 615480a618c24124, Kind: 0, time : 7.862 ms
+12-18 12:05:52.673 D/io_stats(  628): !@ Read_top(KB): nativehost.live(18239) 2384 kworker/u20:1(22193) 164 system_server(1427) 80
+12-18 12:05:52.818 I/GSC     (18239): SID[33] : 968fd84e4a6f2e12, Kind: 1, time : 885.490 ms
+12-18 12:05:52.827 I/GSC     (18239): SID[34] : 3f82528644da3901, Kind: 0, time : 9.172 ms
+12-18 12:05:53.450 I/GSC     (18239): SID[35] : 9c7e655c1c49d6a2, Kind: 1, time : 910.138 ms
+12-18 12:05:53.460 I/GSC     (18239): SID[36] : 8b4bd65c70508689, Kind: 0, time : 9.698 ms
+12-18 12:05:53.863 I/GSC     (18239): SID[37] : fd081e32fc68f86b, Kind: 1, time : 898.569 ms
+12-18 12:05:53.971 I/GSC     (18239): SID[38] : 978c2076162a351b, Kind: 0, time : 106.969 ms
+12-18 12:05:53.973 I/GSC     (18239): SID[39] : 978c2076162a351b, Kind: 0, time : 109.675 ms
+12-18 12:05:54.942 I/GSC     (18239): SID[40] : 228afe4d3b7c878d, Kind: 1, time : 869.715 ms
+12-18 12:05:55.037 I/GSC     (18239): SID[41] : 84275098fad78341, Kind: 0, time : 94.398 ms
+12-18 12:05:55.073 I/GSC     (18239): SID[42] : 1dd055ef8b7bd0b9, Kind: 1, time : 961.595 ms
+12-18 12:05:55.160 I/GSC     (18239): SID[43] : e1fc43e9875254fa, Kind: 0, time : 86.530 ms
+12-18 12:05:55.259 I/GSC     (18239): SID[44] : e1fc43e9875254fa, Kind: 0, time : 86.761 ms
+12-18 12:05:56.135 I/GSC     (18239): SID[45] : b1a40fa0a05a2c60, Kind: 1, time : 757.499 ms
+12-18 12:05:56.222 I/GSC     (18239): SID[46] : 630c1f9749935fd5, Kind: 0, time : 86.567 ms
+12-18 12:05:56.336 I/GSC     (18239): SID[47] : c928cf0d3a0f09f1, Kind: 1, time : 1051.803 ms
+12-18 12:05:56.479 I/GSC     (18239): SID[48] : 9fb1be25ce513531, Kind: 0, time : 123.489 ms
+12-18 12:05:56.675 D/io_stats(  628): !@ Read_top(KB): gle.android.gms(13093) 72 nativehost.live(18239) 40 d.process.acore(14465) 28
+12-18 12:05:57.383 I/GSC     (18239): SID[49] : 5dba8bd4f73d8558, Kind: 1, time : 756.189 ms
+12-18 12:05:57.465 I/GSC     (18239): SID[50] : f7f365fabdf72800, Kind: 1, time : 1013.173 ms
+12-18 12:05:57.469 I/GSC     (18239): SID[51] : 398be3e779a066aa, Kind: 0, time : 85.590 ms
+12-18 12:05:57.536 I/GSC     (18239): SID[52] : 1fcfc87b9c7642f4, Kind: 1, time : 22.998 ms
+12-18 12:05:57.791 I/GSC     (18239): SID[53] : fed589aa60534ade, Kind: 0, time : 254.038 ms
+12-18 12:05:57.890 I/GSC     (18239): SID[54] : 5240fccd61cb72f4, Kind: 1, time : 68.452 ms
+12-18 12:05:57.904 I/GSC     (18239): SID[55] : 88241752b00a37e3, Kind: 0, time : 14.264 ms
+12-18 12:05:58.510 I/GSC     (18239): SID[56] : fa31723670dd81bd, Kind: 1, time : 661.623 ms
+12-18 12:05:58.519 I/GSC     (18239): SID[57] : fdde5ef0e23527c9, Kind: 0, time : 8.877 ms
+12-18 12:05:59.064 I/GSC     (18239): SID[58] : fd081e32fc68f86b, Kind: 1, time : 972.932 ms
+12-18 12:05:59.167 I/GSC     (18239): SID[59] : 978c2076162a351b, Kind: 0, time : 102.156 ms
+12-18 12:05:59.676 I/GSC     (18239): SID[60] : 09149a59f60a20d3, Kind: 1, time : 1005.822 ms
+12-18 12:05:59.824 I/GSC     (18239): SID[61] : 630c1f9749935fd5, Kind: 0, time : 147.756 ms
+12-18 12:06:00.677 D/io_stats(  628): !@ Read_top(KB): system_server(1427) 228 f2fs_ckpt-254:6(682) 28 nativehost.live(18239) 16
+12-18 12:06:00.996 I/GSC     (18239): SID[62] : d05e19178d67e71e, Kind: 1, time : 1621.203 ms
+12-18 12:06:01.091 I/GSC     (18239): SID[63] : 02bf2b8b62c4753e, Kind: 0, time : 94.625 ms
+12-18 12:06:01.467 I/GSC     (18239): SID[64] : c1e64c388a548ded, Kind: 1, time : 1478.243 ms
+12-18 12:06:01.481 I/GSC     (18239): SID[65] : 1ae19fd197528b0e, Kind: 0, time : 13.688 ms
+12-18 12:06:01.494 I/GSC     (18239): SID[66] : 81be217e31479998, Kind: 1, time : 0.789 ms
+12-18 12:06:01.508 I/GSC     (18239): SID[67] : e71125bfe33a394a, Kind: 0, time : 13.674 ms
+12-18 12:06:01.529 I/GSC     (18239): SID[68] : fa5f87a058f0d47c, Kind: 0, time : 14.379 ms
+12-18 12:06:01.565 I/GSC     (18239): SID[69] : 98a4fd12f1fb16ac, Kind: 1, time : 1.320 ms
+12-18 12:06:01.717 I/GSC     (18239): SID[70] : 43fd1a05bb73e902, Kind: 0, time : 151.457 ms
+12-18 12:06:01.851 I/GSC     (18239): SID[71] : 43fd1a05bb73e902, Kind: 0, time : 97.779 ms
+12-18 12:06:01.895 I/GSC     (18239): SID[72] : f3b80071858e2eea, Kind: 1, time : 9.204 ms
+12-18 12:06:01.991 I/GSC     (18239): SID[73] : 60ab30392db056d4, Kind: 0, time : 96.601 ms
+12-18 12:06:02.020 I/GSC     (18239): SID[74] : b4bfcee35089424e, Kind: 1, time : 1.095 ms
+12-18 12:06:02.113 I/GSC     (18239): SID[75] : 48dfcf624c46594b, Kind: 0, time : 93.527 ms
+12-18 12:06:02.159 I/GSC     (18239): SID[76] : bb238ebe75bff8f9, Kind: 1, time : 9.198 ms
+12-18 12:06:02.254 I/GSC     (18239): SID[77] : 48dfcf624c46594b, Kind: 0, time : 94.543 ms
+12-18 12:06:02.464 I/GSC     (18239): SID[78] : 1cfaffd621b21224, Kind: 0, time : 152.563 ms
+12-18 12:06:02.588 I/GSC     (18239): SID[79] : 74e31ad444ba11ef, Kind: 1, time : 1348.479 ms
+12-18 12:06:02.618 I/GSC     (18239): SID[80] : cc9edbdc963e7d20, Kind: 1, time : 132.489 ms
+12-18 12:06:02.720 I/GSC     (18239): SID[81] : d7f78a979eb604cc, Kind: 1, time : 92.433 ms
+12-18 12:06:02.725 I/GSC     (18239): SID[82] : 4231c5285143b90a, Kind: 1, time : 109.997 ms
+12-18 12:06:02.731 I/GSC     (18239): SID[83] : 5c071013cea0ceab, Kind: 1, time : 2.417 ms
+12-18 12:06:02.733 I/GSC     (18239): SID[84] : cb476d703ae26afd, Kind: 1, time : 1.661 ms
+12-18 12:06:02.734 I/GSC     (18239): SID[85] : ef5cca9051c89f67, Kind: 1, time : 1.557 ms
+12-18 12:06:02.893 I/GSC     (18239): SID[86] : 4a825f6cc5d5460b, Kind: 1, time : 127.836 ms
+12-18 12:06:02.909 I/GSC     (18239): SID[87] : 2416888a7fb649e6, Kind: 0, time : 15.277 ms
+12-18 12:06:03.497 I/GSC     (18239): SID[88] : 5602c0e16b03aea1, Kind: 1, time : 672.777 ms
+12-18 12:06:03.506 I/GSC     (18239): SID[89] : 0c481f42981ba35a, Kind: 0, time : 9.211 ms
+12-18 12:06:03.688 I/GSC     (18239): SID[90] : ec65a1705ec18f21, Kind: 3, time : 31.506 ms
+12-18 12:06:03.842 I/null3d  (18239): [info] NULL3D_CREEK_PROGRESS first-frame {"done":43,"total":43,"unit":"pipelines"}
+12-18 12:06:03.863 I/null3d  (18239): [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false}}
+12-18 12:06:03.864 I/null3d  (18239): [info] NULL3D_CREEK_FIRST_FRAME
+12-18 12:06:03.865 I/BLASTBufferQueue(18239): [43d58cc SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#1](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:06:04.368 I/null3d  (18239): [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:06:04.371 I/Null3DCreek(18239): NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-18 12:06:04.371 I/Null3DCreek(18239): NULL3D_CREEK_BOOT_SCRIPT_OK
+12-18 12:06:04.404 I/null3d  (18239): [info] NULL3D_CREEK_HOLD {"hold":1,"time":1,"frame":61,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:06:04.405 I/Null3DCreek(18239): NULL3D_CREEK_FRAME_OK width=960 height=540
+12-18 12:06:04.405 I/Null3DCreek(18239): NULL3D_CREEK_SCENE_OK
+12-18 12:06:04.408 I/nativehost.live(18239): Waiting for a blocking GC NativeAlloc
+12-18 12:06:04.414 I/nativehost.live(18239): Waiting for a blocking GC ProfileSaver
+12-18 12:06:04.451 I/nativehost.live(18239): WaitForGcToComplete blocked NativeAlloc on NativeAlloc for 42.675ms
+12-18 12:06:04.451 I/nativehost.live(18239): WaitForGcToComplete blocked ProfileSaver on NativeAlloc for 37.167ms
+12-18 12:06:04.478 I/GSC     (18239): SID[91] : 965834a03a3ac491, Kind: 1, time : 14.121 ms
+12-18 12:06:04.490 I/GSC     (18239): SID[92] : 69779fb88c2bd948, Kind: 0, time : 5.860 ms
+12-18 12:06:04.642 W/nativehost.live(18239): JNI critical lock held for 23.788ms on Thread[21,tid=18319,Runnable,Thread*=0xb40000780a27e4d0,peer=0x20645b0,"null3d-live"]
+12-18 12:06:04.678 D/io_stats(  628): !@ Read_top(KB): id.app.sbrowser(6163) 4152 nativehost.live(18239) 320 ocessService0:0(6230) 232
+12-18 12:06:04.803 I/Null3DCreek(18239): NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"04882d1aa17d9ea5780ddde712e7993f111f4049a6c97dcf758366d33997022d","pngSha256":"baf918886725b72ad7df3b1e8531204b425e7f32f9c2c0f228d1063779240512","colors":81644}
+12-18 12:06:05.457 I/nativehost.live(18239): Explicit concurrent mark compact GC freed 184KB AllocSpace bytes, 14(12MB) LOS objects, 91% free, 2380KB/26MB, paused 86us,1.819ms total 15.267ms
+12-18 12:06:08.682 D/io_stats(  628): !@ Read_top(KB): ng.android.lool(16762) 28 system_server(1427) 20 nativehost.live(18239) 16

@@ -90,6 +90,8 @@ export interface CheckHost {
 	resumes(): number;
 	/** How many times the browser took the GPU away, after which every pipeline builds again. */
 	losses(): number;
+	/** True when the latest GPU loss was on a device that had read shaders kept from an earlier start. */
+	lossReadOldPieces?(): boolean;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */

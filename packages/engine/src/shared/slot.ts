@@ -296,10 +296,15 @@ export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
 /**
+ * Nonzero when the GPU loss of the latest epoch was on a device that had read shaders kept from an
+ * earlier start. The calibration ends without a result and leaves the store unread next time.
+ */
+export const LossReadOld = 85;
+/**
  * The newest frame whose own pipelines are built, as the thread that draws reports it, which
  * `scene.warmUp` waits for. Until the first frame is on screen, it counts only the pipelines that
  * the frames draw with, so a setup's warm-up waits for what the first frame draws, and not for the
  * pipelines that build behind it. After that it follows `PipelinesBuilt`. It is 0 before the first
  * such frame, and again on each new GPU device.
  */
-export const FramePipelinesBuilt = 85;
+export const FramePipelinesBuilt = 86;

@@ -1,0 +1,219 @@
+{
+	"generatedAt": "2026-12-19T12:17:19.298Z",
+	"build": "ws7 forms c",
+	"commit": "2a823034973a452b39be945445f17405fe48b829",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://b564a9fb3a235d405e3089093431fae143eca8cd",
+			"customId": "h2-android-09ccaf06",
+			"fileName": "forms-c.apk",
+			"sha256": "09ccaf06acbb54290fedb8d6c1d2129d4d614c8c3d4632da3208a728a1dbf154",
+			"sizeBytes": 129650570
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://b564a9fb3a235d405e3089093431fae143eca8cd",
+			"startedAt": "2026-12-19T12:15:50.010Z",
+			"sessionSeconds": 89,
+			"resultVersion": "frame",
+			"commit": "2a823034973a452b39be945445f17405fe48b829",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/f9b46e2a8a7f70488447ec94a157e4b673cff376/sessions/f31daf9c7b92c62a961df6e9ee4bb28e23ae9c3c",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "floor-skip",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "floor-window",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "levels3",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "low-window",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "floor-skip",
+					"engine": {
+						"commit": "cc7859b6b0159f3422f660ca20e0c9f24e9bf56b",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 10.8,
+						"calls": 39.9,
+						"gpuWait": 2.7
+					}
+				},
+				{
+					"record": "floor-window",
+					"engine": {
+						"commit": "cc7859b6b0159f3422f660ca20e0c9f24e9bf56b",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 5.6,
+						"calls": 12.7,
+						"gpuWait": 1.6
+					}
+				},
+				{
+					"record": "levels3",
+					"engine": {
+						"commit": "c94c82c1207ffd8e394f6f3cf7cb0d1ad9001928",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 5.8,
+						"calls": 91.3,
+						"gpuWait": 1.3
+					}
+				},
+				{
+					"record": "low-window",
+					"engine": {
+						"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 5.3,
+						"calls": 24751.4,
+						"gpuWait": 55.8
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": [
+					"artifacts/ws7-forms-c/galaxys24-floor-skip.png",
+					"artifacts/ws7-forms-c/galaxys24-floor-window.png",
+					"artifacts/ws7-forms-c/galaxys24-levels3.png",
+					"artifacts/ws7-forms-c/galaxys24-low-window.png"
+				],
+				"screenshot": "artifacts/ws7-forms-c/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

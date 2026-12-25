@@ -308,6 +308,9 @@ function tablesOf(sources: Map<string, number>, literal: TextLiteral): string {
 	return literal(JSON.stringify({ blocks: [...blocks.keys()], lists }));
 }
 
+/** What the compiler says of a shader with more values between its stages than some phones offer. */
+export const TOO_MANY_PLACES = /needs \d+ places for the values between the vertex stage/;
+
 /** The code that gives the address of the builds of the custom material in the variable `shader`. */
 export function wordsAddress(path: string, shader: string): string {
 	return `new URL(${JSON.stringify(`${path}#`)} + ${shader}.words, import.meta.url).href`;
@@ -319,6 +322,8 @@ export class ShaderPack {
 	private readonly wgsl = new Map<string, number>();
 	private readonly glsl = new Map<string, number>();
 	private used = false;
+	/** The warnings that the module carries to the build of an app. */
+	private readonly carried: string[] = [];
 	/**
 	 * The literal of each JSON text that the module holds. Quotes, the default, are the form that
 	 * the plugin reads back from a package's module.
@@ -327,6 +332,14 @@ export class ShaderPack {
 
 	constructor(literal: TextLiteral = JSON.stringify) {
 		this.literal = literal;
+	}
+
+	/**
+	 * Takes the warnings of the module's shaders, and keeps those that an app's build must hear. A
+	 * package ships its shaders compiled, so only the module can tell the app's build of them.
+	 */
+	carry(warnings: readonly string[]): void {
+		this.carried.push(...warnings.filter((warning) => TOO_MANY_PLACES.test(warning)));
 	}
 
 	/** Whether the module holds no compiled shader, and so needs no function. */
@@ -386,6 +399,6 @@ function ${UNPACK}(text, hot, load, index, kind) {
 		shader.builds = (target, set) => load(kind, target, set).then((module) => module.default[index] || {});
 ${words === undefined ? '' : `	if (shader.words) shader.words = ${wordsAddress(words, 'shader')};\n`}	return shader;
 }
-`;
+${this.carried.length > 0 ? `${UNPACK}.warnings = ${JSON.stringify(this.carried)};\n` : ''}`;
 	}
 }

@@ -1,6 +1,9 @@
 // Builds the shader modules unless they match their inputs (tools/lib/shader-modules.ts). Run from
 // anywhere in the repository:
 //   bun tools/shaders.ts
+// `--app` builds the set that a native app is made from instead: the WebGPU builds alone, in a folder
+// of its own, so the web's set stays as it is. `tools/native/build-sketch.ts` does the same by
+// itself, so only a job that hands the set to others needs the option. `--check` goes with it.
 // `--check` builds nothing. It answers whether a build would change anything and exits 0 when it
 // would not and 1 when it would, so a caller can tell a build that has work to do from one that has
 // none. It takes no lock and refuses no quiet window, because a question that compiles nothing loads
@@ -50,6 +53,7 @@ import { join } from 'node:path';
 import { refuseInQuietWindow } from './lib/quiet-window';
 import { unpackShaderArchive } from './lib/shader-artifact';
 import {
+	APP_SHADERS,
 	adoptModules,
 	buildEntriesShard,
 	compilerStamp,
@@ -61,6 +65,7 @@ import {
 	moduleSetFolder,
 	modulesCacheDir,
 	shaderModulesFresh,
+	WEB_SHADERS,
 } from './lib/shader-modules';
 
 const root = join(import.meta.dirname, '..');
@@ -75,6 +80,7 @@ function option(name: string): string | undefined {
 }
 
 try {
+	const set = process.argv.includes('--app') ? APP_SHADERS : WEB_SHADERS;
 	const shard = option('--entries-shard');
 	const out = option('--entries-out');
 	const archive = option('--from-archive');
@@ -83,11 +89,11 @@ try {
 		adoptModules(root);
 		console.log(`The shader modules in ${MODULE_DIR} came from ${archive}.`);
 	} else if (process.argv.includes('--check')) {
-		const fresh = shaderModulesFresh(root);
+		const fresh = shaderModulesFresh(root, set);
 		console.log(
 			fresh
-				? `The shader modules in ${MODULE_DIR} are up to date.`
-				: `The shader modules in ${MODULE_DIR} need a build.`,
+				? `The shader modules in ${set.dir} are up to date.`
+				: `The shader modules in ${set.dir} need a build.`,
 		);
 		process.exitCode = fresh ? 0 : 1;
 	} else if (process.argv.includes('--cache-keys')) {
@@ -124,8 +130,8 @@ try {
 		);
 	} else if (out !== undefined) {
 		throw new Error('--entries-out goes with --entries-shard');
-	} else if (!ensureShaderModules(root))
-		console.log(`The shader modules in ${MODULE_DIR} are up to date.`);
+	} else if (!ensureShaderModules(root, set))
+		console.log(`The shader modules in ${set.dir} are up to date.`);
 } catch (e) {
 	console.error(`error: ${(e as Error).message}`);
 	process.exit(1);

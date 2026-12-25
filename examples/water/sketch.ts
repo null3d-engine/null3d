@@ -4,6 +4,7 @@
 // where the bed rises to meet the surface. The camera's tour drifts down the river, dips under the
 // lake, where the add-on's underwater view takes over, and circles the valley back to its start.
 import { defineSketch, timeOfDay } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createTerrain, terrainTextures } from '@null3d/terrain';
 import { createUnderwater, createWater, foamMap, type WaterShape } from '@null3d/water';
 import { routePosition, routeStart, routeTimeline } from '../lib/cinematic';
@@ -108,7 +109,7 @@ export default defineSketch(async (ctx) => {
 	const route = routeTimeline(SHOTS);
 	const pose = new Float32Array(6);
 	// `?at=<seconds>` starts the tour that far into its loop.
-	const start = routeStart(new URL(import.meta.url).searchParams);
+	const start = routeStart(hostUrl(importMetaUrl()).searchParams);
 
 	// The ground's first blocks build for the tour's first view while the setup runs, so the first
 	// frame never draws without them.

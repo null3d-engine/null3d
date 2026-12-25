@@ -1,0 +1,66 @@
+12-22 21:06:24.995 I/Null3DSound(13229): NULL3D_SOUND_DEVICE SM-S901B, API 31
+12-22 21:06:25.103 I/null3d  (13229): shader store: on and empty
+12-22 21:06:26.694 I/Null3DSound(13229): NULL3D_SOUND_READY
+12-22 21:06:28.718 I/null3d  (13229): [info] NULL3D_SOUND {"second":1,"silent":false,"frames":48128,"silentFrames":7,"peak":0.9101974964141846,"underruns":0,"running":true}
+12-22 21:06:29.719 I/null3d  (13229): [info] NULL3D_SOUND {"second":2,"silent":false,"frames":48128,"silentFrames":5,"peak":0.5560111403465271,"underruns":0,"running":true}
+12-22 21:06:30.723 I/null3d  (13229): [info] NULL3D_SOUND {"second":3,"silent":false,"frames":48128,"silentFrames":2,"peak":1.1681770086288452,"underruns":0,"running":true}
+12-22 21:06:31.725 I/null3d  (13229): [info] NULL3D_SOUND {"second":4,"silent":false,"frames":48128,"silentFrames":0,"peak":1.1479814052581787,"underruns":0,"running":true}
+12-22 21:06:32.728 I/null3d  (13229): [info] NULL3D_SOUND {"second":5,"silent":false,"frames":48256,"silentFrames":13,"peak":1.0337982177734375,"underruns":0,"running":true}
+12-22 21:06:33.733 I/null3d  (13229): [info] NULL3D_SOUND {"second":6,"silent":false,"frames":48128,"silentFrames":92,"peak":0.21561211347579956,"underruns":0,"running":true}
+12-22 21:06:34.735 I/null3d  (13229): [info] NULL3D_SOUND {"second":7,"silent":false,"frames":48128,"silentFrames":106,"peak":0.3323463499546051,"underruns":0,"running":true}
+12-22 21:06:35.738 I/null3d  (13229): [info] NULL3D_SOUND {"second":8,"silent":false,"frames":48128,"silentFrames":137,"peak":0.1403150111436844,"underruns":0,"running":true}
+12-22 21:06:36.741 I/null3d  (13229): [info] NULL3D_SOUND {"second":9,"silent":false,"frames":48128,"silentFrames":92,"peak":0.13631175458431244,"underruns":0,"running":true}
+12-22 21:06:37.686 I/null3d  (13229): shader store: at rest: 5 pieces read, 70 new
+12-22 21:06:37.695 I/null3d  (13229): shader store: wrote 70 pieces, 394603 bytes, in 8 ms on thread 13335, as the scene came to rest
+12-22 21:06:37.744 I/null3d  (13229): [info] NULL3D_SOUND {"second":10,"silent":false,"frames":48128,"silentFrames":43,"peak":0.18717259168624878,"underruns":0,"running":true}
+12-22 21:06:38.714 I/null3d  (13229): [info] NULL3D_SOUND {"second":11,"silent":false,"frames":46592,"silentFrames":71,"peak":0.207927405834198,"underruns":0,"running":true}
+12-22 21:06:39.719 I/null3d  (13229): [info] NULL3D_SOUND {"second":12,"silent":false,"frames":48256,"silentFrames":10,"peak":0.4715588092803955,"underruns":0,"running":true}
+12-22 21:06:40.721 I/null3d  (13229): [info] NULL3D_SOUND {"second":13,"silent":false,"frames":48000,"silentFrames":1547,"peak":0.5440178513526917,"underruns":0,"running":true}
+12-22 21:06:41.724 I/null3d  (13229): [info] NULL3D_SOUND {"second":14,"silent":false,"frames":48128,"silentFrames":9,"peak":0.8347898721694946,"underruns":0,"running":true}
+12-22 21:06:42.727 I/null3d  (13229): [info] NULL3D_SOUND {"second":15,"silent":false,"frames":48256,"silentFrames":10,"peak":0.6293368339538574,"underruns":0,"running":true}
+12-22 21:06:43.730 I/null3d  (13229): [info] NULL3D_SOUND {"second":16,"silent":false,"frames":48128,"silentFrames":6,"peak":0.530864417552948,"underruns":0,"running":true}
+12-22 21:06:44.735 I/null3d  (13229): [info] NULL3D_SOUND {"second":17,"silent":false,"frames":48128,"silentFrames":6,"peak":1.1493884325027466,"underruns":0,"running":true}
+12-22 21:06:45.735 I/null3d  (13229): [info] NULL3D_SOUND {"second":18,"silent":false,"frames":48128,"silentFrames":1,"peak":1.1430041790008545,"underruns":0,"running":true}
+12-22 21:06:46.740 I/null3d  (13229): [info] NULL3D_SOUND {"second":19,"silent":false,"frames":48256,"silentFrames":18,"peak":1.0140408277511597,"underruns":0,"running":true}
+12-22 21:06:47.742 I/null3d  (13229): [info] NULL3D_SOUND {"second":20,"silent":false,"frames":48000,"silentFrames":136,"peak":0.21155588328838348,"underruns":0,"running":true}
+12-22 21:06:48.745 I/null3d  (13229): [info] NULL3D_SOUND {"second":21,"silent":false,"frames":48256,"silentFrames":144,"peak":0.33404964208602905,"underruns":0,"running":true}
+12-22 21:06:49.714 I/null3d  (13229): [info] NULL3D_SOUND {"second":22,"silent":false,"frames":46464,"silentFrames":160,"peak":0.14485807716846466,"underruns":0,"running":true}
+12-22 21:06:50.718 I/null3d  (13229): [info] NULL3D_SOUND {"second":23,"silent":false,"frames":48128,"silentFrames":139,"peak":0.10035956650972366,"underruns":0,"running":true}
+12-22 21:06:51.722 I/null3d  (13229): [info] NULL3D_SOUND {"second":24,"silent":false,"frames":48256,"silentFrames":30,"peak":0.1710892766714096,"underruns":0,"running":true}
+12-22 21:06:52.729 I/null3d  (13229): [info] NULL3D_SOUND {"second":25,"silent":false,"frames":48384,"silentFrames":108,"peak":0.30588939785957336,"underruns":0,"running":true}
+12-22 21:06:53.727 I/null3d  (13229): [info] NULL3D_SOUND {"second":26,"silent":false,"frames":47872,"silentFrames":12,"peak":0.44670355319976807,"underruns":0,"running":true}
+12-22 21:06:54.731 I/null3d  (13229): [info] NULL3D_SOUND {"second":27,"silent":false,"frames":48128,"silentFrames":1543,"peak":0.5540841817855835,"underruns":0,"running":true}
+12-22 21:06:55.736 I/null3d  (13229): [info] NULL3D_SOUND {"second":28,"silent":false,"frames":48256,"silentFrames":1,"peak":0.8854182958602905,"underruns":0,"running":true}
+12-22 21:06:56.738 I/null3d  (13229): [info] NULL3D_SOUND {"second":29,"silent":false,"frames":48128,"silentFrames":6,"peak":0.5946000218391418,"underruns":0,"running":true}
+12-22 21:06:57.741 I/null3d  (13229): [info] NULL3D_SOUND {"second":30,"silent":false,"frames":48128,"silentFrames":8,"peak":0.5988888740539551,"underruns":0,"running":true}
+12-22 21:06:58.743 I/null3d  (13229): [info] NULL3D_SOUND {"second":31,"silent":false,"frames":48128,"silentFrames":7,"peak":1.1373119354248047,"underruns":0,"running":true}
+12-22 21:06:59.747 I/null3d  (13229): [info] NULL3D_SOUND {"second":32,"silent":false,"frames":48128,"silentFrames":0,"peak":1.1422768831253052,"underruns":0,"running":true}
+12-22 21:07:00.717 I/null3d  (13229): [info] NULL3D_SOUND {"second":33,"silent":false,"frames":46592,"silentFrames":12,"peak":1.0182675123214722,"underruns":0,"running":true}
+12-22 21:07:01.720 I/null3d  (13229): [info] NULL3D_SOUND {"second":34,"silent":false,"frames":48128,"silentFrames":93,"peak":0.09694056212902069,"underruns":0,"running":true}
+12-22 21:07:02.723 I/null3d  (13229): [info] NULL3D_SOUND {"second":35,"silent":false,"frames":48128,"silentFrames":112,"peak":0.327190101146698,"underruns":0,"running":true}
+12-22 21:07:03.726 I/null3d  (13229): [info] NULL3D_SOUND {"second":36,"silent":false,"frames":48128,"silentFrames":122,"peak":0.1628740280866623,"underruns":0,"running":true}
+12-22 21:07:04.728 I/null3d  (13229): [info] NULL3D_SOUND {"second":37,"silent":false,"frames":48256,"silentFrames":117,"peak":0.08631327003240585,"underruns":0,"running":true}
+12-22 21:07:05.732 I/null3d  (13229): [info] NULL3D_SOUND {"second":38,"silent":false,"frames":48000,"silentFrames":55,"peak":0.16840191185474396,"underruns":0,"running":true}
+12-22 21:07:06.736 I/null3d  (13229): [info] NULL3D_SOUND {"second":39,"silent":false,"frames":48256,"silentFrames":115,"peak":0.3291810154914856,"underruns":0,"running":true}
+12-22 21:07:07.738 I/null3d  (13229): [info] NULL3D_SOUND {"second":40,"silent":false,"frames":48128,"silentFrames":11,"peak":0.47546935081481934,"underruns":0,"running":true}
+12-22 21:07:08.741 I/null3d  (13229): [info] NULL3D_SOUND {"second":41,"silent":false,"frames":48128,"silentFrames":1294,"peak":0.5308552384376526,"underruns":0,"running":true}
+12-22 21:07:09.744 I/null3d  (13229): [info] NULL3D_SOUND {"second":42,"silent":false,"frames":48256,"silentFrames":3,"peak":0.8749520182609558,"underruns":0,"running":true}
+12-22 21:07:10.714 I/null3d  (13229): [info] NULL3D_SOUND {"second":43,"silent":false,"frames":46464,"silentFrames":8,"peak":0.7258156538009644,"underruns":0,"running":true}
+12-22 21:07:11.717 I/null3d  (13229): [info] NULL3D_SOUND {"second":44,"silent":false,"frames":48128,"silentFrames":8,"peak":0.5396987199783325,"underruns":0,"running":true}
+12-22 21:07:12.720 I/null3d  (13229): [info] NULL3D_SOUND {"second":45,"silent":false,"frames":48128,"silentFrames":6,"peak":1.1166319847106934,"underruns":0,"running":true}
+12-22 21:07:13.723 I/null3d  (13229): [info] NULL3D_SOUND {"second":46,"silent":false,"frames":48128,"silentFrames":0,"peak":1.1510214805603027,"underruns":0,"running":true}
+12-22 21:07:14.728 I/null3d  (13229): [info] NULL3D_SOUND {"second":47,"silent":false,"frames":48256,"silentFrames":7,"peak":1.069056510925293,"underruns":0,"running":true}
+12-22 21:07:15.729 I/null3d  (13229): [info] NULL3D_SOUND {"second":48,"silent":false,"frames":48128,"silentFrames":124,"peak":0.07522552460432053,"underruns":0,"running":true}
+12-22 21:07:16.732 I/null3d  (13229): [info] NULL3D_SOUND {"second":49,"silent":false,"frames":48000,"silentFrames":139,"peak":0.32777759432792664,"underruns":0,"running":true}
+12-22 21:07:17.735 I/null3d  (13229): [info] NULL3D_SOUND {"second":50,"silent":false,"frames":48256,"silentFrames":179,"peak":0.14024832844734192,"underruns":0,"running":true}
+12-22 21:07:18.738 I/null3d  (13229): [info] NULL3D_SOUND {"second":51,"silent":false,"frames":48128,"silentFrames":149,"peak":0.09011279046535492,"underruns":0,"running":true}
+12-22 21:07:19.741 I/null3d  (13229): [info] NULL3D_SOUND {"second":52,"silent":false,"frames":48128,"silentFrames":33,"peak":0.17522700130939484,"underruns":0,"running":true}
+12-22 21:07:20.745 I/null3d  (13229): [info] NULL3D_SOUND {"second":53,"silent":false,"frames":48256,"silentFrames":106,"peak":0.35283803939819336,"underruns":0,"running":true}
+12-22 21:07:21.715 I/null3d  (13229): [info] NULL3D_SOUND {"second":54,"silent":false,"frames":46464,"silentFrames":9,"peak":0.4625169336795807,"underruns":0,"running":true}
+12-22 21:07:22.718 I/null3d  (13229): [info] NULL3D_SOUND {"second":55,"silent":false,"frames":48128,"silentFrames":1163,"peak":0.5055999159812927,"underruns":0,"running":true}
+12-22 21:07:23.721 I/null3d  (13229): [info] NULL3D_SOUND {"second":56,"silent":false,"frames":48256,"silentFrames":12,"peak":0.8839418292045593,"underruns":0,"running":true}
+12-22 21:07:24.725 I/null3d  (13229): [info] NULL3D_SOUND {"second":57,"silent":false,"frames":48128,"silentFrames":10,"peak":0.8813965320587158,"underruns":0,"running":true}
+12-22 21:07:25.728 I/null3d  (13229): [info] NULL3D_SOUND {"second":58,"silent":false,"frames":48128,"silentFrames":7,"peak":0.5786594748497009,"underruns":0,"running":true}
+12-22 21:07:26.730 I/null3d  (13229): [info] NULL3D_SOUND {"second":59,"silent":false,"frames":48128,"silentFrames":4,"peak":1.1445810794830322,"underruns":0,"running":true}
+12-22 21:07:27.734 I/null3d  (13229): [info] NULL3D_SOUND {"second":60,"silent":false,"frames":48128,"silentFrames":2,"peak":1.1012691259384155,"underruns":0,"running":true}
+12-22 21:07:27.734 I/null3d  (13229): [info] NULL3D_SOUND_END

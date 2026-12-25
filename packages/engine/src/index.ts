@@ -59,6 +59,18 @@ export * as quat from './math/namespaces/quat';
 export * as vec3 from './math/namespaces/vec3';
 export type { EulerOrder, Mat4Like, QuatLike, Vec2Like, Vec3Like } from './math/types';
 export type {
+	DefinedMessages,
+	EngineMessagePage,
+	JsonValue,
+	MessageEndpoint,
+	MessageEvent,
+	MessageSchema,
+	MessageSchemaMap,
+	MessageValue,
+	SketchMessagePage,
+} from './messages';
+export { defineMessages } from './messages';
+export type {
 	CapabilityReport,
 	WebGL2Report,
 	WebGPUReport,
@@ -514,4 +526,4 @@ export type {
 } from './sketch/quality';
 export type { LabelOptions, LabelTransform, Ui } from './sketch/ui';
 export type { WorkerProbe } from './workers/probe-worker';
-export type { TaskModule, TaskResult, TaskStage } from './workers/tasks';
+export type { TaskHost, TaskModule, TaskResult, TaskStage } from './workers/tasks';

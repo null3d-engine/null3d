@@ -5,6 +5,8 @@ import type { DebugStartOptions } from '../debug/debug';
 import type { StatsRequest } from '../debug/stats-options';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
+import { isBlob } from '../host/services/blob';
+import { setWorkerMessageHandler, workerPostMessage } from '../host/services/messaging';
 import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
@@ -26,7 +28,8 @@ import type { SceneSwapStage } from '../sketch/runner';
 
 export interface CoreHandoff {
 	build: Build;
-	module: WebAssembly.Module;
+	/** The compiled WebAssembly module; absent on the native host, which uses its own binding. */
+	module?: WebAssembly.Module;
 	/** The shared memory of the threaded build; absent for the single-threaded build. */
 	memory?: WebAssembly.Memory;
 	control: ArrayBufferLike;
@@ -456,7 +459,7 @@ export type SketchWorkerMessage =
 
 /** Sends a reply from a worker to the page, moving the `transfer` objects instead of copying them. */
 export function replyToPage(message: WorkerReply, transfer: Transferable[] = []): void {
-	postMessage(message, { transfer });
+	workerPostMessage(message, { transfer });
 }
 
 /** Sends the page the pipeline list of the first frame, which the page stores for the next start. */
@@ -471,7 +474,8 @@ export function sendPipelineList(list: Uint32Array): void {
 export async function replyWithCapture(capture: Promise<CapturedFrame | Blob>): Promise<void> {
 	try {
 		const captured = await capture;
-		if (captured instanceof Blob) replyToPage({ type: 'captured-image', image: captured });
+		if (isBlob(captured))
+			replyToPage({ type: 'captured-image', image: captured as unknown as Blob });
 		else replyToPage({ type: 'captured', ...captured }, [captured.pixels.buffer]);
 	} catch (e) {
 		replyToPage({ type: 'capture-failed', message: messageOf(e) });
@@ -504,5 +508,5 @@ export function startWorker<Message>(
 	// core arrives. The render worker reads the shared memory without a copy of the core.
 	if (role !== 'render') void awaitLater(loadGlue('threaded'));
 	step('loaded');
-	self.onmessage = handle;
+	setWorkerMessageHandler(handle);
 }

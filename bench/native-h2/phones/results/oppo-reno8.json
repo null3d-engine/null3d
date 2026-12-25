@@ -1,0 +1,300 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 60,
+		"key": "oppo-reno8",
+		"device": "Oppo Reno8",
+		"osVersion": "14",
+		"brand": "Oppo",
+		"firstSold": "2022-06-01",
+		"firstSoldSource": "https://www.techadvisor.com/news/mobile-phone/oppo-reno-8-3815010/",
+		"service": "testmu",
+		"gpu": "Mali-G77 MC9",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=32260",
+		"listed": "api",
+		"class": "fast-mali"
+	},
+	"service": "TestMu AI",
+	"runs": {
+		"picture": {
+			"at": "2026-12-23T10:57:28.885Z",
+			"minutes": 1.1,
+			"session": "48416db2-2661-48e6-a8ff-05c727f3b324",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2359",
+				"platformVersion": "14",
+				"gpu": {
+					"vendor": "ARM",
+					"renderer": "Mali-G77 MC9",
+					"driver": "OpenGL ES 3.2 v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81"
+				}
+			},
+			"pictures": {
+				"picture": "cfefc9cc124ef7b6cf88d3bbfedae068e9b3b98b437c2dfe4174f1db3c7d84db"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 5298 ms",
+					"figures": {
+						"firstPictureMs": 5298,
+						"gpu": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "Mali-G77 MC9",
+							"description": "Mali-G77 MC9: v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81 32.1.0"
+						},
+						"reported": {
+							"manufacturer": "OPPO",
+							"model": "CPH2359",
+							"device": "OP5339L1",
+							"hardware": "mt6893",
+							"release": "14",
+							"apiLevel": 34
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-23T10:58:36.761Z",
+			"minutes": 3.7,
+			"session": "2839d9b9-a1f6-4c11-bb9b-cad2b0c30ea4",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2359",
+				"platformVersion": "14",
+				"gpu": {
+					"vendor": "ARM",
+					"renderer": "Mali-G77 MC9",
+					"driver": "OpenGL ES 3.2 v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81"
+				}
+			},
+			"pictures": {
+				"scene": "8ea3cc890ededdee0831c29b7973d90f59661e5ed099810b5b653ca2ebf30ceb",
+				"scene-later": "4b823940cc050b741aa217a7d217311670e4ec211cbd4897ae14b06443a5f833"
+			},
+			"lines": {
+				"scene": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits; compared with this phone's own Chrome; the later picture has a reference too",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+						"against": "compared with this phone's own Chrome",
+						"beside": "the later picture has a reference too"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-23T11:02:20.479Z",
+			"minutes": 4.2,
+			"session": "f3e75007-eb07-482d-b4c2-9ccd735b34b7",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2359",
+				"platformVersion": "14",
+				"gpu": {
+					"vendor": "ARM",
+					"renderer": "Mali-G77 MC9",
+					"driver": "OpenGL ES 3.2 v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": true,
+					"text": "touch-drag, pinch, multitouch-split, panel-drag, finger",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": true,
+					"text": "rotation-landscape, rotation-portrait",
+					"figures": {
+						"checks": ["rotation-landscape", "rotation-portrait"]
+					}
+				},
+				"pause": {
+					"passed": true,
+					"text": "home-resume, held-touch-pause, focus-loss",
+					"figures": {
+						"checks": ["home-resume", "held-touch-pause", "focus-loss"]
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-23T11:06:29.896Z",
+			"minutes": 2.7,
+			"session": "f216575e-d38c-4836-b6e7-55187df374b9",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2359",
+				"platformVersion": "14",
+				"gpu": {
+					"vendor": "ARM",
+					"renderer": "Mali-G77 MC9",
+					"driver": "OpenGL ES 3.2 v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-23T11:09:13.389Z",
+			"minutes": 13.6,
+			"session": "1ce8ac3c-c4d1-476a-b2de-8a348642622c",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2359",
+				"platformVersion": "14",
+				"gpu": {
+					"vendor": "ARM",
+					"renderer": "Mali-G77 MC9",
+					"driver": "OpenGL ES 3.2 v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81"
+				}
+			},
+			"pictures": {
+				"long-screen-1": "b84ccca5e5459ceb4129a84dd5784822382d3807c6fe1e3cfce5e7ab5b130b6a",
+				"long-screen-2": "e18ff8ac4d1bb8d61ce8577252c83cc1549081d687e219882314342c5231c9d3"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.9 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.9,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 168 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 171884,
+						"mostKb": 861940,
+						"phoneTotalKb": 7625784,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "4.3 frames a second in the first minute, and 54 are needed; 97.3% of the frames of the first minute took longer than 50 ms, and at most 25% may; 18.3 frames a second in the last minute, and 54 are needed; 59.3% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 60,
+						"first": 4.3,
+						"last": 18.3,
+						"slowShare": [0.973, 0.593],
+						"canvas": [540, 1080]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-23T11:22:48.558Z",
+			"minutes": 11.5,
+			"session": "7e18bf97-89a8-463d-9ff2-233c0636647a",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2359",
+				"platformVersion": "14",
+				"gpu": {
+					"vendor": "ARM",
+					"renderer": "Mali-G77 MC9",
+					"driver": "OpenGL ES 3.2 v1.r32p1-01eac0.efd03ef21f136842c0935bd4f493fe81"
+				}
+			},
+			"pictures": {
+				"long-again-screen-1": "52445ef3010cf178c9bdb249bfcf5c7b225bb7e259c94fcc2be3d824c034dc3a",
+				"long-again-screen-2": "f557b4ed065b844a6277e81fba34d15a522ff1813538b84f851f1ac526cd9bac"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.8 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.8,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 143 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 146288,
+						"mostKb": 835576,
+						"phoneTotalKb": 7625784,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "9.9 frames a second in the first minute, and 54 are needed; 71.5% of the frames of the first minute took longer than 50 ms, and at most 25% may; 17.7 frames a second in the last minute, and 54 are needed; 62.1% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 60,
+						"first": 9.9,
+						"last": 17.7,
+						"slowShare": [0.715, 0.621],
+						"canvas": [540, 1080]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct; scene and scene-later show the Creek island with Buddha, torii gate, autumn trees, waterfalls and mist with the water and mist moved in the later frame; the four long screens show the game on its camera route at 11:15 and 11:18 and at 11:26 and 11:29 (island with torii, cliff and autumn trees, then the river and waterfall valley; Buddha, torii, pond and autumn trees, then the pond and cliff view), moved, drawn correctly; same as the references and the expected game pictures, no blank, wrong colour or missing content.",
+		"pictures": {
+			"picture": "cfefc9cc124ef7b6cf88d3bbfedae068e9b3b98b437c2dfe4174f1db3c7d84db",
+			"scene": "8ea3cc890ededdee0831c29b7973d90f59661e5ed099810b5b653ca2ebf30ceb",
+			"scene-later": "4b823940cc050b741aa217a7d217311670e4ec211cbd4897ae14b06443a5f833",
+			"long-screen-1": "b84ccca5e5459ceb4129a84dd5784822382d3807c6fe1e3cfce5e7ab5b130b6a",
+			"long-screen-2": "e18ff8ac4d1bb8d61ce8577252c83cc1549081d687e219882314342c5231c9d3",
+			"long-again-screen-1": "52445ef3010cf178c9bdb249bfcf5c7b225bb7e259c94fcc2be3d824c034dc3a",
+			"long-again-screen-2": "f557b4ed065b844a6277e81fba34d15a522ff1813538b84f851f1ac526cd9bac"
+		}
+	}
+}

@@ -14,7 +14,7 @@
 // every format the engine asks for, and fails unless both write the same bytes.
 import { chmodSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { transcodeTestFiles } from './lib/basis-transcoder.ts';
+import { BASIS_DEFINITIONS, BASIS_SOURCE, transcodeTestFiles } from './lib/basis-transcoder.ts';
 import { emscripten, unpack } from './lib/emsdk.ts';
 import { refuseInQuietWindow } from './lib/quiet-window.ts';
 
@@ -22,29 +22,8 @@ const ROOT = join(import.meta.dirname, '..');
 const WORK = join(ROOT, 'target/basis-transcoder');
 const VENDOR = join(ROOT, 'packages/engine/vendor/basis');
 
-/** Basis Universal v2.50 (tag v2_50, commit 9bebe16), and the SHA-256 of its source archive. */
-const BASIS = {
-	folder: 'basis_universal-2_50',
-	url: 'https://github.com/BinomialLLC/basis_universal/archive/refs/tags/v2_50.tar.gz',
-	sha256: '216e49e1f4213d4bfa4afaa07527e16bac28533dddd444197d3aa19230ac130c',
-};
-
 /** The official build's definitions, from webgl/transcoder/CMakeLists.txt. */
-const DEFINITIONS = [
-	'NDEBUG',
-	'BASISD_SUPPORT_UASTC_HDR=1',
-	'BASISD_SUPPORT_UASTC=1',
-	'BASISD_SUPPORT_BC7=1',
-	'BASISD_SUPPORT_ATC=0',
-	'BASISD_SUPPORT_ASTC_HIGHER_OPAQUE_QUALITY=0',
-	'BASISD_SUPPORT_PVRTC2=0',
-	'BASISD_SUPPORT_FXT1=0',
-	'BASISD_SUPPORT_ETC2_EAC_RG11=0',
-	'BASISU_SUPPORT_ENCODING=0',
-	'BASISD_ENABLE_DEBUG_FLAGS=1',
-	'BASISD_SUPPORT_KTX2=1',
-	'BASISD_SUPPORT_KTX2_ZSTD=1',
-].map((definition) => `-D${definition}`);
+const DEFINITIONS = BASIS_DEFINITIONS.map((definition) => `-D${definition}`);
 
 /** The official build's link flags, then this build's changes. */
 const LINK_FLAGS = [
@@ -64,9 +43,9 @@ const LINK_FLAGS = [
 async function main(): Promise<void> {
 	refuseInQuietWindow('The KTX2 transcoder build');
 	const emcc = await emscripten();
-	await unpack(WORK, 'basis', BASIS);
+	await unpack(WORK, 'basis', BASIS_SOURCE);
 
-	const source = join(WORK, BASIS.folder);
+	const source = join(WORK, BASIS_SOURCE.folder);
 	const out = join(WORK, 'out');
 	mkdirSync(out, { recursive: true });
 	const compile = ['-O3', '-fno-strict-aliasing', ...DEFINITIONS, `-I${source}/transcoder`];

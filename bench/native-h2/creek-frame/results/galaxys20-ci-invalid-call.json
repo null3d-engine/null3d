@@ -1,0 +1,87 @@
+{
+	"generatedAt": "2026-12-19T11:17:49.191Z",
+	"kind": "ci-app-invalid-call",
+	"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"tool": {
+		"commit": "2794ceb0c7c98a2056560e1deef3e5a1fcd5a892"
+	},
+	"apk": {
+		"path": "target/ws5/ci-arm64-clean.apk",
+		"fileName": "ci-arm64-clean.apk",
+		"sizeBytes": 75278633,
+		"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+		"dirty": false,
+		"sha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"nativeLibrarySha256": "99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550",
+		"sketchSha256": "d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3",
+		"ciBootSha256": "a05ff05cee04eb406f15edbbce54040d7d142729c03280f500ca2e08bf8978dc",
+		"appUrl": "bs://48850e8537521ac6bcdf976908d851e14c2707c4",
+		"customId": "creek-ci-d3ca9499",
+		"uploadedAt": "2026-12-19T11:17:22.019Z"
+	},
+	"device": {
+		"key": "samsunggalaxys20",
+		"device": "Samsung Galaxy S20",
+		"os": "Android 10.0",
+		"tier": "Tier 3",
+		"reported": {
+			"manufacturer": "samsung",
+			"model": "SM-G981B",
+			"device": "x1s",
+			"hardware": "exynos990",
+			"release": "10",
+			"apiLevel": 29
+		},
+		"gpu": {
+			"vendor": "arm",
+			"architecture": "valhall",
+			"device": "Mali-G77",
+			"description": "Mali-G77: v1.r20p0-01rel0.###other-sha0123456789ABCDEF0### 20.0.0"
+		}
+	},
+	"sessionId": "4e03f00edec804892d90dd4bde707669c8b1de6e",
+	"session": "https://app-automate.browserstack.com/builds/8b69a3d231083f2255acf4a45b59281fb6af18ee/sessions/4e03f00edec804892d90dd4bde707669c8b1de6e",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/ci-live-app.mjs --device Samsung Galaxy S20 --os-version 10.0 --app target/ws5/ci-arm64-clean.apk --invalid-call --accepted-run bench/native-h2/creek-frame/results/galaxys20-ci-run.json --out bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call.png --run bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call.json --log bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call-log.txt --wait 600",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
+	"picture": "bench/native-h2/creek-frame/results/galaxys20-ci.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call.png",
+	"pictureSha256AtRun": "8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df",
+	"passedPictureSha256": "8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df",
+	"pictureRgbaSha256AtRun": "cc65b85a1981f10d292d79117637d59e64e11a6636e4e77e5bf086d333360d92",
+	"passedPictureRgbaSha256": "cc65b85a1981f10d292d79117637d59e64e11a6636e4e77e5bf086d333360d92",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 320,
+			"height": 180,
+			"cssWidth": 320,
+			"cssHeight": 180,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

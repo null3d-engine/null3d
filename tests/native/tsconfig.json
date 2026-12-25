@@ -1,0 +1,9 @@
+{
+	"extends": "../../examples/tsconfig.json",
+	"compilerOptions": {
+		"allowJs": true,
+		"types": ["@webgpu/types", "bun"]
+	},
+	"include": ["**/*.ts"],
+	"exclude": []
+}

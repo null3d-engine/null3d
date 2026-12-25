@@ -9,6 +9,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import { now as hostNow, setTimeout } from '../host/services/timers';
 import type { QualityPreset, QualitySettings } from '../quality/presets';
 import type { Render } from '../scene/render';
 import type { MaterialOptions } from '../scene/resources';
@@ -216,11 +217,11 @@ export class DebugChannel {
 	}
 
 	private async stats(): Promise<FrameStats> {
-		const deadline = performance.now() + 2000;
+		const deadline = hostNow() + 2000;
 		for (;;) {
 			const stats = this.host.debug.frameStats();
-			if (stats.frames > 0 || performance.now() >= deadline) return stats;
-			await new Promise((resolve) => setTimeout(resolve, 50));
+			if (stats.frames > 0 || hostNow() >= deadline) return stats;
+			await new Promise<void>((resolve) => setTimeout(() => resolve(), 50));
 		}
 	}
 

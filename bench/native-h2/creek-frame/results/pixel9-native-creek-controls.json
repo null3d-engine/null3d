@@ -1,0 +1,106 @@
+{
+	"command": "node bench/native-h2/creek-frame/web/reference-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-native-creek.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-native-creek-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call.json --pinned-record target/ws2/records/creek-pinned --draw-line 4649 --label the Pixel 9 Creek picture --out bench/native-h2/creek-frame/results/pixel9-native-creek-controls.json",
+	"limits": {
+		"kind": "one-machine",
+		"threshold": 0.1,
+		"whole": {
+			"share": 0.001,
+			"mean": 1
+		},
+		"tile": {
+			"size": 32,
+			"share": 0.01,
+			"mean": 1
+		},
+		"blankPictures": "refused"
+	},
+	"reference": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png",
+	"picture": "bench/native-h2/creek-frame/results/pixel9-native-creek.png",
+	"later": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png",
+	"invalidGpuCallResult": "bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call.json",
+	"invalidGpuCallLog": "bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call-log.txt",
+	"right": true,
+	"controls": {
+		"referenceItself": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"namedPicture": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+		},
+		"black": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"blackVersusBlack": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"redBlueSwap": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 9.041% of pixels differ, and at most 0.100% may; a mean of 12.37 levels, and at most 1.00; 500 tiles past their limits, the worst at 352,224 with 94.141% of pixels and a mean of 74.97"
+		},
+		"onePixelShift": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 2.506% of pixels differ, and at most 0.100% may; a mean of 4.87 levels, and at most 1.00; 399 tiles past their limits, the worst at 704,64 with 34.277% of pixels and a mean of 27.64"
+		},
+		"frameOneStepLater": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 38 tiles past their limits, the worst at 672,448 with 4.199% of pixels and a mean of 4.51"
+		},
+		"smallestDrawRemoved": {
+			"line": 4649,
+			"call": "drawIndexedIndirect",
+			"pass": 181,
+			"pixelsChanged": 243,
+			"pastThreshold": 120,
+			"maxDifference": 93,
+			"drawsTableVerdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.49",
+			"record": "target/ws2/records/creek-pinned",
+			"reference": "target/ws2/records/creek-pinned/web.png",
+			"validationErrors": 0,
+			"counts": "calls: DIFFERENT",
+			"stopped": null,
+			"picture": {
+				"passed": false,
+				"text": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.49"
+			},
+			"right": true,
+			"text": "calls: DIFFERENT"
+		},
+		"invalidGpuCall": {
+			"file": "bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call.json",
+			"log": "bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call-log.txt",
+			"runRecord": "bench/native-h2/creek-frame/results/pixel9-native-creek-run.json",
+			"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://cccf02d050fa751f1616c681f9b334d48fd53ae4 --demo creek --device Google Pixel 9 --invalid-call --accepted-run bench/native-h2/creek-frame/results/pixel9-native-creek-run.json --out bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call.png --run bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call.json --log bench/native-h2/creek-frame/results/pixel9-native-creek-invalid-call-log.txt",
+			"validationErrors": 1,
+			"detected": true,
+			"errorName": "GPUValidationError",
+			"controlOk": true,
+			"pictureUnchanged": true,
+			"pictureSha256": "1a9a5029823c88fef3f36138163c75abe8c446d88896277f68934e64ea85c5c9",
+			"pictureRgbaSha256": "89850bac281c6cb9f2ed68a631e6a35021ab60d115ce91abd6bf409613684e58",
+			"recordedPngSha256": "1a9a5029823c88fef3f36138163c75abe8c446d88896277f68934e64ea85c5c9",
+			"recordedRgbaSha256": "89850bac281c6cb9f2ed68a631e6a35021ab60d115ce91abd6bf409613684e58",
+			"referenceSha256": "4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149",
+			"recordedReferenceSha256": "4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149",
+			"right": true,
+			"text": "1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true"
+		}
+	}
+}

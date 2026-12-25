@@ -86,6 +86,6 @@ Options rejected:
 
 ## Consequences
 
-- `crates/null3d-wasm/src/heap.rs` records the heap's end and keeps the spare pages, and its `refresh_view` brings a thread up to date. The function `JobConfig::refresh_memory` in `crates/null3d-core/src/jobs.rs` runs it on the job workers and after each loop. A job system test checks where the hook runs.
+- `crates/null3d-engine/src/heap.rs` records the heap's end and keeps the spare pages, and its `refresh_view` brings a thread up to date. The function `JobConfig::refresh_memory` in `crates/null3d-core/src/jobs.rs` runs it on the job workers and after each loop. A job system test checks where the hook runs.
 - [Browser faults](../implementation-notes.md#browser-faults) describes the fault, and the iPhone 17 Safari folder of [tested devices](../tested-devices.md) lists it as a known issue.
 - To remove it: wait until the minimum Safari ([D-64](D-64-minimum-browsers.md)) reaches the first release with WebKit change 304204. Then delete the spare pages, the recorded end, `refresh_view` and the job system's hook. Safari 26.5 and 26.6 have the change. Safari 26.3 and 26.4 are not measured.

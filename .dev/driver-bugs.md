@@ -375,6 +375,20 @@ The GPU check found no change in the frame time of scenes S4 and S6.
 
 To report: Qualcomm, through Chromium's issue tracker (component Internals>GPU>Dawn), with the first-draw page.
 
+## Arm drivers before r52p0: a render pass can draw with the settings of an earlier one
+
+Status: known to Dawn, and to Arm for its drivers from r49p1. By their texts; we have not seen a wrong picture from it.
+
+- Device and driver: Arm's own Vulkan drivers before r52p0, by Dawn's rule. Dawn's authors reproduced it on a Pixel Fold (Mali-G710, driver v1.r47p0-01eac0).
+- Arm's list of errata, version 5.0, describes it under 3786926. It names drivers r49p1 to r49p2 and r50p0 to r51p0, with the repair in r49p3 and r52p0. It does not name the older drivers that Dawn's rule takes in.
+- Where the call is in use: Chrome 152 on a Pixel 8 (Mali-G715, r43p0) and on a Galaxy Tab S11 (Mali-G925, r49p1), by the list of Dawn toggles on `chrome://gpu`. A Pixel 7 (Mali-G710, r36p0) does not use it, because its driver does not offer `VK_KHR_dynamic_rendering`.
+
+What happens: with `VK_KHR_dynamic_rendering` the driver keeps what it worked out for a render pass under the handles of the pass's texture views. After a view is destroyed, a new view can take the same handle, and the driver then reads the old settings. Dawn saw wrong mip levels, layers, depth and copies. Arm also names a lost GPU (`DEVICE_LOST`) as a result.
+
+Dawn's repair is commit [148bd0fb2f](https://dawn.googlesource.com/dawn/+/148bd0fb2f). It uses the older, fixed render passes on these drivers, which is also the way round that Arm gives. We read the source of Dawn's branches for Chrome 152, 158, 159, 160 and 161, and ran nothing. The commit is in the branch for 161 alone. [Chromium Dash](https://chromiumdash.appspot.com/) gives 161.0.8199.0 as the first version that holds it.
+
+Workaround in the native host: it holds Dawn 158.1.0, so it follows the same rule itself, as a precaution. It asks the first adapter for its maker and its driver's version. Where the rule says so, it asks for another adapter with the toggle `vulkan_use_dynamic_rendering` off, and writes a line to the log (`native/host/webgpu/webgpu_bridge.cpp`). It has not run on a phone yet. Remove this code when the host takes a Dawn that holds the commit. The web version has no workaround. By the sources above, Chrome 152 to 160 can meet the fault on such a phone. But nobody has seen it on the web with null3D.
+
 ## Firefox: freeing a moved MessagePort's old object drops the unread messages that its new owner sent
 
 Status: not reported yet.
@@ -426,3 +440,23 @@ Smallest known case: a WGSL fragment entry point that returns `@builtin(frag_dep
 Workaround in the engine: the WebGPU build of the depth copy returns a structure of its depth and a `@location(0) vec4f` that the target's zero write mask never writes. The WebGL2 build keeps its depth-only return, as GLSL needs no such output.
 
 To report: WebKit's Bugzilla, with `parseFragmentReturnType` and the swapped arguments of the message in `RenderPipeline.mm`.
+
+## Xclipse 940: a linear mip filter blends two levels over a twelfth of the way between them
+
+Status: not reported yet.
+
+- Device: Samsung Galaxy S24, Samsung Xclipse 940 (`rdna-3`), Android 16, in BrowserStack's device cloud. No other Xclipse was tried.
+- Driver: Samsung Proprietary driver 24.0.545, git hash `1fc295b0d2`.
+- App: the native app, through Dawn's Vulkan backend.
+- Browser: Chrome 152 on WebGL2, which ANGLE draws with the same driver on Vulkan 1.3.279. Chrome's own WebGPU was not tried.
+- Seen in: the recorded Creek frame at Low, where leaves and bark differ from the Pixel 9's picture, and a plain floor of stone tiles, where a line shows at each change of level.
+
+What happens: a sampler whose mip filter is linear should blend two levels evenly all the way from one to the next. This driver draws the nearer level alone until 0.458 of the way and the farther level alone from 0.542. Between the two it blends with a slope 12 times as steep. It rounds the level to 1/256 and takes `12 x (part - 0.5) + 0.5` as the share of the farther level. That model fits the probe's rows at a named level to within 0.002.
+
+What it covers: 8-bit, half-float, ETC2 and ASTC textures, and 2D arrays and cubes. It also covers a level that the shader names and one that the derivatives give. A higher anisotropy, a level bias, a clamp on the levels, a nearest filter for texels, a plain 2D view and a texture that can be drawn into all leave it in place. A level that is read alone is right. The Pixel 9 (Mali) and a Mac with an Apple GPU blend the same rows evenly at anisotropy 1.
+
+Smallest known case: `bench/native-h2/creek-frame/web/level-probe-webgl2.mjs` for a browser and `level-probe.mjs` beside it for the app. Each level of a texture is black or white in turn, so a pixel's brightness is the share of a level. The figures are in `mip-blend-2-galaxys24.json` and `mip-blend-2-galaxys24-webgl2.json` under `bench/native-h2/creek-frame/results/`.
+
+Workaround in the engine: none yet. The way that works on the phone in test shaders is to read the two whole levels and mix them. One read at a level that is moved into the driver's own ramp gives 23 shades between two levels, and it goes wrong where the sampler has anisotropy. [The probe's note](../bench/native-h2/notes/h2-mip-blend-probe.md) holds the pictures and the cost.
+
+To report: Samsung, with the probe. Chromium's issue tracker can take the WebGL2 case, because ANGLE can work around a driver.

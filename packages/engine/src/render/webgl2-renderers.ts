@@ -9,12 +9,14 @@ import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
 import { leaveOutOf } from '../gpu/webgl2/programs';
+import { createAbortController } from '../host/services/network';
+import { now as hostNow } from '../host/services/timers';
 import type { CoreDevice } from '../page/limits';
 import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
-import { contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
+import { contextLoss, type GpuErrorReport, GpuReports, type LossReport, refusalText } from './loss';
 import {
 	type FrameInput,
 	linearToSrgb,
@@ -65,8 +67,8 @@ class WebGL2Renderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent = false;
 	readonly completions: FenceCompletion | undefined;
-	private readonly release = new AbortController();
-	readonly lost: Promise<string>;
+	private readonly release = createAbortController();
+	readonly lost: Promise<LossReport>;
 
 	constructor(
 		readonly canvas: RenderCanvas,
@@ -104,10 +106,10 @@ class WebGL2Renderer implements Renderer {
 	readonly firstFramePipelines = 0;
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
-		const start = performance.now();
+		const start = hostNow();
 		this.clear(input.background);
 		this.completions?.afterSubmit(input.frame);
-		record.addPhase(Phase.Replay, performance.now() - start);
+		record.addPhase(Phase.Replay, hostNow() - start);
 	}
 
 	async capture(input: FrameInput): Promise<{
@@ -147,13 +149,13 @@ class WebGL2Renderer implements Renderer {
 class WebGL2SceneRenderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent: boolean;
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	readonly completions: FenceCompletion | undefined;
 	/** GPU time per frame, where the context has timer queries and the page measures. */
 	private readonly timer: WebGL2GpuTimer | undefined;
 	private readonly backend: WebGL2Backend;
 	private readonly frames: FrameReplay;
-	private readonly release = new AbortController();
+	private readonly release = createAbortController();
 	/** The control block's slots, where a development build reports the compile state of this path. */
 	private readonly slots: Int32Array;
 
@@ -262,7 +264,7 @@ class WebGL2SceneRenderer implements Renderer {
 	 * nothing more, and the loss's recovery follows.
 	 */
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
-		const start = performance.now();
+		const start = hostNow();
 		try {
 			this.timer?.beginFrame(input.frame);
 			// A load-only frame creates and uploads its resources but runs none of its draws.
@@ -272,7 +274,7 @@ class WebGL2SceneRenderer implements Renderer {
 			this.lostDuring(error);
 		}
 		this.completions?.afterSubmit(input.frame);
-		record.addPhase(Phase.Replay, performance.now() - start);
+		record.addPhase(Phase.Replay, hostNow() - start);
 		recordCounts(record, this.backend, this.frames);
 	}
 

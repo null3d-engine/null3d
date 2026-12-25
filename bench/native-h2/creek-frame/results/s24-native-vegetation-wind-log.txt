@@ -1,0 +1,385 @@
+12-18 12:00:02.111 I/nativehost.live(11097): Using CollectorTypeCMC GC.
+12-18 12:00:02.115 D/nativeloader(11097): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-18 12:00:02.117 D/ActivityThread(11097): setConscryptValidator
+12-18 12:00:02.117 D/ActivityThread(11097): setConscryptValidator - put
+12-18 12:00:02.132 D/nativeloader(11097): Configuring clns-9 for other apk /data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/lib/arm64:/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.nativehost.live
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): Currently set values for:
+12-18 12:00:02.137 V/GraphicsEnvironment(11097):   angle_gl_driver_selection_pkgs=[]
+12-18 12:00:02.137 V/GraphicsEnvironment(11097):   angle_gl_driver_selection_values=[]
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): dev.null3d.nativehost.live is not listed in per-application setting
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): ANGLE allowlist from config:
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): dev.null3d.nativehost.live is not listed in ANGLE allowlist or settings, returning default
+12-18 12:00:02.138 V/GraphicsEnvironment(11097): App is not on the allowlist for updatable production driver.
+12-18 12:00:02.163 D/ActivityThread(11097): dev.null3d.nativehost.live will use render engine as VK
+12-18 12:00:02.163 D/HWUI    (11097): HWUI - treat SMPTE_170M as sRGB
+12-18 12:00:02.165 I/DisplayManager(11097): Choreographer implicitly registered for the refresh rate.
+12-18 12:00:02.165 D/HWUI    (11097): CacheManager constructor. deviceInfo=(1080, 1920)
+12-18 12:00:02.165 D/vulkan  (11097): searching for layers in '/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/lib/arm64'
+12-18 12:00:02.166 D/vulkan  (11097): searching for layers in '/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk!/lib/arm64-v8a'
+12-18 12:00:02.166 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.166 V/XGL     (11097): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:00:02.166 V/XGL     (11097): SUMD version revision number   = 1fc295b0d2
+12-18 12:00:02.166 V/XGL     (11097): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:00:02.166 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.166 V/XGL     (11097): Entering: Create
+12-18 12:00:02.174 E/ashmem  (11097): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-18 12:00:02.178 V/XGL     (11097): Exiting: Create
+12-18 12:00:02.186 D/CompatChangeReporter(11097): Compat change id reported: 377864165; UID 10919; state: ENABLED
+12-18 12:00:02.187 D/DesktopModeFlags(11097): Toggle override initialized to: OVERRIDE_UNSET
+12-18 12:00:02.188 I/DecorView(11097): setWindowBackground: isPopOver=false color=ff303030 d=android.graphics.drawable.ColorDrawable@3fdef1b
+12-18 12:00:02.189 I/Null3DCreek(11097): NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-18 12:00:02.189 I/Null3DCreek(11097): NULL3D_CREEK_START
+12-18 12:00:02.195 D/ViewRootImpl(11097): desktopMode is false
+12-18 12:00:02.196 I/ViewRootImpl(11097): dVRR is disabled
+12-18 12:00:02.197 D/HardwareRenderer(11097): onDisplayChanged. displayId=0 current wxh=1080x2340 mLargest wxh=0x0
+12-18 12:00:02.197 D/HardwareRenderer(11097): Set largestWidth and largestHeight as logical resolution. (1080x2340)
+12-18 12:00:02.197 D/HWUI    (11097): setMaxSurfaceArea requested wxh=(1080,2340) requestedSurfaceArea(2527200) mMaxSurfaceArea(2073600)
+12-18 12:00:02.197 D/NativeCustomFrequencyManager(11097): [NativeCFMS] BpCustomFrequencyManager::BpCustomFrequencyManager()
+12-18 12:00:02.199 I/nativehost.live(11097): [HIDL_FETCH_IMapper] android.hardware.graphics.mapper@4.0: Loaded Mapper successfully.
+12-18 12:00:02.202 D/InputTransport(11097): Input channel constructed: 'c51f931', fd=111
+12-18 12:00:02.202 I/InsetsController(11097): onStateChanged: host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {86390000 mType=statusBars mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {86390005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {86390006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {4ac20001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {4ac20004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {4ac20005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {4ac20006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {4ac20024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-18 12:00:02.203 I/VRI[CreekActivity]@9a066d0(11097): synced displayState. AttachInfo displayState=2
+12-18 12:00:02.204 I/VRI[CreekActivity]@9a066d0(11097): setView = com.android.internal.policy.DecorView@5ed1ffc IsHRR=false mFlingFrameRateChange=0 TM=true
+12-18 12:00:02.204 I/IDS_TAG (11097): Starting IDS observe window
+12-18 12:00:02.204 I/IDS_TAG (11097): Getting Shared Preference for android.app.Application@68f4346 uid = 10919
+12-18 12:00:02.206 I/IDS_TAG (11097): App android.app.Application@68f4346 has not finished training
+12-18 12:00:02.206 D/HWUI    (11097): HWUI - treat SMPTE_170M as sRGB
+12-18 12:00:02.206 I/IDS_TAG (11097): Closing IDS observe window
+12-18 12:00:02.206 I/IDS_TAG (11097): Getting Shared Preference for android.app.Application@68f4346 uid = 10919
+12-18 12:00:02.206 I/IDS_TAG (11097): IDS count updated to 1 for android.app.Application@68f4346
+12-18 12:00:02.208 I/SV[92034464 CreekActivity](11097): onWindowVisibilityChanged(0) true dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......I. 0,0-0,0} of VRI[CreekActivity]@9a066d0
+12-18 12:00:02.208 D/SurfaceView(11097): 92034464 updateSurface: has no frame
+12-18 12:00:02.212 I/BLASTBufferQueue_Java(11097): new BLASTBufferQueue, mName= VRI[CreekActivity]@9a066d0 mNativeObject= 0xb4000070b40c3890 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3585 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 android.view.Choreographer.doCallbacks:1367 android.view.Choreographer.doFrame:1292 android.view.Choreographer$FrameDisplayEventReceiver.run:1870
+12-18 12:00:02.212 I/BLASTBufferQueue_Java(11097): update, w= 1080 h= 2340 mName = VRI[CreekActivity]@9a066d0 mNativeObject= 0xb4000070b40c3890 sc.mNativeObject= 0xb40000713403a2d0 format= -3 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3590 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901
+12-18 12:00:02.212 I/VRI[CreekActivity]@9a066d0(11097): Relayout returned: old=(0,0,1080,2340) new=(0,0,1080,2340) relayoutAsync=false req=(1080,2340)0 dur=3 res=0x3 s={true 0xb4000071b40508f0} ch=true seqId=0
+12-18 12:00:02.213 I/VRI[CreekActivity]@9a066d0(11097): performConfigurationChange setNightDimText nightDimLevel=0
+12-18 12:00:02.214 D/VRI[CreekActivity]@9a066d0(11097): mThreadedRenderer.initialize() mSurface={isValid=true 0xb4000071b40508f0} hwInitialized=true
+12-18 12:00:02.214 D/SurfaceView(11097): 92034464 updateSurface: has no frame
+12-18 12:00:02.214 I/SV[92034464 CreekActivity](11097): windowStopped(false) true dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......ID 0,0-960,540} of VRI[CreekActivity]@9a066d0
+12-18 12:00:02.214 D/SurfaceView(11097): 92034464 updateSurface: has no frame
+12-18 12:00:02.215 D/VRI[CreekActivity]@9a066d0(11097): reportNextDraw android.view.ViewRootImpl.performTraversals:5443 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910
+12-18 12:00:02.215 I/SurfaceView(11097): 92034464 Changes: creating=true format=true size=true visible=true alpha=false hint=false left=true top=true z=false attached=true lifecycleStrategy=false
+12-18 12:00:02.216 I/BLASTBufferQueue_Java(11097): new BLASTBufferQueue, mName= 57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb4000070b40c78d0 caller= android.view.SurfaceView.createBlastSurfaceControls:1781 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 android.view.ViewRootImpl.performTraversals:5448 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901
+12-18 12:00:02.216 I/BLASTBufferQueue_Java(11097): update, w= 960 h= 540 mName = 57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb4000070b40c78d0 sc.mNativeObject= 0xb40000713403b710 format= 1 caller= android.view.SurfaceView.createBlastSurfaceControls:1782 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 Cur surface: Surface(name=null mNativeObject=0)/@0x1432400
+12-18 12:00:02.216 D/SurfaceComposerClient(11097): setCornerRadius ## 57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#56245 cornerRadius=0.000000
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): pST: sr = Rect(0, 0 - 960, 540) sw = 960 sh = 540
+12-18 12:00:02.216 D/SurfaceView(11097): 92034464 performSurfaceTransaction RenderWorker position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): updateSurface: mVisible = true mSurface.isValid() = true
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): updateSurface: mSurfaceCreated = false surfaceChanged = true visibleChanged = true
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 visibleChanged -- surfaceCreated
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): surfaceCreated 1 #8 dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......ID 0,0-960,540}
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 surfaceChanged -- format=1 w=960 h=540
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): surfaceChanged (960,540) 1 #8 dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......ID 0,0-960,540}
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 surfaceRedrawNeeded
+12-18 12:00:02.217 I/SurfaceView(11097): 92034464 finishedDrawing
+12-18 12:00:02.217 V/SurfaceView(11097): Layout: x=0 y=0 w=960 h=540, frame=Rect(0, 0 - 960, 540)
+12-18 12:00:02.217 D/VRI[CreekActivity]@9a066d0(11097): Setup new sync=wmsSync-VRI[CreekActivity]@9a066d0#1
+12-18 12:00:02.217 I/VRI[CreekActivity]@9a066d0(11097): Creating new active sync group VRI[CreekActivity]@9a066d0#2
+12-18 12:00:02.217 D/VRI[CreekActivity]@9a066d0(11097): registerCallbacksForSync syncBuffer=false
+12-18 12:00:02.218 D/SurfaceView(11097): 92034464 updateSurfacePosition RenderWorker, frameNr = 1, position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:00:02.218 I/SV[92034464 CreekActivity](11097): uSP: rtp = Rect(0, 0 - 960, 540) rtsw = 960 rtsh = 540
+12-18 12:00:02.219 I/SV[92034464 CreekActivity](11097): onSSPAndSRT: pl = 0 pt = 0 sx = 1.0 sy = 1.0
+12-18 12:00:02.219 I/SV[92034464 CreekActivity](11097): aOrMT: VRI[CreekActivity]@9a066d0 t = android.view.SurfaceControl$Transaction@ca2af5 fN = 1 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 android.graphics.RenderNode$CompositePositionUpdateListener.positionChanged:401
+12-18 12:00:02.219 I/VRI[CreekActivity]@9a066d0(11097): mWNT: t=0xb4000071c4061e10 mBlastBufferQueue=0xb4000070b40c3890 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.SurfaceView.applyOrMergeTransaction:1863 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932
+12-18 12:00:02.219 D/VRI[CreekActivity]@9a066d0(11097): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-18 12:00:02.219 I/VRI[CreekActivity]@9a066d0(11097): mWNT: t=0xb4000071c4063310 mBlastBufferQueue=0xb4000070b40c3890 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:15441 android.view.ThreadedRenderer$1.onFrameDraw:718 <bottom of call stack>
+12-18 12:00:02.219 I/VRI[CreekActivity]@9a066d0(11097): Setting up sync and frameCommitCallback
+12-18 12:00:02.224 I/GSC     (11097): SID[0] : 3fbab2d0b9a11634, Kind: 1, time : 1.373 ms
+12-18 12:00:02.229 I/GSC     (11097): SID[1] : 9fb7104710fc7e74, Kind: 0, time : 4.492 ms
+12-18 12:00:02.230 I/GSC     (11097): SID[2] : fe6ff4e467193f9c, Kind: 1, time : 0.778 ms
+12-18 12:00:02.232 I/GSC     (11097): SID[3] : 9fb7104710fc7e74, Kind: 0, time : 1.667 ms
+12-18 12:00:02.233 I/BLASTBufferQueue(11097): [VRI[CreekActivity]@9a066d0#0](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:00:02.233 I/VRI[CreekActivity]@9a066d0(11097): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-18 12:00:02.233 D/HWUI    (11097): CFMS:: SetUp Pid : 11097    Tid : 11121
+12-18 12:00:02.234 D/VRI[CreekActivity]@9a066d0(11097): reportDrawFinished seqId=0
+12-18 12:00:02.272 I/InsetsSourceConsumer(11097): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:00:02.272 I/InsetsSourceConsumer(11097): applyRequestedVisibilityToControl: visible=true, type=statusBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:00:02.310 D/VRI[CreekActivity]@9a066d0(11097): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb4000071b40508f0}
+12-18 12:00:02.311 D/InputMethodManagerUtils(11097): startInputInner - Id : 0
+12-18 12:00:02.311 I/InputMethodManager(11097): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:00:02.314 I/InputMethodManager(11097): handleMessage: setImeVisibility visible=false
+12-18 12:00:02.314 D/InsetsController(11097): hide(ime(), fromIme=false)
+12-18 12:00:02.315 I/ImeTracker(11097): dev.null3d.nativehost.live:45670497: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-18 12:00:02.315 D/InputTransport(11097): Input channel constructed: 'ClientS', fd=123
+12-18 12:00:02.462 I/nativehost.live(11097): Compiler allocated 5101KB to compile void android.view.ViewRootImpl.performTraversals()
+12-18 12:00:02.644 D/nativeloader(11097): Load /data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk!/lib/arm64-v8a/libnative_host.so using class loader ns clns-9 (caller=/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk): ok
+12-18 12:00:02.665 I/Null3DCreek(11097): NULL3D_CREEK_REPLAY native
+12-18 12:00:02.669 D/InputMethodManagerUtils(11097): startInputInner - Id : 0
+12-18 12:00:02.669 I/InputMethodManager(11097): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:00:02.669 I/nativehost.live(11097): Explicit concurrent mark compact GC freed 2137KB AllocSpace bytes, 2(104KB) LOS objects, 90% free, 2600KB/26MB, paused 589us,995us total 10.103ms
+12-18 12:00:02.681 D/InputTransport(11097): Input channel constructed: 'ClientS', fd=135
+12-18 12:00:02.765 I/null3d  (11097): [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-18 12:00:02.774 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.774 V/XGL     (11097): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:00:02.774 V/XGL     (11097): SUMD version revision number   = 1fc295b0d2
+12-18 12:00:02.774 V/XGL     (11097): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:00:02.774 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.774 V/XGL     (11097): Entering: Create
+12-18 12:00:02.778 V/XGL     (11097): Exiting: Create
+12-18 12:00:02.780 W/Dawn    (11097): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 24 to 16 to fit dynamic offset allocation limit.
+12-18 12:00:02.793 I/GSC     (11097): SID[4] : b68f9250eb98acaa, Kind: 1, time : 0.908 ms
+12-18 12:00:02.796 I/GSC     (11097): SID[5] : 90fe69c75c550b08, Kind: 0, time : 2.900 ms
+12-18 12:00:02.800 I/GSC     (11097): SID[6] : 66cf4fa6ea52fc2f, Kind: 1, time : 0.743 ms
+12-18 12:00:02.811 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS core
+12-18 12:00:02.813 I/nativehost.live(11097): Explicit concurrent mark compact GC freed 308KB AllocSpace bytes, 1(20KB) LOS objects, 90% free, 2556KB/26MB, paused 58us,1.114ms total 8.747ms
+12-18 12:00:02.821 D/InputTransport(11097): Input channel destroyed: 'ClientS', fd=135
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 I/GSC     (11097): SID[7] : c3ab19379cad0dc4, Kind: 1, time : 0.870 ms
+12-18 12:00:02.850 I/GSC     (11097): SID[8] : a0f3fac418a87bee, Kind: 0, time : 1.360 ms
+12-18 12:00:02.861 I/GSC     (11097): SID[9] : b38bdfe6b9c316d0, Kind: 3, time : 3.511 ms
+12-18 12:00:02.864 I/GSC     (11097): SID[10] : 01e054765396c939, Kind: 1, time : 6.076 ms
+12-18 12:00:02.866 I/GSC     (11097): SID[11] : d56930ef89c5f109, Kind: 0, time : 2.616 ms
+12-18 12:00:02.872 I/GSC     (11097): SID[12] : 8afb25dc88447aab, Kind: 1, time : 3.484 ms
+12-18 12:00:02.876 I/GSC     (11097): SID[13] : 3abb914969209ace, Kind: 0, time : 3.539 ms
+12-18 12:00:02.922 I/GSC     (11097): SID[14] : 56183dadaabdd65b, Kind: 1, time : 17.564 ms
+12-18 12:00:02.924 I/GSC     (11097): SID[15] : cc477b329866838f, Kind: 0, time : 1.964 ms
+12-18 12:00:02.942 I/GSC     (11097): SID[16] : bd4dc44290f40b54, Kind: 1, time : 6.679 ms
+12-18 12:00:02.944 I/GSC     (11097): SID[17] : 2c71d15b8e5e88ec, Kind: 1, time : 44.965 ms
+12-18 12:00:02.965 I/GSC     (11097): SID[18] : 377a5c76c9cceb13, Kind: 1, time : 10.150 ms
+12-18 12:00:02.970 I/GSC     (11097): SID[19] : 575cb26fb988496e, Kind: 1, time : 15.573 ms
+12-18 12:00:02.989 I/GSC     (11097): SID[20] : ca298c5facb20344, Kind: 1, time : 7.207 ms
+12-18 12:00:02.994 I/GSC     (11097): SID[21] : 23e26312efef6346, Kind: 1, time : 1.596 ms
+12-18 12:00:02.996 I/GSC     (11097): SID[22] : ea83f27e80c868fc, Kind: 0, time : 1.513 ms
+12-18 12:00:03.001 I/GSC     (11097): SID[23] : a2a3dfd50f24da99, Kind: 1, time : 1.311 ms
+12-18 12:00:03.015 I/GSC     (11097): SID[24] : 37d15d52075917eb, Kind: 1, time : 9.615 ms
+12-18 12:00:03.033 I/GSC     (11097): SID[25] : 3afdafc68c4bfb19, Kind: 1, time : 55.677 ms
+12-18 12:00:04.975 D/io_stats(  625): !@ Read_top(KB): binder:1116_2(1116) 7840 nativehost.live(11097) 1364 kworker/u20:1(32285) 932
+12-18 12:00:05.442 I/null3d  (11097): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:00:05.457 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","group":"first-view"}
+12-18 12:00:05.457 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS sketch
+12-18 12:00:05.483 I/GSC     (11097): SID[26] : fcb97335ba8c3876, Kind: 3, time : 7.205 ms
+12-18 12:00:05.778 I/GSC     (11097): SID[27] : ce52d2c7a6180be4, Kind: 3, time : 282.545 ms
+12-18 12:00:06.151 I/GSC     (11097): SID[28] : 711161ba9bad769e, Kind: 1, time : 579.097 ms
+12-18 12:00:06.158 I/GSC     (11097): SID[29] : 615480a618c24124, Kind: 0, time : 6.648 ms
+12-18 12:00:06.390 I/GSC     (11097): SID[30] : f15ffd160491a601, Kind: 1, time : 531.141 ms
+12-18 12:00:06.462 I/GSC     (11097): SID[31] : 0d34c360fda3fc13, Kind: 0, time : 72.424 ms
+12-18 12:00:06.469 I/GSC     (11097): SID[32] : 145ca340304dd4cb, Kind: 0, time : 79.118 ms
+12-18 12:00:07.108 I/GSC     (11097): SID[33] : 3e5f98171435d991, Kind: 1, time : 559.830 ms
+12-18 12:00:07.177 I/GSC     (11097): SID[34] : 0e0f5d5767fc2fe9, Kind: 0, time : 68.836 ms
+12-18 12:00:07.213 I/GSC     (11097): SID[35] : bb238ebe75bff8f9, Kind: 1, time : 8.700 ms
+12-18 12:00:07.252 I/GSC     (11097): SID[36] : e922340aba095ea9, Kind: 1, time : 715.682 ms
+12-18 12:00:07.284 I/GSC     (11097): SID[37] : 66af369c6b955d8b, Kind: 0, time : 71.567 ms
+12-18 12:00:07.322 I/GSC     (11097): SID[38] : bda78809a9c821f0, Kind: 0, time : 69.468 ms
+12-18 12:00:07.339 I/GSC     (11097): SID[39] : 81be217e31479998, Kind: 1, time : 0.482 ms
+12-18 12:00:07.375 I/GSC     (11097): SID[40] : 9477908656a0952d, Kind: 0, time : 63.604 ms
+12-18 12:00:07.410 I/GSC     (11097): SID[41] : ed1180be4ac00179, Kind: 0, time : 70.891 ms
+12-18 12:00:07.464 I/GSC     (11097): SID[42] : cb79a2b2b973f21d, Kind: 1, time : 74.322 ms
+12-18 12:00:07.510 I/GSC     (11097): SID[43] : 687900714bf90690, Kind: 1, time : 84.442 ms
+12-18 12:00:07.513 I/GSC     (11097): SID[44] : d7f78a979eb604cc, Kind: 1, time : 43.900 ms
+12-18 12:00:07.541 I/GSC     (11097): SID[45] : e84910345cb88621, Kind: 3, time : 20.072 ms
+12-18 12:00:07.544 I/GSC     (11097): SID[46] : ef5cca9051c89f67, Kind: 1, time : 1.148 ms
+12-18 12:00:07.588 I/GSC     (11097): SID[47] : 4a825f6cc5d5460b, Kind: 1, time : 61.430 ms
+12-18 12:00:07.595 I/GSC     (11097): SID[48] : 2416888a7fb649e6, Kind: 0, time : 6.985 ms
+12-18 12:00:07.668 I/GSC     (11097): SID[49] : ec65a1705ec18f21, Kind: 3, time : 25.988 ms
+12-18 12:00:07.734 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS first-frame {"done":17,"total":17,"unit":"pipelines"}
+12-18 12:00:07.778 I/null3d  (11097): [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false}}
+12-18 12:00:07.778 I/null3d  (11097): [info] NULL3D_CREEK_FIRST_FRAME
+12-18 12:00:07.779 I/BLASTBufferQueue(11097): [57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#1](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:00:08.279 I/null3d  (11097): [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:00:08.280 I/Null3DCreek(11097): NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-18 12:00:08.280 I/Null3DCreek(11097): NULL3D_CREEK_BOOT_SCRIPT_OK
+12-18 12:00:08.293 I/null3d  (11097): [info] NULL3D_CREEK_HOLD {"hold":1,"time":1,"frame":61,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:00:08.294 I/Null3DCreek(11097): NULL3D_CREEK_FRAME_OK width=960 height=540
+12-18 12:00:08.295 I/Null3DCreek(11097): NULL3D_CREEK_SCENE_OK
+12-18 12:00:08.314 I/GSC     (11097): SID[50] : 965834a03a3ac491, Kind: 1, time : 12.970 ms
+12-18 12:00:08.314 I/nativehost.live(11097): NativeAlloc concurrent mark compact GC freed 292KB AllocSpace bytes, 1(20KB) LOS objects, 90% free, 2532KB/26MB, paused 159us,7.756ms total 17.617ms
+12-18 12:00:08.317 I/GSC     (11097): SID[51] : 69779fb88c2bd948, Kind: 0, time : 2.949 ms
+12-18 12:00:08.485 I/Null3DCreek(11097): NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102","pngSha256":"cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54","colors":122679}
+12-18 12:00:08.977 D/io_stats(  625): !@ Read_top(KB): nativehost.live(11097) 2172 system_server(1231) 400 kworker/u20:2(9059) 148
+
+12-18 12:00:02.111 I/nativehost.live(11097): Using CollectorTypeCMC GC.
+12-18 12:00:02.115 D/nativeloader(11097): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-18 12:00:02.117 D/ActivityThread(11097): setConscryptValidator
+12-18 12:00:02.117 D/ActivityThread(11097): setConscryptValidator - put
+12-18 12:00:02.132 D/nativeloader(11097): Configuring clns-9 for other apk /data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/lib/arm64:/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.nativehost.live
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): Currently set values for:
+12-18 12:00:02.137 V/GraphicsEnvironment(11097):   angle_gl_driver_selection_pkgs=[]
+12-18 12:00:02.137 V/GraphicsEnvironment(11097):   angle_gl_driver_selection_values=[]
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): dev.null3d.nativehost.live is not listed in per-application setting
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): ANGLE allowlist from config: 
+12-18 12:00:02.137 V/GraphicsEnvironment(11097): dev.null3d.nativehost.live is not listed in ANGLE allowlist or settings, returning default
+12-18 12:00:02.138 V/GraphicsEnvironment(11097): App is not on the allowlist for updatable production driver.
+12-18 12:00:02.163 D/ActivityThread(11097): dev.null3d.nativehost.live will use render engine as VK
+12-18 12:00:02.163 D/HWUI    (11097): HWUI - treat SMPTE_170M as sRGB
+12-18 12:00:02.165 I/DisplayManager(11097): Choreographer implicitly registered for the refresh rate.
+12-18 12:00:02.165 D/HWUI    (11097): CacheManager constructor. deviceInfo=(1080, 1920)
+12-18 12:00:02.165 D/vulkan  (11097): searching for layers in '/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/lib/arm64'
+12-18 12:00:02.166 D/vulkan  (11097): searching for layers in '/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk!/lib/arm64-v8a'
+12-18 12:00:02.166 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.166 V/XGL     (11097): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:00:02.166 V/XGL     (11097): SUMD version revision number   = 1fc295b0d2
+12-18 12:00:02.166 V/XGL     (11097): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:00:02.166 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.166 V/XGL     (11097): Entering: Create
+12-18 12:00:02.174 E/ashmem  (11097): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-18 12:00:02.178 V/XGL     (11097): Exiting: Create
+12-18 12:00:02.186 D/CompatChangeReporter(11097): Compat change id reported: 377864165; UID 10919; state: ENABLED
+12-18 12:00:02.187 D/DesktopModeFlags(11097): Toggle override initialized to: OVERRIDE_UNSET
+12-18 12:00:02.188 I/DecorView(11097): setWindowBackground: isPopOver=false color=ff303030 d=android.graphics.drawable.ColorDrawable@3fdef1b
+12-18 12:00:02.189 I/Null3DCreek(11097): NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-18 12:00:02.189 I/Null3DCreek(11097): NULL3D_CREEK_START
+12-18 12:00:02.195 D/ViewRootImpl(11097): desktopMode is false
+12-18 12:00:02.196 I/ViewRootImpl(11097): dVRR is disabled
+12-18 12:00:02.197 D/HardwareRenderer(11097): onDisplayChanged. displayId=0 current wxh=1080x2340 mLargest wxh=0x0
+12-18 12:00:02.197 D/HardwareRenderer(11097): Set largestWidth and largestHeight as logical resolution. (1080x2340)
+12-18 12:00:02.197 D/HWUI    (11097): setMaxSurfaceArea requested wxh=(1080,2340) requestedSurfaceArea(2527200) mMaxSurfaceArea(2073600)
+12-18 12:00:02.197 D/NativeCustomFrequencyManager(11097): [NativeCFMS] BpCustomFrequencyManager::BpCustomFrequencyManager()
+12-18 12:00:02.199 I/nativehost.live(11097): [HIDL_FETCH_IMapper] android.hardware.graphics.mapper@4.0: Loaded Mapper successfully.
+12-18 12:00:02.202 D/InputTransport(11097): Input channel constructed: 'c51f931', fd=111
+12-18 12:00:02.202 I/InsetsController(11097): onStateChanged: host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {86390000 mType=statusBars mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {86390005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {86390006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {4ac20001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {4ac20004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {4ac20005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {4ac20006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {4ac20024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-18 12:00:02.203 I/VRI[CreekActivity]@9a066d0(11097): synced displayState. AttachInfo displayState=2
+12-18 12:00:02.204 I/VRI[CreekActivity]@9a066d0(11097): setView = com.android.internal.policy.DecorView@5ed1ffc IsHRR=false mFlingFrameRateChange=0 TM=true
+12-18 12:00:02.204 I/IDS_TAG (11097): Starting IDS observe window
+12-18 12:00:02.204 I/IDS_TAG (11097): Getting Shared Preference for android.app.Application@68f4346 uid = 10919
+12-18 12:00:02.206 I/IDS_TAG (11097): App android.app.Application@68f4346 has not finished training
+12-18 12:00:02.206 D/HWUI    (11097): HWUI - treat SMPTE_170M as sRGB
+12-18 12:00:02.206 I/IDS_TAG (11097): Closing IDS observe window
+12-18 12:00:02.206 I/IDS_TAG (11097): Getting Shared Preference for android.app.Application@68f4346 uid = 10919
+12-18 12:00:02.206 I/IDS_TAG (11097): IDS count updated to 1 for android.app.Application@68f4346
+12-18 12:00:02.208 I/SV[92034464 CreekActivity](11097): onWindowVisibilityChanged(0) true dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......I. 0,0-0,0} of VRI[CreekActivity]@9a066d0
+12-18 12:00:02.208 D/SurfaceView(11097): 92034464 updateSurface: has no frame
+12-18 12:00:02.212 I/BLASTBufferQueue_Java(11097): new BLASTBufferQueue, mName= VRI[CreekActivity]@9a066d0 mNativeObject= 0xb4000070b40c3890 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3585 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 android.view.Choreographer.doCallbacks:1367 android.view.Choreographer.doFrame:1292 android.view.Choreographer$FrameDisplayEventReceiver.run:1870 
+12-18 12:00:02.212 I/BLASTBufferQueue_Java(11097): update, w= 1080 h= 2340 mName = VRI[CreekActivity]@9a066d0 mNativeObject= 0xb4000070b40c3890 sc.mNativeObject= 0xb40000713403a2d0 format= -3 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3590 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-18 12:00:02.212 I/VRI[CreekActivity]@9a066d0(11097): Relayout returned: old=(0,0,1080,2340) new=(0,0,1080,2340) relayoutAsync=false req=(1080,2340)0 dur=3 res=0x3 s={true 0xb4000071b40508f0} ch=true seqId=0
+12-18 12:00:02.213 I/VRI[CreekActivity]@9a066d0(11097): performConfigurationChange setNightDimText nightDimLevel=0
+12-18 12:00:02.214 D/VRI[CreekActivity]@9a066d0(11097): mThreadedRenderer.initialize() mSurface={isValid=true 0xb4000071b40508f0} hwInitialized=true
+12-18 12:00:02.214 D/SurfaceView(11097): 92034464 updateSurface: has no frame
+12-18 12:00:02.214 I/SV[92034464 CreekActivity](11097): windowStopped(false) true dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......ID 0,0-960,540} of VRI[CreekActivity]@9a066d0
+12-18 12:00:02.214 D/SurfaceView(11097): 92034464 updateSurface: has no frame
+12-18 12:00:02.215 D/VRI[CreekActivity]@9a066d0(11097): reportNextDraw android.view.ViewRootImpl.performTraversals:5443 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 
+12-18 12:00:02.215 I/SurfaceView(11097): 92034464 Changes: creating=true format=true size=true visible=true alpha=false hint=false left=true top=true z=false attached=true lifecycleStrategy=false
+12-18 12:00:02.216 I/BLASTBufferQueue_Java(11097): new BLASTBufferQueue, mName= 57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb4000070b40c78d0 caller= android.view.SurfaceView.createBlastSurfaceControls:1781 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 android.view.ViewRootImpl.performTraversals:5448 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-18 12:00:02.216 I/BLASTBufferQueue_Java(11097): update, w= 960 h= 540 mName = 57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0 mNativeObject= 0xb4000070b40c78d0 sc.mNativeObject= 0xb40000713403b710 format= 1 caller= android.view.SurfaceView.createBlastSurfaceControls:1782 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 Cur surface: Surface(name=null mNativeObject=0)/@0x1432400
+12-18 12:00:02.216 D/SurfaceComposerClient(11097): setCornerRadius ## 57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#56245 cornerRadius=0.000000
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): pST: sr = Rect(0, 0 - 960, 540) sw = 960 sh = 540
+12-18 12:00:02.216 D/SurfaceView(11097): 92034464 performSurfaceTransaction RenderWorker position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): updateSurface: mVisible = true mSurface.isValid() = true
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): updateSurface: mSurfaceCreated = false surfaceChanged = true visibleChanged = true
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 visibleChanged -- surfaceCreated
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): surfaceCreated 1 #8 dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......ID 0,0-960,540}
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 surfaceChanged -- format=1 w=960 h=540
+12-18 12:00:02.216 I/SV[92034464 CreekActivity](11097): surfaceChanged (960,540) 1 #8 dev.null3d.nativehost.SceneSurfaceView{57c55a0 VFE...... ......ID 0,0-960,540}
+12-18 12:00:02.216 I/SurfaceView(11097): 92034464 surfaceRedrawNeeded
+12-18 12:00:02.217 I/SurfaceView(11097): 92034464 finishedDrawing
+12-18 12:00:02.217 V/SurfaceView(11097): Layout: x=0 y=0 w=960 h=540, frame=Rect(0, 0 - 960, 540)
+12-18 12:00:02.217 D/VRI[CreekActivity]@9a066d0(11097): Setup new sync=wmsSync-VRI[CreekActivity]@9a066d0#1
+12-18 12:00:02.217 I/VRI[CreekActivity]@9a066d0(11097): Creating new active sync group VRI[CreekActivity]@9a066d0#2
+12-18 12:00:02.217 D/VRI[CreekActivity]@9a066d0(11097): registerCallbacksForSync syncBuffer=false
+12-18 12:00:02.218 D/SurfaceView(11097): 92034464 updateSurfacePosition RenderWorker, frameNr = 1, position = [0, 0, 960, 540] surfaceSize = 960x540
+12-18 12:00:02.218 I/SV[92034464 CreekActivity](11097): uSP: rtp = Rect(0, 0 - 960, 540) rtsw = 960 rtsh = 540
+12-18 12:00:02.219 I/SV[92034464 CreekActivity](11097): onSSPAndSRT: pl = 0 pt = 0 sx = 1.0 sy = 1.0
+12-18 12:00:02.219 I/SV[92034464 CreekActivity](11097): aOrMT: VRI[CreekActivity]@9a066d0 t = android.view.SurfaceControl$Transaction@ca2af5 fN = 1 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 android.graphics.RenderNode$CompositePositionUpdateListener.positionChanged:401 
+12-18 12:00:02.219 I/VRI[CreekActivity]@9a066d0(11097): mWNT: t=0xb4000071c4061e10 mBlastBufferQueue=0xb4000070b40c3890 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.SurfaceView.applyOrMergeTransaction:1863 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 
+12-18 12:00:02.219 D/VRI[CreekActivity]@9a066d0(11097): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-18 12:00:02.219 I/VRI[CreekActivity]@9a066d0(11097): mWNT: t=0xb4000071c4063310 mBlastBufferQueue=0xb4000070b40c3890 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:15441 android.view.ThreadedRenderer$1.onFrameDraw:718 <bottom of call stack> 
+12-18 12:00:02.219 I/VRI[CreekActivity]@9a066d0(11097): Setting up sync and frameCommitCallback
+12-18 12:00:02.224 I/GSC     (11097): SID[0] : 3fbab2d0b9a11634, Kind: 1, time : 1.373 ms
+12-18 12:00:02.229 I/GSC     (11097): SID[1] : 9fb7104710fc7e74, Kind: 0, time : 4.492 ms
+12-18 12:00:02.230 I/GSC     (11097): SID[2] : fe6ff4e467193f9c, Kind: 1, time : 0.778 ms
+12-18 12:00:02.232 I/GSC     (11097): SID[3] : 9fb7104710fc7e74, Kind: 0, time : 1.667 ms
+12-18 12:00:02.233 I/BLASTBufferQueue(11097): [VRI[CreekActivity]@9a066d0#0](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:00:02.233 I/VRI[CreekActivity]@9a066d0(11097): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-18 12:00:02.233 D/HWUI    (11097): CFMS:: SetUp Pid : 11097    Tid : 11121
+12-18 12:00:02.234 D/VRI[CreekActivity]@9a066d0(11097): reportDrawFinished seqId=0
+12-18 12:00:02.272 I/InsetsSourceConsumer(11097): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:00:02.272 I/InsetsSourceConsumer(11097): applyRequestedVisibilityToControl: visible=true, type=statusBars, host=dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity
+12-18 12:00:02.310 D/VRI[CreekActivity]@9a066d0(11097): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb4000071b40508f0}
+12-18 12:00:02.311 D/InputMethodManagerUtils(11097): startInputInner - Id : 0
+12-18 12:00:02.311 I/InputMethodManager(11097): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:00:02.314 I/InputMethodManager(11097): handleMessage: setImeVisibility visible=false
+12-18 12:00:02.314 D/InsetsController(11097): hide(ime(), fromIme=false)
+12-18 12:00:02.315 I/ImeTracker(11097): dev.null3d.nativehost.live:45670497: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-18 12:00:02.315 D/InputTransport(11097): Input channel constructed: 'ClientS', fd=123
+12-18 12:00:02.462 I/nativehost.live(11097): Compiler allocated 5101KB to compile void android.view.ViewRootImpl.performTraversals()
+12-18 12:00:02.644 D/nativeloader(11097): Load /data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk!/lib/arm64-v8a/libnative_host.so using class loader ns clns-9 (caller=/data/app/~~aaRpX1myGnpeLDh_Mr-sqA==/dev.null3d.nativehost.live-DUZodXWt6hX9tdYenYfvmw==/base.apk): ok
+12-18 12:00:02.665 I/Null3DCreek(11097): NULL3D_CREEK_REPLAY native
+12-18 12:00:02.669 D/InputMethodManagerUtils(11097): startInputInner - Id : 0
+12-18 12:00:02.669 I/InputMethodManager(11097): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-18 12:00:02.669 I/nativehost.live(11097): Explicit concurrent mark compact GC freed 2137KB AllocSpace bytes, 2(104KB) LOS objects, 90% free, 2600KB/26MB, paused 589us,995us total 10.103ms
+12-18 12:00:02.681 D/InputTransport(11097): Input channel constructed: 'ClientS', fd=135
+12-18 12:00:02.765 I/null3d  (11097): [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-18 12:00:02.774 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.774 V/XGL     (11097): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-18 12:00:02.774 V/XGL     (11097): SUMD version revision number   = 1fc295b0d2
+12-18 12:00:02.774 V/XGL     (11097): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-18 12:00:02.774 V/XGL     (11097): ----------------------------------------------------------------------
+12-18 12:00:02.774 V/XGL     (11097): Entering: Create
+12-18 12:00:02.778 V/XGL     (11097): Exiting: Create
+12-18 12:00:02.780 W/Dawn    (11097): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 24 to 16 to fit dynamic offset allocation limit.
+12-18 12:00:02.793 I/GSC     (11097): SID[4] : b68f9250eb98acaa, Kind: 1, time : 0.908 ms
+12-18 12:00:02.796 I/GSC     (11097): SID[5] : 90fe69c75c550b08, Kind: 0, time : 2.900 ms
+12-18 12:00:02.800 I/GSC     (11097): SID[6] : 66cf4fa6ea52fc2f, Kind: 1, time : 0.743 ms
+12-18 12:00:02.811 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS core
+12-18 12:00:02.813 I/nativehost.live(11097): Explicit concurrent mark compact GC freed 308KB AllocSpace bytes, 1(20KB) LOS objects, 90% free, 2556KB/26MB, paused 58us,1.114ms total 8.747ms
+12-18 12:00:02.821 D/InputTransport(11097): Input channel destroyed: 'ClientS', fd=135
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 D/nativehost.live(11097): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-18 12:00:02.848 I/GSC     (11097): SID[7] : c3ab19379cad0dc4, Kind: 1, time : 0.870 ms
+12-18 12:00:02.850 I/GSC     (11097): SID[8] : a0f3fac418a87bee, Kind: 0, time : 1.360 ms
+12-18 12:00:02.861 I/GSC     (11097): SID[9] : b38bdfe6b9c316d0, Kind: 3, time : 3.511 ms
+12-18 12:00:02.864 I/GSC     (11097): SID[10] : 01e054765396c939, Kind: 1, time : 6.076 ms
+12-18 12:00:02.866 I/GSC     (11097): SID[11] : d56930ef89c5f109, Kind: 0, time : 2.616 ms
+12-18 12:00:02.872 I/GSC     (11097): SID[12] : 8afb25dc88447aab, Kind: 1, time : 3.484 ms
+12-18 12:00:02.876 I/GSC     (11097): SID[13] : 3abb914969209ace, Kind: 0, time : 3.539 ms
+12-18 12:00:02.922 I/GSC     (11097): SID[14] : 56183dadaabdd65b, Kind: 1, time : 17.564 ms
+12-18 12:00:02.924 I/GSC     (11097): SID[15] : cc477b329866838f, Kind: 0, time : 1.964 ms
+12-18 12:00:02.942 I/GSC     (11097): SID[16] : bd4dc44290f40b54, Kind: 1, time : 6.679 ms
+12-18 12:00:02.944 I/GSC     (11097): SID[17] : 2c71d15b8e5e88ec, Kind: 1, time : 44.965 ms
+12-18 12:00:02.965 I/GSC     (11097): SID[18] : 377a5c76c9cceb13, Kind: 1, time : 10.150 ms
+12-18 12:00:02.970 I/GSC     (11097): SID[19] : 575cb26fb988496e, Kind: 1, time : 15.573 ms
+12-18 12:00:02.989 I/GSC     (11097): SID[20] : ca298c5facb20344, Kind: 1, time : 7.207 ms
+12-18 12:00:02.994 I/GSC     (11097): SID[21] : 23e26312efef6346, Kind: 1, time : 1.596 ms
+12-18 12:00:02.996 I/GSC     (11097): SID[22] : ea83f27e80c868fc, Kind: 0, time : 1.513 ms
+12-18 12:00:03.001 I/GSC     (11097): SID[23] : a2a3dfd50f24da99, Kind: 1, time : 1.311 ms
+12-18 12:00:03.015 I/GSC     (11097): SID[24] : 37d15d52075917eb, Kind: 1, time : 9.615 ms
+12-18 12:00:03.033 I/GSC     (11097): SID[25] : 3afdafc68c4bfb19, Kind: 1, time : 55.677 ms
+12-18 12:00:04.975 D/io_stats(  625): !@ Read_top(KB): binder:1116_2(1116) 7840 nativehost.live(11097) 1364 kworker/u20:1(32285) 932
+12-18 12:00:05.442 I/null3d  (11097): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-18 12:00:05.457 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","group":"first-view"}
+12-18 12:00:05.457 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS sketch
+12-18 12:00:05.483 I/GSC     (11097): SID[26] : fcb97335ba8c3876, Kind: 3, time : 7.205 ms
+12-18 12:00:05.778 I/GSC     (11097): SID[27] : ce52d2c7a6180be4, Kind: 3, time : 282.545 ms
+12-18 12:00:06.151 I/GSC     (11097): SID[28] : 711161ba9bad769e, Kind: 1, time : 579.097 ms
+12-18 12:00:06.158 I/GSC     (11097): SID[29] : 615480a618c24124, Kind: 0, time : 6.648 ms
+12-18 12:00:06.390 I/GSC     (11097): SID[30] : f15ffd160491a601, Kind: 1, time : 531.141 ms
+12-18 12:00:06.462 I/GSC     (11097): SID[31] : 0d34c360fda3fc13, Kind: 0, time : 72.424 ms
+12-18 12:00:06.469 I/GSC     (11097): SID[32] : 145ca340304dd4cb, Kind: 0, time : 79.118 ms
+12-18 12:00:07.108 I/GSC     (11097): SID[33] : 3e5f98171435d991, Kind: 1, time : 559.830 ms
+12-18 12:00:07.177 I/GSC     (11097): SID[34] : 0e0f5d5767fc2fe9, Kind: 0, time : 68.836 ms
+12-18 12:00:07.213 I/GSC     (11097): SID[35] : bb238ebe75bff8f9, Kind: 1, time : 8.700 ms
+12-18 12:00:07.252 I/GSC     (11097): SID[36] : e922340aba095ea9, Kind: 1, time : 715.682 ms
+12-18 12:00:07.284 I/GSC     (11097): SID[37] : 66af369c6b955d8b, Kind: 0, time : 71.567 ms
+12-18 12:00:07.322 I/GSC     (11097): SID[38] : bda78809a9c821f0, Kind: 0, time : 69.468 ms
+12-18 12:00:07.339 I/GSC     (11097): SID[39] : 81be217e31479998, Kind: 1, time : 0.482 ms
+12-18 12:00:07.375 I/GSC     (11097): SID[40] : 9477908656a0952d, Kind: 0, time : 63.604 ms
+12-18 12:00:07.410 I/GSC     (11097): SID[41] : ed1180be4ac00179, Kind: 0, time : 70.891 ms
+12-18 12:00:07.464 I/GSC     (11097): SID[42] : cb79a2b2b973f21d, Kind: 1, time : 74.322 ms
+12-18 12:00:07.510 I/GSC     (11097): SID[43] : 687900714bf90690, Kind: 1, time : 84.442 ms
+12-18 12:00:07.513 I/GSC     (11097): SID[44] : d7f78a979eb604cc, Kind: 1, time : 43.900 ms
+12-18 12:00:07.541 I/GSC     (11097): SID[45] : e84910345cb88621, Kind: 3, time : 20.072 ms
+12-18 12:00:07.544 I/GSC     (11097): SID[46] : ef5cca9051c89f67, Kind: 1, time : 1.148 ms
+12-18 12:00:07.588 I/GSC     (11097): SID[47] : 4a825f6cc5d5460b, Kind: 1, time : 61.430 ms
+12-18 12:00:07.595 I/GSC     (11097): SID[48] : 2416888a7fb649e6, Kind: 0, time : 6.985 ms
+12-18 12:00:07.668 I/GSC     (11097): SID[49] : ec65a1705ec18f21, Kind: 3, time : 25.988 ms
+12-18 12:00:07.734 I/null3d  (11097): [info] NULL3D_CREEK_PROGRESS first-frame {"done":17,"total":17,"unit":"pipelines"}
+12-18 12:00:07.778 I/null3d  (11097): [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false}}
+12-18 12:00:07.778 I/null3d  (11097): [info] NULL3D_CREEK_FIRST_FRAME
+12-18 12:00:07.779 I/BLASTBufferQueue(11097): [57c55a0 SurfaceView[dev.null3d.nativehost.live/dev.null3d.nativehost.live.CreekActivity]@0#1](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-18 12:00:08.279 I/null3d  (11097): [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:00:08.280 I/Null3DCreek(11097): NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-18 12:00:08.280 I/Null3DCreek(11097): NULL3D_CREEK_BOOT_SCRIPT_OK
+12-18 12:00:08.293 I/null3d  (11097): [info] NULL3D_CREEK_HOLD {"hold":1,"time":1,"frame":61,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["atomic-vec2u-min-max","bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":2147483648,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":8,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":2147483648,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":8192,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":8192,"maxUniformBufferBindingSize":2147483648,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-18 12:00:08.294 I/Null3DCreek(11097): NULL3D_CREEK_FRAME_OK width=960 height=540
+12-18 12:00:08.295 I/Null3DCreek(11097): NULL3D_CREEK_SCENE_OK
+12-18 12:00:08.314 I/GSC     (11097): SID[50] : 965834a03a3ac491, Kind: 1, time : 12.970 ms
+12-18 12:00:08.314 I/nativehost.live(11097): NativeAlloc concurrent mark compact GC freed 292KB AllocSpace bytes, 1(20KB) LOS objects, 90% free, 2532KB/26MB, paused 159us,7.756ms total 17.617ms
+12-18 12:00:08.317 I/GSC     (11097): SID[51] : 69779fb88c2bd948, Kind: 0, time : 2.949 ms
+12-18 12:00:08.485 I/Null3DCreek(11097): NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102","pngSha256":"cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54","colors":122679}
+12-18 12:00:08.977 D/io_stats(  625): !@ Read_top(KB): nativehost.live(11097) 2172 system_server(1231) 400 kworker/u20:2(9059) 148

@@ -323,8 +323,10 @@ const DOCS = {
 	},
 	E1301: {
 		title: 'No usable GPU path',
-		cause: 'The browser offers neither WebGPU nor WebGL2 for the way the engine was asked to draw.',
-		example: 'E1301: no usable GPU path for ?gpu=webgpu in this browser.',
+		cause:
+			'The browser has no usable graphics device: WebGPU offers no usable adapter and WebGL2 is not available, or the page asked for a GPU path that the browser does not offer.',
+		example:
+			'E1301: no usable graphics device: WebGPU has no usable adapter, and WebGL2 is not available.',
 	},
 	E1302: {
 		title: 'GPU lost',
@@ -572,8 +574,8 @@ const DOCS = {
 	E1425: {
 		title: 'Pointer lock refused',
 		cause:
-			'engine.requestPointerLock() asked the browser to lock the pointer to the canvas, and the browser refused or ended the lock before it began. Browsers lock the pointer only right after the user clicks or presses a key. They never lock it on phones or in some frames, and they refuse for a moment after the user pressed Esc.',
-		example: 'E1425: the browser refused the pointer lock: NotAllowedError.',
+			'engine.requestPointerLock() asked the host to lock the pointer to the canvas, and the host refused or ended it. Browsers lock only after the user clicks or presses a key; they refuse on phones, in some frames, and after Esc. Native hosts without pointer capture refuse too.',
+		example: 'E1425: the host refused the pointer lock: NotAllowedError.',
 	},
 	E1426: {
 		title: 'Pointer lock with input off',
@@ -739,6 +741,44 @@ const DOCS = {
 			'A draw whose instance count the GPU writes was created after the engine recorded its first frame, on a device that draws its scene directly. The direct path counts every draw on the CPU and keeps no indirect draw, so the frame has nowhere to copy the count. The frame records no draw.',
 		example:
 			'E1506: the frame failed: a draw whose instance count the GPU writes arrived after the first frame, and this device draws directly.',
+	},
+	E1601: {
+		title: 'Wrong name or value for a store',
+		cause:
+			'`openStore()`, `get()`, `set()` or `delete()` got a name that a store cannot have, or `set()` got something other than whole text or bytes. The names become file names in an app, so they follow one rule everywhere.',
+		example:
+			'E1601: set() got the name "../level", which is not 1 to 64 letters, digits, dots, dashes and underscores.',
+		see: ['api/store'],
+	},
+	E1602: {
+		title: 'Storage failed',
+		cause:
+			'The browser or app did not open its storage, or a read, a write or a delete failed. The message holds the reason that the host gave. Saved values may still be there: an `undefined` from `get()` is the only answer that means "never saved".',
+		example:
+			'E1602: the browser failed at opening its storage. SecurityError: The operation is insecure.',
+		see: ['api/store'],
+	},
+	E1603: {
+		title: 'Saved value damaged',
+		cause:
+			'The store holds a value under this name, but what it holds is not what a save writes. Another program changed it, or the device lost part of it.',
+		example: 'E1603: "progress" in the store "game" is neither text nor bytes.',
+		see: ['api/store'],
+	},
+	E1604: {
+		title: 'Value too large to save',
+		cause:
+			'One value takes more than 4 MB, or all saved values together would take more than 20 MB. Text counts as its bytes in UTF-8. The limit holds for all stores of the web address, or of the app.',
+		example: 'E1604: "replay" takes 5242880 bytes, and one value takes at most 4194304.',
+		see: ['api/store'],
+	},
+	E1605: {
+		title: 'No room on the device',
+		cause:
+			"The browser or app had no room for the value: the device's disk is full, or the web address has used all the space that the browser allows it.",
+		example:
+			'E1605: the browser has no room for saving "progress": The current transaction exceeded its quota limitations.',
+		see: ['api/store'],
 	},
 } satisfies Record<ErrorCode, Omit<ErrorEntry, 'fix'>>;
 

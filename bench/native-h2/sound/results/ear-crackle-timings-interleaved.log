@@ -1,0 +1,46 @@
+heavy slot quick1 taken at 01:27:13: quick lane, <bun --conditions=null3d-source target/ws1/ear/circle-native.ts>, waited 0s
+    Finished `release` profile [optimized] target(s) in 0.47s
+round 1 sound-baseline.dylib
+native hrtf: 1152000 frames; total 5.78 ms per audio s; mixer only 4.09 ms per audio s
+round 1 sound-A_both.dylib
+native hrtf: 1152000 frames; total 5.31 ms per audio s; mixer only 3.80 ms per audio s
+round 1 sound-A_prime.dylib
+native hrtf: 1152000 frames; total 5.00 ms per audio s; mixer only 3.18 ms per audio s
+round 1 sound-B_prime_ramp.dylib
+native hrtf: 1152000 frames; total 4.43 ms per audio s; mixer only 3.18 ms per audio s
+round 1 sound-C_prime_ramp_old.dylib
+native hrtf: 1152000 frames; total 4.46 ms per audio s; mixer only 3.19 ms per audio s
+round 1 sound-B_both_ramp.dylib
+native hrtf: 1152000 frames; total 5.16 ms per audio s; mixer only 3.78 ms per audio s
+round 1 sound-C_both_ramp_old.dylib
+native hrtf: 1152000 frames; total 5.31 ms per audio s; mixer only 3.77 ms per audio s
+round 2 sound-baseline.dylib
+native hrtf: 1152000 frames; total 3.25 ms per audio s; mixer only 3.00 ms per audio s
+round 2 sound-A_both.dylib
+native hrtf: 1152000 frames; total 3.92 ms per audio s; mixer only 3.64 ms per audio s
+round 2 sound-A_prime.dylib
+native hrtf: 1152000 frames; total 4.03 ms per audio s; mixer only 3.71 ms per audio s
+round 2 sound-B_prime_ramp.dylib
+native hrtf: 1152000 frames; total 5.53 ms per audio s; mixer only 5.10 ms per audio s
+round 2 sound-C_prime_ramp_old.dylib
+native hrtf: 1152000 frames; total 4.27 ms per audio s; mixer only 3.96 ms per audio s
+round 2 sound-B_both_ramp.dylib
+native hrtf: 1152000 frames; total 3.86 ms per audio s; mixer only 3.60 ms per audio s
+round 2 sound-C_both_ramp_old.dylib
+native hrtf: 1152000 frames; total 3.58 ms per audio s; mixer only 3.30 ms per audio s
+round 3 sound-baseline.dylib
+native hrtf: 1152000 frames; total 3.16 ms per audio s; mixer only 2.93 ms per audio s
+round 3 sound-A_both.dylib
+native hrtf: 1152000 frames; total 3.25 ms per audio s; mixer only 3.04 ms per audio s
+round 3 sound-A_prime.dylib
+native hrtf: 1152000 frames; total 3.48 ms per audio s; mixer only 3.24 ms per audio s
+round 3 sound-B_prime_ramp.dylib
+native hrtf: 1152000 frames; total 4.29 ms per audio s; mixer only 4.00 ms per audio s
+round 3 sound-C_prime_ramp_old.dylib
+native hrtf: 1152000 frames; total 3.89 ms per audio s; mixer only 3.63 ms per audio s
+round 3 sound-B_both_ramp.dylib
+native hrtf: 1152000 frames; total 3.28 ms per audio s; mixer only 3.05 ms per audio s
+round 3 sound-C_both_ramp_old.dylib
+native hrtf: 1152000 frames; total 3.30 ms per audio s; mixer only 3.07 ms per audio s
+heavy slot quick1 ended after 16s, status 0, memory peak 0.2 GB against its 1 GB figure, lowest free 28%
+EXIT=0

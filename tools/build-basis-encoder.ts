@@ -16,19 +16,13 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { BASIS_SOURCE } from './lib/basis-transcoder.ts';
 import { emscripten, unpack } from './lib/emsdk.ts';
 import { refuseInQuietWindow } from './lib/quiet-window.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const WORK = join(ROOT, 'target/basis-encoder');
 const VENDOR = join(ROOT, 'packages/cli/vendor/basis');
-
-/** Basis Universal v2.50 (tag v2_50, commit 9bebe16), and the SHA-256 of its source archive. */
-const BASIS = {
-	folder: 'basis_universal-2_50',
-	url: 'https://github.com/BinomialLLC/basis_universal/archive/refs/tags/v2_50.tar.gz',
-	sha256: '216e49e1f4213d4bfa4afaa07527e16bac28533dddd444197d3aa19230ac130c',
-};
 
 /** The official build's definitions, from webgl/encoder/CMakeLists.txt. */
 const DEFINITIONS = [
@@ -192,9 +186,9 @@ const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('h
 async function main(): Promise<void> {
 	refuseInQuietWindow('The KTX2 encoder build');
 	const emcc = await emscripten();
-	await unpack(WORK, 'basis', BASIS);
+	await unpack(WORK, 'basis', BASIS_SOURCE);
 
-	const source = join(WORK, BASIS.folder);
+	const source = join(WORK, BASIS_SOURCE.folder);
 	raiseSourceTexelCap(source);
 	const out = join(WORK, 'out');
 	mkdirSync(out, { recursive: true });

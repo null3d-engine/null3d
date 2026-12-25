@@ -5,6 +5,8 @@
 // once, so a read in every frame allocates nothing but the view of the mapped bytes.
 
 import { messageOf } from '../../errors/message';
+import { GPUMapMode } from '../../host/services/gpu';
+import { logWarn } from '../../host/services/log';
 import { DEV } from '../../shared/dev';
 import type { ReadSink } from '../readback';
 
@@ -41,7 +43,7 @@ class BufferRead {
 	readonly failed = (error: unknown): void => {
 		this.reads.release(this);
 		if (DEV && (error as { name?: string } | null)?.name !== 'AbortError')
-			console.warn(`null3D: a read of a GPU buffer failed: ${messageOf(error)}`);
+			logWarn(`null3D: a read of a GPU buffer failed: ${messageOf(error)}`);
 	};
 }
 

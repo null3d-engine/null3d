@@ -8,10 +8,11 @@
 // its own. On phones, the nearest 8,000 trees draw in full and the rest as cut-out cards. Press L to
 // draw every tree at its full detail, and compare the stats.
 import { defineSketch, timeOfDay } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createWind } from '@null3d/wind';
 
 /** The address's switches, which the demo page forwards. */
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 /**
  * True holds the flight at its opening view, so a governed or settled row compares one view with
  * itself. The demo page forwards the id.

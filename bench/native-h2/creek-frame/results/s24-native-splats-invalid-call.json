@@ -1,0 +1,89 @@
+{
+	"generatedAt": "2026-12-18T12:04:18.811Z",
+	"demo": "splats",
+	"commit": "54a918e7a9591b99e9ac7a024c181b4f892c5adc",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://5a4bb49516542540a836f6532a91ef31f244bf68",
+		"source": "uploaded",
+		"path": "target/ws2/apk/splats.apk",
+		"fileName": "splats.apk",
+		"sizeBytes": 462531848,
+		"sha256": "d0a08af06aaaab2ec24a2d4ab2ead576ee730d51e7f6b10a9cce9526f1add8d2"
+	},
+	"device": {
+		"key": "galaxys24",
+		"device": "Samsung Galaxy S24",
+		"os": "Android 16.0"
+	},
+	"rule": {
+		"kind": "no-browser-reference",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-splats.json",
+			"sha256": "bc9e5f0814b7be20a843d24c044abd6801b512241e3165e939b8d7f54392b3f0",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 5,
+			"threshold": 0.1,
+			"blankPictures": "refused"
+		},
+		"emulator": {
+			"picture": "bench/native-h2/creek-frame/results/addon-splats-emulator.png",
+			"pngSha256": "24a4647ea36258c78b6b682d1645e9cf5252fc0ee9caa563f258f6a74e371ebe"
+		},
+		"pixel9": {
+			"picture": "bench/native-h2/creek-frame/results/pixel9-native-splats.png",
+			"pngSha256": "72ab35ee99d77c960c14e122519b0906c919d7a0446d26a04a61e4238bea35d7"
+		}
+	},
+	"sessionId": "201a6f172240530d39f1c91ea5f848f8a1ac796c",
+	"session": "https://app-automate.browserstack.com/builds/0e319d67c23ab2f75689f34e06e2b6b349999fb1/sessions/201a6f172240530d39f1c91ea5f848f8a1ac796c",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://5a4bb49516542540a836f6532a91ef31f244bf68 --apk target/ws2/apk/splats.apk --demo splats --device Samsung Galaxy S24 --invalid-call --accepted-run bench/native-h2/creek-frame/results/s24-native-splats-run.json --out bench/native-h2/creek-frame/results/s24-native-splats-invalid-call.png --run bench/native-h2/creek-frame/results/s24-native-splats-invalid-call.json --log bench/native-h2/creek-frame/results/s24-native-splats-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/s24-native-splats.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/s24-native-splats-invalid-call.png",
+	"pictureSha256AtRun": "c5d2aa0a3bdff691b52bd83d4ac61acb57f5d51e1c31d10fe3816572fdb80091",
+	"passedPictureSha256": "c5d2aa0a3bdff691b52bd83d4ac61acb57f5d51e1c31d10fe3816572fdb80091",
+	"pictureRgbaSha256AtRun": "66192703ca87ca9cc7fee9453373fdacbc0decff9732e13d26ad5cd6c9afa8af",
+	"passedPictureRgbaSha256": "66192703ca87ca9cc7fee9453373fdacbc0decff9732e13d26ad5cd6c9afa8af",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/s24-native-splats-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

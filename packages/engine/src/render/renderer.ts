@@ -18,13 +18,15 @@ import type { CanvasHolder } from '../gpu/canvas-release';
 import type { Completion } from '../gpu/completion';
 import { DeviceShaderSet, filesFor } from '../gpu/device-shaders';
 import { reclaimContext, webgl2Context } from '../gpu/webgl2/context';
+import { webgpu } from '../host/services/gpu';
+import { createAbortController } from '../host/services/network';
 import type { PowerPreference } from '../page/capabilities';
 import { type CoreDevice, TEXTURE_COMPRESSION } from '../page/limits';
 import type { GlTimingMode } from '../page/switches';
 import type { ImageTable } from '../shared/images';
 import { DrawingSteps, type FrameRecorder } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
-import { contextLoss, contextRestored, type GpuErrorReport } from './loss';
+import { contextLoss, contextRestored, type GpuErrorReport, type LossReport } from './loss';
 import { freshSalt, saltShaders } from './shader-salt';
 
 export type { Tier } from '../shared/tier';
@@ -83,7 +85,7 @@ export interface Renderer extends CanvasHolder {
 		frame: number;
 	}>;
 	/** Resolves with the browser's reason if it takes the GPU away; destroying the renderer does not. */
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	/**
 	 * The reason for a failed GPU call when the device was lost, else undefined. A loss may take a
 	 * task to be reported, so this waits briefly for a loss-like failure.
@@ -340,7 +342,7 @@ export async function createRenderer(
 		const gl = webgl2Context(canvas, options.powerPreference, device.transparent);
 		// Until the renderer listens for a loss itself, this listener asks the browser to offer the
 		// context back after one. Without it, a loss while the shaders download would never end.
-		const starting = new AbortController();
+		const starting = createAbortController();
 		void contextLoss(canvas, starting.signal);
 		try {
 			// After a loss, the context must come back before the engine can draw with it again. A
@@ -494,7 +496,7 @@ export class EarlyStart {
  * notes in `steps` when the adapter and the device arrive.
  */
 async function requestDevice(request: DeviceRequest, steps?: DrawingSteps): Promise<GpuDevice> {
-	const adapter = await navigator.gpu?.requestAdapter({
+	const adapter = await webgpu()?.requestAdapter({
 		featureLevel: 'compatibility',
 		powerPreference: request.powerPreference,
 	});

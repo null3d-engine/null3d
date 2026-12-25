@@ -284,7 +284,7 @@ The engine also gives the GPU away itself while the browser keeps the page in it
 
 ## The age of devices
 
-We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work. The age counts from the first day that the model was sold in any country, not from the day that you bought yours.
+We support devices first sold in the last five years. Some older devices have been tested and work; [Tested devices](tested-devices.md) lists them, but we do not promise that they work. The age counts from the first day that the model was sold in any country, not from the day that you bought yours.
 
 The engine does not read a device's age, and it blocks no device for it. An older device whose browser meets the [minimum version](#minimum-browsers) still starts.
 

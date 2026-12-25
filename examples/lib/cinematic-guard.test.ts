@@ -40,7 +40,11 @@ function stubScene(wallX: number) {
 }
 
 /** Runs the route for some frames, and gives the camera's position and the frames that queried. */
-function flight(wallX: number, frames: number): { poses: number[][]; queried: number } {
+function flight(
+	wallX: number,
+	frames: number,
+	options: { start?: number; holdRoute?: boolean } = {},
+): { poses: number[][]; queried: number } {
 	const { scene, counted } = stubScene(wallX);
 	const time = { now: 0 };
 	const context = {
@@ -59,6 +63,7 @@ function flight(wallX: number, frames: number): { poses: number[][]; queried: nu
 	const cinematic = createCinematic(context as never, camera as never, {
 		shots: SHOTS,
 		target: [0, 5, 0],
+		...options,
 	});
 	const step = 1 / 60;
 	const eye = vec3.create();
@@ -99,4 +104,17 @@ test('a clear route keeps the camera on the route with far fewer queries than fr
 test('a wall behind the camera never stops a move away from it', () => {
 	const { poses } = flight(-50, 60);
 	for (const [x] of poses) expect(x as number).toBeGreaterThan(0);
+});
+
+test('holdRoute holds the camera on one route pose with no route step or clearance query', () => {
+	const start = 7;
+	const frames = 120;
+	const { poses, queried } = flight(4000, frames, { start, holdRoute: true });
+	const route = routeTimeline(SHOTS);
+	const expected = new Float32Array(6);
+	routePosition(route, start, expected);
+	for (const pose of poses)
+		for (let c = 0; c < 3; c++)
+			expect(Math.abs((pose[c] as number) - (expected[c] as number))).toBeLessThan(1e-6);
+	expect(queried).toBe(0);
 });

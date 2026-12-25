@@ -1,0 +1,97 @@
+{
+	"generatedAt": "2026-12-19T10:57:44.465Z",
+	"build": "ws7 level probe",
+	"commit": "46104cc7bb0b337255909de6cd72f753cc4a2eca",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://2e21fa6d9b7a03ed7ba1e923f88c3bb033c4178b",
+			"customId": "h2-android-1f6d9d9a",
+			"fileName": "levels.apk",
+			"sha256": "1f6d9d9a2a8c6b41b3fda254b2f37e673eecd0ef2a4f2c7f5fd25fb395b63e77",
+			"sizeBytes": 24934733
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://2e21fa6d9b7a03ed7ba1e923f88c3bb033c4178b",
+			"startedAt": "2026-12-19T10:56:55.401Z",
+			"sessionSeconds": 49,
+			"resultVersion": "frame",
+			"commit": "46104cc7bb0b337255909de6cd72f753cc4a2eca",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/21a17f87a8e0ed3961ca7f98b9a994b02540323f/sessions/f6b1e1cfb96d039940e0eb271447f3c0e2b1a77f",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "levels",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "levels",
+					"engine": {
+						"commit": "c0d25a0ef4bb7b088638c25dfa2cec689d68802a",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 18.2,
+						"calls": 82.2,
+						"gpuWait": 2.9
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": ["artifacts/ws7-level-probe/galaxys24-levels.png"],
+				"screenshot": "artifacts/ws7-level-probe/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

@@ -5,6 +5,8 @@
 // way, and any such message ends each of that thread's waits. So a wait can end before its slot
 // changes, and every caller checks its slot again after a wait.
 
+import { setTimeout } from '../host/services/timers';
+
 /** The message that wakes the thread that runs the sketch. */
 export const WAKE = { type: 'wake' } as const;
 
@@ -90,7 +92,7 @@ export function slotChangeOrRecheck(
 	slot: number,
 	value: number,
 ): Promise<unknown> | undefined {
-	const recheck = () => new Promise((resolve) => setTimeout(resolve, RECHECK_MS));
+	const recheck = () => new Promise((resolve) => setTimeout(() => resolve(undefined), RECHECK_MS));
 	// No browser watches memory that no other thread shares, as in the single-threaded build. Only
 	// this thread can change such a slot, on a later turn of its event loop, which a recheck sees.
 	const shared =

@@ -1,0 +1,179 @@
+{
+	"generatedAt": "2026-12-19T12:57:04.204Z",
+	"build": "ws7 forms f",
+	"commit": "03799edbe4c308dc12dd85c89ae9d9be125465fb",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://96ed147f310fcc24c5fab08e34e8ae524ad3df90",
+			"customId": "h2-android-15e6011e",
+			"fileName": "forms-f.apk",
+			"sha256": "15e6011eed2a3ffaae8d98276c9a50e8050564746de3e412a5e10323156c34f3",
+			"sizeBytes": 110958211
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://96ed147f310fcc24c5fab08e34e8ae524ad3df90",
+			"startedAt": "2026-12-19T12:55:41.561Z",
+			"sessionSeconds": 83,
+			"resultVersion": "frame",
+			"commit": "03799edbe4c308dc12dd85c89ae9d9be125465fb",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/9ac9d5e5bbac038324f0a8907701452ddc42db72/sessions/ae969ce3be42eb7f9b6368febe975e6f59b99306",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "floor-window-exact",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "floor-window-skip-exact",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "low-window-exact",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "floor-window-exact",
+					"engine": {
+						"commit": "cc7859b6b0159f3422f660ca20e0c9f24e9bf56b",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 21.9,
+						"calls": 37.2,
+						"gpuWait": 2.6
+					}
+				},
+				{
+					"record": "floor-window-skip-exact",
+					"engine": {
+						"commit": "cc7859b6b0159f3422f660ca20e0c9f24e9bf56b",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 5.2,
+						"calls": 12.6,
+						"gpuWait": 1.7
+					}
+				},
+				{
+					"record": "low-window-exact",
+					"engine": {
+						"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 6,
+						"calls": 24347.7,
+						"gpuWait": 59.3
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": [
+					"artifacts/ws7-forms-f/galaxys24-floor-window-exact.png",
+					"artifacts/ws7-forms-f/galaxys24-floor-window-skip-exact.png",
+					"artifacts/ws7-forms-f/galaxys24-low-window-exact.png"
+				],
+				"screenshot": "artifacts/ws7-forms-f/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

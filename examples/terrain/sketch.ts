@@ -1,21 +1,21 @@
 // Terrain: a 1.2 km valley drawn by the terrain add-on. The height field is a function of the
 // place, and the ground near the camera draws at about a meter of detail while the hills far away
-// draw coarser blocks. Each block moves its vertices to its parent block's surface as the camera
-// pulls away, so the ground does not pop as blocks split and merge, and a skirt covers the seam
-// where two neighbours differ by more than one level. Every pixel takes its normal from a map
-// baked over the whole ground, so the far hills keep their relief.
-// Four tiled layers, grass, soil, rock and snow, blend by a splat map that the add-on fills from
-// the height and the slope, and each layer's own height shows it through its neighbours where two
-// meet. Boulders made in code stand on the ground, placed with `terrain.heightAt`, and the camera
-// flies a slow circle over the valley. The terrain carries no collision of its own.
+// draw coarser blocks. Each block moves its vertices to its parent's surface as the camera pulls
+// away, so the ground does not pop as blocks split and merge, and a skirt covers the seam where
+// neighbours differ by more than one level. Every pixel takes its normal from a map baked over
+// the ground, so the far hills keep their relief. Four tiled layers, grass, soil, rock and snow,
+// blend by a splat map the add-on fills from height and slope, and each layer's height shows it
+// through its neighbours where two meet. Boulders made in code stand on the ground, placed with
+// `terrain.heightAt`, and the camera flies a slow circle over the valley. It has no collision.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createTerrain, terrainTextures } from '@null3d/terrain';
 import { interact } from '../lib/interact';
 
 // A cost page spells one change at a time on the sketch's address, as the split page does:
 // ?morph=off leaves every block at its own surface, ?still holds the camera at one point of its
 // orbit, and ?follow=off keeps the far shadow cascades to their turns.
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 const STILL = params.has('still');
 
 /** The ground's width and depth, in meters, and how many boulders stand on it. */

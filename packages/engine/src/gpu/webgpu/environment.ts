@@ -18,6 +18,7 @@
 // descriptors, so a refresh allocates nothing of its own.
 
 import type { ShaderVariant } from '../../generated/shaders';
+import { GPUBufferUsage, GPUShaderStage, GPUTextureUsage } from '../../host/services/gpu';
 import type { GeneratorSource } from '../../shared/images';
 import {
 	blendShare,
@@ -95,6 +96,75 @@ export interface CubeGenerator {
 	 * bytes out of `memory`.
 	 */
 	release(target: GPUTexture, memory: GpuMemory): void;
+	/**
+	 * Describes the sky map in `target` and the resources that a stage of it needs, so that a
+	 * native replay session can record the stage itself. The request names the stage's panorama,
+	 * layer, light capture and cloud field, which the map binds into groups that it keeps.
+	 */
+	nativeSky?(device: GPUDevice, target: GPUTexture, request: NativeSkyRequest): NativeSkyMap;
+}
+
+/** The inputs of a native sky map description: the command's ids and the GPU objects they name. */
+export interface NativeSkyRequest {
+	readonly panoramaId: number;
+	readonly noiseId: number;
+	readonly layerId: number;
+	readonly lightId: number;
+	readonly cloudSteps: number;
+	readonly panorama: GPUTexture | undefined;
+	readonly noise: GPUTexture | undefined;
+	readonly layer: ShaderVariant<Pipeline> | undefined;
+	readonly capture: boolean;
+}
+
+/** The GPU resources that a native replay session runs a sky map's stages with. */
+export interface NativeSkyResources {
+	readonly panoramaId: number;
+	readonly noiseId: number;
+	readonly layerId: number;
+	readonly lightId: number;
+	readonly cloudSteps: number;
+	readonly chain: GPUTexture;
+	readonly fresh: GPUTexture;
+	readonly staging: GPUTexture;
+	readonly captureTarget: GPUTexture | undefined;
+	readonly strip: GPUBuffer;
+	readonly finished: GPUBuffer;
+	readonly uniforms: GPUBuffer;
+	readonly sky: GPUBuffer;
+	readonly layerValues: GPUBuffer;
+	readonly captureStep: GPUBuffer;
+	readonly pipelines: {
+		readonly sky: GPURenderPipeline;
+		readonly panorama: GPURenderPipeline;
+		readonly blend: GPURenderPipeline;
+		readonly prefilter: GPURenderPipeline;
+		readonly layerSky: GPURenderPipeline | undefined;
+		readonly layerPanorama: GPURenderPipeline | undefined;
+		readonly feedback: GPURenderPipeline | undefined;
+		readonly cloudSky: GPURenderPipeline | undefined;
+		readonly cloudPanorama: GPURenderPipeline | undefined;
+	};
+	readonly groups: {
+		readonly sky: GPUBindGroup;
+		readonly chain: GPUBindGroup;
+		readonly blend: GPUBindGroup;
+		readonly layerSky: GPUBindGroup | undefined;
+		readonly layerPanorama: GPUBindGroup | undefined;
+		readonly panorama: GPUBindGroup | undefined;
+		readonly cloudSky: GPUBindGroup | undefined;
+		readonly cloudPanorama: GPUBindGroup | undefined;
+		readonly noise: GPUBindGroup | undefined;
+		readonly capture: GPUBindGroup | undefined;
+	};
+}
+
+/** A sky map's native resources, and the bytes that the map added on its first description. */
+export interface NativeSkyMap {
+	readonly resources: NativeSkyResources;
+	readonly created: boolean;
+	readonly textureBytes: number;
+	readonly bufferBytes: number;
 }
 
 /** WebGPU aligns dynamic uniform offsets, and buffer rows of texel copies, to 256 bytes. */
@@ -534,7 +604,30 @@ export function environmentGenerator(
 		memory.addTextures(-map.textureBytes);
 		memory.addBuffers(-map.bufferBytes);
 	};
-	return { prepare, run, skyStage, release };
+	const nativeSky: NonNullable<CubeGenerator['nativeSky']> = (device, target, request) => {
+		let map = skyMaps.get(target);
+		let created = false;
+		if (!map) {
+			map = makeSkyMap(device, keep(device), target, skyFilter);
+			skyMaps.set(target, map);
+			created = true;
+		}
+		const builds = request.layer ? layerPipelines(device, keep(device), request.layer) : undefined;
+		const resources = map.native(device, builds, request.panorama, request.noise, request.capture, {
+			panoramaId: request.panoramaId,
+			noiseId: request.noiseId,
+			layerId: request.layerId,
+			lightId: request.lightId,
+			cloudSteps: request.cloudSteps,
+		});
+		return {
+			resources,
+			created,
+			textureBytes: map.textureBytes,
+			bufferBytes: map.bufferBytes,
+		};
+	};
+	return { prepare, run, skyStage, nativeSky, release };
 }
 
 /** The bytes of a row of a level's six faces in the copy buffer, faces `size` texels wide. */
@@ -570,6 +663,21 @@ interface SkyMap {
 	/** The stages of a fill, which a blend's stages follow. */
 	readonly stages: number;
 	stage(encoder: GPUCommandEncoder, stage: SkyStage): void;
+	/** Describes the map's resources for a native replay session to run a stage itself. */
+	native(
+		device: GPUDevice,
+		layer: LayerBuilds | undefined,
+		panorama: GPUTexture | undefined,
+		noise: GPUTexture | undefined,
+		capture: boolean,
+		ids: {
+			panoramaId: number;
+			noiseId: number;
+			layerId: number;
+			lightId: number;
+			cloudSteps: number;
+		},
+	): NativeSkyResources;
 	destroy(): void;
 }
 
@@ -750,6 +858,16 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 			format: 'rgba32uint',
 			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
 		}));
+	/** The group that reads the chain's finest level into a capture of the map's light. */
+	const captureGroupOf = (): GPUBindGroup =>
+		(captureGroup ??= device.createBindGroup({
+			layout: layouts.cube,
+			entries: [
+				{ binding: 0, resource: { buffer: captureStep, size: STEP_BYTES } },
+				{ binding: 1, resource: chain.createView({ dimension: 'cube' }) },
+				{ binding: 2, resource: samplers.cube },
+			],
+		}));
 	const dynamicOffset = new Uint32Array(1);
 	const stagingOrigin: GPUOrigin3DDict = { x: 0, y: 0, z: 0 };
 	const fromStaging: GPUTexelCopyTextureInfo = { texture: staging, origin: stagingOrigin };
@@ -856,21 +974,14 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 	 * chain holds every level by the stage that this follows, so the level that it reads is whole.
 	 */
 	const captureLight = (encoder: GPUCommandEncoder, layer: LayerBuilds, readback: GPUBuffer) => {
-		captureGroup ??= device.createBindGroup({
-			layout: layouts.cube,
-			entries: [
-				{ binding: 0, resource: { buffer: captureStep, size: STEP_BYTES } },
-				{ binding: 1, resource: chain.createView({ dimension: 'cube' }) },
-				{ binding: 2, resource: samplers.cube },
-			],
-		});
+		const group = captureGroupOf();
 		const render = encoder.beginRenderPass({
 			colorAttachments: [{ view: captureTarget().createView(), loadOp: 'clear', storeOp: 'store' }],
 		});
 		render.setPipeline(layer.pipeline('feedback'));
 		// The layout keeps the step's block dynamic so that one buffer holds every stage's values,
 		// and this draw reads the block of its own buffer at the start.
-		render.setBindGroup(0, captureGroup, [0]);
+		render.setBindGroup(0, group, [0]);
 		render.draw(3);
 		render.end();
 		encoder.copyTextureToBuffer(
@@ -976,6 +1087,48 @@ function makeSkyMap(device: GPUDevice, kept: Kept, target: GPUTexture, filter: S
 			// The stage that the page names sums the map's light, and the engine reads it back
 			// before the copy's frame publishes the levels that it lights.
 			if (layer && readback) captureLight(encoder, layer, readback);
+		},
+		native(_device, layer, panorama, noise, wantsCapture, ids) {
+			// The groups that a stage draws with, made here so that a native stage only selects one.
+			if (panorama) readPanorama(panorama, layer !== undefined);
+			if (clouds && panorama) readCloudPanorama(panorama);
+			const targetCapture = wantsCapture ? captureTarget() : undefined;
+			return {
+				...ids,
+				chain,
+				fresh,
+				staging,
+				captureTarget: targetCapture,
+				strip,
+				finished,
+				uniforms,
+				sky,
+				layerValues,
+				captureStep,
+				pipelines: {
+					sky: pipelines.sky,
+					panorama: pipelines.panorama,
+					blend: pipelines.blend,
+					prefilter: pipelines.prefilter,
+					layerSky: layer?.pipeline('sky'),
+					layerPanorama: layer?.pipeline('panorama'),
+					feedback: layer?.pipeline('feedback'),
+					cloudSky: clouds?.sky,
+					cloudPanorama: clouds?.panorama,
+				},
+				groups: {
+					sky: groups.sky as GPUBindGroup,
+					chain: groups.chain as GPUBindGroup,
+					blend: blendGroup,
+					layerSky: layer ? layerSky() : undefined,
+					layerPanorama: layer ? layerPanoramaGroup : undefined,
+					panorama: panoramaGroup,
+					cloudSky: cloudSkyGroup,
+					cloudPanorama: clouds && panorama ? cloudPanoramaGroup : undefined,
+					noise: clouds && noise ? noiseGroup(noise) : undefined,
+					capture: wantsCapture && layer ? captureGroupOf() : undefined,
+				},
+			};
 		},
 		destroy() {
 			for (const resource of [

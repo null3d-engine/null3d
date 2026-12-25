@@ -248,6 +248,24 @@ test('a GPU that falls behind is measured against the full rate, not as a slow d
 	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
 });
 
+test('a loss on a device that had read old pieces ends without a result', async () => {
+	const { host, result, measured } = await calibrate({
+		losesAt: 'medium',
+		lossReadOld: true,
+	});
+	expect(result?.withoutStore).toBe(true);
+	expect(result?.endedAt).toBe('low');
+	expect(host.preset).toBe('low');
+	expect(measured).toEqual(['low']);
+});
+
+test('a loss without old pieces stays a miss', async () => {
+	const { result, measured } = await calibrate({ losesAt: 'medium' });
+	expect(result?.withoutStore).toBeUndefined();
+	expect(result?.endedAt).toBe('low');
+	expect(measured).toEqual(['low']);
+});
+
 test('a page that asks for 30 frames a second calibrates at 30', async () => {
 	const host = fakeCheckHost({ start: 'low', refreshHz: 30 });
 	host.maxTargetFps = 30;

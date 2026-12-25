@@ -4,6 +4,9 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import { installedCoreMemory } from '../host/services/engine-core';
+import { setTimeout } from '../host/services/timers';
+import { createMemory } from '../host/services/wasm';
 import { QUALITY_SETTINGS } from '../quality/presets';
 import { type Build, coreUrls } from '../shared/core';
 import type { GpuPath } from '../shared/tier';
@@ -40,8 +43,9 @@ const RETRY_SECONDS = Math.round(MEMORY_RETRY_MS.reduce((sum, ms) => sum + ms, 0
 
 export interface LoadedCore {
 	build: Build;
+	/** The compiled WebAssembly module, absent on the native host, which supplies its own binding. */
+	module?: WebAssembly.Module;
 	path: GpuPath;
-	module: WebAssembly.Module;
 	memory?: WebAssembly.Memory;
 	/** What the shared memory is for, so that a stop can keep it for the next engine. */
 	memoryKey?: MemoryKey;
@@ -130,7 +134,7 @@ export function maximumPages(limits: MemoryLimits, maximumMiB: number): number {
 	return Math.max(limits.initial, Math.min(limits.maximum ?? wanted, wanted));
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(() => resolve(), ms));
 
 /**
  * Creates the shared memory, trying again while the browser refuses it. A browser refuses a new
@@ -146,8 +150,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
  */
 export async function createSharedMemory(
 	descriptor: WebAssembly.MemoryDescriptor,
-	create: (descriptor: WebAssembly.MemoryDescriptor) => WebAssembly.Memory = (d) =>
-		new WebAssembly.Memory(d),
+	create: (descriptor: WebAssembly.MemoryDescriptor) => WebAssembly.Memory = (d) => createMemory(d),
 	pause: (ms: number) => Promise<void> = wait,
 	freeRoom: () => void = () => {
 		releaseMemories();
@@ -198,6 +201,8 @@ export async function loadCore(
 	downloaded?: (loaded: number, total: number) => void,
 	stopped?: AbortSignal,
 ): Promise<LoadedCore> {
+	const installed = installedCoreMemory(build);
+	if (installed) return { build, path, memory: installed };
 	const threaded = build === 'threaded';
 	const { glue, wasm } = coreUrls(build);
 	const url = wasm[path];

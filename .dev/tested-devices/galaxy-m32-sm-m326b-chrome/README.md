@@ -4,7 +4,7 @@
 - OS: Android 11
 - Browser: Chrome 152.0.7977.54 (BrowserStack)
 - GPU: Mali-G57 MC3
-- GPU paths: compatibility mode, WebGL2
+- GPU paths: WebGL2
 - Where: BrowserStack Automate
 - Memory:
 

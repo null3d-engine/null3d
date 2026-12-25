@@ -1,0 +1,152 @@
+--------- beginning of main
+12-14 23:34:41.004  2989  3043 W libc    : Access denied finding property "vendor.mesa.log"
+12-14 23:34:41.004  2989  3043 W libc    : Access denied finding property "vendor.mesa.log.file"
+12-14 23:34:41.014  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:34:41.014  2989  3043 W libc    : Access denied finding property "vendor.mesa.gallium.print.optio"
+12-14 23:34:41.014  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:34:41.018  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:34:41.022  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:34:41.036  2989  3043 I CREEK   : CREEK_ERROR line 2: Error while parsing WGSL: :3:12 error: expected ')' for function declaration
+12-14 23:34:41.036  2989  3043 I CREEK   : fn broken( {
+12-14 23:34:41.036  2989  3043 I CREEK   :            ^
+12-14 23:34:41.036  2989  3043 I CREEK   : 
+12-14 23:34:41.036  2989  3043 I CREEK   : :3:13 error: expected '}' for function body
+12-14 23:34:41.036  2989  3043 I CREEK   : fn broken( {
+12-14 23:34:41.036  2989  3043 I CREEK   :             ^
+12-14 23:34:41.036  2989  3043 I CREEK   : 
+12-14 23:34:41.036  2989  3043 I CREEK   : 
+12-14 23:34:41.036  2989  3043 I CREEK   :  - While calling [Device].CreateShaderModule([ShaderModuleDescriptor]).
+12-14 23:34:41.036  2989  3043 I CREEK   : CREEK_ERROR line 3: [Invalid ShaderModule (unlabeled)] is invalid due to a previous error.
+12-14 23:34:41.036  2989  3043 I CREEK   :  - While validating vertex stage ([Invalid ShaderModule (unlabeled)], entryPoint: "v").
+12-14 23:34:41.036  2989  3043 I CREEK   :  - While validating vertex state.
+12-14 23:34:41.036  2989  3043 I CREEK   :  - While calling [Device].CreateRenderPipeline([RenderPipelineDescriptor]).
+12-14 23:34:42.331  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:34:46.971  2989  3043 I CREEK   : CREEK_ERROR line 320: [Invalid RenderPipeline (unlabeled)] is invalid due to a previous error.
+12-14 23:34:46.971  2989  3043 I CREEK   :  - While encoding [RenderPassEncoder (unlabeled)].SetPipeline([Invalid RenderPipeline (unlabeled)]).
+12-14 23:34:46.971  2989  3043 I CREEK   :  - While finishing [CommandEncoder (unlabeled)].
+12-14 23:34:46.971  2989  3043 I CREEK   : CREEK_ERROR line 321: [Invalid CommandBuffer] is invalid due to a previous error.
+12-14 23:34:46.971  2989  3043 I CREEK   :  - While calling [Queue].Submit([[Invalid CommandBuffer]])
+12-14 23:34:47.501  2989  3043 I CREEK   : CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:34:47.501  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-broken-shader","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":1,"changedShaders":["cull"],"validationErrors":4,"firstError":"Error while parsing WGSL: :3:12 error: expected ')' for function declaration fn broken( {            ^  :3:13 error: expected '}' for function body fn broken( {             ^    - While calling [Device].CreateShaderModule([ShaderModuleDescriptor]). ","counts":"equal","ms":{"device":43.2,"calls":6126.3,"gpuWait":36.7}}
+12-14 23:34:47.943  2989  3043 I CREEK   : CREEK_PICTURE: {"record":"low-broken-broken-shader","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low-broken-broken-shader.png","sha256":"c7e87f073947cdaa95ae855d594968f26a5a4b4c4d06dee992ce0ef3a1ea9fff","colors":81159}
+12-14 23:34:47.949  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:34:47.949  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:34:47.950  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:34:47.953  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:34:48.393  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:34:51.381  2989  3043 I CREEK   : CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:34:51.381  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-camera","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":1,"changedShaders":["cull"],"validationErrors":0,"firstError":"","counts":"equal","ms":{"device":10.0,"calls":3271.7,"gpuWait":30.2}}
+12-14 23:34:51.671  2989  3043 I CREEK   : CREEK_PICTURE: {"record":"low-broken-camera","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low-broken-camera.png","sha256":"781fc3b79e9ed1ac7cb669759e926c858751aba9b8ccd27710bcc1d3824c6bdf","colors":82335}
+12-14 23:34:51.674  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:34:51.674  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:34:51.675  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:34:51.677  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:34:52.003  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:34:54.681  2989  3043 I CREEK   : CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:34:54.681  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-culling","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":1,"changedShaders":["cull"],"validationErrors":0,"firstError":"","counts":"equal","ms":{"device":7.4,"calls":2866.0,"gpuWait":31.4}}
+12-14 23:34:55.025  2989  3043 I CREEK   : CREEK_PICTURE: {"record":"low-broken-culling","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low-broken-culling.png","sha256":"631bf82f140f41d174f35f766869bff3f7b76fdbd0cd4d6d4d86ca3a5af73362","colors":15584}
+12-14 23:34:55.028  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:34:55.028  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:34:55.028  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:34:55.030  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:34:55.362  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:34:58.096  2989  3043 I CREEK   : CREEK_ERROR line 313: Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).
+12-14 23:34:58.096  2989  3043 I CREEK   :  - While validating [TextureDescriptor].
+12-14 23:34:58.096  2989  3043 I CREEK   :  - While calling [Device].CreateTexture([TextureDescriptor]).
+12-14 23:34:58.449  2989  3043 I CREEK   : CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":96,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:34:58.449  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-invalid-call","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":1,"changedShaders":["cull"],"validationErrors":1,"firstError":"Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).  - While validating [TextureDescriptor].  - While calling [Device].CreateTexture([TextureDescriptor]). ","counts":"different","ms":{"device":6.1,"calls":3249.4,"gpuWait":20.2}}
+12-14 23:34:58.811  2989  3043 I CREEK   : CREEK_PICTURE: {"record":"low-broken-invalid-call","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low-broken-invalid-call.png","sha256":"d597c3c7375b283be84f5f941e344c729170f4eada86c1fce81ae647a300a0ae","colors":81176}
+12-14 23:34:58.814  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:34:58.814  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:34:58.815  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:34:58.818  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:34:59.202  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:35:01.931  2989  3043 I CREEK   : CREEK_COUNTS: {"draws":0,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:35:01.931  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-no-draws","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":1,"changedShaders":["cull"],"validationErrors":0,"firstError":"","counts":"different","ms":{"device":8.2,"calls":2982.2,"gpuWait":10.3}}
+12-14 23:35:01.956  2989  3043 I CREEK   : CREEK_PICTURE: {"record":"low-broken-no-draws","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low-broken-no-draws.png","sha256":"7b1fcc441fd6c2518b2a0f818b1982eba6287d23712be4a8c7c51e4b281f719b","colors":1}
+12-14 23:35:01.958  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:35:01.958  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:35:01.959  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:35:01.961  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:35:02.289  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:35:05.365  2989  3043 I CREEK   : CREEK_COUNTS: {"draws":1010,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":635,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:35:05.365  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-one-draw-fewer","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":1,"changedShaders":["cull"],"validationErrors":0,"firstError":"","counts":"different","ms":{"device":7.2,"calls":3261.4,"gpuWait":24.6}}
+12-14 23:35:05.667  2989  3043 I CREEK   : CREEK_PICTURE: {"record":"low-broken-one-draw-fewer","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low-broken-one-draw-fewer.png","sha256":"6fe89669e45f5ce70d2e51d303a44089cc7f756d41e14c74de53f3a4228753b9","colors":81086}
+12-14 23:35:05.681  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-unknown-call","diagnostic":false,"firstError":"line 1: a call that the replay does not know: noSuchCall"}
+12-14 23:35:05.685  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:35:05.685  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:35:05.686  2989  3043 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_ADAPTER {"vendor":"apple","architecture":"","device":"Apple M5 Max","driver":"Vulkan driver version 0.2.2208","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 4294967292: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 86586540032: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:35:05.689  2989  3043 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 4294967280: yes
+12-14 23:35:06.065  2989  3043 I CREEK   : CREEK_REPAIR the shader cull
+12-14 23:35:08.624  2989  3043 I CREEK   : CREEK_RESULT: {"record":"low-broken-unknown-field","diagnostic":false,"firstError":"line 323: a descriptor field that the replay does not know: noSuchField"}
+12-14 23:35:08.624  2989  3043 I CREEK   : CREEK_DONE: 8

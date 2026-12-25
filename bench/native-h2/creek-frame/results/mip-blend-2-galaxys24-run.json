@@ -1,0 +1,139 @@
+{
+	"generatedAt": "2026-12-19T11:45:07.858Z",
+	"build": "ws7 level probe 2a",
+	"commit": "d8f4933089c068738e58a1b4d290a7097ca94fe2",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://528057d425ae6492a927a27178cf30b4df981a3a",
+			"customId": "h2-android-0e39a012",
+			"fileName": "levels2-a.apk",
+			"sha256": "0e39a01225c3ff52b192d5751b41ed7fb669bb41773417bc1784ddd61f56f3a4",
+			"sizeBytes": 59519464
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://528057d425ae6492a927a27178cf30b4df981a3a",
+			"startedAt": "2026-12-19T11:44:10.057Z",
+			"sessionSeconds": 58,
+			"resultVersion": "frame",
+			"commit": "d8f4933089c068738e58a1b4d290a7097ca94fe2",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/0862e2b49db36d854c49d81b9e7a9769e82005f1/sessions/2335d51f63c500e1a1cede7b76a93265b8f17768",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "levels",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "vegetation-wind-blended",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "levels",
+					"engine": {
+						"commit": "46104cc7bb0b337255909de6cd72f753cc4a2eca",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 14.1,
+						"calls": 128.7,
+						"gpuWait": 2
+					}
+				},
+				{
+					"record": "vegetation-wind-blended",
+					"engine": {
+						"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 6.8,
+						"calls": 6225.3,
+						"gpuWait": 63.3
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": [
+					"artifacts/ws7-level-probe-2a/galaxys24-levels.png",
+					"artifacts/ws7-level-probe-2a/galaxys24-vegetation-wind-blended.png"
+				],
+				"screenshot": "artifacts/ws7-level-probe-2a/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

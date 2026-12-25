@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:dataExtractionRules="@xml/null3d_data_extraction_rules"
+        android:fullBackupContent="@xml/null3d_backup_rules"
+        android:label="null3D smoke"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- One process runs one game, so a start from another app or a notification brings the open
+             game to the front. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:launchMode="singleTask"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

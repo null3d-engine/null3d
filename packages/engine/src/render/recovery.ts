@@ -9,9 +9,12 @@
 import { messageOf } from '../errors/message';
 import { type CanvasHolder, releaseCanvas } from '../gpu/canvas-release';
 import type { Completion } from '../gpu/completion';
+import { logWarn } from '../host/services/log';
+import { now as hostNow, requestFrame, timeOrigin } from '../host/services/timers';
 import { Slot } from '../shared/control';
 import type { GpuState, LossFacts } from '../shared/gpu-state';
 import { nextFrameTaken } from './loop';
+import type { LossReport } from './loss';
 import { LossRule, type LostDevice, workedLong } from './loss-rule';
 
 /**
@@ -19,7 +22,7 @@ import { LossRule, type LostDevice, workedLong } from './loss-rule';
  * simulated loss, and its canvas and GPU objects to release.
  */
 export interface Recoverable extends CanvasHolder {
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	/** Knows how long the GPU had each of its latest frames. */
 	readonly completions?: Pick<Completion, 'longestUnproved'> | undefined;
 	/** True once the GPU has finished the frames so far, false when it was lost before that. */
@@ -35,12 +38,12 @@ interface Loop {
 }
 
 /** The time now in ms, on a clock that the page and its workers share. */
-const wallMs = () => performance.timeOrigin + performance.now();
+const wallMs = () => timeOrigin() + hostNow();
 
 /** Resolves at this thread's next animation frame, which comes only while the page shows. */
 const animationFrame = () =>
 	new Promise<void>((resolve) => {
-		requestAnimationFrame(() => resolve());
+		requestFrame(() => resolve());
 	});
 
 /** What the present renderer's device has done so far, which the rule judges at its loss. */
@@ -148,9 +151,9 @@ export class Drawing<R extends Recoverable> {
 
 	private watch(): void {
 		const renderer = this.renderer;
-		void renderer.lost.then((reason) => {
+		void renderer.lost.then((loss) => {
 			if (!this.stopped && renderer === this.renderer) {
-				this.recovering = this.recover(reason);
+				this.recovering = this.recover(loss);
 				void this.recovering.finally(() => {
 					this.recovering = undefined;
 				});
@@ -162,14 +165,20 @@ export class Drawing<R extends Recoverable> {
 	 * Replaces the lost renderer. When the engine stops meanwhile, the new renderer starts no loop,
 	 * and the stop releases it.
 	 */
-	private async recover(reason: string): Promise<void> {
+	private async recover(loss: LossReport): Promise<void> {
 		const { slots, deeds, rule } = this;
+		const reason = loss.reason;
 		const at = wallMs();
 		const hidden = Atomics.load(slots, Slot.Hidden) !== 0;
 		const away = hidden || deeds.returns !== Atomics.load(slots, Slot.Resumes);
 		const worked = hidden ? undefined : this.worked();
 		this.losses++;
-		const facts = { losses: this.losses, milliseconds: worked };
+		Atomics.store(slots, Slot.LossReadOld, loss.readOldPieces ? 1 : 0);
+		const facts = {
+			losses: this.losses,
+			milliseconds: worked,
+			...(loss.readOldPieces && { readOldPieces: true as const }),
+		};
 		this.loop.stop();
 		this.live = undefined;
 		// Before the old device goes, which can hold the thread up until its pipelines are built, and
@@ -212,8 +221,8 @@ export class Drawing<R extends Recoverable> {
 		await this.playerBack();
 		if (this.stopped || this.released) return;
 		if (await this.restart(reason, { cause, ...facts }))
-			console.warn(
-				`null3D: the browser took the GPU away (${reason}); the engine started a new device${next === 'lowest' ? ' for the lowest quality level' : ''}.`,
+			logWarn(
+				`null3D: the system took the GPU away (${reason}); the engine started a new device${next === 'lowest' ? ' for the lowest quality level' : ''}.`,
 			);
 	}
 
@@ -225,7 +234,7 @@ export class Drawing<R extends Recoverable> {
 		const { times } = this;
 		const back = this.returns === Atomics.load(this.slots, Slot.Resumes);
 		return this.renderer.completions?.longestUnproved(
-			performance.now(),
+			hostNow(),
 			times[back ? BEFORE_RETURN : LAST_SHOWN] as number,
 		);
 	}

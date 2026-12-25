@@ -9,6 +9,7 @@
 // that a switch freed, for the next textures of their size, and the label says how much of it is
 // free. files.ts makes the files in code, and studio.ts the scenery.
 import { defineSketch, type Object3D, type Prefab } from '@null3d/engine';
+import { createObjectUrl, revokeObjectUrl } from '@null3d/engine/host/services/blob';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { HEIGHT, type Level, levelFile, picture, triangles } from './files';
@@ -65,16 +66,16 @@ export default defineSketch<{ textures?: string }>(async (ctx) => {
 	let queue = Promise.resolve();
 	const show = (share: boolean) =>
 		(queue = queue.then(async () => {
-			const one = URL.createObjectURL(png);
-			const images = LEVELS.map((_, k) => (share || k === 0 ? one : URL.createObjectURL(png)));
+			const one = createObjectUrl(png);
+			const images = LEVELS.map((_, k) => (share || k === 0 ? one : createObjectUrl(png)));
 			const files = LEVELS.map((level, k) =>
-				URL.createObjectURL(levelFile(level, images[k] as string)),
+				createObjectUrl(levelFile(level, images[k] as string)),
 			);
 			const prefabs = await Promise.all(files.map((file) => assets.loadGltf(file)));
 			if (shown) {
 				for (const copy of shown.copies) copy.destroy();
 				for (const prefab of shown.prefabs) prefab.destroy();
-				for (const url of shown.urls) URL.revokeObjectURL(url);
+				for (const url of shown.urls) revokeObjectUrl(url);
 			}
 			const copies = prefabs.map((prefab, k) => {
 				const copy = scene.instantiate(prefab, {

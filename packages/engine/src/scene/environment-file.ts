@@ -5,6 +5,8 @@
 // light in the key-value data under `null3d.environment`. A Radiance or OpenEXR file goes to the
 // panorama loader (panorama.ts) instead, which this reader tells apart by the file's first bytes.
 
+import { utf8Decode } from '../host/services/text';
+
 /** The texel formats of environment maps, by their Vulkan format number in the file. */
 const FORMATS = { 123: 'rgb9e5ufloat', 97: 'rgba16float' } as const;
 
@@ -84,15 +86,14 @@ export function readEnvironmentFile(bytes: ArrayBuffer): EnvironmentFile {
 function readCoefficients(file: Uint8Array, start: number, length: number): Float32Array {
 	const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
 	const end = Math.min(start + length, file.length);
-	const text = new TextDecoder();
 	for (let at = start; at + 4 <= end; ) {
 		const entry = view.getUint32(at, true);
 		const data = file.subarray(at + 4, Math.min(at + 4 + entry, end));
 		const split = data.indexOf(0);
-		if (split > 0 && text.decode(data.subarray(0, split)) === KEY) {
+		if (split > 0 && utf8Decode(data.subarray(0, split)) === KEY) {
 			let value: unknown;
 			try {
-				value = JSON.parse(text.decode(data.subarray(split + 1)).replace(/\0$/, ''));
+				value = JSON.parse(utf8Decode(data.subarray(split + 1)).replace(/\0$/, ''));
 			} catch {
 				throw new Error(`its ${KEY} data is not JSON`);
 			}

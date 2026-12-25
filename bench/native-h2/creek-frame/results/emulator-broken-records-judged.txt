@@ -1,0 +1,26 @@
+low-broken-broken-shader: NOT OK; errors: 4 Error while parsing WGSL: :3:12 error: expected ')' for function declaration fn broken( {            ^  :3:13 error: expected '}' for function body fn broken( {             ^    - While calling [Device].CreateShaderModule([ShaderModuleDescriptor]).; counts: equal; picture: passed: 0.000% of pixels past the threshold, mean 0.004, no tile past its limits; changed shaders: 1 cull
+low-broken-camera: NOT OK; errors: 0; counts: equal; picture: refused: 13.727% of pixels differ, and at most 0.100% may; a mean of 13.41 levels, and at most 1.00; 461 tiles past their limits, the worst at 96,224 with 75.391% of pixels and a mean of 94.96; changed shaders: 1 cull
+low-broken-culling: NOT OK; errors: 0; counts: equal; picture: refused: 57.204% of pixels differ, and at most 0.100% may; a mean of 75.22 levels, and at most 1.00; 363 tiles past their limits, the worst at 352,128 with 100.000% of pixels and a mean of 169.23; changed shaders: 1 cull
+low-broken-invalid-call: NOT OK; errors: 1 Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).  - While validating [TextureDescriptor].  - While calling [Device].CreateTexture([TextureDescriptor]).; counts: different; picture: passed: 0.000% of pixels past the threshold, mean 0.006, no tile past its limits; changed shaders: 1 cull
+low-broken-no-draws: NOT OK; errors: 0; counts: different; picture: refused: a picture is blank; changed shaders: 1 cull
+low-broken-one-draw-fewer: NOT OK; errors: 0; counts: different; picture: refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.52; changed shaders: 1 cull
+low-broken-unknown-call: NOT OK; errors: unknown line 1: a call that the replay does not know: noSuchCall; counts: unknown; picture: the app saved none; changed shaders: not reported
+low-broken-unknown-field: NOT OK; errors: unknown line 323: a descriptor field that the replay does not know: noSuchField; counts: unknown; picture: the app saved none; changed shaders: not reported
+  rejected: low-broken-broken-shader, errors: 4 Error while parsing WGSL: :3:12 error: expected ')' for function declaration fn broken( {            ^  :3:13 error: expected '}' for function body fn broken( {             ^    - While calling [Device].CreateShaderModule([ShaderModuleDescriptor]).
+  rejected: low-broken-camera, picture: refused: 13.727% of pixels differ, and at most 0.100% may; a mean of 13.41 levels, and at most 1.00; 461 tiles past their limits, the worst at 96,224 with 75.391% of pixels and a mean of 94.96
+  rejected: low-broken-culling, picture: refused: 57.204% of pixels differ, and at most 0.100% may; a mean of 75.22 levels, and at most 1.00; 363 tiles past their limits, the worst at 352,128 with 100.000% of pixels and a mean of 169.23
+  rejected: low-broken-invalid-call, errors: 1 Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).  - While validating [TextureDescriptor].  - While calling [Device].CreateTexture([TextureDescriptor]).
+  rejected: low-broken-invalid-call, counts: different
+  rejected: low-broken-no-draws, counts: different
+  rejected: low-broken-no-draws, picture: refused: a picture is blank
+  rejected: low-broken-one-draw-fewer, counts: different
+  rejected: low-broken-one-draw-fewer, picture: refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.52
+  rejected: low-broken-unknown-call, errors: unknown line 1: a call that the replay does not know: noSuchCall
+  rejected: low-broken-unknown-call, counts: unknown
+  rejected: low-broken-unknown-call, picture: the app saved none
+  rejected: low-broken-unknown-call, shaders: not reported
+  rejected: low-broken-unknown-field, errors: unknown line 323: a descriptor field that the replay does not know: noSuchField
+  rejected: low-broken-unknown-field, counts: unknown
+  rejected: low-broken-unknown-field, picture: the app saved none
+  rejected: low-broken-unknown-field, shaders: not reported
+REJECTED

@@ -1,0 +1,58 @@
+{
+	"generatedAt": "2026-12-18T10:42:57.337Z",
+	"demo": "creek",
+	"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://cccf02d050fa751f1616c681f9b334d48fd53ae4",
+		"source": "uploaded"
+	},
+	"device": {
+		"key": "galaxys25",
+		"device": "Samsung Galaxy S25",
+		"os": "Android 17.0"
+	},
+	"sessionId": "99aaf5ec5894ee23e78bde8c34793320670bc884",
+	"session": "https://app-automate.browserstack.com/builds/c39d6094454cf64ea294526f43e3580ecaeaf405/sessions/99aaf5ec5894ee23e78bde8c34793320670bc884",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://cccf02d050fa751f1616c681f9b334d48fd53ae4 --demo creek --device Samsung Galaxy S25 --invalid-call --accepted-run bench/native-h2/creek-frame/results/galaxys25-native-creek-run.json --out bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.png --run bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.json --log bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/galaxys25-native-creek.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.png",
+	"pictureSha256AtRun": "57bb25ae6b1159332a2c5058f33e1466845e8fb062e1e6ada33c9c8101dab202",
+	"passedPictureSha256": "57bb25ae6b1159332a2c5058f33e1466845e8fb062e1e6ada33c9c8101dab202",
+	"pictureRgbaSha256AtRun": "26bd6abfa42a10a25b96229b296889293d73f04cd945da5127a2f5452a992dc1",
+	"passedPictureRgbaSha256": "26bd6abfa42a10a25b96229b296889293d73f04cd945da5127a2f5452a992dc1",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

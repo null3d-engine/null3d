@@ -8,6 +8,13 @@
 // canvas draws at a lower pixel ratio, which the page writes as the ratio, so the sketch still maps
 // pointer positions to the buffer.
 
+import { devicePixelRatio, mediaQuery } from '../host/services/device';
+import {
+	computedStyle,
+	createResizeObserver,
+	documentHidden,
+	observeDocumentVisibility,
+} from '../host/services/dom';
 import { controlViews, Slot } from '../shared/control';
 
 export interface CanvasWatch {
@@ -66,7 +73,7 @@ export function canvasPixels(
  * changes follows the buffer, and keeps the size it had. Call it before the canvas has a context.
  */
 function fixSelfSizedCanvas(canvas: HTMLCanvasElement): void {
-	const style = getComputedStyle(canvas);
+	const style = computedStyle(canvas);
 	const cssWidth = style.width;
 	const cssHeight = style.height;
 	const { width, height } = canvas;
@@ -104,7 +111,7 @@ export function watchCanvas(
 		const pixels = canvasPixels(
 			cssWidth,
 			cssHeight,
-			globalThis.devicePixelRatio ?? 1,
+			devicePixelRatio(),
 			cap,
 			devicePixels,
 			maxSize,
@@ -116,7 +123,7 @@ export function watchCanvas(
 		Atomics.store(slots, Slot.CanvasHeight, pixels.height);
 		Atomics.add(slots, Slot.ResizeSerial, 1);
 	};
-	const observer = new ResizeObserver((entries) => {
+	const observer = createResizeObserver((entries) => {
 		for (const entry of entries) {
 			const device = entry.devicePixelContentBoxSize?.[0];
 			writeSize(
@@ -132,21 +139,23 @@ export function watchCanvas(
 	};
 	// Without the device-pixel box, a new pixel ratio with the same CSS size, as when the window
 	// moves to another screen, reaches no resize observer. A query for the current ratio notices it.
-	let ratioQuery: MediaQueryList | undefined;
+	let ratioQuery: ReturnType<typeof mediaQuery> | undefined;
 	const onRatioChange = () => {
 		watchRatio();
 		writeCurrentSize();
 	};
 	const watchRatio = () => {
 		ratioQuery?.removeEventListener('change', onRatioChange);
-		ratioQuery = matchMedia(`(resolution: ${globalThis.devicePixelRatio ?? 1}dppx)`);
+		ratioQuery = mediaQuery(`(resolution: ${devicePixelRatio()}dppx)`);
 		ratioQuery.addEventListener('change', onRatioChange);
 	};
 	const onVisibility = () => {
-		Atomics.store(slots, Slot.Hidden, document.hidden ? 1 : 0);
-		if (!document.hidden) Atomics.add(slots, Slot.Resumes, 1);
+		const hidden = documentHidden();
+		Atomics.store(slots, Slot.Hidden, hidden ? 1 : 0);
+		if (!hidden) Atomics.add(slots, Slot.Resumes, 1);
 	};
 
+	let stopVisibility: (() => void) | undefined;
 	let listening = false;
 	return {
 		listen(on) {
@@ -160,13 +169,14 @@ export function watchCanvas(
 					observer.observe(canvas);
 					watchRatio();
 				}
-				Atomics.store(slots, Slot.Hidden, document.hidden ? 1 : 0);
-				document.addEventListener('visibilitychange', onVisibility);
+				Atomics.store(slots, Slot.Hidden, documentHidden() ? 1 : 0);
+				stopVisibility = observeDocumentVisibility(onVisibility);
 			} else {
 				observer.disconnect();
 				ratioQuery?.removeEventListener('change', onRatioChange);
 				ratioQuery = undefined;
-				document.removeEventListener('visibilitychange', onVisibility);
+				stopVisibility?.();
+				stopVisibility = undefined;
 			}
 		},
 		setMaxPixelRatio(ratio) {

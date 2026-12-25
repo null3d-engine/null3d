@@ -1086,9 +1086,12 @@ impl Placed {
     fn record(&self, row: &Row, light: u32, exposure: f32) -> VisibleLight {
         let [intensity, range, decay, angle, penumbra, ..] = row.values;
         let (cone_cos, penumbra_cos, image) = if row.kind == kind::SPOT {
+            let edge = cosine(angle);
             (
-                cosine(angle),
-                cosine(angle * (1.0 - penumbra)),
+                edge,
+                // The shader's smooth step has no defined value between two equal cosines, so a
+                // hard edge keeps the smallest step between them.
+                cosine(angle * (1.0 - penumbra)).max(edge + f32::EPSILON),
                 row.values[value::IMAGE as usize],
             )
         } else {
@@ -1242,6 +1245,33 @@ fn unit_or(axis: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hard_spot_edge_keeps_a_step_between_its_cosines() {
+        let placed = Placed {
+            at: CellPosition::default(),
+            relative: [0.0; 3],
+            direction: [0.0, -1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            seen: true,
+        };
+        let cosines = |angle: f32, penumbra: f32| {
+            let mut table = LightTable::new();
+            let light = table.create(Handle::new(1, 0), kind::SPOT).unwrap();
+            let mut row = table.rows[light as usize];
+            row.values[value::ANGLE as usize] = angle;
+            row.values[value::PENUMBRA as usize] = penumbra;
+            let record = placed.record(&row, light, 1.0);
+            (record.cone_cos, record.penumbra_cos)
+        };
+        for angle in [0.01, 0.5, 1.0, 1.57] {
+            let (cone, hard) = cosines(angle, 0.0);
+            assert!(hard > cone, "angle {angle}");
+            assert!(hard - cone < 1e-6, "angle {angle}");
+            let (cone, soft) = cosines(angle, 0.5);
+            assert!(soft > cone, "angle {angle}");
+        }
+    }
 
     #[test]
     fn rows_count_from_one_and_come_back_after_a_destroy() {

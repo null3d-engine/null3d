@@ -1,0 +1,12 @@
+{
+	"localeFilter": { "filterType": "locale", "includelist": ["en"] },
+	"featureFilters": {
+		"brkitr_dictionaries": "exclude",
+		"brkitr_lstm": "exclude",
+		"confusables": "exclude",
+		"conversion_mappings": "exclude",
+		"rbnf_tree": "exclude",
+		"stringprep": "exclude",
+		"translit": "exclude"
+	}
+}

@@ -5,6 +5,7 @@
 // first job workers. The public task hook shares a buffer with its worker rather than copying it,
 // and two tasks that name a WebAssembly file alike each keep their own module.
 import { afterEach, describe, expect, test } from 'bun:test';
+import { moduleForWorker, resolveWorkerModule } from '../host/services/worker-wasm.native';
 import {
 	serveTasks,
 	type TaskAnswer,
@@ -783,6 +784,29 @@ describe('the public task hook', () => {
 			moduleOfFirst,
 		]);
 	});
+
+	test('sends module bytes where the native page records them and compiles them in the worker', async () => {
+		const sourceKey = Symbol.for('null3d.wasmModuleSource');
+		const globals = globalThis as Record<PropertyKey, unknown>;
+		const previous = globals[sourceKey];
+		globals[sourceKey] = (module: object) =>
+			module === EMPTY_MODULE ? Uint8Array.from(EMPTY_BYTES).buffer : undefined;
+		try {
+			const sent = moduleForWorker(EMPTY_MODULE);
+			expect(sent).toBeInstanceOf(ArrayBuffer);
+			expect([...new Uint8Array(sent as ArrayBuffer)]).toEqual([...EMPTY_BYTES]);
+			const compiled = await resolveWorkerModule(sent);
+			expect(compiled).toBeInstanceOf(WebAssembly.Module);
+			expect(compiled).not.toBe(EMPTY_MODULE);
+			const placeholder = new ArrayBuffer(0);
+			expect(moduleForWorker(placeholder as unknown as WebAssembly.Module)).toBe(placeholder);
+			expect(await resolveWorkerModule(placeholder)).toBe(placeholder);
+			expect(await resolveWorkerModule(EMPTY_MODULE)).toBe(EMPTY_MODULE);
+		} finally {
+			if (previous === undefined) delete globals[sourceKey];
+			else globals[sourceKey] = previous;
+		}
+	});
 });
 
 describe("a worker's task server", () => {
@@ -858,6 +882,39 @@ describe("the task loader's caches", () => {
 		// The third ask takes the kept promise, so the file downloads once more.
 		expect(await compileOnce(file, error)).toBe(module);
 		expect(calls).toBe(2);
+	});
+
+	test('uses a native decoder module without downloading its file', async () => {
+		const file = fileOf('native-skip');
+		const placeholder = new WebAssembly.Module(EMPTY_BYTES);
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			throw new Error('native decoder should not fetch');
+		}) as unknown as typeof fetch;
+		const module = await compileOnce(file, error, () => placeholder);
+		expect(module).toBe(placeholder);
+		expect(compiledModule(file)).toBe(placeholder);
+		expect(await compileOnce(file, error, () => new WebAssembly.Module(EMPTY_BYTES))).toBe(
+			placeholder,
+		);
+		expect(calls).toBe(0);
+	});
+
+	test('surfaces a missing native decoder hook without downloading its file', async () => {
+		const file = fileOf('native-missing-hook');
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			throw new Error('non-emitted decoder URL should not fetch');
+		}) as unknown as typeof fetch;
+		await expect(
+			compileOnce(file, error, () => {
+				throw new Error('null3D: the native host does not provide the meshoptDecode decoder hook.');
+			}),
+		).rejects.toThrow(/meshoptDecode/);
+		expect(compiledModule(file)).toBeUndefined();
+		expect(calls).toBe(0);
 	});
 
 	test('gives two concurrent asks the one pending download', async () => {

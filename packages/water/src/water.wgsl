@@ -827,6 +827,6 @@ fn surface(input: SurfaceInput) -> Surface {
     s.transmission = 1.0 - 0.9 * foam;
     // The soft shore: the water fades to nothing as its gap to the bed closes, so its edge lies in a
     // band against the bed rather than on the mesh's own edge.
-    s.alpha = smoothstep(0.0, material.softness, gap);
+    s.alpha = smoothstep(0.0, max(material.softness, 1e-4), gap);
     return s;
 }

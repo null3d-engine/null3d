@@ -1,0 +1,46 @@
+12-14 15:56:40.019 I/ll3d.creekframe(31184): Using generational CollectorTypeCMC GC.
+12-14 15:56:40.024 D/nativeloader(31184): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-14 15:56:40.045 D/nativeloader(31184): Configuring clns-9 for other apk /data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/lib/arm64:/data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.creekframe
+12-14 15:56:40.050 V/GraphicsEnvironment(31184): Currently set values for:
+12-14 15:56:40.050 V/GraphicsEnvironment(31184):   angle_gl_driver_selection_pkgs=[com.android.angle]
+12-14 15:56:40.050 V/GraphicsEnvironment(31184):   angle_gl_driver_selection_values=[angle]
+12-14 15:56:40.050 V/GraphicsEnvironment(31184): dev.null3d.creekframe is not listed in per-application setting
+12-14 15:56:40.050 V/GraphicsEnvironment(31184): No special selections for ANGLE, returning default driver choice
+12-14 15:56:40.051 V/GraphicsEnvironment(31184): Neither updatable production driver nor prerelease driver is supported.
+12-14 15:56:40.063 I/DisplayManager(31184): Choreographer implicitly registered for the refresh rate.
+12-14 15:56:40.064 D/vulkan  (31184): searching for layers in '/data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/lib/arm64'
+12-14 15:56:40.064 D/vulkan  (31184): searching for layers in '/data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/base.apk!/lib/arm64-v8a'
+12-14 15:56:40.082 D/nativeloader(31184): Load /data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/base.apk!/lib/arm64-v8a/libcreekframe.so using class loader ns clns-9 (caller=/data/app/~~RCgu9fuLTSQnvABCf4CmGw==/dev.null3d.creekframe-W5jAbzWeUF_JAN1C7iTSIg==/base.apk!classes2.dex): ok
+12-14 15:56:40.093 D/CompatChangeReporter(31184): Compat change id reported: 377864165; UID 10472; state: ENABLED
+12-14 15:56:40.106 D/InsetsController(31184): Setting requestedVisibleTypes to 498 (was 503)
+12-14 15:56:40.118 D/WindowOnBackDispatcher(31184): setTopOnBackInvokedCallback (unwrapped): android.app.Activity$$ExternalSyntheticLambda0@ba6aab2
+12-14 15:56:40.119 D/VRI[MainActivity](31184): WindowInsets changed: 2424x1080 statusBars:[0,63,0,0] navigationBars:[0,0,0,63] mandatorySystemGestures:[0,63,0,84] 
+12-14 15:56:40.123 I/Surface (31184): Creating surface for consumer unnamed-31184-0 with slotExpansion=1 for 64 slots
+12-14 15:56:40.124 I/Surface (31184): Creating surface for consumer VRI[MainActivity]#0(BLAST Consumer)0 with slotExpansion=1 for 64 slots
+12-14 15:56:40.125 D/VRI[MainActivity](31184): WindowInsets changed: statusBars:null 
+12-14 15:56:40.127 I/Surface (31184): Creating surface for consumer unnamed-31184-1 with slotExpansion=1 for 64 slots
+12-14 15:56:40.127 I/Surface (31184): Creating surface for consumer 68b2d80 SurfaceView[dev.null3d.creekframe/dev.null3d.creekframe.MainActivity]#1(BLAST Consumer)1 with slotExpansion=1 for 64 slots
+12-14 15:56:40.141 W/Dawn    (31184): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 32 to 16 to fit dynamic offset allocation limit.
+12-14 15:56:40.141 W/Dawn    (31184): Warning: maxDynamicStorageBuffersPerPipelineLayout artificially reduced from 32 to 16 to fit dynamic offset allocation limit.
+12-14 15:56:40.141 I/CREEK   (31184): CREEK_ADAPTER {"vendor":"arm","architecture":"valhall","device":"Mali-G715","driver":"Mali-G715: v1.r54p3-00eac0.03d8d836cbf5c9f29d765e58a6bdfb98 54.3.0","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","shader-f16","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED feature core-features-and-limits: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED feature texture-compression-astc: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED feature texture-compression-etc2: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED maxStorageBufferBindingSize 134217728, offered 2147483648: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED maxBufferSize 268435456, offered 8589934592: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED maxTextureDimension2D 2048, offered 65536: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED maxTextureArrayLayers 16, offered 4096: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED maxTextureDimension3D 1, offered 65536: yes
+12-14 15:56:40.143 I/CREEK   (31184): CREEK_NEED maxUniformBufferBindingSize 16384, offered 2147483648: yes
+12-14 15:56:40.175 D/InsetsController(31184): hide(ime())
+12-14 15:56:40.175 I/ImeTracker(31184): dev.null3d.creekframe:7a687f0b: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-14 15:56:40.533 W/InteractionJankMonitor(31184): Initializing without READ_DEVICE_CONFIG permission. enabled=false, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=dev.null3d.creekframe
+12-14 15:56:40.598 I/ll3d.creekframe(31184): Compiler allocated 5303KB to compile void android.view.ViewRootImpl.performTraversals(long)
+12-14 15:56:41.302 I/ll3d.creekframe(31184): Explicit concurrent mark compact GC freed 809KB AllocSpace bytes, 0(0B) LOS objects, 99% free, 1887KB/256MB, paused 71us,928us total 17.416ms
+12-14 15:56:42.092 I/ll3d.creekframe(31184): Explicit concurrent mark compact GC freed 200KB AllocSpace bytes, 1(20KB) LOS objects, 99% free, 1879KB/256MB, paused 53us,963us total 5.891ms
+12-14 15:56:57.906 I/CREEK   (31184): CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 15:56:57.906 I/CREEK   (31184): CREEK_RESULT: {"record":"low","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":0,"changedShaders":[],"validationErrors":0,"firstError":"","counts":"equal","ms":{"device":14.5,"calls":17480.5,"gpuWait":118.1}}
+12-14 15:56:58.505 I/CREEK   (31184): CREEK_PICTURE: {"record":"low","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low.png","sha256":"308cfe7858521e473e9485644b10ec11cebc74b68db39b6b1d5d08ebaf48779e","colors":81257}
+12-14 15:56:58.506 I/CREEK   (31184): CREEK_DONE: 1
+12-14 15:57:07.659 I/ll3d.creekframe(31184): Explicit concurrent mark compact GC freed 120KB AllocSpace bytes, 3(4100KB) LOS objects, 99% free, 1883KB/256MB, paused 61us,1.204ms total 16.113ms

@@ -30,41 +30,45 @@ export interface NetworkUse {
  * or an address from the sketch. The vendored glue holds a fallback that downloads its WebAssembly.
  */
 export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
+	'packages/engine/src/host/types.ts': {
+		fetch: 2,
+		why: 'declares the host and network interface fetch methods and makes no request',
+	},
+	'packages/engine/src/host/native.ts': {
+		fetch: 1,
+		why: "declares the native host fetch for the app's own assets, which rejects network addresses",
+	},
+	'packages/engine/src/host/services/network.ts': {
+		fetch: 1,
+		why: "the web network host service passes a request that the page or sketch names to the browser's own fetch at call time",
+	},
+	'packages/engine/src/host/services/network.native.ts': {
+		fetch: 2,
+		why: "the native network host service forwards a request for a page- or sketch-named network URL to the platform's network hooks",
+	},
+	'packages/engine/src/host/web.ts': {
+		fetch: 5,
+		why: "passes the host's fetch and asset reads to the browser's own fetch, for the addresses that the page or the sketch names",
+	},
 	'packages/engine/src/page/early-core.ts': {
 		fetch: 1,
 		why: "starts the engine core's own file, beside the engine's code",
 	},
-	'packages/engine/src/page/engine.ts': {
-		fetch: 2,
-		why: 'prefetches the sketch module that the page passes in, and downloads the recording that a replay page names',
-	},
-	'packages/engine/src/scene/area-light-tables.ts': {
-		fetch: 1,
-		why: "downloads the engine's own area light tables",
-	},
-	'packages/engine/src/scene/assets.ts': {
-		fetch: 1,
-		why: "reads a file that the sketch asked for again from the browser's cache",
-	},
 	'packages/engine/src/scene/downloads.ts': {
-		fetch: 3,
-		why: "downloads the addresses that the sketch asks for, a later residency group's at a low priority, and those of its download list",
+		fetch: 1,
+		why: 'downloads the addresses that the sketch asks for, through the host network service',
 	},
 	'packages/engine/src/scene/word-builds.ts': {
 		fetch: 1,
 		why: "asks the page's own dev server for the shader builds that a frame needs; a built page holds them as files and never asks",
 	},
-	'packages/engine/src/shared/wasm.ts': {
-		fetch: 1,
-		why: "downloads the engine's own WebAssembly and that of an add-on's task",
-	},
 	'packages/engine/src/shared/worker-start.ts': {
 		fetch: 1,
 		why: "reads a worker script's status while the engine names a startup failure",
 	},
-	'packages/engine/src/sketch/runner.ts': {
+	'packages/sound/src/native-player.ts': {
 		fetch: 1,
-		why: "starts the first files of the sketch's download list while the sketch's module loads",
+		why: "reads the sound files that the sketch names through the native host's network service, once the sound starts",
 	},
 	'packages/particles/src/math-wasm.ts': {
 		fetch: 1,
@@ -82,13 +86,9 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 1,
 		why: "downloads the wind add-on's own WebAssembly module, beside its code, on first use; the wind task shares the module",
 	},
-	'packages/splats/src/system.ts': {
+	'packages/vite-plugin/src/native.ts': {
 		fetch: 1,
-		why: "downloads the SPZ file that the sketch names, and a streamed cloud's index beside it",
-	},
-	'packages/splats/src/stream.ts': {
-		fetch: 1,
-		why: 'downloads only the chunk files that the view asks for, which is what makes a large cloud appear without the whole file',
+		why: 'emits the asset loader into the native sketch script, which reads files the app serves from its own asset base',
 	},
 	'packages/vite-plugin/src/engine-shaders.ts': {
 		fetch: 2,
@@ -152,6 +152,10 @@ export interface AllowedHost {
 export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'example.com', why: 'example addresses in error messages, never fetched' },
 	{ host: 'www.w3.org', why: 'the SVG namespace name, which makes no request' },
+	{
+		host: 'maven.apache.org',
+		why: 'the Maven POM XML namespace and schema name, which make no request',
+	},
 	{ host: 'null3d.invalid', why: 'a reserved name that builds a cache key and never resolves' },
 	{ host: 'root.invalid', why: 'a stand-in root in address checks, which never resolves' },
 	{
@@ -173,6 +177,10 @@ export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'localhost', why: 'a base for parsing a path, or a server on this machine' },
 	{ host: '127.0.0.1', why: 'a server on this machine' },
 	{ host: 'page', why: "a stand-in base, so that a built page's own path parses" },
+	{
+		host: 'appassets.androidplatform.net',
+		why: "Android's app-assets origin, where the app serves its own bundled files and makes no network request",
+	},
 	{ host: 'x', why: "a stand-in base, so that a request's own path parses" },
 ];
 

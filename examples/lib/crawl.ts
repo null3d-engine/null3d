@@ -2,6 +2,7 @@
 // quality level, which can end the losses and still give one picture a second. No error comes, as the
 // engine does not know what rate a game needs. So the game counts its own pictures.
 import type { SketchContext } from '@null3d/engine';
+import { now } from '@null3d/engine/host/services/timers';
 
 /** Below this many pictures a second, the game cannot be played. */
 const MIN_FPS = 5;
@@ -63,11 +64,11 @@ export function watchCrawl(
 		count = undefined;
 		if (state !== 'ready' || told) return;
 		void scene.warmUp().then(() => {
-			if (change === changes) count = new CrawlCount(performance.now());
+			if (change === changes) count = new CrawlCount(now());
 		});
 	});
 	return (dt) => {
-		if (!count?.frame(performance.now(), dt === 0) || !quality.governor.lowest) return;
+		if (!count?.frame(now(), dt === 0) || !quality.governor.lowest) return;
 		count = undefined;
 		told = true;
 		tell();

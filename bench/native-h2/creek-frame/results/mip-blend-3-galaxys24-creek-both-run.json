@@ -1,0 +1,97 @@
+{
+	"generatedAt": "2026-12-19T13:00:36.536Z",
+	"build": "ws7 forms g",
+	"commit": "84e7b0a05b1d9ae07f7f7f6d491c73423429f87b",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://77be2919639bfea6564f3790f1b3da851a336b13",
+			"customId": "h2-android-6769a031",
+			"fileName": "forms-g.apk",
+			"sha256": "6769a03192eb4b91c604e06ab16be6a475d46bc32abfb009cf2e9d65c24d9bde",
+			"sizeBytes": 108143273
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://77be2919639bfea6564f3790f1b3da851a336b13",
+			"startedAt": "2026-12-19T12:59:18.845Z",
+			"sessionSeconds": 78,
+			"resultVersion": "frame",
+			"commit": "84e7b0a05b1d9ae07f7f7f6d491c73423429f87b",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/25e020c8dd5ecd3571805844a24efa6394b5fe80/sessions/13d8eeb069aed52f709adfa9452ea8a659345365",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "low-both",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "low-both",
+					"engine": {
+						"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 11,
+						"calls": 23884.3,
+						"gpuWait": 56.7
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": ["artifacts/ws7-forms-g/galaxys24-low-both.png"],
+				"screenshot": "artifacts/ws7-forms-g/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

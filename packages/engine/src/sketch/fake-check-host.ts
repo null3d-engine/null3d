@@ -43,6 +43,8 @@ export interface HostOptions {
 	hitch?: { preset: QualityPreset; fps: number; untilMs: number };
 	/** The preset whose frames lose the GPU once, a while after the scene has settled. */
 	losesAt?: QualityPreset;
+	/** True when that lost device had read kept shaders. */
+	lossReadOld?: boolean;
 	highest?: QualityPreset;
 	desktop?: boolean;
 	userChosen?: boolean;
@@ -178,6 +180,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		maxTargetFps: 60,
 		resumes: () => resumes,
 		losses: () => losses,
+		lossReadOldPieces: () => options.lossReadOld === true,
 	};
 	return host;
 }

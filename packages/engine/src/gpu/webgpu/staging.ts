@@ -7,6 +7,7 @@
 // then, after the staging buffer is unmapped. Safari rejects a submit whose commands hold more than
 // one copy from a buffer that was still mapped when the copies were recorded.
 
+import { GPUBufferUsage, GPUMapMode } from '../../host/services/gpu';
 import { GpuMemory } from '../memory';
 
 /** Staging buffers at most. The GPU runs a frame or two behind, so a frame rarely finds none free. */

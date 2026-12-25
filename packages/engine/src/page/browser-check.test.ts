@@ -177,3 +177,21 @@ describe('a start in Safari 17', () => {
 		expect(asked).toEqual([]);
 	});
 });
+
+describe('the browser check on the native host', () => {
+	it('passes without WebAssembly SIMD or a browser version check', () => {
+		const globals = globalThis as Record<string, unknown>;
+		const savedHost = globals.__null3dHost;
+		const validate = WebAssembly.validate;
+		globals.__null3dHost = {};
+		WebAssembly.validate = () => false;
+		try {
+			expect(() => checkBrowser(UA.iPhoneSafari17)).not.toThrow();
+			expect(() => checkBrowser(UA.macSafari15)).not.toThrow();
+		} finally {
+			WebAssembly.validate = validate;
+			if (savedHost === undefined) Reflect.deleteProperty(globals, '__null3dHost');
+			else globals.__null3dHost = savedHost;
+		}
+	});
+});

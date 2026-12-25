@@ -18,7 +18,6 @@ import {
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
-import { prefetchStartFiles } from '../page/start-files';
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { EarlyStart, Tier } from '../render/renderer';
 import type { GltfWorkerHost } from '../scene/gltf';
@@ -29,6 +28,7 @@ import type { CoreGlue } from '../shared/core';
 import type { GpuState } from '../shared/gpu-state';
 import { hostHelperWorkers } from '../shared/helper-workers';
 import { drawingSenders, ImageTable } from '../shared/images';
+import { prefetchStartFiles } from '../shared/prefetch-files';
 import {
 	clearJobTasks,
 	hearJobWorkers,

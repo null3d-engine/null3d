@@ -1,0 +1,270 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 60,
+		"key": "galaxy-s25",
+		"device": "Samsung Galaxy S25",
+		"osVersion": "15.0",
+		"brand": "Samsung",
+		"firstSold": "2025-02-07",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S25",
+		"service": "browserstack",
+		"gpu": "Adreno 830",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49865",
+		"listed": "api",
+		"class": "fast-adreno"
+	},
+	"service": "BrowserStack App Automate",
+	"runs": {
+		"picture": {
+			"at": "2026-12-22T20:30:04.313Z",
+			"minutes": 0.7,
+			"session": "bbb69eaf6cd06fd61175132849756ca4af640966",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S931B",
+				"platformVersion": "15"
+			},
+			"pictures": {
+				"picture": "e4363c80def75bd9d5195f07bc399a7293588a421d7d4cc8c0f4f39e1313e562"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 1696 ms",
+					"figures": {
+						"firstPictureMs": 1696,
+						"gpu": {
+							"vendor": "qualcomm",
+							"architecture": "adreno-8xx",
+							"device": "Adreno (TM) 830",
+							"description": "Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: 7a7d1616fb, I1b2d45fd3f, 1734524510\nDate: 12/18/24\nCompiler Version: E031.47.18.13\nDriver Branch: \n 512.800.11"
+						},
+						"reported": {
+							"manufacturer": "samsung",
+							"model": "SM-S931B",
+							"device": "pa1q",
+							"hardware": "qcom",
+							"release": "15",
+							"apiLevel": 35
+						}
+					}
+				},
+				"picture": {
+					"passed": false,
+					"text": "refused: 1 tiles past their limits, the worst at 160,128 with 0.098% of pixels and a mean of 1.05",
+					"figures": {
+						"result": "refused: 1 tiles past their limits, the worst at 160,128 with 0.098% of pixels and a mean of 1.05",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-22T20:30:47.041Z",
+			"minutes": 2.1,
+			"session": "7615fdac089732494f7091aadbcd22967ef5e659",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S931B",
+				"platformVersion": "15"
+			},
+			"pictures": {
+				"scene": "6430ac5cc205686a8acb6ddd17963a4b580754c1ad58c839d09731295bb8c33b",
+				"scene-later": "3caa8d237d3f1c7799c0d84edae6fbef8ad6287a1fb11e07d3fdbd17c383d595"
+			},
+			"lines": {
+				"scene": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits; compared with this phone's own Chrome; the later picture has a reference too",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits",
+						"against": "compared with this phone's own Chrome",
+						"beside": "the later picture has a reference too"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-22T20:32:50.148Z",
+			"minutes": 1.5,
+			"session": "7fedb84402f1de293c510a146a72149f1c2401cf",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S931B",
+				"platformVersion": "15"
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": true,
+					"text": "touch-drag, pinch, multitouch-split, panel-drag, finger",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": true,
+					"text": "rotation-landscape, rotation-portrait",
+					"figures": {
+						"checks": ["rotation-landscape", "rotation-portrait"]
+					}
+				},
+				"pause": {
+					"passed": true,
+					"text": "home-resume, held-touch-pause, focus-loss",
+					"figures": {
+						"checks": ["home-resume", "held-touch-pause", "focus-loss"]
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-22T20:34:20.979Z",
+			"minutes": 1.7,
+			"session": "40e337bda6f27d9657bf64a244f21f5eecdc137f",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S931B",
+				"platformVersion": "15"
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-22T20:36:02.793Z",
+			"minutes": 10.9,
+			"session": "ffa556426e0ea32ccc0131b4be8127384d3dda22",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S931B",
+				"platformVersion": "15"
+			},
+			"pictures": {
+				"long-screen-1": "95b9663e1f1aa216bf25e5e1f14bc5e21e86fa769ab567a9e795af5cf01c9830",
+				"long-screen-2": "f818d708d18c88bd1eecaf6f326fca287b7a3bbf304cd906d05cb8ef96ab0b49"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.1 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.1,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 165 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 168864,
+						"mostKb": 992328,
+						"phoneTotalKb": 11385688,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "29.5 frames a second in the first minute, and 54 are needed; 29.9 frames a second in the last minute, and 54 are needed",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 30,
+						"first": 29.5,
+						"last": 29.9,
+						"slowShare": [0.016, 0.002],
+						"canvas": [540, 1170]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-22T20:46:58.587Z",
+			"minutes": 11,
+			"session": "9596513bfa2277e4353eb1b821d2c65e7e98f808",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S931B",
+				"platformVersion": "15"
+			},
+			"pictures": {
+				"long-again-screen-1": "795b42a957e6bfb3f42f75f146938f4ab18daa48d392d2860f293067c6c3c1f2",
+				"long-again-screen-2": "c7a8a9822b415fb40c4229c5f3cabb12a97acce619524b9ddeeb460a0d19a626"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.1 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.1,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 150 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 153528,
+						"mostKb": 953352,
+						"phoneTotalKb": 11385684,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "29.3 frames a second in the first minute, and 54 are needed; 29.6 frames a second in the last minute, and 54 are needed",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 30,
+						"first": 29.3,
+						"last": 29.6,
+						"slowShare": [0.02, 0.013],
+						"canvas": [540, 1170]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws8-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct (the tile 160,128 difference is not visible); scene and\n  scene-later show the Creek island with Buddha, torii gate, autumn trees, waterfalls and mist\n  with the water and mist moved in the later frame; the four long screens show the full-screen\n  game on the camera route (the second is the close riverbank view), moved, drawn correctly; same\n  as the references and the expected game pictures, no blank, wrong colour or missing content.",
+		"pictures": {
+			"picture": "e4363c80def75bd9d5195f07bc399a7293588a421d7d4cc8c0f4f39e1313e562",
+			"scene": "6430ac5cc205686a8acb6ddd17963a4b580754c1ad58c839d09731295bb8c33b",
+			"scene-later": "3caa8d237d3f1c7799c0d84edae6fbef8ad6287a1fb11e07d3fdbd17c383d595",
+			"long-screen-1": "95b9663e1f1aa216bf25e5e1f14bc5e21e86fa769ab567a9e795af5cf01c9830",
+			"long-screen-2": "f818d708d18c88bd1eecaf6f326fca287b7a3bbf304cd906d05cb8ef96ab0b49",
+			"long-again-screen-1": "795b42a957e6bfb3f42f75f146938f4ab18daa48d392d2860f293067c6c3c1f2",
+			"long-again-screen-2": "c7a8a9822b415fb40c4229c5f3cabb12a97acce619524b9ddeeb460a0d19a626"
+		}
+	}
+}

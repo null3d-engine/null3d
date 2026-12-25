@@ -20,6 +20,52 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { isNativeHost } from '../host/native-hooks.ts';
+import {
+	crossOriginIsolated as hostCrossOriginIsolated,
+	devicePixelRatio as hostDevicePixelRatio,
+	hardwareConcurrency as hostHardwareConcurrency,
+	userAgent as hostUserAgent,
+} from '../host/services/device';
+import {
+	addPageListener,
+	dispatchPageEvent,
+	documentVisibilityHidden,
+	readBlobDataUrl,
+	removePageListener,
+} from '../host/services/dom';
+import { gltfWorker } from '../host/services/gltf-thread';
+import { loadInspector } from '../host/services/inspector-loader';
+import {
+	stopJobWorkers,
+	waitForJobWorkersToLeave,
+	yieldJobWorkers,
+} from '../host/services/job-workers';
+import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
+import { logError, logWarn } from '../host/services/log';
+import { createMessageChannel } from '../host/services/messaging';
+import { createAbortController, fetch as hostFetch } from '../host/services/network';
+import {
+	renderWorker as createRenderWorker,
+	sketchWorker as createSketchWorker,
+	jobWorker,
+} from '../host/services/page-workers';
+import { panoramaWorker } from '../host/services/panorama-thread';
+import { adoptSceneCanvas } from '../host/services/scene-canvas';
+import { shaderStore } from '../host/services/shader-store';
+import { taskWorker } from '../host/services/task-thread';
+import {
+	clearInterval,
+	clearTimeout,
+	now as hostNow,
+	timeOrigin as hostTimeOrigin,
+	queueMicrotask,
+	requestFrame,
+	setInterval,
+	setTimeout,
+} from '../host/services/timers';
+import { url as hostUrl, isUrl, locationHref, locationSearch } from '../host/services/url';
+import type { HostCanvasLike, HostResponseLike } from '../host/types';
 import {
 	CALIBRATION_SHORT_LOAD_MS,
 	maxTargetFps,
@@ -76,6 +122,7 @@ import { memoryBytes } from '../shared/memory-views';
 import { createMetricsBuffer, MetricsReader, threadRoles } from '../shared/metrics';
 import { addMeasurementRelease } from '../shared/page-measurement';
 import { GPU_PATH_EVENT, PERMUTATION_WORD_EVENT } from '../shared/permutation-words';
+import { prefetchStartFiles } from '../shared/prefetch-files';
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import {
@@ -190,26 +237,19 @@ import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
 import type { PlayNote } from './play-note';
-import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
+import {
+	exitPointerLock,
+	type PointerLockOptions,
+	pointerLocked,
+	requestPointerLock,
+} from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
-import {
-	materialFilesFor,
-	prefetchStartFiles,
-	type StartFileRole,
-	sketchKey,
-	startFilesFor,
-} from './start-files';
+import { SketchMessageRouter } from './sketch-messages';
+import { materialFilesFor, type StartFileRole, sketchKey, startFilesFor } from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
-import {
-	DRAWING_STOP_LIMIT_MS,
-	STOP_TIMEOUT_MS,
-	settleWithin,
-	stopJobWorkers,
-	waitForJobWorkersToLeave,
-	yieldJobWorkers,
-} from './stop-jobs';
+import { DRAWING_STOP_LIMIT_MS, STOP_TIMEOUT_MS, settleWithin } from './stop-jobs';
 import {
 	type DepthMode,
 	debugStartOf,
@@ -1016,7 +1056,7 @@ function publishMissingWord(pipeline: string, word: number): void {
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
 		(a, b) => a - b,
 	);
-	console.warn(
+	logWarn(
 		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`,
 	);
 }
@@ -1032,7 +1072,7 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 	const key = `${pipeline}\n${reason}`;
 	if (unavailableShaders.has(key)) return;
 	unavailableShaders.add(key);
-	console.warn(
+	logWarn(
 		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
 }
@@ -1339,7 +1379,7 @@ export interface Engine {
 	 * Locks the pointer to the canvas, for first-person controls and games that turn with the mouse.
 	 * The browser hides the pointer, and the sketch's `input.pointer.dx` and `dy` give the mouse's
 	 * movement, with no edge to stop it. Call it in a click or key handler: browsers lock the pointer
-	 * only right after the user acts. Resolves once the lock begins. Fails with E1425 when the browser
+	 * only right after the user acts. Resolves once the lock begins. Fails with E1425 when the host
 	 * refuses it, and with E1426 on an engine started with `input: false`, which reads no movement.
 	 * The user ends the lock with Esc, and the page with `document.exitPointerLock()`. Stopping the
 	 * engine ends a lock that it took or that its input read.
@@ -1413,8 +1453,6 @@ const FAILURES_THAT_END_DRAWING: ReadonlySet<string> = new Set([
 	'E1424',
 	'E1438',
 ]);
-/** How many sketch messages the page keeps while no handler listens. */
-const MAX_EARLY_MESSAGES = 256;
 /**
  * The longest that a request may wait for a worker's answer, in milliseconds. The slowest answer is
  * a capture: the thread that draws waits for a frame's pipelines for up to `BUILD_WAIT_LIMIT_MS`
@@ -1535,7 +1573,10 @@ export function noTierError(
 			'E1308',
 			`this build ships only the ${shippedNames(ships)} shaders, and this device would draw with ${pathName(offered)}. The Vite plugin's shaders.gpuPaths option left ${pathName(offered)} out. Build the project with both GPU paths, or run the page in a browser that offers ${pathName(ships('webgpu') ? 'webgpu' : 'webgl2')}.`,
 		);
-	return new EngineError('E1301', `no usable GPU path for ?gpu=${requested} in this browser.`);
+	return new EngineError(
+		'E1301',
+		'no usable graphics device: WebGPU has no usable adapter, and WebGL2 is not available.',
+	);
 }
 
 type Pending = { resolve: (reply: WorkerReply) => void; reject: (error: Error) => void };
@@ -1546,7 +1587,7 @@ type Pending = { resolve: (reply: WorkerReply) => void; reject: (error: Error) =
  * page shows.
  */
 function pageHidden(): boolean {
-	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+	return documentVisibilityHidden();
 }
 
 /**
@@ -2292,7 +2333,7 @@ interface EngineWorkers {
 /** The two-step probe's line: the answers, the compile state, and the browser. */
 function twoStepText(answers: readonly number[], compiling: number, parallel: boolean): string {
 	const [wanted, declared, built, runs, scale] = answers;
-	return `two-step probe: ${navigator.userAgent} | wanted ${wanted} declared ${declared} built ${built} runs ${runs} scale ${scale} | compiling ${compiling} parallel ${parallel ? 1 : 0}`;
+	return `two-step probe: ${hostUserAgent()} | wanted ${wanted} declared ${declared} built ${built} runs ${runs} scale ${scale} | compiling ${compiling} parallel ${parallel ? 1 : 0}`;
 }
 
 /**
@@ -2313,7 +2354,7 @@ function sayTwoStep(slots: Int32Array): void {
 	const parallel = Atomics.load(slots, Slot.WebglParallel) !== 0;
 	const line = twoStepText(answers, compiling, parallel);
 	(globalThis as { __null3dTwoStep?: string }).__null3dTwoStep = line;
-	console.warn(line);
+	logWarn(line);
 }
 
 /**
@@ -2333,7 +2374,7 @@ function logTwoStep(slots: Int32Array, held: boolean): void {
 		sayTwoStep(slots);
 		return;
 	}
-	const end = performance.now() + 10_000;
+	const end = hostNow() + 10_000;
 	const best = [0, 0, 0, 0, 0];
 	let wantedAt = 0;
 	const check = () => {
@@ -2345,22 +2386,22 @@ function logTwoStep(slots: Int32Array, held: boolean): void {
 			Slot.TwoStepScale,
 		].map((slot) => Atomics.load(slots, slot)) as number[];
 		for (let i = 0; i < 5; i++) best[i] = Math.max(best[i] ?? 0, answers[i] as number);
-		const now = performance.now();
+		const now = hostNow();
 		if (answers[0]) {
 			if (wantedAt === 0) wantedAt = now;
 			// A second of frames after the pass is wanted covers a pipeline that builds in the
 			// background, which the frame that wanted it may have missed.
 			if (now - wantedAt < 1000) {
-				requestAnimationFrame(check);
+				requestFrame(check);
 				return;
 			}
 		} else if (now < end) {
-			requestAnimationFrame(check);
+			requestFrame(check);
 			return;
 		}
 		sayTwoStep(slots);
 	};
-	requestAnimationFrame(check);
+	requestFrame(check);
 }
 
 /** Every worker of a set, in the order the page stops them. */
@@ -2437,36 +2478,9 @@ export function startJobWorker(
 	}
 }
 
-/** Constructs job worker `index`, in the form that bundlers read. */
+/** Constructs job worker `index`. */
 function newJobWorker(index: number): Worker {
-	return new Worker(new URL('../workers/job-worker.ts', import.meta.url), {
-		type: 'module',
-		name: `null3d-job-${index}`,
-	});
-}
-
-/** Constructs the page's glTF worker, in the form that bundlers read. */
-function newGltfWorker(): Worker {
-	return new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-gltf',
-	});
-}
-
-/** Constructs the page's panorama worker, in the form that bundlers read. */
-function newPanoramaWorker(): Worker {
-	return new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-panorama',
-	});
-}
-
-/** Constructs the page's task worker, in the form that bundlers read. */
-function newTaskWorker(): Worker {
-	return new Worker(new URL('../workers/task-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-tasks',
-	});
+	return jobWorker(`null3d-job-${index}`);
 }
 
 /**
@@ -2519,24 +2533,10 @@ function startWorkers(
 			: undefined;
 	try {
 		const sketchStart = sketchWorker
-			? (keptBefore('sketch') ??
-				kept(
-					() =>
-						new Worker(new URL('../workers/sketch-worker.ts', import.meta.url), {
-							type: 'module',
-							name: 'null3d-sketch',
-						}),
-				))
+			? (keptBefore('sketch') ?? kept(() => createSketchWorker()))
 			: undefined;
 		const renderStart = renderWorker
-			? (keptBefore('render') ??
-				kept(
-					() =>
-						new Worker(new URL('../workers/render-worker.ts', import.meta.url), {
-							type: 'module',
-							name: 'null3d-render',
-						}),
-				))
+			? (keptBefore('render') ?? kept(() => createRenderWorker()))
 			: undefined;
 		const sketch = sketchStart
 			? new EngineWorker(
@@ -2568,7 +2568,7 @@ function startWorkers(
 /** The path of an address, which names a sketch across the machines that serve it. */
 function pathOf(address: string): string {
 	try {
-		return new URL(address, globalThis.location?.href).pathname;
+		return hostUrl(address, locationHref() || undefined).pathname;
 	} catch {
 		return address;
 	}
@@ -2582,16 +2582,16 @@ function pathOf(address: string): string {
 async function readReplay(address: string, sketchUrl: string): Promise<ReplayProgram> {
 	let url: URL;
 	try {
-		url = new URL(address, globalThis.location?.href);
+		url = hostUrl(address, locationHref() || undefined);
 	} catch {
 		throw new EngineError(
 			'E1435',
 			`?replay=${address} is not an address. Give the address of a recording file, such as ?replay=/bug.n3dr.`,
 		);
 	}
-	let response: Response;
+	let response: HostResponseLike;
 	try {
-		response = await fetch(url);
+		response = await hostFetch(url);
 	} catch (error) {
 		throw new EngineError(
 			'E1435',
@@ -2630,9 +2630,49 @@ async function readReplay(address: string, sketchUrl: string): Promise<ReplayPro
  * A failed download only loses that head start: the worker's own import reports the failure.
  */
 function prefetch(url: string): void {
-	fetch(url)
+	hostFetch(url)
 		.then((response) => response.arrayBuffer())
 		.catch(() => {});
+}
+
+/** @internal The engine facts that a lost GPU reports, including any calibration that is running. */
+export interface GpuLossReport {
+	readonly calibrationStore: CalibrationStore | undefined;
+	readonly calibration: CalibrationProgress | undefined;
+	readonly preset: QualityPreset;
+	readonly renderScale: () => number;
+	readonly forgetWorkerProbe: () => void;
+	readonly onFailure: (error: EngineError) => void;
+}
+
+/**
+ * @internal Reports a lost GPU. A calibration on old kept shaders stores no level and leaves the
+ * note to measure without the store; a play-time loss at a settled result leaves it alone.
+ */
+export function reportGpuLoss(
+	report: GpuLossReport,
+	thread: string,
+	reason: string,
+	facts: LossFacts,
+): void {
+	report.forgetWorkerProbe();
+	const { cause, losses, milliseconds, readOldPieces } = facts;
+	if (readOldPieces && report.calibrationStore !== undefined)
+		report.calibrationStore.lostOnOldPieces(report.calibration?.active === true);
+	const gpu: GpuLoss = {
+		cause,
+		losses,
+		preset: report.preset,
+		renderScale: report.renderScale(),
+	};
+	if (milliseconds !== undefined) gpu.milliseconds = Math.round(milliseconds);
+	const heavy =
+		cause === 'too-heavy'
+			? ` The scene is too heavy for this GPU, which had worked on one frame for ${gpu.milliseconds} ms.`
+			: '';
+	report.onFailure(
+		new EngineError('E1302', `${thread} lost its GPU: ${reason}.${heavy}`, true, gpu),
+	);
 }
 
 /**
@@ -2645,14 +2685,10 @@ function prefetch(url: string): void {
  * @category api/engine
  */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
-	const { switches, warning } = startSwitches(
-		globalThis.location?.search ?? '',
-		URL_SWITCHES_OPTION,
-		DEV,
-	);
+	const { switches, warning } = startSwitches(locationSearch(), URL_SWITCHES_OPTION, DEV);
 	if (warning && !warnedSwitches) {
 		warnedSwitches = true;
-		console.warn(warning);
+		logWarn(warning);
 	}
 	resetMissingWords();
 	const holding =
@@ -2662,9 +2698,10 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 		const warning = lostIsolationWarning(pageIsolation());
 		if (warning) {
 			warnedIsolation = true;
-			console.warn(warning);
+			logWarn(warning);
 		}
 	}
+	adoptSceneCanvas(options.canvas as unknown as HostCanvasLike);
 	const canvas = canvasHold(options.canvas);
 	// This engine's hold on the canvas, and on the page's copy of the core when its sketch runs on
 	// the page. Each serves one engine at a time.
@@ -2766,9 +2803,10 @@ interface Placement {
  * and compiles while the probe tests the GPU paths. The threaded build needs shared memory, and the
  * single-threaded build runs the sketch on the page's thread.
  */
-function placement(options: EngineOptions, switches: Switches): Placement {
+export function placement(options: EngineOptions, switches: Switches): Placement {
 	const threaded =
-		globalThis.crossOriginIsolated === true &&
+		!isNativeHost() &&
+		hostCrossOriginIsolated() &&
 		typeof SharedArrayBuffer === 'function' &&
 		switches.threads;
 	const main = !threaded || (switches.sketchThread ?? options.sketchThread) === 'main';
@@ -2777,13 +2815,13 @@ function placement(options: EngineOptions, switches: Switches): Placement {
 
 /** Fires the event that hands a permutation word that the page draws with to the dev server. */
 function announcePermutationWord(word: number): void {
-	globalThis.dispatchEvent?.(new CustomEvent(PERMUTATION_WORD_EVENT, { detail: word }));
+	dispatchPageEvent(PERMUTATION_WORD_EVENT, word);
 }
 
 /** In a development build, tells the dev server the GPU path that this engine draws with. */
 function announceGpuPath(tier: Tier): void {
 	if (!DEV) return;
-	globalThis.dispatchEvent?.(new CustomEvent(GPU_PATH_EVENT, { detail: pathOfTier(tier) }));
+	dispatchPageEvent(GPU_PATH_EVENT, pathOfTier(tier));
 }
 
 /** How a start runs: a live page, a hold at a sketch time, or a replay of a recording. */
@@ -2815,8 +2853,7 @@ function capturedPixel(
 	y: number,
 	canvas: HTMLCanvasElement,
 ): [number, number, number, number] {
-	const across =
-		canvas.clientWidth > 0 ? frame.width / canvas.clientWidth : (globalThis.devicePixelRatio ?? 1);
+	const across = canvas.clientWidth > 0 ? frame.width / canvas.clientWidth : hostDevicePixelRatio();
 	const down = canvas.clientHeight > 0 ? frame.height / canvas.clientHeight : across;
 	const px = Math.min(frame.width - 1, Math.max(0, Math.floor(x * across)));
 	const py = Math.min(frame.height - 1, Math.max(0, Math.floor(y * down)));
@@ -2839,7 +2876,7 @@ async function startEngine(
 	release: () => void,
 ): Promise<Engine> {
 	const { hold, holdScript } = modes;
-	const startedAt = performance.now();
+	const startedAt = hostNow();
 	/** The start's readiness marks, which a timing tool reads from the canvas. */
 	const marks = new ReadinessMarks(options.canvas, startedAt);
 	/** The live loading state that a tool follows, while the page records or a check drives it. */
@@ -2855,12 +2892,12 @@ async function startEngine(
 		try {
 			options.onProgress?.(stage, progress);
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 	};
 	signal?.throwIfAborted();
-	const pageUrl = globalThis.location?.href;
-	const sketchUrl = new URL(options.sketch, pageUrl).href;
+	const pageUrl = locationHref() || undefined;
+	const sketchUrl = hostUrl(options.sketch, pageUrl).href;
 	const replay = modes.replay === undefined ? undefined : await readReplay(modes.replay, sketchUrl);
 	// A replay records nothing of its own: it runs a file that already holds the frames and input.
 	const record = modes.record && replay === undefined;
@@ -2885,17 +2922,21 @@ async function startEngine(
 	/** True where the engine or the visitor chooses the preset, and not the page, a switch or a hold. */
 	const choiceAllowed =
 		optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
-	// The calibration's code downloads beside the core. A game whose copy does not arrive starts
-	// without a calibration.
 	const firstRun =
 		choiceAllowed && checkTiming === 'first-run'
-			? import('./first-run').catch((error) => console.warn(error))
+			? import('./first-run').catch((error) => logWarn(error))
 			: undefined;
 	/** The name of what the browser keeps for the game and its player. */
 	// A new build can change the sketch's address, and a calibration holds for every build.
 	const gameKey =
 		options.storageKey ??
 		(checkTiming === 'first-run' ? (pageUrl ?? sketchUrl).replace(/[?#].*/, '') : sketchUrl);
+	// The calibration's code downloads beside the core. A game whose copy does not arrive starts
+	// without a calibration. It is read before the GPU probe makes the first device, so the note
+	// to measure without the store can be given to the store in time.
+	const firstRunParts = firstRun && (await abortable(firstRun, signal));
+	if (firstRunParts !== undefined && new firstRunParts.CalibrationStore(gameKey).withoutStore)
+		shaderStore()?.readNothing();
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
@@ -2956,7 +2997,7 @@ async function startEngine(
 			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
 			stopped,
 		).then((loaded) => {
-			const ready = performance.now();
+			const ready = hostNow();
 			coreMs = ready - startedAt;
 			marks.mark('core-ready', ready);
 			return loaded;
@@ -3003,15 +3044,11 @@ async function startEngine(
 			() => {},
 		);
 
-	const messageHandlers = new Set<(name: string, data: unknown) => void>();
-	if (options.onSketchMessage) messageHandlers.add(options.onSketchMessage);
+	const messages = new SketchMessageRouter(options.onSketchMessage);
 	// The add-on features' figures, which the stats overlay shows beside the engine's own. Each
 	// add-on keeps its list, so two add-ons show side by side and one that stops leaves the other's.
 	const featureLists = new Map<string, readonly FeatureStats[]>();
 	let features: readonly FeatureStats[] = [];
-	// Messages sent before the page listens wait for the first handler. The newest are kept when a
-	// sketch sends many.
-	let earlyMessages: [string, unknown][] | undefined = options.onSketchMessage ? undefined : [];
 	const onSketchMessage = (name: string, data: unknown) => {
 		if (name === FEATURE_STATS_MESSAGE) {
 			features = mergeFeatureStats(featureLists, data);
@@ -3022,11 +3059,7 @@ async function startEngine(
 			if (typeof message?.name === 'string') videos?.follow(message.name, message.follow === true);
 			return;
 		}
-		if (earlyMessages) {
-			if (earlyMessages.push([name, data]) > MAX_EARLY_MESSAGES) earlyMessages.shift();
-			return;
-		}
-		for (const handler of messageHandlers) handler(name, data);
+		messages.deliver(name, data);
 	};
 	const failureHandlers = new Set<(error: EngineError) => void>();
 	/** Ends hold mode's read-back of its frame, while it reads the frame back. */
@@ -3110,7 +3143,7 @@ async function startEngine(
 		try {
 			handler(value);
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 	};
 	/**
@@ -3138,7 +3171,7 @@ async function startEngine(
 		// The other handlers and the stop go on past one that throws.
 		for (const handler of handlers) runHandler(handler, undefined);
 	};
-	const gpuWatch = new GpuWatch((error) => console.error(error));
+	const gpuWatch = new GpuWatch((error) => logError(error));
 	/** Tells the page's handlers of the GPU's change, and the thread that runs the sketch. */
 	const gpuChanged = (state: GpuState) => {
 		gpuWatch.change(state);
@@ -3179,7 +3212,7 @@ async function startEngine(
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
 	 * frames that never come, and the page could never stop the engine that it never got.
 	 */
-	const start = new AbortController();
+	const start = createAbortController();
 	let starting = true;
 	const cancelStart = () => start.abort(signal?.reason);
 	signal?.addEventListener('abort', cancelStart, { once: true });
@@ -3196,7 +3229,7 @@ async function startEngine(
 		if (ended) canvasHold.webgpu = 'refused';
 		const moved = chosenPath.fail(error.message, ended);
 		if (moved)
-			console.warn(
+			logWarn(
 				`null3D: the GPU refused a shader of the engine on WebGPU, so ${moved === 'site' ? 'the next starts on this site in this browser draw' : 'the next start in this page draws'} with WebGL2, on a new canvas.`,
 			);
 	};
@@ -3218,7 +3251,7 @@ async function startEngine(
 			if (failureHandlers.size === 0) {
 				if (!hold) {
 					earlyFailures.push(error);
-					console.error(error);
+					logError(error);
 				}
 			} else for (const handler of failureHandlers) handler(error);
 		} finally {
@@ -3267,7 +3300,7 @@ async function startEngine(
 			return;
 		}
 		remember(worker);
-		const channel = new MessageChannel();
+		const channel = createMessageChannel();
 		worker.postMessage({ type: portType, port: channel.port1 }, [channel.port1]);
 		sketch.send(
 			{ type: portType, port: channel.port2 } as Extract<
@@ -3284,20 +3317,19 @@ async function startEngine(
 	};
 	/** Ends the engine after a lost GPU, with an error that says why and what the engine drew with. */
 	const gpuLost = (thread: string, reason: string, facts: LossFacts) => {
-		forgetWorkerProbe();
-		const { cause, losses, milliseconds } = facts;
-		const gpu: GpuLoss = {
-			cause,
-			losses,
-			preset: mode.preset,
-			renderScale: Atomics.load(views.slots, Slot.RenderScale) / 1000,
-		};
-		if (milliseconds !== undefined) gpu.milliseconds = Math.round(milliseconds);
-		const heavy =
-			cause === 'too-heavy'
-				? ` The scene is too heavy for this GPU, which had worked on one frame for ${gpu.milliseconds} ms.`
-				: '';
-		onFailure(new EngineError('E1302', `${thread} lost its GPU: ${reason}.${heavy}`, true, gpu));
+		reportGpuLoss(
+			{
+				calibrationStore,
+				calibration,
+				preset: mode.preset,
+				renderScale: () => Atomics.load(views.slots, Slot.RenderScale) / 1000,
+				forgetWorkerProbe,
+				onFailure,
+			},
+			thread,
+			reason,
+			facts,
+		);
 	};
 	const events: WorkerEvents = {
 		sketchMessage: onSketchMessage,
@@ -3336,7 +3368,7 @@ async function startEngine(
 		},
 		built: () => {
 			if (workFailed) return;
-			marks.mark('scene-built', performance.now());
+			marks.mark('scene-built', hostNow());
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
@@ -3344,7 +3376,7 @@ async function startEngine(
 		},
 		settled: () => {
 			if (workFailed) return;
-			marks.mark('settled', performance.now());
+			marks.mark('settled', hostNow());
 			pipelineProgress?.finish();
 			sceneSettled.reached();
 		},
@@ -3358,7 +3390,7 @@ async function startEngine(
 			sceneBuilt.failed(error);
 		},
 		textureStall: (error) => {
-			console.error(error);
+			logError(error);
 			settleFailure ??= error;
 			texturesResident.failed(error);
 			sceneBuilt.failed(error);
@@ -3396,7 +3428,12 @@ async function startEngine(
 				notePlay();
 			}
 			if (update.check) {
-				if (update.checked) mode.presetCheck = update.check;
+				if (update.checked) {
+					const { withoutStore: _withoutStore, ...reported } = update.check as PresetCheck & {
+						withoutStore?: true;
+					};
+					mode.presetCheck = reported;
+				}
 				checkStore?.save(update.check, maxTarget);
 				calibrationStore?.save(update.check, update.checked === true, maxTarget);
 				runsCalibrated = calibrationStore?.settled === true;
@@ -3410,13 +3447,16 @@ async function startEngine(
 		},
 		pipelineList: (list) => pipelineStore?.save(list),
 		stats: (show) => statsSwitch.show(show),
-		labelSlot: (id, table, slot, generation) => pageLabels?.setSlot(id, table, slot, generation),
+		labelSlot: (id, table, slot, generation) => {
+			pageLabels?.setSlot(id, table, slot, generation);
+			nativeLabelHost?.setSlot(id, table, slot, generation);
+		},
 		jobsWanted: (count) => growJobs?.(count),
 		gltfWorker: () => {
 			gltfHelper?.terminate();
 			gltfHelper = undefined;
 			startSharedWorker(
-				newGltfWorker,
+				gltfWorker,
 				'gltf-port',
 				(message) => ({ type: 'gltf-failed', message }),
 				(worker) => {
@@ -3431,7 +3471,7 @@ async function startEngine(
 			panoramaHelper?.terminate();
 			panoramaHelper = undefined;
 			startSharedWorker(
-				newPanoramaWorker,
+				panoramaWorker,
 				'panorama-port',
 				(message) => ({ type: 'panorama-failed', message }),
 				(worker) => {
@@ -3446,7 +3486,7 @@ async function startEngine(
 			taskHelper?.terminate();
 			taskHelper = undefined;
 			startSharedWorker(
-				newTaskWorker,
+				taskWorker,
 				'task-port',
 				(message) => ({ type: 'task-failed', message }),
 				(worker) => {
@@ -3463,7 +3503,7 @@ async function startEngine(
 		// A recovered worker is not a failure, so the page hears it here and in the console, never
 		// through onFailure.
 		workerRestart: (role, script) => {
-			console.warn(
+			logWarn(
 				`null3D: the ${role} worker did not load its script at ${script}, so the engine started a second copy.`,
 			);
 			options.onWorkerRetry?.(role, script);
@@ -3479,12 +3519,12 @@ async function startEngine(
 	let growJobs: ((count: number) => void) | undefined;
 	/** The page's labels, once the page knows which thread draws. */
 	let pageLabels: PageLabels | undefined;
+	/** The native label sink host, when the native build provides one. */
+	let nativeLabelHost: NativeLabelHost | undefined;
 	/** The page's video calls, which load the video support's code at their first call. */
 	let videos: PageVideoCalls | undefined;
 
-	const jobWorkers = threaded
-		? jobWorkerCount(switches.jobs, navigator.hardwareConcurrency ?? 1)
-		: 0;
+	const jobWorkers = threaded ? jobWorkerCount(switches.jobs, hostHardwareConcurrency()) : 0;
 	const control = createControlBuffer(
 		threaded,
 		labelCapacity(options.maxLabels),
@@ -3716,7 +3756,7 @@ async function startEngine(
 	 */
 	const channels: MessageChannel[] = [];
 	const channel = () => {
-		const made = new MessageChannel();
+		const made = createMessageChannel();
 		channels.push(made);
 		return made;
 	};
@@ -3742,8 +3782,8 @@ async function startEngine(
 	 * visit of the same page meets the cached one's GPU memory (D-390). The engine listens only where
 	 * it keeps texture copies, which bring every map back on the new device.
 	 */
-	const pageCached = (event: PageTransitionEvent) => {
-		if (!event.persisted) return;
+	const pageCached = (event: Event) => {
+		if (!(event as PageTransitionEvent).persisted) return;
 		const cached = event.type === 'pagehide';
 		if (!localDrawing) rendererHost?.send({ type: 'page-cache', cached });
 		else if (cached) localDrawing.enterPageCache();
@@ -3772,10 +3812,10 @@ async function startEngine(
 			Atomics.store(slots, Slot.Paused, 2);
 			stopJobs();
 			removeMeasurementRelease();
-			globalThis.removeEventListener?.('pagehide', stopJobsAsPageLeaves);
-			globalThis.removeEventListener?.('pagehide', pageCached);
-			globalThis.removeEventListener?.('pageshow', pageCached);
-			globalThis.removeEventListener?.(WGSL_UPDATE_EVENT, updateShaders);
+			removePageListener('pagehide', stopJobsAsPageLeaves);
+			removePageListener('pagehide', pageCached);
+			removePageListener('pageshow', pageCached);
+			removePageListener(WGSL_UPDATE_EVENT, updateShaders);
 			statsSwitch.show(false);
 			calibration?.end();
 			for (const slot of [
@@ -3795,11 +3835,9 @@ async function startEngine(
 			input?.listen(false);
 			// A stopped engine reads no input, so it gives back a lock that its input read or that it
 			// took. With input off it took none, and a lock on the canvas is the page's own.
-			if (
-				(input !== undefined || tookLock) &&
-				globalThis.document?.pointerLockElement === options.canvas
-			)
-				document.exitPointerLock();
+			const inputCanvas = options.canvas as unknown as HostCanvasLike;
+			if ((input !== undefined || tookLock) && pointerLocked(inputCanvas))
+				exitPointerLock(inputCanvas);
 			canvasWatch?.listen(false);
 			stopPreferences?.();
 			stopDisplay?.();
@@ -3888,7 +3926,7 @@ async function startEngine(
 				canvasHold.dead = `its ${role} worker did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s`;
 				// Nothing else reports this: the engine has stopped, and its failure handlers have
 				// heard nothing, since the worker only stopped answering.
-				console.warn(
+				logWarn(
 					`null3D: destroy() ended the ${role} worker, which did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s, as on a GPU that hangs. No engine can draw on this canvas again: put a new canvas element in its place.`,
 				);
 			}
@@ -3904,7 +3942,7 @@ async function startEngine(
 			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw),
 			signal,
 		);
-		const probeMs = performance.now() - startedAt;
+		const probeMs = hostNow() - startedAt;
 		// A path that the engine chooses by itself gives way to WebGL2 after a start where the GPU
 		// refused a shader of the engine. A held frame and a replay keep to the engine's first choice. A
 		// development build keeps nothing beyond the page: a shader that its author is repairing gets
@@ -3940,12 +3978,12 @@ async function startEngine(
 			renderFallback = 'failure' in report.worker ? report.worker.failure : 'no-surface';
 			if (DEV && !warnedFallback) {
 				warnedFallback = true;
-				console.warn(
+				logWarn(
 					`null3D: the page draws instead of a worker, because ${fallbackText(report)}. The page's thread then shares its time with the drawing until the page reloads. engine.mode.renderFallback and engine.report.worker give the reason.`,
 				);
 			}
 			if (DEV && latency === 'low')
-				console.warn(
+				logWarn(
 					'null3D: low latency needs a worker that draws, and this browser cannot draw in a worker. The engine runs in pipelined mode, and the page draws.',
 				);
 			latency = 'pipelined';
@@ -3967,13 +4005,25 @@ async function startEngine(
 		if (tier !== 'webgl2') {
 			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
 		} else if (refusal !== undefined)
-			console.warn(
+			logWarn(
 				`null3D: this start draws with WebGL2, because the GPU refused a shader of the engine on WebGPU in an earlier one. A later visit tries WebGPU again. engine.mode.webgpuRefusal gives the reason: ${refusal}`,
 			);
 		const { forceCompat } = choice;
 		// Where the page draws, it moves the label elements right after each frame it draws.
 		const labels = new PageLabels(views, renderThread === 'main');
 		pageLabels = labels;
+		nativeLabelHost = labelHostFactory?.(
+			views,
+			options.canvas as unknown as HostCanvasLike,
+			renderThread === 'main',
+		);
+		if (nativeLabelHost !== undefined) {
+			const host = nativeLabelHost;
+			stopHandlers.add(() => {
+				host.dispose();
+				if (nativeLabelHost === host) nativeLabelHost = undefined;
+			});
+		}
 		const chosen = choosePreset(presetRequest, tier);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
 		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
@@ -4005,7 +4055,6 @@ async function startEngine(
 		// what is stored, a preset lower as any other choice, and leaves the calibration to a start
 		// after a clean one. A start at the player's pick leaves the result alone: its crash is not
 		// the result's.
-		const firstRunParts = firstRun && (await abortable(firstRun, signal));
 		// The preset at which the game seems to have died in this tab, which takes its note out.
 		const died = firstRunParts?.takePlayEnd(gameKey, deviceKind(presetRequest.hints) !== 'desktop');
 		if (firstRunParts) {
@@ -4033,14 +4082,26 @@ async function startEngine(
 			choosesItself && !switches.freshCheck ? calibrationStore?.read(history, died) : undefined;
 		runsCalibrated = calibrated !== undefined;
 		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
-		const calibrates =
+		const calibrationPending =
 			calibrationStore !== undefined &&
 			replay === undefined &&
 			(chosen !== 'low' || calibrateTo !== 'low') &&
 			choosesItself &&
 			!calibrationStore.waits &&
-			!calibrated &&
-			history.crashed === 0;
+			!calibrated;
+		const wouldCalibrate = calibrationPending && history.crashed === 0;
+		// The native store reports whether the start before this one read kept shaders and ended as a
+		// fault its guard saw. A note there asks the store to read nothing before the first GPU
+		// device is made, and a crash with old pieces stores no level.
+		const calibrates =
+			firstRunParts !== undefined
+				? firstRunParts.useShaderStoreAtStart(
+						calibrationStore,
+						wouldCalibrate,
+						calibrationPending,
+						shaderStore(),
+					)
+				: wouldCalibrate;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck
@@ -4064,7 +4125,7 @@ async function startEngine(
 			!report.webgpu.compatibilityAdapter
 		) {
 			warnedCappedPreset = true;
-			console.warn(
+			logWarn(
 				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
 			);
 		}
@@ -4330,7 +4391,7 @@ async function startEngine(
 		// library records turns it off, and then the engine adds no listener at all.
 		const pageInput =
 			hold === undefined && replay === undefined && options.input !== false
-				? captureInput(options.canvas, control)
+				? captureInput(options.canvas as unknown as HostCanvasLike, control)
 				: undefined;
 		input = pageInput;
 		pageInput?.listen(true);
@@ -4378,7 +4439,10 @@ async function startEngine(
 				control,
 				sketch,
 				...images,
-				presented: () => labels.update(),
+				presented: () => {
+					labels.update();
+					nativeLabelHost?.update();
+				},
 				listBuilds: rendererSetup.keepBuilds ? (list) => pipelineStore?.save(list) : undefined,
 				fail: (reason, facts) => gpuLost('the page', reason, facts),
 				gpuChanged,
@@ -4387,12 +4451,12 @@ async function startEngine(
 			});
 		};
 
-		if (threads && jobWorkers > 0) globalThis.addEventListener?.('pagehide', stopJobsAsPageLeaves);
+		if (threads && jobWorkers > 0) addPageListener('pagehide', stopJobsAsPageLeaves);
 		if (keepTextureCopies && hold === undefined) {
-			globalThis.addEventListener?.('pagehide', pageCached);
-			globalThis.addEventListener?.('pageshow', pageCached);
+			addPageListener('pagehide', pageCached);
+			addPageListener('pageshow', pageCached);
 		}
-		if (DEV) globalThis.addEventListener?.(WGSL_UPDATE_EVENT, updateShaders);
+		if (DEV) addPageListener(WGSL_UPDATE_EVENT, updateShaders);
 
 		/**
 		 * Makes a port for each job worker that the engine may start, for the on-demand loader's
@@ -4666,7 +4730,7 @@ async function startEngine(
 		starting = false;
 		signal?.removeEventListener('abort', cancelStart);
 
-		const engineStartMs = performance.now() - startedAt;
+		const engineStartMs = hostNow() - startedAt;
 		onProgress('sketch');
 		// The thread that draws writes the time the GPU finished the first frame; the page checks for
 		// it once per animation frame until it appears, or until the engine stops drawing. Each check
@@ -4685,9 +4749,9 @@ async function startEngine(
 				}
 				return;
 			}
-			requestAnimationFrame(check);
+			requestFrame(check);
 		};
-		requestAnimationFrame(check);
+		requestFrame(check);
 		// The note covers the preset check as well as the first seconds of play, so a start whose
 		// check ends in a crash counts as one. A calibration can wait far into play for the scene, or
 		// for ever, so the note ends without it, and the calibration begins a note of its own.
@@ -4766,12 +4830,7 @@ async function startEngine(
 			? async (call: string, args?: unknown): Promise<unknown> => {
 					if (call === 'capture') {
 						const blob = await captureImage();
-						const url = await new Promise<string>((resolve, reject) => {
-							const reader = new FileReader();
-							reader.onload = () => resolve(reader.result as string);
-							reader.onerror = () => reject(reader.error);
-							reader.readAsDataURL(blob);
-						});
+						const url = await readBlobDataUrl(blob);
 						return { png: url.slice(url.indexOf(',') + 1), bytes: blob.size };
 					}
 					if (localRunner?.inspect !== undefined) return await localRunner.inspect(call, args);
@@ -4793,7 +4852,7 @@ async function startEngine(
 			if (
 				swap === null ||
 				typeof swap !== 'object' ||
-				!(swap.sketch instanceof URL || typeof swap.sketch === 'string')
+				!(isUrl(swap.sketch) || typeof swap.sketch === 'string')
 			)
 				throw new EngineError(
 					'E1213',
@@ -4801,7 +4860,7 @@ async function startEngine(
 				);
 			if (drawingEnded)
 				throw new EngineError('E1420', 'a call reached the engine after it stopped.');
-			const url = new URL(swap.sketch, pageUrl).href;
+			const url = hostUrl(swap.sketch, pageUrl).href;
 			const data = sketchDataText(swap.sketchData);
 			const { signal } = swap;
 			signal?.throwIfAborted();
@@ -4809,7 +4868,7 @@ async function startEngine(
 				try {
 					swap.onProgress?.(stage, progress);
 				} catch (error) {
-					console.error(error);
+					logError(error);
 				}
 			};
 			// The texture counts of the new setup reach this swap, and keep reaching it after the
@@ -4927,11 +4986,7 @@ async function startEngine(
 			registerVideo: (video, videoOptions) =>
 				(videos as PageVideoCalls).register(video, videoOptions),
 			onSketchMessage(handler) {
-				messageHandlers.add(handler);
-				const early = earlyMessages;
-				earlyMessages = undefined;
-				if (early) for (const [name, data] of early) handler(name, data);
-				return () => messageHandlers.delete(handler);
+				return messages.onSketchMessage(handler);
 			},
 			onFailure(handler) {
 				failureHandlers.add(handler);
@@ -4985,27 +5040,24 @@ async function startEngine(
 					wasmDownloadBytes,
 				} = await loadFrameStats();
 				const mainThread = new MainThreadWatch();
-				const started = performance.now();
 				const heap = new HeapSampler();
 				heap.start();
 				const drain = setInterval(() => reader.drain(), DRAIN_INTERVAL_MS);
-				await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+				await new Promise((resolve) => setTimeout(() => resolve(undefined), seconds * 1000));
 				clearInterval(drain);
 				reader.end();
 				const firstFrame = reader.firstFrameTime;
 				return {
-					seconds: (performance.now() - started) / 1000,
+					seconds: reader.seconds,
 					...summarizeFrames(reader.records, threadRoles(mode)),
 					memory: { wasmBytes: memoryBytes(wasmMemory) ?? null, ...heap.stop() },
 					load: {
 						engineStartMs,
 						probeMs,
 						coreMs,
-						firstFrameMs: firstFrame > 0 ? firstFrame - performance.timeOrigin : null,
+						firstFrameMs: firstFrame > 0 ? firstFrame - hostTimeOrigin() : null,
 						firstFrameDoneMs:
-							reader.firstFrameDoneTime > 0
-								? reader.firstFrameDoneTime - performance.timeOrigin
-								: null,
+							reader.firstFrameDoneTime > 0 ? reader.firstFrameDoneTime - hostTimeOrigin() : null,
 						warmUpMs: reader.warmUpMs,
 						firstDrawMs: reader.firstDrawMs,
 						firstFramePipelines: reader.firstFramePipelines,
@@ -5070,9 +5122,11 @@ async function startEngine(
 							'engine.requestPointerLock() was called on an engine started with input: false, which reads no pointer movement.',
 						),
 					);
-				return requestPointerLock(options.canvas, lockOptions).then(() => {
-					tookLock = true;
-				});
+				return requestPointerLock(options.canvas as unknown as HostCanvasLike, lockOptions).then(
+					() => {
+						tookLock = true;
+					},
+				);
 			},
 			async destroy(destroyOptions) {
 				await stop();
@@ -5082,10 +5136,10 @@ async function startEngine(
 		if (record && hold === undefined)
 			void import('./record-button')
 				.then(({ showRecordButton }) => showRecordButton(engine))
-				.catch((error) => console.warn('null3D could not show the save-recording button:', error));
+				.catch((error) => logWarn('null3D could not show the save-recording button:', error));
 		if (hold === undefined && replay === undefined) {
 			if (switches.bench) (globalThis as Record<string, unknown>)[BENCH_GLOBAL] = engine;
-			if (DEV && inspectCall !== undefined) {
+			if (DEV && inspectCall !== undefined && !isNativeHost()) {
 				// The page publishes the bridge so the MCP server and a developer's console can call
 				// it. The switch opens the panel, whose code loads on first use. A stopped engine
 				// takes the bridge away, so the page keeps none of its memory.
@@ -5102,21 +5156,12 @@ async function startEngine(
 				});
 				if (switches.inspect)
 					void (async () => {
-						// The panel's file loads from its source address. A development build runs the source,
-						// whose file is TypeScript; the published package holds the compiled JavaScript. A
-						// production build removes this branch, and emits no file for it.
-						const extension = new URL(import.meta.url).pathname.endsWith('.ts') ? 'ts' : 'js';
-						const source = `../debug/inspector.${extension}`;
-						const url = new URL(source, import.meta.url).href;
-						const module = (await import(
-							/* @vite-ignore */ url
-						)) as typeof import('../debug/inspector');
-						const inspector = module.openInspector({
+						const inspector = await loadInspector({
 							inspect: inspectCall,
 							canvas: options.canvas,
 						});
 						engine.onStop(() => inspector.remove());
-					})().catch((error) => console.warn('null3D could not show the inspector:', error));
+					})().catch((error) => logWarn('null3D could not show the inspector:', error));
 			}
 			// The switch's start state goes on top of the option's corner.
 			if (switches.stats !== false) {

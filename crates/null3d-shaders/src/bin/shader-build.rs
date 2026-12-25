@@ -16,6 +16,11 @@
 //! word on each line, with `#` starting a comment. A word that a variant cannot make builds
 //! nothing there, so one list serves every template. A build with no list builds every word.
 //!
+//! `--webgpu-only <folder>` builds the variants that WebGPU draws and no other, and writes them into
+//! the folder, relative to the root. A native app reads such a set. It names its own folder, so it
+//! never takes the place of the web's modules, and it shares the cache with a build of both paths:
+//! each reuses what the other compiled for WebGPU.
+//!
 //! `--entries-shard i/n` compiles only shard `i` of `n`, counted from 0, of the manifest's
 //! entries, split by estimated build cost (`ShardPlan::by_build`), into the cache, and writes no
 //! module. An entry that costs more than an even share goes to the shards in parts, and the cache
@@ -32,7 +37,7 @@ use null3d_shaders::{
     BuildError, COMMAND, Cache, CacheStats, Inputs, OUTPUT_DIR, Shard, ShardPlan, Written,
 };
 
-const USAGE: &str = "usage: shader-build [--root <repository root>] [--cache <folder> [--stamp <stamp>]] [--no-cache] [--entries-shard <i>/<n>] [--permutations <file>]. --root defaults to the current folder.";
+const USAGE: &str = "usage: shader-build [--root <repository root>] [--cache <folder> [--stamp <stamp>]] [--no-cache] [--entries-shard <i>/<n>] [--permutations <file>] [--webgpu-only <folder>]. --root defaults to the current folder.";
 
 /// The environment variable that turns the cache off, as the Vite plugin's cache names it.
 const NO_CACHE_ENV: &str = "NULL3D_NO_SHADER_CACHE";
@@ -48,6 +53,7 @@ fn main() -> ExitCode {
     let mut no_cache = cache_off();
     let mut entries_shard: Option<Shard> = None;
     let mut permutations: Option<PathBuf> = None;
+    let mut webgpu_only: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -67,6 +73,15 @@ fn main() -> ExitCode {
             "--permutations" => match args.next() {
                 Some(path) => permutations = Some(PathBuf::from(path)),
                 None => return usage("--permutations needs a file"),
+            },
+            "--webgpu-only" => match args
+                .next()
+                .filter(|folder| !same_folder(folder, OUTPUT_DIR))
+            {
+                Some(folder) => webgpu_only = Some(folder),
+                None => {
+                    return usage("--webgpu-only needs a folder other than the web's modules");
+                }
             },
             "--entries-shard" => match args.next().as_deref().map(Shard::parse) {
                 Some(Some(shard)) => entries_shard = Some(shard),
@@ -89,36 +104,53 @@ fn main() -> ExitCode {
         _ => Cache::disabled(),
     };
     if let Some(shard) = entries_shard {
+        if webgpu_only.is_some() {
+            return usage("--entries-shard compiles both paths, so it takes no --webgpu-only");
+        }
         if !cache.is_on() {
             return usage("--entries-shard fills the cache, so it needs --cache and no --no-cache");
         }
         return build_entries_shard(&root, &cache, shard);
     }
 
-    // The progress line ends before the result is printed, so the result starts on its own line.
-    let inputs = match listed_inputs(&root, permutations.as_deref()) {
+    let mut inputs = match listed_inputs(&root, permutations.as_deref()) {
         Ok(inputs) => inputs,
         Err(problem) => return usage(&problem),
     };
+    inputs.webgpu_only = webgpu_only.is_some();
+    let folder = webgpu_only.as_deref().unwrap_or(OUTPUT_DIR);
     // The progress line ends before the result is printed, so the result starts on its own line.
     let outcome = {
         let progress = Progress::new();
-        null3d_shaders::write_cached_reporting_inputs(&root, &inputs, &cache, &|done, total| {
-            progress.report(done, total)
-        })
+        null3d_shaders::write_cached_reporting_inputs(
+            &root,
+            folder,
+            &inputs,
+            &cache,
+            &|done, total| progress.report(done, total),
+        )
     };
     match outcome {
         Ok((Written::Updated, stats)) => {
-            println!("Wrote the shader modules in {OUTPUT_DIR}.");
+            println!("Wrote the shader modules in {folder}.");
             report(&stats);
         }
         Ok((Written::Unchanged, stats)) => {
-            println!("The shader modules in {OUTPUT_DIR} were already up to date.");
+            println!("The shader modules in {folder} were already up to date.");
             report(&stats);
         }
         Err(error) => return failed(&error),
     }
     ExitCode::SUCCESS
+}
+
+/// True when `folder` names the same place as `other`, both relative to the root, whatever `.` or
+/// doubled separators it holds.
+fn same_folder(folder: &str, other: &str) -> bool {
+    std::path::Path::new(folder)
+        .components()
+        .filter(|part| !matches!(part, std::path::Component::CurDir))
+        .eq(std::path::Path::new(other).components())
 }
 
 /// The build's inputs, with the words that `file` lists when it names one: one hexadecimal word on

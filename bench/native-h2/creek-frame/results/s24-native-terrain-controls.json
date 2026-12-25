@@ -1,0 +1,164 @@
+{
+	"command": "node bench/native-h2/creek-frame/web/addon-controls.mjs --limits bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-terrain.json --reference bench/native-h2/creek-frame/results/pixel9-native-terrain.png --picture bench/native-h2/creek-frame/results/s24-native-terrain.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-terrain-later.png --run-record bench/native-h2/creek-frame/results/s24-native-terrain-run.json --invalid-call bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.json --pinned-record target/ws2/records/terrain-pinned --draw-line 2055 --label the Galaxy S24 terrain picture --erased-patches --out bench/native-h2/creek-frame/results/s24-native-terrain-controls.json",
+	"limits": {
+		"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-terrain.json",
+		"kind": "no-browser-reference",
+		"threshold": 0.1,
+		"whole": {
+			"share": 0.001,
+			"mean": 1
+		},
+		"raisedTiles": 0,
+		"blankPictures": "refused"
+	},
+	"reference": "bench/native-h2/creek-frame/results/pixel9-native-terrain.png",
+	"picture": "bench/native-h2/creek-frame/results/s24-native-terrain.png",
+	"later": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-terrain-later.png",
+	"invalidGpuCallResult": "bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.json",
+	"invalidGpuCallLog": "bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call-log.txt",
+	"right": true,
+	"phonePicture": {
+		"label": "the Galaxy S24 terrain picture",
+		"passed": true,
+		"text": "passed: 0.000% of pixels past the threshold, mean 0.052, no tile past its limits",
+		"whole": {
+			"share": 0,
+			"mean": 0.05198302469135802
+		}
+	},
+	"controls": {
+		"referenceItself": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"black": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"blackVersusBlack": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"redBlueSwap": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 31.657% of pixels differ, and at most 0.100% may; a mean of 31.64 levels, and at most 1.00; 510 tiles past their limits, the worst at 128,352 with 99.902% of pixels and a mean of 52.51"
+		},
+		"onePixelShift": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 125 tiles past their limits, the worst at 0,160 with 3.125% of pixels and a mean of 4.86"
+		},
+		"frameOneStepLater": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 80 tiles past their limits, the worst at 768,192 with 2.344% of pixels and a mean of 2.80"
+		},
+		"smallestDrawRemoved": {
+			"line": 2055,
+			"call": "drawIndexedIndirect",
+			"pass": 79,
+			"pixelsChanged": 352,
+			"pastThreshold": 170,
+			"maxDifference": 59,
+			"drawsTableVerdict": "refused: 4 tiles past their limits, the worst at 864,192 with 4.102% of pixels and a mean of 2.60",
+			"record": "target/ws2/records/terrain-pinned",
+			"reference": "target/ws2/records/terrain-pinned/web.png",
+			"validationErrors": 0,
+			"counts": "calls: DIFFERENT",
+			"stopped": null,
+			"picture": {
+				"passed": false,
+				"text": "refused: 4 tiles past their limits, the worst at 864,192 with 4.102% of pixels and a mean of 2.60"
+			},
+			"right": true,
+			"text": "calls: DIFFERENT"
+		},
+		"invalidGpuCall": {
+			"file": "bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.json",
+			"log": "bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call-log.txt",
+			"runRecord": "bench/native-h2/creek-frame/results/s24-native-terrain-run.json",
+			"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://393ca6b324a81308813146c73c9995bcfb3a369e --apk target/ws2/apk/terrain.apk --demo terrain --device Samsung Galaxy S24 --invalid-call --accepted-run bench/native-h2/creek-frame/results/s24-native-terrain-run.json --out bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.png --run bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call.json --log bench/native-h2/creek-frame/results/s24-native-terrain-invalid-call-log.txt",
+			"validationErrors": 1,
+			"detected": true,
+			"errorName": "GPUValidationError",
+			"controlOk": true,
+			"pictureUnchanged": true,
+			"capturedMatches": true,
+			"pictureSha256": "0f006cb2160fc52457d4c1ba182845fb14daa3362ee4da1e532994f1a1a53e38",
+			"pictureRgbaSha256": "92d50a315ce9cca1ff91157543343005f275f6d436a18e43102ebcdbc85661df",
+			"recordedPngSha256": "0f006cb2160fc52457d4c1ba182845fb14daa3362ee4da1e532994f1a1a53e38",
+			"recordedRgbaSha256": "92d50a315ce9cca1ff91157543343005f275f6d436a18e43102ebcdbc85661df",
+			"right": true,
+			"text": "1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true"
+		},
+		"erasedPatches": {
+			"8": {
+				"positions": 920,
+				"accepted": 35,
+				"refused": 885,
+				"acceptedPercent": 3.8043478260869565,
+				"acceptedAt": [
+					[888, 456],
+					[912, 456],
+					[552, 480],
+					[576, 480],
+					[912, 480],
+					[936, 480],
+					[504, 504],
+					[528, 504],
+					[552, 504],
+					[576, 504],
+					[600, 504],
+					[696, 504],
+					[720, 504],
+					[816, 504],
+					[840, 504],
+					[864, 504],
+					[888, 504],
+					[936, 504],
+					[480, 528],
+					[504, 528],
+					[528, 528],
+					[552, 528],
+					[576, 528],
+					[600, 528],
+					[624, 528],
+					[648, 528],
+					[672, 528],
+					[696, 528],
+					[720, 528],
+					[744, 528],
+					[816, 528],
+					[840, 528],
+					[864, 528],
+					[888, 528],
+					[936, 528]
+				]
+			},
+			"16": {
+				"positions": 880,
+				"accepted": 2,
+				"refused": 878,
+				"acceptedPercent": 0.22727272727272727,
+				"acceptedAt": [[504, 504], [696, 504]]
+			},
+			"24": {
+				"positions": 880,
+				"accepted": 0,
+				"refused": 880,
+				"acceptedPercent": 0,
+				"acceptedAt": []
+			}
+		}
+	}
+}

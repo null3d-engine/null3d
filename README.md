@@ -10,7 +10,9 @@
 </p>
 
 <p align="center">
-  Built for maximum compatibility across devices and browsers. Powered by Rust. Made for coding agents.
+  Built for maximum compatibility. Its tests have run on Macs and on more than 20 models of phone
+  and tablet. They cover six browsers: Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
+  Powered by Rust. Made for coding agents.
 </p>
 
 <div align="center">
@@ -226,14 +228,17 @@ On a high-end Android phone in Chrome without WebGPU, the engine picks WebGL2 an
 
 <!-- tested devices: bun tools/tested-devices.ts --readme writes this part -->
 
-null3D aims to support 90% of the phones, tablets and computers first sold in the last five years (as of December 2026). We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work. <!-- outside date -->
+null3D aims to support 90% of the phones, tablets and computers first sold in the last five years (as of December 2026). We support devices first sold in the last five years and promise that the engine works on them. Some older devices have been tested and work on the paths shown; we do not promise that they work. <!-- outside date -->
 
-The engine's device tests pass on these real devices, in the browser beside each name:
+The engine's device tests pass on these real devices, in the listed browsers or in the native app:
 
-- **Phones:** iPhone 14 (Safari).
-- **Tablets:** Galaxy Tab S11 (Chrome).
+- **Phones:** Galaxy M32 5G (SM-M326B) (Chrome), Galaxy S23 (SM-S911B) (Chrome), Galaxy S24 (SM-S921B) (Chrome), Galaxy S24+ (SM-S926B) (Brave), Galaxy S24+ (SM-S926B) (Chrome), Galaxy S25 (SM-S931B) (Chrome), Galaxy S25 (SM-S931B) (Edge), Galaxy S25 (SM-S931B) (Firefox), Galaxy S25 (SM-S931B) (Samsung Internet), iPhone 13 (Safari), iPhone 14 (Safari), iPhone 16 (Safari), iPhone 16 Pro (Safari), iPhone 17 (Chromium on iOS), iPhone 17 (Safari), iPhone 17 Pro Max (Safari), iPhone 18 Pro (Safari), Pixel 6 (Chrome), Pixel 7 (Chrome), Pixel 9 (Chrome), Pixel 10 (Chrome), Pixel 11 (Chrome).
+- **Tablets:** Galaxy Tab A9+ (SM-X216B) (Chrome), Galaxy Tab S8 (SM-X706B) (Chrome), Galaxy Tab S11 (SM-X730) (Chrome), Galaxy Tab S11 (SM-X736B) (Chrome), iPad (10th generation) (Safari), iPad Pro 11-inch (2018) (Brave), iPad Pro 11-inch (2018) (Safari), iPad Pro 13-inch (2025) (Safari).
+- **Native app:** Galaxy S20 (SM-G981B), Galaxy S23 (SM-S911B), Galaxy S24 Ultra (SM-S928B), Galaxy Tab A9+ (SM-X216B), Galaxy Tab S10 Plus (SM-X826B), HONOR X9a 5G (RMO-NX1), OnePlus Nord CE 3 (CPH2569), Oppo A96 (CPH2333), Oppo Reno8 (CPH2359), Pixel 7, Pixel 9, Pixel 10, Pixel 11, Vivo T1 5G (V2141).
 
-[Tested devices](https://null3d.dev/docs/concepts/tested-devices/) gives the memory, the system, the browser version, the GPU path and the date for each one.
+Galaxy M32 5G (SM-M326B), Galaxy S20 (SM-G981B), iPad Pro 11-inch (2018), iPhone 13, Pixel 6 are older than five years: the tests passed, but the five-year promise does not cover them.
+
+[Tested devices](https://null3d.dev/docs/concepts/tested-devices/) gives the system, the browser version, the GPU paths, the date, the version and where each ran.
 
 <!-- end of tested devices -->
 

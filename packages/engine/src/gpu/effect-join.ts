@@ -10,6 +10,9 @@
 // separate passes instead of a stopped engine.
 
 import type { GlslTexture, GlslUniformBlock } from '../generated/shaders';
+import { logWarn } from '../host/services/log';
+import { openBroadcastChannel } from '../host/services/messaging';
+import { setTimeout } from '../host/services/timers';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
 import { type DeviceShaderSet, loadError } from './device-shaders';
@@ -61,9 +64,10 @@ const toldUnloaded = new Set<string>();
 
 /** Answers requests for the joined builds' times on the broadcast channel, from the first on. */
 function answer(): void {
-	if (answering || typeof BroadcastChannel !== 'function') return;
+	if (answering) return;
+	const channel = openBroadcastChannel(JOIN_TIMING_CHANNEL);
+	if (!channel) return;
 	answering = true;
-	const channel = new BroadcastChannel(JOIN_TIMING_CHANNEL);
 	channel.onmessage = (event: MessageEvent<unknown>) => {
 		if (event.data !== JOIN_TIMING_REQUEST) return;
 		channel.postMessage({ type: 'join-timing', ...timing } satisfies JoinTimingReport);
@@ -179,12 +183,12 @@ export class JoinedBuilds {
 		if (reason instanceof ShaderLoadError) {
 			if (!toldUnloaded.has(message)) {
 				toldUnloaded.add(message);
-				console.warn(
+				logWarn(
 					`null3D: the shaders that join custom effects did not load, so those effects draw one pass each: ${message}`,
 				);
 			}
 		} else if (DEV)
-			console.warn(
+			logWarn(
 				`null3D: a shader of joined custom effects failed to build, so those effects draw one pass each: ${message}`,
 			);
 		this.onFailed(template);
@@ -201,7 +205,7 @@ export class JoinedBuilds {
 			answer();
 			if (!toldKeptApart) {
 				toldKeptApart = true;
-				console.warn(
+				logWarn(
 					'null3D: this browser cannot compile WebGL2 shaders in the background, so custom effects added after the first frame draw one pass each instead of joining. Add them before the first frame to join them.',
 				);
 			}

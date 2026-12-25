@@ -245,6 +245,7 @@ import {
 	type ShaderVariants,
 	type WgslShader,
 } from '../../generated/shaders';
+import { GPUShaderStage } from '../../host/services/gpu';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { LINE_VERTICES } from '../line-vertices';
@@ -717,7 +718,7 @@ export class Pipelines {
 	 * the two asks for it.
 	 */
 	floatSkinnedDirections = false;
-	private readonly layouts: (GPUBindGroupLayout | undefined)[] = [];
+	readonly layouts: (GPUBindGroupLayout | undefined)[] = [];
 	/** The layouts that only some devices bind, which the first pipeline or bind group to use them makes. */
 	private readonly laterLayouts: (GPUBindGroupLayoutDescriptor | undefined)[] = [];
 	private readonly templates: (RenderTemplate | undefined)[] = [];

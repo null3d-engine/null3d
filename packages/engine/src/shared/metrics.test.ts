@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { CORE_NOT_COUNTED } from '../generated/core';
 import { PASS_ROLE_NAMES } from '../generated/gpu';
 import {
@@ -105,6 +105,33 @@ describe('frame records', () => {
 		record(sketch, 2, 2);
 		reader.end();
 		expect(reader.records[Role.Sketch]?.frames).toEqual([2]);
+	});
+
+	it('last from the first record kept to the last, also while the code for the figures loads', () => {
+		const clock = spyOn(performance, 'now');
+		try {
+			const buffer = createMetricsBuffer(false, 0);
+			const sketch = new FrameRecorder(buffer, Role.Sketch);
+			const reader = new MetricsReader(buffer);
+			let now = 5000;
+			clock.mockImplementation(() => now);
+			const draw = (frames: number) => {
+				for (let i = 0; i < frames; i++) {
+					now += 20;
+					record(sketch, i, 1);
+				}
+			};
+			reader.begin();
+			draw(25);
+			reader.drain();
+			draw(100);
+			reader.end();
+			now += 1000;
+			expect(reader.records[Role.Sketch]?.frames).toHaveLength(125);
+			expect(reader.seconds).toBe(2.5);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it('count records the writer overwrote before the reader drained them', () => {

@@ -13,6 +13,10 @@
 // script's origin needs it.
 
 import type { EngineError } from '../errors/engine-error';
+import { createBlob, createObjectUrl, revokeObjectUrl } from '../host/services/blob';
+import { workerErrorEvent } from '../host/services/messaging';
+import { url as hostUrl, locationHref } from '../host/services/url';
+import { withWorkerConstructor, workerConstructor } from '../host/services/workers';
 import { isCrossOrigin, type Violation, violationFor, watchPolicy } from './policy';
 import type { WasmError } from './wasm';
 
@@ -123,6 +127,12 @@ export function startedWorkerScript(): URL | undefined {
 	return lastScript;
 }
 
+/** Resolves a worker script address against the page address, or alone when the page has none. */
+function scriptUrl(address: string | URL): URL {
+	const base = locationHref();
+	return base === '' ? hostUrl(String(address)) : hostUrl(String(address), base);
+}
+
 /**
  * A stand-in for `Worker` that starts a script of another origin through the bootstrap module. It
  * is a plain constructor that returns the thread's own workers, not a subclass: a subclass's
@@ -132,22 +142,22 @@ export function startedWorkerScript(): URL | undefined {
 function bootstrappingWorker(Native: typeof Worker): typeof Worker {
 	// An arrow function cannot stand in for a class: `new` refuses it.
 	function BootstrappedWorker(script: string | URL, options: WorkerOptions = {}): Worker {
-		const url = new URL(String(script), globalThis.location?.href);
+		const url = scriptUrl(script);
 		lastScript = url;
 		if (!isCrossOrigin(url)) return new Native(script, options);
 		watchPolicy();
-		const address = URL.createObjectURL(
-			new Blob([bootstrapSource(url.href)], { type: 'text/javascript' }),
+		const address = createObjectUrl(
+			createBlob([bootstrapSource(url.href)], { type: 'text/javascript' }),
 		);
 		const worker = new Native(address, { ...options, type: 'module' });
 		// The constructor has read the address, so the worker no longer needs it.
-		URL.revokeObjectURL(address);
+		revokeObjectUrl(address);
 		const error = errorOfCall as WasmError;
 		const what = `the ${(options.name ?? 'engine').replace(/^null3d-/, '')} worker`;
 		let started = false;
 		const made = new WeakSet<Event>();
 		const fail = (failure: EngineError) => {
-			const event = new ErrorEvent('error', { message: failure.message, error: failure });
+			const event = workerErrorEvent(failure.message, failure);
 			made.add(event);
 			worker.dispatchEvent(event);
 		};
@@ -178,21 +188,17 @@ function bootstrappingWorker(Native: typeof Worker): typeof Worker {
  * ahead. Undefined when `start` throws.
  */
 export function workerScriptOf(start: () => Worker): URL | undefined {
-	const Native = globalThis.Worker;
 	let script: URL | undefined;
 	// A plain constructor, as `new` refuses an arrow function. It returns an object, which `new` gives
 	// back in place of the stand-in's own.
 	function NotingWorker(address: string | URL): Worker {
-		script = new URL(String(address), globalThis.location?.href);
+		script = scriptUrl(address);
 		return {} as Worker;
 	}
-	globalThis.Worker = NotingWorker as unknown as typeof Worker;
 	try {
-		start();
+		withWorkerConstructor(NotingWorker as unknown as typeof Worker, start);
 	} catch {
 		script = undefined;
-	} finally {
-		globalThis.Worker = Native;
 	}
 	return script;
 }
@@ -205,16 +211,14 @@ export function workerScriptOf(start: () => Worker): URL | undefined {
  * over its error maker, so this module imports no engine module that a start file would share.
  */
 export function spawnWorker(start: () => Worker, error: WasmError): Worker {
-	const Native = globalThis.Worker;
+	const Native = workerConstructor();
 	// The stand-in wraps the worker class that the thread holds now, so each start reaches the class
 	// of its own time. A thread can change its `Worker` between starts, such as a library that
 	// replaces it or a test that installs a stand-in.
-	globalThis.Worker = bootstrappingWorker(Native);
 	errorOfCall = error;
 	try {
-		return start();
+		return withWorkerConstructor(bootstrappingWorker(Native), start);
 	} finally {
-		globalThis.Worker = Native;
 		errorOfCall = undefined;
 	}
 }

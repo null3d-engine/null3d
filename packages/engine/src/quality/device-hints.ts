@@ -2,6 +2,7 @@
 // workers cannot: they have no media queries and no screen. This module holds only that read, so a
 // page that asks what kind of device it runs on does not pull the capability probe in with it.
 
+import { deviceMemory, mediaQuery, screenMinEdge } from '../host/services/device';
 import type { DeviceHints } from './chooser';
 
 /**
@@ -11,11 +12,10 @@ import type { DeviceHints } from './chooser';
  * @category api/engine
  */
 export function readDeviceHints(): DeviceHints {
-	const screen = globalThis.screen;
-	const memory = (globalThis.navigator as { deviceMemory?: unknown } | undefined)?.deviceMemory;
+	const memory = deviceMemory();
 	return {
-		coarsePointer: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
-		screenMinEdge: screen ? Math.min(screen.width, screen.height) : 0,
-		deviceMemoryGB: typeof memory === 'number' ? memory : null,
+		coarsePointer: mediaQuery('(pointer: coarse)').matches,
+		screenMinEdge: screenMinEdge(),
+		deviceMemoryGB: memory ?? null,
 	};
 }

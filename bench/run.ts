@@ -455,11 +455,11 @@ function listProcesses(): ProcessList {
 	return { atMs: Date.now(), processes: parseProcessList(text) };
 }
 
-/** Tries of a page in each round of a protocol run, while its result is no figure. */
+/** Tries of a page in each round of a protocol run or comparison, while its result is no figure. */
 const PAGE_TRIES = 3;
 
 /**
- * Runs a page of a protocol run until its result is a timing figure, at most `PAGE_TRIES` times.
+ * Runs a page of a protocol run or comparison until its result is a timing figure, at most `PAGE_TRIES` times.
  * Each try first waits for a quiet computer, and lists every process as the page opens and as it
  * closes. A try whose page failed, logged a problem, ran with another job worker count than it
  * asked for, opened at the quiet limit's load, or shared the computer with another process that
@@ -750,7 +750,8 @@ const RECORD_FILE = 'runs.json';
  * Runs the null3d pages of two built checkouts in turns, and returns the record of the runs. Each
  * checkout's pages get a production build of their own, which a server of their own serves, and a
  * prepared baseline's pages are built already; with `--dev`, each checkout's dev server serves its
- * pages. Every run's result goes to `dir`. With `--shard`, only the shard's share of the pages runs.
+ * pages. Every run waits for a quiet computer and retries a result that is no figure. Every run's
+ * result goes to `dir`. With `--shard`, only the shard's share of the pages runs.
  */
 async function runComparison(
 	browser: Browser,
@@ -823,18 +824,28 @@ async function runComparison(
 				if ((failedRounds.get(page) ?? 0) >= FAILED_ROUNDS_TO_STOP) continue;
 				let failed = 0;
 				for (const build of roundOrder(round)) {
-					const result = await runPage(
+					const name = `${build}-${page}-${round}`;
+					const { result, problem } = await runPageForFigure(
 						browser,
 						`${urls[build]}${pagePath(scene, kind, switchesOfScene(scene))}`,
 						pageTimeoutMs(options.seconds, scene),
 						options.uncapped,
+						undefined,
+						(tryResult, tryProblem, attempt) => {
+							writeFileSync(
+								join(dir, `${name}-try${attempt}.json`),
+								JSON.stringify({ ...tryResult, ok: false, error: tryProblem }, null, '\t'),
+							);
+							console.log(`${name} try ${attempt}: no figure, so it runs again: ${tryProblem}`);
+						},
 					);
-					const name = `${build}-${page}-${round}`;
-					writeFileSync(join(dir, `${name}.json`), JSON.stringify(result, null, '\t'));
-					results.push({ build, scene, kind, round, result });
-					if (!result.ok) failed++;
+					// A result that is no figure is kept as a failure, so the comparison drops it too.
+					const kept = problem === undefined ? result : { ...result, ok: false, error: problem };
+					writeFileSync(join(dir, `${name}.json`), JSON.stringify(kept, null, '\t'));
+					results.push({ build, scene, kind, round, result: kept });
+					if (problem !== undefined) failed++;
 					console.log(
-						`${name}: ${result.ok ? `${ms(result.cpuMs.median)} ms` : `failed: ${result.error}`}${result.load ? `, whole after ${(result.load.wholeMs / 1000).toFixed(1)} s` : ''}`,
+						`${name}: ${problem === undefined ? `${ms(result.cpuMs.median)} ms` : `failed: ${problem}`}${result.load ? `, whole after ${(result.load.wholeMs / 1000).toFixed(1)} s` : ''}`,
 					);
 				}
 				const streak = failed === BUILDS.length ? (failedRounds.get(page) ?? 0) + 1 : 0;

@@ -49,8 +49,8 @@ afterAll(() => {
 /** A renderer whose loss the test triggers, and which draws nothing. */
 function lostRenderer(): Renderer & { lose(reason: string): void } {
 	let lose: (reason: string) => void = () => {};
-	const lost = new Promise<string>((resolve) => {
-		lose = resolve;
+	const lost = new Promise<{ reason: string; readOldPieces: boolean }>((resolve) => {
+		lose = (reason) => resolve({ reason, readOldPieces: false });
 	});
 	return {
 		tier: 'webgpu',

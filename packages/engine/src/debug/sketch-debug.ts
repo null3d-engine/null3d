@@ -6,6 +6,7 @@
 // the counts of the draws that the GPU culls, and the memory figures that the sketch publishes.
 
 import { EngineError } from '../errors/engine-error';
+import { logWarn } from '../host/services/log';
 import type { Vec3Like } from '../math/types';
 import type { QualityPreset } from '../quality/presets';
 import type { ColorInput } from '../scene/color';
@@ -132,8 +133,11 @@ export class SketchDebug implements Debug {
 		this.loading = true;
 		const { metrics, threads, sources } = this.host;
 		sampleFrames(metrics, true);
-		import('./stats').then(({ FrameStatsWindow }) => {
-			this.window = new FrameStatsWindow(metrics, threads, sources);
-		}, console.warn);
+		import('./stats').then(
+			({ FrameStatsWindow }) => {
+				this.window = new FrameStatsWindow(metrics, threads, sources);
+			},
+			(reason) => logWarn(reason),
+		);
 	}
 }

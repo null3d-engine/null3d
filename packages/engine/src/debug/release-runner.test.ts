@@ -18,6 +18,13 @@ const PROBE_CODE = 'near-black radiance';
 const START_OPTION_CODE = 'true or false as lightMaps and lightMapDirections';
 /** Text that only the reading of the light-map address switches holds: the metal switch's name. */
 const ADDRESS_SWITCH_CODE = 'metal-env';
+/**
+ * The most that the runner's build may write, its code and its copied files together, as `sizeOf`
+ * counts them. The limit guards against an import of one file that names every worker: the build
+ * then holds the render worker too, with the renderer and every shader table. It also guards
+ * against an import of the file that names the engine core, which the page loads for the runner.
+ */
+const RUNNER_LIMIT = 3_000_000;
 
 describe('the release build of the sketch runner', () => {
 	let release: Built;
@@ -29,6 +36,11 @@ describe('the release build of the sketch runner', () => {
 			`sketch runner, minified: ${sizeOf(development)} bytes for development, ${sizeOf(release)} for production`,
 		);
 	}, scaledBudget(120_000));
+
+	it('stays small, with no renderer and no shader tables', () => {
+		expect(sizeOf(release)).toBeLessThan(RUNNER_LIMIT);
+		expect(sizeOf(development)).toBeLessThan(RUNNER_LIMIT);
+	});
 
 	it('holds none of the debug drawing code', () => {
 		expect(holds(development, DRAWING_CODE)).toBe(true);

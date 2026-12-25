@@ -601,6 +601,8 @@ function mockDevice(
 	};
 
 	const device = {
+		// The engine watches for the loss of its device. This device is never lost.
+		lost: new Promise<never>(() => {}),
 		createBuffer(descriptor: {
 			size: number;
 			usage: number;

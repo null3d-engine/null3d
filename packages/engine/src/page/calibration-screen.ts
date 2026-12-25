@@ -2,10 +2,12 @@
 // of text and a bar, while the scene that the calibration draws stays in view. The module loads only
 // for a start that calibrates without a screen of the game's own.
 
+import { createElement, documentBody } from '../host/services/dom';
+
 /** The calibration's card, from the first report until it is removed. */
 export class CalibrationScreen {
-	private readonly card = document.createElement('div');
-	private readonly bar = document.createElement('div');
+	private readonly card = createElement('div');
+	private readonly bar = createElement('div');
 
 	constructor(private readonly canvas: HTMLCanvasElement) {
 		const { card, bar } = this;
@@ -28,7 +30,7 @@ export class CalibrationScreen {
 			textAlign: 'center',
 			pointerEvents: 'none',
 		});
-		const track = document.createElement('div');
+		const track = createElement('div');
 		Object.assign(track.style, {
 			height: '4px',
 			marginTop: '12px',
@@ -40,7 +42,7 @@ export class CalibrationScreen {
 		track.append(bar);
 		card.append(track);
 		this.place();
-		document.body.append(card);
+		documentBody()?.append(card);
 	}
 
 	/** Shows the share of the calibration that is done, from 0 to 1. */

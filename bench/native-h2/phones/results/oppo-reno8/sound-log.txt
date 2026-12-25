@@ -1,0 +1,142 @@
+12-23 11:07:27.414  4006  4006 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:27.934  4116  4116 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:28.441  4222  4222 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:28.460  4266  4266 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:28.485  4286  4286 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:28.528  4348  4348 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:28.564  4277  4277 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:28.915  4721  4721 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:29.143  4672  4672 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:29.218  4857  4857 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:29.426  4920  4920 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 11:07:29.432  4920  4920 I AndroidRuntime: Using default boot image
+12-23 11:07:29.432  4920  4920 I AndroidRuntime: Leaving lock profiling enabled
+12-23 11:07:29.590  4920  4920 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 11:07:29.591  4920  4920 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 11:07:29.591  4920  4920 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 11:07:29.591  4920  4920 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 11:07:29.591  4920  4920 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 11:07:29.591  4920  4920 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 11:07:29.599  4920  4920 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 11:07:29.606  4920  4920 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 11:07:30.050  5044  5044 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:30.303  5044  5044 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 11:07:30.414  5313  5313 E libc    : SetHeapTaggingLevel: re-enabling tagging after it was disabled is not supported
+12-23 11:07:30.470  5313  5313 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:30.607  5388  5388 E libc    : SetHeapTaggingLevel: re-enabling tagging after it was disabled is not supported
+12-23 11:07:30.694  5388  5388 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:31.157  2649  5506 W libc    : Access denied finding property "vendor.debug.forcibly_enable_mtk_ray_tracing"
+12-23 11:07:32.000  5568  5568 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:33.040  5651  5651 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:33.041  5650  5650 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 11:07:33.061  5650  5650 I AndroidRuntime: Using default boot image
+12-23 11:07:33.061  5650  5650 I AndroidRuntime: Leaving lock profiling enabled
+12-23 11:07:33.221  5650  5650 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 11:07:33.221  5650  5650 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 11:07:33.221  5650  5650 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 11:07:33.221  5650  5650 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 11:07:33.221  5650  5650 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 11:07:33.221  5650  5650 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 11:07:33.226  5650  5650 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 11:07:33.227  5650  5650 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 11:07:33.235  5650  5650 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 11:07:33.235  5650  5650 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 11:07:33.333  5695  5695 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 11:07:33.338  5695  5695 I AndroidRuntime: Using default boot image
+12-23 11:07:33.338  5695  5695 I AndroidRuntime: Leaving lock profiling enabled
+12-23 11:07:33.354  5650  5650 W libc    : Access denied finding property "vendor.display.disable_rounded_corner"
+12-23 11:07:33.424  5650  5708 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 11:07:33.424  5650  5707 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 11:07:33.469  5695  5695 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 11:07:33.469  5695  5695 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 11:07:33.469  5695  5695 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 11:07:33.469  5695  5695 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 11:07:33.469  5695  5695 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 11:07:33.469  5695  5695 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 11:07:33.477  5695  5695 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 11:07:33.479  5695  5695 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 11:07:33.485  5695  5695 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 11:07:33.485  5695  5695 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 11:07:33.531  5695  5695 W libc    : Access denied finding property "vendor.display.disable_rounded_corner"
+12-23 11:07:33.532  1047  1155 W libc    : Unable to set property "sys.oplus.mm.record.type" to "1": error code: 0x18
+12-23 11:07:33.575  1047  9262 W libc    : Access denied finding property "ro.vendor.mbrain.mode"
+12-23 11:07:33.706  1447  1477 W libc    : Access denied finding property "gce.test"
+12-23 11:07:33.706  1447  1477 W libc    : Access denied finding property "vilte.test"
+12-23 11:07:33.706  1447  1477 W libc    : Access denied finding property "prepend.test"
+12-23 11:07:34.095  2649  5415 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 11:07:34.468  5650  5650 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:34.880  5855  5855 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:34.956  5855  5855 I Null3DSound: NULL3D_SOUND_DEVICE CPH2359, API 34
+12-23 11:07:35.016  5889  5889 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:35.017  5855  5919 I null3d  : shader store: on and empty
+12-23 11:07:35.399  5855  5919 W libc    : Access denied finding property "vendor.debug.forcibly_enable_mtk_ray_tracing"
+12-23 11:07:35.401  5994  5994 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 11:07:35.411  5855  5919 I null3d  : WebGPU: the Arm driver r32 gets fixed render passes, because it can draw a dynamic one with old settings
+12-23 11:07:35.411  5855  5919 I null3d  : WebGPU: the Arm driver r32 gets fixed render passes, because it can draw a dynamic one with old settings
+12-23 11:07:35.609  5855  5919 I null3d  : WebGPU: the Arm driver r32 gets fixed render passes, because it can draw a dynamic one with old settings
+12-23 11:07:35.905  5855  6104 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 11:07:36.426  5855  5919 W libc    : Access denied finding property "persist.vendor.debug.gpud.enable"
+12-23 11:07:36.482  5855  5855 I Null3DSound: NULL3D_SOUND_READY
+12-23 11:07:38.140  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":1,"silent":false,"frames":48128,"silentFrames":72,"peak":0.9255871176719666,"underruns":0,"running":true}
+12-23 11:07:39.133  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":2,"silent":false,"frames":47872,"silentFrames":8,"peak":0.7038220167160034,"underruns":0,"running":true}
+12-23 11:07:40.142  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":3,"silent":false,"frames":48384,"silentFrames":8,"peak":1.0745041370391846,"underruns":0,"running":true}
+12-23 11:07:41.138  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":4,"silent":false,"frames":47616,"silentFrames":0,"peak":1.0987401008605957,"underruns":0,"running":true}
+12-23 11:07:42.141  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":5,"silent":false,"frames":48000,"silentFrames":1,"peak":1.1809184551239014,"underruns":0,"running":true}
+12-23 11:07:43.143  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":6,"silent":false,"frames":48128,"silentFrames":95,"peak":0.1738010197877884,"underruns":0,"running":true}
+12-23 11:07:44.148  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":7,"silent":false,"frames":48768,"silentFrames":103,"peak":0.31580474972724915,"underruns":0,"running":true}
+12-23 11:07:45.131  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":8,"silent":false,"frames":47104,"silentFrames":155,"peak":0.23404552042484283,"underruns":0,"running":true}
+12-23 11:07:46.133  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":9,"silent":false,"frames":48000,"silentFrames":108,"peak":0.0889057144522667,"underruns":0,"running":true}
+12-23 11:07:47.119  5855  5919 I null3d  : shader store: at rest: 5 pieces read, 70 new
+12-23 11:07:47.136  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":10,"silent":false,"frames":48000,"silentFrames":30,"peak":0.18025481700897217,"underruns":0,"running":true}
+12-23 11:07:47.144  5855  5925 I null3d  : shader store: wrote 70 pieces, 429633 bytes, in 23 ms on thread 5925, as the scene came to rest
+12-23 11:07:48.142  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":11,"silent":false,"frames":48000,"silentFrames":88,"peak":0.12144121527671814,"underruns":0,"running":true}
+12-23 11:07:49.141  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":12,"silent":false,"frames":48000,"silentFrames":19,"peak":0.47675034403800964,"underruns":0,"running":true}
+12-23 11:07:50.144  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":13,"silent":false,"frames":48128,"silentFrames":534,"peak":0.48053178191185,"underruns":0,"running":true}
+12-23 11:07:51.146  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":14,"silent":false,"frames":48640,"silentFrames":5,"peak":0.8315945863723755,"underruns":0,"running":true}
+12-23 11:07:52.132  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":15,"silent":false,"frames":47104,"silentFrames":0,"peak":0.591538667678833,"underruns":0,"running":true}
+12-23 11:07:53.134  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":16,"silent":false,"frames":48128,"silentFrames":6,"peak":0.5745338797569275,"underruns":0,"running":true}
+12-23 11:07:54.138  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":17,"silent":false,"frames":48000,"silentFrames":2,"peak":0.44826027750968933,"underruns":0,"running":true}
+12-23 11:07:55.139  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":18,"silent":false,"frames":48000,"silentFrames":1,"peak":1.1592283248901367,"underruns":0,"running":true}
+12-23 11:07:56.142  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":19,"silent":false,"frames":48000,"silentFrames":1,"peak":1.1684198379516602,"underruns":0,"running":true}
+12-23 11:07:57.141  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":20,"silent":false,"frames":48000,"silentFrames":107,"peak":0.29522213339805603,"underruns":0,"running":true}
+12-23 11:07:58.147  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":21,"silent":false,"frames":48640,"silentFrames":145,"peak":0.32863545417785645,"underruns":0,"running":true}
+12-23 11:07:59.135  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":22,"silent":false,"frames":47104,"silentFrames":158,"peak":0.278733491897583,"underruns":0,"running":true}
+12-23 11:08:00.136  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":23,"silent":false,"frames":48128,"silentFrames":141,"peak":0.10146820545196533,"underruns":0,"running":true}
+12-23 11:08:01.136  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":24,"silent":false,"frames":48128,"silentFrames":39,"peak":0.16657517850399017,"underruns":0,"running":true}
+12-23 11:08:02.143  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":25,"silent":false,"frames":48128,"silentFrames":115,"peak":0.12381356209516525,"underruns":0,"running":true}
+12-23 11:08:03.141  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":26,"silent":false,"frames":47872,"silentFrames":15,"peak":0.4583624005317688,"underruns":0,"running":true}
+12-23 11:08:04.143  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":27,"silent":false,"frames":48000,"silentFrames":394,"peak":0.5034299492835999,"underruns":0,"running":true}
+12-23 11:08:05.145  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":28,"silent":false,"frames":48512,"silentFrames":7,"peak":0.861358642578125,"underruns":0,"running":true}
+12-23 11:08:06.131  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":29,"silent":false,"frames":47104,"silentFrames":5,"peak":0.7560861110687256,"underruns":0,"running":true}
+12-23 11:08:07.133  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":30,"silent":false,"frames":48128,"silentFrames":12,"peak":0.6321800947189331,"underruns":0,"running":true}
+12-23 11:08:08.135  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":31,"silent":false,"frames":48128,"silentFrames":3,"peak":0.5276013016700745,"underruns":0,"running":true}
+12-23 11:08:09.138  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":32,"silent":false,"frames":48128,"silentFrames":0,"peak":1.156595230102539,"underruns":0,"running":true}
+12-23 11:08:10.141  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":33,"silent":false,"frames":48128,"silentFrames":2,"peak":1.1263843774795532,"underruns":0,"running":true}
+12-23 11:08:11.144  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":34,"silent":false,"frames":48128,"silentFrames":83,"peak":0.25908780097961426,"underruns":0,"running":true}
+12-23 11:08:12.144  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":35,"silent":false,"frames":48128,"silentFrames":118,"peak":0.22868849337100983,"underruns":0,"running":true}
+12-23 11:08:13.146  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":36,"silent":false,"frames":48128,"silentFrames":139,"peak":0.36071670055389404,"underruns":0,"running":true}
+12-23 11:08:14.135  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":37,"silent":false,"frames":47104,"silentFrames":106,"peak":0.11529531329870224,"underruns":0,"running":true}
+12-23 11:08:15.135  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":38,"silent":false,"frames":48128,"silentFrames":48,"peak":0.16379708051681519,"underruns":0,"running":true}
+12-23 11:08:16.136  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":39,"silent":false,"frames":48128,"silentFrames":120,"peak":0.15156424045562744,"underruns":0,"running":true}
+12-23 11:08:17.140  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":40,"silent":false,"frames":48128,"silentFrames":21,"peak":0.46942856907844543,"underruns":0,"running":true}
+12-23 11:08:18.144  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":41,"silent":false,"frames":48128,"silentFrames":7,"peak":0.5612449645996094,"underruns":0,"running":true}
+12-23 11:08:19.143  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":42,"silent":false,"frames":48128,"silentFrames":140,"peak":0.8934121131896973,"underruns":0,"running":true}
+12-23 11:08:20.149  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":43,"silent":false,"frames":48128,"silentFrames":6,"peak":0.8720052242279053,"underruns":0,"running":true}
+12-23 11:08:21.132  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":44,"silent":false,"frames":47104,"silentFrames":7,"peak":0.6816262006759644,"underruns":0,"running":true}
+12-23 11:08:22.134  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":45,"silent":false,"frames":48128,"silentFrames":12,"peak":0.5064646601676941,"underruns":0,"running":true}
+12-23 11:08:23.136  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":46,"silent":false,"frames":48128,"silentFrames":0,"peak":1.19398832321167,"underruns":0,"running":true}
+12-23 11:08:24.139  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":47,"silent":false,"frames":48128,"silentFrames":4,"peak":1.1108556985855103,"underruns":0,"running":true}
+12-23 11:08:25.142  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":48,"silent":false,"frames":48128,"silentFrames":107,"peak":0.2267114371061325,"underruns":0,"running":true}
+12-23 11:08:26.146  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":49,"silent":false,"frames":48128,"silentFrames":144,"peak":0.22318153083324432,"underruns":0,"running":true}
+12-23 11:08:27.147  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":50,"silent":false,"frames":48128,"silentFrames":177,"peak":0.3286588191986084,"underruns":0,"running":true}
+12-23 11:08:28.131  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":51,"silent":false,"frames":47744,"silentFrames":139,"peak":0.10147052258253098,"underruns":0,"running":true}
+12-23 11:08:29.134  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":52,"silent":false,"frames":48000,"silentFrames":38,"peak":0.1822425276041031,"underruns":0,"running":true}
+12-23 11:08:30.136  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":53,"silent":false,"frames":48000,"silentFrames":111,"peak":0.16273488104343414,"underruns":0,"running":true}
+12-23 11:08:31.138  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":54,"silent":false,"frames":47744,"silentFrames":27,"peak":0.4585062265396118,"underruns":0,"running":true}
+12-23 11:08:32.140  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":55,"silent":false,"frames":48128,"silentFrames":6,"peak":0.4990827143192291,"underruns":0,"running":true}
+12-23 11:08:33.142  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":56,"silent":false,"frames":48128,"silentFrames":905,"peak":0.8791511058807373,"underruns":0,"running":true}
+12-23 11:08:34.144  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":57,"silent":false,"frames":48128,"silentFrames":9,"peak":0.8394320607185364,"underruns":0,"running":true}
+12-23 11:08:35.131  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":58,"silent":false,"frames":47872,"silentFrames":4,"peak":0.7197945713996887,"underruns":0,"running":true}
+12-23 11:08:36.131  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":59,"silent":false,"frames":48000,"silentFrames":5,"peak":0.5143358707427979,"underruns":0,"running":true}
+12-23 11:08:37.135  5855  5919 I null3d  : [info] NULL3D_SOUND {"second":60,"silent":false,"frames":48000,"silentFrames":0,"peak":1.118884801864624,"underruns":0,"running":true}
+12-23 11:08:37.135  5855  5919 I null3d  : [info] NULL3D_SOUND_END

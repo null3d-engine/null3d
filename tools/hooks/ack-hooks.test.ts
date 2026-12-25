@@ -245,6 +245,12 @@ describe('the Size-Growth trailer', () => {
 		);
 	});
 
+	it('accepts a trailer from an earlier commit that names a part the report no longer measures', () => {
+		const retired =
+			'feat: x\n\nSize-Growth: js/page-worker-start.js +20.5%, worker constructors now use the literal-address worker service';
+		expect(sizeGrowthProblems(retired)).toEqual([]);
+	});
+
 	it('accepts the shader files of features that load on first use, which the manifest names', () => {
 		const lines =
 			'feat: x\n\nSize-Growth: js/shaders-lines-wgsl.js and js/shaders-lines-glsl-draw-index.js new, the line templates';

@@ -32,6 +32,10 @@ import {
 } from '@null3d/baked-light/payload';
 import type { CheckMode } from '../errors/checks';
 import type { EngineWarning, WarningCode } from '../errors/warnings';
+import {
+	decodeBase64 as decodeBase64Text,
+	encodeBase64 as encodeBase64Text,
+} from '../host/services/base64';
 import { FILE_LIMITS } from './file-limits';
 import { halfToFloat, toHalfFloat } from './half-float';
 import {
@@ -642,7 +646,7 @@ function base64Bytes(text: string): number {
 function decodeBase64(text: string, name: string): Uint8Array {
 	let binary: string;
 	try {
-		binary = atob(text);
+		binary = decodeBase64Text(text);
 	} catch {
 		throw new Error(`its ${name} is not base64`);
 	}
@@ -667,7 +671,7 @@ function encodeBase64(bytes: Uint8Array): string {
 	const chunk = 0x8000;
 	for (let at = 0; at < bytes.length; at += chunk)
 		text += String.fromCharCode(...bytes.subarray(at, at + chunk));
-	return btoa(text);
+	return encodeBase64Text(text);
 }
 
 /**

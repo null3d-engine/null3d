@@ -1,0 +1,106 @@
+{
+	"command": "node bench/native-h2/creek-frame/web/reference-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png --picture bench/native-h2/creek-frame/results/galaxys25-native-creek.png --later bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek-later.png --run-record bench/native-h2/creek-frame/results/galaxys25-native-creek-run.json --invalid-call bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.json --pinned-record target/ws2/records/creek-pinned --draw-line 4649 --label the Galaxy S25 Creek picture --out bench/native-h2/creek-frame/results/galaxys25-native-creek-controls.json",
+	"limits": {
+		"kind": "one-machine",
+		"threshold": 0.1,
+		"whole": {
+			"share": 0.001,
+			"mean": 1
+		},
+		"tile": {
+			"size": 32,
+			"share": 0.01,
+			"mean": 1
+		},
+		"blankPictures": "refused"
+	},
+	"reference": "bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png",
+	"picture": "bench/native-h2/creek-frame/results/galaxys25-native-creek.png",
+	"later": "bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek-later.png",
+	"invalidGpuCallResult": "bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.json",
+	"invalidGpuCallLog": "bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call-log.txt",
+	"right": true,
+	"controls": {
+		"referenceItself": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"namedPicture": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+		},
+		"black": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"blackVersusBlack": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"redBlueSwap": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 9.019% of pixels differ, and at most 0.100% may; a mean of 12.35 levels, and at most 1.00; 501 tiles past their limits, the worst at 352,224 with 93.945% of pixels and a mean of 75.00"
+		},
+		"onePixelShift": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 2.490% of pixels differ, and at most 0.100% may; a mean of 4.87 levels, and at most 1.00; 396 tiles past their limits, the worst at 704,64 with 33.789% of pixels and a mean of 27.47"
+		},
+		"frameOneStepLater": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 36 tiles past their limits, the worst at 672,448 with 4.199% of pixels and a mean of 4.50"
+		},
+		"smallestDrawRemoved": {
+			"line": 4649,
+			"call": "drawIndexedIndirect",
+			"pass": 181,
+			"pixelsChanged": 243,
+			"pastThreshold": 120,
+			"maxDifference": 93,
+			"drawsTableVerdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.49",
+			"record": "target/ws2/records/creek-pinned",
+			"reference": "target/ws2/records/creek-pinned/web.png",
+			"validationErrors": 0,
+			"counts": "calls: DIFFERENT",
+			"stopped": null,
+			"picture": {
+				"passed": false,
+				"text": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.49"
+			},
+			"right": true,
+			"text": "calls: DIFFERENT"
+		},
+		"invalidGpuCall": {
+			"file": "bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.json",
+			"log": "bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call-log.txt",
+			"runRecord": "bench/native-h2/creek-frame/results/galaxys25-native-creek-run.json",
+			"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://cccf02d050fa751f1616c681f9b334d48fd53ae4 --demo creek --device Samsung Galaxy S25 --invalid-call --accepted-run bench/native-h2/creek-frame/results/galaxys25-native-creek-run.json --out bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.png --run bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call.json --log bench/native-h2/creek-frame/results/galaxys25-native-creek-invalid-call-log.txt",
+			"validationErrors": 1,
+			"detected": true,
+			"errorName": "GPUValidationError",
+			"controlOk": true,
+			"pictureUnchanged": true,
+			"pictureSha256": "57bb25ae6b1159332a2c5058f33e1466845e8fb062e1e6ada33c9c8101dab202",
+			"pictureRgbaSha256": "26bd6abfa42a10a25b96229b296889293d73f04cd945da5127a2f5452a992dc1",
+			"recordedPngSha256": "57bb25ae6b1159332a2c5058f33e1466845e8fb062e1e6ada33c9c8101dab202",
+			"recordedRgbaSha256": "26bd6abfa42a10a25b96229b296889293d73f04cd945da5127a2f5452a992dc1",
+			"referenceSha256": "6083f968929d6f7c11a75b89bf5a26ea869fa4e70072c123c9da343b7404358a",
+			"recordedReferenceSha256": "6083f968929d6f7c11a75b89bf5a26ea869fa4e70072c123c9da343b7404358a",
+			"right": true,
+			"text": "1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true"
+		}
+	}
+}

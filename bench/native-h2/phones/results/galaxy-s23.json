@@ -1,0 +1,270 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 60,
+		"key": "galaxy-s23",
+		"device": "Samsung Galaxy S23",
+		"osVersion": "13.0",
+		"brand": "Samsung",
+		"firstSold": "2023-02-17",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S23",
+		"service": "browserstack",
+		"gpu": "Adreno 740",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53287",
+		"listed": "api",
+		"class": "fast-adreno"
+	},
+	"service": "BrowserStack App Automate",
+	"runs": {
+		"picture": {
+			"at": "2026-12-22T19:09:27.546Z",
+			"minutes": 1.1,
+			"session": "fb4177ff25013f46e1bf6cb19a4fd7a965e14069",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S911B",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"picture": "aa0a793427405994ae14b1f7333d1f943aa78d62718c8bc488a5c7d698a7fbcc"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 2248 ms",
+					"figures": {
+						"firstPictureMs": 2248,
+						"gpu": {
+							"vendor": "qualcomm",
+							"architecture": "adreno-7xx",
+							"device": "Adreno (TM) 740",
+							"description": "Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: 85bc04c, I3656193799, 1673266581\nDate: 01/09/23\nCompiler Version: E031.41.03.22\nDriver Branch: \n 512.676.0"
+						},
+						"reported": {
+							"manufacturer": "samsung",
+							"model": "SM-S911B",
+							"device": "dm1q",
+							"hardware": "qcom",
+							"release": "13",
+							"apiLevel": 33
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.002% of pixels past the threshold, mean 0.036, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.002% of pixels past the threshold, mean 0.036, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-22T19:10:33.050Z",
+			"minutes": 2.4,
+			"session": "787f0f51980e9be1c25425807ccbfde4925d1ab7",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S911B",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"scene": "0851a48792415d16ed3da79bb0a0ebe83c33f2db444fca1e4a13b8de93de4e78",
+				"scene-later": "f43154bd31df2bfd2980d8321b4ecf5114fddf448cbf7bee1d750334ce8e83cb"
+			},
+			"lines": {
+				"scene": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits; compared with this phone's own Chrome; the later picture has a reference too",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+						"against": "compared with this phone's own Chrome",
+						"beside": "the later picture has a reference too"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-22T19:12:57.515Z",
+			"minutes": 2,
+			"session": "7ef8f0f01262a9ee4c1a55a2530370584d4a43ea",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S911B",
+				"platformVersion": "13"
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-22 19:14:11.503 I/null3d  (25525): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 12-22 19:14:11.503 I/null3d  (25525): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-22 19:14:11.503 I/null3d  (25525): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: rotation-landscape, rotation-portrait; 12-22 19:14:23.995 E/Null3DCreekProbe(25525): NULL3D_CREEK_INTERACTION_FAIL still-before-rotation: creek-probe-wait.js: Error: CREEKERR: the GPU was lost or the engine stopped during the capture | builtTaken@sketch.js:65995:40 async capture@sketch.js:66239:45; 12-22 19:14:11.503 I/null3d  (25525): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"pause": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-22 19:14:11.503 I/null3d  (25525): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: home-resume, held-touch-pause, focus-loss; 12-22 19:14:23.995 E/Null3DCreekProbe(25525): NULL3D_CREEK_INTERACTION_FAIL still-before-rotation: creek-probe-wait.js: Error: CREEKERR: the GPU was lost or the engine stopped during the capture | builtTaken@sketch.js:65995:40 async capture@sketch.js:66239:45; 12-22 19:14:11.503 I/null3d  (25525): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-22T19:14:59.596Z",
+			"minutes": 2,
+			"session": "91a81ce7ffc7837f8fa7a3389b280992e1e8eee4",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S911B",
+				"platformVersion": "13"
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-22T19:16:58.980Z",
+			"minutes": 11.2,
+			"session": "d397eff2ca3287208a55bacb710de18bf28b99c2",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S911B",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"long-screen-1": "13141ae70de37f1c9d5ccbd200a4cb22895b340d3b752aa016175cd0b31b9552",
+				"long-screen-2": "fbde54628d8b8bad41bea6a13bc0f1b8a4914d8c633ee00f77bc6fd79068d3fb"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:18:24.059 I/null3d  (17248): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the screen stood still: 0.01% of it changed, and 1% are needed; 12-23 06:18:24.059 I/null3d  (17248): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 3 times",
+					"figures": {
+						"seconds": 600.2,
+						"gpuLosses": 3
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:18:24.059 I/null3d  (17248): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 1050 MiB at most, of 3584 MiB; growth -11 MiB",
+					"figures": {
+						"growthKb": -11120,
+						"mostKb": 1075548,
+						"phoneTotalKb": 7249500,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:18:24.059 I/null3d  (17248): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 14.8 frames a second in the first minute, and 54 are needed; 56.5% of the frames of the first minute took longer than 50 ms, and at most 25% may; 0 frames a second in the last minute, and 54 are needed; NaN% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 24,
+						"first": 14.8,
+						"last": 0,
+						"slowShare": [0.565, null],
+						"canvas": [540, 1058]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-22T19:28:08.310Z",
+			"minutes": 11.2,
+			"session": "215f54e6ba185d59f84b398b621583f57cd94f44",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S911B",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"long-again-screen-1": "9eed302426ee53383b73f6f2b897ca275a568516bf128d480493e33f555958aa",
+				"long-again-screen-2": "520dcf5f3f22cb867087beb7c61630092e21920fbf1a1e0ac9a1f471e4a23248"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-22 19:29:36.402 I/null3d  (32132): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the screen stood still: 0.02% of it changed, and 1% are needed; 12-22 19:29:36.402 I/null3d  (32132): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 3 times",
+					"figures": {
+						"seconds": 600.2,
+						"gpuLosses": 3
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-22 19:29:36.402 I/null3d  (32132): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 1309 MiB at most, of 3584 MiB; growth -6 MiB",
+					"figures": {
+						"growthKb": -6056,
+						"mostKb": 1340312,
+						"phoneTotalKb": 7249504,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-22 19:29:36.402 I/null3d  (32132): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 15.4 frames a second in the first minute, and 54 are needed; 52.9% of the frames of the first minute took longer than 50 ms, and at most 25% may; 0 frames a second in the last minute, and 54 are needed; NaN% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 24,
+						"first": 15.4,
+						"last": 0,
+						"slowShare": [0.529, null],
+						"canvas": [540, 1058]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws8-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct; scene and scene-later show the Creek island with Buddha,\n  torii gate, autumn trees, waterfalls and mist with the water and mist moved in the later frame,\n  the expected game pictures; the four long screens show the game's underwater view (turquoise\n  water surface, rocks, water bed), the same frozen frame at both times in each run, a valid game\n  picture with no blank, wrong colour or noise, consistent with the recorded engine end.",
+		"pictures": {
+			"picture": "aa0a793427405994ae14b1f7333d1f943aa78d62718c8bc488a5c7d698a7fbcc",
+			"scene": "0851a48792415d16ed3da79bb0a0ebe83c33f2db444fca1e4a13b8de93de4e78",
+			"scene-later": "f43154bd31df2bfd2980d8321b4ecf5114fddf448cbf7bee1d750334ce8e83cb",
+			"long-screen-1": "13141ae70de37f1c9d5ccbd200a4cb22895b340d3b752aa016175cd0b31b9552",
+			"long-screen-2": "fbde54628d8b8bad41bea6a13bc0f1b8a4914d8c633ee00f77bc6fd79068d3fb",
+			"long-again-screen-1": "9eed302426ee53383b73f6f2b897ca275a568516bf128d480493e33f555958aa",
+			"long-again-screen-2": "520dcf5f3f22cb867087beb7c61630092e21920fbf1a1e0ac9a1f471e4a23248"
+		}
+	}
+}

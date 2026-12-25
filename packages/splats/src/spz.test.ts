@@ -147,6 +147,25 @@ describe('decodeSpz', () => {
 		expect(cloud.colors[0]).toBeCloseTo(0.2175, 3);
 	});
 
+	it('reports a stream format the browser cannot decompress as unsupported', async () => {
+		const file = await zstdFile();
+		const globals = globalThis as { DecompressionStream?: unknown };
+		const Original = globals.DecompressionStream;
+		class GzipOnly {
+			constructor(format: string) {
+				if (format !== 'gzip') throw new TypeError(`Unsupported compression format: ${format}`);
+			}
+		}
+		globals.DecompressionStream = GzipOnly;
+		try {
+			await expect(decodeSpz(file)).rejects.toThrow(
+				/^splats E2105: this browser cannot decompress zstd/,
+			);
+		} finally {
+			globals.DecompressionStream = Original;
+		}
+	});
+
 	it('refuses a version 4 file whose streams do not fill the file', async () => {
 		const file = await zstdFile();
 		await expect(decodeSpz(file.subarray(0, file.length - 3))).rejects.toThrow('streams end at');

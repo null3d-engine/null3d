@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { PresetCheck } from '../quality/check';
 import { afterCrashes } from '../quality/chooser';
 import type { QualityPreset } from '../quality/presets';
-import { CalibrationStore } from './calibration-store';
+import { CalibrationStore, useShaderStoreAtStart } from './calibration-store';
 import { NO_HISTORY, StartMarker } from './start-marker';
 
 const GAME = 'my-game';
@@ -470,6 +470,110 @@ describe('CalibrationStore', () => {
 		const later = new CalibrationStore(GAME, { storage });
 		expect([later.read(NO_HISTORY), later.waits]).toEqual([undefined, false]);
 		expect(later.result?.endedAt).toBe('medium');
+	});
+
+	it('keeps the note to measure without the store until a result is stored', () => {
+		const { storage } = memoryStorage();
+		const first = new CalibrationStore(GAME, { storage, page: ++pages });
+		first.save({ ...CHECK, withoutStore: true }, true, 60);
+		expect([first.withoutStore, first.settled, first.result]).toEqual([true, false, undefined]);
+		// A start that is cut off in the middle of the second try leaves the note.
+		const cut = new CalibrationStore(GAME, { storage, page: ++pages });
+		expect(cut.withoutStore).toBe(true);
+		cut.read(NO_HISTORY);
+		cut.begin();
+		cut.save(LOW, false, 60);
+		const later = new CalibrationStore(GAME, { storage, page: ++pages });
+		expect(later.withoutStore).toBe(true);
+		expect(later.read(NO_HISTORY)).toBeUndefined();
+		// The full start stores a result and clears the note.
+		later.begin();
+		later.save(LOW, false, 60);
+		later.save(CHECK, true, 60);
+		expect([later.withoutStore, later.settled]).toEqual([false, true]);
+		expect(new CalibrationStore(GAME, { storage }).withoutStore).toBe(false);
+	});
+
+	it('asks the store to read nothing in every start that finds the note', () => {
+		const { storage } = memoryStorage();
+		const calls: string[] = [];
+		const host = (crashWithOld: boolean) => ({
+			startReadOldPieces: () => crashWithOld,
+			readNothing: () => calls.push('read nothing'),
+		});
+		const loss = new CalibrationStore(GAME, { storage, page: ++pages });
+		useShaderStoreAtStart(loss, true, true, host(false));
+		loss.save({ ...CHECK, withoutStore: true }, true, 60);
+		// A start after a loss with old pieces asks the store to read nothing, and is cut off.
+		const cut = new CalibrationStore(GAME, { storage, page: ++pages });
+		expect(useShaderStoreAtStart(cut, true, true, host(false))).toBe(true);
+		cut.begin();
+		cut.save(LOW, false, 60);
+		// The full start asks again and stores the result.
+		const full = new CalibrationStore(GAME, { storage, page: ++pages });
+		expect(useShaderStoreAtStart(full, true, true, host(false))).toBe(true);
+		full.begin();
+		full.save(LOW, false, 60);
+		full.save(CHECK, true, 60);
+		expect([calls.length, full.withoutStore, full.result?.endedAt]).toEqual([2, false, 'medium']);
+	});
+
+	it('stores no level and leaves the note after a crash the guard saw with old pieces', () => {
+		const { storage } = memoryStorage();
+		const calls: string[] = [];
+		const host = (crashWithOld: boolean) => ({
+			startReadOldPieces: () => crashWithOld,
+			readNothing: () => calls.push('read nothing'),
+		});
+		const crash = new CalibrationStore(GAME, { storage, page: ++pages });
+		expect(useShaderStoreAtStart(crash, false, true, host(true))).toBe(false);
+		expect([crash.withoutStore, crash.settled, crash.result, calls]).toEqual([
+			true,
+			false,
+			undefined,
+			[],
+		]);
+		const next = new CalibrationStore(GAME, { storage, page: ++pages });
+		expect(useShaderStoreAtStart(next, true, true, host(false))).toBe(true);
+		expect(calls).toHaveLength(1);
+		next.begin();
+		next.save(CHECK, true, 60);
+		expect([next.withoutStore, next.result?.endedAt]).toEqual([false, 'medium']);
+		// A start after a marked crash does not calibrate, but still leaves the note for the next.
+		const { storage: afterCrash } = memoryStorage();
+		const waiting = new CalibrationStore(GAME, { storage: afterCrash, page: ++pages });
+		expect(useShaderStoreAtStart(waiting, false, true, host(true))).toBe(false);
+		expect(waiting.withoutStore).toBe(true);
+		// A start that never calibrates leaves no note that could not be cleared.
+		const { storage: noCalibration } = memoryStorage();
+		const never = new CalibrationStore(GAME, { storage: noCalibration, page: ++pages });
+		expect(useShaderStoreAtStart(never, false, false, host(true))).toBe(false);
+		expect(never.withoutStore).toBe(false);
+	});
+
+	it('leaves the note after an old-shader loss in a later calibration on a settled result', () => {
+		const { storage } = memoryStorage();
+		const settled = new CalibrationStore(GAME, { storage });
+		expect(calibrate(settled, CHECK)).toBe('medium');
+		expect(settled.settled).toBe(true);
+		// A play-time loss leaves the result alone, without the note.
+		settled.lostOnOldPieces(false);
+		expect([settled.settled, settled.result?.endedAt, settled.withoutStore]).toEqual([
+			true,
+			'medium',
+			false,
+		]);
+		// A loss during a menu calibration on that settled result ends it without a level and writes
+		// the note to measure without the store.
+		settled.lostOnOldPieces(true);
+		expect([settled.settled, settled.result, settled.withoutStore]).toEqual([
+			false,
+			undefined,
+			true,
+		]);
+		const fresh = new CalibrationStore(GAME, { storage: memoryStorage().storage });
+		fresh.lostOnOldPieces(false);
+		expect([fresh.settled, fresh.result, fresh.withoutStore]).toEqual([false, undefined, true]);
 	});
 
 	it('counts text that is no calibration, and storage that refuses, as none', () => {

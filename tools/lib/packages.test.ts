@@ -50,6 +50,7 @@ const COMPILE_MS = scaledBudget(90_000);
 /** The built files of a small package, by path in `lib/`. */
 const BUILT = new Set([
 	'index.js',
+	'select-task.js',
 	'index.d.ts',
 	'math/color.js',
 	'page/engine.js',
@@ -191,6 +192,26 @@ describe('rewriteAddresses', () => {
 		expect(unresolved).toEqual([]);
 	});
 
+	it('keeps add-on task entries free of runtime imports except the rewritten assetUrl helper', () => {
+		const tasks = [
+			'packages/splats/src/select-task.ts',
+			'packages/terrain/src/terrain-task.ts',
+			'packages/wind/src/field-task.ts',
+		];
+		for (const file of tasks) {
+			const code = readFileSync(join(ROOT, file), 'utf8');
+			const imports = [...code.matchAll(/^\s*import\s+([^;]+);/gm)].map((m) => m[0].trim());
+			const runtime = imports.filter(
+				(line) =>
+					!/^import\s+type\b/.test(line) &&
+					!/^import\s*\{\s*assetUrl\s*\}\s*from\s*['"]@null3d\/engine\/host\/services\/url['"];/.test(
+						line,
+					),
+			);
+			expect({ file, runtime }).toEqual({ file, runtime: [] });
+		}
+	});
+
 	it('rewrites the scripts a module passes by address, and keeps their queries', () => {
 		const code = [
 			"new Worker(new URL('../workers/sketch-worker.ts', import.meta.url));",
@@ -200,6 +221,30 @@ describe('rewriteAddresses', () => {
 		].join('\n');
 		const { text } = rewriteAddresses('page/engine.js', code, exists);
 		expect(text).toBe(code.replace('sketch-worker.ts', 'sketch-worker.js'));
+	});
+
+	it('rewrites assetUrl calls to literal new URL expressions and drops the import', () => {
+		const code = [
+			"import { assetUrl as fileUrl } from '@null3d/engine/host/services/url';",
+			"const task = fileUrl('./select-task.ts');",
+			"const wasm = fileUrl('../dist/terrain.wasm');",
+		].join('\n');
+		const { text } = rewriteAddresses('index.js', code, exists);
+		expect(text).toBe(
+			[
+				'const task = new URL("./select-task.js", import.meta.url);',
+				'const wasm = new URL("../dist/terrain.wasm", import.meta.url);',
+			].join('\n'),
+		);
+		const kept =
+			"import { assetUrl } from '@null3d/engine/host/services/url';\nconst x = assetUrl;";
+		expect(rewriteAddresses('index.js', kept, exists).text).toBe(kept);
+		const shadowed = [
+			"import { assetUrl } from '@null3d/engine/host/services/url';",
+			"function local(assetUrl) { return assetUrl('./select-task.ts'); }",
+			"function block() { const assetUrl = () => 1; return assetUrl('./select-task.ts'); }",
+		].join('\n');
+		expect(rewriteAddresses('index.js', shadowed, exists).text).toBe(shadowed);
 	});
 
 	it('keeps addresses in strings and comments, and reports imports that answer no file', () => {

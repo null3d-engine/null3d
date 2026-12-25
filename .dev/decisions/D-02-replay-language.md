@@ -1,8 +1,11 @@
 # D-02: Replay loop in WebAssembly or TypeScript
 
-Status: decided. The replay loop stays in TypeScript, and the WebAssembly loop is kept only as a patch outside the repository. Task: M0-D3.
+Status: decided for the web. Native hosts replay draw lists in Rust over the shared Dawn bridge,
+as the [amendment](#amendment-native-hosts) records. The WebAssembly loop is kept only as a patch
+outside the repository. Task: M0-D3.
 
-Summary: Keep the replay loop in TypeScript, the faster of the two on the S24+ in every scene.
+Summary: Keep the replay loop in TypeScript on the web, the faster of the two on the S24+ in every
+scene. On native hosts, run the replay loop in Rust.
 
 ## Question
 
@@ -60,3 +63,46 @@ Keep the replay loop in TypeScript. On the S24+ WebGL2 path it is the faster of 
 - The repository keeps two parts of the experiment, which any comparison on a phone needs. These are the device runner's `--pages` and `--scenes` options, and the GPU interface of each benchmark page kind.
 - The profile (`bun run bench:profile`) shows where the TypeScript loop's own time goes on the S24+: the replay switch, starting and ending the render pass, and bind group setup. They are the places to look when the WebGL2 path's render thread needs to get faster. Among the browser calls, the MSAA resolve (`blitFramebuffer`, `invalidateFramebuffer`, `bindFramebuffer`) takes about a quarter of S1-static's replay.
 - The architecture page says that the render worker replays draw lists, without naming the language.
+
+## Amendment: native hosts
+
+The decision above covers the browser's WebGPU and WebGL2 paths. Native hosts have no browser
+binding to call from JavaScriptCore, so their per-frame WebGPU draw-list replay runs in Rust in
+`crates/null3d-replay`. That crate decodes the unchanged draw-list format, owns the pass state,
+bundles, counters, bind-group texture epochs and engine-memory checks, and calls a `ReplayBridge`
+trait for each GPU operation.
+
+A C++ session beside the shared Dawn bridge implements the bridge through a thin C ABI. It owns the
+Dawn objects and the open encoder or pass, and shares objects with the existing JavaScript wrappers.
+Pipeline construction and shader selection stay in TypeScript behind synchronous callbacks. The
+native generator bodies are in the C++ WebGPU bridge of the native host, as the section below
+records.
+
+The web build keeps its TypeScript replay loop and browser workarounds. The native adapter loads
+only when the host advertises the replay hook, and a switch keeps the TypeScript backend for parity
+runs and rollback. The web start and glTF-worker size budgets do not change. The boundary and its
+work items are in [the native port plan](../native-port.md).
+
+### Generator bodies
+
+Native hosts run the replay generator bodies in the C++ WebGPU bridge, not in TypeScript and not in
+the Rust replay crate. These
+bodies are the mipmap chain, the copy into an image, the reflection probe filter and the plain
+analytic sky-map stages. The copy into an image and the probe filter have positive host readback
+tests, and the mipmap chain and plain sky map match the web captures. A sky-map command that names
+a layer or a light capture stays on the TypeScript callback path until it has positive output
+proof. The web and WebGL2 paths keep their TypeScript bodies.
+
+The host still builds the generator pipelines, shaders, samplers and first-use resources in
+TypeScript. It registers those handles with the replay session once. The session then records each
+later stage, draw, copy and blend through the shared bridge.
+
+A sky map stage refreshes or blends on steady frames. Its map's resources register only when the
+panorama, noise field, layer or light capture changes. A plain sky-map stage on a steady frame then
+makes no JavaScript generator callback; a sky layer or light capture keeps the callback path. The
+public API, the draw-list format and the web replay stay the same.
+
+A custom or unknown generator stays on the existing JavaScript callback path. If its setup
+declines to register native handles, the session records the command through the generator
+callback. A missing handle for a native generator fails with a clear error, instead of drawing
+something else.

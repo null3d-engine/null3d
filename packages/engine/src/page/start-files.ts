@@ -2,6 +2,7 @@
 // path, drawing role and fixed shader bits. The Vite plugin writes them into the early core script,
 // so the engine reads them without a request and starts the chosen path's files together while the
 // core downloads.
+import { url as hostUrl, locationHref } from '../host/services/url';
 import { type GpuPath, pathOfTier, type Tier } from '../shared/tier';
 
 /** The manifest slot that the early core script fills. */
@@ -38,7 +39,8 @@ const pageManifest = () =>
 	(globalThis as Record<symbol, StartFileManifest | undefined>)[START_FILES_SLOT];
 
 /** The address that the names in `manifest` start from. */
-const baseOf = (manifest: StartFileManifest) => manifest.base ?? globalThis.location?.href;
+const baseOf = (manifest: StartFileManifest) =>
+	manifest.base ?? (locationHref() === '' ? undefined : locationHref());
 
 /** What `bySketch` holds for the sketch at `sketchUrl`, whose own query does not count. */
 function ofSketch<T>(
@@ -47,7 +49,7 @@ function ofSketch<T>(
 	sketchUrl: string,
 ): T | undefined {
 	const file = sketchUrl.replace(/[?#].*/, '');
-	return Object.entries(bySketch ?? {}).find(([name]) => new URL(name, base).href === file)?.[1];
+	return Object.entries(bySketch ?? {}).find(([name]) => hostUrl(name, base).href === file)?.[1];
 }
 
 /**
@@ -59,7 +61,7 @@ export function sketchKey(sketchUrl: string): string {
 	const manifest = pageManifest();
 	const base = manifest && baseOf(manifest);
 	const name = ofSketch(manifest?.sketches, base, sketchUrl);
-	return name === undefined ? sketchUrl : new URL(name + new URL(sketchUrl).search, base).href;
+	return name === undefined ? sketchUrl : hostUrl(name + hostUrl(sketchUrl).search, base).href;
 }
 
 /**
@@ -87,7 +89,7 @@ export function startFilesFor(
 		if (group.split(' ').every((feature) => wanted.has(feature)))
 			for (const k of [...(lists[role] ?? []), ...(lists[String(bits)] ?? [])])
 				names.push(manifest.names?.[k] as string);
-	return [...new Set(names)].map((name) => new URL(name, base).href);
+	return [...new Set(names)].map((name) => hostUrl(name, base).href);
 }
 
 /**
@@ -100,14 +102,6 @@ export function materialFilesFor(tier: Tier, bits: number, sketchUrl: string): s
 	const base = baseOf(manifest);
 	const lists = ofSketch(manifest[pathOfTier(tier)]?.materials, base, sketchUrl);
 	return (lists?.[String(bits)] ?? []).map(
-		(k) => new URL(manifest.names?.[k] as string, base).href,
+		(k) => hostUrl(manifest.names?.[k] as string, base).href,
 	);
-}
-
-/**
- * Starts the downloads of the start files together. The renderer and shader modules use the same
- * addresses later, so the browser keeps one module for each and downloads each file once.
- */
-export function prefetchStartFiles(files: readonly string[] | undefined): void {
-	for (const file of files ?? []) void import(/* @vite-ignore */ file).catch(() => undefined);
 }

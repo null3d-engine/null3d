@@ -19,6 +19,7 @@
 // refresh meter's list of display rates, or lie above the floor, as a display off the list does,
 // such as 85 or 170 Hz. Any other reading leaves the period measured last.
 
+import { requestFrame } from '../host/services/timers';
 import { RefreshMeter } from '../render/refresh';
 import { Slot } from '../shared/control';
 import { RingSums, Role, SUM_BUSY_MS, SUM_RECORDS } from '../shared/metrics';
@@ -99,9 +100,9 @@ export function watchDisplay(slots: Int32Array, metrics: ArrayBufferLike): () =>
 			}
 			finished.clear();
 		}
-		requestAnimationFrame(tick);
+		requestFrame(tick);
 	};
-	requestAnimationFrame(tick);
+	requestFrame(tick);
 	return () => {
 		running = false;
 	};

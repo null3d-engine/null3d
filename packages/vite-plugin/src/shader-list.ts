@@ -48,6 +48,15 @@ export function targetOfModule(name: string): ShaderTarget | null {
 	return null;
 }
 
+/**
+ * True for a generated shader module of the builds that do their color math at half precision, from
+ * its name. Only a page whose address asks for half precision loads one.
+ */
+export function isHalfPrecisionModule(name: string): boolean {
+	const base = name.slice(name.lastIndexOf('/') + 1).replace(/\.(?:[cm]?[jt]s)$/, '');
+	return targetOfModule(name) !== null && base.split('-').includes('half');
+}
+
 /** The shader targets that a project's build keeps. */
 export interface ShippedTargets {
 	readonly wgsl: boolean;
@@ -334,6 +343,12 @@ export function builtWords(text: string): number[] {
 export const UNLISTED_MODULE = `// The builds of a device module that the project's shader list leaves out.\nexport const SHADERS = {};\n`;
 
 /**
+ * The module that stands for every half precision file in an app that leaves them out. It stops the
+ * start with a message, because a module without builds would draw no picture and give no reason.
+ */
+export const NO_HALF_PRECISION_MODULE = `// The half precision builds that this app leaves out.\nconst leftOut = () => {\n\tthrow new Error("null3D: this app holds no half precision shaders, and its start asked for them. Build the app with the Vite plugin's urlSwitches option set to true, or start it without the half switch.");\n};\nexport const SHADERS = leftOut();\n`;
+
+/**
  * The generated marker module's text for a build: the listed words, or null for a build that copies
  * the whole set, and the shipped GPU paths, or null for a build that ships both. The module that
  * the shader build writes declares both names, so the engine reads one shape either way.
@@ -345,6 +360,20 @@ export function shaderMarkersModule(
 	const listed = words === null ? 'null' : `[${[...words].sort((a, b) => a - b).join(', ')}]`;
 	const shipped = paths === null ? 'null' : `[${paths.map((path) => `'${path}'`).join(', ')}]`;
 	return `export const LISTED_PERMUTATIONS: readonly number[] | null = ${listed};\nexport const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = ${shipped};\n`;
+}
+
+/** The words of the generated marker module that only WebGL2 builds, in a set without WebGL2. */
+const WEBGL2_WORDS = /export const WEBGL2_PERMUTATIONS: readonly number\[\] = \[([\d, ]*)\];/;
+
+/**
+ * The permutation words that the marker module `text` of a set without WebGL2 names as WebGL2's
+ * own, or null for a set that holds both GPU paths. A project's shader list may name such a word,
+ * which a page recorded on WebGL2.
+ */
+export function webgl2OnlyWords(text: string): number[] | null {
+	const words = WEBGL2_WORDS.exec(text)?.[1];
+	if (words === undefined) return null;
+	return words === '' ? [] : words.split(', ').map(Number);
 }
 
 /** A node of the module's syntax tree, as far as the narrowing reads it. */

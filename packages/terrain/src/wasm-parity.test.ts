@@ -150,7 +150,10 @@ function inputFor(options: TerrainBuilderOptions, shared = false): TerrainInput 
 async function fromModule(module: WebAssembly.Module, shared = false) {
 	const options = optionsFor();
 	const input = inputFor(options, shared);
-	const selected = run(input, () => module).output as TerrainSelectAnswer;
+	const selected = run(input, () => module, {
+		createInstance: (m: WebAssembly.Module, imports?: WebAssembly.Imports) =>
+			new WebAssembly.Instance(m, imports),
+	}).output as TerrainSelectAnswer;
 	const count = selected[ANSWER_COUNT];
 	// A page that shares its memory reads the leaves where the task wrote them, and gets no copy.
 	const chosen = shared ? input[INPUT_LEAVES] : (selected[ANSWER_LEAVES] as Int32Array);
@@ -162,7 +165,10 @@ async function fromModule(module: WebAssembly.Module, shared = false) {
 	input[INPUT_OP] = 'build';
 	numbers[COUNT] = blocks;
 	input[INPUT_BUILD_LEAVES].set(chosen.subarray(0, blocks * 3));
-	const built = run(input, () => module).output as TerrainBuildAnswer;
+	const built = run(input, () => module, {
+		createInstance: (m: WebAssembly.Module, imports?: WebAssembly.Imports) =>
+			new WebAssembly.Instance(m, imports),
+	}).output as TerrainBuildAnswer;
 	expect(built[ANSWER_POSITIONS] === undefined).toBe(shared);
 	return {
 		count,

@@ -8,6 +8,10 @@
 import type { Debug } from '../debug/debug';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
+import { moduleAddress, setModuleAddress } from '../host/module-address';
+import { logWarn } from '../host/services/log';
+import { setTimeout } from '../host/services/timers';
+import { url as hostUrl, locationHref } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
 import type { Assets } from '../scene/assets';
 import type { CacheStore } from '../scene/derived-cache';
@@ -396,7 +400,24 @@ export function defineSketch<Data = unknown>(
 	setup: SketchSetup<Data>,
 	options: SketchOptions = {},
 ): SketchDefinition<Data> {
-	return { [SKETCH_MARKER]: true, setup, options };
+	const address = moduleAddress();
+	const scoped: SketchSetup<Data> =
+		address === undefined
+			? setup
+			: (context) => {
+					const restore = setModuleAddress(address);
+					try {
+						const result = setup(context);
+						if (result && typeof (result as Promise<unknown>).then === 'function')
+							return Promise.resolve(result).finally(restore);
+						restore();
+						return result;
+					} catch (error) {
+						restore();
+						throw error;
+					}
+				};
+	return { [SKETCH_MARKER]: true, setup: scoped, options };
 }
 
 function isSketchDefinition(value: unknown): value is SketchDefinition {
@@ -431,6 +452,12 @@ export interface SketchLoadOptions {
 	retryWaitMs?: number;
 }
 
+/** Resolves a sketch address against the page address, or alone when the page has none. */
+function sketchAddress(address: string): URL {
+	const base = locationHref();
+	return base === '' ? hostUrl(address) : hostUrl(address, base);
+}
+
 /**
  * Imports a sketch module and returns its sketch. A module that the page's policy blocks, or one
  * of its imports from the same origin, fails with E1422. A module that does not load is imported
@@ -443,23 +470,41 @@ export async function loadSketch(
 	options: SketchLoadOptions = {},
 ): Promise<SketchDefinition> {
 	const load = options.importModule ?? importModule;
-	let module: { default?: unknown };
-	watchPolicy();
-	try {
-		module = await load(url);
-	} catch (e) {
-		if (e instanceof EngineError) throw e;
-		const violation = await violationFor(new URL(url, globalThis.location?.href));
-		if (violation && SCRIPT_DIRECTIVES.test(violation.directive))
-			throw new EngineError(
-				'E1422',
-				`the page's Content-Security-Policy blocks the sketch module ${url}: its ${violation.directive} does not allow ${violation.blocked}.`,
-			);
-		module = await importAgain(url, e, load, options);
-	}
-	if (!isSketchDefinition(module.default))
-		throw new EngineError('E1401', `${url} must export default defineSketch(...).`);
-	return module.default;
+	return inLoadOrder(async () => {
+		const restore = setModuleAddress(sketchAddress(url).href);
+		let module: { default?: unknown };
+		watchPolicy();
+		try {
+			try {
+				module = await load(url);
+			} catch (e) {
+				if (e instanceof EngineError) throw e;
+				const violation = await violationFor(sketchAddress(url));
+				if (violation && SCRIPT_DIRECTIVES.test(violation.directive))
+					throw new EngineError(
+						'E1422',
+						`the page's Content-Security-Policy blocks the sketch module ${url}: its ${violation.directive} does not allow ${violation.blocked}.`,
+					);
+				module = await importAgain(url, e, load, options);
+			}
+			if (!isSketchDefinition(module.default))
+				throw new EngineError('E1401', `${url} must export default defineSketch(...).`);
+			return module.default;
+		} finally {
+			restore();
+		}
+	});
+}
+
+/** Runs each sketch load in order, so the published module address belongs to one load at a time. */
+let loadQueue: Promise<unknown> = Promise.resolve();
+function inLoadOrder<T>(run: () => Promise<T>): Promise<T> {
+	const next = loadQueue.then(run, run);
+	loadQueue = next.then(
+		() => undefined,
+		() => undefined,
+	);
+	return next;
 }
 
 /**
@@ -483,15 +528,15 @@ async function importAgain(
 			? e
 			: new EngineError('E1410', `the sketch module ${url} did not load: ${reason}.`);
 	const note = (text: string) => {
-		console.warn(`null3D: ${text}`);
+		logWarn(`null3D: ${text}`);
 		step?.(text);
 	};
 	note(`the sketch module ${url} did not load (${reason}), so the engine imports it once more`);
-	await new Promise((resolve) => setTimeout(resolve, retryWaitMs));
+	await new Promise((resolve) => setTimeout(() => resolve(undefined), retryWaitMs));
 	try {
 		return await load(url);
 	} catch (second) {
-		const address = new URL(url, globalThis.location?.href);
+		const address = sketchAddress(url);
 		if (second === first || second instanceof EngineError || !/^https?:$/.test(address.protocol))
 			throw failed(second);
 		address.searchParams.set(RETRY_PARAM, '1');

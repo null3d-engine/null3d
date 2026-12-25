@@ -30,6 +30,7 @@ mod names;
 mod narrow;
 mod output;
 mod pieces;
+mod places;
 mod position;
 mod problem;
 mod scan;
@@ -121,6 +122,10 @@ pub struct Inputs {
     /// that a variant cannot make builds nothing there, so one list serves every template.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub only: BTreeSet<u32>,
+    /// True to build the variants that WebGPU draws and no other, as a native app needs, which has
+    /// no WebGL2. The output then names the permutation words that only WebGL2 builds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub webgpu_only: bool,
 }
 
 impl Inputs {
@@ -135,6 +140,7 @@ impl Inputs {
             files,
             parts: BTreeMap::new(),
             only: BTreeSet::new(),
+            webgpu_only: false,
         })
     }
 }
@@ -208,6 +214,9 @@ pub fn build_with_cache_reporting(
     let mut errors = BuildError::default();
     let mut output = Output {
         listed: inputs.only.clone(),
+        webgl2_words: inputs
+            .webgpu_only
+            .then(|| webgl2_words(&manifest, &inputs.only)),
         ..Default::default()
     };
     let mut stats = CacheStats::default();
@@ -221,9 +230,7 @@ pub fn build_with_cache_reporting(
         &mut stats,
     )?;
     for ((shader_name, shader), variants) in manifest.shaders.iter().zip(entries) {
-        // A template that an add-on completes writes no module of its own: only the add-on's build
-        // takes its variants.
-        if shader.custom_effects || shader.sky_layers {
+        if !shader.writes_modules() {
             continue;
         }
         output.shaders.insert(shader_name.clone(), variants);
@@ -289,6 +296,26 @@ pub fn build_with_cache_reporting(
     errors.or(output).map(|output| (output, stats))
 }
 
+/// The permutation words, without the bits that a device fixes, that the written modules hold for
+/// WebGL2 and for no WebGPU build. A build without WebGL2 names them, because a project's shader
+/// list may hold a word that a WebGL2 page recorded.
+fn webgl2_words(manifest: &Manifest, only: &BTreeSet<u32>) -> BTreeSet<u32> {
+    let words = |half: Half| -> BTreeSet<u32> {
+        manifest
+            .shaders
+            .values()
+            .filter(|shader| shader.writes_modules())
+            .flat_map(|shader| {
+                planned_builds(&shader.variants, only, |_, variant, _| {
+                    Half::of(variant) == half
+                })
+            })
+            .map(|(_, build)| build.permutation & !permutation::DEVICE)
+            .collect()
+    };
+    &words(Half::WebGl2) - &words(Half::WebGpu)
+}
+
 /// The names of the builds that each entry of `inputs` makes, in build order, by entry: every
 /// build, or its part's builds when the inputs give the entry a part.
 pub fn build_names(inputs: &Inputs) -> Result<BTreeMap<String, Vec<String>>, BuildError> {
@@ -318,6 +345,46 @@ fn parse_manifest(inputs: &Inputs) -> Result<Manifest, BuildError> {
     })
 }
 
+/// One half of an entry's builds. The cache keeps the halves apart, so a build for WebGPU alone
+/// reads and writes its own half, and a build of both takes that half as it is and compiles only
+/// the other one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Half {
+    /// The builds that WebGPU draws, with the few that serve WebGL2 too.
+    WebGpu,
+    /// The builds that WebGL2 alone draws.
+    WebGl2,
+}
+
+impl Half {
+    /// The half that holds the builds of `variant`.
+    fn of(variant: &Variant) -> Self {
+        if variant.has(Target::Wgsl) {
+            Self::WebGpu
+        } else {
+            Self::WebGl2
+        }
+    }
+
+    /// The halves that a build of `inputs` makes.
+    fn made(inputs: &Inputs) -> &'static [Self] {
+        if inputs.webgpu_only {
+            &[Self::WebGpu]
+        } else {
+            &[Self::WebGpu, Self::WebGl2]
+        }
+    }
+
+    /// The name under which the cache keeps this half of the entry `shader`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn cache_name(self, shader: &str) -> String {
+        match self {
+            Self::WebGpu => format!("{shader}.webgpu"),
+            Self::WebGl2 => format!("{shader}.webgl2"),
+        }
+    }
+}
+
 /// One build of a manifest entry: the entry's place in the manifest, its variant and the build.
 struct Job<'a> {
     entry: usize,
@@ -340,13 +407,17 @@ struct Built {
     files: Vec<String>,
 }
 
-/// The variants of every entry, in the manifest's order. An entry comes from the cache when it
-/// holds it; the builds of the other entries compile together, spread over the machine's cores.
-/// An entry that the inputs give a part builds only that part's builds, and the cache keeps them
-/// as that part of the entry, under the entry's key, which a later build of the whole entry joins.
-/// Problems go to `errors` in the order that building one entry after another gives. An entry
-/// with a problem returns whatever it built, which the caller discards; it is never stored, so a
-/// later run compiles it again.
+/// One half of an entry as the cache answered it: its builds, or the key to store them under once
+/// they are compiled. The shader compiler keeps no cache, so it has no key.
+type Cached = Result<BTreeMap<String, VariantOutput>, Option<String>>;
+
+/// The variants of every entry, in the manifest's order. Each half of an entry ([`Half`]) comes
+/// from the cache when it holds it; the builds of the other halves compile together, spread over
+/// the machine's cores. An entry that the inputs give a part builds only that part's builds, and
+/// the cache keeps them as that part of each half, under the half's key, which a later build of the
+/// whole entry joins. Problems go to `errors` in the order that building one entry after another
+/// gives. An entry with a problem returns whatever it built, which the caller discards; it is never
+/// stored, so a later run compiles it again.
 fn build_entries(
     mut compiler: Compiler,
     manifest: &Manifest,
@@ -366,54 +437,70 @@ fn build_entries(
         .collect::<Vec<_>>()
         .join(",");
     let shaders: Vec<_> = manifest.shaders.iter().collect();
-    let mut found = Vec::with_capacity(shaders.len());
+    let mut found: Vec<Vec<(Half, Cached)>> = Vec::with_capacity(shaders.len());
     let mut jobs = Vec::new();
     for (entry, (shader_name, shader)) in shaders.iter().enumerate() {
         let part = inputs.parts.get(shader_name.as_str()).copied();
+        let planned = |taken: &dyn Fn(Half) -> bool| {
+            let part = part.unwrap_or(Part::WHOLE);
+            planned_builds(&shader.variants, &inputs.only, |place, variant, _| {
+                part.holds(place) && taken(Half::of(variant))
+            })
+        };
+        // A half that no variant belongs to has no builds in any part, so it is neither read nor
+        // stored.
+        let halves = Half::made(inputs).iter().copied().filter(|&half| {
+            shader
+                .variants
+                .values()
+                .any(|variant| Half::of(variant) == half)
+        });
         // The cache is off in the shader compiler, which a page or a bundler loads, so its key and
         // its manifest table leave no trace there. A part of an entry's builds is kept under the
-        // whole entry's key, beside the part.
+        // whole half's key, beside the part.
         #[cfg(not(target_arch = "wasm32"))]
-        let cached = {
+        let cached: Vec<(Half, Cached)> = {
             let table = toml::to_string(shader).unwrap_or_default();
             let source = &inputs.files[&shader.file];
-            let key = cache.key(shader_name, &shader.file, source, &table, &listed);
-            let found = match part {
-                Some(part) => {
-                    let builds: Vec<String> =
-                        planned_builds(&shader.variants, &inputs.only, |place, _, _| {
-                            part.holds(place)
-                        })
-                        .into_iter()
-                        .map(|(_, build)| build.name)
-                        .collect();
-                    cache.load_part(shader_name, &key, part, &builds, &inputs.files)
-                }
-                None => cache.load(shader_name, &key, &inputs.files),
-            };
-            found.ok_or(Some(key))
+            halves
+                .map(|half| {
+                    let name = half.cache_name(shader_name);
+                    let key = cache.key(&name, &shader.file, source, &table, &listed);
+                    let found = match part {
+                        Some(part) => {
+                            let builds: Vec<String> = planned(&|planned| planned == half)
+                                .into_iter()
+                                .map(|(_, build)| build.name)
+                                .collect();
+                            cache.load_part(&name, &key, part, &builds, &inputs.files)
+                        }
+                        None => cache.load(&name, &key, &inputs.files),
+                    };
+                    (half, found.ok_or(Some(key)))
+                })
+                .collect()
         };
         #[cfg(target_arch = "wasm32")]
-        let cached = {
+        let cached: Vec<(Half, Cached)> = {
             let _ = (shader_name, cache);
-            Err::<BTreeMap<String, VariantOutput>, Option<String>>(None)
+            halves.map(|half| (half, Err(None))).collect()
         };
-        match cached {
-            Ok(_) => stats.reused += 1,
-            Err(_) => {
-                stats.compiled += 1;
-                let part = part.unwrap_or(Part::WHOLE);
-                let builds = planned_builds(&shader.variants, &inputs.only, |place, _, _| {
-                    part.holds(place)
-                })
-                .into_iter();
-                jobs.extend(builds.map(|(variant, build)| Job {
-                    entry,
-                    variant,
-                    build,
-                }));
-            }
+        let missing = |half: Half| {
+            cached
+                .iter()
+                .any(|(of, found)| *of == half && found.is_err())
+        };
+        if cached.iter().any(|(_, found)| found.is_err()) {
+            stats.compiled += 1;
+        } else if !cached.is_empty() {
+            stats.reused += 1;
         }
+        let builds = planned(&missing).into_iter();
+        jobs.extend(builds.map(|(variant, build)| Job {
+            entry,
+            variant,
+            build,
+        }));
         found.push(cached);
     }
 
@@ -423,14 +510,7 @@ fn build_entries(
         .peekable();
     let mut entries = Vec::with_capacity(shaders.len());
     for (entry, ((shader_name, shader), cached)) in shaders.iter().zip(found).enumerate() {
-        let key = match cached {
-            Ok(variants) => {
-                entries.push(variants);
-                continue;
-            }
-            Err(key) => key,
-        };
-        let mut built = BTreeMap::new();
+        let mut built: Vec<(Half, BTreeMap<String, VariantOutput>)> = Vec::new();
         let mut failed = false;
         // The library files the entry's builds read, which the cache invalidates the entry on.
         #[cfg(not(target_arch = "wasm32"))]
@@ -438,7 +518,14 @@ fn build_entries(
         while let Some((result, job)) = results.next_if(|(_, job)| job.entry == entry) {
             match result {
                 Ok(build) => {
-                    built.insert(job.build.name.clone(), build.output);
+                    let half = Half::of(job.variant);
+                    let name = job.build.name.clone();
+                    match built.iter_mut().find(|(of, _)| *of == half) {
+                        Some((_, builds)) => {
+                            builds.insert(name, build.output);
+                        }
+                        None => built.push((half, BTreeMap::from([(name, build.output)]))),
+                    }
                     #[cfg(not(target_arch = "wasm32"))]
                     files.extend(build.files);
                 }
@@ -449,24 +536,50 @@ fn build_entries(
                 }
             }
         }
+        // A build reads the modules its own definitions pull in. The entry's text also names every
+        // module it imports, with the ones behind definitions that no build sets, so the entry's
+        // own imports join them.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(key) = key.filter(|_| !failed && cache.is_on()) {
-            // A build reads the modules its own definitions pull in. The entry's text also names
-            // every module it imports, with the ones behind definitions that no build sets, so the
-            // entry's own imports join them.
-            let source = &inputs.files[&shader.file];
-            files.extend(compiler.library.imported_files(source));
-            let deps: Vec<String> = files.into_iter().collect();
-            match inputs.parts.get(shader_name.as_str()) {
-                Some(&part) => {
-                    cache.store_part(shader_name, &key, part, &deps, &inputs.files, &built);
+        let deps: Vec<String> = {
+            files.extend(compiler.library.imported_files(&inputs.files[&shader.file]));
+            files.into_iter().collect()
+        };
+        let mut variants = BTreeMap::new();
+        for (half, cached) in cached {
+            let key = match cached {
+                Ok(mut held) => {
+                    variants.append(&mut held);
+                    continue;
                 }
-                None => cache.store(shader_name, &key, &deps, &inputs.files, &built),
+                Err(key) => key,
+            };
+            let mut compiled = built
+                .iter_mut()
+                .find(|(of, _)| *of == half)
+                .map(|(_, builds)| std::mem::take(builds))
+                .unwrap_or_default();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(key) = key.filter(|_| !failed && cache.is_on()) {
+                let name = half.cache_name(shader_name);
+                match inputs.parts.get(shader_name.as_str()) {
+                    Some(&part) => {
+                        cache.store_part(&name, &key, part, &deps, &inputs.files, &compiled);
+                    }
+                    None => cache.store(&name, &key, &deps, &inputs.files, &compiled),
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            let _ = (key, failed, shader);
+            variants.append(&mut compiled);
+        }
+        // The builds that serve both paths are cached with both outputs, and a build for WebGPU
+        // alone gives away the other path's.
+        if inputs.webgpu_only {
+            for variant in variants.values_mut() {
+                variant.glsl = None;
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = (key, failed, shader);
-        entries.push(built);
+        entries.push(variants);
     }
     Ok(entries)
 }
@@ -681,7 +794,7 @@ pub struct Compiler {
     /// The builds of the hosts that effects' pieces join, without a piece, and what each names, by
     /// host and variant.
     hosts: HashMap<String, (VariantOutput, HostNames)>,
-    /// True for the engine's own shaders, which fail on calls that a target browser cannot
+    /// True for the engine's own shaders, which fail on what a target browser or phone cannot
     /// compile. Users' shaders build with a warning instead.
     engine: bool,
     /// Warnings of the builds since the last [`Compiler::take_warnings`].
@@ -706,7 +819,8 @@ impl Compiler {
     }
 
     /// The warnings of the builds since the last call, each once with every build that has it:
-    /// calls that a target browser cannot compile, in users' shaders.
+    /// calls that a target browser cannot compile, and more values between the stages than some
+    /// phones have room for, in users' shaders.
     pub fn take_warnings(&mut self) -> Vec<Problem> {
         std::mem::take(&mut self.warnings).problems
     }
@@ -887,9 +1001,6 @@ impl Compiler {
         let views: Vec<View> = prepared.iter().map(View::new).collect();
         fail_on(features::scan(&views))?;
         let mut warnings = features::browser_faults(&views);
-        if self.engine {
-            fail_on(std::mem::take(&mut warnings))?;
-        }
 
         let composer = self
             .composers
@@ -920,6 +1031,12 @@ impl Compiler {
 
         naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
         let half_items = self.library.half_items(&module);
+        if variant.has(Target::Wgsl) {
+            warnings.extend(places::problems(&module, path));
+        }
+        if self.engine {
+            fail_on(std::mem::take(&mut warnings))?;
+        }
         let built_host = match (host, named_defs) {
             (Some(host), Some(defs)) => {
                 let declared = pieces::declared_names(&scan::tokenize(source));
@@ -1077,9 +1194,13 @@ pub enum Written {
     Unchanged,
 }
 
-/// Device modules in the output folder that are not among the build's `modules`, by path.
-fn stale_modules(root: &Path, modules: &std::collections::BTreeSet<String>) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(root.join(OUTPUT_DIR)) else {
+/// Device modules in the output `folder` that are not among the build's `modules`, by path.
+fn stale_modules(
+    root: &Path,
+    folder: &str,
+    modules: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(root.join(folder)) else {
         return Vec::new();
     };
     let mut stale: Vec<String> = entries
@@ -1090,7 +1211,7 @@ fn stale_modules(root: &Path, modules: &std::collections::BTreeSet<String>) -> V
                 || name.starts_with(typescript::PARAGRAPHS_MODULE_PREFIX))
                 && (name.ends_with(".ts") || name.ends_with(".js"))
         })
-        .map(|name| format!("{OUTPUT_DIR}/{name}"))
+        .map(|name| format!("{folder}/{name}"))
         .filter(|path| !modules.contains(path))
         .collect();
     stale.sort();
@@ -1116,38 +1237,37 @@ pub fn write_cached_reporting(
     cache: &Cache,
     progress: Progress<'_>,
 ) -> Result<(Written, CacheStats), BuildError> {
-    write_cached_reporting_inputs(root, &Inputs::read(root)?, cache, progress)
+    write_cached_reporting_inputs(root, OUTPUT_DIR, &Inputs::read(root)?, cache, progress)
 }
 
 /// [`write_cached_reporting`] with the inputs already read, so a caller that narrows them builds
-/// and writes what it narrowed.
+/// and writes what it narrowed. The modules go into `folder`, a path relative to `root`.
 pub fn write_cached_reporting_inputs(
     root: &Path,
+    folder: &str,
     inputs: &Inputs,
     cache: &Cache,
     progress: Progress<'_>,
 ) -> Result<(Written, CacheStats), BuildError> {
     let (output, stats) = build_with_cache_reporting(inputs, cache, progress)?;
-    Ok((write_modules(root, &output)?, stats))
+    Ok((write_modules(root, folder, &output)?, stats))
 }
 
 /// Writes each module of `output` whose file holds other text, and deletes the device modules that
 /// the build no longer makes. Each module is written as soon as it renders and then dropped, so the
 /// run never holds the whole set's text, which is several gigabytes.
-fn write_modules(root: &Path, output: &Output) -> Result<Written, BuildError> {
+fn write_modules(root: &Path, folder: &str, output: &Output) -> Result<Written, BuildError> {
     let set = ModuleSet::new(output);
-    let paths: std::collections::BTreeSet<String> = set
-        .names()
-        .map(|name| format!("{OUTPUT_DIR}/{name}"))
-        .collect();
+    let paths: std::collections::BTreeSet<String> =
+        set.names().map(|name| format!("{folder}/{name}")).collect();
     let mut written = Written::Unchanged;
-    for path in stale_modules(root, &paths) {
+    for path in stale_modules(root, folder, &paths) {
         fs::remove_file(root.join(&path))
             .map_err(|e| Problem::in_file(&path, format!("cannot delete the file: {e}")))?;
         written = Written::Updated;
     }
     let changes = set.render_each(|name, module| {
-        let path = format!("{OUTPUT_DIR}/{name}");
+        let path = format!("{folder}/{name}");
         let file = root.join(&path);
         if fs::read_to_string(&file).is_ok_and(|current| current == module) {
             return Ok(false);

@@ -5,7 +5,7 @@
 //! show what each step of the frame costs and a feature can add up the passes that carry its own
 //! work without claiming another step's time.
 //!
-//! The numbers are a contract with TypeScript: `crates/null3d-wasm/src/constants.rs` writes them
+//! The numbers are a contract with TypeScript: `crates/null3d-engine/src/constants.rs` writes them
 //! into `packages/engine/src/generated/core.ts`, and the page names each scope by them.
 
 /// A pass that no scope names, such as a step that holds passes of more than one role.

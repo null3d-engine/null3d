@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
+summary: "create, add android, build android, run android, upgrade, shot, replay, timed scripts, test, bench frames, bench start, mcp, check-addon, lighting-report, assets (including lightmap, uv-audit, impostor, pad and audit), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -21,6 +21,9 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | Command | What it does |
 | --- | --- |
 | [`create`](#create) | Write a new project from a template. |
+| [`add android`](#add-android) | Write the project's Android app folder, once. |
+| [`build android`](#build-android) | Build the Android app as a debug APK or a release AAB. |
+| [`run android`](#run-android) | Install the app on a device or emulator, show its log, and reload a changed sketch. |
 | [`upgrade`](#upgrade) | Update a project's packages to one version. |
 | [`shot`](#shot) | Draw a frame of your scene in a headless browser, and save it. |
 | [Replay a recording](#replay-a-recording) | Draw the last frame of a recorded session. |
@@ -53,6 +56,59 @@ bunx @null3d/cli create my-game --template game
 The folder must not exist, or it must be empty. A folder that holds `.claude/settings.json` or `.codex/hooks.json` gets its own message, because those files can hold your own hooks. The command writes its own version into the project's package pins, and it installs nothing. Run `bun install` in the new folder, then `bunx vite`.
 
 [Project structure](../getting-started/project-structure.md) lists the files and explains the agent hook.
+
+## add android
+
+`add android` writes the project's `android/` folder once: a Gradle Android app whose activity runs the project's sketch in the null3D Android library. The app shows the project's score in a native text view when the sketch posts `score`. After the command writes the folder, you own it; the build and run commands do not replace its files.
+
+```sh
+bunx @null3d/cli add android
+```
+
+`android/app/build.gradle` holds the application id and the version of the Android library. `android/app/src/main/java/dev/null3d/app/MainActivity.java` holds the activity and its native UI. The command writes a score text view when `src/sketch.ts` or `src/page.ts` posts the message named `score` with a literal string, or handles `score` as a message; another message name keeps the plain activity until you edit the activity. The build and run commands default to `src/sketch.ts` and accept another path with `--sketch`. They stage the sketch and its assets into `android/app/src/main/assets` and overwrite that folder, so keep your own files outside it.
+
+The app template is offline: its manifest asks for no `android.permission.INTERNET` permission and its Gradle build adds no network client. To let `fetch` reach network addresses, add `implementation 'com.squareup.okhttp3:okhttp:4.12.0'` to the `dependencies` block of `android/app/build.gradle` and `<uses-permission android:name="android.permission.INTERNET" />` to `android/app/src/main/AndroidManifest.xml`. The null3D library compiles against OkHttp as an optional client and its Maven POM lists no dependencies, so an offline app pulls no HTTP client. Without OkHttp the app still starts and reads its assets, and a network `fetch` fails with `network is not supported`.
+
+## build android
+
+`build android` builds the project's sketch for Android with the Android library, stages its files in `android/app/src/main/assets`, and runs Gradle. Without `--release` it writes a debug APK for tests. With `--release` it writes a release AAB for the store.
+
+```sh
+bunx @null3d/cli build android
+bunx @null3d/cli build android --release --abi x86_64
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--release` | Write a release AAB | A debug APK is written |
+| `--abi <name>` | The processor ABI: `arm64-v8a` or `x86_64` | `arm64-v8a` |
+| `--sketch <path>` | The sketch module, from the project folder | `src/sketch.ts` |
+| `--shader-list <file>` | The permutation word list to ship | `shader-permutations.txt`, when present |
+
+Until the Android library is published, the command takes an AAR from `NULL3D_ANDROID_AAR`. It also takes one from the null3D checkout above the project. The command keeps the AAR in the app's local Maven repository. The project needs `android/` from `add android` and the installed packages from `bun install`.
+
+The Android sketch build uses the installed null3D Vite plugin with the project's sketch and assets. Custom plugins and resolve aliases in the project's `vite.config.ts` are not carried into it; the starter templates need none. A release build with no release AAR in the checkout uses the debug AAR and prints a warning. A sketch that uses a browser API that Android lacks stops the build with that API's name, such as `OffscreenCanvas`.
+
+When a direct `implementation` line of `android/app/build.gradle` names OkHttp, `build android` copies `OKHTTP-NOTICES.txt` into `android/app/src/main/assets` beside the sketch. The app's package then carries OkHttp's classes and the notices of OkHttp, Okio, the Kotlin standard library and annotations. An app without OkHttp carries neither the classes nor the notice. The INTERNET permission stays the app's own declaration; `build android` neither adds nor checks it.
+
+## run android
+
+`run android` builds the debug app, installs it on the connected device or emulator, starts it, and shows its log. The command then watches the project. When a file changes, it builds the sketch again and copies it into the debug app's private files folder. It then sends the app a reload, so the sketch starts again without a new install.
+
+```sh
+bunx @null3d/cli run android
+bunx @null3d/cli run android --serial emulator-5554
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--serial <id>` | The device or emulator to use | The one connected device |
+| `--abi <name>` | The processor ABI, when it differs from the device's own | The device's ABI |
+| `--no-watch` | Build, install and show the log without watching for changes | The project is watched |
+| `--sketch <path>` | The sketch module, from the project folder | `src/sketch.ts` |
+| `--shader-list <file>` | The permutation word list to ship | `shader-permutations.txt`, when present |
+
+The app must be debuggable for the reload, which the debug build is. A release build reads the app's packaged assets alone. The watcher skips `android/`; after you edit the app's Gradle files, manifest or Java code, run `run android` again to rebuild and install it. Debug builds read engine switches and start options from the `null3d_options` intent extra, and a debug app accepts a `null3d_capture` extra that names a PNG file: after the sketch is ready, it saves the scene surface's own picture into its files folder and logs `NULL3D_APP_CAPTURE` with the path and size. A release app ignores both extras.
 
 ## upgrade
 

@@ -273,6 +273,7 @@ describe('each guarded entry point', () => {
 		['tools/build-cdn.ts', 'async function main()', null],
 		['tools/build-basis-transcoder.ts', 'async function main()', null],
 		['tools/build-ufbx.ts', 'async function main()', null],
+		['tools/native/build-decoders.ts', 'async function main()', null],
 		['tests/fresh-project.ts', 'async function main()', null],
 		...[
 			'run',

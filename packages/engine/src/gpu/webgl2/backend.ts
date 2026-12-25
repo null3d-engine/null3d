@@ -22,6 +22,8 @@
 import { messageOf } from '../../errors/message';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
+import { logError } from '../../host/services/log';
+import { now as hostNow } from '../../host/services/timers';
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
@@ -1238,7 +1240,7 @@ export class WebGL2Backend implements ViewHolder {
 
 	/** Logs why the objects of a replaced shader keep the old one. */
 	private keepOld(reason: string): void {
-		console.error(
+		logError(
 			`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${reason}`,
 		);
 	}
@@ -2045,7 +2047,7 @@ export class WebGL2Backend implements ViewHolder {
 				performance.now() - linking,
 			);
 			const joined = this.joins.joined(template)
-				? { template, start: performance.now(), failed: false }
+				? { template, start: hostNow(), failed: false }
 				: undefined;
 			if (joined) program.joined = joined;
 			if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
@@ -2082,7 +2084,7 @@ export class WebGL2Backend implements ViewHolder {
 		if (!joined || joined.failed) return;
 		if (this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS) !== true)
 			this.joinFailed(program, linkLogs(this.gl, program) || 'its link failed');
-		else this.joins.built(joined.template, performance.now() - joined.start);
+		else this.joins.built(joined.template, hostNow() - joined.start);
 	}
 
 	/** Marks a joined shader's program as failed, so its draws draw nothing, and reports it. */

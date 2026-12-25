@@ -1,0 +1,140 @@
+{
+	"generatedAt": "2026-12-19T11:46:44.253Z",
+	"build": "ws7 level probe 2a",
+	"commit": "d8f4933089c068738e58a1b4d290a7097ca94fe2",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://528057d425ae6492a927a27178cf30b4df981a3a",
+			"customId": "h2-android-0e39a012",
+			"fileName": "levels2-a.apk",
+			"sha256": "0e39a01225c3ff52b192d5751b41ed7fb669bb41773417bc1784ddd61f56f3a4",
+			"sizeBytes": 59519464
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "pixel9",
+			"device": "Google Pixel 9",
+			"platform": "android",
+			"os": "Android 17.0",
+			"app": "bs://528057d425ae6492a927a27178cf30b4df981a3a",
+			"startedAt": "2026-12-19T11:45:15.559Z",
+			"sessionSeconds": 89,
+			"resultVersion": "frame",
+			"commit": "d8f4933089c068738e58a1b4d290a7097ca94fe2",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/0862e2b49db36d854c49d81b9e7a9769e82005f1/sessions/e20f6b9221128e5206ef1a34f765c23aadb9d7c6",
+			"status": "rejected",
+			"accepted": false,
+			"error": "no record that a run can pass by",
+			"adapter": {
+				"vendor": "arm",
+				"architecture": "valhall",
+				"device": "Mali-G715",
+				"driver": "Mali-G715: v1.r54p3-00eac0.03d8d836cbf5c9f29d765e58a6bdfb98 54.3.0",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance",
+					"float32-filterable"
+				]
+			},
+			"judged": [
+				{
+					"record": "levels",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				},
+				{
+					"record": "vegetation-wind-blended",
+					"diagnostic": true,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "not judged, because no reference was given"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "levels",
+					"engine": {
+						"commit": "46104cc7bb0b337255909de6cd72f753cc4a2eca",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 7.9,
+						"calls": 153.6,
+						"gpuWait": 5.8
+					}
+				},
+				{
+					"record": "vegetation-wind-blended",
+					"engine": {
+						"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": true,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 6.3,
+						"calls": 7756.8,
+						"gpuWait": 156.8
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": [
+					"artifacts/ws7-level-probe-2a/pixel9-levels.png",
+					"artifacts/ws7-level-probe-2a/pixel9-vegetation-wind-blended.png"
+				],
+				"screenshot": "artifacts/ws7-level-probe-2a/pixel9-screenshot.png"
+			}
+		}
+	]
+}

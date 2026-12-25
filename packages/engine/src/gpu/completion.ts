@@ -5,8 +5,11 @@
 // waits on, so a fence's time rounds up to that callback. Tracking runs on every frame, all the
 // time: the thread that draws holds back new frames while too many are unfinished, and the quality
 // governor and the warm-up benchmark read the records during play. Each frame costs one browser
-// object: the queue's promise on WebGPU, or the fence on WebGL2.
+// object at most: a queue promise on browser WebGPU, or a fence on WebGL2. The native host's queue
+// reports completions through one persistent callback, so its frames allocate neither.
 
+import { workDoneRequester } from '../host/services/submitted-work';
+import { now as hostNow } from '../host/services/timers';
 import { FrameRecorder, Role } from '../shared/metrics';
 
 /**
@@ -87,7 +90,7 @@ class InFlight {
 		this.submitCount++;
 		if (this.head - this.tail >= SLOTS) return false;
 		const slot = this.head % SLOTS;
-		this.submitted[slot] = performance.now();
+		this.submitted[slot] = hostNow();
 		this.frames[slot] = frame;
 		this.done[slot] = -1;
 		this.submits[slot] = this.submitCount;
@@ -128,7 +131,7 @@ class InFlight {
 		const slowest = STALLED_FRAME_TIMES * (times[SLOWEST] as number);
 		const doublings = this.sinceDone < MAX_DOUBLINGS ? this.sinceDone : MAX_DOUBLINGS;
 		const limit = (slowest > STALLED_MS ? slowest : STALLED_MS) * (1 << doublings);
-		const now = performance.now();
+		const now = hostNow();
 		const submitted = this.submitted[this.givenUp % SLOTS] as number;
 		const lastDone = times[LAST_DONE] as number;
 		const lastGivenUp = times[GIVEN_UP] as number;
@@ -152,7 +155,7 @@ class InFlight {
 	finish(count: number): void {
 		const done = Math.min(count, this.head - this.tail);
 		if (done === 0) return;
-		const now = performance.now();
+		const now = hostNow();
 		const { times } = this;
 		const lastDone = times[LAST_DONE] as number;
 		const submitted = this.submitted[this.tail % SLOTS] as number;
@@ -211,12 +214,14 @@ class InFlight {
 	}
 }
 
-/** WebGPU: the queue resolves one promise per frame, in submit order. */
+/** WebGPU: the queue settles frames in submit order, through promises or the native callback. */
 export class QueueCompletion {
 	private readonly frames: InFlight;
+	/** Asks the host for one `onDone` once the GPU has finished the work submitted so far. */
+	private readonly requestDone: () => void;
 	/**
-	 * Frames that the tracker forgot whose promises have not settled. They are the oldest, and the
-	 * queue settles promises in submit order, so the next promises to settle are theirs.
+	 * Frames that the tracker forgot whose completions have not arrived. They are the oldest, and
+	 * the queue settles completions in submit order, so the next completions to arrive are theirs.
 	 */
 	private forgotten = 0;
 	private readonly onDone = () => {
@@ -224,16 +229,14 @@ export class QueueCompletion {
 		else this.frames.finish(1);
 	};
 
-	constructor(
-		private readonly queue: GPUQueue,
-		metrics: ArrayBufferLike,
-	) {
+	constructor(queue: GPUQueue, metrics: ArrayBufferLike) {
 		this.frames = new InFlight(new FrameRecorder(metrics, Role.Completion));
+		this.requestDone = workDoneRequester(queue, this.onDone);
 	}
 
 	/** Tracks the frame just submitted. */
 	afterSubmit(frame: number): void {
-		if (this.frames.push(frame)) this.queue.onSubmittedWorkDone().then(this.onDone, this.onDone);
+		if (this.frames.push(frame)) this.requestDone();
 	}
 
 	/** Frames submitted that the GPU has not finished, apart from those given up. */
@@ -279,7 +282,7 @@ export class FenceCompletion {
 	 */
 	unfinished(): number {
 		const { gl } = this;
-		this.seen[0] = performance.now();
+		this.seen[0] = hostNow();
 		let done = 0;
 		while (this.tail < this.head) {
 			const slot = this.tail % SLOTS;

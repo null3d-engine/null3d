@@ -300,21 +300,38 @@ test('a wrap of any size stays below the frame cost, though a large wrap may col
 });
 
 test('the deallocator frees native memory when the collector drops a buffer', () => {
-	const id = zc.alloc(256 << 10);
+	const size = 1 << 20;
+	const wraps = 10;
+	const id = zc.alloc(size);
+	const sink = zc.alloc(size);
 	const beforeDeallocated = zc.counter('deallocated');
 	const beforeFreed = zc.counter('freed');
-	for (let index = 0; index < 100; index++) zc.wrap(id, 256 << 10);
-	const buffer = zc.wrap(id, 256 << 10);
-	check(zc.getArrayBufferPointer(buffer) === zc.ptr(id), 'the buffer is not the native block');
-	let deallocated = 0;
-	const deadline = zc.nowNs() + 100e6;
+	// A separate function creates and drops the views so the collector can reclaim them.
+	const wrapMany = new Function(
+		'zc',
+		'id',
+		'size',
+		'count',
+		'for (let index = 0; index < count; index++) zc.wrap(id, size);',
+	);
+	wrapMany(zc, id, size, wraps);
+	wrapMany(zc, sink, size, wraps);
+	for (let attempt = 0; attempt < 20; attempt++) zc.gc();
+	zc.free(id);
+	let freed = 0;
+	const deadline = zc.nowNs() + 2e9;
 	do {
 		zc.gc();
-		deallocated = zc.counter('deallocated') - beforeDeallocated;
-	} while (deallocated === 0 && zc.nowNs() < deadline);
-	zc.free(id);
-	const freed = zc.counter('freed') - beforeFreed;
-	return { wrapped: 101, deallocated, freed, deferred: deallocated === 0 };
+		freed = zc.counter('freed') - beforeFreed;
+	} while (freed === 0 && zc.nowNs() < deadline);
+	const deallocated = zc.counter('deallocated') - beforeDeallocated;
+	check(freed === 1, `the block was freed ${freed} times, not once`);
+	check(
+		deallocated >= wraps,
+		`only ${deallocated} dropped buffers were released for ${wraps} wraps`,
+	);
+	zc.free(sink);
+	return { wrapped: wraps * 2, deallocated, freed, deferred: deallocated === 0 };
 });
 
 test('the engine memory makes its views each frame and refreshes without growth', () => {

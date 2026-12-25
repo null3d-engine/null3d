@@ -52,7 +52,7 @@ interface FailureResult {
 }
 
 test('a job worker of another build ends drawing after the start', async ({ page }) => {
-	await rewriteReady(page, /\/job-worker[^/]*\.(js|ts)(\?|$)/, 'scriptVersion');
+	await rewriteReady(page, /\/job-worker(?:-[^/]*)?\.(js|ts)(\?|$)/, 'scriptVersion');
 	await page.goto('failures.html?case=wrong-job-version');
 	const result = await pageResult<FailureResult>(page, 90_000);
 	// Each job worker that reports its own build arrives as E1438, whether it fails during the

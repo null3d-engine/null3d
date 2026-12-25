@@ -8,7 +8,17 @@
 // seam, and every noise along the rim reads round a circle, so the ring of columns closes on itself.
 // Its rows spread out with depth, fine where the camera sees the rock and coarser down in the cloud.
 import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
-import { Noise, random, rock, type TexelSample, textureSet } from '../../lib/procedural';
+import {
+	inTurns,
+	Noise,
+	type Parts,
+	random,
+	rock,
+	type TexelSample,
+	type TextureSet,
+	textureSetParts,
+	whole,
+} from '../../lib/procedural';
 import { FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
 
@@ -109,16 +119,18 @@ function rockTexel(u: number, v: number, out: TexelSample): void {
 }
 
 /** The rock maps already made, by the scene's texture factory and their size. */
-const madeMaps = new WeakMap<object, Map<number, ReturnType<typeof textureSet>>>();
+const madeMaps = new WeakMap<object, Map<number, TextureSet>>();
 
 /**
  * The cliff rock's texture maps: pitted, mottled, warm stone with no line drawn on it. The walls,
  * the steps and the statue's ledge share one set of each size, made once.
  */
-export function rockMaps(
-	textures: SketchContext['textures'],
-	size: number,
-): ReturnType<typeof textureSet> {
+export function rockMaps(textures: SketchContext['textures'], size: number): TextureSet {
+	return whole(rockMapsParts(textures, size));
+}
+
+/** The work of {@link rockMaps} in short parts. */
+function* rockMapsParts(textures: SketchContext['textures'], size: number): Parts<TextureSet> {
 	let sizes = madeMaps.get(textures);
 	if (!sizes) {
 		sizes = new Map();
@@ -126,7 +138,7 @@ export function rockMaps(
 	}
 	let maps = sizes.get(size);
 	if (!maps) {
-		maps = textureSet(textures, size, rockTexel);
+		maps = yield* textureSetParts(textures, size, rockTexel);
 		sizes.set(size, maps);
 	}
 	return maps;
@@ -291,6 +303,11 @@ const SOIL_TONE = [0.07, 0.052, 0.032];
 
 /** Builds the wall's arrays from the rim's vertices, in order up the bearings. */
 export function wallArrays(rim: Float32Array): MeshArrays {
+	return whole(wallParts(rim));
+}
+
+/** The work of {@link wallArrays}, a row of the wall in each part. */
+function* wallParts(rim: Float32Array): Parts<MeshArrays> {
 	const count = rim.length / 3;
 	// The length along the rim at each vertex, which places the pillars and the texture.
 	const along = new Float32Array(count + 1);
@@ -371,6 +388,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			}
 			uvs.set([(along[column] as number) / tile, -y / tile], (row * columns + column) * 2);
 		}
+		yield;
 	}
 	const normals = ringNormals(positions, columns, ROWS + 1);
 	const indices = new Uint32Array(count * ROWS * 6);
@@ -566,15 +584,16 @@ function rimFringe(
 	batch.markDirty();
 }
 
-/** Makes the cliff's walls under the land's rim. */
-export function createCliff(
+/** Makes the cliff's walls under the land's rim, in turns with other work. */
+export async function createCliff(
 	{ scene, geometry, materials, textures }: SketchContext,
 	rim: Float32Array,
 	textureSize: number,
-): void {
-	const maps = rockMaps(textures, textureSize);
+): Promise<void> {
+	const maps = await inTurns(rockMapsParts(textures, textureSize));
+	const wall = await inTurns(wallParts(rim));
 	scene.createMesh({
-		mesh: geometry.fromArrays(wallArrays(rim)),
+		mesh: geometry.fromArrays(wall),
 		material: materials.shader({
 			wgsl: wallWgsl,
 			vertexColors: true,

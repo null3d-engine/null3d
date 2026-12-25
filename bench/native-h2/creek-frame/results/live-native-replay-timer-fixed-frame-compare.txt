@@ -1,0 +1,25 @@
+Fixed-frame capture parity at hold 1 s, frame 61, on the host-GPU emulator, 960 x 540 Low preset.
+All three logs record NULL3D_CREEK_HOLD frame 61, time 1, width 960, height 540.
+
+Native replay run 2 against TypeScript replay run 1:
+  mean 0.0000 of 255, max 0, pixels that differ 0.000%
+  passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits
+  PNG SHA-256: 99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d (both)
+  RGBA SHA-256: 5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c (both)
+  The two captures are byte-identical.
+
+Native replay run 1 against TypeScript replay run 1:
+  mean 0.0048 of 255, max 20, pixels that differ 0.522%, by more than 1: 0.107%, 4: 0.017%, 16: 0.001%
+  passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits
+  PNG SHA-256: native run 1 e65e01bd3c083ac3b3c41f7c1069cbb6ba698f0d1c019fed2e970ef0354d5ec7
+  RGBA SHA-256: native run 1 dcb93a15e4661637921a4434133306525e1d271feaaf5c54cff5d6f39bc2c9fa
+  The difference is below the recorded calls: the Creek culling shader appends visible instances in
+  GPU-chosen order, and equal-depth surfaces can show one or the other (h2-creek-frame.md, "The
+  record and its pinned copy"). Both runs drew the same held frame and time and pass the judge.
+
+Earlier timer capture (live-native-replay-timer-low.png) against TypeScript replay:
+  mean 0.0002 of 255, max 11, pixels that differ 0.019%, by more than 1: 0.004%, 4: 0.000%, 16: 0.000%
+  passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits
+  PNG SHA-256: d00daf1fc7a13a7b6cb17d01014f6f10a73a9cb2bb1d48ecdb93546021f55538
+  RGBA SHA-256: 3c587d2dc28a478276fb6625f6a9249e90e06ac68f7282d0c64e33af1c566933
+  This is the same small below-call picture variance, not a capture time or frame difference.

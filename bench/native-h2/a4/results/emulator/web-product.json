@@ -1,0 +1,15 @@
+{
+	"url": "http://127.0.0.1:[port]/?preset=low&hold=1&gpu=webgpu",
+	"query": "preset=low&hold=1&gpu=webgpu",
+	"width": 1080,
+	"height": 1920,
+	"cssWidth": 720,
+	"cssHeight": 1280,
+	"dpr": 1.5,
+	"tier": "webgpu",
+	"time": 1,
+	"frame": 61,
+	"directDraws": false,
+	"pngBytes": 2922142,
+	"logs": ["[error] Failed to load resource: the server responded with a status of 404 (Not Found)"]
+}

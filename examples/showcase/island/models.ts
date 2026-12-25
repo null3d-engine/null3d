@@ -18,6 +18,7 @@
 // by the distance travelled over its radius.
 
 import type { LoadGltfOptions, Prefab, SketchContext, Texture } from '@null3d/engine';
+import { fetch as hostFetch } from '@null3d/engine/host/services/network';
 import type { OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
@@ -129,7 +130,7 @@ const CARD_ATLASES: Record<PlantKind, { color: string; surface: string }> = {
 async function cardFigures(model: 'trees' | 'shrubs'): Promise<CardFigures | undefined> {
 	let value: unknown;
 	try {
-		const response = await fetch(CARD_FIGURES[model]);
+		const response = await hostFetch(CARD_FIGURES[model]);
 		if (!response.ok) return undefined;
 		value = await response.json();
 	} catch {

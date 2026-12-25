@@ -7,6 +7,13 @@
 // without CORS.
 
 import type { EngineError } from '../errors/engine-error';
+import {
+	createAbortController,
+	createResponse,
+	fetch as hostFetch,
+} from '../host/services/network';
+import { compileStreaming, createModule, isCompileError } from '../host/services/wasm';
+import type { HostAbortSignalLike, HostResponseLike } from '../host/types';
 import { isCrossOrigin, violationFor, watchPolicy } from './policy';
 import { type MemoryLimits, memoryImportLimits } from './wasm-limits';
 
@@ -28,7 +35,7 @@ const EMPTY_MODULE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
  */
 function wasmAllowed(): boolean {
 	try {
-		new WebAssembly.Module(EMPTY_MODULE);
+		createModule(EMPTY_MODULE);
 		return true;
 	} catch {
 		return false;
@@ -54,7 +61,7 @@ const WASM_HEADERS = { 'Content-Type': 'application/wasm' };
  * True when the browser compiles `response` as it came: its Content-Type is `application/wasm`
  * alone. Chrome refuses the type with any parameter.
  */
-function compilesAsSent(response: Response): boolean {
+function compilesAsSent(response: HostResponseLike): boolean {
 	return response.headers.get('content-type')?.toLowerCase() === 'application/wasm';
 }
 
@@ -64,19 +71,38 @@ function compilesAsSent(response: Response): boolean {
  * or `stop` ends the reading quietly, as the compile reports the download's fault.
  */
 function countBytes(
-	body: ReadableStream<Uint8Array>,
+	body: {
+		getReader(): {
+			read(): Promise<{ done: boolean; value?: Uint8Array }>;
+			cancel?(): Promise<void>;
+		};
+	},
 	total: number,
 	report: (loaded: number, total: number) => void,
-	stop: AbortSignal,
+	stop: HostAbortSignalLike,
 ): Promise<void> {
 	let loaded = 0;
-	const counter = new WritableStream<Uint8Array>({
-		write(chunk) {
-			loaded += chunk.byteLength;
-			report(loaded, total);
-		},
-	});
-	return body.pipeTo(counter, { signal: stop }).catch(() => {});
+	let stopped = stop.aborted;
+	const reader = body.getReader();
+	const onAbort = () => {
+		stopped = true;
+		void reader.cancel?.().catch(() => undefined);
+	};
+	if (stopped) void reader.cancel?.().catch(() => undefined);
+	else stop.addEventListener('abort', onAbort, { once: true });
+	return (async () => {
+		try {
+			while (!stopped) {
+				const { done, value } = await reader.read();
+				if (done || stopped) break;
+				const chunk = value as Uint8Array;
+				loaded += chunk.byteLength;
+				report(loaded, total);
+			}
+		} finally {
+			stop.removeEventListener('abort', onAbort);
+		}
+	})().catch(() => {});
 }
 
 /**
@@ -99,16 +125,16 @@ export async function compileWasm<T>(
 	name: string,
 	error: WasmError,
 	readHead?: (stream: ReadableStream<Uint8Array>) => Promise<T>,
-	started?: Promise<Response>,
+	started?: Promise<HostResponseLike>,
 	onDownload?: (loaded: number, total: number) => void,
 	stopped?: AbortSignal,
 ): Promise<{ module: WebAssembly.Module; head: T | undefined }> {
 	const where = shownAddress(url);
 	const crossOrigin = isCrossOrigin(url);
 	if (crossOrigin) watchPolicy();
-	let response: Response;
+	let response: HostResponseLike;
 	try {
-		response = await (started ?? fetch(url, { signal: stopped }));
+		response = await (started ?? hostFetch(url, stopped ? { signal: stopped } : undefined));
 	} catch (thrown) {
 		if (!crossOrigin)
 			throw error('E1406', `${name} did not download from ${where}: ${reason(thrown)}.`);
@@ -127,24 +153,34 @@ export async function compileWasm<T>(
 		throw error('E1406', `${name} did not download from ${where}: HTTP ${response.status}.`);
 	const compiled = compilesAsSent(response)
 		? response
-		: new Response(response.body, { headers: WASM_HEADERS });
+		: createResponse(response.body as never, { headers: WASM_HEADERS });
 	// The readers each take a copy of the download. A copy keeps the browser's cache of the compiled
 	// code, and the browser hands every copy each byte range as it arrives, without waiting for the
 	// slowest reader, so no reader holds up the compile.
 	const copy = () => compiled.clone().body as ReadableStream<Uint8Array>;
-	const stop = new AbortController();
+	const stop = createAbortController();
 	let counting: Promise<void> | undefined;
 	if (onDownload) {
 		const length = Number(response.headers.get('content-length'));
 		const total = Number.isFinite(length) && length > 0 ? length : 0;
 		onDownload(0, total);
-		counting = countBytes(copy(), total, onDownload, stop.signal);
+		counting = countBytes(
+			copy() as unknown as {
+				getReader(): {
+					read(): Promise<{ done: boolean; value?: Uint8Array }>;
+					cancel?(): Promise<void>;
+				};
+			},
+			total,
+			onDownload,
+			stop.signal,
+		);
 	}
 	// A broken download also fails the compile, which reports it.
 	const head = readHead?.(copy()).catch(() => undefined);
 	let module: WebAssembly.Module;
 	try {
-		module = await WebAssembly.compileStreaming(compiled);
+		module = await compileStreaming(compiled);
 	} catch (thrown) {
 		stop.abort();
 		if (!wasmAllowed())
@@ -152,7 +188,7 @@ export async function compileWasm<T>(
 				'E1418',
 				`the page's Content-Security-Policy does not let ${name} compile: ${reason(thrown)}.`,
 			);
-		if (thrown instanceof WebAssembly.CompileError)
+		if (isCompileError(thrown))
 			throw error('E1406', `${name} from ${where} is not a WebAssembly module: ${reason(thrown)}.`);
 		throw error('E1406', `${name} did not download whole from ${where}: ${reason(thrown)}.`);
 	}

@@ -1,6 +1,9 @@
 // Encodes a frame that the engine read back as a PNG file. The thread that draws encodes the frames
 // it captures, and the page encodes hold mode's frame, which it keeps.
 
+import { create2dCanvas } from '../host/services/canvas2d';
+import { createImageData } from '../host/services/images';
+
 /**
  * Encodes a frame's RGBA8 rows, top row first, as a PNG file, changing `pixels` in place. On an
  * opaque canvas every pixel of the image is opaque too, whatever alpha the GPU wrote. A transparent
@@ -13,15 +16,13 @@ export function encodeFrame(
 ): Promise<Blob> {
 	if (transparent) unpremultiply(pixels);
 	else for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
-	const canvas = new OffscreenCanvas(width, height);
-	const context = canvas.getContext('2d');
-	if (!context) throw new Error('the browser has no 2D canvas to encode the frame with');
+	const { canvas, context } = create2dCanvas(width, height);
 	const texels = new Uint8ClampedArray(
 		pixels.buffer as ArrayBuffer,
 		pixels.byteOffset,
 		pixels.length,
 	);
-	context.putImageData(new ImageData(texels, width, height), 0, 0);
+	context.putImageData(createImageData(texels, width, height), 0, 0);
 	return canvas.convertToBlob({ type: 'image/png' });
 }
 

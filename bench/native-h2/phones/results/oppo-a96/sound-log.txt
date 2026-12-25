@@ -1,0 +1,117 @@
+12-23 06:42:30.925 29932 29932 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:32.028 30012 30012 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:32.348 30050 30050 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:32.515 30060 30060 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:32.692 30114 30114 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:32.715 30156 30156 I libc    : SetHeapTaggingLevel: tag level set to 0
+12-23 06:42:32.926 30156 30156 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:33.084 30203 30203 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:33.140 30234 30234 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:33.377 30269 30269 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:33.564 30307 30307 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:33.654 30366 30366 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:34.138 30442 30442 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:34.387 30504 30504 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:34.435 30505 30505 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:42:34.442 30505 30505 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 06:42:34.446 30505 30505 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-23 06:42:34.446 30505 30505 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-23 06:42:34.446 30505 30505 I AndroidRuntime: Using default boot image
+12-23 06:42:34.446 30505 30505 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-23 06:42:34.446 30505 30505 I AndroidRuntime: Leaving lock profiling enabled
+12-23 06:42:34.446 30505 30505 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-23 06:42:34.511 30527 30527 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:34.739 30505 30505 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 06:42:34.983 30589 30589 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:38.334 30718 30718 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:42:38.340 30718 30718 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 06:42:38.343 30718 30718 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-23 06:42:38.343 30718 30718 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-23 06:42:38.343 30718 30718 I AndroidRuntime: Using default boot image
+12-23 06:42:38.343 30718 30718 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-23 06:42:38.343 30718 30718 I AndroidRuntime: Leaving lock profiling enabled
+12-23 06:42:38.343 30718 30718 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-23 06:42:38.478 30718 30718 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 06:42:38.598 30733 30733 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:42:38.604 30733 30733 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 06:42:38.607 30733 30733 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-23 06:42:38.607 30733 30733 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-23 06:42:38.607 30733 30733 I AndroidRuntime: Using default boot image
+12-23 06:42:38.607 30733 30733 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-23 06:42:38.607 30733 30733 I AndroidRuntime: Leaving lock profiling enabled
+12-23 06:42:38.607 30733 30733 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-23 06:42:38.761 30733 30733 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 06:42:38.785 30756 30756 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:40.989 30819 30819 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:41.116 30819 30819 I Null3DSound: NULL3D_SOUND_DEVICE CPH2333, API 30
+12-23 06:42:41.281 30819 30859 I null3d  : shader store: on and empty
+12-23 06:42:43.078 30819 30819 I Null3DSound: NULL3D_SOUND_READY
+12-23 06:42:44.211 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":1,"silent":false,"frames":49536,"silentFrames":97,"peak":0.8453955054283142,"underruns":0,"running":true}
+12-23 06:42:45.212 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":2,"silent":false,"frames":48128,"silentFrames":5,"peak":0.8125520944595337,"underruns":0,"running":true}
+12-23 06:42:46.235 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":3,"silent":false,"frames":49152,"silentFrames":11,"peak":0.5138022303581238,"underruns":0,"running":true}
+12-23 06:42:47.217 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":4,"silent":false,"frames":47104,"silentFrames":9,"peak":1.0805269479751587,"underruns":0,"running":true}
+12-23 06:42:47.374 30900 30900 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:48.201 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":5,"silent":false,"frames":47104,"silentFrames":0,"peak":1.1651897430419922,"underruns":0,"running":true}
+12-23 06:42:49.187 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":6,"silent":false,"frames":47104,"silentFrames":35,"peak":0.9598075151443481,"underruns":0,"running":true}
+12-23 06:42:50.211 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":7,"silent":false,"frames":49152,"silentFrames":101,"peak":0.22242090106010437,"underruns":0,"running":true}
+12-23 06:42:51.206 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":8,"silent":false,"frames":47744,"silentFrames":111,"peak":0.3059600591659546,"underruns":0,"running":true}
+12-23 06:42:52.195 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":9,"silent":false,"frames":47488,"silentFrames":140,"peak":0.12630508840084076,"underruns":0,"running":true}
+12-23 06:42:53.221 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":10,"silent":false,"frames":49152,"silentFrames":77,"peak":0.15047428011894226,"underruns":0,"running":true}
+12-23 06:42:54.218 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":11,"silent":false,"frames":48128,"silentFrames":55,"peak":0.19044972956180573,"underruns":0,"running":true}
+12-23 06:42:55.212 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":12,"silent":false,"frames":48128,"silentFrames":50,"peak":0.42888301610946655,"underruns":0,"running":true}
+12-23 06:42:55.746 30819 30859 I null3d  : shader store: at rest: 5 pieces read, 70 new
+12-23 06:42:55.755 30819 30862 I null3d  : shader store: wrote 70 pieces, 557167 bytes, in 8 ms on thread 30862, as the scene came to rest
+12-23 06:42:56.205 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":13,"silent":false,"frames":47104,"silentFrames":11,"peak":0.5291967988014221,"underruns":0,"running":true}
+12-23 06:42:57.199 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":14,"silent":false,"frames":48000,"silentFrames":1675,"peak":0.5765812993049622,"underruns":0,"running":true}
+12-23 06:42:57.569 31016 31016 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:57.974 31059 31059 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:42:58.193 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":15,"silent":false,"frames":47232,"silentFrames":1,"peak":0.7979980111122131,"underruns":0,"running":true}
+12-23 06:42:58.435 31059 31077 E libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 06:42:58.435 31059 31077 E libc    : Access denied finding property "service.adb.tls.port"
+12-23 06:42:59.215 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":16,"silent":false,"frames":49152,"silentFrames":5,"peak":0.669946551322937,"underruns":0,"running":true}
+12-23 06:43:00.197 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":17,"silent":false,"frames":47104,"silentFrames":11,"peak":0.5706703662872314,"underruns":0,"running":true}
+12-23 06:43:01.198 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":18,"silent":false,"frames":48128,"silentFrames":7,"peak":1.146909475326538,"underruns":0,"running":true}
+12-23 06:43:02.194 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":19,"silent":false,"frames":48128,"silentFrames":1,"peak":1.12909996509552,"underruns":0,"running":true}
+12-23 06:43:03.191 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":20,"silent":false,"frames":48128,"silentFrames":40,"peak":0.9699234366416931,"underruns":0,"running":true}
+12-23 06:43:04.222 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":21,"silent":false,"frames":49152,"silentFrames":123,"peak":0.22221073508262634,"underruns":0,"running":true}
+12-23 06:43:05.216 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":22,"silent":false,"frames":47872,"silentFrames":165,"peak":0.32780730724334717,"underruns":0,"running":true}
+12-23 06:43:06.212 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":23,"silent":false,"frames":47360,"silentFrames":166,"peak":0.148833766579628,"underruns":0,"running":true}
+12-23 06:43:07.204 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":24,"silent":false,"frames":47744,"silentFrames":92,"peak":0.13888271152973175,"underruns":0,"running":true}
+12-23 06:43:08.197 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":25,"silent":false,"frames":47488,"silentFrames":59,"peak":0.17239141464233398,"underruns":0,"running":true}
+12-23 06:43:09.223 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":26,"silent":false,"frames":49408,"silentFrames":100,"peak":0.3899213373661041,"underruns":0,"running":true}
+12-23 06:43:10.222 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":27,"silent":false,"frames":47872,"silentFrames":9,"peak":0.5224927663803101,"underruns":0,"running":true}
+12-23 06:43:11.188 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":28,"silent":false,"frames":47104,"silentFrames":1547,"peak":0.6432914733886719,"underruns":0,"running":true}
+12-23 06:43:12.217 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":29,"silent":false,"frames":49024,"silentFrames":3,"peak":0.7308398485183716,"underruns":0,"running":true}
+12-23 06:43:13.221 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":30,"silent":false,"frames":48000,"silentFrames":5,"peak":0.6583445072174072,"underruns":0,"running":true}
+12-23 06:43:14.215 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":31,"silent":false,"frames":48000,"silentFrames":7,"peak":0.5148670673370361,"underruns":0,"running":true}
+12-23 06:43:15.215 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":32,"silent":false,"frames":47488,"silentFrames":4,"peak":1.1764224767684937,"underruns":0,"running":true}
+12-23 06:43:16.215 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":33,"silent":false,"frames":48128,"silentFrames":2,"peak":1.1379499435424805,"underruns":0,"running":true}
+12-23 06:43:17.210 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":34,"silent":false,"frames":48128,"silentFrames":27,"peak":0.9869025349617004,"underruns":0,"running":true}
+12-23 06:43:18.201 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":35,"silent":false,"frames":47104,"silentFrames":89,"peak":0.22704066336154938,"underruns":0,"running":true}
+12-23 06:43:19.194 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":36,"silent":false,"frames":48128,"silentFrames":130,"peak":0.32021695375442505,"underruns":0,"running":true}
+12-23 06:43:20.218 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":37,"silent":false,"frames":49024,"silentFrames":149,"peak":0.15301401913166046,"underruns":0,"running":true}
+12-23 06:43:21.203 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":38,"silent":false,"frames":47232,"silentFrames":119,"peak":0.06961624324321747,"underruns":0,"running":true}
+12-23 06:43:22.201 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":39,"silent":false,"frames":47872,"silentFrames":66,"peak":0.16350263357162476,"underruns":0,"running":true}
+12-23 06:43:23.194 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":40,"silent":false,"frames":47360,"silentFrames":116,"peak":0.42126333713531494,"underruns":0,"running":true}
+12-23 06:43:24.189 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":41,"silent":false,"frames":48128,"silentFrames":7,"peak":0.48153388500213623,"underruns":0,"running":true}
+12-23 06:43:25.219 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":42,"silent":false,"frames":49152,"silentFrames":1422,"peak":0.6661973595619202,"underruns":0,"running":true}
+12-23 06:43:26.218 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":43,"silent":false,"frames":48128,"silentFrames":6,"peak":0.8982593417167664,"underruns":0,"running":true}
+12-23 06:43:27.220 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":44,"silent":false,"frames":48128,"silentFrames":5,"peak":0.7648802995681763,"underruns":0,"running":true}
+12-23 06:43:28.219 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":45,"silent":false,"frames":48000,"silentFrames":12,"peak":0.5392408967018127,"underruns":0,"running":true}
+12-23 06:43:29.218 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":46,"silent":false,"frames":48000,"silentFrames":5,"peak":1.1565855741500854,"underruns":0,"running":true}
+12-23 06:43:30.216 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":47,"silent":false,"frames":48000,"silentFrames":2,"peak":1.169127345085144,"underruns":0,"running":true}
+12-23 06:43:31.218 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":48,"silent":false,"frames":48000,"silentFrames":38,"peak":0.961016058921814,"underruns":0,"running":true}
+12-23 06:43:32.214 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":49,"silent":false,"frames":47616,"silentFrames":116,"peak":0.22064368426799774,"underruns":0,"running":true}
+12-23 06:43:33.207 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":50,"silent":false,"frames":48128,"silentFrames":149,"peak":0.32781681418418884,"underruns":0,"running":true}
+12-23 06:43:34.199 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":51,"silent":false,"frames":47104,"silentFrames":170,"peak":0.11111412197351456,"underruns":0,"running":true}
+12-23 06:43:35.193 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":52,"silent":false,"frames":48128,"silentFrames":122,"peak":0.13116854429244995,"underruns":0,"running":true}
+12-23 06:43:36.222 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":53,"silent":false,"frames":49152,"silentFrames":51,"peak":0.18311148881912231,"underruns":0,"running":true}
+12-23 06:43:37.216 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":54,"silent":false,"frames":47872,"silentFrames":105,"peak":0.37944695353507996,"underruns":0,"running":true}
+12-23 06:43:38.207 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":55,"silent":false,"frames":47360,"silentFrames":6,"peak":0.5043967962265015,"underruns":0,"running":true}
+12-23 06:43:39.204 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":56,"silent":false,"frames":47744,"silentFrames":1420,"peak":0.6254943013191223,"underruns":0,"running":true}
+12-23 06:43:40.201 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":57,"silent":false,"frames":48000,"silentFrames":7,"peak":0.8964105248451233,"underruns":0,"running":true}
+12-23 06:43:41.209 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":58,"silent":false,"frames":48640,"silentFrames":6,"peak":0.8174555897712708,"underruns":0,"running":true}
+12-23 06:43:41.354 31140 31140 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:43:42.205 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":59,"silent":false,"frames":47360,"silentFrames":8,"peak":0.5330522060394287,"underruns":0,"running":true}
+12-23 06:43:43.209 30819 30859 I null3d  : [info] NULL3D_SOUND {"second":60,"silent":false,"frames":48896,"silentFrames":2,"peak":1.1425706148147583,"underruns":0,"running":true}
+12-23 06:43:43.210 30819 30859 I null3d  : [info] NULL3D_SOUND_END

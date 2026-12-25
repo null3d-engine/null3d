@@ -22,6 +22,7 @@ import type { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
 import { boundsOf, Prefab } from '../scene/prefab';
 import { Material, type MeshGeometry } from '../scene/resources';
+import type { CalibrationCheck } from '../shared/calibration-check';
 import {
 	controlViews,
 	createControlBuffer,
@@ -517,6 +518,8 @@ interface FakeDrawing {
 	loadedHz?: number;
 	/** How many of the next frames lose their GPU, which a new device then replaces. */
 	losses?: number;
+	/** True when the lost device had read shaders kept from an earlier start. */
+	lossReadOld?: boolean;
 	/** The refresh rate that the meter reads once the thread takes a frame that draws nothing. */
 	emptyHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
@@ -553,6 +556,7 @@ function drawFrames(
 		if (drawing.losses) {
 			drawing.losses--;
 			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.store(slots, Slot.LossReadOld, drawing.lossReadOld === true ? 1 : 0);
 			Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
 			Atomics.add(slots, Slot.GpuEpoch, 1);
 		}
@@ -5114,6 +5118,44 @@ describe('SketchRunner and quality presets', () => {
 				expect(updates.at(-1)?.check?.endedAt).toBe('medium');
 				expect(context.quality.preset).toBe('medium');
 				expect(new Set(reports)).toEqual(new Set(['low', 'medium', 'high']));
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'ends a calibration called from play without a result after the device read old shaders',
+		async () => {
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+			let armed = false;
+			const { runner, control, context, updates, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing,
+					calibrating: (_done, _total, _preset, waits) => {
+						if (waits || armed) return;
+						armed = true;
+						drawing.losses = 1;
+						drawing.lossReadOld = true;
+					},
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 10);
+				let measured: boolean | undefined;
+				void context.quality.calibrate().then((found) => {
+					measured = found;
+				});
+				await play(runner, control, () => measured !== undefined);
+				expect(measured).toBe(false);
+				expect(updates.at(-1)?.checked).toBe(true);
+				expect((updates.at(-1)?.check as CalibrationCheck | undefined)?.withoutStore).toBe(true);
 			} finally {
 				stopDrawing();
 			}

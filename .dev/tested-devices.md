@@ -1,6 +1,6 @@
 # Tested devices
 
-This record lists every device and browser that null3D has run on, with the plans that ran and their results. [Device sessions](devices.md) says how each device runs. [Tested devices](../docs/concepts/tested-devices.md) in the docs lists for users the devices that pass, and the README's "Where it runs" section names them. Tools write both from this record, so never add a device to them by hand ([the public list](#the-public-list)).
+This record lists every device and browser that null3D has run on, with the plans that ran and their results. [Device sessions](devices.md) says how each device runs. [Tested devices](../docs/concepts/tested-devices.md) in the docs lists for users the devices that pass, and the README's part about tested devices names them. Tools write both from this record, so never add a device to them by hand ([the public list](#the-public-list)).
 
 ## The record
 
@@ -14,9 +14,21 @@ The Where fact names the place of each run: the owner's phone, tablet or Mac, Te
 
 ## The public list
 
-The owner wants a public list of every device on which null3D works. The docs generator writes the page, and `bun tools/tested-devices.ts --readme` writes the README's part. `bun run docs:check` fails when the README differs from the record. The code is in `tools/lib/device-page.ts`.
+The owner wants a public list of every device and browser on which null3D works and has been tested, including the native app. The docs generator writes the page, and `bun tools/tested-devices.ts --readme` writes the README's part. `bun run docs:check` fails when the README differs from the record. The code is in `tools/lib/device-page.ts`.
 
-A device and browser is on the list when its newest whole check passed, and no later run takes that back. A whole check is a `complete` run, or a run that `stopped early` with the run of `the rest` on the same build. Each run says what it checked in a `Check:` line. The line gives the commit, the engine's version, how much of the plan ran, and the counts. The `On:` line gives the system, the browser and the GPU paths that the run found, because the folder's README describes the device today:
+A device and browser, or a device and the native app, gets a row when its folder has at least one passing run. A later failing, refused or unfinished run does not take the row off the list. The page has two tables, "In a browser" and "In the native app", for phones and tablets; computers, containers and CI machines stay out. The number of test pages and the memory no longer appear: the columns are the device, the system, the browser (browser table only), the GPU paths, the last passed date, the null3D build and where it ran.
+
+A run passes when the record shows the engine worked on the device and at least one page or test passed:
+
+- **Runs with a `Check:` line.** The line gives the commit, version, extent and counts. A run passes when it passed more than zero pages and every failed page is either absent or in `KNOWN_FAILURES`. The known failure is the test page that starts and stops engines in frames that it removes, which Safari and other iOS browsers refuse after their memory of removed frames runs out; a game that starts the engine once does not meet it. A run of extent `complete`, `short` or `part` can be the last passing run. A run that `stopped early` needs its run of `the rest` on the same build; together they form a whole check. An `again` run clears a failed page of the same build but is not a passing run alone. A `short` or `part` run can be the newest pass under the "any passing run" rule; the record still says in the extent column what it covered.
+- **Old runs with no `Check:` line.** The Result is split into clauses at new lines, sentence ends, semicolons and date-stamped run labels. A clause passes only when it states an explicit pass with a positive count or a pass verdict (`N passed`, `N of N`, `all passed`, `none failed`, `the check passed`, a pass verdict) and has no failure or rerun word (`failed` other than zero or none, `ended after`, `stopped`, `refused`, `did not start`, rerun, again, not run). A subset sentence inside a run that failed, such as "Every image test on WebGL2 passed" or "the same pages pass in compatibility mode", does not count. After a clause that states a failure, only a new date-stamped run entry counts; a citation in the explanation to an earlier pass or another build does not. A file with several clauses counts if one clause passes. Refusal-check files never count.
+- **Date.** "Last passed" is the date in the newest passing run file's name (date then time). Where an `earlier-runs.md` file states a later date inside its Result or Plans, the file's own date is used.
+- **null3D.** The newest passing run's `Check:` line gives the version and commit. An old run with no stated version says "not recorded", with the commit in brackets when its Plans give one.
+- **System and browser.** A Check run's `On:` line gives these when it has one; otherwise the folder README gives them, with source names such as "(BrowserStack's device list)" removed and a multi-service browser matched to the run's session. A browser with no version says "version not recorded".
+- **GPU paths.** The page lists only paths named by passing runs (from `On:` lines or the run's plans and result), limited to the paths the folder README lists. When no passing run names a path, the cell takes the README's `GPU paths` fact and carries an asterisk. Correct the README fact when a run shows a path fails or is not offered, rather than letting the asterisk hide the fault.
+- **Where.** The README's where fact is normalised to the service or owner device: BrowserStack Automate, BrowserStack App Automate, BrowserStack Live and BrowserStack Automate, TestMu AI, TestingBot, owner's phone or tablet, a Mac, or CI. A run whose session names one service picks that service from a multi-service README fact.
+
+Each run says what it checked in a `Check:` line. The line gives the commit, the engine's version, how much of the plan ran, and the counts. The `On:` line gives the system, the browser and the GPU paths that the run found, because the folder's README describes the device today:
 
 ```
 Check: 775c15e68, null3D after 0.3.2, complete, 60 passed, 0 skipped, 2 failed
@@ -27,26 +39,26 @@ Failed: `stats-webgpu`, `frame-destroyed-restarts-pipelined`
 | The run's extent | When to write it |
 | --- | --- |
 | `complete` | Every page of the `devices` plan ran, or of the `smoke` or `checks` plan, which hold its pages |
-| `short` | The run held a chosen set of at least 25 pages from every kind of test, with fewer image tests. It does not put a device on the list |
+| `short` | The run held a chosen set of at least 25 pages from every kind of test, with fewer image tests |
 | `stopped early` | The run ended before its last page. The check needs a run of the rest. Write "counts not recorded" when nobody kept the counts |
 | `the rest` | The run holds the pages that an earlier run of the same build did not reach |
-| `again` | The run repeats pages that failed in an earlier run of the same build |
-| `part` | The run holds chosen pages for one change. It does not put a device on the list |
+| `again` | The run repeats pages that failed in an earlier run of the same build. It clears those pages but is not a passing run alone |
+| `part` | The run holds chosen pages for one change |
 
 - The version is the release that the build equals. When the engine's source has changed since the release, write "after" and that release, such as "after 0.3.2".
-- A later run of any extent takes a device off the list when a page fails in it, or when it stopped early. A new whole check that passes puts the device back.
-- `Failed:` names each failed page. Leave the line out when no page failed. The docs check compares the counts with the names and with the result's text. A failed page counts as passed when a later run of the same build names it under `Passed again:`.
-- A failure keeps a device off the list, except for the pages in `KNOWN_FAILURES`, whose faults do not touch a game. The page then shows a note. Add a page there only when the fault lies in how the test works, and say why in its note.
+- `Failed:` names each failed page. Leave the line out when no page failed. The docs check compares the counts with the names and with the result's text. A failed page counts as passed when a same-build run names it under `Passed again:`.
 - The device runner prints these lines for the `devices`, `smoke` and `checks` plans. Change `part` to `the rest` when a run goes on with an earlier one.
-- A run file of the `checks`, `smoke` or `devices` plan needs a `Check:` line when an older run of the device has one. A device without a line needs one too, from the day that `CHECK_NEEDED_FROM` in `tools/lib/tested-devices.ts` gives. So a run that failed cannot hide behind an older one that passed. Older files without the line do not count.
+- A run file of the `checks`, `smoke` or `devices` plan needs a `Check:` line when an older run of the device has one. A device without a line needs one too, from the day that `CHECK_NEEDED_FROM` in `tools/lib/tested-devices.ts` gives. Older files without the line use the clause rule above.
 
-`tools/lib/device-models.ts` gives each model's kind, and the month of its first sale in any country with its source. CI's machines, containers and cloud computers without a GPU are test machines, and the list leaves them out. Models that are more than 5 years old stand in a part of their own, and the README does not name them. The README names each device with the browsers in which it passed.
+`tools/lib/device-models.ts` gives each model's kind, and the month of its first sale in any country with its source. CI's machines, containers and cloud computers without a GPU are test machines, and the public list leaves them out. Models older than five years stay in the list when they have a passing run; the page has an "Older tested devices" section that names them, and the support promise in the page and README covers only devices first sold in the last five years. The README part lists every browser row and every native app row, with the same older-device note.
 
 The Memory fact in a folder's README is the size of the device that ran. When nobody knows it, give the sizes that the model is sold with. A model that fails with one size and passes with another needs a folder for each size.
 
 The aim and the age rule count from one month, `AS_OF` in `tools/lib/device-page.ts`. Renew it there, then write the README's part again.
 
-A run of the native app has a folder of its own, and its Browser fact starts with "null3D app", such as "null3D app 0.4.0". Its devices get tables of their own.
+A run of the native app has a folder of its own, and its Browser fact starts with "null3D app". Examples are "null3D app 0.4.0" and "null3D app after 0.3.3". Its devices get a table of their own. The native app README lists the same seven facts in order: Device, OS, Browser, GPU, GPU paths, Where, Memory, then a "Known issues" section.
+
+A whole check of the native app holds the two pages of its small CI sketch, `start` and `picture`. Its Check line names the app in its `On:` line. A game such as Creek is not part of that check; the list says nothing about a game's memory or speed. A native app run whose version is not recorded can omit the Check line when its plan name does not require one; its Result gives the pass and the table says "not recorded" with the commit.
 
 ## How to add a run
 

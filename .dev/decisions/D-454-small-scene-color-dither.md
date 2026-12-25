@@ -49,7 +49,7 @@ Rejected:
 
 ## Consequences
 
-- The scene shaders, `crates/null3d-shaders/wgsl/lib/tonemap.wgsl`, and every shader that writes HDR color take the dither. The core, `crates/null3d-render/src/output.rs` and `frame.rs`, carries the flags; `crates/null3d-wasm/src/lib.rs` takes the start and canvas arguments.
+- The scene shaders, `crates/null3d-shaders/wgsl/lib/tonemap.wgsl`, and every shader that writes HDR color take the dither. The core, `crates/null3d-render/src/output.rs` and `frame.rs`, carries the flags; `crates/null3d-engine/src/lib.rs` takes the start and canvas arguments.
 - The engine probes the conversion at start, in `packages/engine/src/gpu/webgpu/scene-color-rounding.ts` and `packages/engine/src/page/capabilities.ts`. `CapabilityReport` gains `webgpu.sceneColorRounding` and the WebGL2 packed target's `roundsTowardZero`.
 - Every WebGPU picture's pixels move by up to the format's step, and the image tests' threshold hides the move for all but nine tests. Those nine require two pages to draw one image; the pin above holds them at 16-bit, so five of their references are redrawn on `webgpu` and `compat`. The other pictures keep their references. The `chromium-swiftshader` set changes the same way and comes from CI.
 - The small format's `lightMapMinRadiance` floor and every other light map path take the dither with the rest of the scene.

@@ -278,7 +278,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1409](../errors/E1409.md) | The `memory` option asks for a maximum that is not a whole number of MiB from 256 to 4096. |
 | [E1303](../errors/E1303.md) | The browser runs WebAssembly without SIMD. |
 | [E1306](../errors/E1306.md) | The browser runs the WebKit engine of a Safari before 18: Safari 17 or older, or any browser on iOS or iPadOS 17 or older. |
-| [E1301](../errors/E1301.md) | The browser has no usable GPU path, or no path that `gpu` or `?gpu=` asks for. |
+| [E1301](../errors/E1301.md) | The browser has no usable graphics device: WebGPU offers no usable adapter and WebGL2 is not available, or no path that `gpu` or `?gpu=` asks for. |
 | [E1308](../errors/E1308.md) | The build ships only one GPU path's shaders, and this device or `?gpu=` needs the other ([Choosing a tier for testing](../concepts/backends.md#choosing-a-tier-for-testing)). |
 | [E1406](../errors/E1406.md) | An engine file did not download: the core's WebAssembly file, or a worker's script, as the message names. |
 | [E1418](../errors/E1418.md) | The page's Content-Security-Policy blocks WebAssembly: its `script-src` lacks `'wasm-unsafe-eval'`. |

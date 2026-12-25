@@ -1,0 +1,58 @@
+{
+	"generatedAt": "2026-12-18T10:23:59.889Z",
+	"demo": "terrain",
+	"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://393ca6b324a81308813146c73c9995bcfb3a369e",
+		"source": "uploaded"
+	},
+	"device": {
+		"key": "pixel9",
+		"device": "Google Pixel 9",
+		"os": "Android 17.0"
+	},
+	"sessionId": "461c6dc7a50cfdb048e1be40d30885ba9df26486",
+	"session": "https://app-automate.browserstack.com/builds/f149cd3bdfcd637e9005e772be27daffcb6c14e4/sessions/461c6dc7a50cfdb048e1be40d30885ba9df26486",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://393ca6b324a81308813146c73c9995bcfb3a369e --demo terrain --device Google Pixel 9 --invalid-call --accepted-run bench/native-h2/creek-frame/results/pixel9-native-terrain-run.json --out bench/native-h2/creek-frame/results/pixel9-native-terrain-invalid-call.png --run bench/native-h2/creek-frame/results/pixel9-native-terrain-invalid-call.json --log bench/native-h2/creek-frame/results/pixel9-native-terrain-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/pixel9-native-terrain.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/pixel9-native-terrain-invalid-call.png",
+	"pictureSha256AtRun": "e9f4f011f06c786eb0390d85583946fc343693f97a6aba91bdd53076e9f543f6",
+	"passedPictureSha256": "e9f4f011f06c786eb0390d85583946fc343693f97a6aba91bdd53076e9f543f6",
+	"pictureRgbaSha256AtRun": "f6d3225b2c122b48fb949e394e8d737d3865e69428eebf8b30fd6116d65d3cdf",
+	"passedPictureRgbaSha256": "f6d3225b2c122b48fb949e394e8d737d3865e69428eebf8b30fd6116d65d3cdf",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/pixel9-native-terrain-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

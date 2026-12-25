@@ -1,0 +1,650 @@
+{
+	"generatedAt": "2026-12-14T23:36:00.224Z",
+	"nativeEmulator": {
+		"commit": "4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"coreNote": "The hash of the checkout web core (packages/engine/dist/wasm/single/null3d_bg.wasm). The native pages load the Rust core library built from the same core sources; apkSha256 identifies the Android build.",
+		"apkSha256": "a2b38e033a2da2d87fff5b783e0909ecf3a2f08e7a960d29ae2ee29d44705f2d",
+		"device": {
+			"avd": "h2-jsc-16k",
+			"androidApi": 36,
+			"androidRelease": "16",
+			"pageSize": 16384,
+			"abi": "arm64-v8a",
+			"emulatorArgs": [
+				"-avd",
+				"h2-jsc-16k",
+				"-read-only",
+				"-no-window",
+				"-no-audio",
+				"-no-boot-anim",
+				"-no-snapshot",
+				"-gpu",
+				"host",
+				"-memory",
+				"6144",
+				"-port",
+				"5582"
+			],
+			"serial": "emulator-5582",
+			"wmSize": "960x540",
+			"wmDensity": 160
+		},
+		"conditions": {
+			"preset": "low",
+			"width": 960,
+			"height": 540,
+			"pixelRatio": 1,
+			"drawPath": "indirect",
+			"hold": null,
+			"engineMode": {
+				"build": "single",
+				"latency": "single",
+				"sketchThread": "main",
+				"renderThread": "main",
+				"jobWorkers": 0,
+				"hold": null,
+				"preset": "low",
+				"presetCheck": null,
+				"crashedStarts": 0,
+				"memoryMaximumMiB": null,
+				"renderFallback": null,
+				"keepTextureCopies": true
+			}
+		},
+		"command": "adb -s emulator-5582 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez steady_probe true",
+		"result": {
+			"inlineWorkers": false,
+			"seconds": 11.087,
+			"frames": 8,
+			"presentedFrames": 8,
+			"presentedFps": 0.642,
+			"updatedFps": 0.642,
+			"cpuMs": {
+				"count": 8,
+				"median": 1622.4958901405334,
+				"p95": 1755.9755186080934,
+				"p99": 1762.8811936187744,
+				"max": 1764.6076123714447,
+				"min": 839.1598642468452,
+				"mean": 1373.0967212095857
+			},
+			"intervalMs": {
+				"count": 8,
+				"median": 1307.9279174804688,
+				"p95": 3284.253771972656,
+				"p99": 3363.6308325195314,
+				"max": 3383.47509765625,
+				"min": 16.606000900268555,
+				"mean": 1558.3171691894531
+			},
+			"gpuMs": {
+				"count": 1,
+				"median": 16.449535369873047,
+				"p95": 16.449535369873047,
+				"p99": 16.449535369873047,
+				"max": 16.449535369873047,
+				"min": 16.449535369873047,
+				"mean": 16.449535369873047
+			},
+			"gpuLatencyMs": {
+				"count": 8,
+				"median": 1592.7189331054688,
+				"p95": 1769.698486328125,
+				"p99": 1780.852001953125,
+				"max": 1783.640380859375,
+				"min": 859.894775390625,
+				"mean": 1370.908103942871
+			},
+			"refreshHz": 60,
+			"slowMs": 50,
+			"slowFrames": 6,
+			"perSecond": [
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 1
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 1
+				},
+				{
+					"presentedFps": 2,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 2
+				},
+				{
+					"presentedFps": 1,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 1,
+					"completedFps": 1
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 2,
+					"completedFps": 1
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				}
+			],
+			"phases": {
+				"update": {
+					"count": 8,
+					"median": 0.9038334786891937,
+					"p95": 1.4882149040699004,
+					"p99": 1.5567102301120757,
+					"max": 1.5738340616226196,
+					"min": 0.5970419645309448,
+					"mean": 0.9885677248239517
+				},
+				"commands": {
+					"count": 8,
+					"median": 0.010062499903142452,
+					"p95": 0.05432324977591631,
+					"p99": 0.07059824937954542,
+					"max": 0.07466699928045273,
+					"min": 0.005708000157028437,
+					"mean": 0.01810400001704693
+				},
+				"transforms": {
+					"count": 8,
+					"median": 0.008958999998867512,
+					"p95": 0.025198451429605473,
+					"p99": 0.03144049182534217,
+					"max": 0.03300100192427635,
+					"min": 0.0047079999931156635,
+					"mean": 0.010989875299856067
+				},
+				"batches": {
+					"count": 8,
+					"median": 0.014166499953716993,
+					"p95": 0.07053530029952523,
+					"p99": 0.08440706096589565,
+					"max": 0.08787500113248825,
+					"min": 0.011792000383138657,
+					"mean": 0.02828112489078194
+				},
+				"cull": {
+					"count": 8,
+					"median": 0.025541500188410282,
+					"p95": 0.049571048840880386,
+					"p99": 0.05234780840575695,
+					"max": 0.05304199829697609,
+					"min": 0.01924999989569187,
+					"mean": 0.029775999952107668
+				},
+				"record": {
+					"count": 8,
+					"median": 0.5078545063734055,
+					"p95": 0.6361642330884933,
+					"p99": 0.6494992345571518,
+					"max": 0.6528329849243164,
+					"min": 0.16625000536441803,
+					"mean": 0.43204687535762787
+				},
+				"replay": {
+					"count": 8,
+					"median": 1621.0140991210938,
+					"p95": 1754.163311767578,
+					"p99": 1760.8484826660156,
+					"max": 1762.519775390625,
+					"min": 838.225830078125,
+					"mean": 1371.5248947143555
+				}
+			},
+			"mode": {
+				"build": "single",
+				"latency": "single",
+				"sketchThread": "main",
+				"renderThread": "main",
+				"jobWorkers": 0,
+				"hold": null,
+				"preset": "low",
+				"presetCheck": null,
+				"crashedStarts": 0,
+				"memoryMaximumMiB": null,
+				"renderFallback": null,
+				"keepTextureCopies": true
+			}
+		},
+		"replayProfile": {
+			"inlineWorkers": false,
+			"jsWrapped": true,
+			"error": null,
+			"recording": {
+				"count": 9,
+				"totalMs": 10982.533,
+				"medianMs": 1618.554,
+				"p95Ms": 1760.231,
+				"maxMs": 1760.231
+			},
+			"finish": {
+				"count": 9,
+				"totalMs": 0.184,
+				"medianMs": 0.014,
+				"p95Ms": 0.067,
+				"maxMs": 0.067
+			},
+			"submitCall": {
+				"count": 9,
+				"totalMs": 16.757,
+				"medianMs": 1.802,
+				"p95Ms": 4.173,
+				"maxMs": 4.173
+			},
+			"onSubmittedWorkDone": {
+				"count": 7,
+				"totalMs": 10155.222,
+				"medianMs": 1624.254,
+				"p95Ms": 1783.625,
+				"maxMs": 1783.625
+			},
+			"native": {
+				"submitCalls": 9,
+				"submitMs": 15.02675,
+				"presentCalls": 6,
+				"presentMs": 2.137375,
+				"processEventsCalls": 15,
+				"processEventsMs": 50.514708000000006
+			}
+		},
+		"log": "bench/native-h2/creek-frame/results/live-steady-native-log.txt",
+		"keepTextureCopiesNote": "true because Android reports phone device hints, so the engine keeps texture copies as phones do (D-164); the macOS host and Chrome on the desktop adapter report desktop hints and free them."
+	},
+	"macNative": {
+		"commit": "4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"hostBinarySha256": "3eb3404dcd0f245c41fb97c9c73310025a588ce72b87e7983c3aaeaaeb0cdedd",
+		"coreNote": "The hash of the checkout web core (packages/engine/dist/wasm/single/null3d_bg.wasm). The native pages load the Rust core library built from the same core sources; hostBinarySha256 identifies the macOS host binary.",
+		"command": "./target/native-host/null3d-host --live platforms/android/live/src/main/assets",
+		"build": "bun tools/native/build-host.ts",
+		"platform": "macOS HeadlessPlatform, Dawn Metal offscreen canvas, no window surface",
+		"conditions": {
+			"preset": "low",
+			"width": 960,
+			"height": 540,
+			"pixelRatio": 1,
+			"drawPath": "indirect",
+			"hold": null,
+			"engineMode": {
+				"build": "single",
+				"latency": "single",
+				"sketchThread": "main",
+				"renderThread": "main",
+				"jobWorkers": 0,
+				"hold": null,
+				"preset": "low",
+				"presetCheck": null,
+				"crashedStarts": 0,
+				"memoryMaximumMiB": null,
+				"renderFallback": null,
+				"keepTextureCopies": false
+			}
+		},
+		"result": {
+			"inlineWorkers": false,
+			"seconds": 11.443,
+			"frames": 3,
+			"presentedFrames": 3,
+			"presentedFps": 0.265,
+			"updatedFps": 0.265,
+			"cpuMs": {
+				"count": 3,
+				"median": 3634.4944248199463,
+				"p95": 4140.1999406814575,
+				"p99": 4185.151542091369,
+				"max": 4196.389442443848,
+				"min": 3553.388110399246,
+				"mean": 3794.75732588768
+			},
+			"intervalMs": {
+				"count": 3,
+				"median": 3572.65576171875,
+				"p95": 4152.824853515625,
+				"p99": 4204.395439453125,
+				"max": 4217.2880859375,
+				"min": 3532.432861328125,
+				"mean": 3774.1255696614585
+			},
+			"gpuMs": null,
+			"gpuLatencyMs": {
+				"count": 3,
+				"median": 3573.715576171875,
+				"p95": 4155.393090820313,
+				"p99": 4207.097758789063,
+				"max": 4220.02392578125,
+				"min": 3534.0380859375,
+				"mean": 3775.9258626302085
+			},
+			"refreshHz": 53,
+			"slowMs": 50,
+			"slowFrames": 3,
+			"perSecond": [
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 1,
+					"completedFps": 1
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 1,
+					"completedFps": 1
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				},
+				{
+					"presentedFps": 0,
+					"completedFps": 0
+				}
+			],
+			"phases": {
+				"update": {
+					"count": 3,
+					"median": 1.8857489824295044,
+					"p95": 6.3154749989509575,
+					"p99": 6.709228422641754,
+					"max": 6.807666778564453,
+					"min": 0.9848330020904541,
+					"mean": 3.226082921028137
+				},
+				"commands": {
+					"count": 3,
+					"median": 0.0732090026140213,
+					"p95": 0.1500464990735054,
+					"p99": 0.1568764987587929,
+					"max": 0.15858399868011475,
+					"min": 0.06883300095796585,
+					"mean": 0.1002086674173673
+				},
+				"transforms": {
+					"count": 3,
+					"median": 0.013666999526321888,
+					"p95": 0.06890449495986103,
+					"p99": 0.0738144945539534,
+					"max": 0.0750419944524765,
+					"min": 0.011458000168204308,
+					"mean": 0.0333889980490009
+				},
+				"batches": {
+					"count": 3,
+					"median": 0.03791699931025505,
+					"p95": 0.1593036036938429,
+					"p99": 0.17009352408349515,
+					"max": 0.1727910041809082,
+					"min": 0.03166700154542923,
+					"mean": 0.08079166834553082
+				},
+				"cull": {
+					"count": 3,
+					"median": 0.09399999678134918,
+					"p95": 0.20758810192346572,
+					"p99": 0.21768482238054276,
+					"max": 0.220209002494812,
+					"min": 0.050958000123500824,
+					"mean": 0.12172233313322067
+				},
+				"record": {
+					"count": 3,
+					"median": 1.1152089834213257,
+					"p95": 1.213270330429077,
+					"p99": 1.2219868946075438,
+					"max": 1.2241660356521606,
+					"min": 1.0929160118103027,
+					"mean": 1.1440970102945964
+				},
+				"replay": {
+					"count": 3,
+					"median": 3630.95361328125,
+					"p95": 4132.065087890625,
+					"p99": 4176.608330078125,
+					"max": 4187.744140625,
+					"min": 3550.856689453125,
+					"mean": 3789.8514811197915
+				}
+			},
+			"mode": {
+				"build": "single",
+				"latency": "single",
+				"sketchThread": "main",
+				"renderThread": "main",
+				"jobWorkers": 0,
+				"hold": null,
+				"preset": "low",
+				"presetCheck": null,
+				"crashedStarts": 0,
+				"memoryMaximumMiB": null,
+				"renderFallback": null,
+				"keepTextureCopies": false
+			}
+		},
+		"replayProfile": {
+			"inlineWorkers": false,
+			"jsWrapped": true,
+			"error": null,
+			"recording": {
+				"count": 4,
+				"totalMs": 11364.332,
+				"medianMs": 3547.843,
+				"p95Ms": 4185.899,
+				"maxMs": 4185.899
+			},
+			"finish": {
+				"count": 4,
+				"totalMs": 0.068,
+				"medianMs": 0.017,
+				"p95Ms": 0.018,
+				"maxMs": 0.018
+			},
+			"submitCall": {
+				"count": 4,
+				"totalMs": 6.049,
+				"medianMs": 1.666,
+				"p95Ms": 2.162,
+				"maxMs": 2.162
+			},
+			"onSubmittedWorkDone": {
+				"count": 2,
+				"totalMs": 8437.556,
+				"medianMs": 4217.546,
+				"p95Ms": 4220.01,
+				"maxMs": 4220.01
+			},
+			"native": {
+				"submitCalls": 4,
+				"submitMs": 5.994334,
+				"presentCalls": 0,
+				"presentMs": 0,
+				"processEventsCalls": 14,
+				"processEventsMs": 0.180917
+			}
+		},
+		"log": "bench/native-h2/creek-frame/results/live-steady-mac-log.txt",
+		"wallSeconds": 250,
+		"wallNote": "file creation to final log; includes the 11.443 s steady window",
+		"keepTextureCopiesNote": "false, matching Chrome: both report desktop device hints and free texture copies."
+	},
+	"chrome": {
+		"browser": "158.0.8127.109",
+		"commit": "4342d750ef1b64edeea3af05bdfbaef88e2066b6",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"query": "demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off",
+		"conditions": {
+			"width": 960,
+			"height": 540,
+			"pixelRatio": 1,
+			"preset": "low",
+			"drawPath": "indirect",
+			"threading": "single build, sketch and render on main thread"
+		},
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540
+		},
+		"adapter": {
+			"vendor": "apple",
+			"architecture": "metal-3",
+			"device": "",
+			"description": ""
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": null,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": false
+		},
+		"capabilities": {
+			"tier": "webgpu",
+			"threaded": false,
+			"directDraws": false,
+			"drawPath": "forced"
+		},
+		"result": {
+			"seconds": 10.002334999799729,
+			"frames": 591,
+			"presentedFrames": 591,
+			"presentedFps": 59.0039982862798,
+			"updatedFps": 59.0039982862798,
+			"cpuMs": {
+				"count": 591,
+				"median": 0.6800000667572021,
+				"p95": 1.1775000095367432,
+				"p99": 1.2760000944137575,
+				"max": 174.95500302314758,
+				"min": 0.5300002098083496,
+				"mean": 1.0537901997767931
+			},
+			"intervalMs": {
+				"count": 591,
+				"median": 16.665000915527344,
+				"p95": 16.670000076293945,
+				"p99": 16.670000076293945,
+				"max": 166.65499877929688,
+				"min": 16.65999984741211,
+				"mean": 16.948004017424864
+			},
+			"gpuMs": {
+				"count": 54,
+				"median": 4.758948564529419,
+				"p95": 7.498266148567196,
+				"p99": 8.304072484970092,
+				"max": 8.349872589111328,
+				"min": 3.6876931190490723,
+				"mean": 5.339205635918511
+			},
+			"gpuLatencyMs": {
+				"count": 591,
+				"median": 6.304999828338623,
+				"p95": 9.09499979019165,
+				"p99": 12.021999549865733,
+				"max": 18.774999618530273,
+				"min": 4.909999847412109,
+				"mean": 6.764170892750955
+			},
+			"refreshHz": 60,
+			"slowMs": 50,
+			"slowFrames": 1,
+			"perSecond": [
+				{
+					"presentedFps": 50,
+					"completedFps": 49
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				},
+				{
+					"presentedFps": 60,
+					"completedFps": 60
+				}
+			],
+			"load": {
+				"engineStartMs": 78411.17499995232,
+				"firstFrameMs": 79133.13989257812,
+				"firstFrameDoneMs": 79143.94995117188,
+				"firstFramePipelines": 32
+			}
+		},
+		"record": "bench/native-h2/creek-frame/results/chrome-steady.json",
+		"script": "bench/native-h2/creek-frame/web/steady.mjs"
+	}
+}

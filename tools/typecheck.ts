@@ -53,6 +53,7 @@ export const PROJECTS = [
 	'packages/sound/tsconfig.test.json',
 	'packages/sound/tsconfig.page.json',
 	'packages/cli',
+	'tests/native',
 	'tests/pages',
 	'tests/fixtures/project',
 	'tests/fixtures/templates',

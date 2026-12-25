@@ -18,12 +18,12 @@ import {
 	checkTargetFps,
 	holdsTarget,
 	improved,
-	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
 	slowDisplay,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
+import type { CalibrationCheck } from '../shared/calibration-check';
 import { RingSums, Role, refreshRate, SUM_BUSY_MS, SUM_RECORDS } from '../shared/metrics';
 import {
 	type CheckHost,
@@ -124,7 +124,7 @@ export interface CalibrationPlan {
 export async function calibratePreset(
 	host: CheckHost,
 	{ highest, start, loadMs, spentMs = 0, report = () => {} }: CalibrationPlan,
-): Promise<PresetCheck | undefined> {
+): Promise<CalibrationCheck | undefined> {
 	const timing: CalibrationTiming = { ...CALIBRATION_TIMING, ...host.timing };
 	const { clock, tick, begin } = timedHost(host, timing.limitMs, report);
 	const trialMs = timing.graceMs + timing.windowMs;
@@ -134,20 +134,25 @@ export async function calibratePreset(
 	const { from } = start;
 	let { targetFps } = start;
 	let losses = host.losses();
+	/** True once a lost device had read kept shaders, so this calibration stores no level. */
+	let storeWithout = false;
 	/** True when the GPU was lost since the last call. */
 	const lost = () => {
 		const before = losses;
 		losses = host.losses();
-		return losses !== before;
+		if (losses === before) return false;
+		if (host.lossReadOldPieces?.() === true) storeWithout = true;
+		return true;
 	};
 	/** The check that ends at `preset`, `unfinished` when its time ended with a preset to try. */
-	const at = (preset: QualityPreset, unfinished = false): PresetCheck => ({
+	const at = (preset: QualityPreset, unfinished = false): CalibrationCheck => ({
 		from,
 		targetFps,
 		rounds: [...rounds],
 		reused: false,
 		endedAt: preset,
 		...(unfinished && { unfinished }),
+		...(storeWithout && { withoutStore: true as const }),
 	});
 	/** Measures the preset that runs, at most `tries` times while it misses and time is left. */
 	const trial = async (tries: number): Promise<Trial> => {
@@ -169,7 +174,11 @@ export async function calibratePreset(
 	 * Switches to `to`, waits until it draws at play's rate, and tries it. The switch stops where no
 	 * trial fits any more, which the trial then finds.
 	 */
-	const change = async (to: QualityPreset, check: PresetCheck, tries: number): Promise<Trial> => {
+	const change = async (
+		to: QualityPreset,
+		check: CalibrationCheck,
+		tries: number,
+	): Promise<Trial> => {
 		await host.change(check, to, () => {
 			tick();
 			return left() >= trialMs;
@@ -179,20 +188,23 @@ export async function calibratePreset(
 		return lost() ? 'lost' : trial(tries);
 	};
 	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */
-	const back = async (to: QualityPreset, found: Trial): Promise<PresetCheck> => {
+	const back = async (to: QualityPreset, found: Trial): Promise<CalibrationCheck> => {
 		// A new GPU device has no pipelines yet, so the switch then waits for them.
 		if (found === 'lost') await host.change(at(to), to);
 		else await host.back(at(to), to);
+		lost();
 		return at(to, found === 'untested');
 	};
 
 	const settleLimitMs = Math.min(timing.settleLimitMs, loadMs ?? timing.settleLimitMs);
 	const loadEnd = clock.now() + settleLimitMs;
 	if (!(await waitSettled(clock, { ...timing, settleLimitMs }))) return undefined;
+	// A GPU that was lost while the scene loaded is no trial's. If its device had read kept
+	// shaders, the calibration ends here without a result.
+	lost();
+	if (storeWithout) return at(host.preset);
 	// The frame rate of a scene that still loads says nothing about play.
 	if (clock.now() >= loadEnd) return at(host.preset);
-	// A GPU that was lost while the scene loaded is no trial's.
-	lost();
 	end = begin(spentMs);
 	const fullFps = checkTargetFps(0, host.maxTargetFps);
 	const light = await lightFor(clock, timing.warmUpMs, fullFps);
@@ -209,6 +221,11 @@ export async function calibratePreset(
 	const found = await trial(TRIES);
 	if (found === 'stopped') return undefined;
 	if (found === 'untested') return at(first);
+	if (storeWithout) {
+		// The lost device read kept shaders: no level is stored. The remaining trials would only
+		// choose the preset of this start, which stays at the one it began with.
+		return at(first);
+	}
 	if (found !== 'holds') {
 		const lighter = lowered(first, 1);
 		const missed = rounds.at(-1);
@@ -235,6 +252,7 @@ export async function calibratePreset(
 		if (left() < trialMs) return at(held, true);
 		const tried = await change(next, at(held), TRIES);
 		if (tried === 'stopped') return undefined;
+		if (storeWithout) return tried === 'lost' ? await back(held, tried) : at(held);
 		if (tried !== 'holds') return back(held, tried);
 		held = next;
 	}

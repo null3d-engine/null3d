@@ -1,0 +1,62 @@
+{
+	"examples/lib/progress.ts": {
+		"clearTimeout": 1,
+		"console": 1,
+		"setTimeout": 1
+	},
+	"packages/engine/src/gpu/webgl2/backend.ts": {
+		"performance": 15
+	},
+	"packages/engine/src/gpu/webgl2/call-timing.ts": {
+		"BroadcastChannel": 1,
+		"performance": 7
+	},
+	"packages/engine/src/gpu/webgl2/programs.ts": {
+		"clearTimeout": 1,
+		"performance": 2
+	},
+	"packages/engine/src/gpu/webgpu/joined-writes.ts": {
+		"performance": 1,
+		"setTimeout": 1
+	},
+	"packages/engine/src/page/core-path.ts": {
+		"navigator.gpu": 1
+	},
+	"packages/engine/src/page/engine.ts": {
+		"AbortController": 1
+	},
+	"packages/engine/src/page/path-store.ts": {
+		"navigator.userAgent": 1
+	},
+	"packages/engine/src/render/scene-renderer.ts": {
+		"console": 2,
+		"performance": 2
+	},
+	"packages/engine/src/scene/memory.ts": {
+		"console": 1
+	},
+	"packages/engine/src/shared/metrics.ts": {
+		"performance": 2
+	},
+	"packages/engine/src/sketch/runner.ts": {
+		"console": 1
+	},
+	"packages/particles/src/math-wasm.ts": {
+		"fetch": 1,
+		"import.meta.url": 1,
+		"URL": 1,
+		"WebAssembly": 2
+	},
+	"packages/water/src/math-wasm.ts": {
+		"fetch": 1,
+		"import.meta.url": 1,
+		"URL": 1,
+		"WebAssembly": 2
+	},
+	"packages/wind/src/math-wasm.ts": {
+		"fetch": 1,
+		"import.meta.url": 1,
+		"URL": 1,
+		"WebAssembly": 2
+	}
+}

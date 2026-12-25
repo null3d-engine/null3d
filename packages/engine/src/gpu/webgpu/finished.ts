@@ -3,6 +3,8 @@
 // value after the frame, and the thread that draws reads it back: a lost device never returns it
 // (D-485). It runs once for a device and once after each return of the player, not for each frame.
 
+import { GPUBufferUsage, GPUMapMode } from '../../host/services/gpu';
+
 const PROOF = 1;
 
 /** True when the WebGPU device has finished every command given so far, false when it was lost. */

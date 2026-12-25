@@ -261,7 +261,7 @@ The page asks the browser to lock the pointer to the canvas with `engine.request
 // main.ts, on the page
 canvas.addEventListener('click', () => {
   engine.requestPointerLock().catch(() => {
-    // E1425: the browser refused, such as on a phone, or just after the user pressed Esc
+    // E1425: the host refused, such as on a phone, or just after the user pressed Esc
   });
 });
 ```

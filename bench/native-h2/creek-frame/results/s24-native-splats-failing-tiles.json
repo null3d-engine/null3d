@@ -1,0 +1,15 @@
+{
+	"demo": "splats",
+	"reference": "pixel9-native-splats.png",
+	"picture": "s24-native-splats.png",
+	"limits": "limits-galaxy-s24-addon-splats.json",
+	"whole": {
+		"left": 0,
+		"top": 0,
+		"share": 0.0000019290123456790124,
+		"mean": 0.18524112654320987
+	},
+	"totalTiles": 510,
+	"failingCount": 0,
+	"failing": []
+}

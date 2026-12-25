@@ -39,8 +39,12 @@ export const SINK_DEPTH = 2.5;
  * about half the water there, and the cloud hides the rest.
  */
 const SHOWN_BELOW = 0.4 * SINK_DEPTH;
-/** The height that stands for no cloud below the fall: far below any scene. */
-const NO_FADE = -1e9;
+/**
+ * The height that stands for no cloud below the fall: far below any scene, and near enough that
+ * 32-bit floats still tell the fade's two ends apart. A ramp between equal ends has no defined
+ * value, and a GPU that gives 0 there would hide the fall.
+ */
+const NO_FADE = -1e5;
 /** The meters below the lip over which the water turns from glassy to white. */
 const CLEAR = 0.7;
 /** The gap to a wall behind the sheet over which the sheet fades as it nears it, in meters. */
@@ -200,7 +204,7 @@ function sinkHeight(height: number | undefined): number {
 	if (height === undefined) return NO_FADE;
 	if (typeof height !== 'number' || !Number.isFinite(height))
 		throw error(`a waterfall's fadeBelow must be a finite number, and it is ${height}`);
-	return height;
+	return Math.max(height, NO_FADE);
 }
 
 /** The births that a system keeps room for: its most rate over its longest life, and a margin. */

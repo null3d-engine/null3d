@@ -12,6 +12,10 @@ the iOS simulator, a paired iPad Pro 2018 (interpreted, no JIT) and the Android 
 
 The detailed findings are in [the bridge note](../notes/h2-zero-copy-bridge.md).
 
+The evidence in `evidence/` was recorded before the bridge's deallocator stopped taking the
+JavaScript thread's lock and started deferring dropped blocks. The host build and the Android soak
+of WebKitGTK 2.54.5 ran after that change. The iOS apps have not run again with it.
+
 ## Result
 
 Each row is the median of three runs. The wrap columns show the minimum and the median of twenty

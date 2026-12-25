@@ -1,0 +1,39 @@
+heavy slot quick1 taken at 01:05:52: quick lane, <bun target/ws1/ear/analyze.ts /tmp/pr849-listen/engine-ear.wav /tmp/pr849-listen/engine-plain.wav target/ws1/ear/out/circle-native-hrtf.wav target/ws1/ear/out/c>, waited 0s
+
+== engine-ear.wav 48000 Hz 25.66 s
+bands dB: {"totalRms":0,"segments":552,"900-2000":-48.9,"3000-6500":-52.7,"8000+":-57.2}
+cutoff 6500: L {"peakHz":50.02,"peakMag":0.6527,"ratioPeakToMedian":55.3,"at375":0.0895,"ratio375ToLocal":3.7,"top":"50.0:0.653 100.0:0.518 66.0:0.493 50.1:0.472 84.0:0.443"} R {"peakHz":50.02,"peakMag":0.7174,"ratioPeakToMedian":51.5,"at375":0.113,"ratio375ToLocal":4.4,"top":"50.0:0.717 100.0:0.534 66.0:0.519 66.0:0.506 50.1:0.505"}
+cutoff 8000: L {"peakHz":50.02,"peakMag":0.2269,"ratioPeakToMedian":30.2,"at375":0.17,"ratio375ToLocal":6.5,"top":"50.0:0.227 100.0:0.204 375.0:0.170 100.0:0.155 275.0:0.151"} R {"peakHz":50.02,"peakMag":0.2393,"ratioPeakToMedian":28.5,"at375":0.1711,"ratio375ToLocal":6.4,"top":"50.0:0.239 100.0:0.207 100.0:0.172 375.0:0.171 275.0:0.155"}
+ticks cutoff 8000: {"ticksPerSec":128.7,"msPhaseTop":"37:189 29:188 13:185 23:184"}
+
+== engine-plain.wav 48000 Hz 25.79 s
+bands dB: {"totalRms":0,"segments":554,"900-2000":-65.4,"3000-6500":-62.6,"8000+":-57.5}
+cutoff 6500: L {"peakHz":200.16,"peakMag":0.6871,"ratioPeakToMedian":413.6,"at375":0.0021,"ratio375ToLocal":0.3,"top":"200.2:0.687 200.2:0.584 200.1:0.351 199.6:0.303 200.3:0.239"} R {"peakHz":200.16,"peakMag":0.694,"ratioPeakToMedian":399.9,"at375":0.0021,"ratio375ToLocal":0.3,"top":"200.2:0.694 200.2:0.624 200.1:0.448 200.2:0.352 199.6:0.298"}
+cutoff 8000: L {"peakHz":50.02,"peakMag":0.0488,"ratioPeakToMedian":17.5,"at375":0.01,"ratio375ToLocal":1.5,"top":"50.0:0.049 100.0:0.045 53.5:0.039 55.3:0.039 57.6:0.038"} R {"peakHz":50.02,"peakMag":0.0464,"ratioPeakToMedian":22.7,"at375":0.0086,"ratio375ToLocal":1.6,"top":"50.0:0.046 100.0:0.043 53.5:0.039 51.2:0.039 55.3:0.039"}
+ticks cutoff 8000: {"ticksPerSec":33.7,"msPhaseTop":"27:67 35:67 3:64 11:58"}
+
+== circle-native-hrtf.wav 48000 Hz 24.00 s
+bands dB: {"totalRms":0,"segments":512,"900-2000":-49.5,"3000-6500":-53.5,"8000+":-57.6}
+cutoff 6500: L {"peakHz":62.5,"peakMag":1.1402,"ratioPeakToMedian":145.9,"at375":0.1345,"ratio375ToLocal":2.5,"top":"62.5:1.140 78.5:0.936 62.5:0.880 62.5:0.860 78.5:0.821"} R {"peakHz":62.5,"peakMag":1.1444,"ratioPeakToMedian":155.5,"at375":0.1569,"ratio375ToLocal":4.6,"top":"62.5:1.144 78.5:0.910 62.5:0.889 62.5:0.870 78.5:0.810"}
+cutoff 8000: L {"peakHz":62.5,"peakMag":0.2438,"ratioPeakToMedian":34.3,"at375":0.19,"ratio375ToLocal":4.8,"top":"62.5:0.244 125.0:0.220 62.5:0.196 187.5:0.196 62.5:0.190"} R {"peakHz":62.5,"peakMag":0.2449,"ratioPeakToMedian":37.5,"at375":0.1883,"ratio375ToLocal":4.9,"top":"62.5:0.245 125.0:0.218 187.5:0.197 62.5:0.195 62.5:0.191"}
+ticks cutoff 8000: {"ticksPerSec":126.5,"msPhaseTop":"11:387 43:383 27:378 38:137"}
+
+== circle-native-plain.wav 48000 Hz 24.00 s
+bands dB: {"totalRms":0,"segments":512,"900-2000":-65.4,"3000-6500":-62.4,"8000+":-57.2}
+cutoff 6500: L {"peakHz":200.16,"peakMag":0.6452,"ratioPeakToMedian":442.1,"at375":0.0018,"ratio375ToLocal":0.2,"top":"200.2:0.645 200.2:0.577 200.1:0.411 200.2:0.309 199.6:0.279"} R {"peakHz":200.16,"peakMag":0.645,"ratioPeakToMedian":478.2,"at375":0.0013,"ratio375ToLocal":0.2,"top":"200.2:0.645 200.2:0.577 200.1:0.408 200.2:0.307 199.6:0.277"}
+cutoff 8000: L {"peakHz":51.18,"peakMag":0.0376,"ratioPeakToMedian":15.1,"at375":0.0069,"ratio375ToLocal":1.3,"top":"51.2:0.038 53.5:0.037 51.8:0.037 52.9:0.037 55.3:0.037"} R {"peakHz":53.53,"peakMag":0.0372,"ratioPeakToMedian":16.2,"at375":0.0066,"ratio375ToLocal":1.3,"top":"53.5:0.037 51.2:0.037 57.6:0.037 55.3:0.037 52.9:0.037"}
+ticks cutoff 8000: {"ticksPerSec":56.5,"msPhaseTop":"22:204 37:204 5:203 6:197"}
+
+== circle-chrome-hrtf.wav 48000 Hz 24.00 s
+bands dB: {"totalRms":0,"segments":512,"900-2000":-49.5,"3000-6500":-53.5,"8000+":-57.6}
+cutoff 6500: L {"peakHz":62.5,"peakMag":1.1403,"ratioPeakToMedian":145.9,"at375":0.1345,"ratio375ToLocal":2.5,"top":"62.5:1.140 78.5:0.936 62.5:0.880 62.5:0.860 78.5:0.821"} R {"peakHz":62.5,"peakMag":1.1443,"ratioPeakToMedian":155.5,"at375":0.1569,"ratio375ToLocal":4.6,"top":"62.5:1.144 78.5:0.910 62.5:0.889 62.5:0.870 78.5:0.810"}
+cutoff 8000: L {"peakHz":62.5,"peakMag":0.2438,"ratioPeakToMedian":34.3,"at375":0.19,"ratio375ToLocal":4.8,"top":"62.5:0.244 125.0:0.220 62.5:0.196 187.5:0.196 62.5:0.190"} R {"peakHz":62.5,"peakMag":0.2449,"ratioPeakToMedian":37.5,"at375":0.1882,"ratio375ToLocal":4.9,"top":"62.5:0.245 125.0:0.218 187.5:0.197 62.5:0.195 62.5:0.191"}
+ticks cutoff 8000: {"ticksPerSec":126.5,"msPhaseTop":"11:387 43:383 27:378 38:137"}
+
+== circle-chrome-plain.wav 48000 Hz 24.00 s
+bands dB: {"totalRms":0,"segments":512,"900-2000":-65.4,"3000-6500":-62.4,"8000+":-57.2}
+cutoff 6500: L {"peakHz":200.16,"peakMag":0.6452,"ratioPeakToMedian":442.1,"at375":0.0018,"ratio375ToLocal":0.2,"top":"200.2:0.645 200.2:0.577 200.1:0.411 200.2:0.309 199.6:0.279"} R {"peakHz":200.16,"peakMag":0.645,"ratioPeakToMedian":478.2,"at375":0.0013,"ratio375ToLocal":0.2,"top":"200.2:0.645 200.2:0.577 200.1:0.408 200.2:0.307 199.6:0.277"}
+cutoff 8000: L {"peakHz":51.18,"peakMag":0.0376,"ratioPeakToMedian":15.1,"at375":0.0069,"ratio375ToLocal":1.3,"top":"51.2:0.038 53.5:0.037 51.8:0.037 52.9:0.037 55.3:0.037"} R {"peakHz":53.53,"peakMag":0.0372,"ratioPeakToMedian":16.2,"at375":0.0066,"ratio375ToLocal":1.3,"top":"53.5:0.037 51.2:0.037 57.6:0.037 55.3:0.037 52.9:0.037"}
+ticks cutoff 8000: {"ticksPerSec":56.5,"msPhaseTop":"22:204 37:204 5:203 6:197"}
+heavy slot quick1 ended after 17s, status 0, memory peak 0.3 GB against its 2 GB figure, lowest free 67%
+EXIT=0

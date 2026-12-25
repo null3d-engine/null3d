@@ -12,6 +12,19 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/host/services/audio
+//   @null3d/engine/host/services/blob
+//   @null3d/engine/host/services/canvas2d
+//   @null3d/engine/host/services/clone
+//   @null3d/engine/host/services/device
+//   @null3d/engine/host/services/images
+//   @null3d/engine/host/services/log
+//   @null3d/engine/host/services/network
+//   @null3d/engine/host/services/streams
+//   @null3d/engine/host/services/text
+//   @null3d/engine/host/services/timers
+//   @null3d/engine/host/services/url
+//   @null3d/engine/host/services/wasm
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -23,6 +36,7 @@
 //   @null3d/engine/pieces-planner
 //   @null3d/engine/quality-presets
 //   @null3d/engine/stats
+//   @null3d/engine/store
 //   @null3d/engine/texture-memory
 //   @null3d/engine/version
 //   @null3d/engine/wasm/*
@@ -472,6 +486,19 @@ export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'atten
 	edgeFade?: number;
 }
 
+export interface DefinedMessages<S extends MessageSchemaMap> {
+	engine(engine: EngineMessagePage): MessageEndpoint<S>;
+	readonly names: readonly (keyof S & string)[];
+	readonly schema: S;
+	send<K extends keyof S & string>(sender: {
+		post(name: string, data?: unknown): void;
+	} | {
+		postToSketch(name: string, data?: unknown): void;
+	}, name: K, data: MessageValue<S[K]>): void;
+	sketch(page: SketchMessagePage): MessageEndpoint<S>;
+	validate(name: string, value: unknown): boolean;
+}
+
 export interface DepthBias {
 	constant?: number;
 	slopeScale?: number;
@@ -626,6 +653,11 @@ export declare class EngineError extends Error {
 
 export interface EngineLabels {
 	bind(id: string, element: HTMLElement): () => void;
+}
+
+export interface EngineMessagePage {
+	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
+	postToSketch(name: string, data?: unknown, transfer?: Transferable[]): void;
 }
 
 export interface EngineMode {
@@ -1316,6 +1348,11 @@ export interface InstantiateOptions extends NodeOptions {
 }
 
 export type IntegerArray = Int16Array | Int8Array | Uint16Array | Uint8Array;
+
+export type JsonValue = JsonValue[] | boolean | null | number | string | {
+	readonly [key: string]: JsonValue;
+};
+
 export declare const LEAST_LEVEL_DISTANCE = 0.001;
 
 export interface LabelOptions {
@@ -1808,6 +1845,39 @@ export interface MeshOptions extends NodeOptions {
 	occluder?: boolean;
 	receiveShadows?: boolean;
 }
+
+export interface MessageEndpoint<S extends MessageSchemaMap> {
+	on(handler: (event: MessageEvent<S>) => void): () => void;
+	on<K extends keyof S & string>(name: K, handler: (data: MessageValue<S[K]>) => void): () => void;
+	send<K extends keyof S & string>(name: K, data: MessageValue<S[K]>): void;
+}
+
+export type MessageEvent<S extends MessageSchemaMap> = {
+	[K in keyof S & string]: {
+		readonly data: MessageValue<S[K]>;
+		readonly name: K;
+	};
+}[keyof S & string];
+
+export type MessageSchema = 'boolean' | 'json' | 'null' | 'number' | 'string' | {
+	readonly fields: Readonly<Record<string, MessageSchema>>;
+	readonly kind: 'object';
+} | {
+	readonly items?: MessageSchema;
+	readonly kind: 'array';
+};
+
+export type MessageSchemaMap = Readonly<Record<string, MessageSchema>>;
+
+export type MessageValue<S extends MessageSchema> = S extends 'null' ? null : S extends 'boolean' ? boolean : S extends 'number' ? number : S extends 'string' ? string : S extends 'json' ? JsonValue : S extends {
+	readonly items: infer I;
+	readonly kind: 'array';
+} ? I extends MessageSchema ? MessageValue<I>[] : JsonValue[] : S extends {
+	readonly fields: infer F;
+	readonly kind: 'object';
+} ? F extends Readonly<Record<string, MessageSchema>> ? {
+	-readonly [K in keyof F]: MessageValue<F[K]>;
+} : never : never;
 
 export interface MorphTargets {
 	colors?: readonly (Float32Array | readonly number[])[];
@@ -2803,6 +2873,11 @@ export interface SketchEngine {
 	readonly viewport: SketchViewport;
 }
 
+export interface SketchMessagePage {
+	onMessage(handler: (name: string, data: unknown) => void): () => void;
+	post(name: string, data?: unknown, transfer?: Transferable[]): void;
+}
+
 export interface SketchOptions {
 	cache?: CacheStore | false;
 	calibrateOnCall?: boolean;
@@ -3111,12 +3186,16 @@ export declare class TaskFailure extends Error {
 	readonly stage: 'stopped' | TaskStage;
 }
 
+export interface TaskHost {
+	createInstance(module: WebAssembly.Module, imports?: Record<string, Record<string, unknown>>): WebAssembly.Instance;
+}
+
 export declare class TaskLoadError extends Error {
 	name: string;
 }
 
 export interface TaskModule {
-	run(input: unknown, wasm: (name: string) => WebAssembly.Module): Promise<TaskResult> | TaskResult;
+	run(input: unknown, wasm: (name: string) => WebAssembly.Module, host: TaskHost): Promise<TaskResult> | TaskResult;
 }
 
 export interface TaskResult {
@@ -3518,6 +3597,7 @@ export declare namespace color {
 export declare function createEngine(options: EngineOptions): Promise<Engine>;
 export declare function declareAddonNamespace(description: AddonNamespace): AddonNamespace;
 export declare function defineFeature(description: FeatureDescription): FeatureDescription;
+export declare function defineMessages<const S extends MessageSchemaMap>(schema: S): DefinedMessages<S>;
 export declare function defineSketch<Data = unknown>(setup: SketchSetup<Data>, options?: SketchOptions): SketchDefinition<Data>;
 export declare function deviceKind(hints: DeviceHints): DeviceKind;
 export declare function emptyTimeOfDay(): TimeOfDay;
@@ -3652,6 +3732,151 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 // Entry point @null3d/engine/early-core
 
 // A module with no exports.
+
+// Entry point @null3d/engine/host/services/audio
+
+export interface NativeAudioHooks {
+	add(id: number, kind: number, first: number, count: number, positional: boolean, near: number, far: number, muffle: boolean, voices: readonly number[]): void;
+	copy(table: Float32Array): boolean;
+	decode(bytes: ArrayBuffer): Promise<NativeAudioClip>;
+	fade(voice: number): boolean;
+	free(voice: number): void;
+	loop(voice: number, clip: number, start: number, end: number, offset: number): void;
+	panning(hrtf: boolean): void;
+	remove(id: number): void;
+	shot(voice: number, clip: number, start: number, end: number, delay: number): void;
+	start(): void;
+	stats(): NativeAudioStats;
+	table(layout: NativeAudioTable): void;
+}
+
+export declare function createWebAudioService(): HostAudio;
+export declare function nativeAudio(): NativeAudioHooks | undefined;
+
+// Entry point @null3d/engine/host/services/blob
+
+export declare function createBlob(parts?: readonly HostBlobPart[], options?: BlobPropertyBag): HostBlobLike;
+export declare function createObjectUrl(blob: HostBlobLike): string;
+export declare function isBlob(value: unknown): value is HostBlobLike;
+export declare function revokeObjectUrl(url: string): void;
+
+// Entry point @null3d/engine/host/services/canvas2d
+
+export interface Canvas2d {
+	readonly canvas: OffscreenCanvas;
+	readonly context: OffscreenCanvasRenderingContext2D;
+}
+
+export interface Canvas2dOptions {
+	willReadFrequently?: boolean;
+}
+
+export declare function create2dCanvas(width: number, height: number, options?: Canvas2dOptions): Canvas2d;
+export declare function createOffscreenCanvas(width: number, height: number): OffscreenCanvas;
+export declare function createProbeCanvas(): HTMLCanvasElement | OffscreenCanvas;
+export declare function offscreenCanvasAvailable(): boolean;
+export declare function transferControlToOffscreenAvailable(): boolean;
+
+// Entry point @null3d/engine/host/services/clone
+
+export declare function clone<T>(value: T, options?: {
+	transfer?: ArrayBuffer[];
+}): T;
+
+// Entry point @null3d/engine/host/services/device
+
+export declare function crossOriginIsolated(): boolean;
+export declare function deviceMemory(): number | undefined;
+export declare function devicePixelRatio(): number;
+export declare function hardwareConcurrency(): number;
+export declare function mediaQuery(query: string): HostMediaQueryListLike;
+export declare function screenMinEdge(): number;
+export declare function serviceWorkerControlled(): boolean;
+export declare function userAgent(): string;
+
+// Entry point @null3d/engine/host/services/images
+
+export declare function createImageBitmap(source: unknown, options?: HostImageBitmapOptions): Promise<HostImageBitmapLike>;
+export declare function createImageData(dataOrWidth: Uint8ClampedArray | number, widthOrHeight: number, height?: number): HostImageDataLike;
+
+// Entry point @null3d/engine/host/services/log
+
+export declare function log(level: HostLogLevel, ...args: unknown[]): void;
+export declare function logDebug(...args: unknown[]): void;
+export declare function logError(...args: unknown[]): void;
+export declare function logInfo(...args: unknown[]): void;
+export declare function logWarn(...args: unknown[]): void;
+
+// Entry point @null3d/engine/host/services/network
+
+export type NetworkAbortController = HostAbortControllerLike;
+export type NetworkRequestInit = HostRequestInit;
+export type NetworkResponse = HostResponseLike;
+export declare function available(): boolean;
+export declare function createAbortController(): HostAbortControllerLike;
+export declare function createResponse(body?: HostResponseBody, init?: HostResponseInit): HostResponseLike;
+export declare function createWebNetworkService(): HostNetwork;
+export declare function fetch(input: URL | string, init?: HostRequestInit): Promise<HostResponseLike>;
+
+// Entry point @null3d/engine/host/services/streams
+
+export interface DecompressLimit {
+	headBytes?: number;
+	limit: ((head: Uint8Array) => number) | number;
+}
+
+export interface DecompressResult {
+	bytes: Uint8Array;
+	more: boolean;
+}
+
+export declare function compress(format: string, bytes: Uint8Array): Promise<Uint8Array>;
+export declare function compressionAvailable(): boolean;
+export declare function createWebStreamsService(): HostStreams;
+export declare function decompress(format: string, bytes: Uint8Array, limit?: DecompressLimit): Promise<DecompressResult>;
+export declare function decompressionAvailable(format?: string): boolean;
+
+// Entry point @null3d/engine/host/services/text
+
+export declare function utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string;
+export declare function utf8Encode(text?: string): Uint8Array<ArrayBuffer>;
+
+// Entry point @null3d/engine/host/services/timers
+
+export declare function cancelFrame(id: number): void;
+export declare function clearInterval(id?: number): void;
+export declare function clearTimeout(id?: number): void;
+export declare function frameClockAvailable(): boolean;
+export declare function now(): number;
+export declare function queueMicrotask(callback: () => void): void;
+export declare function requestFrame(callback: (time: number) => void): number;
+export declare function setInterval(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+export declare function setTimeout(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+export declare function timeOrigin(): number;
+
+// Entry point @null3d/engine/host/services/url
+
+export declare function assetUrl(address: string): URL;
+export declare function importMetaUrl(): string;
+export declare function isUrl(value: unknown): value is URL;
+export declare function locationHref(): string;
+export declare function locationSearch(): string;
+export declare function pageOrigin(): string | undefined;
+export declare function url(input: URL | string, base?: URL | string): URL;
+export declare function urlSearchParams(init?: SearchParamsInit): URLSearchParams;
+
+// Entry point @null3d/engine/host/services/wasm
+
+export type WasmBytes = ArrayBuffer | ArrayBufferView;
+export type WasmImports = Record<string, Record<string, unknown>>;
+export declare function compile(bytes: WasmBytes): Promise<WebAssembly.Module>;
+export declare function compileStreaming(source: unknown): Promise<WebAssembly.Module>;
+export declare function createInstance(module: WebAssembly.Module, imports?: WasmImports): WebAssembly.Instance;
+export declare function createMemory(descriptor: WebAssembly.MemoryDescriptor): WebAssembly.Memory;
+export declare function createModule(bytes: WasmBytes): WebAssembly.Module;
+export declare function instantiate(module: WebAssembly.Module, imports?: WasmImports): Promise<WebAssembly.Instance>;
+export declare function isCompileError(error: unknown): boolean;
+export declare function validate(bytes: WasmBytes): boolean;
 
 // Entry point @null3d/engine/levels-planner
 
@@ -4288,6 +4513,18 @@ export declare function percentiles(samples: ArrayLike<number>): Percentiles;
 export declare function ratePerSecond(intervalsMs: ArrayLike<number>): null | number;
 export declare function statsText(figures: StatsFigures): string;
 
+// Entry point @null3d/engine/store
+
+export interface Store {
+	delete(name: string): Promise<void>;
+	get(name: string): Promise<Uint8Array<ArrayBuffer> | string | undefined>;
+	readonly name: string;
+	names(): Promise<string[]>;
+	set(name: string, value: ArrayBuffer | ArrayBufferView | string): Promise<void>;
+}
+
+export declare function openStore(name: string): Promise<Store>;
+
 // Entry point @null3d/engine/texture-memory
 
 export declare const BLOCK: 4;
@@ -4469,6 +4706,11 @@ declare const ERROR_FIXES: {
 	E1504: string;
 	E1505: string;
 	E1506: string;
+	E1601: string;
+	E1602: string;
+	E1603: string;
+	E1604: string;
+	E1605: string;
 };
 
 type Field<Text extends string> = Trim<Text> extends '' ? unknown : Trim<Text> extends `${infer Name}:${infer Type}` ? Squeeze<Type> extends keyof Spellings ? {
@@ -4482,6 +4724,169 @@ type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
+interface HostAbortControllerLike {
+	abort(reason?: unknown): void;
+	readonly signal: HostAbortSignalLike;
+}
+
+interface HostAbortSignalLike {
+	readonly aborted: boolean;
+	addEventListener(type: 'abort', listener: () => void, options?: {
+		once?: boolean;
+	}): void;
+	readonly reason: unknown;
+	removeEventListener(type: 'abort', listener: () => void): void;
+	throwIfAborted(): void;
+}
+
+interface HostAudio {
+	available(): boolean;
+}
+
+interface HostBlobLike {
+	arrayBuffer(): Promise<ArrayBuffer>;
+	readonly size: number;
+	slice(start?: number, end?: number, type?: string): HostBlobLike;
+	text(): Promise<string>;
+	readonly type: string;
+}
+
+type HostBlobPart = ArrayBuffer | ArrayBufferView | HostBlobLike | string;
+type HostHeadersInit = HostHeadersLike | Readonly<Record<string, string>> | ReadonlyArray<readonly [string, string]>;
+
+interface HostHeadersLike {
+	[Symbol.iterator](): IterableIterator<[string, string]>;
+	append(name: string, value: string): void;
+	delete(name: string): void;
+	entries(): IterableIterator<[string, string]>;
+	forEach(callback: (value: string, name: string, headers: HostHeadersLike) => void): void;
+	get(name: string): null | string;
+	has(name: string): boolean;
+	keys(): IterableIterator<string>;
+	set(name: string, value: string): void;
+	values(): IterableIterator<string>;
+}
+
+interface HostImageBitmapLike {
+	close(): void;
+	readonly data?: Uint8ClampedArray;
+	readonly format?: string;
+	readonly height: number;
+	readonly width: number;
+}
+
+interface HostImageBitmapOptions {
+	colorSpaceConversion?: 'default' | 'none';
+	imageOrientation?: 'flipY' | 'from-image' | 'none';
+	premultiplyAlpha?: 'default' | 'none' | 'premultiply';
+	resizeHeight?: number;
+	resizeQuality?: 'high' | 'low' | 'medium' | 'pixelated';
+	resizeWidth?: number;
+}
+
+interface HostImageDataLike {
+	readonly colorSpace: 'display-p3' | 'srgb';
+	readonly data: Uint8ClampedArray<ArrayBuffer>;
+	readonly height: number;
+	readonly width: number;
+}
+
+type HostLogLevel = 'debug' | 'error' | 'info' | 'warn';
+
+interface HostMediaQueryListLike {
+	addEventListener(type: 'change', listener: () => void): void;
+	addListener(listener: () => void): void;
+	readonly matches: boolean;
+	readonly media: string;
+	onchange: ((event: {
+		matches: boolean;
+		media: string;
+	}) => void) | null;
+	removeEventListener(type: 'change', listener: () => void): void;
+	removeListener(listener: () => void): void;
+}
+
+interface HostNetwork {
+	available(): boolean;
+	fetch(input: URL | string, init?: HostRequestInit): Promise<HostResponseLike>;
+}
+
+type HostRequestBody = HostResponseBody | HostURLSearchParams;
+
+interface HostRequestInit {
+	[key: string]: unknown;
+	body?: HostRequestBody;
+	cache?: string;
+	credentials?: string;
+	headers?: HostHeadersInit;
+	integrity?: string;
+	keepalive?: boolean;
+	method?: string;
+	mode?: string;
+	priority?: string;
+	redirect?: string;
+	signal?: HostAbortSignalLike;
+}
+
+type HostResponseBody = ArrayBuffer | ArrayBufferView | HostBlobLike | null | string;
+
+interface HostResponseInit {
+	headers?: HostHeadersInit;
+	redirected?: boolean;
+	status?: number;
+	statusText?: string;
+}
+
+interface HostResponseLike {
+	arrayBuffer(): Promise<ArrayBuffer>;
+	blob(): Promise<HostBlobLike>;
+	readonly body: unknown;
+	clone(): HostResponseLike;
+	readonly headers: HostHeadersLike;
+	json(): Promise<unknown>;
+	readonly ok: boolean;
+	readonly redirected: boolean;
+	readonly status: number;
+	readonly statusText: string;
+	text(): Promise<string>;
+	readonly url: string;
+}
+
+interface HostStreams {
+	available(): boolean;
+	compression(format: string): HostTransformStreamLike | undefined;
+	createWritableSink(write: (chunk: ArrayBuffer) => Promise<void> | void): HostWritableLike | undefined;
+	decompression(format: string): HostTransformStreamLike | undefined;
+}
+
+interface HostTransformStreamLike {
+	readonly readable: unknown;
+	readonly writable: unknown;
+}
+
+declare class HostURLSearchParams {
+	[Symbol.iterator](): IterableIterator<[string, string]>;
+	append(name: string, value: string): void;
+	delete(name: string, value?: string): void;
+	entries(): IterableIterator<[string, string]>;
+	forEach(callback: (value: string, name: string, params: HostURLSearchParams) => void): void;
+	get(name: string): null | string;
+	getAll(name: string): string[];
+	has(name: string, value?: string): boolean;
+	keys(): IterableIterator<string>;
+	set(name: string, value: string): void;
+	get size(): number;
+	sort(): void;
+	toString(): string;
+	values(): IterableIterator<string>;
+}
+
+interface HostWritableLike {
+	abort?(reason?: unknown): Promise<void>;
+	close(): Promise<void>;
+	write(chunk: ArrayBuffer | ArrayBufferView | string): Promise<void>;
+}
+
 declare const LEFT_OUT_PARTS: readonly [
 	"local_lights",
 	"area_lights",
@@ -4493,6 +4898,37 @@ declare const LEFT_OUT_PARTS: readonly [
 ];
 
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
+
+interface NativeAudioClip {
+	readonly clip: number;
+	readonly end: number;
+	readonly frames: number;
+	readonly sampleRate: number;
+	readonly start: number;
+}
+
+interface NativeAudioStats {
+	readonly frames: number;
+	readonly hrtf: boolean;
+	readonly peak: number;
+	readonly running: boolean;
+	readonly silentFrames: number;
+	readonly underruns: number;
+}
+
+interface NativeAudioTable {
+	readonly capacity: number;
+	readonly frame: number;
+	readonly length: number;
+	readonly levels: number;
+	readonly listenerAt: number;
+	readonly listenerTurn: number;
+	readonly places: number;
+	readonly rates: number;
+	readonly tones: number;
+	readonly volume: number;
+}
+
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [
@@ -4551,6 +4987,7 @@ declare const SHADER_FEATURES: readonly [
 	"weighted"
 ];
 
+type SearchParamsInit = Readonly<Record<string, string>> | ReadonlyArray<readonly [string, string]> | URLSearchParams | string;
 type Space = ' ' | '\n' | '\r' | '\t';
 
 interface Spellings {

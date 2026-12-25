@@ -8,6 +8,7 @@
 // and the preset check, at the same pace as play. In a worker, each callback also sets a timer that
 // wakes the thread shortly before the next is due.
 
+import { requestFrame } from '../host/services/timers';
 import { controlViews, frameAfter, Slot } from '../shared/control';
 import type { SketchRunner } from '../sketch/runner';
 import { type FramePacing, guardFrame, type LoopFault, Presenter, type RenderLoop } from './loop';
@@ -55,12 +56,12 @@ export function runDirectLoop(
 				presenter.draw(pending, timestamp);
 				pending = 0;
 			}
-			requestAnimationFrame(frame);
+			requestFrame(frame);
 		},
 		fault,
 		(error) => presenter.confirmLoss(error),
 	);
-	requestAnimationFrame(frame);
+	requestFrame(frame);
 
 	return {
 		stop: () => {

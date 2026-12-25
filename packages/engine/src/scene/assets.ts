@@ -13,6 +13,12 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import type { EngineWarning } from '../errors/warnings';
+import { createImageBitmap } from '../host/services/images';
+import { logWarn } from '../host/services/log';
+import { fetch as hostFetch } from '../host/services/network';
+import { utf8Encode } from '../host/services/text';
+import { url as hostUrl } from '../host/services/url';
+import type { HostResponseLike } from '../host/types';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
@@ -1091,7 +1097,7 @@ export class Assets {
 		} catch (error) {
 			throw new EngineError('E1108', `${call}() got ${reasonOf(error)}.`);
 		}
-		return new TextEncoder().encode(text);
+		return utf8Encode(text);
 	}
 
 	/**
@@ -1113,7 +1119,7 @@ export class Assets {
 			this.downloads.noteText(address, text);
 			if (blob.size > LARGE_JSON_BYTES && !this.largeJsonWarned?.has(address.href)) {
 				this.largeJsonWarned?.add(address.href);
-				console.warn(largeJsonWarning(address, blob.size, call));
+				logWarn(largeJsonWarning(address, blob.size, call));
 			}
 		}
 		try {
@@ -1181,7 +1187,7 @@ export class Assets {
 	}
 
 	private resolve(url: string | URL): URL {
-		return new URL(url, this.base);
+		return hostUrl(url, this.base);
 	}
 }
 
@@ -1211,9 +1217,9 @@ async function ktx2Module(address: URL, call: string): Promise<typeof import('./
  * `onProgress` handler. Throws E1411 when the file does not download.
  */
 async function fetchAgain({ url, offset = 0, length }: FileSource, call: string): Promise<Blob> {
-	let response: Response;
+	let response: HostResponseLike;
 	try {
-		response = await fetch(url, { cache: 'force-cache' });
+		response = await hostFetch(url, { cache: 'force-cache' });
 	} catch (error) {
 		throw new EngineError(
 			'E1411',
@@ -1226,7 +1232,7 @@ async function fetchAgain({ url, offset = 0, length }: FileSource, call: string)
 			`${call}() could not download ${url} again: HTTP ${response.status}.`,
 		);
 	const blob = await response.blob();
-	return length === undefined ? blob : blob.slice(offset, offset + length);
+	return (length === undefined ? blob : blob.slice(offset, offset + length)) as unknown as Blob;
 }
 
 /** True for a file that starts with the KTX2 identifier. */
@@ -1278,7 +1284,7 @@ function rewritten(at: URL, file: URL, options: LoadGltfOptions, call: string): 
 			'E1416',
 			`${call}() could not read ${file}: it names ${at}, which the rewriteUrl option refused.`,
 		);
-	return new URL(answer, at);
+	return hostUrl(answer, at);
 }
 
 /** The ends of the addresses of Radiance and OpenEXR files. */

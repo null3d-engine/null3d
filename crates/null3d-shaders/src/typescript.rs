@@ -1153,9 +1153,31 @@ fn permutations_module(output: &Output) -> String {
     );
     ts.line(" * build's choice when a device would need a path that it lacks.");
     ts.line(" */");
-    ts.line("export const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = null;");
+    let shipped = match output.webgl2_words {
+        Some(_) => "['webgpu']",
+        None => "null",
+    };
+    ts.line(&format!(
+        "export const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = {shipped};"
+    ));
+    if let Some(words) = &output.webgl2_words {
+        ts.line("");
+        ts.line("/**");
+        ts.line(" * The permutation words that only WebGL2 builds, which this set leaves out. A project's shader");
+        ts.line(" * list may hold one that a WebGL2 page recorded, so a build reads here that the word is known.");
+        ts.line(" */");
+        let words: Vec<String> = words.iter().map(u32::to_string).collect();
+        ts.line(&format!(
+            "export const {WEBGL2_WORDS}: readonly number[] = [{}];",
+            words.join(", ")
+        ));
+    }
     ts.out
 }
+
+/// The constant of a set without WebGL2 that names the words only WebGL2 builds. The Vite plugin
+/// reads it by this name.
+const WEBGL2_WORDS: &str = "WEBGL2_PERMUTATIONS";
 
 /// The module that names the features that load on first use, which a page may preload: no shader
 /// text, so the page that checks a preload list downloads none.
@@ -1186,7 +1208,8 @@ fn features_module(output: &Output) -> String {
 
 /// Each module of the shaders that load on first use: its file name without its extension, the
 /// shader and the target. The name is the main module's, the shader's name with hyphens, and the
-/// target, such as `shaders-environment-wgsl`.
+/// target, such as `shaders-environment-wgsl`. The engine imports each of them by name, so a set
+/// without WebGL2 keeps the WebGL2 module of each shader, with no build in it.
 fn first_use_modules(output: &Output) -> Vec<(String, &str, Target)> {
     let mut modules = Vec::new();
     for shader in &output.first_use_shaders {
@@ -1194,7 +1217,8 @@ fn first_use_modules(output: &Output) -> Vec<(String, &str, Target)> {
             continue;
         };
         for target in [Target::Wgsl, Target::Glsl] {
-            if variants.values().any(|variant| has_target(variant, target)) {
+            let left_out = target == Target::Glsl && output.webgl2_words.is_some();
+            if left_out || variants.values().any(|variant| has_target(variant, target)) {
                 let stem = format!(
                     "{MAIN_MODULE}-{}-{}",
                     shader.replace('_', "-"),
@@ -1406,8 +1430,8 @@ const MOST_KEPT: usize = 9;
 /// Writes `keys`, the keys of a target's modules of builds that need several features, in their
 /// order. Every page of the target downloads them at its start, and most keys repeat the key before
 /// them but for a feature or two, so each entry holds only what differs: the number of features
-/// that it keeps and a letter for each further one. Each target has a list of its own. A build that
-/// ships one target alone still keeps both lists.
+/// that it keeps and a letter for each further one. Each target has a list of its own, so a page
+/// built for one target holds nothing of the other.
 fn combined_keys<'a>(ts: &mut Writer, name: &str, keys: impl Iterator<Item = &'a str> + Clone) {
     let features: BTreeSet<&str> = keys
         .clone()

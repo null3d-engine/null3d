@@ -1,0 +1,14 @@
+{
+	"commit": "44ab042ad569a3b90dabdc4e0c29eeb26d78bf81",
+	"dirty": false,
+	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+	"apkBytes": 146212065,
+	"apkSha256": "d08f413ab502c78cb9702dde399d5e5a1d6efb8f9d1c98a895af23a39bd025d0",
+	"serial": "R3CX50GPLMR",
+	"model": "SM-S926B",
+	"apiLevel": 37,
+	"pageSize": 4096,
+	"result": "12-15 23:58:21.700 12336 12375 I Null3DCi: NULL3D_CI_FRAME_OK ms=2573",
+	"log": "--------- beginning of main\n12-15 23:58:18.897 12336 12336 I Null3DCi: NULL3D_CI_START width=320 height=180\n12-15 23:58:19.127 12336 12375 I Null3DCi: NULL3D_CI_RUN_START\n12-15 23:58:21.699 12336 12379 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu\n12-15 23:58:21.700 12336 12375 I Null3DCi: NULL3D_CI_FRAME_OK ms=2573",
+	"maxDrawMs": 60000
+}

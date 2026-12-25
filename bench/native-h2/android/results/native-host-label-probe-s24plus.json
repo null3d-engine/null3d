@@ -1,0 +1,13 @@
+{
+	"commit": "44ab042ad569a3b90dabdc4e0c29eeb26d78bf81",
+	"dirty": false,
+	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+	"apkBytes": 149725845,
+	"apkSha256": "5a2b19a1008e1a18125e32029b47e21ba1e85238714946c23a797d758ddb4e90",
+	"serial": "R3CX50GPLMR",
+	"model": "SM-S926B",
+	"apiLevel": 37,
+	"pageSize": 4096,
+	"result": "12-15 23:57:20.276 11893 11893 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK",
+	"log": "--------- beginning of main\n12-15 23:57:20.276 11893 11893 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK"
+}

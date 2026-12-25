@@ -1,0 +1,223 @@
+{
+	"demo": "creek",
+	"query": "demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off",
+	"hold": 1,
+	"method": "WebGPU canvas.toBlob after the held frame, two loads",
+	"held": {
+		"ok": true,
+		"ready": true,
+		"error": null,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"width": 960,
+		"height": 540
+	},
+	"device": "Samsung Galaxy S25",
+	"osVersion": "17.0",
+	"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+	"chromeVersion": "152.0.0.0",
+	"adapter": {
+		"vendor": "qualcomm",
+		"architecture": "adreno-8xx",
+		"device": "",
+		"description": ""
+	},
+	"features": [
+		"bgra8unorm-storage",
+		"clip-distances",
+		"core-features-and-limits",
+		"depth-clip-control",
+		"depth32float-stencil8",
+		"dual-source-blending",
+		"float32-blendable",
+		"float32-filterable",
+		"indirect-first-instance",
+		"primitive-index",
+		"rg11b10ufloat-renderable",
+		"shader-f16",
+		"subgroup-size-control",
+		"subgroups",
+		"texture-component-swizzle",
+		"texture-compression-astc",
+		"texture-compression-astc-sliced-3d",
+		"texture-compression-bc",
+		"texture-compression-bc-sliced-3d",
+		"texture-compression-etc2",
+		"texture-formats-tier1",
+		"texture-formats-tier2",
+		"timestamp-query"
+	],
+	"limits": {
+		"maxStorageBufferBindingSize": 2147483644,
+		"maxBufferSize": 2147483648,
+		"maxTextureDimension2D": 16384,
+		"maxTextureArrayLayers": 2048,
+		"maxTextureDimension3D": 2048,
+		"maxUniformBufferBindingSize": 65536
+	},
+	"preferredCanvasFormat": "rgba8unorm",
+	"commit": "c55e137a3df26c670279003ae3018b00d1f95b13",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"preflight": {
+		"secure": true,
+		"gpu": true,
+		"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+		"adapter": true,
+		"info": {
+			"vendor": "qualcomm",
+			"architecture": "adreno-8xx",
+			"device": "",
+			"description": ""
+		},
+		"features": [
+			"bgra8unorm-storage",
+			"clip-distances",
+			"core-features-and-limits",
+			"depth-clip-control",
+			"depth32float-stencil8",
+			"dual-source-blending",
+			"float32-blendable",
+			"float32-filterable",
+			"indirect-first-instance",
+			"primitive-index",
+			"rg11b10ufloat-renderable",
+			"shader-f16",
+			"subgroup-size-control",
+			"subgroups",
+			"texture-component-swizzle",
+			"texture-compression-astc",
+			"texture-compression-astc-sliced-3d",
+			"texture-compression-bc",
+			"texture-compression-bc-sliced-3d",
+			"texture-compression-etc2",
+			"texture-formats-tier1",
+			"texture-formats-tier2",
+			"timestamp-query"
+		],
+		"preferredCanvasFormat": "rgba8unorm",
+		"limits": {
+			"maxStorageBufferBindingSize": 2147483644,
+			"maxBufferSize": 2147483648,
+			"maxTextureDimension2D": 16384,
+			"maxTextureArrayLayers": 2048,
+			"maxTextureDimension3D": 2048,
+			"maxUniformBufferBindingSize": 65536
+		}
+	},
+	"deviceScreenshot": {
+		"width": 1080,
+		"height": 2093,
+		"bytes": 1348801
+	},
+	"loads": [
+		{
+			"width": 960,
+			"height": 540,
+			"rect": {
+				"x": 0,
+				"y": 0,
+				"width": 960,
+				"height": 540
+			},
+			"innerWidth": 960,
+			"innerHeight": 1711,
+			"devicePixelRatio": 1,
+			"profile": {
+				"features": [
+					"core-features-and-limits",
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc"
+				],
+				"limits": {
+					"maxStorageBufferBindingSize": 134217728,
+					"maxBufferSize": 268435456
+				},
+				"canvasFormat": "rgba8unorm"
+			},
+			"visualScale": 1
+		},
+		{
+			"width": 960,
+			"height": 540,
+			"rect": {
+				"x": 0,
+				"y": 0,
+				"width": 960,
+				"height": 540
+			},
+			"innerWidth": 960,
+			"innerHeight": 1711,
+			"devicePixelRatio": 1,
+			"profile": {
+				"features": [
+					"core-features-and-limits",
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc"
+				],
+				"limits": {
+					"maxStorageBufferBindingSize": 134217728,
+					"maxBufferSize": 268435456
+				},
+				"canvasFormat": "rgba8unorm"
+			},
+			"visualScale": 1
+		}
+	],
+	"classCheck": {
+		"method": "same-session canvas vs __null3dHold read-back",
+		"passed": true,
+		"classification": "screen (identical canvas and read-back; saved evidence not read-back)",
+		"canvasVsReadBack": {
+			"differPercent": 0,
+			"mean": 0,
+			"max": 0
+		},
+		"basis": "saved evidence",
+		"savedEvidence": {
+			"method": "saved evidence: cross-GPU read-back delta check on the record pair",
+			"pair": {
+				"screen": {
+					"path": "target/native-h2/creek-frame/creek/reference.png",
+					"sha256": "77029e0fec6c366980cee08d200f767451e02592ca0f8d2dbcef3bdcbba2087a",
+					"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+				},
+				"readBack": {
+					"path": "target/native-h2/creek-frame/creek/read-back.png",
+					"sha256": "54d80a76533aae5212fe0532d5444deb4b36edaa8adbde42c2aec3b8b8abbd94",
+					"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+				}
+			},
+			"screenVsReadBack": {
+				"differPercent": 7.372878086419753,
+				"mean": 0.08047260802469136,
+				"max": 38
+			},
+			"passed": true,
+			"matched": false,
+			"classification": "not read-back",
+			"correlation": 0.03125182513211826,
+			"candidateToScreen": {
+				"differPercent": 35.898341049382715,
+				"mean": 0.325190329218107,
+				"max": 164
+			},
+			"candidateToReadBack": {
+				"differPercent": 37.83410493827161,
+				"mean": 0.3735127314814815,
+				"max": 164
+			}
+		}
+	},
+	"variation": {
+		"description": "mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+		"differPercent": 0,
+		"mean": 0,
+		"max": 0,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+		"passed": true
+	}
+}

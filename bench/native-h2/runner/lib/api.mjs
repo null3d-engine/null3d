@@ -2,6 +2,7 @@
 // account's plan and its real devices, read a session and its logs, find a session by build, and
 // mark a session passed or failed. Every error text passes through the account's redactor.
 
+import { refusePrivateData } from '../../../../tools/lib/private-data.ts';
 import { authHeaders, makeRedactor } from './credentials.mjs';
 import { sleep } from './util.mjs';
 
@@ -62,10 +63,12 @@ async function call(credentials, method, path, options = {}) {
 
 /**
  * Uploads an app file and returns its bs:// URL. A network fault or a server fault is tried
- * again twice; a refused credential or a bad file is not.
+ * again twice; a refused credential or a bad file is not. An app that holds private data of this
+ * computer is not sent.
  */
 export async function uploadApp(credentials, fileName, buffer, options = {}) {
 	const { customId, fetchFn = fetch, redact } = options;
+	refusePrivateData(fileName, buffer);
 	const clean = redactOf(credentials, redact);
 	let lastError;
 	for (let attempt = 1; attempt <= 3; attempt++) {

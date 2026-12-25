@@ -6,6 +6,13 @@
 // and no timers worth judging. A destroy stops it for good.
 
 import {
+	documentVisibilityHidden,
+	hasDocument,
+	observeDocumentVisibility,
+} from '../host/services/dom';
+import { logWarn } from '../host/services/log';
+import { clearTimeout, setTimeout } from '../host/services/timers';
+import {
 	TEXTURE_STALL_SECONDS,
 	type TextureProgressCurrent,
 	type TextureWaitReason,
@@ -49,18 +56,17 @@ export class TextureLoadWatch {
 	private current: TextureProgressCurrent | undefined;
 	private readonly warn: (message: string) => void;
 	private readonly hidden: () => boolean;
-	/** True when the default `document` visibility drives the watch. */
-	private readonly listens: boolean;
+	/** Stops the document visibility listener, when the default visibility drives the watch. */
+	private readonly stopVisibility: (() => void) | undefined;
 	private readonly onVisibility = () => this.arm();
 
 	constructor(options: TextureLoadWatchOptions = {}) {
-		this.warn = options.warn ?? ((message) => console.warn(message));
-		const readsDocument = options.hidden === undefined;
-		this.listens = readsDocument && typeof document !== 'undefined';
-		this.hidden =
-			options.hidden ??
-			(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
-		if (this.listens) document.addEventListener('visibilitychange', this.onVisibility);
+		this.warn = options.warn ?? ((message) => logWarn(message));
+		this.hidden = options.hidden ?? (() => hasDocument() && documentVisibilityHidden());
+		this.stopVisibility =
+			options.hidden === undefined && hasDocument()
+				? observeDocumentVisibility(this.onVisibility)
+				: undefined;
 	}
 
 	/** Arms the watch as a start or a swap begins, with no item named yet. */
@@ -102,7 +108,7 @@ export class TextureLoadWatch {
 		this.starting = false;
 		this.open.clear();
 		this.clear();
-		if (this.listens) document.removeEventListener('visibilitychange', this.onVisibility);
+		this.stopVisibility?.();
 	}
 
 	/** Starts the silence timer while the watch is armed and the document is visible. */

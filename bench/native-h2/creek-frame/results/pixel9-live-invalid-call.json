@@ -1,0 +1,57 @@
+{
+	"generatedAt": "2026-12-18T09:18:43.267Z",
+	"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://4310e7047ea35cf7a09a79da2f82f0f691784369",
+		"source": "uploaded"
+	},
+	"device": {
+		"key": "pixel9",
+		"device": "Google Pixel 9",
+		"os": "Android 17.0"
+	},
+	"sessionId": "a5bfc3e5047f04320b175d66bee1ad3020f96580",
+	"session": "https://app-automate.browserstack.com/builds/3f29728b29b3ad7a55f787193906686bc8a89643/sessions/a5bfc3e5047f04320b175d66bee1ad3020f96580",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://4310e7047ea35cf7a09a79da2f82f0f691784369 --invalid-call --accepted-run bench/native-h2/creek-frame/results/pixel9-live-app-run.json --out bench/native-h2/creek-frame/results/pixel9-live-invalid-call.png --run bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --log bench/native-h2/creek-frame/results/pixel9-live-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/pixel9-live-app-low.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/pixel9-live-invalid-call.png",
+	"pictureSha256AtRun": "b88f3d7c6368fdc43aff905cd4f8f5071392209db0bd89dcedc97bcc2cc8c8b6",
+	"passedPictureSha256": "b88f3d7c6368fdc43aff905cd4f8f5071392209db0bd89dcedc97bcc2cc8c8b6",
+	"pictureRgbaSha256AtRun": "ddf82f613ac98550aad8caa17d0c0e0be116ecdc50b4ef64e20b1ba471ebada6",
+	"passedPictureRgbaSha256": "ddf82f613ac98550aad8caa17d0c0e0be116ecdc50b4ef64e20b1ba471ebada6",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/pixel9-live-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

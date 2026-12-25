@@ -164,7 +164,7 @@ describe the mesh's own triangle, and can differ from the drawn pose. The API pa
   take a copy usage.
 - Both builders hold the pick pipeline of each bucket or draw, the ring's read buffers and the
   resolve pass's bind group. They append the copy and the read after the graph records.
-- `crates/null3d-wasm` adds `requestPick`, `pickResultAddress`, `pickCoversScene`, `pickTargetId`
+- `crates/null3d-engine` adds `requestPick`, `pickResultAddress`, `pickCoversScene`, `pickTargetId`
   and `pickTargetRow`.
 - `packages/engine/src/scene/picks.ts` holds the queue, the ring, the epoch of each read in flight
   and the decoding. `scene.pick` is the public call, and `docs/api/raycast` describes it.

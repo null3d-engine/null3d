@@ -5,6 +5,7 @@
 // 3 seconds the car's hero shadow turns off and on again, so the difference shows. All of it is
 // made in code.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { interact } from '../lib/interact';
 import { car } from './car';
 
@@ -17,7 +18,7 @@ const HEADING = -2.1;
 const TARGET = [0, 0.6, 0] as const;
 const EYE = [4.2, 2.4, 6.4] as const;
 /** The hero tile size that the image tests name (`?heroTile=`), or 0 for the preset's default. */
-const TILE = Number(new URL(import.meta.url).searchParams.get('heroTile')) as
+const TILE = Number(hostUrl(importMetaUrl()).searchParams.get('heroTile')) as
 	| 0
 	| 1024
 	| 2048

@@ -37,11 +37,18 @@ async function failure(url: string, options: SketchLoadOptions = {}): Promise<En
 // The page sets the table of fixes that ends each error's message before it can raise an error.
 // The loader notes each second import in the console, which the tests keep quiet.
 let warn: ReturnType<typeof spyOn>;
+const globals = globalThis as unknown as Record<string, unknown>;
+let moduleUrl: unknown;
 beforeEach(() => {
 	setErrorFixes(ERROR_FIXES);
 	warn = spyOn(console, 'warn').mockImplementation(() => {});
+	moduleUrl = globals.__null3dModuleUrl;
 });
-afterEach(() => warn.mockRestore());
+afterEach(() => {
+	warn.mockRestore();
+	if (moduleUrl === undefined) delete globals.__null3dModuleUrl;
+	else globals.__null3dModuleUrl = moduleUrl;
+});
 
 describe('loadSketch', () => {
 	it('returns the sketch that a module exports as its default export', async () => {
@@ -51,6 +58,55 @@ describe('loadSketch', () => {
 			export default defineSketch(() => ({}));`,
 		);
 		expect(typeof (await loadSketch(url)).setup).toBe('function');
+	});
+
+	it('gives the sketch module its own address, with its query, through the URL service', async () => {
+		const url = writeModule(
+			'reads-url.js',
+			`import { defineSketch } from '${engineModule('define-sketch.ts')}';
+			import { importMetaUrl } from '${engineModule('../host/services/url.ts')}';
+			const seen = importMetaUrl();
+			if (!seen.endsWith('?mood=Night')) throw new Error('the sketch saw ' + seen);
+			export default defineSketch(() => ({}));`,
+		);
+		expect(typeof (await loadSketch(`${url}?mood=Night`)).setup).toBe('function');
+	});
+
+	it('scopes the module address to each load and its setup, then restores it', async () => {
+		const seen: string[] = [];
+		const globals = globalThis as unknown as Record<string, unknown>;
+		globals.__null3dTestAddressSeen = seen;
+		try {
+			const write = (name: string) =>
+				writeModule(
+					name,
+					`import { defineSketch } from '${engineModule('define-sketch.ts')}';
+					import { importMetaUrl } from '${engineModule('../host/services/url.ts')}';
+					globalThis.__null3dTestAddressSeen.push(importMetaUrl());
+					export default defineSketch(async (ctx) => {
+						await Promise.resolve();
+						ctx.seen.push(importMetaUrl());
+						return {};
+					});`,
+				);
+			const first = write('address-first.js');
+			const second = write('address-second.js');
+			const [a, b] = await Promise.all([
+				loadSketch(`${first}?which=first`),
+				loadSketch(`${second}?which=second`),
+			]);
+			expect(seen).toEqual([`${first}?which=first`, `${second}?which=second`]);
+			const setupSeen: string[] = [];
+			await a.setup({ seen: setupSeen } as never);
+			expect(setupSeen).toEqual([`${first}?which=first`]);
+			await b.setup({ seen: setupSeen } as never);
+			expect(setupSeen).toEqual([`${first}?which=first`, `${second}?which=second`]);
+			// Once setup ends, non-sketch callers see the host's fallback address again.
+			const after = await import(`../host/services/url.ts`);
+			expect(after.importMetaUrl()).not.toContain('?which=');
+		} finally {
+			delete globals.__null3dTestAddressSeen;
+		}
 	});
 
 	it('refuses a module that exports no sketch, with E1401', async () => {

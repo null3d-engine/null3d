@@ -15,6 +15,7 @@ import {
 	simplifierFlags,
 	weldList,
 } from '../../levels/planner.js';
+import { now } from '../host/services/timers';
 import { TaskLoadError } from '../shared/task-load-error';
 import type { TaskResult } from '../workers/tasks';
 import type { PiecesData } from './gltf-parse';
@@ -157,7 +158,7 @@ export async function run(
 	const { words, cards, maxLevels, skipFlat, parts, masks, basePieces, spacePieces, copies } =
 		input as LevelsTaskInput;
 	const meshopt = await start(wasm);
-	const began = performance.now();
+	const began = now();
 	const header = new Uint32Array(words, 0, 3);
 	const vertices = header[0] as number;
 	const indexCount = header[1] as number;
@@ -173,7 +174,7 @@ export async function run(
 	const positions = (streams.get(0) as Stream).values;
 	const side = longestSide(positions);
 	const none = (): TaskResult => ({
-		output: { levels: [], side, ms: performance.now() - began } satisfies LevelsTaskOutput,
+		output: { levels: [], side, ms: now() - began } satisfies LevelsTaskOutput,
 	});
 	if (side === 0 || (skipFlat && shortestSide(positions) <= side * FLAT_SHARE)) return none();
 	const cardPlan = cards ? planCards(positions, indices) : null;
@@ -236,7 +237,7 @@ export async function run(
 	const output: LevelsTaskOutput = {
 		levels,
 		side,
-		ms: performance.now() - began,
+		ms: now() - began,
 		...(pieces && { pieces }),
 		...(cardPlan && {
 			cards: { record: cardPlan.record, size: cardPlan.size, floor: cardPlan.floor },

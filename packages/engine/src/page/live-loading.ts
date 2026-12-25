@@ -6,6 +6,7 @@
 // read each animation frame, because a pipeline build can start and end between two reads: its
 // `builds` count only grows, so a tool sees each build and a settle period after the last one. A
 // frame with no change compares a few numbers and makes nothing.
+import { frameClockAvailable, requestFrame } from '../host/services/timers';
 import { Slot } from '../shared/control';
 import { FIRST_VIEW_GROUP } from '../shared/texture-progress';
 import type { Switches } from './switches';
@@ -76,7 +77,7 @@ export class LiveLoading {
 		if (this.running) return;
 		this.running = true;
 		this.write();
-		if (typeof requestAnimationFrame === 'function') requestAnimationFrame(this.tick);
+		if (frameClockAvailable()) requestFrame(this.tick);
 	}
 
 	/** Stops following the page, and removes its state from the canvas. */
@@ -118,7 +119,7 @@ export class LiveLoading {
 	private tick = (): void => {
 		if (!this.running) return;
 		this.write();
-		requestAnimationFrame(this.tick);
+		requestFrame(this.tick);
 	};
 
 	/**

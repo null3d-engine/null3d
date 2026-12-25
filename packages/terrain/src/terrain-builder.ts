@@ -10,7 +10,9 @@
 // the reaction record of one `then`. An `async` call, or a `then` with arrow functions of its own,
 // would leave its promise, its state and its closures as well, in the frame step that asks. A
 // selection that outgrows the buffer makes it again, once, and asks again.
+
 import { runTask, type Task } from '@null3d/engine';
+import { assetUrl } from '@null3d/engine/host/services/url';
 import type { Blocks } from './blocks';
 import type { Heightfield } from './heightfield';
 import {
@@ -45,11 +47,11 @@ import {
 /** The task that runs the builder: its module, and the WebAssembly module that it calls. */
 const BUILD_TASK: Task = {
 	name: 'terrain-build',
-	script: new URL('./terrain-task.ts', import.meta.url),
+	script: assetUrl('./terrain-task.ts'),
 	wasm: [
 		{
 			name: 'terrain',
-			url: new URL('../dist/terrain.wasm', import.meta.url),
+			url: assetUrl('../dist/terrain.wasm'),
 			what: 'the terrain builder',
 		},
 	],

@@ -397,8 +397,32 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		alsoInStart: true,
 	},
 	{
+		name: 'wasm-service.js',
+		module: 'host/services/wasm.ts',
+		loadedBy: 'gltf-worker.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'gpu-service.js',
+		module: 'host/services/gpu.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-messaging.js',
+		module: 'host/services/messaging.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-dom.js',
+		module: 'host/services/dom.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
 		name: 'page-record-button.js',
-		module: 'page/record-button.ts',
+		module: 'host/services/debug-record-button.ts',
 		loadedBy: 'page.js',
 		onFirstCall: true,
 	},
@@ -439,6 +463,50 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'scene/light-map-checks.ts',
 		loadedBy: 'page-assets.js',
 	},
+	{
+		name: 'page-text.js',
+		module: 'host/services/text.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
+		// The sketch worker's copy loads with the first feature that reads text, such as the
+		// environment file or the glTF parser.
+		name: 'sketch-worker-text.js',
+		module: 'host/services/text.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-timers.js',
+		module: 'host/services/timers.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-network.js',
+		module: 'host/services/network.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-url.js',
+		module: 'host/services/url.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-blob.js',
+		module: 'host/services/blob.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
+		name: 'page-storage.js',
+		module: 'host/services/storage.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
 	// Modules that both the page's start and the file loader carry, which the bundler puts in files
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
@@ -452,13 +520,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		alsoInStart: true,
 	},
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
-	{
-		// The worker bootstrap's page copy. The page's start and its file loader both reach the
-		// module, so the bundler keeps a file of its own that every page loads.
-		name: 'page-worker-start.js',
-		module: 'shared/worker-start.ts',
-		loadedBy: 'page-tasks.js',
-	},
 	{ name: 'task-worker.js', module: 'workers/task-worker.ts', loadedBy: 'page-tasks.js' },
 	{ name: 'task-worker-ktx2.js', module: 'scene/ktx2-transcode.ts', loadedBy: 'task-worker.js' },
 	{ name: 'task-worker-grade.js', module: 'scene/grade-task.ts', loadedBy: 'task-worker.js' },
@@ -807,6 +868,13 @@ export const REPORTED_FILES: readonly string[] = [
 ];
 
 /**
+ * Files that an earlier build measured and that no build emits now. A commit that landed while a
+ * file was measured can hold a Size-Growth: trailer that names it, so the commit gate accepts
+ * those names too.
+ */
+export const RETIRED_FILES: readonly string[] = ['js/page-worker-start.js'];
+
+/**
  * The built name of each file of `FIRST_USE_FILES`, by its own name, from the names of a build's
  * files. A build adds a hash of 8 characters to each name. Throws when a file is missing or there
  * twice, since the engine would then fetch no file or the wrong one.
@@ -941,13 +1009,21 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'engine-error.js',
 			'page-message.js',
 			'page-gpu.js',
+			'gpu-service.js',
+			'page-messaging.js',
+			'page-dom.js',
 			'page-check.js',
 			'page-presets.js',
 			'page-core.js',
 			'page-shader-features.js',
 			'page-control.js',
 			'page-half-float.js',
-			'page-worker-start.js',
+			'page-text.js',
+			'page-timers.js',
+			'page-network.js',
+			'page-url.js',
+			'page-blob.js',
+			'page-storage.js',
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
 		],
@@ -1212,8 +1288,8 @@ export function checkStartFiles(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 196,291 bytes of WebGL2's
- * pipelined start, the largest, it leaves 65,853 bytes of room. The figure is not a target, and the
+ * for a crossing while the trims run beside it. At the measured 264,177 bytes of WebGL2's
+ * pipelined start, the largest, it leaves 2,063 bytes of room. The figure is not a target, and the
  * first trim that wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
@@ -1223,12 +1299,13 @@ export function checkStartFiles(
  *   use keeps them out of pages that use neither.
  *
  * The gzip figure holds the probe grid's sampling, which every lit build carries, the scene
- * colour's dither, the shadow lookups' move off a receiver's own face, and the texture load's
- * progress by residency group with its pipeline count: the pipelined WebGL2 start measures 469,407
- * bytes, so 460 KB leaves about 1.6 KB of room for another machine's build. The owner's standing
- * ruling lets this figure rise without waiting (D-460).
+ * colour's dither, the shadow lookups' move off a receiver's own face, the texture load's progress
+ * by residency group with its pipeline count, and the web side of the host services, which browser
+ * and native builds share (D-460). The pipelined WebGL2 start measures 350,116 bytes after gzip,
+ * and the start that draws on the main thread 342,925. The figure of 466 KB (477,184) leaves
+ * 127,068 bytes for another machine's build. The D-14 trims remain owed.
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 466 * 1024, brotli: 260 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file

@@ -180,6 +180,25 @@ describe('the WebGL2 renderer', () => {
 });
 
 describe('the WebGPU renderer', () => {
+	it('rejects with no WebGPU adapter when the browser gives none', async () => {
+		const scope = navigator as { gpu?: unknown };
+		const before = scope.gpu;
+		Object.defineProperty(navigator, 'gpu', {
+			configurable: true,
+			value: { requestAdapter: async () => null },
+		});
+		try {
+			await expect(
+				createRenderer(fakeCanvas().canvas, {
+					tier: 'webgpu',
+					device: { capabilities: 0, storageBindingBytes: 1 << 27 } as CoreDevice,
+				}),
+			).rejects.toThrow('no WebGPU adapter');
+		} finally {
+			Object.defineProperty(navigator, 'gpu', { configurable: true, value: before });
+		}
+	});
+
 	/** Gives the thread a WebGPU adapter with `features`, and lists what each device asks for. */
 	function fakeGpu(features: string[], reported: Record<string, number | null> = {}) {
 		const requests: string[][] = [];

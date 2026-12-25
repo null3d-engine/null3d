@@ -129,7 +129,7 @@ The coordinator chose B, and the owner confirmed it. With B, the same picture gi
 
 ## Consequences
 
-- Code: `crates/null3d-render/src/graph.rs` and `graph/compile.rs` (culling, the color budget, kept targets that resolve without storing their samples), `frame_graph.rs` (views' targets, copies, reads, clear colors), `view.rs`, `view_copy.rs`, `textures.rs` (pass arrays), both builders (hidden buckets), `crates/null3d-wasm/src/lib.rs` (`addPass`, `removeScenePass`, `setScenePassEnabled`, `createPassTexture`, `renderGraphMessage`, `renderGraphDot`), `packages/engine/src/scene/render.ts` and `textures.ts` (`fromPass`), and the WebGPU backend's layout and template.
+- Code: `crates/null3d-render/src/graph.rs` and `graph/compile.rs` (culling, the color budget, kept targets that resolve without storing their samples), `frame_graph.rs` (views' targets, copies, reads, clear colors), `view.rs`, `view_copy.rs`, `textures.rs` (pass arrays), both builders (hidden buckets), `crates/null3d-engine/src/lib.rs` (`addPass`, `removeScenePass`, `setScenePassEnabled`, `createPassTexture`, `renderGraphMessage`, `renderGraphDot`), `packages/engine/src/scene/render.ts` and `textures.ts` (`fromPass`), and the WebGPU backend's layout and template.
 - The 8-bit copy: `view_copy.wgsl` has a `TONE_MAP` build, and the pass targets that WebGPU's copies fill are `rgba8unorm-srgb` on the 8-bit path (`view_target_format` in `frame_graph.rs`).
 - Docs: `api/render`, `guides/custom-passes` (render to a texture), `concepts/render-graph`, `api/textures`, the mapping entry `render-target`, E1220 and the fixes of E1502 to E1505.
 - Skills: the develop skill's quick reference, recipes, shaders and `SKILL.md`, and the port skill's post-processing notes.

@@ -1,0 +1,87 @@
+{
+	"generatedAt": "2026-12-19T11:06:28.352Z",
+	"kind": "ci-app-invalid-call",
+	"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"tool": {
+		"commit": "46104cc7bb0b337255909de6cd72f753cc4a2eca"
+	},
+	"apk": {
+		"path": "target/ws5/ci-arm64-clean.apk",
+		"fileName": "ci-arm64-clean.apk",
+		"sizeBytes": 75278633,
+		"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+		"dirty": false,
+		"sha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"nativeLibrarySha256": "99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550",
+		"sketchSha256": "d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3",
+		"ciBootSha256": "a05ff05cee04eb406f15edbbce54040d7d142729c03280f500ca2e08bf8978dc",
+		"appUrl": "bs://48850e8537521ac6bcdf976908d851e14c2707c4",
+		"customId": "creek-ci-d3ca9499",
+		"uploadedAt": "2026-12-19T11:06:02.092Z"
+	},
+	"device": {
+		"key": "googlepixel9",
+		"device": "Google Pixel 9",
+		"os": "Android 17.0",
+		"tier": "Tier 4",
+		"reported": {
+			"manufacturer": "Google",
+			"model": "Pixel 9",
+			"device": "tokay",
+			"hardware": "tokay",
+			"release": "17",
+			"apiLevel": 37
+		},
+		"gpu": {
+			"vendor": "arm",
+			"architecture": "valhall",
+			"device": "Mali-G715",
+			"description": "Mali-G715: v1.r54p3-00eac0.03d8d836cbf5c9f29d765e58a6bdfb98 54.3.0"
+		}
+	},
+	"sessionId": "4b9d171dca015164444cd426f2e27f9fc9f2f156",
+	"session": "https://app-automate.browserstack.com/builds/8b69a3d231083f2255acf4a45b59281fb6af18ee/sessions/4b9d171dca015164444cd426f2e27f9fc9f2f156",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/ci-live-app.mjs --device Google Pixel 9 --os-version 17.0 --app target/ws5/ci-arm64-clean.apk --invalid-call --accepted-run bench/native-h2/creek-frame/results/pixel9-ci-run.json --out bench/native-h2/creek-frame/results/pixel9-ci-invalid-call.png --run bench/native-h2/creek-frame/results/pixel9-ci-invalid-call.json --log bench/native-h2/creek-frame/results/pixel9-ci-invalid-call-log.txt --wait 600",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
+	"picture": "bench/native-h2/creek-frame/results/pixel9-ci.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/pixel9-ci-invalid-call.png",
+	"pictureSha256AtRun": "263da045c61549d683d32a0d6e69790e9f66d103ab4f7c850c65aad51163c5e7",
+	"passedPictureSha256": "263da045c61549d683d32a0d6e69790e9f66d103ab4f7c850c65aad51163c5e7",
+	"pictureRgbaSha256AtRun": "1054385372626d74fabcdf0614414bd519a80611863c526420caa099788c23ef",
+	"passedPictureRgbaSha256": "1054385372626d74fabcdf0614414bd519a80611863c526420caa099788c23ef",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/pixel9-ci-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 320,
+			"height": 180,
+			"cssWidth": 320,
+			"cssHeight": 180,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

@@ -55,6 +55,7 @@ The folder must not exist, or it must be empty. A folder with files stays as it 
 | `src/page.ts` | The page module, on the main thread. It owns the HTML and calls `createEngine`. |
 | `src/failure.ts` | The text that the page shows a player when the scene does not start. |
 | `src/sketch.ts` | The sketch module, in the sketch worker. It builds the scene and runs its `onUpdate` in every frame. |
+| `shader-permutations.txt` | The shader permutation words that the scene draws with, so a native Android build ships only those shader builds. |
 | `index.html` | The page and its canvas. |
 | `vite.config.ts` | Vite with the null3D plugin, which sends the headers that the workers need. |
 | `tsconfig.json` | The TypeScript settings that `bunx @null3d/cli test` checks the project with. |
@@ -66,6 +67,10 @@ The folder must not exist, or it must be empty. A folder with files stays as it 
 | `.codex/hooks.json` | The Codex settings that run the hook. |
 
 [Your first scene](first-scene.md) explains the page module, the sketch module and the engine's calls.
+
+## The Android app
+
+The web build needs no `android/` folder. To build the same project for Android, run `bunx @null3d/cli add android` once. It writes the `android/` folder, which holds the app's id, name, permissions and native UI. After that, `bunx @null3d/cli build android` writes an APK or AAB, and `bunx @null3d/cli run android` installs it and reloads the sketch when a file changes. The sketch in `src/sketch.ts` is the same source on both platforms. The page files `src/page.ts` and `index.html` are not used on Android; the app's activity takes their place.
 
 ## The agent files
 

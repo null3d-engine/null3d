@@ -1,0 +1,5 @@
+total 28
+drwxrwx--x 3 u0_a218 u0_a218 4096 2026-12-23 21:28 .
+drwx------ 5 u0_a218 u0_a218 4096 2026-12-23 19:16 ..
+drwxr-xr-x 4 u0_a218 u0_a218 4096 2026-12-23 21:28 .null3d.next.3743
+lrwxrwxrwx 1 u0_a218 u0_a218   17 2026-12-23 21:28 null3d -> .null3d.next.3743

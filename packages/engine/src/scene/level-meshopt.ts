@@ -13,6 +13,7 @@ import {
 	meshletGroups,
 } from '../../levels/pieces.js';
 import type { Meshopt, SimplifierFlag } from '../../levels/planner.js';
+import { instantiate } from '../host/services/wasm';
 import { MemoryViews } from '../shared/memory-views';
 
 /** The exports of meshoptimizer's modules that the engine calls. */
@@ -96,7 +97,7 @@ const bytes = (view: ArrayBufferView): Uint8Array =>
 
 /** Starts a module from its compiled code. */
 async function start<T extends MeshoptExports>(module: WebAssembly.Module): Promise<T> {
-	const instance = await WebAssembly.instantiate(module, {});
+	const instance = await instantiate(module, {});
 	const exports = instance.exports as unknown as T;
 	exports.__wasm_call_ctors();
 	return exports;

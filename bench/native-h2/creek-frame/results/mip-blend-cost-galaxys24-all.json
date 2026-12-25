@@ -1,0 +1,4020 @@
+{
+	"sessions": [
+		{
+			"session": "ff4cb415ce4c8ce550752504773d4f9e0345fa03",
+			"form": "plain",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "plain",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.0483855448249675, 0.9971150908245789, 0.9806167869520951, 1.0020828225444118,
+				0.9965009327674335, 0.9922018055770072, 0.9887025620636612
+			],
+			"plain": [
+				1.0264306076422745, 0.9934551399542313, 1.0033414884907659, 1.009748193800525,
+				0.9835776662482114, 0.9980573932114356
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000668438,
+					"gpu": {
+						"count": 22,
+						"median": 21.626879692077637,
+						"mean": 21.57325961373069
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque 1": 3.0146560668945312,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.258687883615494,
+						"between passes": 0.09830369427800179,
+						"transparent": 11.468799591064453
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 158,
+					"frames": 236,
+					"seconds": 8.000246289000003,
+					"gpu": {
+						"count": 22,
+						"median": 23.06867218017578,
+						"mean": 23.116334655068137
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.124159812927246,
+						"later passes": 6.586367905139923,
+						"between passes": 0.0655362494289875,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.4110169491526
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 88,
+					"frames": 240,
+					"seconds": 8.000246639999997,
+					"gpu": {
+						"count": 21,
+						"median": 23.724031448364258,
+						"mean": 22.5256594703311
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.910592079162598,
+						"between passes": 0.0655362606048584,
+						"transparent": 12.58291244506836
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.003486055000002,
+					"gpu": {
+						"count": 21,
+						"median": 23.527423858642578,
+						"mean": 22.35713831583659
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0146560668945312,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.64844799041748,
+						"between passes": 0.13107170164585114,
+						"transparent": 12.255231857299805
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5333333333333
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 171,
+					"frames": 240,
+					"seconds": 8.000466796999994,
+					"gpu": {
+						"count": 22,
+						"median": 22.31500816345215,
+						"mean": 22.317987008528277
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.55360022187233,
+						"between passes": 0.1310713328421116,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000211094000013,
+					"gpu": {
+						"count": 22,
+						"median": 21.987327575683594,
+						"mean": 21.927749633789062
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 11.927552223205566,
+						"later passes": 6.455295950174332,
+						"between passes": 0.09830370917916298,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 129,
+					"frames": 240,
+					"seconds": 8.000751132999998,
+					"gpu": {
+						"count": 22,
+						"median": 22.41331195831299,
+						"mean": 22.40437533638694
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.062080144882202,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.48806419968605,
+						"between passes": 0.1310707926750183,
+						"transparent": 12.517375946044922
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000359608999991,
+					"gpu": {
+						"count": 21,
+						"median": 21.2992000579834,
+						"mean": 22.419553756713867
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.713983535766602,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107211887836456,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000199062999993,
+					"gpu": {
+						"count": 21,
+						"median": 23.527423858642578,
+						"mean": 22.341534387497674
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.713983535766602,
+						"between passes": 0.06553614139556885,
+						"transparent": 12.4518404006958
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 165,
+					"frames": 240,
+					"seconds": 8.000230899000002,
+					"gpu": {
+						"count": 22,
+						"median": 21.85625648498535,
+						"mean": 22.017116980119184
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.356992155313492,
+						"between passes": 0.13107160478830338,
+						"transparent": 12.124159812927246
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000339101000005,
+					"gpu": {
+						"count": 22,
+						"median": 21.921792030334473,
+						"mean": 21.847319342873313
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.058624267578125,
+						"later passes": 6.324223905801773,
+						"between passes": 0.13107164204120636,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 156,
+					"frames": 240,
+					"seconds": 8.00048937499999,
+					"gpu": {
+						"count": 22,
+						"median": 21.88902473449707,
+						"mean": 21.79369900443337
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 11.796480178833008,
+						"later passes": 6.324223905801773,
+						"between passes": 0.13107115402817726,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000608241999988,
+					"gpu": {
+						"count": 22,
+						"median": 22.11840057373047,
+						"mean": 22.08265313235196
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.356992155313492,
+						"between passes": 0.13107146322727203,
+						"transparent": 12.255231857299805
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000210468999983,
+					"gpu": {
+						"count": 21,
+						"median": 20.8404483795166,
+						"mean": 21.99200911748977
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.320768356323242,
+						"later passes": 0.5242879986763,
+						"between passes": 0.06553655117750168,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 112,
+					"frames": 240,
+					"seconds": 8.000216054999997,
+					"gpu": {
+						"count": 21,
+						"median": 23.26527976989746,
+						"mean": 22.403949737548828
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.517375946044922,
+						"between passes": 0.13107164204120636,
+						"transparent": 12.582911968231201
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.3416666666667
+					}
+				}
+			]
+		},
+		{
+			"session": "2b21af3f6877141dbe709216171b45b9b5b16145",
+			"form": "both",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "both",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.0022837888678933, 1.0422497276655662, 1.02497329465256, 1.0327442503085118,
+				1.030233028846513, 1.0330861632148822, 1.0312511966395863
+			],
+			"plain": [
+				0.9814051292744658, 0.9764361471853344, 1.0305194154382706, 0.9901023636205218,
+				0.9935387537479844, 0.9846412832944813
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 107,
+					"frames": 232,
+					"seconds": 8.001396797000002,
+					"gpu": {
+						"count": 21,
+						"median": 22.8720645904541,
+						"mean": 23.521182468959264
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 11.993087768554688,
+						"between passes": 0.06553671509027481,
+						"transparent": 11.927551746368408
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000443085999999,
+					"gpu": {
+						"count": 21,
+						"median": 21.626880645751953,
+						"mean": 22.971928187779017
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.517375946044922,
+						"later passes": 0.5242879986763,
+						"between passes": 0.1310713067650795,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.6291666666667
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 150,
+					"frames": 240,
+					"seconds": 8.000326914000004,
+					"gpu": {
+						"count": 22,
+						"median": 22.31500816345215,
+						"mean": 22.31798692183061
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.320768356323242,
+						"later passes": 6.58636799454689,
+						"between passes": 0.06553617864847183,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 96,
+					"frames": 240,
+					"seconds": 8.002689491999998,
+					"gpu": {
+						"count": 22,
+						"median": 23.035903930664062,
+						"mean": 23.074629696932707
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.586367845535278,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.4518404006958,
+						"later passes": 6.619135767221451,
+						"between passes": 0.1310717798769474,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9416666666667
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.00034855499999,
+					"gpu": {
+						"count": 22,
+						"median": 22.05286407470703,
+						"mean": 21.96051770990545
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.389759927988052,
+						"between passes": 0.09830399975180626,
+						"transparent": 12.058624267578125
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.3333333333334
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000327382999997,
+					"gpu": {
+						"count": 21,
+						"median": 21.757951736450195,
+						"mean": 22.868943259829567
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.131071999669075,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.255231857299805,
+						"later passes": 0.5242879986763,
+						"between passes": 0.1310712993144989,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000532382999998,
+					"gpu": {
+						"count": 21,
+						"median": 23.658496856689453,
+						"mean": 22.662973222278413
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.84505558013916,
+						"between passes": 0.1310713067650795,
+						"transparent": 12.779520034790039
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000248280999992,
+					"gpu": {
+						"count": 22,
+						"median": 23.06867218017578,
+						"mean": 23.07462978363037
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.717440038919449,
+						"between passes": 0.13107160851359367,
+						"transparent": 12.713983535766602
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000205312999999,
+					"gpu": {
+						"count": 22,
+						"median": 21.987327575683594,
+						"mean": 22.02307519045743
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.189696311950684,
+						"later passes": 6.389759927988052,
+						"between passes": 0.06553671509027481,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 112,
+					"frames": 240,
+					"seconds": 8.000199804999996,
+					"gpu": {
+						"count": 22,
+						"median": 22.577152252197266,
+						"mean": 22.58608878742565
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.422528177499771,
+						"between passes": 0.13107233494520187,
+						"transparent": 11.993087768554688
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000235274000007,
+					"gpu": {
+						"count": 22,
+						"median": 21.823488235473633,
+						"mean": 21.823487975380637
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 11.66540813446045,
+						"later passes": 6.356992155313492,
+						"between passes": 0.065536729991436,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 148,
+					"frames": 241,
+					"seconds": 8.00903191400002,
+					"gpu": {
+						"count": 22,
+						"median": 22.609919548034668,
+						"mean": 22.58906771919944
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.16384000331163406,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.586367845535278,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.422528177499771,
+						"between passes": 0.13107191026210785,
+						"transparent": 11.927552223205566
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 653.01244813278
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 99,
+					"frames": 240,
+					"seconds": 8.000367187000025,
+					"gpu": {
+						"count": 21,
+						"median": 20.774911880493164,
+						"mean": 21.90774863106864
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 11.796480178833008,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107209652662277,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000233280999993,
+					"gpu": {
+						"count": 22,
+						"median": 22.937600135803223,
+						"mean": 22.98824154246937
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.64844799041748,
+						"later passes": 6.58636799454689,
+						"between passes": 0.1310717985033989,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 159,
+					"frames": 240,
+					"seconds": 8.00019836000001,
+					"gpu": {
+						"count": 22,
+						"median": 22.675456047058105,
+						"mean": 22.67545596036044
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.717440038919449,
+						"between passes": 0.0655365139245987,
+						"transparent": 12.517375946044922
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5583333333333
+					}
+				}
+			]
+		},
+		{
+			"session": "a8431afb6ebbcd01267953f02279348ddca5a756",
+			"form": "mixed",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "mixed",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.0482280065298057, 1.0395098048265927, 1.0307302308447701, 1.0396239012678612,
+				1.0388363635721685, 1.040141834310931, 1.026360663763448
+			],
+			"plain": [
+				1.0138345046805812, 0.9903766983511416, 1.0147358615249475, 1.003501975058461,
+				0.9675833345973203, 1.0108893238824925
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 109,
+					"frames": 240,
+					"seconds": 8.000789609,
+					"gpu": {
+						"count": 22,
+						"median": 21.495807647705078,
+						"mean": 21.650711232965644
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.16384000331163406,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 11.66540813446045,
+						"later passes": 6.258687883615494,
+						"between passes": 0.13107171282172203,
+						"opaque 1": 2.949120044708252
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000404179999999,
+					"gpu": {
+						"count": 22,
+						"median": 22.839296340942383,
+						"mean": 22.95249453457919
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.520831823348999,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.713983535766602,
+						"later passes": 6.55360022187233,
+						"between passes": 0.06553684547543526,
+						"opaque 1": 3.0146560668945312
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.6291666666667
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 148,
+					"frames": 240,
+					"seconds": 8.000603945999996,
+					"gpu": {
+						"count": 22,
+						"median": 22.08563232421875,
+						"mean": 22.14223150773482
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.16384000331163406,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 2.949120044708252,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.58636799454689,
+						"between passes": 0.09830425679683685,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 99,
+					"frames": 240,
+					"seconds": 8.000201054000005,
+					"gpu": {
+						"count": 22,
+						"median": 22.904831886291504,
+						"mean": 22.95845231142911
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.58291244506836,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.13107113912701607,
+						"opaque 1": 3.0146560668945312
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9416666666667
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 183,
+					"frames": 240,
+					"seconds": 8.000587500000009,
+					"gpu": {
+						"count": 21,
+						"median": 23.003135681152344,
+						"mean": 22.029458273024787
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 2.949120044708252,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.320768356323242,
+						"between passes": 0.1310717985033989,
+						"transparent": 12.222464084625244
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.3291666666667
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 110,
+					"frames": 240,
+					"seconds": 8.001078553999992,
+					"gpu": {
+						"count": 21,
+						"median": 21.692415237426758,
+						"mean": 22.868943259829567
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.131071999669075,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.517375946044922,
+						"later passes": 0.5242879986763,
+						"between passes": 0.1310722902417183,
+						"opaque 1": 3.0146560668945312
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.00068707,
+					"gpu": {
+						"count": 22,
+						"median": 22.34777545928955,
+						"mean": 22.344797134399414
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.16384000331163406,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.386303901672363,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.13107135146856308,
+						"opaque 1": 2.949120044708252
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 148,
+					"frames": 240,
+					"seconds": 8.000691758,
+					"gpu": {
+						"count": 22,
+						"median": 23.035903930664062,
+						"mean": 23.056756366382945
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque 1": 2.949120044708252,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.750207811594009,
+						"between passes": 0.13107262924313545,
+						"transparent": 12.779520034790039
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 99,
+					"frames": 241,
+					"seconds": 8.006754648999994,
+					"gpu": {
+						"count": 22,
+						"median": 21.88902473449707,
+						"mean": 22.011159550059926
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.124159812927246,
+						"later passes": 6.356992155313492,
+						"between passes": 0.13107208535075188,
+						"opaque 1": 2.949120044708252
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 653.01244813278
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000441133,
+					"gpu": {
+						"count": 22,
+						"median": 23.265280723571777,
+						"mean": 22.61289882659912
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0146560668945312,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.422528177499771,
+						"between passes": 0.13107099756598473,
+						"transparent": 11.993087768554688
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 160,
+					"frames": 240,
+					"seconds": 8.000266288999992,
+					"gpu": {
+						"count": 21,
+						"median": 20.578304290771484,
+						"mean": 21.523894900367374
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 11.796480178833008,
+						"later passes": 0.5242879986763,
+						"between passes": 0.1310722455382347,
+						"opaque 1": 2.8835840225219727
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000258085999986,
+					"gpu": {
+						"count": 21,
+						"median": 23.592960357666016,
+						"mean": 22.88454682486398
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0146560668945312,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.320768356323242,
+						"between passes": 0.13107188791036606,
+						"transparent": 12.419072151184082
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000255937999988,
+					"gpu": {
+						"count": 22,
+						"median": 22.872063636779785,
+						"mean": 22.478847937150434
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0146560668945312,
+						"opaque": 5.996544122695923,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.356992155313492,
+						"between passes": 0.13107122108340263,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 172,
+					"frames": 240,
+					"seconds": 8.000215547,
+					"gpu": {
+						"count": 22,
+						"median": 23.98617649078369,
+						"mean": 23.312942678278144
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.713983535766602,
+						"later passes": 6.61913600564003,
+						"between passes": 0.1310722604393959,
+						"opaque 1": 3.0146560668945312
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000229258000006,
+					"gpu": {
+						"count": 22,
+						"median": 23.724032402038574,
+						"mean": 22.9495156028054
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 2.949120044708252,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.7502080500125885,
+						"between passes": 0.13107146695256233,
+						"transparent": 12.976127624511719
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5625
+					}
+				}
+			]
+		},
+		{
+			"session": "02f756172b0446a90b7f4e53273e18aa19fcb756",
+			"form": "both",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "both",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.0213497324706993, 1.0338930415563077, 1.0260903203383112, 1.0341834729726493,
+				1.0323372774252004, 1.0381554718815431, 1.0306969997664022
+			],
+			"plain": [
+				0.9954526525741275, 0.9848744752936833, 1.023178991766484, 0.991088777612698,
+				0.9952561683508346, 0.985667146135465
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 116,
+					"frames": 237,
+					"seconds": 8.000990156,
+					"gpu": {
+						"count": 22,
+						"median": 22.97036838531494,
+						"mean": 22.740991852500223
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.520831882953644,
+						"between passes": 0.1310717910528183,
+						"transparent": 11.66540813446045
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 653.0210970464135
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000278633000002,
+					"gpu": {
+						"count": 22,
+						"median": 23.1014404296875,
+						"mean": 23.015051755038176
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.4518404006958,
+						"later passes": 6.58636799454689,
+						"between passes": 0.06553683057427406,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.6625
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 141,
+					"frames": 240,
+					"seconds": 8.000336953999998,
+					"gpu": {
+						"count": 22,
+						"median": 22.446080207824707,
+						"mean": 22.32692371715199
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.619135767221451,
+						"between passes": 0.13107094541192055,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 106,
+					"frames": 241,
+					"seconds": 8.003545507000002,
+					"gpu": {
+						"count": 21,
+						"median": 21.692415237426758,
+						"mean": 22.975048882620676
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.4518404006958,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107138127088547,
+						"opaque 1": 3.21126389503479
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.4522821576763
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000252305000002,
+					"gpu": {
+						"count": 21,
+						"median": 23.199743270874023,
+						"mean": 22.11683972676595
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.386303901672363,
+						"between passes": 0.13107218593358994,
+						"transparent": 12.222464084625244
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.3
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.001676289999988,
+					"gpu": {
+						"count": 22,
+						"median": 23.035903930664062,
+						"mean": 22.9346210306341
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.58636799454689,
+						"between passes": 0.1310722604393959,
+						"transparent": 12.386303901672363
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 157,
+					"frames": 240,
+					"seconds": 8.000233515999993,
+					"gpu": {
+						"count": 22,
+						"median": 22.544384002685547,
+						"mean": 22.586088614030317
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.779520034790039,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.1310720294713974,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 89,
+					"frames": 240,
+					"seconds": 8.000217420999993,
+					"gpu": {
+						"count": 22,
+						"median": 23.06867218017578,
+						"mean": 23.071650938554242
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.717440038919449,
+						"between passes": 0.13107183575630188,
+						"transparent": 12.64844799041748
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000203594000006,
+					"gpu": {
+						"count": 22,
+						"median": 22.08563232421875,
+						"mean": 22.03201163898815
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.058624267578125,
+						"later passes": 6.389759927988052,
+						"between passes": 0.09830374643206596,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 169,
+					"frames": 240,
+					"seconds": 8.000224843999996,
+					"gpu": {
+						"count": 21,
+						"median": 23.92064094543457,
+						"mean": 22.662973131452286
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.320768356323242,
+						"between passes": 0.06553705036640167,
+						"transparent": 11.960319995880127
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000262773999989,
+					"gpu": {
+						"count": 22,
+						"median": 22.347776412963867,
+						"mean": 21.874129555442117
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0813440084457397,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.324223905801773,
+						"between passes": 0.13107174634933472,
+						"transparent": 12.124159812927246
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 138,
+					"frames": 240,
+					"seconds": 8.000247967999982,
+					"gpu": {
+						"count": 22,
+						"median": 22.642687797546387,
+						"mean": 22.73503416234797
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.386303901672363,
+						"later passes": 6.422528177499771,
+						"between passes": 0.1310713328421116,
+						"opaque 1": 3.21126389503479
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000270625000004,
+					"gpu": {
+						"count": 22,
+						"median": 21.921792030334473,
+						"mean": 21.92477104880593
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0813440084457397,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.356992155313492,
+						"between passes": 0.13107160106301308,
+						"transparent": 11.927552223205566
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 105,
+					"frames": 240,
+					"seconds": 8.002931952999992,
+					"gpu": {
+						"count": 22,
+						"median": 23.1014404296875,
+						"mean": 22.952494447881524
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.58636799454689,
+						"between passes": 0.09830427542328835,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 109,
+					"frames": 240,
+					"seconds": 8.00042964799999,
+					"gpu": {
+						"count": 21,
+						"median": 21.43027114868164,
+						"mean": 22.613040651593888
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.713983535766602,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107126206159592,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5916666666667
+					}
+				}
+			]
+		},
+		{
+			"session": "32671eaa8835e2fc3dc76d2ce594ba26bc4d79d7",
+			"form": "mixed",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "mixed",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.0264213854728017, 1.044954533966658, 1.0394463710484954, 1.068493396173088,
+				1.0389031310023027, 1.0364491696651645, 1.042139935096639
+			],
+			"plain": [
+				0.9828349848743448, 0.9907770623437123, 1.010739016749943, 0.9995548336205645,
+				0.9855327863063265, 0.9769266692392294
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 99,
+					"frames": 234,
+					"seconds": 8.000627344,
+					"gpu": {
+						"count": 22,
+						"median": 21.95456027984619,
+						"mean": 23.053777608004484
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.2914561331272125,
+						"between passes": 0.13107150793075562,
+						"transparent": 12.058624267578125
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 253,
+					"frames": 240,
+					"seconds": 8.000311250000006,
+					"gpu": {
+						"count": 21,
+						"median": 24.11724853515625,
+						"mean": 23.202864601498558
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.58291244506836,
+						"between passes": 0.1310717612504959,
+						"transparent": 12.58291244506836
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5833333333334
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000340156000005,
+					"gpu": {
+						"count": 21,
+						"median": 20.971519470214844,
+						"mean": 22.157409395490372
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.255231857299805,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107114285230637,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000283867000006,
+					"gpu": {
+						"count": 22,
+						"median": 23.06867218017578,
+						"mean": 23.089524355801668
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.4518404006958,
+						"later passes": 6.68467178940773,
+						"between passes": 0.1310720108449459,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9416666666667
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000380938000003,
+					"gpu": {
+						"count": 22,
+						"median": 22.08563232421875,
+						"mean": 22.03499057076194
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.062080144882202,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.455295950174332,
+						"between passes": 0.13107138499617577,
+						"transparent": 12.124159812927246
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.375
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000599531,
+					"gpu": {
+						"count": 22,
+						"median": 23.134207725524902,
+						"mean": 23.053777434609152
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.4518404006958,
+						"later passes": 6.58636799454689,
+						"between passes": 0.1310722604393959,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.004509766000004,
+					"gpu": {
+						"count": 21,
+						"median": 21.364736557006836,
+						"mean": 22.32281003679548
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.386303901672363,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107114285230637,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.00086714799999,
+					"gpu": {
+						"count": 21,
+						"median": 24.70707130432129,
+						"mean": 23.752118610200426
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.976127624511719,
+						"between passes": 0.13107188045978546,
+						"transparent": 12.64844799041748
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 118,
+					"frames": 240,
+					"seconds": 8.000214062999992,
+					"gpu": {
+						"count": 22,
+						"median": 21.98732852935791,
+						"mean": 22.13627355748957
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.389759927988052,
+						"between passes": 0.13107134029269218,
+						"transparent": 12.058624267578125
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000236836000012,
+					"gpu": {
+						"count": 22,
+						"median": 22.708224296569824,
+						"mean": 22.910789489746094
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.255231857299805,
+						"later passes": 6.422528177499771,
+						"between passes": 0.13107110559940338,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000375858999993,
+					"gpu": {
+						"count": 22,
+						"median": 22.41331195831299,
+						"mean": 21.969454505226828
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.356992155313492,
+						"between passes": 0.13107109814882278,
+						"transparent": 11.73094367980957
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 166,
+					"frames": 240,
+					"seconds": 8.000220234000007,
+					"gpu": {
+						"count": 22,
+						"median": 23.92064094543457,
+						"mean": 23.0180306001143
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.422528177499771,
+						"between passes": 0.13107211142778397,
+						"transparent": 11.927552223205566
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 123,
+					"frames": 240,
+					"seconds": 8.000999687000004,
+					"gpu": {
+						"count": 21,
+						"median": 23.003135681152344,
+						"mean": 22.44764046441941
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.320768356323242,
+						"later passes": 0.5898240208625793,
+						"between passes": 0.13107134401798248,
+						"opaque 1": 3.11296010017395
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 107,
+					"frames": 240,
+					"seconds": 8.000236640999995,
+					"gpu": {
+						"count": 21,
+						"median": 24.576000213623047,
+						"mean": 24.19526717776344
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.713983535766602,
+						"between passes": 0.1310717836022377,
+						"transparent": 12.8122878074646
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000472891000012,
+					"gpu": {
+						"count": 22,
+						"median": 24.215551376342773,
+						"mean": 23.986175883900035
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.2767999172210693,
+						"opaque": 6.32422399520874,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.815744072198868,
+						"between passes": 0.13107185065746307,
+						"transparent": 13.69702434539795
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5166666666667
+					}
+				}
+			]
+		},
+		{
+			"session": "10b59f77e29654c6338c11a74f494c5f6a148276",
+			"form": "both",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "both",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.0455402853097278, 1.0378216039562627, 1.0413502514266109, 1.038976780399793,
+				1.0375396543051139, 1.0387352128264578, 1.0297849540637225
+			],
+			"plain": [
+				1.0150499809139724, 0.9825048989146881, 1.024751983804185, 0.9899112898011078,
+				0.9876696506421918, 0.9952670505016655
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000656718999998,
+					"gpu": {
+						"count": 22,
+						"median": 21.757951736450195,
+						"mean": 21.93668660250577
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 5.996544122695923,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 11.862015724182129,
+						"later passes": 6.324223905801773,
+						"between passes": 0.13107164204120636,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 200,
+					"frames": 241,
+					"seconds": 8.004009491999998,
+					"gpu": {
+						"count": 22,
+						"median": 23.134207725524902,
+						"mean": 23.116334568370473
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.68467178940773,
+						"between passes": 0.06553718075156212,
+						"transparent": 12.58291244506836
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 652.01244813278
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000490468000004,
+					"gpu": {
+						"count": 22,
+						"median": 22.34777545928955,
+						"mean": 22.282240000638094
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.58291244506836,
+						"later passes": 6.619135767221451,
+						"between passes": 0.1310715228319168,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 165,
+					"frames": 240,
+					"seconds": 8.000343632999996,
+					"gpu": {
+						"count": 22,
+						"median": 23.1014404296875,
+						"mean": 22.961430983109906
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.13107212260365486,
+						"transparent": 12.517375946044922
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9416666666667
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000557656999998,
+					"gpu": {
+						"count": 21,
+						"median": 20.709375381469727,
+						"mean": 21.967043104625883
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 11.993087768554688,
+						"later passes": 0.5242879986763,
+						"between passes": 0.06553679704666138,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.4708333333333
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000407773,
+					"gpu": {
+						"count": 21,
+						"median": 24.248319625854492,
+						"mean": 23.11860420590355
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.713983535766602,
+						"between passes": 0.13107209652662277,
+						"transparent": 12.779520034790039
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 115,
+					"frames": 240,
+					"seconds": 8.000201484999998,
+					"gpu": {
+						"count": 22,
+						"median": 22.41331195831299,
+						"mean": 22.434164220636543
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.06553667783737183,
+						"transparent": 12.713983535766602
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000307031000004,
+					"gpu": {
+						"count": 22,
+						"median": 22.97036838531494,
+						"mean": 22.98824154246937
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.42252779006958,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.58291244506836,
+						"later passes": 6.68467178940773,
+						"between passes": 0.13107198104262352,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 142,
+					"frames": 240,
+					"seconds": 8.00031085899999,
+					"gpu": {
+						"count": 22,
+						"median": 21.823488235473633,
+						"mean": 21.817530285228383
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.058624267578125,
+						"later passes": 6.389759927988052,
+						"between passes": 0.06553617492318153,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 105,
+					"frames": 240,
+					"seconds": 8.00260195299999,
+					"gpu": {
+						"count": 22,
+						"median": 22.544384002685547,
+						"mean": 22.547362847761676
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.422528177499771,
+						"between passes": 0.1310715563595295,
+						"transparent": 12.255231857299805
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000219257999998,
+					"gpu": {
+						"count": 21,
+						"median": 20.44723129272461,
+						"mean": 21.64560436067127
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 11.73094367980957,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107114285230637,
+						"opaque 1": 3.0146560668945312
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 154,
+					"frames": 240,
+					"seconds": 8.000246757999994,
+					"gpu": {
+						"count": 21,
+						"median": 23.724031448364258,
+						"mean": 22.675456001645042
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.320768356323242,
+						"between passes": 0.1310717761516571,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 92,
+					"frames": 240,
+					"seconds": 8.000247382000001,
+					"gpu": {
+						"count": 22,
+						"median": 21.85625648498535,
+						"mean": 22.014138221740723
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.389759927988052,
+						"between passes": 0.13107163086533546,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.00040781199999,
+					"gpu": {
+						"count": 22,
+						"median": 23.03590488433838,
+						"mean": 22.967389020052824
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.488063812255859,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.713983535766602,
+						"later passes": 6.58636799454689,
+						"between passes": 0.1310715340077877,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.4833333333333
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 166,
+					"frames": 240,
+					"seconds": 8.000240038999996,
+					"gpu": {
+						"count": 22,
+						"median": 22.675456047058105,
+						"mean": 22.592046650973234
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0813440084457397,
+						"opaque": 5.963776111602783,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.910592079162598,
+						"later passes": 6.750207811594009,
+						"between passes": 0.0655364952981472,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				}
+			]
+		},
+		{
+			"session": "3488c0dcffaf4ae532e79d225a0fbaeb01e1d532",
+			"form": "mixed",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "mixed",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				0.9732893614649574, 1.0391301341530699, 1.017072502053907, 1.0569742963015487,
+				1.0225165581039184, 1.027217118223522, 1.0220100438475757
+			],
+			"plain": [
+				0.9560661761499715, 0.9623335076306908, 1.0406171639793715, 0.9930775709949821,
+				0.9756953267315263, 0.9841550558623239
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 231,
+					"seconds": 8.000732891,
+					"gpu": {
+						"count": 21,
+						"median": 23.26527976989746,
+						"mean": 24.972336632864817
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 11.993087768554688,
+						"between passes": 0.06553609669208527,
+						"transparent": 11.927551746368408
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 653.0346320346321
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000242616999996,
+					"gpu": {
+						"count": 22,
+						"median": 23.134207725524902,
+						"mean": 23.06867183338512
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.517375946044922,
+						"later passes": 6.750207811594009,
+						"between passes": 0.13107183203101158,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5333333333333
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 172,
+					"frames": 240,
+					"seconds": 8.000201367,
+					"gpu": {
+						"count": 22,
+						"median": 22.31500816345215,
+						"mean": 22.431185375560414
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0813440084457397,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.06553642824292183,
+						"transparent": 12.386303901672363
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000606289000004,
+					"gpu": {
+						"count": 22,
+						"median": 23.003135681152344,
+						"mean": 23.059735124761406
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.586367845535278,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.517375946044922,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.13107145950198174,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9416666666667
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 120,
+					"frames": 240,
+					"seconds": 8.000263085999991,
+					"gpu": {
+						"count": 22,
+						"median": 22.05286407470703,
+						"mean": 21.951581261374734
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.422528177499771,
+						"between passes": 0.1310708411037922,
+						"transparent": 11.927552223205566
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.425
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.00027257799999,
+					"gpu": {
+						"count": 21,
+						"median": 21.692415237426758,
+						"mean": 22.95632453191848
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.517375946044922,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107185810804367,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 105,
+					"frames": 240,
+					"seconds": 8.00020839900001,
+					"gpu": {
+						"count": 21,
+						"median": 23.724031448364258,
+						"mean": 23.19038154965355
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.14572811126709,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.779520034790039,
+						"between passes": 0.06553657352924347,
+						"transparent": 12.550143718719482
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 109,
+					"frames": 240,
+					"seconds": 8.000207148000001,
+					"gpu": {
+						"count": 22,
+						"median": 24.51046371459961,
+						"mean": 24.209593859585848
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.21126389503479,
+						"opaque": 6.8485119342803955,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.7502080500125885,
+						"between passes": 0.13107146322727203,
+						"transparent": 13.369343757629395
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000337304,
+					"gpu": {
+						"count": 22,
+						"median": 22.642688751220703,
+						"mean": 22.618857036937367
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.124159812927246,
+						"later passes": 6.389759927988052,
+						"between passes": 0.13107230886816978,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 150,
+					"frames": 240,
+					"seconds": 8.000174453,
+					"gpu": {
+						"count": 22,
+						"median": 23.986175537109375,
+						"mean": 22.997178251093086
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 11.927552223205566,
+						"later passes": 6.455296188592911,
+						"between passes": 0.09830421581864357,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 97,
+					"frames": 240,
+					"seconds": 8.000146523999996,
+					"gpu": {
+						"count": 22,
+						"median": 22.937599182128906,
+						"mean": 22.362670291553844
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0813440084457397,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.3897601664066315,
+						"between passes": 0.13107093051075935,
+						"transparent": 11.796480178833008
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.00019312499999,
+					"gpu": {
+						"count": 21,
+						"median": 23.92064094543457,
+						"mean": 23.411955969674246
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.619135856628418,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.4518404006958,
+						"later passes": 0.5898240208625793,
+						"between passes": 0.13107095658779144,
+						"opaque 1": 3.21126389503479
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 161,
+					"frames": 240,
+					"seconds": 8.000274139999995,
+					"gpu": {
+						"count": 22,
+						"median": 23.527423858642578,
+						"mean": 23.220596486871894
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.094848155975342,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.4518404006958,
+						"later passes": 6.455296188592911,
+						"between passes": 0.09830407798290253,
+						"opaque 1": 3.14572811126709
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000186015000013,
+					"gpu": {
+						"count": 22,
+						"median": 24.37939167022705,
+						"mean": 24.55216867273504
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1796480417251587,
+						"opaque 1": 3.3423359394073486,
+						"opaque": 7.143424034118652,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.684672027826309,
+						"between passes": 0.131071787327528,
+						"transparent": 13.303808212280273
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000195428999985,
+					"gpu": {
+						"count": 22,
+						"median": 24.57599925994873,
+						"mean": 24.826228141784668
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1796480417251587,
+						"opaque": 6.553599834442139,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 13.69702434539795,
+						"later passes": 7.077888160943985,
+						"between passes": 0.13107208535075188,
+						"opaque 1": 3.3423359394073486
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				}
+			]
+		},
+		{
+			"session": "1e1d3e9cef6992505e117947af6529a04eb40386",
+			"form": "skip",
+			"appSha256": "7bdc24bbaafce48810345cc1c86b1339a8350556138bbbb9f25e00270d40a990",
+			"userAgent": "Mozilla/5.0 (Linux; Android 16; SM-S921B) null3D",
+			"drawn": {
+				"form": "skip",
+				"shaders": 107,
+				"reads": 509,
+				"pipelines": 33
+			},
+			"pairs": [
+				1.110930730182585, 1.101699302141816, 1.0985869942541586, 1.0832395179204624,
+				1.083377728966813, 1.0928460377838296, 1.0981908735839967
+			],
+			"plain": [
+				1.0204685484420215, 0.9765306116255394, 1.0275661758188788, 0.9843842690615712,
+				1.0105798805415227, 0.9732690041305623
+			],
+			"windows": [
+				{
+					"n": 0,
+					"second": false,
+					"swapped": 26,
+					"outside": 100,
+					"frames": 240,
+					"seconds": 8.001175039000001,
+					"gpu": {
+						"count": 22,
+						"median": 21.659647941589355,
+						"mean": 21.731141783974387
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.2914561331272125,
+						"between passes": 0.13107162341475487,
+						"transparent": 12.058624267578125
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 1,
+					"second": true,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000265038999999,
+					"gpu": {
+						"count": 22,
+						"median": 24.51046371459961,
+						"mean": 24.462801326404918
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.2767999172210693,
+						"opaque": 7.536640167236328,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.815743833780289,
+						"between passes": 0.13107211142778397,
+						"transparent": 13.041664123535156
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5875
+					}
+				},
+				{
+					"n": 2,
+					"second": false,
+					"swapped": 26,
+					"outside": 159,
+					"frames": 240,
+					"seconds": 8.000224061999994,
+					"gpu": {
+						"count": 22,
+						"median": 22.28223991394043,
+						"mean": 22.3090502132069
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"transparent": 12.320768356323242,
+						"later passes": 6.6519040167331696,
+						"between passes": 0.13107113167643547,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 775,
+						"mean": 651.5
+					}
+				},
+				{
+					"n": 3,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000520233999996,
+					"gpu": {
+						"count": 22,
+						"median": 24.37939167022705,
+						"mean": 24.40322312441739
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.2767999172210693,
+						"opaque": 7.602176189422607,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 6.782976061105728,
+						"between passes": 0.06553632393479347,
+						"transparent": 12.910592079162598
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.9416666666667
+					}
+				},
+				{
+					"n": 4,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000216367,
+					"gpu": {
+						"count": 21,
+						"median": 21.03705596923828,
+						"mean": 21.992009208315896
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.320768356323242,
+						"later passes": 0.5242879986763,
+						"between passes": 0.1310708299279213,
+						"opaque 1": 3.0801920890808105
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 652.3708333333333
+					}
+				},
+				{
+					"n": 5,
+					"second": true,
+					"swapped": 26,
+					"outside": 138,
+					"frames": 241,
+					"seconds": 8.003991444999992,
+					"gpu": {
+						"count": 21,
+						"median": 25.624576568603516,
+						"mean": 24.5666378566197
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.2767999172210693,
+						"opaque": 7.536640167236328,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 12.976127624511719,
+						"between passes": 0.13107093423604965,
+						"transparent": 12.64844799041748
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 653.01244813278
+					}
+				},
+				{
+					"n": 6,
+					"second": false,
+					"swapped": 26,
+					"outside": 228,
+					"frames": 240,
+					"seconds": 8.000741601000001,
+					"gpu": {
+						"count": 22,
+						"median": 23.1014404296875,
+						"mean": 22.732055403969504
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.71743980050087,
+						"between passes": 0.1310720480978489,
+						"transparent": 12.320768356323242
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 7,
+					"second": true,
+					"swapped": 26,
+					"outside": 106,
+					"frames": 240,
+					"seconds": 8.000265780999994,
+					"gpu": {
+						"count": 22,
+						"median": 24.37939167022705,
+						"mean": 24.364497531544078
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 7.536640167236328,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.779520034790039,
+						"later passes": 6.8485120832920074,
+						"between passes": 0.06553684175014496,
+						"opaque 1": 3.21126389503479
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 8,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.000239531,
+					"gpu": {
+						"count": 22,
+						"median": 23.13420867919922,
+						"mean": 22.252451029690828
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.389759927988052,
+						"between passes": 0.1310710348188877,
+						"transparent": 12.124159812927246
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 9,
+					"second": true,
+					"swapped": 26,
+					"outside": 151,
+					"frames": 240,
+					"seconds": 8.000362812999999,
+					"gpu": {
+						"count": 22,
+						"median": 24.838144302368164,
+						"mean": 24.230446555397727
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 7.602176189422607,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"transparent": 12.255231857299805,
+						"later passes": 6.6519037783145905,
+						"between passes": 0.13107114285230637,
+						"opaque 1": 3.2767999172210693
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 10,
+					"second": false,
+					"swapped": 26,
+					"outside": 168,
+					"frames": 240,
+					"seconds": 8.00025113200002,
+					"gpu": {
+						"count": 21,
+						"median": 22.937599182128906,
+						"mean": 22.478847957792738
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.0485759973526,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"later passes": 12.189696311950684,
+						"between passes": 0.13107161968946457,
+						"transparent": 12.255231857299805
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 11,
+					"second": true,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000223827999987,
+					"gpu": {
+						"count": 21,
+						"median": 25.29689598083496,
+						"mean": 24.432444890340168
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.131071999669075,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 7.602176189422607,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.255231857299805,
+						"later passes": 0.5242879986763,
+						"between passes": 0.13107188045978546,
+						"opaque 1": 3.2767999172210693
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 12,
+					"second": false,
+					"swapped": 26,
+					"outside": 174,
+					"frames": 240,
+					"seconds": 8.00029328099999,
+					"gpu": {
+						"count": 22,
+						"median": 23.101439476013184,
+						"mean": 22.234577439048074
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.16384000331163406,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0,
+						"later passes": 6.389759927988052,
+						"between passes": 0.131072498857975,
+						"transparent": 12.189696311950684
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 13,
+					"second": true,
+					"swapped": 26,
+					"outside": 172,
+					"frames": 240,
+					"seconds": 8.000727811999997,
+					"gpu": {
+						"count": 22,
+						"median": 24.936448097229004,
+						"mean": 24.954321427778765
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque": 7.536640167236328,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.0655359998345375,
+						"transparent": 12.713983535766602,
+						"later passes": 6.815744072198868,
+						"between passes": 0.13107161223888397,
+						"opaque 1": 3.2767999172210693
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 529,
+						"max": 776,
+						"mean": 652.5
+					}
+				},
+				{
+					"n": 14,
+					"second": false,
+					"swapped": 26,
+					"outside": 87,
+					"frames": 240,
+					"seconds": 8.000259335999989,
+					"gpu": {
+						"count": 22,
+						"median": 23.855104446411133,
+						"mean": 23.211659691550516
+					},
+					"passes": {
+						"copies": 0,
+						"compute": 0.19660800695419312,
+						"shadow cascade 0": 0.26214399933815,
+						"shadow cascade 1": 1.1141120195388794,
+						"opaque 1": 3.0801920890808105,
+						"opaque": 6.0293121337890625,
+						"transmission copy": 0.0655359998345375,
+						"particle depth copy": 0.03276799991726875,
+						"later passes": 6.7502080500125885,
+						"between passes": 0.1310710497200489,
+						"transparent": 12.84505558013916
+					},
+					"skippedDraws": 0,
+					"drawCalls": {
+						"min": 528,
+						"max": 776,
+						"mean": 651.5166666666667
+					}
+				}
+			]
+		}
+	]
+}

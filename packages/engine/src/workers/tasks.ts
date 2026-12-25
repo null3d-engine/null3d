@@ -5,6 +5,10 @@
 // output or the reason it failed. The engine's own tasks are imported by name below; an add-on's
 // task comes by the address of its module.
 
+import { appEnds } from '../host/services/app-end';
+import { now } from '../host/services/timers';
+import { createInstance } from '../host/services/wasm';
+import { resolveWorkerModule } from '../host/services/worker-wasm';
 import { TaskLoadError } from '../shared/task-load-error';
 import { moduleKey, TASK_WAKE } from '../shared/task-modules';
 
@@ -17,12 +21,15 @@ import { moduleKey, TASK_WAKE } from '../shared/task-modules';
  * function that read it, so the code that handles each frame's tasks would compile again after every
  * collection. V8 holds an array's hidden class for the life of the page.
  */
+/** A compiled WebAssembly module, or its bytes where a host cannot clone the module itself. */
+export type TaskWasmModule = WebAssembly.Module | ArrayBuffer;
+
 export type TaskRequest = [
 	id: number,
 	task: string,
 	input: unknown,
 	script: string | undefined,
-	modules: [string, WebAssembly.Module][] | undefined,
+	modules: [string, TaskWasmModule][] | undefined,
 ];
 
 /**
@@ -43,6 +50,20 @@ export type TaskAnswer =
 	| [id: number, output: undefined, stage: TaskStage, message: string];
 
 /**
+ * The WebAssembly helpers that the task worker gives a task, so a task script needs no engine
+ * import of its own.
+ *
+ * @category api/tasks
+ */
+export interface TaskHost {
+	/** Makes an instance of a compiled module synchronously. */
+	createInstance(
+		module: WebAssembly.Module,
+		imports?: Record<string, Record<string, unknown>>,
+	): WebAssembly.Instance;
+}
+
+/**
  * A task's module, which the worker imports at the address that the task names. The module keeps
  * its state between tasks, and the engine imports it once in each worker that runs the task.
  *
@@ -50,10 +71,14 @@ export type TaskAnswer =
  */
 export interface TaskModule {
 	/**
-	 * Runs the task on `input`, with the compiled modules the loader sent by name. Throws a
-	 * `TaskLoadError` when its code or WebAssembly cannot start.
+	 * Runs the task on `input`, with the compiled modules the loader sent by name and the worker's
+	 * WebAssembly helpers. Throws a `TaskLoadError` when its code or WebAssembly cannot start.
 	 */
-	run(input: unknown, wasm: (name: string) => WebAssembly.Module): TaskResult | Promise<TaskResult>;
+	run(
+		input: unknown,
+		wasm: (name: string) => WebAssembly.Module,
+		host: TaskHost,
+	): TaskResult | Promise<TaskResult>;
 }
 
 /**
@@ -95,6 +120,7 @@ export interface TaskServer {
  * until it has run every task that it was called for.
  */
 export function serveTasks(source: TaskSource, finished: () => void = () => {}): TaskServer {
+	const taskHost: TaskHost = { createInstance };
 	const modules = new Map<string, WebAssembly.Module>();
 	const loaded = new Map<string, Promise<TaskModule>>();
 	let waiters: (() => void)[] = [];
@@ -131,19 +157,25 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 		}
 		return module;
 	};
+	// When the app ends, the worker drops the engine's own tasks, so a task that packs a save need not
+	// wait behind them. They get no answer, because a game must not take their end for a failure.
+	const dropped = (script: string | undefined) => script === undefined && appEnds();
 	const run = async (request: TaskRequest) => {
 		const id = request[0];
 		const script = request[3];
 		const added = request[4];
-		if (added) for (const [key, module] of added) modules.set(key, module);
 		let stage: TaskStage = 'load';
 		try {
+			if (added)
+				for (const [key, module] of added) modules.set(key, await resolveWorkerModule(module));
 			const task = await load(request[1], script);
+			if (dropped(script)) return;
 			stage = 'run';
-			const started = performance.now();
-			const { output, transfer = [] } = await task.run(request[2], wasmOf(script));
-			source.postMessage([id, output, performance.now() - started], transfer);
+			const started = now();
+			const { output, transfer = [] } = await task.run(request[2], wasmOf(script), taskHost);
+			source.postMessage([id, output, now() - started], transfer);
 		} catch (error) {
+			if (dropped(script)) return;
 			const message = error instanceof Error ? error.message : String(error);
 			if (error instanceof Error && error.name === 'TaskLoadError') stage = 'load';
 			source.postMessage([id, undefined, stage, message], []);

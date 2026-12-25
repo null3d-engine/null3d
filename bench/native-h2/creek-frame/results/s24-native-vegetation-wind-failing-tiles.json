@@ -1,0 +1,296 @@
+{
+	"demo": "vegetation-wind",
+	"reference": "pixel9-native-vegetation-wind.png",
+	"picture": "s24-native-vegetation-wind.png",
+	"limits": "limits-galaxy-s24-addon-vegetation-wind.json",
+	"whole": {
+		"left": 0,
+		"top": 0,
+		"share": 0.0006172839506172839,
+		"mean": 0.4258622685185185
+	},
+	"totalTiles": 510,
+	"failingCount": 28,
+	"failing": [
+		{
+			"left": 448,
+			"top": 224,
+			"share": 0.015625,
+			"mean": 2.5927734375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 576,
+			"top": 128,
+			"share": 0.01171875,
+			"mean": 1.7900390625,
+			"limitShare": 0.01025390625,
+			"limitMean": 1.9599609375,
+			"overShare": true,
+			"overMean": false
+		},
+		{
+			"left": 800,
+			"top": 128,
+			"share": 0.005859375,
+			"mean": 1.7509765625,
+			"limitShare": 0.01,
+			"limitMean": 1.68896484375,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 256,
+			"share": 0.001953125,
+			"mean": 1.5400390625,
+			"limitShare": 0.01,
+			"limitMean": 1.35205078125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 832,
+			"top": 288,
+			"share": 0.0009765625,
+			"mean": 1.2919921875,
+			"limitShare": 0.01,
+			"limitMean": 1.26123046875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 256,
+			"top": 448,
+			"share": 0,
+			"mean": 1.296875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 288,
+			"top": 448,
+			"share": 0,
+			"mean": 1.291015625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 448,
+			"share": 0,
+			"mean": 1.2900390625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 800,
+			"top": 448,
+			"share": 0,
+			"mean": 1.2861328125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 448,
+			"share": 0,
+			"mean": 1.2607421875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 832,
+			"top": 448,
+			"share": 0,
+			"mean": 1.255859375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 768,
+			"top": 448,
+			"share": 0,
+			"mean": 1.25390625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 928,
+			"top": 448,
+			"share": 0,
+			"mean": 1.2373046875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 0,
+			"top": 480,
+			"share": 0,
+			"mean": 1.2265625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 448,
+			"share": 0,
+			"mean": 1.2216796875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 864,
+			"top": 448,
+			"share": 0,
+			"mean": 1.203125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 320,
+			"share": 0,
+			"mean": 1.1875,
+			"limitShare": 0.01,
+			"limitMean": 1.1396484375,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 896,
+			"top": 448,
+			"share": 0,
+			"mean": 1.1806640625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 32,
+			"top": 480,
+			"share": 0,
+			"mean": 1.1650390625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 448,
+			"share": 0,
+			"mean": 1.1298828125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 448,
+			"share": 0,
+			"mean": 1.109375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 192,
+			"top": 448,
+			"share": 0,
+			"mean": 1.095703125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 448,
+			"share": 0,
+			"mean": 1.0751953125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 448,
+			"share": 0,
+			"mean": 1.0595703125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 448,
+			"share": 0,
+			"mean": 1.05078125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 448,
+			"share": 0,
+			"mean": 1.0283203125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 64,
+			"top": 480,
+			"share": 0,
+			"mean": 1.0263671875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 448,
+			"share": 0,
+			"mean": 1.0166015625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		}
+	]
+}

@@ -6,6 +6,21 @@
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { isNativeHost } from '../host/native-hooks.ts';
+import {
+	createProbeCanvas,
+	offscreenCanvasAvailable,
+	transferControlToOffscreenAvailable,
+} from '../host/services/canvas2d';
+import {
+	crossOriginIsolated,
+	devicePixelRatio,
+	hardwareConcurrency,
+} from '../host/services/device';
+import { webgpu } from '../host/services/gpu';
+import { probeDeviceOnPage } from '../host/services/gpu-probe';
+import { probeWorker as createProbeWorker } from '../host/services/probe-thread';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
@@ -258,7 +273,7 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 		sceneColorRounding: null,
 		adapterInfo: null,
 	};
-	const gpu = globalThis.navigator?.gpu;
+	const gpu = webgpu();
 	if (!gpu) return empty;
 	try {
 		const adapter = await gpu.requestAdapter({ featureLevel: 'compatibility', powerPreference });
@@ -507,10 +522,7 @@ function probeWebGL2(powerPreference?: PowerPreference, multiDraw = true): WebGL
 		renderer: null,
 	};
 	try {
-		const canvas =
-			typeof OffscreenCanvas === 'function'
-				? new OffscreenCanvas(1, 1)
-				: document.createElement('canvas');
+		const canvas = createProbeCanvas();
 		const gl = canvas.getContext('webgl2', { powerPreference }) as WebGL2RenderingContext | null;
 		if (!gl) return empty;
 		const extensions: Record<string, boolean> = {};
@@ -567,6 +579,11 @@ export async function probeWorker(
 	timeoutsMs: readonly number[] = WORKER_PROBE_TIMEOUTS_MS,
 	powerPreference?: PowerPreference,
 ): Promise<WorkerProbe | WorkerProbeFailure> {
+	if (isNativeHost())
+		return {
+			failure: 'failed-to-start',
+			error: 'the native host runs the engine on its page thread',
+		};
 	for (const timeoutMs of timeoutsMs) {
 		const result = await probeWorkerOnce(timeoutMs, powerPreference);
 		if (!('failure' in result) || result.failure !== 'no-answer') return result;
@@ -627,11 +644,7 @@ function probeWorkerOnce(
 		let worker: Worker;
 		try {
 			worker = spawnWorker(
-				() =>
-					new Worker(new URL('../workers/probe-worker.ts', import.meta.url), {
-						type: 'module',
-						name: 'null3d-probe',
-					}),
+				() => createProbeWorker(),
 				(code, message) => new EngineError(code, message),
 			);
 		} catch (e) {
@@ -681,33 +694,34 @@ export async function probeCapabilities(
 	const pending = Promise.all([
 		probeWebGPU(powerPreference),
 		pageWorkerProbe(WORKER_PROBE_TIMEOUTS_MS, powerPreference),
+		probeDeviceOnPage(powerPreference),
 	]);
 	// The WebGL2 test blocks this thread, so it runs while the adapter request and the probe worker
 	// are under way.
 	const webgl2 = probeWebGL2(powerPreference, multiDraw);
-	const [webgpu, worker] = await pending;
+	const [webgpu, worker, pageDevice] = await pending;
 	// The probe worker measures the draw paths on a device of its own, which the render worker's
 	// device answers the same way for the browser and the driver.
 	const probed = 'directDraws' in worker && webgpu.available;
 	const directDraws = probed && worker.directDraws;
 	const drawPath: DrawPathReason = probed ? worker.drawPath : 'no-probe';
+	// A host with no probe worker, such as the native host, measures the device on this thread.
+	const device = 'sceneColorRounding' in worker ? worker : pageDevice;
 	return {
-		crossOriginIsolated: globalThis.crossOriginIsolated === true,
+		crossOriginIsolated: crossOriginIsolated(),
 		sharedArrayBuffer: typeof SharedArrayBuffer === 'function',
 		atomicsWaitAsync: typeof Atomics.waitAsync === 'function',
-		hardwareConcurrency: navigator.hardwareConcurrency ?? 1,
-		devicePixelRatio: globalThis.devicePixelRatio ?? 1,
+		hardwareConcurrency: hardwareConcurrency(),
+		devicePixelRatio: devicePixelRatio(),
 		...hints,
-		offscreenCanvas: typeof OffscreenCanvas === 'function',
-		transferControlToOffscreen:
-			typeof HTMLCanvasElement === 'function' &&
-			'transferControlToOffscreen' in HTMLCanvasElement.prototype,
+		offscreenCanvas: offscreenCanvasAvailable(),
+		transferControlToOffscreen: transferControlToOffscreenAvailable(),
 		webgpu: {
 			...webgpu,
-			transientAttachments: probed && worker.transientAttachments,
+			transientAttachments: webgpu.available && (device?.transientAttachments ?? false),
 			directDraws,
 			drawPath,
-			sceneColorRounding: 'sceneColorRounding' in worker ? worker.sceneColorRounding : null,
+			sceneColorRounding: device?.sceneColorRounding ?? null,
 		},
 		webgl2,
 		worker,

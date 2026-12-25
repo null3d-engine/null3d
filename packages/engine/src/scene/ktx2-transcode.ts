@@ -15,6 +15,7 @@
 // Content-Security-Policy lets it run.
 
 import BASIS, { type BasisModule } from '../../vendor/basis/basis_transcoder.mjs';
+import { instantiate } from '../host/services/wasm';
 import { TaskLoadError } from '../shared/task-load-error';
 import type { TaskResult } from '../workers/tasks';
 import { ktx2TooLarge, readKtx2Header, targetOfTranscoder, transcodedBytes } from './ktx2-file';
@@ -47,10 +48,7 @@ function start(module: WebAssembly.Module): Promise<BasisModule> {
 		const basis = await Promise.race([
 			BASIS({
 				instantiateWasm(imports, receive) {
-					WebAssembly.instantiate(module, imports).then(
-						(instance) => receive(instance, module),
-						fail,
-					);
+					instantiate(module, imports).then((instance) => receive(instance, module), fail);
 					return {};
 				},
 			}),

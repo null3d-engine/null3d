@@ -15,7 +15,7 @@ Two things decide the answer:
 | The engine | The oldest browser, and the GPU path on each device | [Minimum browsers](../concepts/backends.md#minimum-browsers), [GPU tiers](../concepts/backends.md), [Tested devices](../concepts/tested-devices.md) |
 | Your game | How much memory it needs, and how fast it runs | Your own runs on real devices |
 
-null3D supports [devices first sold in the last five years](../concepts/backends.md#the-age-of-devices). That is the start of your list, and your own game can need more. A device in [Tested devices](../concepts/tested-devices.md) passes the engine's tests, which are small scenes. It says nothing about the memory or the speed of your game.
+null3D supports [devices first sold in the last five years](../concepts/backends.md#the-age-of-devices). That is the start of your list, and your own game can need more. A device in [Tested devices](../concepts/tested-devices.md) has passed the engine's tests on the paths shown, which are small scenes. It says nothing about the memory or the speed of your game.
 
 ## Pick a few devices to test
 
@@ -122,7 +122,7 @@ try {
 
 | Code | Meaning | What the player can do |
 | --- | --- | --- |
-| [E1301](../errors/E1301.md) | The browser has no GPU path that the engine can use | Turn on hardware acceleration, or use another browser |
+| [E1301](../errors/E1301.md) | The browser has no usable graphics device: no usable WebGPU adapter and no WebGL2 | Turn on hardware acceleration, or use another browser |
 | [E1303](../errors/E1303.md) | The browser is too old | Update the browser |
 | [E1306](../errors/E1306.md) | Safari's engine is older than version 18 | Update macOS, iOS or iPadOS |
 
@@ -145,6 +145,13 @@ Use the memory rule for a game that closes on small phones. Google advises the s
 4. Look at the list of devices that the rule shuts out before you save it.
 
 For example, the system closes your app for low memory on phones with 4 GB, and the app works on phones with 6 GB. Both ran at the same level and with the same versions. Write such a rule only when the small phone also closes at the Low level. The rule is then "below 4,800 MB". When a phone with less memory works and one with more does not, memory is not the cause. Do not write a memory rule then.
+
+A phone that has enough memory can still be too weak for your game. The engine reports that the scene is too heavy, and a null3D Android app shows a text that says the device is not powerful enough. To mark such a phone as not supported, use the device catalogue in the Play Console:
+
+- A rule on the system on chip (SoC) excludes every phone with that chip. It also covers phones that come out later with the same chip.
+- A manual exclusion names one model, and covers every variant of the app.
+
+Google Play has no rule for a GPU alone. Exclusions override the manifest: a phone that the manifest allows still gets no app. They also do not apply to internal testers.
 
 Some more facts for your decision:
 
@@ -171,6 +178,8 @@ Three of these values stand for the speed of a device ([Apple's table](https://d
 | `ipad-minimum-performance-m1` | iPad Air 5th generation and later, iPad Pro 11-inch 3rd generation and later, iPad Pro 12.9-inch 5th generation and later, iPad Pro 13-inch, and the iPad mini with the A17 Pro |
 
 Decide this before the first release. Apple writes: "For app updates, you can only maintain or relax capability requirements." You can drop a requirement later, but never add one.
+
+There is no key for one model or one GPU. A game that is too heavy on older chips uses a performance value from the table above: pick the lowest value that your own runs show holds the game.
 
 ## Let the player choose the quality
 

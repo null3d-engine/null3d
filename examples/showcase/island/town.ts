@@ -13,6 +13,7 @@ import {
 	type SketchContext,
 	type Texture,
 } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
@@ -3724,7 +3725,7 @@ async function settleLandmarks(
 	let failure: unknown;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
 	const missed = (what: string, error: unknown): undefined => {
-		console.warn(`island: ${what}`, error);
+		log('warn', `island: ${what}`, error);
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.

@@ -6,6 +6,8 @@
 import { DEV } from '../errors/checks';
 import type { CoreErrors } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
+import { coreFiles } from '../host/services/assets';
+import { importCoreGlue, installedCoreMemory } from '../host/services/engine-core';
 import { CORE_SOURCES } from './core-sources';
 import type { GpuPath } from './tier';
 
@@ -1883,21 +1885,7 @@ export interface CoreFiles {
  * import or the download of one.
  */
 export function coreUrls(build: Build): CoreFiles {
-	return build === 'threaded'
-		? {
-				glue: new URL('../../dist/wasm/threaded/null3d.js', import.meta.url),
-				wasm: {
-					webgpu: new URL('../../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url),
-					webgl2: new URL('../../dist/wasm/threaded/null3d_bg-webgl2.wasm', import.meta.url),
-				},
-			}
-		: {
-				glue: new URL('../../dist/wasm/single/null3d.js', import.meta.url),
-				wasm: {
-					webgpu: new URL('../../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url),
-					webgl2: new URL('../../dist/wasm/single/null3d_bg-webgl2.wasm', import.meta.url),
-				},
-			};
+	return coreFiles[build];
 }
 
 /** A generated module as it loads, before the checks: the build writes in its sources' stamp. */
@@ -1912,6 +1900,7 @@ export function glueMismatch(
 	build: Build,
 	glue: LoadedGlue,
 	sources: readonly string[] | undefined,
+	native = false,
 ): EngineError | undefined {
 	if (
 		sources !== undefined &&
@@ -1921,7 +1910,10 @@ export function glueMismatch(
 			'E1402',
 			`the ${build} engine core was built from other Rust sources than this checkout holds.`,
 		);
-	const missing = REQUIRED_FUNCTIONS.filter((name) => typeof glue[name] !== 'function');
+	const required = native
+		? REQUIRED_FUNCTIONS.filter((name) => name !== 'initSync')
+		: REQUIRED_FUNCTIONS;
+	const missing = required.filter((name) => typeof glue[name] !== 'function');
 	if (missing.length > 0)
 		return new EngineError('E1402', `the ${build} engine core lacks ${missing.join(', ')}.`);
 	return undefined;
@@ -1935,9 +1927,11 @@ export function glueMismatch(
  * check and its list of names.
  */
 export async function loadGlue(build: Build): Promise<CoreGlue> {
-	const glue = (await import(/* @vite-ignore */ coreUrls(build).glue.href)) as LoadedGlue;
+	const glue = (await importCoreGlue(build, coreUrls(build).glue)) as LoadedGlue;
 	if (DEV) {
-		const mismatch = glueMismatch(build, glue, CORE_SOURCES);
+		// A core that the host installed was built into the app, and it has started already.
+		const installed = installedCoreMemory(build) !== undefined;
+		const mismatch = glueMismatch(build, glue, installed ? undefined : CORE_SOURCES, installed);
 		if (mismatch) throw mismatch;
 	}
 	return glue as CoreGlue;
@@ -1960,18 +1954,28 @@ let keptPath: GpuPath | undefined;
  */
 export async function startCore(
 	build: Build,
-	module: WebAssembly.Module,
+	module: WebAssembly.Module | undefined,
 	memory?: WebAssembly.Memory,
 	step?: (name: string) => void,
 	path?: GpuPath,
 ): Promise<StartedCore> {
 	const glue = await loadGlue(build);
 	step?.('glue loaded');
+	const installed = installedCoreMemory(build);
+	if (installed) {
+		step?.('core started');
+		return { glue, memory: installed };
+	}
 	if (build === 'single') {
 		if (keptPath !== path) glue.releaseInstance();
 		keptPath = path;
 	}
-	const exports = glue.initSync(
+	const initSync = glue.initSync;
+	if (typeof initSync !== 'function')
+		throw new EngineError('E1402', `the ${build} engine core lacks initSync.`);
+	if (module === undefined)
+		throw new EngineError('E1402', `the ${build} engine core needs a WebAssembly module.`);
+	const exports = initSync(
 		build === 'threaded' ? { module, memory, thread_stack_size: THREAD_STACK_BYTES } : { module },
 	);
 	step?.('core started');

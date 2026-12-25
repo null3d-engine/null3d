@@ -1,0 +1,244 @@
+{
+	"generatedAt": "2026-12-18T10:41:37.640Z",
+	"build": "creek-galaxys25-live",
+	"demo": "creek",
+	"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://cccf02d050fa751f1616c681f9b334d48fd53ae4",
+		"source": "uploaded"
+	},
+	"device": {
+		"key": "galaxys25",
+		"device": "Samsung Galaxy S25",
+		"os": "Android 17.0"
+	},
+	"sessionId": "7ac9a0c5a95640312bce79c31f817e97a745db99",
+	"session": "https://app-automate.browserstack.com/builds/c39d6094454cf64ea294526f43e3580ecaeaf405/sessions/7ac9a0c5a95640312bce79c31f817e97a745db99",
+	"intentArguments": "--ez capture true",
+	"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
+	"native": {
+		"picture": "bench/native-h2/creek-frame/results/galaxys25-native-creek.png",
+		"pngSha256": "57bb25ae6b1159332a2c5058f33e1466845e8fb062e1e6ada33c9c8101dab202",
+		"rgbaSha256": "26bd6abfa42a10a25b96229b296889293d73f04cd945da5127a2f5452a992dc1",
+		"colors": 81033,
+		"holdFrame": 61,
+		"holdTime": 1,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentBefore": {
+			"frames": 0,
+			"surfacePresents": 0,
+			"surfacePresentFailures": 0
+		},
+		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": 1,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": true
+		},
+		"capabilities": {
+			"tier": "webgpu",
+			"sceneColorRounding": "toward-zero",
+			"threaded": false,
+			"features": [
+				"atomic-vec2u-min-max",
+				"bgra8unorm-storage",
+				"clip-distances",
+				"core-features-and-limits",
+				"depth-clip-control",
+				"depth32float-stencil8",
+				"dual-source-blending",
+				"float32-blendable",
+				"float32-filterable",
+				"indirect-first-instance",
+				"primitive-index",
+				"rg11b10ufloat-renderable",
+				"shader-f16",
+				"subgroup-size-control",
+				"subgroups",
+				"texture-component-swizzle",
+				"texture-compression-astc",
+				"texture-compression-astc-sliced-3d",
+				"texture-compression-bc",
+				"texture-compression-bc-sliced-3d",
+				"texture-compression-etc2",
+				"texture-compression-unaligned",
+				"texture-formats-tier1",
+				"texture-formats-tier2",
+				"timestamp-query"
+			],
+			"limits": {
+				"maxBindGroups": 4,
+				"maxBindGroupsPlusVertexBuffers": 24,
+				"maxBindingsPerBindGroup": 1000,
+				"maxBufferSize": 4294897663,
+				"maxColorAttachmentBytesPerSample": 256,
+				"maxColorAttachments": 8,
+				"maxComputeInvocationsPerWorkgroup": 1024,
+				"maxComputeWorkgroupSizeX": 1024,
+				"maxComputeWorkgroupSizeY": 1024,
+				"maxComputeWorkgroupSizeZ": 1024,
+				"maxComputeWorkgroupStorageSize": 32768,
+				"maxComputeWorkgroupsPerDimension": 65535,
+				"maxDynamicStorageBuffersPerPipelineLayout": 16,
+				"maxDynamicUniformBuffersPerPipelineLayout": 16,
+				"maxInterStageShaderVariables": 26,
+				"maxSampledTexturesPerShaderStage": 48,
+				"maxSamplersPerShaderStage": 16,
+				"maxStorageBufferBindingSize": 2147483644,
+				"maxStorageBuffersPerShaderStage": 16,
+				"maxStorageBuffersInVertexStage": 16,
+				"maxStorageBuffersInFragmentStage": 16,
+				"maxStorageTexturesPerShaderStage": 8,
+				"maxStorageTexturesInVertexStage": 8,
+				"maxStorageTexturesInFragmentStage": 8,
+				"maxTextureArrayLayers": 2048,
+				"maxTextureDimension1D": 16384,
+				"maxTextureDimension2D": 16384,
+				"maxTextureDimension3D": 2048,
+				"maxUniformBufferBindingSize": 65536,
+				"maxUniformBuffersPerShaderStage": 12,
+				"maxVertexAttributes": 30,
+				"maxVertexBufferArrayStride": 2048,
+				"maxVertexBuffers": 8,
+				"minStorageBufferOffsetAlignment": 64,
+				"minUniformBufferOffsetAlignment": 256,
+				"maxImmediateSize": 64
+			},
+			"hdr": true,
+			"halfPrecision": false,
+			"maxInstances": 8388480,
+			"maxMaterials": 1024,
+			"maxCanvasSize": 8192,
+			"depth": "reversed",
+			"directDraws": false,
+			"drawPath": "no-probe"
+		},
+		"method": "PixelCopy SurfaceView",
+		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+		"pullPath": "/sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+		"log": "bench/native-h2/creek-frame/results/galaxys25-native-creek-log.txt"
+	},
+	"reference": {
+		"picture": "bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png",
+		"pngSha256": "6083f968929d6f7c11a75b89bf5a26ea869fa4e70072c123c9da343b7404358a",
+		"json": "bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png.json",
+		"commit": "c55e137a3df26c670279003ae3018b00d1f95b13",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"query": "demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off",
+		"hold": 1,
+		"held": {
+			"ok": true,
+			"ready": true,
+			"error": null,
+			"time": 1,
+			"frame": 61,
+			"tier": "webgpu",
+			"directDraws": false,
+			"width": 960,
+			"height": 540
+		},
+		"classCheck": {
+			"method": "same-session canvas vs __null3dHold read-back",
+			"passed": true,
+			"classification": "screen (identical canvas and read-back; saved evidence not read-back)",
+			"canvasVsReadBack": {
+				"differPercent": 0,
+				"mean": 0,
+				"max": 0
+			},
+			"basis": "saved evidence",
+			"savedEvidence": {
+				"method": "saved evidence: cross-GPU read-back delta check on the record pair",
+				"pair": {
+					"screen": {
+						"path": "target/native-h2/creek-frame/creek/reference.png",
+						"sha256": "77029e0fec6c366980cee08d200f767451e02592ca0f8d2dbcef3bdcbba2087a",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"readBack": {
+						"path": "target/native-h2/creek-frame/creek/read-back.png",
+						"sha256": "54d80a76533aae5212fe0532d5444deb4b36edaa8adbde42c2aec3b8b8abbd94",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					}
+				},
+				"screenVsReadBack": {
+					"differPercent": 7.372878086419753,
+					"mean": 0.08047260802469136,
+					"max": 38
+				},
+				"passed": true,
+				"matched": false,
+				"classification": "not read-back",
+				"correlation": 0.03125182513211826,
+				"candidateToScreen": {
+					"differPercent": 35.898341049382715,
+					"mean": 0.325190329218107,
+					"max": 164
+				},
+				"candidateToReadBack": {
+					"differPercent": 37.83410493827161,
+					"mean": 0.3735127314814815,
+					"max": 164
+				}
+			}
+		},
+		"variation": {
+			"description": "mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+			"differPercent": 0,
+			"mean": 0,
+			"max": 0,
+			"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+			"passed": true
+		}
+	},
+	"test": {
+		"preset": "low",
+		"holdSeconds": 1,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"governor": false,
+		"nativeAddress": "https://appassets.androidplatform.net/sketch.js",
+		"limits": {
+			"threshold": 0.1,
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"blankPictures": "refused"
+		}
+	}
+}

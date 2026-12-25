@@ -1,0 +1,2883 @@
+{
+	"label": "pages-4k",
+	"device": {
+		"fingerprint": "google/sdk_gphone64_arm64/emu64a:16/BE2A.250530.026.D1/13818094:user/release-keys",
+		"api": "36",
+		"abi": "arm64-v8a",
+		"pageSize": 4096
+	},
+	"compatibility": {
+		"dev.null3d.h2bench.es2017.r294992": "0",
+		"dev.null3d.h2bench.es2017.jsc2026004": "0",
+		"dev.null3d.h2bench.es2017.bunwebkit": "0",
+		"dev.null3d.h2bench.es2017.webkit2545": "0"
+	},
+	"libraries": {
+		"r294992": "1dacd0e27510e744900ed3613d2145f5c6044eed3aa63319cd65b9d0c3f1ee59",
+		"jsc2026004": "e29f4fea1e46d14b479029c62248036b2455ab41495a51bc5b9b79ee2412b589",
+		"bunwebkit": "d2034ca19887a91357ba8508ef6bef95903fb0a6e58739265697447cbe2b8b04",
+		"webkit2545": "f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862"
+	},
+	"runs": [
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 7.607,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.459,
+					"nativeHook": 0.943,
+					"nativeObjects": 2.142,
+					"nativePacked": 2.594
+				},
+				"p95Ms": {
+					"js": 1.725,
+					"nativeHook": 1.27,
+					"nativeObjects": 3.117,
+					"nativePacked": 3.293
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 7.318,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 1.156,
+					"nativeHook": 1.491,
+					"nativeObjects": 3.094,
+					"nativePacked": 7.622
+				},
+				"p95Ms": {
+					"js": 3.175,
+					"nativeHook": 2.016,
+					"nativeObjects": 3.603,
+					"nativePacked": 11.245
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 7.405,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.23,
+					"nativeHook": 0.373,
+					"nativeObjects": 1.438,
+					"nativePacked": 1.127
+				},
+				"p95Ms": {
+					"js": 0.837,
+					"nativeHook": 0.92,
+					"nativeObjects": 1.92,
+					"nativePacked": 1.816
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 7.292,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.638,
+					"nativeHook": 0.922,
+					"nativeObjects": 2.271,
+					"nativePacked": 4.881
+				},
+				"p95Ms": {
+					"js": 2.507,
+					"nativeHook": 1.195,
+					"nativeObjects": 3.401,
+					"nativePacked": 7.68
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 6.398,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.066,
+					"nativeHook": 0.431,
+					"nativeObjects": 1.015,
+					"nativePacked": 0.4
+				},
+				"p95Ms": {
+					"js": 0.379,
+					"nativeHook": 0.948,
+					"nativeObjects": 1.27,
+					"nativePacked": 0.554
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 5.965,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.542,
+					"nativeHook": 1.013,
+					"nativeObjects": 2.151,
+					"nativePacked": 3.655
+				},
+				"p95Ms": {
+					"js": 2.265,
+					"nativeHook": 1.247,
+					"nativeObjects": 2.797,
+					"nativePacked": 5.657
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 6.05,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.04,
+					"nativeHook": 0.494,
+					"nativeObjects": 0.699,
+					"nativePacked": 0.456
+				},
+				"p95Ms": {
+					"js": 0.293,
+					"nativeHook": 1.259,
+					"nativeObjects": 0.938,
+					"nativePacked": 0.68
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 5.886,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.655,
+					"nativeHook": 0.716,
+					"nativeObjects": 1.559,
+					"nativePacked": 3.351
+				},
+				"p95Ms": {
+					"js": 2.624,
+					"nativeHook": 0.828,
+					"nativeObjects": 1.974,
+					"nativePacked": 4.82
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": true,
+			"load": 6.694,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 1.154,
+					"ts-faithful": 1.131,
+					"ts-faithful-replay": 1.127
+				},
+				"p95Ms": {
+					"ts": 3.069,
+					"ts-faithful": 1.385,
+					"ts-faithful-replay": 1.217
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": false,
+			"load": 5.875,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 4.439,
+					"ts-faithful": 5.453,
+					"ts-faithful-replay": 5.51
+				},
+				"p95Ms": {
+					"ts": 4.659,
+					"ts-faithful": 5.64,
+					"ts-faithful-replay": 5.778
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 4.406,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.791,
+					"ts-faithful": 0.843,
+					"ts-faithful-replay": 0.861
+				},
+				"p95Ms": {
+					"ts": 2.135,
+					"ts-faithful": 0.897,
+					"ts-faithful-replay": 0.975
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 5.166,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.43,
+					"ts-faithful": 3.121,
+					"ts-faithful-replay": 3.054
+				},
+				"p95Ms": {
+					"ts": 2.73,
+					"ts-faithful": 3.239,
+					"ts-faithful-replay": 3.249
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 4.639,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 0.366,
+					"ts-faithful": 0.171,
+					"ts-faithful-replay": 0.168
+				},
+				"p95Ms": {
+					"ts": 1.05,
+					"ts-faithful": 0.247,
+					"ts-faithful-replay": 0.209
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 4.908,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 2.674,
+					"ts-faithful": 3.381,
+					"ts-faithful-replay": 3.263
+				},
+				"p95Ms": {
+					"ts": 3.086,
+					"ts-faithful": 3.501,
+					"ts-faithful-replay": 3.497
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.354,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.337,
+					"ts-faithful": 0.17,
+					"ts-faithful-replay": 0.169
+				},
+				"p95Ms": {
+					"ts": 1.003,
+					"ts-faithful": 0.283,
+					"ts-faithful-replay": 0.226
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.405,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.613,
+					"ts-faithful": 3.252,
+					"ts-faithful-replay": 3.193
+				},
+				"p95Ms": {
+					"ts": 2.95,
+					"ts-faithful": 3.354,
+					"ts-faithful-replay": 3.322
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 3.364,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.229,
+					"nativeHook": 0.377,
+					"nativeObjects": 1.424,
+					"nativePacked": 1.094
+				},
+				"p95Ms": {
+					"js": 0.888,
+					"nativeHook": 0.84,
+					"nativeObjects": 1.598,
+					"nativePacked": 1.548
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 3.415,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.609,
+					"nativeHook": 0.893,
+					"nativeObjects": 2.178,
+					"nativePacked": 4.463
+				},
+				"p95Ms": {
+					"js": 2.056,
+					"nativeHook": 1.123,
+					"nativeObjects": 2.967,
+					"nativePacked": 5.051
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 3.344,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.032,
+					"nativeHook": 0.437,
+					"nativeObjects": 0.966,
+					"nativePacked": 0.392
+				},
+				"p95Ms": {
+					"js": 0.361,
+					"nativeHook": 1.526,
+					"nativeObjects": 1.107,
+					"nativePacked": 0.479
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 3.156,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.524,
+					"nativeHook": 1.008,
+					"nativeObjects": 2.105,
+					"nativePacked": 3.534
+				},
+				"p95Ms": {
+					"js": 1.886,
+					"nativeHook": 1.11,
+					"nativeObjects": 2.505,
+					"nativePacked": 5.26
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.353,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.05,
+					"nativeHook": 0.323,
+					"nativeObjects": 0.519,
+					"nativePacked": 0.354
+				},
+				"p95Ms": {
+					"js": 0.445,
+					"nativeHook": 0.827,
+					"nativeObjects": 0.621,
+					"nativePacked": 0.459
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.353,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.498,
+					"nativeHook": 0.693,
+					"nativeObjects": 1.555,
+					"nativePacked": 3.364
+				},
+				"p95Ms": {
+					"js": 1.997,
+					"nativeHook": 0.745,
+					"nativeObjects": 2.266,
+					"nativePacked": 4.924
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 4.999,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.327,
+					"nativeHook": 0.545,
+					"nativeObjects": 2.021,
+					"nativePacked": 2.31
+				},
+				"p95Ms": {
+					"js": 1.019,
+					"nativeHook": 0.658,
+					"nativeObjects": 2.193,
+					"nativePacked": 2.505
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 4.464,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.673,
+					"nativeHook": 1.093,
+					"nativeObjects": 2.878,
+					"nativePacked": 6.623
+				},
+				"p95Ms": {
+					"js": 2.022,
+					"nativeHook": 1.222,
+					"nativeObjects": 3.219,
+					"nativePacked": 8.887
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 4.245,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.782,
+					"ts-faithful": 0.844,
+					"ts-faithful-replay": 0.863
+				},
+				"p95Ms": {
+					"ts": 2.181,
+					"ts-faithful": 0.901,
+					"ts-faithful-replay": 1.093
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 4.898,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.558,
+					"ts-faithful": 3.171,
+					"ts-faithful-replay": 3.121
+				},
+				"p95Ms": {
+					"ts": 2.926,
+					"ts-faithful": 3.317,
+					"ts-faithful-replay": 3.3
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 4.581,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 0.322,
+					"ts-faithful": 0.168,
+					"ts-faithful-replay": 0.168
+				},
+				"p95Ms": {
+					"ts": 1.039,
+					"ts-faithful": 0.219,
+					"ts-faithful-replay": 0.208
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 4.694,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 2.68,
+					"ts-faithful": 3.355,
+					"ts-faithful-replay": 3.252
+				},
+				"p95Ms": {
+					"ts": 3.12,
+					"ts-faithful": 3.496,
+					"ts-faithful-replay": 3.468
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.463,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.338,
+					"ts-faithful": 0.17,
+					"ts-faithful-replay": 0.165
+				},
+				"p95Ms": {
+					"ts": 0.834,
+					"ts-faithful": 0.231,
+					"ts-faithful-replay": 0.192
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.667,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.64,
+					"ts-faithful": 3.279,
+					"ts-faithful-replay": 3.239
+				},
+				"p95Ms": {
+					"ts": 3.181,
+					"ts-faithful": 3.401,
+					"ts-faithful-replay": 3.374
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": true,
+			"load": 2.894,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 1.136,
+					"ts-faithful": 1.123,
+					"ts-faithful-replay": 1.118
+				},
+				"p95Ms": {
+					"ts": 1.937,
+					"ts-faithful": 1.271,
+					"ts-faithful-replay": 1.177
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": false,
+			"load": 3.064,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 4.387,
+					"ts-faithful": 5.425,
+					"ts-faithful-replay": 5.425
+				},
+				"p95Ms": {
+					"ts": 4.724,
+					"ts-faithful": 5.77,
+					"ts-faithful-replay": 5.733
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 2.981,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.074,
+					"nativeHook": 0.432,
+					"nativeObjects": 0.997,
+					"nativePacked": 0.391
+				},
+				"p95Ms": {
+					"js": 0.33,
+					"nativeHook": 1.33,
+					"nativeObjects": 1.079,
+					"nativePacked": 0.462
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 4.264,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.484,
+					"nativeHook": 0.964,
+					"nativeObjects": 2.085,
+					"nativePacked": 3.539
+				},
+				"p95Ms": {
+					"js": 1.968,
+					"nativeHook": 1.038,
+					"nativeObjects": 2.429,
+					"nativePacked": 5.256
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.156,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.078,
+					"nativeHook": 0.212,
+					"nativeObjects": 0.507,
+					"nativePacked": 0.34
+				},
+				"p95Ms": {
+					"js": 0.675,
+					"nativeHook": 0.844,
+					"nativeObjects": 0.561,
+					"nativePacked": 0.438
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.143,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.491,
+					"nativeHook": 0.713,
+					"nativeObjects": 1.57,
+					"nativePacked": 3.293
+				},
+				"p95Ms": {
+					"js": 2.115,
+					"nativeHook": 0.761,
+					"nativeObjects": 2.162,
+					"nativePacked": 4.805
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 3.807,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.332,
+					"nativeHook": 0.537,
+					"nativeObjects": 2.052,
+					"nativePacked": 2.443
+				},
+				"p95Ms": {
+					"js": 1.167,
+					"nativeHook": 0.631,
+					"nativeObjects": 2.214,
+					"nativePacked": 2.603
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 3.742,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.657,
+					"nativeHook": 1.105,
+					"nativeObjects": 2.951,
+					"nativePacked": 6.749
+				},
+				"p95Ms": {
+					"js": 2.096,
+					"nativeHook": 1.225,
+					"nativeObjects": 3.326,
+					"nativePacked": 8.904
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 4.093,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.233,
+					"nativeHook": 0.355,
+					"nativeObjects": 1.399,
+					"nativePacked": 1.126
+				},
+				"p95Ms": {
+					"js": 0.777,
+					"nativeHook": 0.728,
+					"nativeObjects": 1.663,
+					"nativePacked": 1.538
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 3.925,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.632,
+					"nativeHook": 0.893,
+					"nativeObjects": 2.168,
+					"nativePacked": 4.547
+				},
+				"p95Ms": {
+					"js": 2.325,
+					"nativeHook": 1.033,
+					"nativeObjects": 3.071,
+					"nativePacked": 5.162
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 3.936,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 0.409,
+					"ts-faithful": 0.209,
+					"ts-faithful-replay": 0.168
+				},
+				"p95Ms": {
+					"ts": 1.803,
+					"ts-faithful": 0.634,
+					"ts-faithful-replay": 0.216
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 4.261,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 2.669,
+					"ts-faithful": 3.329,
+					"ts-faithful-replay": 3.267
+				},
+				"p95Ms": {
+					"ts": 3.057,
+					"ts-faithful": 3.513,
+					"ts-faithful-replay": 3.46
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.451,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.361,
+					"ts-faithful": 0.202,
+					"ts-faithful-replay": 0.184
+				},
+				"p95Ms": {
+					"ts": 0.947,
+					"ts-faithful": 0.643,
+					"ts-faithful-replay": 0.217
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.456,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.666,
+					"ts-faithful": 3.235,
+					"ts-faithful-replay": 3.222
+				},
+				"p95Ms": {
+					"ts": 2.968,
+					"ts-faithful": 3.419,
+					"ts-faithful-replay": 3.347
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": true,
+			"load": 4.411,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 1.139,
+					"ts-faithful": 1.119,
+					"ts-faithful-replay": 1.125
+				},
+				"p95Ms": {
+					"ts": 2.515,
+					"ts-faithful": 1.249,
+					"ts-faithful-replay": 1.19
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": false,
+			"load": 5.114,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 4.44,
+					"ts-faithful": 5.487,
+					"ts-faithful-replay": 5.446
+				},
+				"p95Ms": {
+					"ts": 4.647,
+					"ts-faithful": 5.642,
+					"ts-faithful-replay": 5.596
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 3.316,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.771,
+					"ts-faithful": 0.825,
+					"ts-faithful-replay": 0.875
+				},
+				"p95Ms": {
+					"ts": 2.284,
+					"ts-faithful": 0.91,
+					"ts-faithful-replay": 1.144
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 3.436,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.496,
+					"ts-faithful": 3.135,
+					"ts-faithful-replay": 3.083
+				},
+				"p95Ms": {
+					"ts": 2.873,
+					"ts-faithful": 3.249,
+					"ts-faithful-replay": 3.254
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.032,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.074,
+					"nativeHook": 0.267,
+					"nativeObjects": 0.511,
+					"nativePacked": 0.348
+				},
+				"p95Ms": {
+					"js": 0.437,
+					"nativeHook": 0.851,
+					"nativeObjects": 0.627,
+					"nativePacked": 0.449
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.99,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.522,
+					"nativeHook": 0.733,
+					"nativeObjects": 1.619,
+					"nativePacked": 3.382
+				},
+				"p95Ms": {
+					"js": 2.026,
+					"nativeHook": 0.769,
+					"nativeObjects": 2.184,
+					"nativePacked": 4.907
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 4.003,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.306,
+					"nativeHook": 0.543,
+					"nativeObjects": 2.058,
+					"nativePacked": 2.455
+				},
+				"p95Ms": {
+					"js": 1.057,
+					"nativeHook": 0.606,
+					"nativeObjects": 2.203,
+					"nativePacked": 2.635
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 3.843,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.669,
+					"nativeHook": 1.11,
+					"nativeObjects": 2.924,
+					"nativePacked": 6.633
+				},
+				"p95Ms": {
+					"js": 1.854,
+					"nativeHook": 1.2,
+					"nativeObjects": 3.153,
+					"nativePacked": 8.844
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 4.092,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.218,
+					"nativeHook": 0.363,
+					"nativeObjects": 1.396,
+					"nativePacked": 1.128
+				},
+				"p95Ms": {
+					"js": 0.848,
+					"nativeHook": 0.845,
+					"nativeObjects": 1.68,
+					"nativePacked": 1.561
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 4.165,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.628,
+					"nativeHook": 0.898,
+					"nativeObjects": 2.225,
+					"nativePacked": 4.501
+				},
+				"p95Ms": {
+					"js": 2.412,
+					"nativeHook": 1.044,
+					"nativeObjects": 3.094,
+					"nativePacked": 4.998
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 3.998,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.05,
+					"nativeHook": 0.437,
+					"nativeObjects": 0.988,
+					"nativePacked": 0.403
+				},
+				"p95Ms": {
+					"js": 0.389,
+					"nativeHook": 1.232,
+					"nativeObjects": 1.109,
+					"nativePacked": 0.472
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 4.559,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.508,
+					"nativeHook": 0.98,
+					"nativeObjects": 2.087,
+					"nativePacked": 3.546
+				},
+				"p95Ms": {
+					"js": 1.851,
+					"nativeHook": 1.092,
+					"nativeObjects": 2.32,
+					"nativePacked": 5.21
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.453,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.434,
+					"ts-faithful": 0.194,
+					"ts-faithful-replay": 0.183
+				},
+				"p95Ms": {
+					"ts": 1.111,
+					"ts-faithful": 0.436,
+					"ts-faithful-replay": 0.219
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.176,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.65,
+					"ts-faithful": 3.288,
+					"ts-faithful-replay": 3.216
+				},
+				"p95Ms": {
+					"ts": 3.383,
+					"ts-faithful": 3.431,
+					"ts-faithful-replay": 3.378
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": true,
+			"load": 3.735,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 1.143,
+					"ts-faithful": 1.13,
+					"ts-faithful-replay": 1.117
+				},
+				"p95Ms": {
+					"ts": 2.05,
+					"ts-faithful": 1.292,
+					"ts-faithful-replay": 1.181
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": false,
+			"load": 3.151,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 4.411,
+					"ts-faithful": 5.392,
+					"ts-faithful-replay": 5.461
+				},
+				"p95Ms": {
+					"ts": 4.685,
+					"ts-faithful": 5.582,
+					"ts-faithful-replay": 5.705
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 3.115,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.789,
+					"ts-faithful": 0.838,
+					"ts-faithful-replay": 0.856
+				},
+				"p95Ms": {
+					"ts": 2.259,
+					"ts-faithful": 0.896,
+					"ts-faithful-replay": 1.119
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 2.943,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.438,
+					"ts-faithful": 3.133,
+					"ts-faithful-replay": 3.04
+				},
+				"p95Ms": {
+					"ts": 2.859,
+					"ts-faithful": 3.279,
+					"ts-faithful-replay": 3.218
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 3.611,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 0.409,
+					"ts-faithful": 0.213,
+					"ts-faithful-replay": 0.166
+				},
+				"p95Ms": {
+					"ts": 1.1,
+					"ts-faithful": 0.332,
+					"ts-faithful-replay": 0.203
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 3.402,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 2.712,
+					"ts-faithful": 3.39,
+					"ts-faithful-replay": 3.312
+				},
+				"p95Ms": {
+					"ts": 2.965,
+					"ts-faithful": 3.492,
+					"ts-faithful-replay": 3.491
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 3.08,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.331,
+					"nativeHook": 0.546,
+					"nativeObjects": 2.042,
+					"nativePacked": 2.389
+				},
+				"p95Ms": {
+					"js": 1.064,
+					"nativeHook": 0.622,
+					"nativeObjects": 2.184,
+					"nativePacked": 2.592
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 4.172,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.674,
+					"nativeHook": 1.114,
+					"nativeObjects": 2.942,
+					"nativePacked": 6.756
+				},
+				"p95Ms": {
+					"js": 2.11,
+					"nativeHook": 1.277,
+					"nativeObjects": 3.264,
+					"nativePacked": 8.89
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 3.911,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.216,
+					"nativeHook": 0.366,
+					"nativeObjects": 1.36,
+					"nativePacked": 1.092
+				},
+				"p95Ms": {
+					"js": 0.822,
+					"nativeHook": 1.096,
+					"nativeObjects": 1.594,
+					"nativePacked": 1.462
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 4.722,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.639,
+					"nativeHook": 0.901,
+					"nativeObjects": 2.212,
+					"nativePacked": 4.49
+				},
+				"p95Ms": {
+					"js": 2.456,
+					"nativeHook": 1.037,
+					"nativeObjects": 2.963,
+					"nativePacked": 5.081
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 4.143,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.037,
+					"nativeHook": 0.448,
+					"nativeObjects": 0.986,
+					"nativePacked": 0.399
+				},
+				"p95Ms": {
+					"js": 0.197,
+					"nativeHook": 1.299,
+					"nativeObjects": 1.058,
+					"nativePacked": 0.48
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 3.891,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.519,
+					"nativeHook": 0.989,
+					"nativeObjects": 2.072,
+					"nativePacked": 3.538
+				},
+				"p95Ms": {
+					"js": 2.067,
+					"nativeHook": 1.106,
+					"nativeObjects": 2.375,
+					"nativePacked": 5.177
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.519,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.05,
+					"nativeHook": 0.295,
+					"nativeObjects": 0.532,
+					"nativePacked": 0.352
+				},
+				"p95Ms": {
+					"js": 0.28,
+					"nativeHook": 0.794,
+					"nativeObjects": 0.631,
+					"nativePacked": 0.518
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.519,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.522,
+					"nativeHook": 0.705,
+					"nativeObjects": 1.552,
+					"nativePacked": 3.357
+				},
+				"p95Ms": {
+					"js": 1.905,
+					"nativeHook": 0.748,
+					"nativeObjects": 2.196,
+					"nativePacked": 4.899
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": true,
+			"load": 3.512,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 1.145,
+					"ts-faithful": 1.123,
+					"ts-faithful-replay": 1.114
+				},
+				"p95Ms": {
+					"ts": 2.541,
+					"ts-faithful": 1.301,
+					"ts-faithful-replay": 1.169
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "r294992",
+			"jit": false,
+			"load": 3.552,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 4.485,
+					"ts-faithful": 5.491,
+					"ts-faithful-replay": 5.534
+				},
+				"p95Ms": {
+					"ts": 4.715,
+					"ts-faithful": 5.702,
+					"ts-faithful-replay": 5.842
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 4.257,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.782,
+					"ts-faithful": 0.838,
+					"ts-faithful-replay": 0.85
+				},
+				"p95Ms": {
+					"ts": 1.851,
+					"ts-faithful": 0.9,
+					"ts-faithful-replay": 1.045
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 3.909,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.486,
+					"ts-faithful": 3.106,
+					"ts-faithful-replay": 3.005
+				},
+				"p95Ms": {
+					"ts": 2.759,
+					"ts-faithful": 3.204,
+					"ts-faithful-replay": 3.185
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 3.589,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 0.386,
+					"ts-faithful": 0.201,
+					"ts-faithful-replay": 0.17
+				},
+				"p95Ms": {
+					"ts": 1.005,
+					"ts-faithful": 0.278,
+					"ts-faithful-replay": 0.276
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 3.382,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"ts": 2.641,
+					"ts-faithful": 3.236,
+					"ts-faithful-replay": 3.218
+				},
+				"p95Ms": {
+					"ts": 3.073,
+					"ts-faithful": 3.388,
+					"ts-faithful-replay": 3.381
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.453,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 0.38,
+					"ts-faithful": 0.169,
+					"ts-faithful-replay": 0.164
+				},
+				"p95Ms": {
+					"ts": 1.036,
+					"ts-faithful": 0.236,
+					"ts-faithful-replay": 0.191
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "scene",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.497,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"ts": 2.698,
+					"ts-faithful": 3.362,
+					"ts-faithful-replay": 3.316
+				},
+				"p95Ms": {
+					"ts": 2.925,
+					"ts-faithful": 3.464,
+					"ts-faithful-replay": 3.446
+				},
+				"checks": {
+					"ts": {
+						"checksum": 3438678040,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					},
+					"ts-faithful-replay": {
+						"checksum": 1881422701,
+						"deterministic": true,
+						"motionChanged": true,
+						"viewsMatch": true
+					}
+				}
+			}
+		}
+	]
+}

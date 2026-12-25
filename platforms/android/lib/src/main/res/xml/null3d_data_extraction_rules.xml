@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For an app whose manifest names this file. What Android 12 and later back up of a game, and copy to a new device: its saved games and nothing else. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="null3d-store" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="null3d-store" />
+    </device-transfer>
+</data-extraction-rules>

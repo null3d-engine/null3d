@@ -38,8 +38,13 @@ export interface GpuLoss {
 	renderScale: number;
 }
 
-/** What the thread that draws knows of the losses. The page adds the rest. */
-export type LossFacts = Pick<GpuLoss, 'cause' | 'losses' | 'milliseconds'>;
+/**
+ * What the thread that draws knows of the losses. The page adds the rest. `readOldPieces` is true
+ * when a lost device had read shaders kept from an earlier start.
+ */
+export type LossFacts = Pick<GpuLoss, 'cause' | 'losses' | 'milliseconds'> & {
+	readOldPieces?: true;
+};
 
 /** A handler of `onGpuChange`. */
 export type GpuChangeHandler = (state: GpuState) => void;

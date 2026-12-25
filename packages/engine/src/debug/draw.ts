@@ -14,6 +14,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import { logWarn } from '../host/services/log';
 import { linearToSrgb } from '../math/color';
 import { hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
@@ -931,7 +932,7 @@ export class DebugDraw extends SketchDebug implements ViewHolder {
 			if (!this.warned) {
 				this.warned = true;
 				const most = (MAX_POINTS / 2).toLocaleString('en-US');
-				console.warn(
+				logWarn(
 					`null3D: a frame draws at most ${most} debug lines. This frame left out the lines after the first ${most}.`,
 				);
 			}

@@ -1,0 +1,358 @@
+12-23 09:46:02.716 31171 31171 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:02.737 31171 31171 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:04.735 31416 31416 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:04.781 31432 31432 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:04.825 31432 31432 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:04.831 31416 31416 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:04.955 31459 31459 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 09:46:04.959 31459 31459 I AndroidRuntime: Using default boot image
+12-23 09:46:04.959 31459 31459 I AndroidRuntime: Leaving lock profiling enabled
+12-23 09:46:05.045 31459 31459 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 09:46:05.045 31459 31459 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 09:46:05.045 31459 31459 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 09:46:05.046 31459 31459 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 09:46:05.046 31459 31459 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 09:46:05.046 31459 31459 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 09:46:05.057 31459 31459 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 09:46:05.058 31459 31459 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 09:46:05.105 31480 31480 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:05.117 31479 31479 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:05.149 31480 31480 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:05.201 31479 31479 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:05.408 31479 31479 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 09:46:08.414 31551 31551 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 09:46:08.419 31551 31551 I AndroidRuntime: Using default boot image
+12-23 09:46:08.419 31551 31551 I AndroidRuntime: Leaving lock profiling enabled
+12-23 09:46:08.513 31551 31551 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 09:46:08.513 31551 31551 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 09:46:08.513 31551 31551 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 09:46:08.513 31551 31551 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 09:46:08.513 31551 31551 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 09:46:08.513 31551 31551 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 09:46:08.526 31551 31551 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 09:46:08.527 31551 31551 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 09:46:08.529 31551 31551 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:08.530 31551 31551 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:46:08.530 31551 31551 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:46:08.609 31551 31551 W libc    : Access denied finding property "vendor.display.disable_rounded_corner"
+12-23 09:46:08.634 31562 31562 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 09:46:08.638 31562 31562 I AndroidRuntime: Using default boot image
+12-23 09:46:08.638 31562 31562 I AndroidRuntime: Leaving lock profiling enabled
+12-23 09:46:08.661 31551 31568 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:46:08.663 31551 31568 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.663 31551 31568 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.664 31551 31567 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:46:08.664 31551 31568 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:46:08.665 31551 31568 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.665 31551 31568 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.666 31551 31567 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.666 31551 31567 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.667 31551 31567 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:46:08.668 31551 31567 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.668 31551 31567 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:08.730 31562 31562 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 09:46:08.730 31562 31562 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 09:46:08.730 31562 31562 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 09:46:08.731 31562 31562 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 09:46:08.731 31562 31562 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 09:46:08.731 31562 31562 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 09:46:08.744 31562 31562 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 09:46:08.746 31562 31562 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 09:46:08.747 31562 31562 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:08.748 31562 31562 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:46:08.748 31562 31562 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:46:08.791 31562 31562 W libc    : Access denied finding property "vendor.display.disable_rounded_corner"
+12-23 09:46:09.693 31551 31551 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:10.233 31609 31609 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:10.253 31609 31609 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:10.409 31646 31646 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:10.454 31646 31646 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:12.850 31703 31703 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:46:12.955 31703 31703 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:46:13.019 31703 31703 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 09:46:13.062 31703 31703 I Null3DCreek: NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-23 09:46:13.063 31703 31703 I Null3DCreek: NULL3D_CREEK_START
+12-23 09:46:13.664 31703 31761 I null3d  : shader store: off, as the app asks
+12-23 09:46:13.671 31703 31754 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 09:46:13.884 31703 31761 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 09:46:13.990 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 09:46:14.092 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 09:46:14.167 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-23 09:46:14.168 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-23 09:46:14.168 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-23 09:46:14.169 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-23 09:46:14.169 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-23 09:46:14.170 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-23 09:46:14.170 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-23 09:46:14.171 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-23 09:46:14.171 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-23 09:46:14.172 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-23 09:46:14.172 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-23 09:46:16.517 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 09:46:16.730 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the statue, the gate and the stones"
+12-23 09:46:16.930 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.10189609399999972,"stalled":false},"group":"first-view"}
+12-23 09:46:17.734 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.9103909369999996,"stalled":false},"group":"first-view"}
+12-23 09:46:18.735 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.9118144259999998,"stalled":false},"group":"first-view"}
+12-23 09:46:19.736 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":2.912561457,"stalled":false},"group":"first-view"}
+12-23 09:46:20.737 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":3.9133365089999996,"stalled":false},"group":"first-view"}
+12-23 09:46:21.737 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":4.914459738,"stalled":false},"group":"first-view"}
+12-23 09:46:22.752 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":6,"unit":"textures","perSecond":1.195420977720146,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/lantern/lantern.glb","reason":"load","seconds":0.0010879169999989243,"stalled":false},"group":"first-view"}
+12-23 09:46:22.753 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.027382134999999835,"stalled":false},"group":"first-view"}
+12-23 09:46:22.860 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":13,"total":15,"unit":"textures","perSecond":3.1515463094209926,"etaSeconds":0.6346091104615383,"fraction":0,"current":{"address":"<gltf> image 1","reason":"decode","seconds":0.006070051999999123,"stalled":false},"group":"first-view"}
+12-23 09:46:22.860 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","texelBytesDone":0,"texelBytesTotal":9262688,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.13461249999999927,"stalled":false},"group":"first-view"}
+12-23 09:46:22.964 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":5.576087981612782,"etaSeconds":0.538011597,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.005622134999999616,"stalled":false},"group":"first-view"}
+12-23 09:46:22.964 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":21,"unit":"textures","texelBytesDone":0,"texelBytesTotal":13631888,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.23846989500000018,"stalled":false},"group":"first-view"}
+12-23 09:46:23.095 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":10.174543548440301,"fraction":0,"group":"first-view"}
+12-23 09:46:23.095 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","texelBytesDone":0,"texelBytesTotal":18001088,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.37000354100000005,"stalled":false},"group":"first-view"}
+12-23 09:46:23.324 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Planting the garden"
+12-23 09:46:23.753 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":31,"unit":"textures","perSecond":15.376985721126,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-maples/maples.glb","reason":"load","seconds":0.01230854200000067,"stalled":false},"group":"first-view"}
+12-23 09:46:23.753 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.028298385,"stalled":false},"group":"first-view"}
+12-23 09:46:23.877 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":25.785611354825186,"etaSeconds":0.116343954724138,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.001226875000000291,"stalled":false},"group":"first-view"}
+12-23 09:46:23.877 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":38,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.1520403640000003,"stalled":false},"group":"first-view"}
+12-23 09:46:24.037 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":24.62011382970397,"fraction":0,"group":"first-view"}
+12-23 09:46:24.038 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.3125111969999999,"stalled":false},"group":"first-view"}
+12-23 09:46:24.187 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 09:46:24.479 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:46:24.480 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:24.480 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:24.482 31703 31791 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:46:24.482 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:24.482 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:24.500 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.580 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.624 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.637 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.639 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":14.32556793042549,"fraction":1,"group":"first-view"}
+12-23 09:46:24.639 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":22.26446568852613,"texelBytesDone":33555424,"texelBytesTotal":33555424,"fraction":1,"group":"first-view"}
+12-23 09:46:24.650 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.664 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.673 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:24.684 31703 31761 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:46:25.214 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 09:46:25.281 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:46:25.283 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:25.283 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:25.283 31703 31791 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:46:25.284 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:25.284 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.291 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:46:26.292 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.292 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.293 31703 31791 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:46:26.293 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.293 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.611 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:46:26.613 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.613 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.614 31703 31791 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:46:26.614 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:26.614 31703 31791 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:46:56.543 31703 31761 I null3d  : [info] NULL3D_CREEK_PROGRESS first-frame {"done":43,"total":43,"unit":"pipelines"}
+12-23 09:46:58.664 31703 31761 I null3d  : [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":360,"deviceMemoryGB":8,"coarsePointer":true}}
+12-23 09:46:58.665 31703 31761 I null3d  : [info] NULL3D_CREEK_FIRST_FRAME
+12-23 09:46:59.169 31703 31761 I null3d  : [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:46:59.174 31703 31754 I Null3DCreek: NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-23 09:46:59.174 31703 31754 I Null3DCreek: NULL3D_CREEK_BOOT_SCRIPT_OK
+12-23 09:46:59.234 31703 31761 I null3d  : [info] NULL3D_CREEK_HOLD {"hold":1,"time":1,"frame":61,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:46:59.236 31703 31754 I Null3DCreek: NULL3D_CREEK_FRAME_OK width=960 height=540
+12-23 09:46:59.237 31703 31754 I Null3DCreek: NULL3D_CREEK_SCENE_OK
+12-23 09:46:59.269 31703 31754 I Null3DCreek: NULL3D_CREEK_HOLDS ready memory_kb=740560 threads=41 files=154 binder=6 gpu_workers=1 heat=0 headroom=0.6077333
+12-23 09:46:59.590 31703 31754 I Null3DCreek: NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"1c559852c2c340a50e986136fc6d87947e41016c51911eada0f1b0d8f3886626","pngSha256":"b128138def9c8d2521ca1def94c45a8c98f9afd10e35963d493b268fea9964aa","colors":80297}
+12-23 09:47:04.422 31864 31864 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:47:04.549 31864 31864 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:47:04.623 31864 31864 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 09:47:04.659 31864 31864 I Null3DCreek: NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-23 09:47:04.659 31864 31864 I Null3DCreek: NULL3D_CREEK_START
+12-23 09:47:05.243 31864 31905 I null3d  : shader store: off, as the app asks
+12-23 09:47:05.251 31864 31901 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 09:47:05.462 31864 31905 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 09:47:05.547 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 09:47:05.642 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 09:47:05.719 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-23 09:47:05.719 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-23 09:47:05.720 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-23 09:47:05.720 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-23 09:47:05.721 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-23 09:47:05.721 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-23 09:47:05.722 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-23 09:47:05.722 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-23 09:47:05.722 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-23 09:47:05.723 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-23 09:47:05.723 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-23 09:47:08.103 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 09:47:08.312 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the statue, the gate and the stones"
+12-23 09:47:08.512 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.10174843800000008,"stalled":false},"group":"first-view"}
+12-23 09:47:09.316 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.9101619270000001,"stalled":false},"group":"first-view"}
+12-23 09:47:10.318 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.9121620829999997,"stalled":false},"group":"first-view"}
+12-23 09:47:11.319 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":2.912965364,"stalled":false},"group":"first-view"}
+12-23 09:47:12.320 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":3.913856405,"stalled":false},"group":"first-view"}
+12-23 09:47:13.321 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":4.914658279999999,"stalled":false},"group":"first-view"}
+12-23 09:47:13.671 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":9,"unit":"textures","perSecond":2.066623171857134,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/gate/gate.glb","reason":"load","seconds":0.0035179690000004486,"stalled":false},"group":"first-view"}
+12-23 09:47:13.671 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","texelBytesDone":0,"texelBytesTotal":5767368,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.054212448000000225,"stalled":false},"group":"first-view"}
+12-23 09:47:13.783 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":15,"unit":"textures","perSecond":4.328949217045652,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/boulder-1/boulder-1.glb","reason":"load","seconds":0.020025364000000993,"stalled":false},"group":"first-view"}
+12-23 09:47:13.783 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","texelBytesDone":0,"texelBytesTotal":10136568,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.16632635400000073,"stalled":false},"group":"first-view"}
+12-23 09:47:13.885 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":19,"total":21,"unit":"textures","perSecond":7.4042896645393865,"etaSeconds":0.2701136895789473,"fraction":0,"current":{"address":"<gltf> image 1","reason":"decode","seconds":0.02974885399999948,"stalled":false},"group":"first-view"}
+12-23 09:47:13.885 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":21,"unit":"textures","texelBytesDone":0,"texelBytesTotal":13631888,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.2681655730000002,"stalled":false},"group":"first-view"}
+12-23 09:47:13.991 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":14.354306656207482,"fraction":0,"group":"first-view"}
+12-23 09:47:13.992 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","texelBytesDone":0,"texelBytesTotal":18001088,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.3749486460000007,"stalled":false},"group":"first-view"}
+12-23 09:47:14.228 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Planting the garden"
+12-23 09:47:14.338 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.7214029690000007,"stalled":false},"group":"first-view"}
+12-23 09:47:14.670 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":31,"unit":"textures","perSecond":22.95926133479569,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-maples/maples.glb","reason":"load","seconds":0.002471040999998877,"stalled":false},"group":"first-view"}
+12-23 09:47:14.671 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.0539960929999999,"stalled":false},"group":"first-view"}
+12-23 09:47:14.799 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":35,"unit":"textures","perSecond":23.044901838100113,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden-plants/garden.glb","reason":"load","seconds":0.04030083299999933,"stalled":false},"group":"first-view"}
+12-23 09:47:14.799 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":35,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.1824446349999997,"stalled":false},"group":"first-view"}
+12-23 09:47:14.975 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":22.651751007660852,"fraction":0,"group":"first-view"}
+12-23 09:47:14.975 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.358287187,"stalled":false},"group":"first-view"}
+12-23 09:47:15.122 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 09:47:15.362 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.746050937,"stalled":false},"group":"first-view"}
+12-23 09:47:15.451 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:47:15.453 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:15.453 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:15.456 31864 31927 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:47:15.457 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:15.457 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:15.477 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.537 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.583 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.595 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.597 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":13.434656696375692,"fraction":1,"group":"first-view"}
+12-23 09:47:15.597 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":21.80749580538011,"texelBytesDone":33555424,"texelBytesTotal":33555424,"fraction":1,"group":"first-view"}
+12-23 09:47:15.607 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.622 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.631 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:15.642 31864 31905 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:47:16.172 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 09:47:16.211 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:47:16.214 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:16.214 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:16.220 31864 31927 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:47:16.221 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:16.221 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.240 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:47:17.241 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.241 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.241 31864 31927 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:47:17.241 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.241 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.566 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:47:17.567 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.567 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.568 31864 31927 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:47:17.568 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:17.568 31864 31927 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:47:47.187 31864 31905 I null3d  : [info] NULL3D_CREEK_PROGRESS first-frame {"done":43,"total":43,"unit":"pipelines"}
+12-23 09:47:49.279 31864 31905 I null3d  : [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":360,"deviceMemoryGB":8,"coarsePointer":true}}
+12-23 09:47:49.280 31864 31905 I null3d  : [info] NULL3D_CREEK_FIRST_FRAME
+12-23 09:47:49.785 31864 31905 I null3d  : [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:47:49.791 31864 31901 I Null3DCreek: NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-23 09:47:49.792 31864 31901 I Null3DCreek: NULL3D_CREEK_BOOT_SCRIPT_OK
+12-23 09:47:49.838 31864 31905 I null3d  : [info] NULL3D_CREEK_HOLD {"hold":1,"time":1,"frame":61,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:47:49.840 31864 31901 I Null3DCreek: NULL3D_CREEK_FRAME_OK width=960 height=540
+12-23 09:47:49.841 31864 31901 I Null3DCreek: NULL3D_CREEK_SCENE_OK
+12-23 09:47:49.860 31864 31901 I Null3DCreek: NULL3D_CREEK_HOLDS ready memory_kb=749060 threads=41 files=154 binder=6 gpu_workers=1 heat=0 headroom=0.6330001
+12-23 09:47:50.171 31864 31901 I Null3DCreek: NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"1c559852c2c340a50e986136fc6d87947e41016c51911eada0f1b0d8f3886626","pngSha256":"b128138def9c8d2521ca1def94c45a8c98f9afd10e35963d493b268fea9964aa","colors":80297}
+12-23 09:47:55.590 31983 31983 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:47:55.691 31983 31983 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:47:55.751 31983 31983 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 09:47:55.788 31983 31983 I Null3DCreek: NULL3D_CREEK_CAPTURE hold=3 width=960 height=540
+12-23 09:47:55.788 31983 31983 I Null3DCreek: NULL3D_CREEK_START
+12-23 09:47:56.365 31983 32028 I null3d  : shader store: off, as the app asks
+12-23 09:47:56.371 31983 32024 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 09:47:56.566 31983 32028 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 09:47:56.648 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 09:47:56.752 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 09:47:56.830 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-23 09:47:56.831 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-23 09:47:56.831 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-23 09:47:56.831 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-23 09:47:56.832 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-23 09:47:56.832 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-23 09:47:56.833 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-23 09:47:56.833 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-23 09:47:56.833 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-23 09:47:56.834 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-23 09:47:56.834 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-23 09:47:59.179 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 09:47:59.384 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the statue, the gate and the stones"
+12-23 09:47:59.584 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.10195031299999982,"stalled":false},"group":"first-view"}
+12-23 09:48:00.388 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.9099212499999999,"stalled":false},"group":"first-view"}
+12-23 09:48:01.388 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.9109552600000002,"stalled":false},"group":"first-view"}
+12-23 09:48:02.389 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":2.9116214059999996,"stalled":false},"group":"first-view"}
+12-23 09:48:03.390 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":3.912369999,"stalled":false},"group":"first-view"}
+12-23 09:48:04.391 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":4.913313018999999,"stalled":false},"group":"first-view"}
+12-23 09:48:04.728 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":9,"unit":"textures","perSecond":2.0736042390442626,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/gate/gate.glb","reason":"load","seconds":0.006135104999999385,"stalled":false},"group":"first-view"}
+12-23 09:48:04.728 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","texelBytesDone":0,"texelBytesTotal":5767368,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.05371885499999916,"stalled":false},"group":"first-view"}
+12-23 09:48:04.836 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":15,"unit":"textures","perSecond":4.351118592268423,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/boulder-1/boulder-1.glb","reason":"load","seconds":0.013871406000000206,"stalled":false},"group":"first-view"}
+12-23 09:48:04.836 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":15,"unit":"textures","texelBytesDone":0,"texelBytesTotal":10136568,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.1618733339999999,"stalled":false},"group":"first-view"}
+12-23 09:48:04.938 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":19,"total":21,"unit":"textures","perSecond":7.454466454392677,"etaSeconds":0.2682955262105263,"fraction":0,"current":{"address":"<gltf> image 1","reason":"decode","seconds":0.023645990000000894,"stalled":false},"group":"first-view"}
+12-23 09:48:04.938 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":21,"unit":"textures","texelBytesDone":0,"texelBytesTotal":13631888,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.2639576049999996,"stalled":false},"group":"first-view"}
+12-23 09:48:05.044 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":14.509695111657969,"fraction":0,"group":"first-view"}
+12-23 09:48:05.044 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","texelBytesDone":0,"texelBytesTotal":18001088,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.3699651569999987,"stalled":false},"group":"first-view"}
+12-23 09:48:05.273 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Planting the garden"
+12-23 09:48:05.393 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.7188493749999998,"stalled":false},"group":"first-view"}
+12-23 09:48:05.732 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":31,"unit":"textures","perSecond":23.116138596513505,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-maples/maples.glb","reason":"load","seconds":0.014740364999999657,"stalled":false},"group":"first-view"}
+12-23 09:48:05.732 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.0578961459999991,"stalled":false},"group":"first-view"}
+12-23 09:48:05.855 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":23.05662384111323,"etaSeconds":0.13011445303846153,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.0012260939999996481,"stalled":false},"group":"first-view"}
+12-23 09:48:05.855 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":38,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.1813774479999992,"stalled":false},"group":"first-view"}
+12-23 09:48:06.014 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":22.909529741827335,"fraction":0,"group":"first-view"}
+12-23 09:48:06.014 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.3404221870000002,"stalled":false},"group":"first-view"}
+12-23 09:48:06.160 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 09:48:06.465 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.791508072999999,"stalled":false},"group":"first-view"}
+12-23 09:48:06.478 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:48:06.478 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:06.478 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:06.479 31983 32056 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:48:06.479 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:06.479 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:06.500 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.557 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.607 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.620 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.622 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":13.657106976207425,"fraction":1,"group":"first-view"}
+12-23 09:48:06.622 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":22.171268272133357,"texelBytesDone":33555424,"texelBytesTotal":33555424,"fraction":1,"group":"first-view"}
+12-23 09:48:06.632 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.646 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.655 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:06.667 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.202 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.215 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.221 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:48:07.222 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:07.222 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:07.223 31983 32056 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:48:07.223 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:07.223 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:07.226 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.238 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.249 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.259 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.267 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.279 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.288 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.299 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.309 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.320 31983 32028 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 09:48:07.332 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 09:48:08.274 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:48:08.274 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.275 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.275 31983 32056 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:48:08.275 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.275 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.557 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:48:08.559 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.559 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.559 31983 32056 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:48:08.560 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:08.560 31983 32056 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:48:38.132 31983 32028 I null3d  : [info] NULL3D_CREEK_PROGRESS first-frame {"done":43,"total":43,"unit":"pipelines"}
+12-23 09:48:40.147 31983 32028 I null3d  : [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":3,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":360,"deviceMemoryGB":8,"coarsePointer":true}}
+12-23 09:48:40.148 31983 32028 I null3d  : [info] NULL3D_CREEK_FIRST_FRAME
+12-23 09:48:40.651 31983 32028 I null3d  : [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":3,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:48:40.656 31983 32024 I Null3DCreek: NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-23 09:48:40.656 31983 32024 I Null3DCreek: NULL3D_CREEK_BOOT_SCRIPT_OK
+12-23 09:48:40.713 31983 32028 I null3d  : [info] NULL3D_CREEK_HOLD {"hold":3,"time":3,"frame":181,"width":960,"height":540,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":3,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:48:40.713 31983 32024 I Null3DCreek: NULL3D_CREEK_FRAME_OK width=960 height=540
+12-23 09:48:40.714 31983 32024 I Null3DCreek: NULL3D_CREEK_SCENE_OK
+12-23 09:48:40.738 31983 32024 I Null3DCreek: NULL3D_CREEK_HOLDS ready memory_kb=753944 threads=41 files=154 binder=6 gpu_workers=1 heat=0 headroom=0.6524334
+12-23 09:48:41.011 31983 32024 I Null3DCreek: NULL3D_CREEK_CAPTURE_PICTURE: {"width":960,"height":540,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png","method":"PixelCopy SurfaceView","sha256":"93229bfb1eef430e614c7be631fd6cc521d060be4b85ac1675474128df5530ed","pngSha256":"b81e2d8fa0f4b3e5cce494b96122bbcbc2c5457b1d4adf0a94670a2271c12c4e","colors":83460}

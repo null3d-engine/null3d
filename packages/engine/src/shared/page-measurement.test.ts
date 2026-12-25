@@ -38,7 +38,8 @@ describe('measureWithEveryThread', () => {
 });
 
 // A guard: a measurement of the page's memory that does not go through `measureWithEveryThread`
-// waits on blocked job workers, and the page can stop answering for minutes.
+// waits on blocked job workers, and the page can stop answering for minutes. The browser call lives
+// in the performance host service; every engine caller of it holds the releases while it runs.
 describe("the page's memory measurements", () => {
 	it('all go through measureWithEveryThread', () => {
 		const root = join(import.meta.dir, '../../../..');
@@ -53,13 +54,27 @@ describe("the page's memory measurements", () => {
 		};
 		for (const dir of ['packages/engine/src', 'examples', 'tests/pages', 'tests/image', 'bench'])
 			walk(join(root, dir));
-		const calls = files.flatMap((path) =>
-			readFileSync(path, 'utf8')
-				.split('\n')
-				.filter((line) => /\.call\(performance\)|measureUserAgentSpecificMemory\(/.test(line))
-				.map((line) => `${path.slice(root.length + 1)}: ${line.trim()}`),
+		const sources = files.map((path) => ({
+			path: path.slice(root.length + 1),
+			text: readFileSync(path, 'utf8'),
+		}));
+		const direct = sources
+			.filter(({ path }) => !path.includes('host/services/performance'))
+			.flatMap(({ path, text }) =>
+				text
+					.split('\n')
+					.filter((line) => /\.call\(performance\)|measureUserAgentSpecificMemory\(/.test(line))
+					.map((line) => `${path}: ${line.trim()}`),
+			);
+		expect(direct).toEqual([]);
+		const callers = sources.filter(({ path, text }) =>
+			path.includes('host/services/performance') ? false : /\bmemoryMeasure\(\)/.test(text),
 		);
-		expect(calls.length).toBeGreaterThan(0);
-		expect(calls.filter((call) => !call.includes('measureWithEveryThread('))).toEqual([]);
+		expect(callers.length).toBeGreaterThan(0);
+		expect(
+			callers
+				.filter(({ text }) => !text.includes('measureWithEveryThread('))
+				.map(({ path }) => path),
+		).toEqual([]);
 	});
 });

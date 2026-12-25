@@ -2,6 +2,8 @@
 // act out a loss, wait for the GPU, give the context up, and take back a context that an earlier
 // engine gave up.
 
+import { createAbortController } from '../../host/services/network';
+import { setTimeout } from '../../host/services/timers';
 import type { PowerPreference } from '../../page/capabilities';
 
 /** How long a simulated loss keeps the context away. */
@@ -89,7 +91,7 @@ export async function contextFinished(gl: WebGL2RenderingContext): Promise<boole
 	gl.flush();
 	// Checked on a timer, never waited on, so the thread stays free (hard rule 4).
 	while (fence && !gl.isContextLost() && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED)
-		await new Promise((resolve) => setTimeout(resolve, 1));
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), 1));
 	const copied = new Uint32Array(1);
 	gl.bindBuffer(gl.COPY_READ_BUFFER, to);
 	gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, copied);
@@ -115,13 +117,14 @@ export function releaseContext(gl: WebGL2RenderingContext): void {
 	const lose = own.gl.getExtension('WEBGL_lose_context');
 	if (!lose) return;
 	own.givenUp = new Promise((resolve) => {
-		const heard = new AbortController();
+		const heard = createAbortController();
 		const onLost = (event: Event) => {
 			event.preventDefault();
 			heard.abort();
 			resolve(lose);
 		};
-		for (const name of LOST_EVENTS) canvas.addEventListener(name, onLost, { signal: heard.signal });
+		const signal = heard.signal as unknown as AbortSignal;
+		for (const name of LOST_EVENTS) canvas.addEventListener(name, onLost, { signal });
 	});
 	lose.loseContext();
 }

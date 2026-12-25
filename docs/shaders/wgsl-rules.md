@@ -1,7 +1,7 @@
 ---
 id: shaders/wgsl-rules
 title: WGSL rules for portable shaders
-summary: "The three shared language features; optional features; flat interpolation; a warning for atomic compare-exchange; limits budget; rules the build cannot check."
+summary: "The three shared language features; optional features; flat interpolation; warnings for atomic compare-exchange and for too many values between the stages; limits budget; rules the build cannot check."
 ---
 
 # WGSL rules for portable shaders
@@ -80,6 +80,22 @@ The build warning names the WebKit fix. Other browsers run it. The shader still 
 
 To claim a slot, store your value into a free slot with `atomicStore`. Then call `workgroupBarrier()`, and read which value the slot holds with `atomicLoad`. `atomicExchange`, `atomicMin` and `atomicMax` also compile on every target browser.
 
+## Values between the stages
+
+A shader passes at most 14 values from its vertex stage to its fragment stage. The build warns when a shader needs more, with the shader's file, the entry point and the number of places.
+
+Some Android phones offer 14 places: those with a small PowerVR GPU, such as the Moto G54 5G and the Moto G73 5G. WebGPU's default is 16. Their Vulkan driver gives [64 components](https://vulkan.gpuinfo.org/displayreport.php?id=46943) between the stages, and a place holds four. [Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/dawn/native/vulkan/PhysicalDeviceVk.cpp), which draws for Chrome and for native apps, keeps two places for the position and the pixel's center: 64 / 4 - 2 = 14.
+
+In a native app such a phone reports WebGPU's default all the same, so the phone itself gives no error. The shader could draw wrong or fail there. So a native app's build stops with an error that names the shader, the count and the limit of 14. It stops for a shader in an installed package too, when the package was packed with a null3D release that writes the count into it. An older package gives no error. A web build gives the same text as a warning, because a web page may be made for computers only.
+
+The build counts as WebGPU does:
+
+- Each `@location` takes one place, whatever its type.
+- Each number below the highest `@location` takes a place too, used or not.
+- In the fragment stage, `front_facing`, `sample_index`, `sample_mask`, `primitive_index`, `subgroup_invocation_id` and `subgroup_size` take one place each. They share the places with the locations, and a gap in the numbers gives them no room of its own.
+
+To pass fewer values, number the locations from 0 without gaps, and pack small values into one `vec4f`. The engine's own shaders never need more than 14 places.
+
 ## Directives
 
 WGSL directives, such as `requires` and `diagnostic`, go on the first lines of a file, above every `#import` line. The build reads directives only from the top of a file, so it rejects a directive below other code.
@@ -95,7 +111,7 @@ A shader stays within WebGPU's default limits, and within the lower limits of co
 | Limit | Budget |
 | --- | --- |
 | Vertex attributes | 16, with `vertex_index` and `instance_index` counted |
-| Values that the vertex stage passes to the fragment stage | 15 |
+| Values that the vertex stage passes to the fragment stage | 14, as [Values between the stages](#values-between-the-stages) counts them |
 | Sampled textures in a stage | 16 |
 | Samplers in a stage | 16 |
 | Uniform buffers in a stage | 12 |
@@ -132,6 +148,22 @@ if in.uv.x > 0.5 {
 WGSL's `%` on floats keeps the sign of the left value, as in C: `-1.5 % 1.0` is `-0.5`. GLSL's `mod` gives `0.5` there. When you port GLSL, write `mod(x, y)` as `x - y * floor(x / y)`. The build keeps WGSL's meaning in the GLSL that it writes for WebGL2.
 
 On integers, give `%` values of zero or more, or use `u32`. GLSL ES 3.00 leaves the result undefined when a value is negative, so WebGL2 can give another result than WebGPU.
+
+### The order of limits
+
+Keep the low limit of `clamp` at or below the high one. WGSL leaves a float `clamp` with crossed limits open: a GPU may give the high limit, or the middle of the three values. Apple and Pixel 9 GPUs give the high limit. The Samsung Galaxy S24 gives the middle value.
+
+Such a shader can look right on your machine and wrong on a phone. Limits that you compute can cross at some pixels only. Where they can, write the order that you want:
+
+```wgsl
+// Near the camera the shortest step is longer than the longest one, and GPUs differ.
+let stride = clamp(wanted, shortest, longest);
+
+// The longest step wins on every GPU.
+let stride = min(max(wanted, shortest), longest);
+```
+
+Give `smoothstep` a low edge below its high edge. Equal edges divide by zero, so keep a small gap where a setting can be 0, such as `smoothstep(0.0, max(softness, 1e-4), gap)`. Write a falling ramp as `1.0 - smoothstep(low, high, x)`. WGSL allows the edges in falling order, but GLSL leaves the result open, so WebGL2 can give another one.
 
 ## Related pages
 

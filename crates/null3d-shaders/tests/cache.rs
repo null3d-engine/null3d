@@ -52,6 +52,7 @@ variants.plain = { targets = ["wgsl"] }
         files,
         parts: BTreeMap::new(),
         only: Default::default(),
+        webgpu_only: false,
     }
 }
 
@@ -511,4 +512,135 @@ fn another_compiler_stamp_rebuilds_every_entry() {
             reused: 0
         }
     );
+}
+
+/// A shader whose builds only WebGPU draws, only WebGL2 draws and both draw, with one permutation
+/// word that WebGL2 alone builds.
+fn project_with_both_paths() -> Inputs {
+    let mut inputs = project(A, B);
+    inputs.manifest = r#"[shaders.a]
+file = "a.wgsl"
+pipelines.draw = { vertex = "vs_main", fragment = "fs_main" }
+variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { permutations = ["TONE_MAP", "BLOOM"], targets = ["glsl"] }
+variants.shared = { targets = ["wgsl", "glsl"] }
+
+[shaders.b]
+file = "b.wgsl"
+variants.plain = { targets = ["wgsl"] }
+"#
+    .to_owned();
+    inputs.files.insert(
+        "a.wgsl".to_owned(),
+        format!(
+            "{A}\n@vertex\nfn vs_main(@location(0) at: vec4f) -> @builtin(position) vec4f {{\n    return at;\n}}\n"
+        ),
+    );
+    inputs
+}
+
+/// `inputs` for WebGPU alone.
+fn webgpu_only(inputs: &Inputs) -> Inputs {
+    Inputs {
+        webgpu_only: true,
+        ..inputs.clone()
+    }
+}
+
+/// Builds `inputs` with the scratch folder's cache, and counts the variants that the run compiled.
+fn build_counted(scratch: &Scratch, inputs: &Inputs) -> (Output, usize) {
+    let compiled = AtomicUsize::new(0);
+    let (output, _) =
+        null3d_shaders::build_with_cache_reporting(inputs, &scratch.cache(), &|_, _| {
+            compiled.fetch_add(1, Ordering::Relaxed);
+        })
+        .unwrap();
+    (output, compiled.into_inner())
+}
+
+#[test]
+fn a_build_for_webgpu_compiles_no_build_of_webgl2() {
+    let scratch = Scratch::new();
+    let inputs = project_with_both_paths();
+    let (small, compiled) = build_counted(&scratch, &webgpu_only(&inputs));
+    // The two words of the WebGPU variant, the shared variant and the other shader's one build.
+    assert_eq!(compiled, 4);
+    let names: Vec<&String> = small.shaders["a"].keys().collect();
+    assert_eq!(names, ["shared", "webgpu", "webgpu_tone_map"]);
+    assert!(
+        small
+            .shaders
+            .values()
+            .flat_map(BTreeMap::values)
+            .all(|variant| variant.wgsl.is_some() && variant.glsl.is_none())
+    );
+}
+
+#[test]
+fn a_build_for_webgpu_gives_the_same_wgsl_files_as_a_build_of_both_paths() {
+    let inputs = project_with_both_paths();
+    let full = null3d_shaders::build(&inputs).unwrap();
+    let small = null3d_shaders::build(&webgpu_only(&inputs)).unwrap();
+    for (shader, variants) in &full.shaders {
+        for (name, variant) in variants {
+            let held = small.shaders[shader].get(name);
+            assert_eq!(
+                held.and_then(|held| held.wgsl.as_ref()),
+                variant.wgsl.as_ref(),
+                "{shader}.{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn builds_of_one_path_and_of_both_repeat_none_of_each_others_compiles() {
+    let inputs = project_with_both_paths();
+    let whole = null3d_shaders::build(&inputs).unwrap();
+    let small = null3d_shaders::build(&webgpu_only(&inputs)).unwrap();
+
+    // An app's build first: the whole build then compiles the WebGL2 builds alone.
+    let scratch = Scratch::new();
+    build_counted(&scratch, &webgpu_only(&inputs));
+    let (output, compiled) = build_counted(&scratch, &inputs);
+    assert_eq!(compiled, 4, "the four words of the WebGL2 variant");
+    assert_eq!(output, whole);
+
+    // The whole build first: the app's build then compiles nothing.
+    let scratch = Scratch::new();
+    assert_eq!(build_counted(&scratch, &inputs).1, 8);
+    let (output, compiled) = build_counted(&scratch, &webgpu_only(&inputs));
+    assert_eq!(compiled, 0);
+    assert_eq!(output, small);
+}
+
+#[test]
+fn a_build_for_webgpu_joins_the_parts_that_shards_of_both_paths_stored() {
+    let scratch = Scratch::new();
+    let inputs = project_with_both_paths();
+    for index in 0..2 {
+        build_counted(&scratch, &with_part(&inputs, index, 2));
+    }
+    let (output, compiled) = build_counted(&scratch, &webgpu_only(&inputs));
+    assert_eq!(compiled, 0);
+    assert_eq!(
+        output,
+        null3d_shaders::build(&webgpu_only(&inputs)).unwrap()
+    );
+    // The WebGL2 half keeps its parts, which the next whole build joins.
+    assert_eq!(scratch.part_files().len(), 2);
+    let (output, compiled) = build_counted(&scratch, &inputs);
+    assert_eq!(compiled, 0);
+    assert_eq!(output, null3d_shaders::build(&inputs).unwrap());
+    assert!(scratch.part_files().is_empty());
+}
+
+#[test]
+fn a_build_for_webgpu_names_the_words_that_webgl2_alone_builds() {
+    let inputs = project_with_both_paths();
+    let small = null3d_shaders::build(&webgpu_only(&inputs)).unwrap();
+    // `TONE_MAP` is a bit that a device fixes, so the list names the word without it.
+    let bloom = null3d_gpu::drawlist::permutation::bit("BLOOM").unwrap();
+    assert_eq!(small.webgl2_words, Some(BTreeSet::from([bloom])));
+    assert_eq!(null3d_shaders::build(&inputs).unwrap().webgl2_words, None);
 }

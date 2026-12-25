@@ -6,6 +6,7 @@
 
 import type { OverlaySetup, StatsOverlay } from '../debug/overlay';
 import type { StatsOverlayOptions, StatsRequest } from '../debug/stats-options';
+import { logWarn } from '../host/services/log';
 
 export class StatsSwitch {
 	private overlay: StatsOverlay | undefined;
@@ -33,8 +34,12 @@ export class StatsSwitch {
 			this.overlay?.configure(show);
 		}
 		this.load ??= import('../debug/overlay');
-		this.load.then(({ StatsOverlay }) => {
-			if (this.wanted && !this.overlay) this.overlay = new StatsOverlay(this.setup(), this.options);
-		}, console.warn);
+		this.load.then(
+			({ StatsOverlay }) => {
+				if (this.wanted && !this.overlay)
+					this.overlay = new StatsOverlay(this.setup(), this.options);
+			},
+			(reason) => logWarn(reason),
+		);
 	}
 }

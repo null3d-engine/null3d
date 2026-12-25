@@ -5,6 +5,10 @@
 // scope, are heard here too.
 
 import { LOST_EVENTS, RESTORED_EVENTS } from '../gpu/webgl2/context';
+import { isOutOfMemoryError } from '../host/services/gpu';
+import { logError, logWarn } from '../host/services/log';
+import { clearTimeout, setTimeout } from '../host/services/timers';
+import type { HostAbortSignalLike } from '../host/types';
 import { DEV } from '../shared/dev';
 
 /** How long a lost WebGL2 context may take to come back before the engine gives up on it. */
@@ -68,20 +72,33 @@ export class DeviceLossState {
 		if (this.settled || !deviceLossText(error)) return undefined;
 		await Promise.resolve();
 		if (this.reason !== undefined) return this.reason;
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), 250));
 		return this.reason;
 	}
+}
+
+/** What a renderer's loss promise says: the reason, and whether the device had read old shaders. */
+export interface LossReport {
+	reason: string;
+	/** True when the device had read shaders kept from an earlier start, as the native store reports. */
+	readOldPieces: boolean;
 }
 
 /**
  * Resolves with the browser's reason when the device is lost. A device the renderer destroyed
  * itself never signals, unless `simulated` says it did so to act out a loss.
  */
-export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise<string> {
+export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise<LossReport> {
 	return new Promise((resolve) => {
 		void device.lost.then((info) => {
-			if (info.reason !== 'destroyed' || simulated())
-				resolve(info.message || 'the GPU device was lost');
+			if (info.reason !== 'destroyed' || simulated()) {
+				const readOldPieces = (info as GPUDeviceLostInfo & { readOldPieces?: unknown })
+					.readOldPieces;
+				resolve({
+					reason: info.message || 'the GPU device was lost',
+					readOldPieces: readOldPieces === true,
+				});
+			}
 		});
 	});
 }
@@ -92,16 +109,18 @@ export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise
  */
 export function contextLoss(
 	canvas: OffscreenCanvas | HTMLCanvasElement,
-	released: AbortSignal,
-): Promise<string> {
+	released: HostAbortSignalLike,
+): Promise<LossReport> {
 	return new Promise((resolve) => {
 		const onLost = (event: Event) => {
 			// Without this, the browser never offers the context back.
 			event.preventDefault();
-			resolve('the WebGL2 context was lost');
+			resolve({ reason: 'the WebGL2 context was lost', readOldPieces: false });
 		};
 		for (const name of LOST_EVENTS)
-			(canvas as EventTarget).addEventListener(name, onLost, { signal: released });
+			(canvas as EventTarget).addEventListener(name, onLost, {
+				signal: released as unknown as AbortSignal,
+			});
 	});
 }
 
@@ -152,7 +171,7 @@ export function refusalText(pipeline: string, reason: string): string {
 
 /** Says a GPU failure when no report was asked for, so that it never goes unheard. */
 function logGpuError(kind: GpuErrorKind, message: string): void {
-	console.error(`null3D: ${KIND_TEXT[kind]}: ${message}`);
+	logError(`null3D: ${KIND_TEXT[kind]}: ${message}`);
 }
 
 /**
@@ -177,7 +196,7 @@ export class GpuReports {
 		this.repeated++;
 		if (DEV && !this.warned) {
 			this.warned = true;
-			console.warn(`null3D: the GPU reported more failures after the first: ${message}`);
+			logWarn(`null3D: the GPU reported more failures after the first: ${message}`);
 		}
 	}
 }
@@ -196,8 +215,7 @@ export class GpuErrorWatch extends GpuReports {
 		device.onuncapturederror = (event) => {
 			const { error } = event;
 			// Older browsers, and some workers, lack the class.
-			const outOfMemory =
-				typeof GPUOutOfMemoryError === 'function' && error instanceof GPUOutOfMemoryError;
+			const outOfMemory = isOutOfMemoryError(error);
 			this.hear(outOfMemory ? 'memory' : 'rejected', error.message);
 		};
 	}

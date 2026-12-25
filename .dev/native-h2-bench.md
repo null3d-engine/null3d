@@ -21,8 +21,10 @@ inside the benchmark apps, not a page in a browser, and they keep their own evid
 | `dawn-spike/` | Dawn on Metal for iOS: a triangle from a JavaScriptCore callback, then the steady frame recorded and submitted from a packed trace, with GPU timestamp queries |
 | `dawn-android-spike/` | The same on Vulkan for Android, on the emulator and on a BrowserStack phone |
 | `zero-copy-spike/` | The core memory bridge: native memory wrapped as an ArrayBuffer with no copy, with host, simulator and device evidence |
+| `jsc-choice/` | The same benchmark and memory bridge on four builds of JavaScriptCore for Android, on emulators with 4 KB and 16 KB pages, and a check for Google Play's page size rule ([D-477](decisions/D-477-android-javascriptcore-build.md)) |
 | `integrated-frame/` | One loop of scene update, replay, pack, bridge, native decode, record and submit, on the iOS simulator and an iPad |
 | `creek-capture/` | A recorder for one real Creek frame in a browser, and the captured command lists |
+| `creek-frame/` | A recorder for one whole Creek frame with its shaders and uploads, and a Dawn app that replays it on a Mac and on Android and compares the pictures |
 | `fps/gpu/` | The real Creek page timed on phones and an iPad, with the raw runs sorted into passed, partial, suspect and excluded folders |
 | `notes/` | The interface, evidence and review notes; `h2-fps-answer.md` is the frame-rate answer |
 
@@ -94,6 +96,10 @@ benchmarks scaled to the captured call counts, the native Dawn record and submit
 core benchmark. At Creek's counts the H2 CPU is 4.3 to 7.8 ms indirect on the iPhone 17, 10.2 to
 13.3 ms on the S24+ with its JIT, and 13.1 to 14.1 ms on the iPad; the all-Rust path is 1.9 to 5.1
 ms on the same devices. The GPU time is larger than either everywhere measured.
+
+The native Dawn spikes add processor times and no more. Their GPU times, 2.820 ms on the iPad and
+1.394 ms on the Galaxy S24, belong to a synthetic frame whose read-back picture is solid black or
+empty. They show that the timer works, not what a drawn frame costs.
 
 Reaching 60 fps at these presets is a rendering-cost question, not a port question: by frame time
 the main rows are 4.98 to 10.98 times over the 16.67 ms budget, and the iPhone Low is borderline at

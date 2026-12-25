@@ -1,0 +1,2372 @@
+{
+	"label": "pages-16k",
+	"device": {
+		"fingerprint": "google/sdk_gphone16k_arm64/emu64a16k:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys",
+		"api": "36",
+		"abi": "arm64-v8a",
+		"pageSize": 16384
+	},
+	"compatibility": {
+		"dev.null3d.jscprobe.r294992": "4",
+		"dev.null3d.jscprobe.jsc2026004": "0",
+		"dev.null3d.jscprobe.bunwebkit": "0",
+		"dev.null3d.jscprobe.webkit2545": "0",
+		"dev.null3d.h2zerocopyspike.r294992": "4",
+		"dev.null3d.h2zerocopyspike.jsc2026004": "0",
+		"dev.null3d.h2zerocopyspike.bunwebkit": "0",
+		"dev.null3d.h2zerocopyspike.webkit2545": "0",
+		"dev.null3d.h2bench.es2017.r294992": "4",
+		"dev.null3d.h2bench.es2017.jsc2026004": "0",
+		"dev.null3d.h2bench.es2017.bunwebkit": "0",
+		"dev.null3d.h2bench.es2017.webkit2545": "0"
+	},
+	"libraries": {
+		"r294992": "1dacd0e27510e744900ed3613d2145f5c6044eed3aa63319cd65b9d0c3f1ee59",
+		"jsc2026004": "e29f4fea1e46d14b479029c62248036b2455ab41495a51bc5b9b79ee2412b589",
+		"bunwebkit": "d2034ca19887a91357ba8508ef6bef95903fb0a6e58739265697447cbe2b8b04",
+		"webkit2545": "094b021a70d626a2d06441138920ad47fd7f7144c49b6a81375922909e890b42"
+	},
+	"runs": [
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "r294992",
+			"jit": true,
+			"load": 9.579,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc57090000>"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "r294992",
+			"jit": false,
+			"load": 9.579,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc54a1c000>"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 9.612,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 31.565167,
+				"pssContextKib": 19908,
+				"pssAfterKib": 35816,
+				"executableKib": 16,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": false
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "no: SyntaxError: Unexpected token '.'",
+						"nullish coalescing": "no: SyntaxError: Unexpected token '?'",
+						"logical assignment": "no: SyntaxError: Unexpected token '?'",
+						"class fields": "no: SyntaxError: Unexpected token '='. Expected an opening '(' before a method's parameter list.",
+						"private fields": "no: SyntaxError: Invalid character: '#'",
+						"private methods": "no: SyntaxError: Invalid character: '#'",
+						"static blocks": "no: SyntaxError: Unexpected token ';'. Expected an opening '(' before a method's parameter list.",
+						"numeric separators": "yes",
+						"BigInt literals": "no: SyntaxError: No identifiers allowed directly after numeric literal",
+						"async functions": "yes",
+						"regexp lookbehind": "no: SyntaxError: Invalid regular expression: invalid group specifier name",
+						"regexp v flag": "no: SyntaxError: Invalid regular expression: invalid flags",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "no: TypeError: [1, 2].at is not a function. (In '[1, 2].at(-1)', '[1, 2].at' is undefined)",
+						"Array.prototype.findLast": "no: TypeError: [1, 2].findLast is not a function. (In '[1, 2].findLast(function () { return true; })', '[1, 2].findLast' is ",
+						"Array.prototype.toSorted": "no: TypeError: [2, 1].toSorted is not a function. (In '[2, 1].toSorted()', '[2, 1].toSorted' is undefined)",
+						"Object.hasOwn": "no: TypeError: Object.hasOwn is not a function. (In 'Object.hasOwn({ a: 1 }, \"a\")', 'Object.hasOwn' is undefined)",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "no: TypeError: \"aa\".replaceAll is not a function. (In '\"aa\".replaceAll(\"a\", \"b\")', '\"aa\".replaceAll' is undefined)",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "wrong answer",
+						"Atomics.waitAsync": "no: ReferenceError: Can't find variable: Atomics",
+						"WeakRef": "no: ReferenceError: Can't find variable: WeakRef",
+						"FinalizationRegistry": "no: ReferenceError: Can't find variable: FinalizationRegistry",
+						"BigInt64Array": "no: ReferenceError: Can't find variable: BigInt64Array",
+						"resizable ArrayBuffer": "wrong answer",
+						"SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"growable SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"Intl": "no: ReferenceError: Can't find variable: Intl"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "wrong answer",
+						"runs a module": "no: ReferenceError: Can't find variable: WebAssembly",
+						"shared memory": "no: ReferenceError: Can't find variable: WebAssembly",
+						"memory growth": "no: ReferenceError: Can't find variable: WebAssembly"
+					},
+					"timing": {
+						"typedArrayLoopMs": 178.347,
+						"objectLoopMs": 133.985
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 9.612,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 8.4735,
+				"pssContextKib": 15971,
+				"pssAfterKib": 33882,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": false
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "no: SyntaxError: Unexpected token '.'",
+						"nullish coalescing": "no: SyntaxError: Unexpected token '?'",
+						"logical assignment": "no: SyntaxError: Unexpected token '?'",
+						"class fields": "no: SyntaxError: Unexpected token '='. Expected an opening '(' before a method's parameter list.",
+						"private fields": "no: SyntaxError: Invalid character: '#'",
+						"private methods": "no: SyntaxError: Invalid character: '#'",
+						"static blocks": "no: SyntaxError: Unexpected token ';'. Expected an opening '(' before a method's parameter list.",
+						"numeric separators": "yes",
+						"BigInt literals": "no: SyntaxError: No identifiers allowed directly after numeric literal",
+						"async functions": "yes",
+						"regexp lookbehind": "no: SyntaxError: Invalid regular expression: invalid group specifier name",
+						"regexp v flag": "no: SyntaxError: Invalid regular expression: invalid flags",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "no: TypeError: [1, 2].at is not a function. (In '[1, 2].at(-1)', '[1, 2].at' is undefined)",
+						"Array.prototype.findLast": "no: TypeError: [1, 2].findLast is not a function. (In '[1, 2].findLast(function () { return true; })', '[1, 2].findLast' is ",
+						"Array.prototype.toSorted": "no: TypeError: [2, 1].toSorted is not a function. (In '[2, 1].toSorted()', '[2, 1].toSorted' is undefined)",
+						"Object.hasOwn": "no: TypeError: Object.hasOwn is not a function. (In 'Object.hasOwn({ a: 1 }, \"a\")', 'Object.hasOwn' is undefined)",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "no: TypeError: \"aa\".replaceAll is not a function. (In '\"aa\".replaceAll(\"a\", \"b\")', '\"aa\".replaceAll' is undefined)",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "wrong answer",
+						"Atomics.waitAsync": "no: ReferenceError: Can't find variable: Atomics",
+						"WeakRef": "no: ReferenceError: Can't find variable: WeakRef",
+						"FinalizationRegistry": "no: ReferenceError: Can't find variable: FinalizationRegistry",
+						"BigInt64Array": "no: ReferenceError: Can't find variable: BigInt64Array",
+						"resizable ArrayBuffer": "wrong answer",
+						"SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"growable SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"Intl": "no: ReferenceError: Can't find variable: Intl"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "wrong answer",
+						"runs a module": "no: ReferenceError: Can't find variable: WebAssembly",
+						"shared memory": "no: ReferenceError: Can't find variable: WebAssembly",
+						"memory growth": "no: ReferenceError: Can't find variable: WebAssembly"
+					},
+					"timing": {
+						"typedArrayLoopMs": 1240.471,
+						"objectLoopMs": 91.978
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 10.155,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 10.155,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 9.982,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 88.531042,
+				"pssContextKib": 31585,
+				"pssAfterKib": 46615,
+				"executableKib": 524288,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 9.13,
+						"objectLoopMs": 27.005
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 9.982,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 4.311917,
+				"pssContextKib": 21822,
+				"pssAfterKib": 40666,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 829.087,
+						"objectLoopMs": 69.628
+					}
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "r294992",
+			"jit": true,
+			"load": 9.743,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc5282c000>"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "r294992",
+			"jit": false,
+			"load": 9.203,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc55420000>"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 9.203,
+			"outcome": "ended",
+			"result": {
+				"passed": 8,
+				"total": 14,
+				"failed": [
+					{
+						"name": "the engine memory makes its views each frame and refreshes without growth",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a native buffer getter costs more per frame than a data property",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by copy moves the memory and the engine makes its views again",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "the engine runs on the native memory with no WebAssembly memory object",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					}
+				],
+				"wrapMinNs": [458, 1250, 833],
+				"shared": {
+					"skipped": "SharedArrayBuffer is absent from this runtime"
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 9.203,
+			"outcome": "ended",
+			"result": {
+				"passed": 8,
+				"total": 14,
+				"failed": [
+					{
+						"name": "the engine memory makes its views each frame and refreshes without growth",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a native buffer getter costs more per frame than a data property",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by copy moves the memory and the engine makes its views again",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "the engine runs on the native memory with no WebAssembly memory object",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					}
+				],
+				"wrapMinNs": [458, 667, 500],
+				"shared": {
+					"skipped": "SharedArrayBuffer is absent from this runtime"
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 10.868,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e15c8  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 10.868,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e15c8  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 10.397,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [291, 375, 375],
+				"frameNs": 1987.48545,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 569584,
+				"shared": {
+					"pointer": 139501376634880,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 10.397,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [458, 1709, 500],
+				"frameNs": 25200.2875,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 500,
+				"shared": {
+					"pointer": 139500789432320,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 12.768,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc56674000>"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 17.751,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc57838000>"
+			]
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 19.933,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.333,
+					"nativeHook": 1.108,
+					"nativeObjects": 2.973,
+					"nativePacked": 2.513
+				},
+				"p95Ms": {
+					"js": 2.765,
+					"nativeHook": 6.424,
+					"nativeObjects": 4.156,
+					"nativePacked": 4.658
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 18.921,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 1.483,
+					"nativeHook": 1.659,
+					"nativeObjects": 3.466,
+					"nativePacked": 7.265
+				},
+				"p95Ms": {
+					"js": 2.777,
+					"nativeHook": 2.138,
+					"nativeObjects": 5.921,
+					"nativePacked": 19.496
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 17.042,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.07,
+					"nativeHook": 1.53,
+					"nativeObjects": 1.762,
+					"nativePacked": 0.903
+				},
+				"p95Ms": {
+					"js": 1.615,
+					"nativeHook": 7.348,
+					"nativeObjects": 16.618,
+					"nativePacked": 2.474
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 21.568,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.943,
+					"nativeHook": 1.778,
+					"nativeObjects": 3.756,
+					"nativePacked": 5.928
+				},
+				"p95Ms": {
+					"js": 2.319,
+					"nativeHook": 2.089,
+					"nativeObjects": 5.282,
+					"nativePacked": 8.975
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 19.852,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.093,
+					"nativeHook": 0.471,
+					"nativeObjects": 0.842,
+					"nativePacked": 0.569
+				},
+				"p95Ms": {
+					"js": 0.45,
+					"nativeHook": 1.022,
+					"nativeObjects": 1.132,
+					"nativePacked": 0.832
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 18.982,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.782,
+					"nativeHook": 1.578,
+					"nativeObjects": 3.811,
+					"nativePacked": 7.057
+				},
+				"p95Ms": {
+					"js": 2.063,
+					"nativeHook": 3.076,
+					"nativeObjects": 11.081,
+					"nativePacked": 10.506
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 16.916,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 25.045083,
+				"pssContextKib": 19433,
+				"pssAfterKib": 36803,
+				"executableKib": 16,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": false
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "no: SyntaxError: Unexpected token '.'",
+						"nullish coalescing": "no: SyntaxError: Unexpected token '?'",
+						"logical assignment": "no: SyntaxError: Unexpected token '?'",
+						"class fields": "no: SyntaxError: Unexpected token '='. Expected an opening '(' before a method's parameter list.",
+						"private fields": "no: SyntaxError: Invalid character: '#'",
+						"private methods": "no: SyntaxError: Invalid character: '#'",
+						"static blocks": "no: SyntaxError: Unexpected token ';'. Expected an opening '(' before a method's parameter list.",
+						"numeric separators": "yes",
+						"BigInt literals": "no: SyntaxError: No identifiers allowed directly after numeric literal",
+						"async functions": "yes",
+						"regexp lookbehind": "no: SyntaxError: Invalid regular expression: invalid group specifier name",
+						"regexp v flag": "no: SyntaxError: Invalid regular expression: invalid flags",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "no: TypeError: [1, 2].at is not a function. (In '[1, 2].at(-1)', '[1, 2].at' is undefined)",
+						"Array.prototype.findLast": "no: TypeError: [1, 2].findLast is not a function. (In '[1, 2].findLast(function () { return true; })', '[1, 2].findLast' is ",
+						"Array.prototype.toSorted": "no: TypeError: [2, 1].toSorted is not a function. (In '[2, 1].toSorted()', '[2, 1].toSorted' is undefined)",
+						"Object.hasOwn": "no: TypeError: Object.hasOwn is not a function. (In 'Object.hasOwn({ a: 1 }, \"a\")', 'Object.hasOwn' is undefined)",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "no: TypeError: \"aa\".replaceAll is not a function. (In '\"aa\".replaceAll(\"a\", \"b\")', '\"aa\".replaceAll' is undefined)",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "wrong answer",
+						"Atomics.waitAsync": "no: ReferenceError: Can't find variable: Atomics",
+						"WeakRef": "no: ReferenceError: Can't find variable: WeakRef",
+						"FinalizationRegistry": "no: ReferenceError: Can't find variable: FinalizationRegistry",
+						"BigInt64Array": "no: ReferenceError: Can't find variable: BigInt64Array",
+						"resizable ArrayBuffer": "wrong answer",
+						"SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"growable SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"Intl": "no: ReferenceError: Can't find variable: Intl"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "wrong answer",
+						"runs a module": "no: ReferenceError: Can't find variable: WebAssembly",
+						"shared memory": "no: ReferenceError: Can't find variable: WebAssembly",
+						"memory growth": "no: ReferenceError: Can't find variable: WebAssembly"
+					},
+					"timing": {
+						"typedArrayLoopMs": 227.205,
+						"objectLoopMs": 194.511
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 16.916,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 4.65525,
+				"pssContextKib": 16661,
+				"pssAfterKib": 32239,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": false
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "no: SyntaxError: Unexpected token '.'",
+						"nullish coalescing": "no: SyntaxError: Unexpected token '?'",
+						"logical assignment": "no: SyntaxError: Unexpected token '?'",
+						"class fields": "no: SyntaxError: Unexpected token '='. Expected an opening '(' before a method's parameter list.",
+						"private fields": "no: SyntaxError: Invalid character: '#'",
+						"private methods": "no: SyntaxError: Invalid character: '#'",
+						"static blocks": "no: SyntaxError: Unexpected token ';'. Expected an opening '(' before a method's parameter list.",
+						"numeric separators": "yes",
+						"BigInt literals": "no: SyntaxError: No identifiers allowed directly after numeric literal",
+						"async functions": "yes",
+						"regexp lookbehind": "no: SyntaxError: Invalid regular expression: invalid group specifier name",
+						"regexp v flag": "no: SyntaxError: Invalid regular expression: invalid flags",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "no: TypeError: [1, 2].at is not a function. (In '[1, 2].at(-1)', '[1, 2].at' is undefined)",
+						"Array.prototype.findLast": "no: TypeError: [1, 2].findLast is not a function. (In '[1, 2].findLast(function () { return true; })', '[1, 2].findLast' is ",
+						"Array.prototype.toSorted": "no: TypeError: [2, 1].toSorted is not a function. (In '[2, 1].toSorted()', '[2, 1].toSorted' is undefined)",
+						"Object.hasOwn": "no: TypeError: Object.hasOwn is not a function. (In 'Object.hasOwn({ a: 1 }, \"a\")', 'Object.hasOwn' is undefined)",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "no: TypeError: \"aa\".replaceAll is not a function. (In '\"aa\".replaceAll(\"a\", \"b\")', '\"aa\".replaceAll' is undefined)",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "wrong answer",
+						"Atomics.waitAsync": "no: ReferenceError: Can't find variable: Atomics",
+						"WeakRef": "no: ReferenceError: Can't find variable: WeakRef",
+						"FinalizationRegistry": "no: ReferenceError: Can't find variable: FinalizationRegistry",
+						"BigInt64Array": "no: ReferenceError: Can't find variable: BigInt64Array",
+						"resizable ArrayBuffer": "wrong answer",
+						"SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"growable SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"Intl": "no: ReferenceError: Can't find variable: Intl"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "wrong answer",
+						"runs a module": "no: ReferenceError: Can't find variable: WebAssembly",
+						"shared memory": "no: ReferenceError: Can't find variable: WebAssembly",
+						"memory growth": "no: ReferenceError: Can't find variable: WebAssembly"
+					},
+					"timing": {
+						"typedArrayLoopMs": 2134.811,
+						"objectLoopMs": 162.409
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 16.246,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 16.246,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 15.826,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 180.963375,
+				"pssContextKib": 29006,
+				"pssAfterKib": 47063,
+				"executableKib": 524288,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 160.957,
+						"objectLoopMs": 723.601
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 21.713,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 24.790791,
+				"pssContextKib": 21577,
+				"pssAfterKib": 40730,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 2472.612,
+						"objectLoopMs": 928.573
+					}
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "r294992",
+			"jit": true,
+			"load": 23.679,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc56448000>"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "probe",
+			"engine": "r294992",
+			"jit": false,
+			"load": 23.679,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc58890000>"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 25.787,
+			"outcome": "ended",
+			"result": {
+				"passed": 8,
+				"total": 14,
+				"failed": [
+					{
+						"name": "the engine memory makes its views each frame and refreshes without growth",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a native buffer getter costs more per frame than a data property",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by copy moves the memory and the engine makes its views again",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "the engine runs on the native memory with no WebAssembly memory object",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					}
+				],
+				"wrapMinNs": [542, 2500, 1583],
+				"shared": {
+					"skipped": "SharedArrayBuffer is absent from this runtime"
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 25.787,
+			"outcome": "ended",
+			"result": {
+				"passed": 8,
+				"total": 14,
+				"failed": [
+					{
+						"name": "the engine memory makes its views each frame and refreshes without growth",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a native buffer getter costs more per frame than a data property",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by copy moves the memory and the engine makes its views again",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "the engine runs on the native memory with no WebAssembly memory object",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					}
+				],
+				"wrapMinNs": [541, 583, 666],
+				"shared": {
+					"skipped": "SharedArrayBuffer is absent from this runtime"
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 26.204,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e15c8  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 26.204,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e15c8  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 26.667,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [458, 667, 459],
+				"frameNs": 705.92705,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 875,
+				"shared": {
+					"pointer": 139501494075392,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 26.667,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [416, 459, 417],
+				"frameNs": 8409.32295,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 500,
+				"shared": {
+					"pointer": 139502282604544,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "r294992",
+			"jit": true,
+			"load": 27.094,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc56818000>"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "r294992",
+			"jit": false,
+			"load": 28.047,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc56228000>"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 28.047,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.438,
+					"nativeHook": 1.122,
+					"nativeObjects": 3.821,
+					"nativePacked": 3.213
+				},
+				"p95Ms": {
+					"js": 1.617,
+					"nativeHook": 4.403,
+					"nativeObjects": 14.89,
+					"nativePacked": 12.652
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 28.492,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 1.382,
+					"nativeHook": 2.03,
+					"nativeObjects": 5.892,
+					"nativePacked": 13.014
+				},
+				"p95Ms": {
+					"js": 5.787,
+					"nativeHook": 4.847,
+					"nativeObjects": 21.576,
+					"nativePacked": 27.631
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 31.904,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.073,
+					"nativeHook": 1.09,
+					"nativeObjects": 1.803,
+					"nativePacked": 0.814
+				},
+				"p95Ms": {
+					"js": 0.967,
+					"nativeHook": 3.903,
+					"nativeObjects": 10.498,
+					"nativePacked": 1.846
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 33.011,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 1.544,
+					"nativeHook": 2.052,
+					"nativeObjects": 4.723,
+					"nativePacked": 9.236
+				},
+				"p95Ms": {
+					"js": 4.882,
+					"nativeHook": 4.216,
+					"nativeObjects": 14.37,
+					"nativePacked": 35.066
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 34.442,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.083,
+					"nativeHook": 0.556,
+					"nativeObjects": 1.478,
+					"nativePacked": 0.815
+				},
+				"p95Ms": {
+					"js": 0.947,
+					"nativeHook": 1.988,
+					"nativeObjects": 7.055,
+					"nativePacked": 1.948
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 31.984,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.938,
+					"nativeHook": 1.387,
+					"nativeObjects": 2.065,
+					"nativePacked": 4.087
+				},
+				"p95Ms": {
+					"js": 2.024,
+					"nativeHook": 1.762,
+					"nativeObjects": 3.185,
+					"nativePacked": 6.044
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 28.45,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc57498000>"
+			]
+		},
+		{
+			"repeat": 1,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 28.45,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc55434000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 27.292,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 27.292,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 25.828,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 37.167333,
+				"pssContextKib": 27281,
+				"pssAfterKib": 42585,
+				"executableKib": 524288,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 4.792,
+						"objectLoopMs": 10.501
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 25.828,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 1.657209,
+				"pssContextKib": 21107,
+				"pssAfterKib": 34239,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 794.915,
+						"objectLoopMs": 74.741
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "r294992",
+			"jit": true,
+			"load": 24.24,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc54210000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "r294992",
+			"jit": false,
+			"load": 24.24,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc56a78000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 22.458,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 13.064125,
+				"pssContextKib": 20008,
+				"pssAfterKib": 37871,
+				"executableKib": 16,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": false
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "no: SyntaxError: Unexpected token '.'",
+						"nullish coalescing": "no: SyntaxError: Unexpected token '?'",
+						"logical assignment": "no: SyntaxError: Unexpected token '?'",
+						"class fields": "no: SyntaxError: Unexpected token '='. Expected an opening '(' before a method's parameter list.",
+						"private fields": "no: SyntaxError: Invalid character: '#'",
+						"private methods": "no: SyntaxError: Invalid character: '#'",
+						"static blocks": "no: SyntaxError: Unexpected token ';'. Expected an opening '(' before a method's parameter list.",
+						"numeric separators": "yes",
+						"BigInt literals": "no: SyntaxError: No identifiers allowed directly after numeric literal",
+						"async functions": "yes",
+						"regexp lookbehind": "no: SyntaxError: Invalid regular expression: invalid group specifier name",
+						"regexp v flag": "no: SyntaxError: Invalid regular expression: invalid flags",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "no: TypeError: [1, 2].at is not a function. (In '[1, 2].at(-1)', '[1, 2].at' is undefined)",
+						"Array.prototype.findLast": "no: TypeError: [1, 2].findLast is not a function. (In '[1, 2].findLast(function () { return true; })', '[1, 2].findLast' is ",
+						"Array.prototype.toSorted": "no: TypeError: [2, 1].toSorted is not a function. (In '[2, 1].toSorted()', '[2, 1].toSorted' is undefined)",
+						"Object.hasOwn": "no: TypeError: Object.hasOwn is not a function. (In 'Object.hasOwn({ a: 1 }, \"a\")', 'Object.hasOwn' is undefined)",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "no: TypeError: \"aa\".replaceAll is not a function. (In '\"aa\".replaceAll(\"a\", \"b\")', '\"aa\".replaceAll' is undefined)",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "wrong answer",
+						"Atomics.waitAsync": "no: ReferenceError: Can't find variable: Atomics",
+						"WeakRef": "no: ReferenceError: Can't find variable: WeakRef",
+						"FinalizationRegistry": "no: ReferenceError: Can't find variable: FinalizationRegistry",
+						"BigInt64Array": "no: ReferenceError: Can't find variable: BigInt64Array",
+						"resizable ArrayBuffer": "wrong answer",
+						"SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"growable SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"Intl": "no: ReferenceError: Can't find variable: Intl"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "wrong answer",
+						"runs a module": "no: ReferenceError: Can't find variable: WebAssembly",
+						"shared memory": "no: ReferenceError: Can't find variable: WebAssembly",
+						"memory growth": "no: ReferenceError: Can't find variable: WebAssembly"
+					},
+					"timing": {
+						"typedArrayLoopMs": 116.457,
+						"objectLoopMs": 61.929
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 22.458,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 1.104,
+				"pssContextKib": 15072,
+				"pssAfterKib": 33254,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": true,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": true,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": false
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "no: SyntaxError: Unexpected token '.'",
+						"nullish coalescing": "no: SyntaxError: Unexpected token '?'",
+						"logical assignment": "no: SyntaxError: Unexpected token '?'",
+						"class fields": "no: SyntaxError: Unexpected token '='. Expected an opening '(' before a method's parameter list.",
+						"private fields": "no: SyntaxError: Invalid character: '#'",
+						"private methods": "no: SyntaxError: Invalid character: '#'",
+						"static blocks": "no: SyntaxError: Unexpected token ';'. Expected an opening '(' before a method's parameter list.",
+						"numeric separators": "yes",
+						"BigInt literals": "no: SyntaxError: No identifiers allowed directly after numeric literal",
+						"async functions": "yes",
+						"regexp lookbehind": "no: SyntaxError: Invalid regular expression: invalid group specifier name",
+						"regexp v flag": "no: SyntaxError: Invalid regular expression: invalid flags",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "no: TypeError: [1, 2].at is not a function. (In '[1, 2].at(-1)', '[1, 2].at' is undefined)",
+						"Array.prototype.findLast": "no: TypeError: [1, 2].findLast is not a function. (In '[1, 2].findLast(function () { return true; })', '[1, 2].findLast' is ",
+						"Array.prototype.toSorted": "no: TypeError: [2, 1].toSorted is not a function. (In '[2, 1].toSorted()', '[2, 1].toSorted' is undefined)",
+						"Object.hasOwn": "no: TypeError: Object.hasOwn is not a function. (In 'Object.hasOwn({ a: 1 }, \"a\")', 'Object.hasOwn' is undefined)",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "no: TypeError: \"aa\".replaceAll is not a function. (In '\"aa\".replaceAll(\"a\", \"b\")', '\"aa\".replaceAll' is undefined)",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "wrong answer",
+						"Atomics.waitAsync": "no: ReferenceError: Can't find variable: Atomics",
+						"WeakRef": "no: ReferenceError: Can't find variable: WeakRef",
+						"FinalizationRegistry": "no: ReferenceError: Can't find variable: FinalizationRegistry",
+						"BigInt64Array": "no: ReferenceError: Can't find variable: BigInt64Array",
+						"resizable ArrayBuffer": "wrong answer",
+						"SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"growable SharedArrayBuffer": "no: ReferenceError: Can't find variable: SharedArrayBuffer",
+						"Intl": "no: ReferenceError: Can't find variable: Intl"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "wrong answer",
+						"runs a module": "no: ReferenceError: Can't find variable: WebAssembly",
+						"shared memory": "no: ReferenceError: Can't find variable: WebAssembly",
+						"memory growth": "no: ReferenceError: Can't find variable: WebAssembly"
+					},
+					"timing": {
+						"typedArrayLoopMs": 796.689,
+						"objectLoopMs": 65.213
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 20.98,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e15c8  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 20.98,
+			"outcome": "crash",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e15c8  base.apk!libjsc.so (offset 0x138000)"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 20.981,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [291, 333, 250],
+				"frameNs": 1768.5771,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 68667,
+				"shared": {
+					"pointer": 139500890095616,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 20.981,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [333, 375, 500],
+				"frameNs": 4585.45625,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 458,
+				"shared": {
+					"pointer": 139501393412096,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "r294992",
+			"jit": true,
+			"load": 19.542,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc56c50000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "r294992",
+			"jit": false,
+			"load": 19.542,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc59ec0000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 19.098,
+			"outcome": "ended",
+			"result": {
+				"passed": 8,
+				"total": 14,
+				"failed": [
+					{
+						"name": "the engine memory makes its views each frame and refreshes without growth",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a native buffer getter costs more per frame than a data property",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by copy moves the memory and the engine makes its views again",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "the engine runs on the native memory with no WebAssembly memory object",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					}
+				],
+				"wrapMinNs": [417, 417, 1334],
+				"shared": {
+					"skipped": "SharedArrayBuffer is absent from this runtime"
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 19.098,
+			"outcome": "ended",
+			"result": {
+				"passed": 8,
+				"total": 14,
+				"failed": [
+					{
+						"name": "the engine memory makes its views each frame and refreshes without growth",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a native buffer getter costs more per frame than a data property",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by copy moves the memory and the engine makes its views again",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					},
+					{
+						"name": "the engine runs on the native memory with no WebAssembly memory object",
+						"error": "ReferenceError: Can't find variable: WeakRef"
+					}
+				],
+				"wrapMinNs": [416, 625, 375],
+				"shared": {
+					"skipped": "SharedArrayBuffer is absent from this runtime"
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": true,
+			"load": 19.098,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 0.11,
+					"nativeHook": 1.133,
+					"nativeObjects": 1.904,
+					"nativePacked": 0.749
+				},
+				"p95Ms": {
+					"js": 0.687,
+					"nativeHook": 2.558,
+					"nativeObjects": 2.565,
+					"nativePacked": 1.141
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "bunwebkit",
+			"jit": false,
+			"load": 17.224,
+			"outcome": "ended",
+			"crash": [
+				"signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------",
+				"#00 pc 00000000000707b0  /apex/com.android.runtime/lib64/bionic/libc.so (abort+156) (BuildId: 2445fc73ede03b9536eef49355aff375)",
+				"#01 pc 00000000018e2468  base.apk!libjsc.so (offset 0x150000)"
+			],
+			"result": {
+				"medianMs": {
+					"js": 1.655,
+					"nativeHook": 2.434,
+					"nativeObjects": 5.587,
+					"nativePacked": 10.141
+				},
+				"p95Ms": {
+					"js": 4.171,
+					"nativeHook": 3.104,
+					"nativeObjects": 17.966,
+					"nativePacked": 15.868
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 17.493,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.216,
+					"nativeHook": 1.305,
+					"nativeObjects": 1.72,
+					"nativePacked": 1.355
+				},
+				"p95Ms": {
+					"js": 0.917,
+					"nativeHook": 3.306,
+					"nativeObjects": 2.499,
+					"nativePacked": 3.037
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 16.174,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 1.124,
+					"nativeHook": 1.426,
+					"nativeObjects": 2.74,
+					"nativePacked": 4.958
+				},
+				"p95Ms": {
+					"js": 2.794,
+					"nativeHook": 1.946,
+					"nativeObjects": 3.987,
+					"nativePacked": 22.773
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269400,
+					"packedSink": 16462800,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": true,
+			"load": 15.065,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc55844000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "r294992",
+			"jit": false,
+			"load": 14.339,
+			"outcome": "crash",
+			"crash": [
+				"signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x00000000bbadbeef",
+				"#00 pc 000000000120db68  <anonymous:7efc514e0000>"
+			]
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": true,
+			"load": 14.339,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 0.428,
+					"nativeHook": 0.724,
+					"nativeObjects": 3.118,
+					"nativePacked": 2.494
+				},
+				"p95Ms": {
+					"js": 0.949,
+					"nativeHook": 1.411,
+					"nativeObjects": 4.268,
+					"nativePacked": 4.067
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "replay",
+			"engine": "jsc2026004",
+			"jit": false,
+			"load": 12.602,
+			"outcome": "ended",
+			"result": {
+				"medianMs": {
+					"js": 1.349,
+					"nativeHook": 1.886,
+					"nativeObjects": 6.489,
+					"nativePacked": 10.084
+				},
+				"p95Ms": {
+					"js": 2.789,
+					"nativeHook": 2.584,
+					"nativeObjects": 23.962,
+					"nativePacked": 13.356
+				},
+				"checks": {
+					"drawCallsPerFrame": 614,
+					"objectSink": 12269340,
+					"packedSink": 16462740,
+					"fieldMismatches": 0,
+					"headerMismatches": 0
+				}
+			}
+		}
+	]
+}

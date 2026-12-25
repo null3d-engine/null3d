@@ -10,6 +10,9 @@
 // bytes after them. Smooth tables predict well, so the differences are small and compress to less
 // than half.
 
+import { areaLightTablesUrl } from '../host/services/area-light-assets';
+import { fetch as hostFetch } from '../host/services/network';
+import { decompress } from '../host/services/streams';
 import type { CoreMemory } from './memory';
 
 /** Entries along each side of each table. */
@@ -19,8 +22,11 @@ export const AREA_TABLE_CHANNELS = 6;
 /** Half floats that the core takes: two layers of four channels. */
 export const AREA_TABLE_HALVES = 2 * 4 * AREA_TABLE_SIZE * AREA_TABLE_SIZE;
 
+/** Bytes that the unpacked area light tables hold. */
+const AREA_TABLE_BYTES = 2 * AREA_TABLE_CHANNELS * AREA_TABLE_SIZE * AREA_TABLE_SIZE;
+
 /** The file, which bundlers ship beside the engine's code. */
-const TABLES_URL = new URL('../../vendor/ltc/area-light-tables.bin', import.meta.url);
+const TABLES_URL = areaLightTablesUrl;
 
 /**
  * Decodes the unpacked file `bytes` into the texels of the core's two layers, four half floats
@@ -82,10 +88,12 @@ export class AreaLightTables {
 	}
 
 	private async download(): Promise<void> {
-		const response = await fetch(TABLES_URL);
-		if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-		const unpacked = response.body.pipeThrough(new DecompressionStream('gzip'));
-		const bytes = new Uint8Array(await new Response(unpacked).arrayBuffer());
+		const response = await hostFetch(TABLES_URL);
+		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+		const compressed = new Uint8Array(await response.arrayBuffer());
+		const { bytes, more } = await decompress('gzip', compressed, { limit: AREA_TABLE_BYTES });
+		if (more)
+			throw new Error(`the area light tables inflate to more than ${AREA_TABLE_BYTES} bytes`);
 		const { core } = this;
 		if (core.stopped) return;
 		const at = core.checkGrowth(

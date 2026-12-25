@@ -13,10 +13,10 @@ import {
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
-import { prefetchStartFiles } from '../page/start-files';
 import { captureFrame, captureImage, startDrawing, startEarly } from '../render/draw';
 import type { EarlyStart } from '../render/renderer';
 import { controlViews } from '../shared/control';
+import { prefetchStartFiles } from '../shared/prefetch-files';
 import { VERSION } from '../shared/version';
 import { setWakeByMessage } from '../shared/wake';
 import { DrawingHost } from './drawing-host';

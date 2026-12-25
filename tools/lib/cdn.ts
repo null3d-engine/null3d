@@ -20,6 +20,9 @@
 // development entry holds a copy of only the code files that differ between the two: each file
 // that names a build constant, and each file that reaches one through the addresses that it
 // imports or loads. Every other file, the shader modules among them, stays in one place for both.
+//
+// The npm package also holds the code that only the native build runs. No page can load it, so
+// this build leaves it out.
 
 import { createHash } from 'node:crypto';
 import {
@@ -310,7 +313,7 @@ export function filesNamingConstants(out: string): string[] {
 	);
 }
 
-/** How a build's code files depend on the build constants. */
+/** How a build's code files depend on the build constants and on each other. */
 interface CodeGraph {
 	/** The code files that name a build constant. */
 	readonly naming: readonly string[];
@@ -337,6 +340,49 @@ function readCodeGraph(out: string, files: readonly string[]): CodeGraph {
 	return { naming, namedBy };
 }
 
+/** Adds to `files` each file that names one of them by a relative address, to any depth. */
+function withNamers(files: Iterable<string>, namedBy: CodeGraph['namedBy']): Set<string> {
+	const found = new Set(files);
+	const queue = [...found];
+	for (let file = queue.pop(); file !== undefined; file = queue.pop())
+		for (const by of namedBy.get(file) ?? [])
+			if (!found.has(by)) {
+				found.add(by);
+				queue.push(by);
+			}
+	return found;
+}
+
+/** A native variant of a module, which the Vite plugin's native target takes in its place. */
+const NATIVE_VARIANT = /\.native\.m?js$/;
+
+/**
+ * Removes the code that only the native build runs, which no page of this build can load: each
+ * native variant of a module, each file that imports one, and each file that only those name. The
+ * npm package keeps them for the Vite plugin's native target. The declarations stay, as a
+ * declaration of the web's code can name a native type. Fails when a file that pages import
+ * reaches a native variant. Returns the paths that it removed.
+ */
+export function removeNativeOnly(out: string, publicEntries: Iterable<string>): string[] {
+	const entries = new Set(publicEntries);
+	const files = walkFiles(out, '', isCode).filter((path) => codeFolderOf(path) !== null);
+	const { namedBy } = readCodeGraph(out, files);
+	const native = withNamers(
+		files.filter((path) => NATIVE_VARIANT.test(path)),
+		namedBy,
+	);
+	const reached = [...entries].filter((path) => native.has(path));
+	if (reached.length > 0)
+		throw new Error(`${reached.join(', ')} loads code that only the native build runs`);
+	for (let before = -1; before !== native.size; ) {
+		before = native.size;
+		for (const [path, by] of namedBy)
+			if (!entries.has(path) && by.every((file) => native.has(file))) native.add(path);
+	}
+	for (const path of native) rmSync(join(out, path));
+	return [...native].sort();
+}
+
 /**
  * The code files that the development entry holds a copy of: each file that names a build
  * constant, each public entry file, so that every address a page imports exists in both entries,
@@ -344,15 +390,7 @@ function readCodeGraph(out: string, files: readonly string[]): CodeGraph {
  * the same in both entries, so they share it.
  */
 export function differingFiles(graph: CodeGraph, publicEntries: Iterable<string>): Set<string> {
-	const differ = new Set([...graph.naming, ...publicEntries]);
-	const queue = [...differ];
-	for (let file = queue.pop(); file !== undefined; file = queue.pop())
-		for (const by of graph.namedBy.get(file) ?? [])
-			if (!differ.has(by)) {
-				differ.add(by);
-				queue.push(by);
-			}
-	return differ;
+	return withNamers([...graph.naming, ...publicEntries], graph.namedBy);
 }
 
 /**
@@ -546,6 +584,7 @@ export async function buildCdn(
 	// The engine's code and its public subpath modules import a shared package by name, which no
 	// page or worker resolves without a bundler, so the build makes those addresses relative.
 	for (const folder of ['lib', 'baked-light']) rewritePackageImports(out, folder, entries);
+	removeNativeOnly(out, Object.values(entries));
 	splitEntries(
 		out,
 		{ __NULL3D_DEV__: false, __NULL3D_URL_SWITCHES__: urlSwitches },

@@ -46,7 +46,7 @@ function consoleErrors(page: Page, fragment: string): string[] {
  * worker then dies holding a chunk, as a trap in the core leaves it.
  */
 async function failingJobWorker(page: Page): Promise<void> {
-	await page.context().route(/\/job-worker[^/]*\.(js|ts)(\?|$)/, async (route) => {
+	await page.context().route(/\/job-worker(?:-[^/]*)?\.(js|ts)(\?|$)/, async (route) => {
 		const response = await route.fetch();
 		const fault = `if (self.name === 'null3d-job-0') {
 			const now = performance.now.bind(performance);

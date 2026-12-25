@@ -12,7 +12,10 @@
 // A real GPU opens every demo. CI's software GPU takes minutes over a showcase's first frame and
 // over the work after it, past the page's time for it, so there it opens a short list of light demos
 // whose settling covers a later texture group and an add-on's own ready promise. A water or glTF
-// model scene there settles past that time.
+// model scene there settles past that time. The first load of a fresh dev server pays the server's
+// compile of the material's shader builds beside the software GPU, and the page's limit counts
+// it. So a load that ends in that warning alone opens the demo once more, to check that its card
+// closes over a settled scene on the warm server.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, expect, type Page, test } from '@playwright/test';
 import { DEMOS } from '../../examples/demos.ts';
@@ -45,6 +48,13 @@ const SOFTWARE_FIRST_FRAME_MS = 300_000;
  * settles the same way at any size.
  */
 const SOFTWARE_WINDOW = { width: 640, height: 400 };
+/**
+ * How many loads the software GPU allows: a cold load that may run out the page's limit, and the
+ * load after it.
+ */
+const SOFTWARE_LOADS = 2;
+/** How many times the card check opens a demo. */
+const LOADS = SOFTWARE_GPU ? SOFTWARE_LOADS : 1;
 /** How often the test reads the page's state. */
 const POLL_MS = 250;
 /**
@@ -81,7 +91,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const firstFrameMs = SOFTWARE_GPU
 				? SOFTWARE_FIRST_FRAME_MS
 				: (demo.timeoutSeconds ?? 0) * 1000 || FIRST_FRAME_MS;
-			test.setTimeout(firstFrameMs + AFTER_FIRST_FRAME_MS + 30_000 + CLOSE_MS);
+			test.setTimeout(LOADS * (firstFrameMs + AFTER_FIRST_FRAME_MS) + 30_000 + CLOSE_MS);
 			// Each demo opens in a browser of its own, which closes with the test. On CI's software
 			// GPU, the browser that had shown the terrain demo on WebGL2 opened no new context for the
 			// next test in the same worker, which timed out before it started.
@@ -111,13 +121,50 @@ async function checkCard(
 		if (message.text().startsWith(UNSETTLED)) warnings.push(message.text());
 	});
 	page.on('pageerror', (error) => faults.push(error.message));
-	await page.goto(`/examples/index.html?demo=${name}&preset=${PRESET}&gpu=${gpu}`);
-	let started = Date.now();
+	const url = `/examples/index.html?demo=${name}&preset=${PRESET}&gpu=${gpu}`;
 	let state: CardState | undefined;
+	let early = false;
+	let reading = '';
+	for (let load = 1; load <= LOADS; load++) {
+		warnings.length = 0;
+		faults.length = 0;
+		if (load === 1) await page.goto(url);
+		else await page.reload();
+		const read = await readCard(page, firstFrameMs, warnings);
+		state = read.state;
+		early ||= read.early;
+		const settleMs =
+			state.firstFrame !== null && state.settled !== null
+				? Math.round(state.settled - state.firstFrame)
+				: null;
+		reading = `${name} on ${gpu}${load > 1 ? ' on a second load' : ''}: first frame ${state.firstFrame === null ? 'none' : `${Math.round(state.firstFrame)} ms`}, settled ${settleMs === null ? 'never' : `${settleMs} ms after it`}${faults.length ? `; page errors: ${faults.join(' | ')}` : ''}`;
+		console.log(reading);
+		// Only the software GPU's cold first load may run out the page's limit, with no other fault,
+		// and the load after it must settle.
+		if (warnings.length === 0 || state.error !== null || faults.length > 0) break;
+	}
+	if (state === undefined) throw new Error(`${name} on ${gpu}: the card was never read`);
+	expect(state.error, reading).toBeNull();
+	expect(warnings, reading).toEqual([]);
+	expect(state.firstFrame, reading).not.toBeNull();
+	expect(state.ready, reading).toBe(true);
+	expect(early, `${reading}; the scene showed before it had settled`).toBe(false);
+}
+
+/**
+ * Waits for the open demo's card to close, its error to show, or the page's own settle limit to
+ * run out. `warnings` collects the page's warning that its limit ran out.
+ */
+async function readCard(
+	page: Page,
+	firstFrameMs: number,
+	warnings: readonly string[],
+): Promise<{ state: CardState; early: boolean }> {
+	let started = Date.now();
 	let early = false;
 	let firstSeen: number | undefined;
 	for (;;) {
-		state = await page
+		const state = await page
 			.evaluate(() => {
 				interface Found {
 					textContent: string | null;
@@ -156,25 +203,14 @@ async function checkCard(
 			});
 		if (state === undefined) continue;
 		if (state.firstFrame !== null && !state.ready && state.bare) early = true;
-		if (state.ready || state.error !== null || warnings.length > 0) break;
+		if (state.ready || state.error !== null || warnings.length > 0) return { state, early };
 		const now = Date.now();
 		if (state.firstFrame !== null) firstSeen ??= now;
 		const late =
 			firstSeen === undefined
 				? now - started > firstFrameMs
 				: now - firstSeen > AFTER_FIRST_FRAME_MS;
-		if (late) break;
+		if (late) return { state, early };
 		await page.waitForTimeout(POLL_MS);
 	}
-	const settleMs =
-		state.firstFrame !== null && state.settled !== null
-			? Math.round(state.settled - state.firstFrame)
-			: null;
-	const reading = `${name} on ${gpu}: first frame ${state.firstFrame === null ? 'none' : `${Math.round(state.firstFrame)} ms`}, settled ${settleMs === null ? 'never' : `${settleMs} ms after it`}${faults.length ? `; page errors: ${faults.join(' | ')}` : ''}`;
-	console.log(reading);
-	expect(state.error, reading).toBeNull();
-	expect(warnings, reading).toEqual([]);
-	expect(state.firstFrame, reading).not.toBeNull();
-	expect(state.ready, reading).toBe(true);
-	expect(early, `${reading}; the scene showed before it had settled`).toBe(false);
 }

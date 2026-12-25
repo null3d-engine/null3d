@@ -43,6 +43,10 @@ import {
 	TEXTURE_STAT_WAITING,
 } from '../generated/core';
 import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
+import { logError, logInfo, logWarn } from '../host/services/log';
+import { fetch as hostFetch } from '../host/services/network';
+import { now as hostNow, setTimeout, timeOrigin } from '../host/services/timers';
+import { url as hostUrl, isUrl } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
 import type {
 	HoldDump,
@@ -89,6 +93,7 @@ import { ShaderPreloads } from '../scene/shader-preloads';
 import { ShaderTemplates } from '../scene/shader-templates';
 import { Textures } from '../scene/textures';
 import { awaitLater } from '../shared/await-later';
+import type { CalibrationCheck } from '../shared/calibration-check';
 import {
 	type ControlViews,
 	controlLabels,
@@ -427,7 +432,7 @@ const LISTED_MOST = 4;
  * Fetches a listed file that no load has asked for yet, at low priority, so the engine's own files
  * go first where the browser orders requests, as it does on HTTP/2.
  */
-const fetchListed: FetchFile = (address) => fetch(address, { priority: 'low' });
+const fetchListed: FetchFile = (address) => hostFetch(address, { priority: 'low' });
 
 /**
  * The addresses of a sketch's download list, resolved against the page's address, without repeats.
@@ -442,9 +447,9 @@ function listedAddresses(list: unknown, base: string): URL[] {
 	const addresses = new Map<string, URL>();
 	for (const entry of list) {
 		let address: URL | undefined;
-		if (entry instanceof URL || (typeof entry === 'string' && entry.trim() !== '')) {
+		if (isUrl(entry) || (typeof entry === 'string' && entry.trim() !== '')) {
 			try {
-				address = new URL(entry, base);
+				address = hostUrl(entry, base);
 			} catch {}
 		}
 		if (!address)
@@ -713,7 +718,7 @@ async function reached(
 		if (shared) {
 			const change = slotChangeOrRecheck(slots, slot, value);
 			if (change) await change;
-		} else await new Promise((resolve) => setTimeout(resolve, SLOT_POLL_MS));
+		} else await new Promise((resolve) => setTimeout(() => resolve(undefined), SLOT_POLL_MS));
 	}
 }
 
@@ -752,7 +757,7 @@ export async function runPipelined(
 				if (change) await change;
 				continue;
 			}
-			const published = sketch.step(performance.now());
+			const published = sketch.step(hostNow());
 			Atomics.store(slots, Slot.FramesPublished, published);
 			Atomics.notify(slots, Slot.FramesPublished);
 		}
@@ -854,7 +859,7 @@ export class SketchRunner {
 	private unnamedDue = 0;
 	/** True once the metrics header holds when the setup's texture loads decoded, once per engine. */
 	private decodesMarked = false;
-	/** When the latest setup function returned, on the `performance.now()` clock. */
+	/** When the latest setup function returned, on the `hostNow()` clock. */
 	private setupEndedAt = 0;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
@@ -1575,14 +1580,14 @@ export class SketchRunner {
 			const lighting = this.prepareLighting(options.lightingCheck);
 			// The setup grows the scene, and a page that stalls here reports the time it spent doing it.
 			this.record.markSetupStart();
-			const growing = performance.now();
+			const growing = hostNow();
 			// The development warning watches the setup function's own loads. A setup that fails ends
 			// the start, so the watch needs no end of its own then.
 			if (DEV) this.watchesLoads = live && options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
 			await this.checkSetupLighting(lighting);
-			this.setupEndedAt = performance.now();
+			this.setupEndedAt = hostNow();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
@@ -1727,7 +1732,7 @@ export class SketchRunner {
 				// old scene's, after the swap failed.
 				await this.drawSetupFrame();
 			} catch (teardown) {
-				console.error(teardown);
+				logError(teardown);
 			}
 			this.setUp = false;
 			this.waitingSwapFirstFrame = false;
@@ -1756,7 +1761,7 @@ export class SketchRunner {
 		try {
 			this.callbacks.onDestroy?.();
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 		this.callbacks = {};
 		this.setUp = false;
@@ -1786,7 +1791,7 @@ export class SketchRunner {
 			try {
 				prefab.destroyForSwap();
 			} catch (error) {
-				console.error(error);
+				logError(error);
 			}
 		}
 		this.swapPrefabs.clear();
@@ -1849,12 +1854,12 @@ export class SketchRunner {
 			}
 			const lighting = this.prepareLighting(options.lightingCheck);
 			this.record.markSetupStart();
-			const growing = performance.now();
+			const growing = hostNow();
 			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
 			this.callbacks = (await sketch.setup(this.context)) ?? {};
 			if (DEV) this.watchesLoads = false;
 			await this.checkSetupLighting(lighting);
-			this.setupEndedAt = performance.now();
+			this.setupEndedAt = hostNow();
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
 			this.setUp = true;
@@ -1971,19 +1976,19 @@ export class SketchRunner {
 	 * result. Resolves with true when it measured.
 	 */
 	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
-		let check: PresetCheck | undefined;
+		let check: CalibrationCheck | undefined;
 		try {
 			check = await this.measurePreset(drawFrame);
 		} catch (error) {
-			console.warn(`null3D could not check the quality preset: ${messageOf(error)}`);
+			logWarn(`null3D could not check the quality preset: ${messageOf(error)}`);
 		}
 		if (this.engineStopped) return false;
 		try {
 			this.quality.report(check);
 		} catch (error) {
-			console.warn(`null3D could not report the quality preset check: ${messageOf(error)}`);
+			logWarn(`null3D could not report the quality preset check: ${messageOf(error)}`);
 		}
-		return check !== undefined && check.rounds.length > 0;
+		return check !== undefined && check.rounds.length > 0 && check.withoutStore !== true;
 	}
 
 	/**
@@ -1992,7 +1997,9 @@ export class SketchRunner {
 	 * settling failed before the check measured. Before play, the check's first frame puts the
 	 * scene on the screen before the start ends, so that frame draws also for such a scene.
 	 */
-	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
+	private async measurePreset(
+		drawFrame: () => Promise<boolean>,
+	): Promise<CalibrationCheck | undefined> {
 		// A frame before the check measures, which stops it once the scene can never settle.
 		const waits = async () => !this.settleFailed && (await drawFrame());
 		if (this.setUp && this.settleFailed) return undefined;
@@ -2014,16 +2021,16 @@ export class SketchRunner {
 		loading.then(settled, settled);
 		// A setup too short for the meter leaves the display's rate unread, and the scene's own load
 		// would slow a reading from now on. So frames that draw nothing read it first.
-		const readsFrom = performance.now();
+		const readsFrom = hostNow();
 		const readUntil = readsFrom + DISPLAY_READ_MS;
 		let readMs = 0;
 		const readsDisplay = () =>
-			calibrates && refreshRate(this.metrics) === 0 && performance.now() < readUntil;
+			calibrates && refreshRate(this.metrics) === 0 && hostNow() < readUntil;
 		try {
 			while (!loaded || readsDisplay()) {
 				this.drawsNothing = readsDisplay();
 				if (!(await waits())) return undefined;
-				if (this.drawsNothing) readMs = performance.now() - readsFrom;
+				if (this.drawsNothing) readMs = hostNow() - readsFrom;
 			}
 		} finally {
 			this.drawsNothing = false;
@@ -2043,7 +2050,7 @@ export class SketchRunner {
 			get preset() {
 				return quality.preset;
 			},
-			now: () => performance.now(),
+			now: () => hostNow(),
 			settled: () => this.sceneSettled(),
 			failed: () => this.settleFailed,
 			highest: quality.highest,
@@ -2059,6 +2066,7 @@ export class SketchRunner {
 			maxTargetFps,
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
+			lossReadOldPieces: () => Atomics.load(this.sketch.control.slots, Slot.LossReadOld) !== 0,
 		};
 		const start = checkStart(
 			quality.preset,
@@ -2395,7 +2403,7 @@ export class SketchRunner {
 		const fresh = idle & ~this.residentGroups;
 		if (fresh !== 0) {
 			this.residentGroups = (this.residentGroups | fresh) >>> 0;
-			now = performance.now();
+			now = hostNow();
 			// The first frame waits for the first view's first maps alone, so its uploads end with
 			// that group's residency, which the header holds before the host hears of the group.
 			if ((fresh & 1) !== 0) this.record.markUploadDone(now);
@@ -2409,7 +2417,7 @@ export class SketchRunner {
 		}
 		if (!this.allFullResident && this.residentFullGroups === named) {
 			this.allFullResident = true;
-			if (now < 0) now = performance.now();
+			if (now < 0) now = hostNow();
 			this.record.markTexturesResident(now);
 			// The start's wait ends here, so the first view's counts take no later load.
 			groups.closeFirstView();
@@ -2474,7 +2482,7 @@ export class SketchRunner {
 				if (at > now) due = Math.min(due, at);
 				else {
 					waits.delete(name);
-					console.warn(unnamedGroupWarning(call, name));
+					logWarn(unnamedGroupWarning(call, name));
 				}
 			}
 		};
@@ -2691,7 +2699,7 @@ export class SketchRunner {
 		try {
 			this.callbacks.onDestroy?.();
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 		this.context.scene.stopPicks();
 		this.render.stopReads();
@@ -2753,7 +2761,7 @@ export class SketchRunner {
 	private endPhase(phase: number): void {
 		this.lastPhase = PHASE_NAMES[phase];
 		if (!this.timingPhases) return;
-		const now = performance.now();
+		const now = hostNow();
 		const floats = this.record.phaseFloats();
 		const at = this.record.phaseIndex(phase);
 		floats[at] = (floats[at] as number) + (now - (this.phaseStart[0] as number));
@@ -2779,7 +2787,7 @@ export class SketchRunner {
 		if (this.reported.has(message)) return;
 		this.reported.add(message);
 		this.channel?.recordError(message);
-		console.error(error);
+		logError(error);
 		this.sketch.reportSketchError?.(message);
 	}
 
@@ -2943,9 +2951,7 @@ export class SketchRunner {
 			this.areasChecked = true;
 			// The page names the areas, so a core that reports others would mislabel them.
 			if (glue.memoryAreas() !== MEMORY_AREA_COUNT)
-				console.error(
-					`the core reports ${glue.memoryAreas()} memory areas, not ${MEMORY_AREA_COUNT}`,
-				);
+				logError(`the core reports ${glue.memoryAreas()} memory areas, not ${MEMORY_AREA_COUNT}`);
 		}
 		if (at !== 0)
 			record.publishMemoryRegister(
@@ -2967,7 +2973,7 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.MaterialsWaiting, waiting);
 		if (!DEV || this.materialsWarned || taken < MATERIAL_WARNING_PLACES) return;
 		this.materialsWarned = true;
-		console.warn(materialTableWarning(this.sketchAddress, materialPlaces(taken, waiting)));
+		logWarn(materialTableWarning(this.sketchAddress, materialPlaces(taken, waiting)));
 	}
 
 	/**
@@ -3250,7 +3256,7 @@ export class SketchRunner {
 				Atomics.store(
 					this.sketch.control.slots,
 					Slot.LevelRaisedAt,
-					Math.trunc(performance.timeOrigin + performance.now()) | 0 || 1,
+					Math.trunc(timeOrigin() + hostNow()) | 0 || 1,
 				);
 			}
 			if (ownFloor) {
@@ -3286,9 +3292,7 @@ export class SketchRunner {
 		);
 		this.lossLevel = level;
 		this.applyTierSettings();
-		console.warn(
-			'null3D: the GPU was lost, so the engine draws at its lowest quality level for now.',
-		);
+		logWarn('null3D: the GPU was lost, so the engine draws at its lowest quality level for now.');
 	}
 
 	/**
@@ -3551,20 +3555,20 @@ export class SketchRunner {
 	 * mode fails and names the meshes that still plan.
 	 */
 	private async settleTasks(): Promise<void> {
-		const start = performance.now();
+		const start = hostNow();
 		let warned = false;
 		let progressAt = start + PLAN_PROGRESS_MS;
 		while (tasksPending() > 0) {
-			const now = performance.now();
+			const now = hostNow();
 			const planning = plansPending();
 			const others = tasksPending() - planning.length;
 			if (others > 0 && now - start >= TASK_SETTLE_LIMIT_MS) {
 				if (planning.length === 0) {
-					console.warn(`hold mode stopped waiting for ${others} task(s) that did not answer`);
+					logWarn(`hold mode stopped waiting for ${others} task(s) that did not answer`);
 					return;
 				}
 				if (!warned)
-					console.warn(
+					logWarn(
 						`hold mode stopped waiting for ${others} task(s) that did not answer, and waits on for the levels of detail of ${planning.length} mesh(es)`,
 					);
 				warned = true;
@@ -3575,12 +3579,12 @@ export class SketchRunner {
 					`hold mode waited ${PLAN_SETTLE_LIMIT_MS / 1000} seconds for the levels of detail that meshes made in code plan, and these still plan: ${planning.join(', ')}. Pass levels: false for a mesh that a held frame should draw without them.`,
 				);
 			if (planning.length > 0 && now >= progressAt) {
-				console.info(
+				logInfo(
 					`hold mode waits for the levels of detail of ${planning.length} mesh(es): ${planning.join(', ')}`,
 				);
 				progressAt = now + PLAN_PROGRESS_MS;
 			}
-			await new Promise((resolve) => setTimeout(resolve, 0));
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), 0));
 		}
 	}
 
@@ -3875,7 +3879,7 @@ export class SketchRunner {
 	 * frame reads no input and runs none of the sketch's code: only the core's steps.
 	 */
 	private frame(play = true): number {
-		const start = performance.now();
+		const start = hostNow();
 		const { time, callbacks } = this;
 		const { glue } = this.sketch;
 		const { slots } = this.sketch.control;
@@ -4010,7 +4014,7 @@ export class SketchRunner {
 		glue.updateBatches(frame);
 		if (!this.cellsWarned && glue.cellsRefused() !== 0) {
 			this.cellsWarned = true;
-			console.warn(cellTableWarning());
+			logWarn(cellTableWarning());
 		}
 		this.endPhase(Phase.Batches);
 		const width = Math.max(1, Atomics.load(slots, Slot.CanvasWidth));
@@ -4126,7 +4130,7 @@ export class SketchRunner {
 		this.core.refresh();
 		this.endPhase(Phase.Record);
 		this.frameOpen = false;
-		this.record.commit(performance.now() - start);
+		this.record.commit(hostNow() - start);
 		// Only the job workers asked for so far have records, so the figures count the ones that run.
 		const asked = this.sketch.wantJobs(0);
 		for (let k = 0; k < asked; k++) {

@@ -1,0 +1,15 @@
+{
+	"demo": "terrain",
+	"reference": "pixel9-native-terrain.png",
+	"picture": "s24-native-terrain.png",
+	"limits": "limits-galaxy-s24-addon-terrain.json",
+	"whole": {
+		"left": 0,
+		"top": 0,
+		"share": 0,
+		"mean": 0.05198302469135802
+	},
+	"totalTiles": 510,
+	"failingCount": 0,
+	"failing": []
+}

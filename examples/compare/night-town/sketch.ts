@@ -20,6 +20,7 @@ import {
 	quat,
 	type SpotLight,
 } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createWindow } from '../../addons/facades/index';
 import { createWetSurface } from '../../addons/weather/index';
 import {
@@ -126,7 +127,7 @@ interface Blocks {
 export default defineSketch(
 	async (ctx) => {
 		const { scene, geometry, materials, textures, assets, post, quality, page } = ctx;
-		const params = new URL(import.meta.url).searchParams;
+		const params = hostUrl(importMetaUrl()).searchParams;
 		const capacity = nightBlocks(Number(params.get('capacity') ?? NIGHT_HOLD.count));
 		const effects = effectsFromText(params.get('effects'));
 		const town = createNightTown(capacity);

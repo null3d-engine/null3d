@@ -1,0 +1,8 @@
+circle-native-base2-hrtf.wav vs circle-native-A_both-hrtf.wav: rmsDiff=3.905e-3 max=8.222e-2 SNR=29.2 dB
+circle-native-base2-hrtf.wav vs circle-native-A_prime-hrtf.wav: rmsDiff=3.373e-3 max=5.097e-2 SNR=30.5 dB
+circle-native-base2-hrtf.wav vs circle-native-B_both_ramp-hrtf.wav: rmsDiff=3.946e-3 max=8.162e-2 SNR=29.2 dB
+circle-native-base2-hrtf.wav vs circle-native-B_prime_ramp-hrtf.wav: rmsDiff=3.421e-3 max=5.091e-2 SNR=30.4 dB
+circle-native-base2-hrtf.wav vs circle-native-C_both_ramp_old-hrtf.wav: rmsDiff=4.249e-3 max=8.158e-2 SNR=28.5 dB
+circle-native-base2-hrtf.wav vs circle-native-C_prime_ramp_old-hrtf.wav: rmsDiff=3.767e-3 max=5.091e-2 SNR=29.6 dB
+circle-native-B_both_ramp-hrtf.wav vs circle-native-C_both_ramp_old-hrtf.wav: rmsDiff=1.666e-3 max=1.944e-2 SNR=36.7 dB
+circle-native-base2-hrtf.wav vs circle-native-ramp-hrtf.wav: rmsDiff=5.698e-4 max=1.574e-2 SNR=46.0 dB

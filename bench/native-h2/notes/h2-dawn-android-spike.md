@@ -222,8 +222,10 @@ port, not to this milestone.
 
 ## Milestone 2: the benchmark's steady frame on Dawn Vulkan
 
-Status: passes on the emulator with SwiftShader Vulkan and on the Galaxy S24+ with its Vulkan
-driver. The iPad comparison is in the phone section; the iPad's own final readback is still
+Status: the commands run on the emulator with SwiftShader Vulkan and on the Galaxy S24+ with its
+Vulkan driver, with no validation error. The picture read back is solid black on both, so this
+milestone does not show what the commands draw. The iPad comparison is in the phone section; the
+iPad's own final readback is still
 zero. The APK is about 37.3 MB; a debug APK hash changes between builds, so the input hashes
 above are the stable record.
 
@@ -304,18 +306,17 @@ same values:
 | Native map and count | 3.59-3.83 ms |
 | JavaScript callback | 3.48-3.72 ms |
 
-The checksum is the same as the iOS simulator's lit resolve readback in the iOS note's costs
-table. Android SwiftShader and the iOS Metal simulator therefore produced the same pixels for
-this target, which is a strong check that the decoded descriptors, shaders and draws agree
-across the two backends. The iOS spike's own latest evidence still reads the final target and
-reports `ok=0` with the zero checksum `11929556525502169987`; the Android copy's readback target
-order is the only difference.
+This picture is solid black. The checksum is exactly that of 1,280 x 720 pixels of opaque black, and
+the non-zero bytes are one alpha byte for each pixel. The iOS simulator's lit resolve has the same
+checksum in the iOS note's costs table. Two black pictures match whatever the draws did, so the match
+says nothing about the decoded descriptors, shaders or draws. What stands is that both backends
+accepted and ran the same commands with no validation error. The iOS spike's own latest evidence
+reads the final target and reports `ok=0` with `11929556525502169987`, the checksum of all zeros.
 
-The readback uses the lit resolve, not the final texture. The final draw still writes zero
-because the synthetic lit target's alpha is zero and the final shader uses scene alpha as
-coverage. The decoder's readback target order is changed on Android to prefer the lit resolve,
-which carries the recorded geometry. This matches the iOS note's lit resolve figure and is a
-deliberate spike choice, not a claim that the final screen is correct.
+The readback uses the lit resolve, not the final texture. The decoder's readback target order is
+changed on Android to prefer the lit resolve, because the final texture is empty on iOS. The cause of
+that empty texture is open. The spike's code blames a lit target whose alpha is zero, but the alpha
+of the lit resolve read back here is full in every pixel.
 
 ### Costs on the emulator
 
@@ -335,8 +336,9 @@ run's figure is a median over 10 recorded frames; the table gives the range of t
 | Queue wait | 22.1-23.6 ms |
 | Readback, map and count | 3.59-3.83 ms |
 
-The queue wait is the software Vulkan GPU's time for the frame. It is not a phone figure and it
-does not compare with the iOS simulator's Metal time. The Android budget is 8 ms per frame, so
+The queue wait is the software Vulkan GPU's time for the submitted commands, whose picture is solid
+black. It is not the cost of a drawn frame or a phone figure, and it does not compare with the iOS
+simulator's Metal time. The Android budget is 8 ms per frame, so
 the CPU record path is inside it and the GPU wait on SwiftShader is far outside it; only the
 phone run can judge the GPU side.
 
@@ -344,10 +346,9 @@ phone run can judge the GPU side.
 
 - The lit passes render to a synthetic four-sample colour target because the packed pass
   descriptors do not match the real pipeline attachment state. The lit resolve is a real
-  texture and its content comes from the recorded draws, the real pipelines, bind groups,
-  vertex and index buffers, and the trace's uploads.
-- The final target and its bind group are real, but the final draw writes zero because the lit
-  target's alpha is zero. The readback therefore uses the lit resolve, not the final screen.
+  texture, but it reads back solid black, so nothing shows that the recorded draws reached it.
+- The final target and its bind group are real, but the final draw writes zero. The readback
+  therefore uses the lit resolve, not the final screen.
 - The eight indirect draws read the trace's 36-filled argument block. Their GPU draw counts are
   defined by that block, not by the replay's original indirect buffer.
 - The settings buffer holds the trace's upload bytes; its fields other than the render size are
@@ -372,10 +373,9 @@ phone run can judge the GPU side.
 2. **The emulator screen slept before the run.** `am start` launched the activity behind the
    launcher, so the screenshot showed the launcher even though the frame readback passed. The
    run script now sends `KEYCODE_WAKEUP` and dismisses the keyguard before the launch.
-3. **The final texture readback was zero.** The decoder's order preferred the final target; the
-   final draw writes zero because the synthetic lit target's alpha is zero. The Android copy
-   prefers the lit resolve target, which reads the recorded geometry. The checksum matches the
-   iOS lit resolve figure.
+3. **The final texture readback was zero.** The decoder's order preferred the final target, where
+   the final draw writes zero. The Android copy prefers the lit resolve target. That made the check
+   for a non-zero byte pass, on a solid black picture. The fault itself remains.
 4. **The trace header has no field total.** ABI v5 stores zero in the field word; the decoder
    counts 9,623 fields itself. The 9,647 figure is the v2 count.
 5. **The shader file is JSON.** Android has no `NSJSONSerialization`, so the port has a small
@@ -398,7 +398,7 @@ cd bench/native-h2/dawn-android-spike
 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
 ```
 
-The same frame passed three times. The checked-in evidence is in
+The same commands ran three times with no validation error. The checked-in evidence is in
 [`dawn-android-spike/evidence/s24plus/`](../dawn-android-spike/evidence/s24plus/).
 
 | Item | Value |
@@ -410,7 +410,7 @@ The same frame passed three times. The checked-in evidence is in
 | Surface | 1080 x 2340, `RGBA8Unorm`, `Inherit`, `Fifo`, `CopySrc` |
 | Frame | 1,455 calls, 9,623 fields, 614 draws, five render passes, two compute passes, four dispatches, six frame bind groups, 15 uploads of 171,940 bytes |
 | Validation errors | 0 |
-| Readback | 3,686,400 bytes, 921,600 non-zero, checksum `45748149181973379`; native and JavaScriptCore match |
+| Readback | 3,686,400 bytes, 921,600 non-zero, checksum `45748149181973379`, solid black; native and JavaScriptCore match |
 | Setup decode / create / total | 2.23-2.39 / 260-281 / 263-283 ms |
 | Warm decode | 0.084 ms median, 0.106-0.109 p95, 58 ns/call |
 | Record CPU | 5.79-11.03 ms median; p95 6.69-15.06 |
@@ -445,10 +445,11 @@ figures come from native code, so that runtime difference does not explain the r
 gap is in the native command path: the phone's CPU and Vulkan driver against the host CPU and
 the iPad's Metal path.
 
-The lit resolve checksum is identical on all three devices. The iPad's own readback still targets
-the zero final texture (`11929556525502169987`), so the phone is the first device with a non-zero
-device readback. The match across Metal, SwiftShader Vulkan and Xclipse Vulkan is the strongest
-cross-platform check in this spike.
+The lit resolve checksum is identical on the emulator, the phone and the iOS simulator, and it is
+the checksum of solid black. The iPad read only the final texture, which is all zeros
+(`11929556525502169987`). No device has read back a picture with content from this frame. The
+queue waits above therefore time the submitted commands, not a drawn frame. The decode, record and
+submit figures are processor times, and they stand.
 
 ### Record cost breakdown, one instrumented pass
 
@@ -541,9 +542,8 @@ twice and the spread is reported.
 | Record reduction | 44-45% | 45-57% |
 
 The pass cache removes the whole pass-begin cost. The optimized medians are stable (phone
-2.54-3.27 ms) while the baseline medians vary with heat (4.52-7.52 ms). The readback counts and
-checksum are unchanged: 3,686,400 bytes, 921,600 non-zero, `45748149181973379`, native and
-JavaScriptCore matching.
+2.54-3.27 ms) while the baseline medians vary with heat (4.52-7.52 ms). The readback is the same
+solid black (`45748149181973379`), so it cannot show that the cache keeps the picture.
 
 The setBindGroup slice tested the three candidates. Grouping and dedupe skipped only 6 of the
 162 render `setBindGroup` calls a frame (3.7%): consecutive calls rarely repeat the same group
@@ -571,8 +571,8 @@ bundles hold them.
 
 The `setBindGroup` share falls from 25-29% of the baseline record and 48-52% of the pass-cache
 record to about 2% with bundles. The bundle record is 0.65-0.72 ms in the main frame and
-1.14-1.78 ms in the hotter analysis sequence. The readback is unchanged: 3,686,400 bytes,
-921,600 non-zero, native and JavaScriptCore matching.
+1.14-1.78 ms in the hotter analysis sequence. The readback is the same solid black, so the
+bundles' picture is not checked.
 
 Against the 8 ms budget: the bundle record 0.65-1.78 ms plus the S24+ JIT replay 0.515 ms and
 the Creek-sized scene 0.119-0.173 ms is about 1.3-2.5 ms. With the no-JIT replay 1.146 ms and
@@ -600,9 +600,9 @@ Recommendation:
 
 ### Next
 
-1. Replace the lit-resolve readback with a correct final target once the lit target's alpha or
-   the final shader's coverage path is fixed, so the readback is the frame the engine would
-   present. The iPad and the simulator still read the zero final texture.
+1. Find why the lit result is black and the final texture is empty, then read back the final target,
+   the frame that the engine would present. Compare it with a browser's picture of the same frame,
+   because a check for non-zero bytes passes on solid black.
 2. Carry the real pass attachment state from the object run in the packed trace, so no synthetic
    colour target is needed.
 3. Then connect this decoder to the real binding path: JavaScriptCore objects that carry the

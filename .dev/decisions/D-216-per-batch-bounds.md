@@ -41,7 +41,7 @@ A vertex shader may move a row far from the origin it was placed at. Skyway's tr
 
 ## Consequences
 
-- Code: `setBatchBounds` in `crates/null3d-wasm/src/lib.rs` writes the batch's local radius; `setBoundingRadius` in `packages/engine/src/scene/scene.ts`; its declaration in `packages/engine/src/shared/core.ts`.
+- Code: `setBatchBounds` in `crates/null3d-engine/src/lib.rs` writes the batch's local radius; `setBoundingRadius` in `packages/engine/src/scene/scene.ts`; its declaration in `packages/engine/src/shared/core.ts`.
 - Docs: [Instances](../../docs/concepts/instances.md#culling), the [API quick reference](../../skills/null3d-develop/references/api-quickref.md), and the InstancedMesh entry of the three.js mapping.
 - Tests: `packages/engine/src/scene/batch-bounds.test.ts` checks that one batch takes the radius and another does not, and both errors. Skyway's image tests draw the lanes on WebGPU, compatibility and WebGL2: a bound that failed would show an empty sky.
 - The WebGPU culling shader and the copy counter read the batch's radius from the ranges texture. The other culling paths and the levels of detail read each row's sphere.

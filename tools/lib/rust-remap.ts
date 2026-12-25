@@ -1,5 +1,5 @@
 // Fixed paths for Rust compiler locations, so a built module or library holds no folder of the
-// machine that built it. Every WebAssembly build shares these options and checks.
+// machine that built it. The WebAssembly and native builds share these options and checks.
 
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';

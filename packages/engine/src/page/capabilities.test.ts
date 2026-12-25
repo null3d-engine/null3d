@@ -213,6 +213,22 @@ describe("the page's worker probe", () => {
 	afterEach(() => {
 		globalThis.Worker = Native;
 		forgetWorkerProbe();
+		Reflect.deleteProperty(globalThis as unknown as Record<string, unknown>, '__null3dHost');
+	});
+
+	it('starts no worker on the native host', async () => {
+		let started = 0;
+		globalThis.Worker = class {
+			constructor() {
+				started += 1;
+			}
+		} as unknown as typeof Worker;
+		(globalThis as unknown as Record<string, unknown>).__null3dHost = {};
+		expect(await probeWorker([10])).toEqual({
+			failure: 'failed-to-start',
+			error: 'the native host runs the engine on its page thread',
+		});
+		expect(started).toBe(0);
 	});
 
 	it('gives starts that ask at once the answer of one worker', async () => {

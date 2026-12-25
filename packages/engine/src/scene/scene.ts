@@ -19,6 +19,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import * as C from '../generated/core';
+import { logError, logWarn } from '../host/services/log';
 import {
 	compose as composeMatrix,
 	copy as copyMatrix,
@@ -4195,7 +4196,7 @@ export class Scene implements ViewHolder {
 			try {
 				resource.destroy();
 			} catch (error) {
-				console.error(error);
+				logError(error);
 			}
 		}
 		this.disposables.clear();
@@ -4782,7 +4783,7 @@ export class Scene implements ViewHolder {
 		const warning = rowLimitWarning(sources, this.webgl2);
 		if (warning === undefined) return;
 		this.warnedPastPortable = true;
-		console.warn(warning);
+		logWarn(warning);
 	}
 
 	/** @internal */
@@ -5393,7 +5394,7 @@ export class Scene implements ViewHolder {
 			if (problem)
 				throw new EngineError('E1417', `${call}() got ${source.describe()}, which ${problem}.`);
 			if (DEV && source.parts.some((part) => part.bindPose))
-				console.warn(
+				logWarn(
 					`${call}() draws the skinned meshes of ${source.describe()} in their bind pose, because their rest pose differs from it and batches do not skin. Use scene.instantiate to draw them at rest.`,
 				);
 			return this.createParts(source.parts, count, options, call);
@@ -6405,7 +6406,7 @@ export class Scene implements ViewHolder {
 			await this.lightingRules('the lighting check');
 		} catch (error) {
 			if (this.lightingMode === 'error') throw error;
-			console.warn(`null3D: the scene's lighting check is skipped. ${reasonOf(error)}`);
+			logWarn(`null3D: the scene's lighting check is skipped. ${reasonOf(error)}`);
 			this.setLightingCheck('off');
 		}
 	}
