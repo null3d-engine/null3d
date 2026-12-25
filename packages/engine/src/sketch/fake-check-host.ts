@@ -59,8 +59,12 @@ export interface HostOptions {
 	 * page's own time, as a stalled thread that draws leaves it.
 	 */
 	stallsOn?: QualityPreset;
-	/** True while the page is hidden or paused. */
-	away?: () => boolean;
+	/**
+	 * The preset during whose first frame the page goes into the background for `forMs` of the
+	 * page's own time: no frame comes meanwhile, and the page counts a return once it shows again.
+	 * The frame then comes `gapMs` after the return, as on a page whose first frame back is slow.
+	 */
+	hidesOn?: { preset: QualityPreset; forMs: number; gapMs?: number };
 	/** The time, in ms, that each preset's pipelines take to build at its first switch. */
 	buildMs?: Partial<Record<QualityPreset, number>>;
 	/** The pipelines that the switch to each preset builds, which the host counted ahead. */
@@ -148,6 +152,13 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	let clock = 0;
 	/** The page's time at which the frames stopped, as `stallsOn` asks. */
 	let stalledSince: number | undefined;
+	/** The page's time at which the page went into the background, as `hidesOn` asks. */
+	let hiddenSince: number | undefined;
+	/** The page's time at which it showed again, while its first frame back has not come. */
+	let shownSince: number | undefined;
+	/** The host's clock when the page showed again. */
+	let shownAt: number | undefined;
+	let hid = false;
 	let frame = 0;
 	let preset = start;
 	let resumed = false;
@@ -196,12 +207,17 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		draws: number;
 		drawsSinceRestore: number;
 		clock: number;
+		shownAt: number | undefined;
 	} = {
 		metrics,
 		get preset() {
 			return preset;
 		},
-		now: () => clock + (stalledSince === undefined ? 0 : performance.now() - stalledSince),
+		now: () =>
+			clock +
+			(stalledSince === undefined ? 0 : performance.now() - stalledSince) +
+			(hiddenSince === undefined ? 0 : performance.now() - hiddenSince) +
+			(shownSince === undefined ? 0 : performance.now() - shownSince),
 		settled: () => clock >= settledAt,
 		failed: () => clock >= (options.failedAt ?? Number.POSITIVE_INFINITY),
 		highest: options.highest ?? 'ultra',
@@ -220,6 +236,9 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		},
 		get clock() {
 			return clock;
+		},
+		get shownAt() {
+			return shownAt;
 		},
 		async change(check, to, building) {
 			// A step down before the check's end lowers; a step up, or the check's last one, restores.
@@ -255,6 +274,22 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			if (preset === options.stallsOn) {
 				stalledSince ??= performance.now();
 				return new Promise<boolean>(() => {});
+			}
+			const { hidesOn } = options;
+			if (hidesOn && preset === hidesOn.preset && !hid) {
+				hid = true;
+				const since = performance.now();
+				hiddenSince = since;
+				await new Promise((resolve) => setTimeout(resolve, hidesOn.forMs));
+				clock += performance.now() - since;
+				hiddenSince = undefined;
+				resumes++;
+				shownAt = clock;
+				const shown = performance.now();
+				shownSince = shown;
+				await new Promise((resolve) => setTimeout(resolve, hidesOn.gapMs ?? 0));
+				clock += performance.now() - shown;
+				shownSince = undefined;
 			}
 			draws++;
 			frame++;
@@ -320,7 +355,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 				}
 			: undefined,
 		resumes: () => resumes,
-		...(options.away && { away: options.away }),
+		away: () => hiddenSince !== undefined,
 		losses: () => losses,
 		pipelinesStarted: () =>
 			pipelines +

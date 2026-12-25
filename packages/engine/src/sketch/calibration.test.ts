@@ -59,6 +59,45 @@ test('ends a short time past its limit when the frames of a trial stop, keeping 
 	expect(host.now()).toBeLessThan(CALIBRATION_LIMIT_MS + 1000 + 500);
 }, 10_000);
 
+/** The background time of `hidden`: until well past the limit's end on the page's own time. */
+const HIDDEN_MS = CALIBRATION_LIMIT_MS + 1500;
+
+/**
+ * Calibrates with the page in the background as Medium's first frame waits, for `HIDDEN_MS`, and
+ * that frame `gapMs` after the page shows again.
+ */
+const hidden = (gapMs = 0) => calibrate({ hidesOn: { preset: 'medium', forMs: HIDDEN_MS, gapMs } });
+
+test('a page hidden during a trial for longer than the limit ends no calibration as stalled', async () => {
+	const forMs = HIDDEN_MS;
+	const { host, result, measured } = await hidden();
+	// The calibration's clock left the hidden time out, so it went on and climbed as before.
+	expect(result?.times?.stalled).toBeUndefined();
+	expect(result?.times?.overrunMs).toBeUndefined();
+	expect(host.now()).toBeGreaterThan(forMs);
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	expect(result?.endedAt).toBe('high');
+	expect(result?.times?.leftMs).toBeGreaterThan(0);
+}, 20_000);
+
+test('a first frame back that comes within a second of the return ends no calibration as stalled', async () => {
+	const { result, measured } = await hidden(400);
+	expect(result?.times?.stalled).toBeUndefined();
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	expect(result?.endedAt).toBe('high');
+}, 20_000);
+
+test('a first frame back that does not come within a second of the return ends the calibration stalled', async () => {
+	const { host, result, measured } = await hidden(3000);
+	expect(result?.times?.stalled).toBe('medium');
+	expect(measured).toEqual(['low']);
+	expect(result?.endedAt).toBe('low');
+	// It ended a second after the return, which the watch notices within its look while away.
+	const sinceReturn = host.now() - (host.shownAt as number);
+	expect(sinceReturn).toBeGreaterThanOrEqual(1000);
+	expect(sinceReturn).toBeLessThan(1000 + 250 + 300);
+}, 20_000);
+
 test('a calibration whose frames keep coming ends with no stall and leaves no timer behind', async () => {
 	const realSet = globalThis.setTimeout;
 	const realClear = globalThis.clearTimeout;
