@@ -1545,6 +1545,10 @@ fn surface(input: SurfaceInput) -> Surface {
     // stands nearer than the bed that the shape describes.
     var shown = nearer;
     let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * rows);
+    // The changes from pixel to pixel are taken here, before the search for the bend, which ends early
+    // in some pixels and not in their neighbors.
+    let across = min(length(dpdx(p)), length(dpdy(p)));
+    let levelChange = fwidth(level);
     if input.frontFacing && depth > 0.0 {
         let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
         let view = BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance);
@@ -1578,9 +1582,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // breaks up at its edges rather than ending in a hard line; the share of foam stays the same.
     let foamEdge = mix(0.24, 0.14, smoothstep(0.004, 0.03, footprint));
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
-    let across = min(length(dpdx(p)), length(dpdy(p)));
     let span = across / max(abs(input.viewDirection.y), 1e-3);
-    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, fwidth(level), span);
+    let edgeFoam = edge_foam(depth, w.x, current.z * share, flecks, levelChange, span);
     var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {

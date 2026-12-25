@@ -10,7 +10,7 @@ const kind = params.get('water');
 const lake = kind === 'lake';
 /** The bed's depth, and the near and the far end of its ramp of green, in meters. */
 const BED = 1.5;
-const [NEAR, FAR] = [-1, -7];
+const [NEAR, FAR] = [-2, -6];
 
 export default defineSketch((ctx) => {
 	const { scene, geometry, materials } = ctx;
