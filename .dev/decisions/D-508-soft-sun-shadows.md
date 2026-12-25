@@ -46,6 +46,8 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 ## Decision
 
 - Percentage-closer soft shadows with fixed taps. A search finds the casters near the point, and their mean gap times the angular size sets the edge's width. An edge stops growing at a width of a meter or a gap of 100 m.
+- A tap toward the disc's rim meets low casters that hide only the middle of the sun. Such a tap counts as dark at a tenth of the weight, and the other taps decide. Counting it as lit was rejected: a box that stands on the ground lies in the map at the ground's height, so light streaked into its shade. Counting it as dark at full weight was rejected: low things inside a wide edge drew smudges around themselves.
+- The hero shadow's tile takes a second comparison for each tap to find the low casters. The cascades take no more reads.
 - `softShadowSamples` sets the taps: 0 on Low, which keeps the fixed filter, then 16, 24 and 32.
 - The code is a text join. The engine loads the functions when a light first asks, and puts them in place of the fixed filter's in each shader that reads the sun's shadow. A build flag was rejected: it would double the shaders of every lit material. A branch in the shader was rejected: every scene would carry its code.
 - Ground takes `shadowSide: 'both'`, a depth bias of the caster's pipeline that no shader sees.
@@ -59,3 +61,4 @@ The taps keep fixed places in the shadow map. So an edge holds no grain and does
 - A scene that sets `angularSize` after its first frame keeps hard edges for a moment, while the new shaders build.
 - Any edit of the shadow library must keep the functions that the join replaces. The shader build and a unit test check it.
 - Where a triangle leans away from the sun but its smooth normals face it, the triangle still shades itself. A finer mesh is the remedy.
+- Where a surface lies in the map itself, the weight of the low casters dims it at fine texels. In a model of the filter, a flat sheet that the sun meets at 79 degrees keeps 95% of its light at texels of 5 mm, 99% at 1 cm and all of it from 2 cm. With low casters counted as lit, it keeps all of it. The fixed filter leaves 79% at 5 mm.
