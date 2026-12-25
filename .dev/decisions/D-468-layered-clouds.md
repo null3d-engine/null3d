@@ -262,6 +262,14 @@ Rejected:
   follow.
 - **A uniform block of its own.** WebGL2's second bind group has no free slot.
 - **A light volumetric tier on Medium.** The owner keeps Medium flat.
+- **A darker base.** A trial dimmed the sky's light at a point by the cloud that stands over it,
+  from the point's own density and its height in the layer. In a harbor scene at noon, the
+  undersides of the cumulus stand as bright as their tops, and the stronger of two trials made them
+  1 to 2% darker. Sunlight that has passed through the cloud lights them, and the trial left the
+  sun's light alone. The sky's light is also the blue part, so the undersides turned warmer, against
+  the real ones. A nearly closed cover lost 11% of its display level, which alone does not pay for
+  another rule. The same trial on the flat keys' march darkened thick parts by at most 13 of 255
+  levels.
 - **Layers in the analytic sky.** The analytic sky keeps today's tier, as the design says.
 
 ## Consequences
