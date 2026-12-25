@@ -2437,6 +2437,39 @@ export function squareFloor(): { x: number; z: number; halfX: number; halfZ: num
 	};
 }
 
+/** The width of the square's outer rows of stones, whose ends are uneven, and the step along them. */
+const RAGGED_EDGE = 0.6;
+const RAGGED_STEP = 0.1;
+
+/** How far the soil lies over the stones' outer ends, and how far from its middle the church's steps reach, in meters. */
+const SOIL_OVER = 0.03;
+const STEPS_REACH = 16;
+
+/** True where a street or the church's steps meet the square's paving, so its edge stays level. */
+const meetsStone = (px: number, pz: number): boolean =>
+	roadEdge(px, pz) < 0.8 || (pz < SQUARE.z && Math.abs(px - SQUARE.x) < STEPS_REACH);
+
+/**
+ * How far the square's outer row of stones reaches at a place on its side, in meters. The row ends
+ * unevenly, where tongues of soil lie over it.
+ */
+function outerStones(px: number, pz: number): number {
+	if (meetsStone(px, pz)) return RAGGED_EDGE;
+	const broad = Math.min(1, Math.max(0, 0.5 + 1.6 * noise.fbm2(px * 0.9, pz * 0.9, 2)));
+	const fine = Math.max(0, noise.fbm2(px * 3.4 + 40, pz * 3.4, 2));
+	return RAGGED_EDGE - 0.18 * broad * broad - 0.3 * fine - 0.07 * placeShare(px, pz, 311);
+}
+
+/** The height of the square's stones at a place. The outer rows sink from the paving into the soil. */
+export function squareStoneHeight(px: number, pz: number): number {
+	const { x, z, halfX, halfZ } = squareFloor();
+	const paving = squarePavingHeight(px, pz);
+	const inside = Math.min(halfX - Math.abs(px - x), halfZ - Math.abs(pz - z));
+	if (inside >= RAGGED_EDGE || meetsStone(px, pz)) return paving;
+	const out = Math.min(1, (RAGGED_EDGE - inside) / outerStones(px, pz));
+	return paving + (drawnGround(px, pz) - SOIL_OVER - paving) * out;
+}
+
 /** The sides of the square's turned stone, enough that its rims read round at two meters. */
 const TURNED_SIDES = 72;
 /** The sides of the fountain's bowl, enough around each stream to carry its stain. */
@@ -2491,7 +2524,8 @@ function createSquare(
 	// a map, whose finer levels fade with distance, so they never shimmer into rings.
 	// The paved floor runs past the cafe tables at the square's fringes, and follows the ground that
 	// it meets, so its flags never hang over a bank and every table stands on its surface.
-	const { x: midX, z: midZ, halfX: wide, halfZ: deep } = squareFloor();
+	const { x: midX, z: midZ, halfX, halfZ } = squareFloor();
+	const [wide, deep] = [halfX - RAGGED_EDGE, halfZ - RAGGED_EDGE];
 	const FLOOR_CELL = 2;
 	const cols = Math.ceil((wide * 2) / FLOOR_CELL);
 	const rows = Math.ceil((deep * 2) / FLOOR_CELL);
@@ -2508,6 +2542,42 @@ function createSquare(
 			const at = j * (cols + 1) + i;
 			floor.indices.push(at, at + cols + 1, at + 1, at + 1, at + cols + 1, at + cols + 2);
 		}
+	// The outer rows of stones sink into the soil beside them, and end unevenly.
+	const border = (from: number, step: number, count: number, nx: number, nz: number) => {
+		const cells = Math.round(FLOOR_CELL / RAGGED_STEP);
+		const corner = (k: number, axis: number) =>
+			floor.positions[(from + k * step) * 3 + axis] as number;
+		let before = -1;
+		for (let k = 0; k <= count * cells; k++) {
+			const cell = Math.min(count - 1, Math.floor(k / cells));
+			const t = k / cells - cell;
+			const [ax, ay, az] = [0, 1, 2].map(
+				(axis) => corner(cell, axis) + (corner(cell + 1, axis) - corner(cell, axis)) * t,
+			) as [number, number, number];
+			const reach = outerStones(ax, az);
+			// The sides meet at the corners, so each one's ends run out to both sides there.
+			const end = (k === 0 ? -1 : k === count * cells ? 1 : 0) * reach * 0.9;
+			const [bx, bz] = [ax + nx * reach + Math.abs(nz) * end, az + nz * reach + Math.abs(nx) * end];
+			const at = floor.positions.length / 3;
+			const low = meetsStone(ax, az) ? squarePavingHeight(bx, bz) : drawnGround(bx, bz) - SOIL_OVER;
+			floor.positions.push(ax, ay, az, bx, low, bz);
+			for (const [px, pz] of [
+				[ax, az],
+				[bx, bz],
+			] as const)
+				floor.uvs.push((px - x) / FAN_PERIOD, (pz - z) / FAN_PERIOD);
+			if (before >= 0) {
+				const [p, q, r, u] =
+					nx - nz > 0 ? [before, before + 1, at, at + 1] : [at, at + 1, before, before + 1];
+				floor.indices.push(p, r, q, q, r, u);
+			}
+			before = at;
+		}
+	};
+	border(0, 1, cols, 0, -1);
+	border(rows * (cols + 1), 1, cols, 0, 1);
+	border(0, cols + 1, rows, -1, 0);
+	border(cols, cols + 1, rows, 1, 0);
 	surfaces.later(
 		scene.createMesh({
 			mesh: geometry.fromArrays({
@@ -2522,10 +2592,10 @@ function createSquare(
 		}),
 		'cobble',
 		{
-			color: '#7d7a73',
+			color: '#a4947e',
 			unwrapped: FAN_PERIOD,
 			drift: 0.9,
-			hue: 0.8,
+			hue: 1,
 			relief: 1.4,
 		},
 	);

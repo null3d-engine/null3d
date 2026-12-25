@@ -5,7 +5,7 @@
 // those two apart and would blur them together in one. The third, at half the side, holds the
 // roughness and the occlusion in the same way, which change slowly over a surface. The
 // rubble and the rock are about as rough all over, so their layers hold the height in the
-// roughness's place.
+// roughness's place. The fan cobbles are gray basalt in the scan, and take the colors of warm stone.
 //
 // Run: bun tools/samples/surfaces/island-town.ts <folder of the Poly Haven sets> <output folder>
 //
@@ -14,10 +14,12 @@
 //
 // Each set is a folder with the maps `color.jpg`, `normal.png` (OpenGL) and `arm.jpg`, and
 // `height.png` for a surface with a height.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEncoder } from '../../../packages/cli/src/assets/encoder.js';
 import { type Channels, type Codec, encodeLayers, packLayer } from './layers';
+import { colorSetts } from './setts';
 
 /** The surfaces, in the order of the arrays' layers. */
 const SURFACES = [
@@ -47,6 +49,9 @@ const SHADES: Readonly<Record<string, readonly [number, number]>> = {
 	pavement_02: [0, 0.91],
 	forrest_ground_01: [0, 0.625],
 };
+
+/** The paving whose stones take colors of their own. */
+const SETTS = 'floor_pattern_02';
 
 /** The arrays: each one's side in texels, its channels and how it encodes. */
 const ARRAYS: Readonly<Record<string, { size: number; channels: Channels; codec: Codec }>> = {
@@ -85,15 +90,22 @@ const [from, to, only] = process.argv.slice(2);
 if (!from || !to) throw new Error('give the folder of the Poly Haven sets and the output folder');
 mkdirSync(to, { recursive: true });
 const basis = await loadEncoder();
+const made = mkdtempSync(join(tmpdir(), 'setts-'));
 for (const [name, { size, channels, codec }] of Object.entries(ARRAYS)) {
 	if (only && name !== only) continue;
+	if (name === 'town-color') {
+		const map = (file: string) => join(from, SETTS, file);
+		const scan = { color: map('color.jpg'), height: map('height.png'), shade: map('arm.jpg') };
+		writeFileSync(join(made, 'setts.png'), colorSetts(scan, size));
+	}
 	const images = SURFACES.map((set) => {
 		const shaped = name === 'town-rough';
 		const [height, shade] = [shaped && HEIGHTS[set], shaped && SHADES[set]];
 		return packLayer(
 			channels.map(([file, plane]) => {
 				if (height && plane === 'g') return [join(from, set, 'height.png'), 'r', height] as const;
-				const map = join(from, set, file);
+				const map =
+					set === SETTS && file === 'color.jpg' ? join(made, 'setts.png') : join(from, set, file);
 				return shade && plane === 'r' ? ([map, plane, shade] as const) : ([map, plane] as const);
 			}),
 			size,
@@ -103,3 +115,4 @@ for (const [name, { size, channels, codec }] of Object.entries(ARRAYS)) {
 	writeFileSync(join(to, `${name}.ktx2`), file);
 	console.log(`${name}.ktx2: ${(file.length / 1e6).toFixed(2)} MB`);
 }
+rmSync(made, { recursive: true });
