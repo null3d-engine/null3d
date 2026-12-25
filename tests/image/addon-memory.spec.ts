@@ -1,7 +1,8 @@
 // Makes and destroys the things of each add-on that builds meshes, many times over, on each GPU
-// path: a lake, an open sea, waterfalls and cards of far trees. The engine gives the room of a
-// destroyed mesh or texture to later ones, so the bytes that it holds must stay the same after the
-// first rounds. An add-on that keeps a mesh of every round makes them grow.
+// path: a lake in the wind, an open sea, waterfalls with spray and cards of far trees. The
+// engine gives the room of a destroyed mesh or texture to later ones, so the bytes that it holds must
+// stay the same after the first rounds. An add-on that keeps a mesh or a texture of every round makes
+// them grow.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 

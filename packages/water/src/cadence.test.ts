@@ -16,7 +16,7 @@ import type {
 } from '@null3d/engine';
 import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/internal';
 import { createOcean, type OceanBody } from './ocean';
-import { createWater, type Water, type WaterOptions } from './water';
+import { createWater, type Water, type WaterOptions, type WaterWind } from './water';
 
 /** A scale that the governor gives a budget. */
 type OnScale = (scale: number) => void;
@@ -37,6 +37,8 @@ function fakeContext(start: QualityPreset = 'medium') {
 	const meshes: MeshArrays[] = [];
 	/** The meshes that the add-on made and has not destroyed, and how many objects draw each. */
 	const held = new Map<unknown, number>();
+	/** The textures that the add-on made and has not destroyed. */
+	const textures = new Set<object>();
 	/** The cadence that the add-on gave each pass, and each switch it set: the calls that it made. */
 	const passEvery: [unknown, number][] = [];
 	const passEnabled: [unknown, boolean][] = [];
@@ -123,7 +125,11 @@ function fakeContext(start: QualityPreset = 'medium') {
 		},
 		textures: {
 			fromPass: () => ({ bytes: 4096, destroy() {} }),
-			fromData: () => ({ bytes: 4, destroy() {} }),
+			fromData: () => {
+				const texture = { bytes: 4, destroy: () => textures.delete(texture) };
+				textures.add(texture);
+				return texture;
+			},
 		},
 		render: {
 			addPass: () => ({ name: 'water', writes: 'water', place: 1 }),
@@ -153,6 +159,7 @@ function fakeContext(start: QualityPreset = 'medium') {
 		materialSets,
 		meshes,
 		held,
+		textures,
 		/** The cadence and switch calls that the add-on made. */
 		passEvery,
 		passEnabled,
@@ -407,16 +414,24 @@ describe('the reflection cadence', () => {
 });
 
 describe('the memory of a surface that goes', () => {
-	it('gives back every mesh of the water and of the sea, each time that they go', () => {
+	it('gives back every mesh and texture of the water and of the sea, each time that they go', () => {
 		const context = fakeContext();
 		const camera = fakeCamera() as unknown as Camera;
+		const still = [0, 0, 0, 0];
+		const wind = {
+			texture: {},
+			size: 64,
+			air: { base: still, gust: still, swirl: still, sent: still, surge: still },
+		} as unknown as WaterWind;
 		for (let round = 0; round < 3; round++) {
-			const water = waterOn(context, { shapes: [RIVER, RIVER] });
+			const water = waterOn(context, { shapes: [RIVER, RIVER], wind });
 			const ocean = createOcean(context.ctx as unknown as SketchContext, { camera });
 			expect(context.held.size).toBe(3);
 			water.destroy();
 			ocean.destroy();
 			expect(context.held.size).toBe(0);
+			// The two textures of still air serve every water of the page.
+			expect(context.textures.size).toBe(2);
 		}
 	});
 });

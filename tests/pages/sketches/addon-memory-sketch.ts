@@ -1,11 +1,12 @@
 // Makes the things of one add-on, draws some frames and destroys them, round after round, for the
-// add-on memory test. `?addon=` names what a round makes: a lake, an open sea, waterfalls or cards
-// of far trees. Each round's meshes are large or many enough that one kept from every round would
-// make the engine's mesh memory grow. After each round the sketch notes the bytes that the engine
-// holds, and posts them all at the end.
+// add-on memory test. `?addon=` names what a round makes: a lake in the wind, an open sea, waterfalls
+// with their spray, or cards of far trees. Each round's meshes are large or many enough that one kept
+// from every round would make the engine's mesh memory grow. After each round the sketch notes the
+// bytes that the engine holds, and posts them all at the end.
 import { type Camera, defineSketch, type SketchContext } from '@null3d/engine';
 import { createImpostors } from '@null3d/impostors';
 import { createOcean, createWater, createWaterfall, type WaterPoint } from '@null3d/water';
+import { createWind, type Wind } from '@null3d/wind';
 
 /** What a round leaves to update in each frame, and to destroy. */
 interface Made {
@@ -30,6 +31,7 @@ async function make(
 	ctx: SketchContext,
 	camera: Camera,
 	atlas: ReturnType<typeof plainAtlas>,
+	wind: Wind | undefined,
 ): Promise<Made[]> {
 	const { scene, materials, geometry } = ctx;
 	switch (ADDON) {
@@ -45,6 +47,7 @@ async function make(
 						depth: 4,
 						shoreWidth: 10,
 					},
+					...(wind && { wind: wind.field }),
 				}),
 			];
 		case 'ocean':
@@ -57,7 +60,6 @@ async function make(
 						direction: [0, 1],
 						halfWidth: 2,
 						drop: 14,
-						spray: 0,
 					}),
 				),
 			);
@@ -97,6 +99,8 @@ export default defineSketch((ctx) => {
 	scene.setActiveCamera(camera);
 	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
 	const atlas = plainAtlas(ctx);
+	// The lake moves with one wind that stays through every round.
+	const wind = ADDON === 'water' ? createWind(ctx, { camera }) : undefined;
 
 	let made: Made[] = [];
 	let frameWaiters: (() => void)[] = [];
@@ -107,7 +111,7 @@ export default defineSketch((ctx) => {
 	const held = { meshes: [] as number[], textures: [] as number[] };
 	(async () => {
 		for (let round = 0; round < ROUNDS; round++) {
-			made = await make(ctx, camera, atlas);
+			made = await make(ctx, camera, atlas, wind);
 			await frames(FRAMES);
 			for (const thing of made) thing.destroy();
 			made = [];
@@ -121,6 +125,7 @@ export default defineSketch((ctx) => {
 	);
 	return {
 		onUpdate() {
+			wind?.update();
 			for (const thing of made) thing.update?.();
 			const waiting = frameWaiters;
 			frameWaiters = [];
