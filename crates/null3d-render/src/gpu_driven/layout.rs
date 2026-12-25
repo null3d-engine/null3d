@@ -46,7 +46,6 @@ use crate::levels::{
     BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
     measured_fade_pipelines,
 };
-use crate::materials::feature;
 use crate::meshes::MeshStorage;
 use crate::motion::ChangedRanges;
 use crate::object_ranges::ObjectRanges;
@@ -1444,22 +1443,13 @@ impl Layout {
                 any_key(slot)
             }
         };
-        // A custom material whose WGSL names its mask has a build of its shader that returns the
-        // surface's alpha, which the camera's depth prepass draws its depth with. A shadow catcher
-        // shades without that test, so it stays out.
-        let cuts_mask = |material: u32| {
-            if material == NO_MATERIAL {
-                return false;
-            }
-            let features = settings.materials().features(material - 1);
-            features & (feature::CASTER_COVERAGE | feature::SHADOW_CATCHER)
-                == feature::CASTER_COVERAGE
-        };
         // A pair that drops fragments draws its depth in the prepass: a masked or fading pair of
-        // one of the engine's own mesh templates, or a custom material whose WGSL names its mask.
+        // one of the engine's own mesh templates, or a custom material whose WGSL names its mask,
+        // whose prepass build returns the surface's alpha.
         let cuts_in_prepass = |pipeline: DrawKey, material: u32| {
-            pipeline.builtin_cutout_prepass_fits()
-                || (pipeline.mask_prepass_fits() && cuts_mask(material))
+            pipeline.cuts_in_prepass(
+                material != NO_MATERIAL && settings.materials().names_its_mask(material - 1),
+            )
         };
         // Instance batches cast and receive shadows as their shadow bits say, and take no
         // outlines. Sprites sized in pixels of the screen have no bounds in the world, so culling

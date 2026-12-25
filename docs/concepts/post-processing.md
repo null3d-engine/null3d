@@ -296,7 +296,8 @@ The [post-processing API](../api/post.md#ambient-occlusion) lists the settings a
 
 - It darkens only the ambient light, and the light that light maps add. Direct light and highlights keep their strength, so a surface in the sun keeps its sunlight in a corner, as in the real world.
 - Blended objects draw over the surfaces that ambient occlusion saw, so they take none.
-- On WebGPU and in its compatibility mode, the depth prepass holds the masked surfaces of the standard and basic materials. It holds their levels of detail while they fade too, so ambient occlusion sees them. On WebGL2 the prepass leaves these surfaces out. Where the prepass leaves a surface out, ambient occlusion may see only what lies behind it. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
+- On every GPU path, the depth prepass holds the masked surfaces of the standard and basic materials, with their relief. It holds their levels of detail while they fade too, so ambient occlusion sees them. A masked custom material whose shader does not name its mask stays out.
+- Where the prepass leaves a surface out, ambient occlusion may see only what lies behind it. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
 
 ### Where ambient occlusion draws
 

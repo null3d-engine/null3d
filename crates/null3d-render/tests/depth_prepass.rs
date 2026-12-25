@@ -308,23 +308,28 @@ fn a_masked_standard_material_draws_its_own_depth_build_in_the_prepass_bundle() 
         .iter()
         .find(|(_, o)| o[2] & permutation::PREPASS == 0)
         .expect("the masked standard material has a shading build");
-    // The prepass keeps the surface's alpha test and drops the bits that only light the surface.
-    // It writes no color. The shading then draws at that depth or nearer, and writes depth as it
-    // would without a prepass.
-    assert_ne!(depth.1[2] & permutation::ALPHA_MASK, 0);
-    assert_eq!(
-        depth.1[2] & (permutation::RECEIVE_SHADOWS | permutation::AREA_LIGHTS),
-        0
-    );
+    // The prepass draws the build that shades the pair, every bit kept, so it drops the fragments
+    // that the shading drops. It writes no color. A pair with alpha to coverage then shades at
+    // that depth or nearer and writes depth as it would without a prepass. A pair whose cut keeps
+    // a fragment whole or not at all shades only at that depth.
+    assert_eq!(depth.1[2], shading.1[2] | permutation::PREPASS);
     assert_eq!(
         depth.1[6] & (state_flags::NO_COLOR_WRITE | state_flags::ALPHA_TO_COVERAGE),
         state_flags::NO_COLOR_WRITE
     );
-    assert_eq!(
-        shading.1[6] & state_flags::DEPTH_OR_EQUAL,
+    let coverage = permutation::ALPHA_COVERAGE | permutation::SAMPLE_MASK;
+    let after = if shading.1[2] & coverage != 0 {
         state_flags::DEPTH_OR_EQUAL
+    } else {
+        state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE
+    };
+    assert_eq!(
+        shading.1[6]
+            & (state_flags::DEPTH_OR_EQUAL
+                | state_flags::DEPTH_EQUAL
+                | state_flags::NO_DEPTH_WRITE),
+        after
     );
-    assert_eq!(shading.1[6] & state_flags::NO_DEPTH_WRITE, 0);
     let depth_id = depth.0;
     let kinds = pipelines(&first);
     let mut bundles: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -427,16 +432,27 @@ fn webgl2_draws_the_depth_of_each_opaque_draw_with_its_own_vertex_shader_first()
             .map(|(_, o)| o[0])
             .collect();
         let order: Vec<Kind> = set.iter().map(|id| kinds[id]).collect();
-        // The prepass draws first. The opaque pass then shades the lit and unlit draws after it,
-        // and the masked one as without it.
+        // The prepass draws first, the masked draws among them. The opaque pass then shades the
+        // solid draws only at the prepass's depth, and the masked ones at that depth or nearer
+        // where alpha to coverage leaves an edge part covered.
         let shading = order
             .iter()
             .position(|&kind| kind != Kind::OwnVertexShader)
             .unwrap();
         assert!(shading > 0, "{order:?}");
         assert!(order[shading..].contains(&Kind::AfterPrepass));
-        assert!(order[shading..].contains(&Kind::Shading));
         assert!(!order[shading..].contains(&Kind::OwnVertexShader));
+        // The masked standard material and the masked custom material each draw a depth build
+        // of their own in the prepass, with their mask's bit.
+        for template in [template::INSTANCED_LIT, template::CUSTOM_FIRST] {
+            let masked_depth = set[..shading].iter().any(|id| {
+                let o = created[id];
+                o[1] == template
+                    && o[2] & (permutation::ALPHA_MASK | permutation::PREPASS)
+                        == permutation::ALPHA_MASK | permutation::PREPASS
+            });
+            assert!(masked_depth, "no masked depth build of template {template}");
+        }
         assert!(!order.contains(&Kind::Depth));
         // Each prepass pipeline is a build of a shading pipeline that draws after it, with the
         // prepass bit: the same template, bits and vertex format, so the same vertex shader.
@@ -446,7 +462,7 @@ fn webgl2_draws_the_depth_of_each_opaque_draw_with_its_own_vertex_shader_first()
                 o[1] == depth[1]
                     && o[2] | permutation::PREPASS == depth[2]
                     && o[7] == depth[7]
-                    && o[6] & state_flags::DEPTH_EQUAL != 0
+                    && o[6] & (state_flags::DEPTH_EQUAL | state_flags::DEPTH_OR_EQUAL) != 0
             });
             assert!(twin, "no shading pipeline follows prepass pipeline {id}");
         }

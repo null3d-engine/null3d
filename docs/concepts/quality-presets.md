@@ -438,7 +438,11 @@ With the depth prepass, the engine first draws the depth of the opaque objects, 
 
 The prepass costs a second pass over the objects' vertices. So it saves GPU time where objects hide many others and their shading costs much, such as in a lit street of buildings. It costs time where a scene has many vertices and little overdraw.
 
-Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material skips depth writes or the depth test. An object whose material has an alpha cutoff stays out on WebGL2. On WebGPU and in its compatibility mode, the cutoff of the standard and basic materials joins the prepass. So does a custom material whose shader names its mask. The prepass keeps only the pixels that the cutoff keeps. Levels of detail of the standard and basic materials join it there while they fade, with only the pixels that the fade keeps.
+Some objects stay out of the prepass and shade as they would without it. These are blended objects, line batches, and objects whose material skips depth writes or the depth test.
+
+On every GPU path, the cutoff of the standard and basic materials joins the prepass, with displacement and parallax. So does a custom material whose shader names its mask.
+
+On WebGL2 a masked custom material that reads the scene's depth stays out, as the prepass draws before that depth exists. The prepass keeps only the pixels that the cutoff keeps. Levels of detail of the standard and basic materials join it while they fade, with only the pixels that the fade keeps.
 
 On WebGL2, every preset turns the prepass on, except on the [lowest quality tier](#the-lowest-quality-tier). On WebGPU and in its compatibility mode, every preset leaves it off. The preset table shows this default. Ambient occlusion, [contact shadows](shadows.md#contact-shadows), screen-space bounce light and screen-space reflections read the prepass's depth.
 

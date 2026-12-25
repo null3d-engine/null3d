@@ -8,13 +8,14 @@ enable draw_index;
 // instance on both GPU paths. The ROW_VALUES builds multiply the color by the row's color, for the
 // rows of instance batches with row values. The LOD_FADE builds draw a level of detail inside the
 // band where it hands over to the next, on its side of a 4 × 4 ordered dither.
-// The PREPASS_COVERAGE builds draw the camera's depth prepass of a masked or fading pair: they keep
-// only the fragments that the shading keeps whole and draw no color.
+// The mask entry draws the camera's depth prepass of a masked or fading pair with the build that
+// shades it: it keeps only the fragments that the shading keeps whole and draws no color.
 #import null3d::mesh::{InstanceIn, clip_of, exposed, find_instance, finish_exposed_material, fogged}
 #ifdef CARDS
 #import null3d::mesh::{thinned}
 #endif
 #import null3d::mesh::{fragment_color}
+#import null3d::globals::{Material}
 #import null3d::mesh::{material_of, relative_position}
 #import null3d::vertex::{mesh_position}
 #ifdef ROW_VALUES
@@ -32,9 +33,7 @@ enable draw_index;
 #ifdef SAMPLE_MASK
 #import null3d::cutout::{MaskedFragment, masked_fragment}
 #endif
-#ifdef PREPASS_COVERAGE
 #import null3d::surface_term::{diffuse_share}
-#endif
 #ifdef WEIGHTED
 #import null3d::weighted::{WeightedFragment, weighted_fragment}
 #endif
@@ -143,6 +142,40 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     return out;
 }
 
+/// The fragment's color and alpha before its cut: the material's, times the vertex colors
+/// and the row's color where the build has them.
+fn color_of(in: VertexOut, m: Material) -> vec4f {
+    var base = m.color.rgb;
+    var alpha = m.color.a;
+#ifdef VERTEX_COLOR
+    base *= in.vertex_color.rgb;
+    alpha *= in.vertex_color.a;
+#endif
+#ifdef ROW_VALUES
+    base *= in.row_color.rgb;
+    alpha *= in.row_color.a;
+#endif
+    return vec4f(base, alpha);
+}
+
+/// True when the shading drops at least one sample of the fragment: by the mask, the alpha hash,
+/// alpha to coverage short of full cover, or the level fade's dither.
+fn cuts_a_sample(in: VertexOut, m: Material, alpha: f32) -> bool {
+#ifdef ALPHA_HASH
+    var cut = alpha < alpha_hash_threshold(in.mesh_place);
+#else ifdef ALPHA_COVERAGE
+    var cut = alpha_coverage(alpha, fwidth(alpha), m.emissive.w, m.coverage_shift) < 1.0;
+#else ifdef ALPHA_MASK
+    var cut = alpha < m.emissive.w;
+#else
+    var cut = false;
+#endif
+#ifdef LOD_FADE
+    cut = cut | !lod_kept(in.lod.x, in.clip.xy, u32(in.lod.y));
+#endif
+    return cut;
+}
+
 @fragment
 #ifdef SAMPLE_MASK
 fn fs(in: VertexOut) -> MaskedFragment {
@@ -154,39 +187,9 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 fn fs(in: VertexOut) -> @location(0) vec4f {
 #endif
     let m = material_of(in.material);
-    var base = m.color.rgb;
-    var alpha = m.color.a;
-#ifdef VERTEX_COLOR
-    base *= in.vertex_color.rgb;
-    alpha *= in.vertex_color.a;
-#endif
-#ifdef ROW_VALUES
-    base *= in.row_color.rgb;
-    alpha *= in.row_color.a;
-#endif
-#ifdef PREPASS_COVERAGE
-    // The depth prepass's fragment: it keeps a fragment only where the shading keeps every sample
-    // of it, and writes its depth for all of them, so the opaque pass shades only what stands in
-    // front. It draws no color, and writes the surface term's diffuse share where the prepass keeps
-    // one, as the depth template does for an opaque surface. A fragment has one return, since the
-    // Metal backend declares the fragment's result once for each return it finds.
-#ifdef ALPHA_HASH
-    var cut_out = alpha < alpha_hash_threshold(in.mesh_place);
-#else ifdef ALPHA_COVERAGE
-    var cut_out = alpha_coverage(alpha, fwidth(alpha), m.emissive.w, m.coverage_shift) < 1.0;
-#else ifdef ALPHA_MASK
-    var cut_out = alpha < m.emissive.w;
-#else
-    var cut_out = false;
-#endif
-#ifdef LOD_FADE
-    cut_out = cut_out | !lod_kept(in.lod.x, in.clip.xy, u32(in.lod.y));
-#endif
-    if cut_out {
-        discard;
-    }
-    return vec4f(diffuse_share(m.surface));
-#else
+    let color = color_of(in, m);
+    let base = color.rgb;
+    var alpha = color.a;
 #ifdef ALPHA_HASH
     if alpha < alpha_hash_threshold(in.mesh_place) {
         discard;
@@ -224,5 +227,24 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 #else
     return fragment_color(m, finished.rgb, alpha);
 #endif
+}
+
+/// The depth prepass's fragment, in the build that shades the pair. A masked or fading pair keeps a
+/// fragment only where the shading keeps every sample of it, and writes its depth for all of
+/// them, so the opaque pass shades only what stands in front. It draws no color, and writes the
+/// surface term's diffuse share where the prepass keeps one, as the depth template does for an
+/// opaque surface.
+@fragment
+fn fs_mask(in: VertexOut) -> @location(0) vec4f {
+    let m = material_of(in.material);
+#ifdef ALPHA_MASK
+    if cuts_a_sample(in, m, color_of(in, m).a) {
+        discard;
+    }
+#else ifdef LOD_FADE
+    if cuts_a_sample(in, m, color_of(in, m).a) {
+        discard;
+    }
 #endif
+    return vec4f(diffuse_share(m.surface));
 }

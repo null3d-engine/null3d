@@ -33,8 +33,8 @@ use super::ids;
 use super::skin::Skins;
 use crate::debug_view::DebugView;
 use crate::frame::{
-    FrameInput, HIDDEN, KeyCounts, REBUILD_BYTES_PER_SOURCE, RecordError, SceneSettings,
-    UploadArena, bucket_of, collect_bucket_keys, put_u32,
+    FrameInput, HIDDEN, KeyCounts, NO_MATERIAL, REBUILD_BYTES_PER_SOURCE, RecordError,
+    SceneSettings, UploadArena, bucket_of, collect_bucket_keys, put_u32,
 };
 use crate::levels::{
     BucketKey, StageWatches, expand_level_keys, is_fade_key, key_level, level_key, links_of,
@@ -784,14 +784,30 @@ impl Layout {
             .iter()
             .any(|&((pipeline, ..), _)| !pipeline.writes_depth());
 
-        // A caster's two pipelines draw into the cascades and into the tiles.
-        let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| match drawn {
-            Drawn::Casters => shadows.pipelines(pipelines, key),
-            _ => pipelines.opaque(key, targets, prepass),
+        // A pair that drops fragments draws its depth in the prepass with the mask entry of its
+        // shading build: a masked or fading pair of one of the engine's own mesh templates, or a
+        // masked custom material whose WGSL names its mask. A custom material that reads the
+        // scene's depth stays out, as the prepass runs before the copy that its surface reads
+        // exists.
+        let materials = settings.materials();
+        let names_mask = move |material: u32| {
+            material != NO_MATERIAL
+                && materials.names_its_mask(material - 1)
+                && !materials.reads_scene_depth(material - 1)
         };
+        // A caster's two pipelines draw into the cascades and into the tiles.
+        let pipelines_of =
+            move |pipelines: &mut PipelineCache, key: DrawKey, material: u32| match drawn {
+                Drawn::Casters => shadows.pipelines(pipelines, key),
+                Drawn::Scene => {
+                    let masked = key.cuts_in_prepass(names_mask(material));
+                    pipelines.opaque_with(key, targets, prepass, masked)
+                }
+                _ => pipelines.opaque(key, targets, prepass),
+            };
         if settings.lists_fades() {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels) {
-                pipelines_of(pipelines, pipeline);
+            for (pipeline, material) in measured_fade_pipelines(key_counts, levels) {
+                pipelines_of(pipelines, pipeline, material);
             }
         }
         self.waiting.clear();
@@ -799,8 +815,8 @@ impl Layout {
             if !skins.hides(slot) {
                 continue;
             }
-            if let Some((pipeline, ..)) = any_key(slot) {
-                let (first, prepass) = pipelines_of(pipelines, pipeline);
+            if let Some((pipeline, _, _, _, material, _)) = any_key(slot) {
+                let (first, prepass) = pipelines_of(pipelines, pipeline, material);
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 let second = (drawn == Drawn::Outlined)
                     .then(|| pipelines.id(mask_keys(pipeline).1.in_pass(targets)));
@@ -861,7 +877,7 @@ impl Layout {
                 }
                 _ => (0, 0),
             };
-            let (first, prepass) = pipelines_of(pipelines, pipeline);
+            let (first, prepass) = pipelines_of(pipelines, pipeline, material);
             // Each key's bucket of rows is at twice its place in the keys.
             let bands = |key: &BucketKey| fades && ranged(key);
             let links = links_of(

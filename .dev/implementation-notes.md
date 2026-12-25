@@ -833,7 +833,16 @@ A feature that most pages do not use keeps its shader builds out of the start fi
 - On WebGL2, that depth-only program gives other depths than the shading programs in Chrome on a Mac (ANGLE on Metal). The shadows image then loses the ground in blocks of pixels, and 57.8% of it differs. Every GLSL vertex shader declares `invariant gl_Position`, and ANGLE's Metal code marks the position `[[invariant]]`, but Apple's compiler still optimizes the two programs' position math differently. The same build passes on SwiftShader.
 - So WebGL2 draws the prepass with each shading pipeline's own vertex shader, linked with a fragment shader that writes nothing. Two programs with the same vertex shader give the same depth. All seven prepass image tests, skinned characters among them, match the images without the prepass bit for bit on a Mac. On SwiftShader they match too, apart from 16 edge pixels of the orthographic test, which WebGPU's prepass shows there as well. [D-43](decisions/D-43-webgl2-prepass.md) gives the options and the figures.
 - Custom materials and sprites place their vertices in their own way, so on WebGPU too their prepass draws with their own vertex shader and a fragment shader that writes nothing. A vertex offset can read the material's textures, so the prepass binds them on both paths ([D-43](decisions/D-43-webgl2-prepass.md#custom-materials-and-sprites)).
-- A masked pair draws its depth in the prepass where its own template has a build that tests that mask. A custom material has one where its shader names the mask, with a coverage function or the surface's alpha. The engine's standard and basic materials have one, with and without their maps, since their surfaces always test their own alpha, and the same build takes their pairs that fade their level of detail, with or without a mask. The prepass build keeps a fragment only where the mask and the fade keep every sample of it, and writes that fragment's depth for all of them, so the depth it writes is never nearer than a surface that the opaque pass draws. The opaque pass then tests at that depth or nearer, and writes depth as it would without a prepass, so a partly covered edge keeps its own samples and a fragment behind one that wrote pays no light. Only the WebGPU build draws it, where the camera's prepass keeps a color that its pipelines name; the WebGL2 prepass keeps none, so a masked pair stays out there. A custom material's `CASTER_COVERAGE` feature says that its build exists, and a shadow catcher stays out because its shading tests no mask. An engine template's build keeps only the bits that the mask, the fade and the vertex stage read (`BUILTIN_CUTOUT_PREPASS_KEEPS` in `pipelines.rs`), so a pair's prepass variant is small. A displaced standard pair stays out, because its prepass vertices would need their own builds. The prepass bundle draws such a pair with the pair's own template, so its depth build binds the maps' group as its shading does (`prepass_own`). While the prepass writes the bounce light's surface term, the WebGPU backend keeps the masked build's own fragment, which cuts the mask's holes, in place of the template's mask fragment, which keeps every fragment (`drawsCutoutPrepass` in `gpu/webgpu/pipelines.ts`).
+- A masked pair draws its depth in the prepass where its own template has a fragment that tests that mask. A custom material has one where its shader names the mask, with a coverage function or the surface's alpha. Its `CASTER_COVERAGE` feature says that the fragment exists, and a shadow catcher stays out because its shading tests no mask.
+- The standard and basic materials have one, with and without their maps. It serves their masked pairs and their pairs that fade their level of detail.
+- The prepass keeps a fragment only where the mask and the fade keep every sample of it. It writes that fragment's depth for all of them, so the depth it writes is never nearer than a surface that the opaque pass draws. Alpha to coverage or a sample mask can leave part of an edge covered. There the opaque pass tests at that depth or nearer, and writes depth as it would without a prepass.
+- A cut that keeps a fragment whole or not at all shades only at the prepass's depth, as an opaque pair does.
+- An engine template's pair draws its prepass with the `mask` pipeline of the build that shades it, on both GPU paths: `fs_mask` in `lit.wgsl`, `unlit.wgsl` and `unlit_map.wgsl`. The prepass word is the shading word with the `PREPASS` bit. That bit sends the backend to the pipeline (`drawsMaskEntryPrepass` in `gpu/webgpu/pipelines.ts`, `createProgram` in `gpu/webgl2/programs.ts`). So the prepass adds no shader build.
+- The prepass runs the shading's own vertex shader, relief and alpha test, so a displaced pair with parallax cuts the same pixels in both passes.
+- The entry reads only the surface's alpha (`surface_alpha` in `lit.wgsl`). A custom material's comes from its own function. The standard material's comes through the functions that the shading's surface takes its alpha from: `opacity_of`, `map_coordinates`, which holds the parallax shift, and `base_color_of`. So the entry stays small in the WebGL2 start download, and the two passes cannot find different alphas.
+- The WebGL2 build splits each structure argument into one argument for each member (`flatten.rs`). So `opacity_of` and `base_color_of` take plain values and read the material from the pixel's own copy: a structure argument would add its members to each build's text.
+- The prepass bundle draws such a pair with its own template, so it binds the maps' group as its shading does (`prepass_own`). On WebGL2 the program writes depth alone.
+- On WebGL2 a masked custom material that reads the scene's depth stays out, as the prepass draws before that depth exists. While the WebGPU prepass writes the bounce light's surface term, the mask entry writes the surface's share into it. A custom material keeps its own prepass build on WebGPU, which drops the scene's depth (`drawsCutoutPrepass`).
 - The depth copy of ambient occlusion, contact shadows and the bounce light reads the prepass's depth. A masked or fading pair that stays out of the prepass is therefore absent from all three: it takes no occlusion and no bounce light, and sends no bounce light to the surfaces around it. The bounce light's measure on the 8-bit path then counts nothing over it, so its verdict ([D-499](decisions/D-499-every-preset-on-every-path.md)) cannot see light that such a surface would show.
 - The WebGL2 backend reads the `PREPASS` bit on a mesh template's pipeline that way (`buildPermutation` in `gpu/webgl2/programs.ts`). The debug view template counts as one, since it replaces every material. The shadow depth template has no `PREPASS` build in GLSL.
 - Two opaque surfaces at exactly the same depth both pass the opaque pass's test for equal depth, so the one drawn last shows. Without the prepass the one drawn first shows. The depth precision test's tie tile shows it on every tier with `?prepass=on`. Every preset draws the prepass on WebGL2, so the depth precision page turns it off.
@@ -1553,6 +1562,12 @@ glass's paragraphs and one file at 2.1%.
   it. With struct arguments, the parallax march of `lib/material_maps.wgsl` grew the WebGL2
   displacement tables by 38% after Brotli.
 
+The WebGL2 writer then names each function's parameters and locals from the function's own start.
+The pass is `number_names_by_function` in `crates/null3d-shaders/src/glsl.rs`. In GLSL, a
+parameter or a local therefore renumbers no later function. A function reads the same in every
+build and every program that holds it. A build's mask program shares nearly all its text with its shading
+program that way. The rules above still hold for WGSL, and for names outside functions.
+
 Check a shader change's cost with `bun tools/build-wasm.ts --check-size --base <commit before it>`.
 To see why a file grew, load one build's text from the old module and from the new one, from each
 module's `SHADERS` export. Then compare the two texts.
@@ -1615,12 +1630,9 @@ all builds. Skin, alpha masking, received shadows, half precision and vertex col
 percent of the large variants. The rare lit features cost less: area lights and coat-sheen about
 8,600 builds each, and weighted transparency 2,600.
 
-The cut-out prepass variants of the standard and basic materials, with and without their maps, add
-WGSL builds and no GLSL builds: the manifest makes 66,392 GLSL builds and 27,318 WGSL builds, within
-the recorded figures. The masked variant carries the mask's own bits, the level fade, the vertex
-inputs that place a fragment and set its alpha, the tone mapping bit, the half precision bit where
-the template's device module has one, and the prepass bit, and none of the bits that only light the
-surface. The fade variant carries the same bits for a pair that fades without a mask.
+The prepass of a masked or fading pair of the standard and basic materials adds no build. It draws
+the `mask` pipeline of the build that shades the pair. So a scene builds only the variants that its
+content uses.
 
 ### The count the manifest may not pass
 

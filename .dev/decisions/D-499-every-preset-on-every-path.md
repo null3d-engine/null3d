@@ -89,7 +89,7 @@ The threshold does not rise for cut-outs, though FXAA turns alpha to coverage in
 
 The measure reads the depth copy, which holds only what the depth prepass draws. The masked surfaces of the standard and basic materials stayed out of the prepass, and so did their levels of detail while they faded. A scene of them measured no light because its surfaces were absent, so the verdict kept MSAA where the bounce light showed.
 
-Now these surfaces join the prepass on WebGPU and in compatibility mode. Their prepass build drops the same fragments as their shading does. The table holds pictures of the fading-level scene at 480 by 270 in compatibility mode, where a cell is one texel of the measure's grid:
+Now these surfaces join the prepass on every GPU path. Their prepass draws with the mask entry of their own shading build, so it drops the same fragments as their shading does. The table holds pictures of the fading-level scene at 480 by 270 in compatibility mode, where a cell is one texel of the measure's grid:
 
 | Scene | Old rule | New rule |
 | --- | --- | --- |
@@ -102,7 +102,19 @@ Now these surfaces join the prepass on WebGPU and in compatibility mode. Their p
 
 The masked scene with every level shown whole holds 3,021 cells. So the fading scenes hold the share of the screen that their surfaces cover. With the old rule planted again, two unit tests and two depth prepass tests fail, and the masked scene measures 0 again.
 
-WebGL2 keeps masked and fading surfaces out of its prepass, which keeps no color for a build to write. It has no bounce light verdict.
+WebGL2 has no bounce light verdict. But its ambient occlusion, contact shadows, bounce light and screen-space reflections read the prepass depth. Every preset there draws the prepass, except on the lowest quality tier. So masked and fading surfaces join WebGL2's prepass too: the cut needs depth and the alpha test, and no color.
+
+A masked custom material that reads the scene's depth stays out of WebGL2's prepass, because the prepass draws before the depth copy exists. A masked custom material whose shader does not name its mask stays out on both paths.
+
+Masked standard surfaces with a displacement map and parallax join as well. The mask entry runs the shading's own vertex shader, the same height-offset reads and the same alpha test, so the two cannot disagree. The shading after the prepass draws only at its depth where the cut keeps a fragment whole, so a pixel where they disagreed would show.
+
+The `relief-mask` picture test draws a parallax card at a grazing view with the prepass on and off, against one reference. Its screen effects are off, so the prepass draws only where the test asks for it.
+
+The prepass leaves 0 of its 129,600 pixels changed on each path.
+
+To prove the test, the prepass's build was planted without the parallax shift on both backends. Then 9,230 pixels (7.1%) changed between the prepass on and off on each path, by up to 186 levels.
+
+The mask entry belongs to the build that shades the pair, so the prepass adds no shader build. The builds follow the scene's content, as the shading builds do.
 
 The prepass draws these surfaces once more, and the opaque pass then shades only their nearest layer. The cost was timed on the M3 Max in Chrome with no frame cap. The forest demo, whose leaf cards are masked standard surfaces, and Creek ran at Low and Medium on WebGPU and in compatibility mode. Each ran three rounds of the old rule against the new.
 
@@ -311,5 +323,9 @@ Rejected:
 - The size gate gives each WebGPU core 510 KB after Brotli and each WebGL2 core 503 KB (`tools/build-wasm.ts`). AGENTS.md's budget line, the README's download-size line, the benchmark gate's wording and the release checklist say so ([The WebGPU core's budget](#the-webgpu-cores-budget)).
 - `output.rs` gives the capture views' tone-mapping code and clear color, `probe.wgsl` decodes the faces in the filter's first step, and the probe steps of both backends keep one first step for each way the faces hold light. The fake GPU of the core tests refuses a filter whose word does not fit its faces' format. The probe spec (`tests/image/probes.spec.ts`) compares the probe room with a bright lamp on the 8-bit path against HDR color, a panel that keeps its display color, and a lit glass ball that only the probe captures, each against HDR color. The picture test `probe-lamp-compat` draws the room with a bright lamp at Medium in compatibility mode, on the 8-bit path, so a reference holds those captures over time; the other probe pictures draw at High, in HDR color.
 - Three WebGPU pictures that also fail on main stay as they are: demo-replay, demo-translucency and demo-vertex-updates.
-- The masked and fading pairs of the standard and basic materials draw their depth in the prepass on WebGPU and in compatibility mode. The rule is `builtin_cutout_prepass_fits` in `pipelines.rs`, and the builds are the cut-out prepass variants in `shaders.toml`. Ambient occlusion, contact shadows, the bounce light and its verdict now see these surfaces.
-- Twelve Mac references of the alpha mask, coverage and hash scenes change with the cut-out prepass. The examples' shader list (`examples/shader-permutations.txt`) gains the 22 prepass words that its masked and fading words lead to. They were added by hand, because the recorder stopped on a control of the island demo.
+- The masked and fading pairs of the standard and basic materials draw their depth in the prepass on every GPU path. Displaced and parallax pairs are included, and the rule is `cuts_in_prepass` in `pipelines.rs`. The prepass draws the shading build's `mask` pipeline (`fs_mask` in `lit.wgsl`, `unlit.wgsl` and `unlit_map.wgsl`). Ambient occlusion, contact shadows, the bounce light, its verdict and screen-space reflections now see these surfaces.
+- Twelve Mac references of the alpha mask, coverage and hash scenes change with the cut-out prepass on WebGPU and in compatibility mode. Eight change on WebGL2: the same scenes, whose ambient occlusion, contact shadows and bounce light now see the cards.
+- WebGL2's change follows WebGPU's. In each of five scenes the two changes correlate at 0.95 to 0.97, with the same mean. The new `relief-mask` test needs a reference on each path.
+- The examples' shader list needs no new word, as the prepass draws the shading build.
+- The WebGL2 mask programs first added 5,512 bytes after Brotli to the pipelined WebGL2 start. That took it to 267,303, past its 256 KB budget. naga numbers the names inside each function across the whole program. So a function's text differed in each program and each build, and the generated files kept every copy.
+- The WebGL2 writer now names each function's parameters and locals from the function's own start (`number_names_by_function` in `glsl.rs`). The start's WebGL2 shader file fell from 59.2 KB at the base to 39.8 KB. The pipelined WebGL2 start fell from 261,791 bytes to 235.7 KB. Of the 630 WebGL2 pictures, 620 pass. The other 10 are the eight that the prepass changes and the two new `relief-mask` pictures, which have no reference yet. The 21 that were also drawn before the rename are identical to the pixel.
