@@ -14,6 +14,7 @@ import {
 	loadsPrebuilt,
 	parseArgs,
 	planItems,
+	planShards,
 	QuietRecovery,
 	summaryLine,
 } from '../real-browsers.ts';
@@ -70,7 +71,7 @@ import {
 	repeatItems,
 	rerunsInNewTab,
 	runName,
-	shardItems,
+	splitItems,
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
@@ -679,7 +680,7 @@ describe('QuietRecovery', () => {
 	});
 });
 
-describe('shardItems', () => {
+describe('splitItems', () => {
 	/** A plan item whose check lists the items it needs. */
 	const item = (id: string, needs: string[] = []) => ({
 		id,
@@ -693,12 +694,21 @@ describe('shardItems', () => {
 		index: number,
 		count: number,
 		seconds: (planItem: { id: string }) => number = () => 1,
-	) => shardItems(plan, { index, count }, needsOf, seconds).map(({ id }) => id);
+	) => splitItems(plan, count, needsOf, seconds)[index - 1]?.map(({ id }) => id);
 
 	it('reads a shard written as <i>/<n>', () => {
 		expect(readShard('2/3')).toEqual({ index: 2, count: 3 });
 		for (const text of ['0/2', '3/2', '1', '1/2/3', 'a/b', undefined])
 			expect(readShard(text)).toBeNull();
+	});
+
+	it('refuses an item whose time is not above 0, by name', () => {
+		const plan = ['a', 'b'].map((id) => item(id));
+		for (const time of [0, -1, Number.NaN, undefined, '3'] as number[])
+			for (const count of [1, 2])
+				expect(() => shardIds(plan, 1, count, ({ id }) => (id === 'b' ? time : 1))).toThrow(
+					'the page b counts',
+				);
 	});
 
 	it('deals the items out evenly, in the order of the plan', () => {
@@ -1095,14 +1105,10 @@ describe('the checks plan', () => {
 		]);
 	});
 
-	/** The checks plan's shards in CI's Safari, as `--shard <i>/<count>` gives each. */
+	/** The checks plan's shards in CI's Safari. */
 	const shardsOf = (count: number, extra: readonly string[] = []) =>
-		Array.from(
-			{ length: count },
-			(_, i) =>
-				planItems(
-					parseArgs(['--shaders', 'sampled', ...extra, '--shard', `${i + 1}/${count}`, 'Safari']),
-				) ?? [],
+		(planShards(parseArgs(['--shaders', 'sampled', ...extra, 'Safari']), count) ?? []).map(
+			(shard) => shard ?? [],
 		);
 	const sampled = checksPlan({ shaders: 'sampled' });
 	const secondsOf = (shard: { id: string }[]) =>
@@ -1114,6 +1120,17 @@ describe('the checks plan', () => {
 		for (const count of [2, 3, 4, 5]) {
 			const shards = shardsOf(count);
 			for (const shard of shards) expect(shard[0]?.id).toBe('capabilities');
+			// A job asks for its own shard by number, and gets the same items.
+			for (const [at, shard] of shards.entries()) {
+				const asked = parseArgs([
+					'--shaders',
+					'sampled',
+					'--shard',
+					`${at + 1}/${count}`,
+					'Safari',
+				]);
+				expect(planItems(asked)).toEqual(shard);
+			}
 			const once = [shards[0] ?? [], ...shards.slice(1).map((shard) => shard.slice(1))];
 			expect(ids(once.flat())).toEqual(ids(sampled));
 			// The longest group is the shaders page's parts; each later shard adds the capabilities
@@ -1154,7 +1171,7 @@ describe('the checks plan', () => {
 		return end < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + end);
 	};
 
-	it("keeps each of CI's shards at or under 10 minutes of pages in Safari and in Firefox", () => {
+	it("splits CI's shards under 10 minutes of pages in Safari and in Firefox, each page in one", () => {
 		// The real-browser job's own lines: other jobs have shard lists of their own. Its shards
 		// leave out the pages of the prebuilt job.
 		const job = workflowJob('real-browsers');
@@ -1173,17 +1190,31 @@ describe('the checks plan', () => {
 		const count = shardCount('real-browsers');
 		const firefoxCount = shardCount('real-browsers-firefox');
 		expect(firefoxCount).toBeGreaterThan(0);
-		const minutes = shardsOf(count, ['--prebuilt', 'none']).map((shard) => secondsOf(shard) / 60);
+		const safari = shardsOf(count, ['--prebuilt', 'none']);
+		const minutes = safari.map((shard) => secondsOf(shard) / 60);
 		expect(Math.max(...minutes)).toBeLessThanOrEqual(10);
 		// Firefox compiles every build of the shaders page, by its own measured times.
-		const firefox = Array.from(
-			{ length: firefoxCount },
-			(_, i) =>
-				planItems(
-					parseArgs(['--prebuilt', 'none', '--shard', `${i + 1}/${firefoxCount}`, 'Firefox']),
-				) ?? [],
-		).map((shard) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60);
-		expect(Math.max(...firefox)).toBeLessThanOrEqual(10);
+		const firefox = (
+			planShards(parseArgs(['--prebuilt', 'none', 'Firefox']), firefoxCount) ?? []
+		).map((shard = []) => shard);
+		const firefoxMinutes = firefox.map(
+			(shard) => shard.reduce((sum, item) => sum + expectedSeconds(item, 'Firefox'), 0) / 60,
+		);
+		expect(Math.max(...firefoxMinutes)).toBeLessThanOrEqual(10);
+		// Each page runs in one of its browser's shards, and in no other. The capabilities page starts
+		// them all.
+		for (const [shards, all] of [
+			[safari, sampled],
+			[firefox, checksPlan({ shaders: 'all' })],
+		] as const) {
+			const ran = shards.flat().map(({ id }) => id);
+			const due = all.filter((item) => !loadsPrebuilt(item)).map(({ id }) => id);
+			const repeats = Array.from({ length: shards.length - 1 }, () => 'capabilities');
+			expect(ran.sort()).toEqual([...due, ...repeats].sort());
+			// No shard holds the pages that a browser skips today and may draw tomorrow.
+			const most = Math.max(...shards.map((shard) => shard.length));
+			expect(most).toBeLessThan((4 * ran.length) / shards.length);
+		}
 	});
 
 	it("runs every page that loads the load pages job's builds in CI's prebuilt shard, and no other", () => {
