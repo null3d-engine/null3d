@@ -380,6 +380,8 @@ export interface Spot<Kind extends string = string> {
 	readonly width?: number;
 	/** How far it leans out over the cliff's edge, in radians. */
 	readonly lean?: number;
+	/** The share of its own color that it shows, where rock keeps the sky's light from it. */
+	readonly light?: number;
 }
 
 /**

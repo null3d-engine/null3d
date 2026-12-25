@@ -437,10 +437,10 @@ export function createPlants(
 				receiveShadows: true,
 				colors: true,
 			});
-			mine.forEach(({ x, y, z, yaw, size }, row) => {
+			mine.forEach(({ x, y, z, yaw, size, light = 1 }, row) => {
 				const tints = kind === 'low-shrub' ? SHRUB_TINTS : GROUND_TINTS;
 				const tint = tints[Math.floor(next() * tints.length)] as readonly number[];
-				const shade = 0.8 + 0.35 * next();
+				const shade = (0.8 + 0.35 * next()) * light;
 				batch.positions.set([x, y - 0.02, z], row * 3);
 				batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
 				batch.scales.set([size, size, size], row * 3);

@@ -19,8 +19,20 @@ import type { Spot } from './valley';
 export const WALL_FOOT = -44;
 /** The rows of vertices from the rim down to the foot. */
 const ROWS = 96;
-/** How the rows spread: a power above 1 packs them toward the rim. */
-const ROW_SPREAD = 1.25;
+/**
+ * How the rows spread: a power above 1 packs them toward the rim. Most of them share the depth that
+ * can show over the cloud, in meters, so the outline against it stays fine, and the last few span
+ * the rest of the way down.
+ */
+const ROW_SPREAD = { power: 1.15, shown: 18, share: 0.88 } as const;
+
+/** How far down the wall a row lies, in meters, for the wall's whole height. */
+function rowDepth(row: number, height: number): number {
+	const { power, shown, share } = ROW_SPREAD;
+	const at = row / ROWS;
+	if (at <= share) return shown * (at / share) ** power;
+	return shown + (height - shown) * ((at - share) / (1 - share));
+}
 /** The narrowest and widest pillar, in meters along the rim. */
 const PILLAR = [3.6, 9] as const;
 /** How deep the cracks between the pillars cut into the rock, in meters. */
@@ -281,15 +293,16 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 	const vertices = columns * (ROWS + 1);
 	const positions = new Float32Array(vertices * 3);
 	const colors = new Float32Array(vertices * 3);
+	// How far each vertex stands out from the rim's line.
+	const shifts = new Float32Array(vertices);
 	// How far out the wall has stood so far down each column.
 	const furthest = new Float32Array(columns).fill(-Infinity);
 	for (let row = 0; row <= ROWS; row++) {
-		const share = (row / ROWS) ** ROW_SPREAD;
 		for (let column = 0; column < columns; column++) {
 			const k = (column % count) * 3;
 			const [x, top, z] = [rim[k] as number, rim[k + 1] as number, rim[k + 2] as number];
-			const y = top + (WALL_FOOT - top) * share;
-			const depth = top - y;
+			const depth = rowDepth(row, top - WALL_FOOT);
+			const y = top - depth;
 			const run = along[column % count] as number;
 			const { offset, fine, crack, tone } = relief(list, length, run, depth);
 			// Under each lip the rock stays behind the falling water, and on round either side no
@@ -334,11 +347,9 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const limit = WALL_REACH - 0.2;
 			const high = smoothstep(y, 0.2, 1);
 			const out = grown > limit ? limit + (grown - limit) * (1 - high) : grown;
-			const reach = Math.hypot(x, z);
 			const v = (row * columns + column) * 3;
-			positions[v] = x * (1 + out / reach);
+			shifts[v / 3] = out;
 			positions[v + 1] = y;
-			positions[v + 2] = z * (1 + out / reach);
 			const lighter = smoothstep(aroundNoise(run, length, 0.08, depth * 0.05 + 5, 3), -0.1, 0.3);
 			const light = 0.55 * tone + 0.45 * lighter;
 			// The hollows between the pillars see less of the sky, and what stands proud weathers pale.
@@ -356,6 +367,14 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			}
 		}
 	}
+	const smoothed = settle(shifts, count, columns);
+	for (let k = 0; k < vertices; k++) {
+		const from = ((k % columns) % count) * 3;
+		const [x, z] = [rim[from] as number, rim[from + 2] as number];
+		const stretch = 1 + (smoothed[k] as number) / Math.hypot(x, z);
+		positions[k * 3] = x * stretch;
+		positions[k * 3 + 2] = z * stretch;
+	}
 	const normals = ringNormals(positions, columns, ROWS + 1);
 	const indices = new Uint32Array(count * ROWS * 6);
 	for (let row = 0; row < ROWS; row++)
@@ -365,6 +384,28 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			indices.set([a, a + 1, b, a + 1, b + 1, b], (row * count + column) * 6);
 		}
 	return { positions, normals, colors, indices };
+}
+
+/**
+ * The wall's shifts with nothing in them finer than its mesh can carry: each takes half of its own
+ * and half of its two neighbours', down the wall and then round it. A shift that jumps in and out
+ * from one vertex to the next would draw the cliff's outline as a saw. The rim's row stays.
+ */
+function settle(shifts: Float32Array, count: number, columns: number): Float32Array {
+	const down = shifts.slice();
+	for (let k = columns; k < shifts.length - columns; k++)
+		down[k] =
+			(shifts[k] as number) / 2 +
+			((shifts[k - columns] as number) + (shifts[k + columns] as number)) / 4;
+	const round = down.slice();
+	for (let row = columns; row < down.length; row += columns)
+		for (let column = 0; column < columns; column++) {
+			const at = column % count;
+			const before = down[row + ((at + count - 1) % count)] as number;
+			const after = down[row + ((at + 1) % count)] as number;
+			round[row + column] = (down[row + at] as number) / 2 + (before + after) / 4;
+		}
+	return round;
 }
 
 /**
@@ -510,9 +551,17 @@ const WALL_SURFACE = {
 /**
  * The shrubs that hold on in the wall: the depths under the rim that they root at, in meters, how far
  * the rock must step out under a root, the room between two of them, their sizes from least to most,
- * and the share of the places that suit one where one grows.
+ * the share of the places that suit one where one grows, and the light that one takes at the least
+ * and the greatest depth, as a share of an open plant's, since the wall hides the sky from it.
  */
-const GROWTH = { depth: [0.3, 4.6], ledge: 0.1, room: 1, size: [0.6, 1.6], share: 0.3 } as const;
+const GROWTH = {
+	depth: [0.3, 4.6],
+	ledge: 0.1,
+	room: 1,
+	size: [0.6, 1.6],
+	share: 0.3,
+	light: [0.75, 0.4],
+} as const;
 
 /**
  * Where shrubs root in the wall: on the ledges and just under the turf in its upper part, thinner
@@ -543,7 +592,8 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<'low-shrub'>[]
 			if (lipShares(x, z).clear > 0) continue;
 			const room = GROWTH.room * size;
 			if (spots.some((s) => Math.hypot(s.x - x, s.y - y, s.z - z) < room)) continue;
-			spots.push({ kind: 'low-shrub', x, y: y - 0.12 * size, z, yaw, size });
+			const light = GROWTH.light[0] + (GROWTH.light[1] - GROWTH.light[0]) * down;
+			spots.push({ kind: 'low-shrub', x, y: y - 0.12 * size, z, yaw, size, light });
 		}
 	return spots;
 }
