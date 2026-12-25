@@ -1050,6 +1050,7 @@ describe('WebGL2Backend, when the driver refuses to link a program', () => {
 		// The second frame links nothing more, and its draw draws nothing too.
 		expect(links() - before).toBe(2);
 		expect(backend.counts.skippedDraws).toBe(2);
+		expect(backend.lostBuilds).toEqual([1]);
 		expect(reports).toEqual([
 			['engine template 1', 'a WebGL2 program failed to link: L0001 link failed'],
 		]);
@@ -1180,6 +1181,7 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(reports).toEqual([['engine template 7, its pick build', G.PERMUTATION_BLOOM]]);
+		expect(backend.lostBuilds).toEqual([1]);
 	});
 
 	it('draws without a pipeline whose shader file failed to load, and reports the failure', async () => {
@@ -1197,6 +1199,7 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(backend.building).toBe(false);
+		expect(backend.lostBuilds).toEqual([1]);
 		expect(reports).toEqual([
 			[
 				'engine template 1',

@@ -3282,6 +3282,10 @@ impl CpuCulledRenderer {
 }
 
 impl FrameBuilder for CpuCulledRenderer {
+    fn pipeline_lost(&mut self, id: u32) {
+        self.pipelines.lose(id);
+    }
+
     fn account(&self, register: &mut null3d_core::memory::MemoryRegister) {
         let mut layouts = null3d_core::memory::MemoryUse::default();
         for layout in [&self.layout, &self.outlined, &self.scattering, &self.tone] {
@@ -3445,18 +3449,16 @@ impl FrameBuilder for CpuCulledRenderer {
         let picking = requested || self.pick.keep > 0;
         // A switch of the prepass, of its surface term or of the levels' fades keeps the objects'
         // builds, and the passes that fit them, until the layouts' new pipelines are built.
-        let coming = (self.layout.coming().iter())
-            .chain(self.casters.coming())
-            .chain(self.outlined.coming())
-            .chain(self.scattering.coming())
-            .chain(self.tone.coming())
-            .copied();
+        let coming = self.layout.coming().iter().copied();
+        // The layouts pick other pipelines for the objects whose builds were lost.
+        let lost = self.pipelines.take_lost();
         let at_once = input.pipelines_built == 0 || !self.layout.built;
         let builds_switched = self.settings.step_switches(
             self.graph.wants_prepass(),
             self.graph.wants_surface_mask(),
             at_once,
-            || self.pipelines.all_built(coming, input.pipelines_built),
+            input.pipelines_built,
+            || !lost && self.pipelines.all_settled(coming, input.pipelines_built),
         );
         let switches = self.settings.switches();
         self.graph
@@ -3484,7 +3486,7 @@ impl FrameBuilder for CpuCulledRenderer {
             tones,
             motion,
         };
-        if particles_changed
+        let objects_changed = particles_changed
             || clouds_switched
             || input.structure_changed
             || !self.layout.built
@@ -3494,12 +3496,13 @@ impl FrameBuilder for CpuCulledRenderer {
             || wanted.scatters != self.layouts_scattered
             || wanted.tones != self.layouts_toned
             || wanted.motion != self.layouts_moving
-            || builds_switched
+            || lost
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear
-            || self.pieces_switched
-        {
+            || self.pieces_switched;
+        if objects_changed || builds_switched {
+            self.settings.listed_builds(input.frame, !objects_changed);
             self.rebuild_layout(input, shadows, wanted, picking)?;
         }
         self.add_culled_views()?;

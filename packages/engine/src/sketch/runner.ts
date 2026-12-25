@@ -1005,6 +1005,8 @@ export class SketchRunner {
 	 * with its passes on and off; none without GPU occlusion culling.
 	 */
 	private readonly frameTimes: RingFrames | undefined;
+	/** The newest frame whose pipelines the core took as built, or 0 for none of this device. */
+	private builtBefore = 0;
 	/** The governor's count of changes when the core last took the settings that its steps move. */
 	private stepChanges = 0;
 	/** The governor's count of tier changes when the sketch last took the tier's settings. */
@@ -2862,6 +2864,21 @@ export class SketchRunner {
 			Atomics.store(control.slots, Slot.TwoStepWanted + k, answers[k] as number);
 	}
 
+	/**
+	 * The newest frame that drew with every pipeline built, once the core has heard of each pipeline
+	 * that can never be. While some of those still wait to be reported, it stays the frame before, so
+	 * the core moves to no build that will not come.
+	 */
+	private takeBuilt(slots: Int32Array, glue: CoreGlue): number {
+		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		if (Atomics.load(slots, Slot.PipelinesLostWaiting) === 0) this.builtBefore = built;
+		for (let place = Slot.PipelineLost0; place <= Slot.PipelineLost7; place++) {
+			const lost = Atomics.exchange(slots, place, 0);
+			if (lost !== 0) glue.pipelineLost(lost);
+		}
+		return this.builtBefore;
+	}
+
 	private renderScale(): number {
 		return this.governorLoop ? this.governor.scale : this.heldScale;
 	}
@@ -4036,6 +4053,7 @@ export class SketchRunner {
 			// A new GPU device has none of the old one's objects: this frame creates them all again.
 			if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
 			this.gpuEpoch = epoch;
+			this.builtBefore = 0;
 		}
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.
@@ -4044,7 +4062,7 @@ export class SketchRunner {
 		this.checkResidency();
 		this.checkSettled();
 		const loadsOnly = this.loadsOnlyFrame(play);
-		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		const built = this.takeBuilt(slots, glue);
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);

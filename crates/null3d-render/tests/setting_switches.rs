@@ -6,15 +6,26 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 
-use common::{World, base_sphere};
+use common::{Rng, World, base_sphere};
+use null3d_core::handle::Handle;
 use null3d_core::levels::Switch;
-use null3d_core::scene::Command;
-use null3d_gpu::drawlist::{Op, format};
+use null3d_core::scene::{Command, flags};
+use null3d_gpu::drawlist::{Op, format, permutation, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::ao::Ao;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality, SceneSettings};
+use null3d_render::gpu_driven::RendererConfig;
+use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
+use null3d_render::ssr::Ssr;
+
+/// The templates that draw the world's meshes for the camera.
+const MESH_TEMPLATES: [u32; 3] = [
+    template::INSTANCED_LIT,
+    template::INSTANCED_UNLIT,
+    template::SHADOW_DEPTH,
+];
 
 type Change = fn(&mut SceneSettings);
 
@@ -24,8 +35,16 @@ struct Switching<B: FrameBuilder> {
     mock: MockBackend,
     /// The permutation of each pipeline.
     builds: HashMap<u32, u32>,
+    /// The template and the permutation of each pipeline, which name its shader's build.
+    kinds: HashMap<u32, (u32, u32)>,
+    /// The pipelines that draw meshes, and not the whole screen.
+    meshes: HashSet<u32>,
     /// The pipelines that no thread has built yet.
     late: HashSet<u32>,
+    /// The frame that finds each late pipeline built, where [`Self::play`] gives builds a time.
+    ready_at: HashMap<u32, u32>,
+    /// The pipelines whose shader file did not load.
+    lost: HashSet<u32>,
 }
 
 /// The permutations that a frame draws with, and its draws.
@@ -73,7 +92,11 @@ impl<B: FrameBuilder> Switching<B> {
             world,
             mock,
             builds: HashMap::new(),
+            kinds: HashMap::new(),
+            meshes: HashSet::new(),
             late: HashSet::new(),
+            ready_at: HashMap::new(),
+            lost: HashSet::new(),
         };
         switching.frame(true);
         switching.frame(true);
@@ -89,13 +112,21 @@ impl<B: FrameBuilder> Switching<B> {
             match op {
                 Op::CreateRenderPipeline => {
                     self.builds.insert(o[0], o[2]);
+                    self.kinds.insert(o[0], (o[1], o[2]));
                     self.late.insert(o[0]);
+                    if MESH_TEMPLATES.contains(&o[1]) {
+                        self.meshes.insert(o[0]);
+                    }
                 }
                 Op::SetPipeline => {
                     let build = self.builds[&o[0]];
                     assert!(
                         self.world.pipelines_built == u32::MAX || !self.late.contains(&o[0]),
                         "a draw with a late build of permutation {build:#x}"
+                    );
+                    assert!(
+                        !self.lost.contains(&o[0]),
+                        "a draw with a lost build of permutation {build:#x}"
                     );
                     drawn.insert(build);
                 }
@@ -124,6 +155,41 @@ impl<B: FrameBuilder> Switching<B> {
         self.frame(false);
         self.frame(false);
         self.frame(true)
+    }
+
+    /// As [`Self::arrive`], where the files of the late builds of meshes that `gone` names did not
+    /// load. Their next builds may be lost as well, until none that is new draws.
+    fn lose(&mut self, gone: impl Fn(u32) -> bool) -> Drawn {
+        for _ in 0..4 {
+            let builds = &self.builds;
+            let lost: Vec<u32> = (self.late.intersection(&self.meshes).copied())
+                .filter(|id| gone(builds[id]))
+                .collect();
+            for id in lost {
+                self.world.renderer.pipeline_lost(id);
+                self.lost.insert(id);
+            }
+            self.late.clear();
+            self.world.pipelines_built = self.world.frame - 1;
+            self.frame(false);
+        }
+        self.arrive()
+    }
+
+    /// Records a frame while each pipeline takes a random time to build. As in the engine, the
+    /// thread that draws reports a frame as built only while it builds nothing.
+    fn play(&mut self, rng: &mut Rng, structure_changed: bool) -> Drawn {
+        let now = self.world.frame;
+        self.ready_at.retain(|_, at| *at > now);
+        self.late.retain(|id| self.ready_at.contains_key(id));
+        if self.late.is_empty() {
+            self.world.pipelines_built = now - 1;
+        }
+        let drawn = self.frame(structure_changed);
+        for &id in &self.late {
+            (self.ready_at.entry(id)).or_insert_with(|| now + 1 + rng.range(0.0, 12.0) as u32);
+        }
+        drawn
     }
 }
 
@@ -230,4 +296,228 @@ fn objects_keep_drawing_while_a_setting_switches_on_webgpu() {
 #[test]
 fn objects_keep_drawing_while_a_setting_switches_on_webgl2() {
     objects_keep_drawing_while_a_setting_switches(webgl2);
+}
+
+/// Changes a flag of every object, which the next frame draws.
+fn set_flags<B: FrameBuilder>(switching: &mut Switching<B>, mask: u32, value: u32) {
+    let world = &mut switching.world;
+    let commands: Vec<Command> = (world.objects.iter())
+        .map(|&object| Command::set_flags(object, mask, value))
+        .collect();
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+}
+
+/// A world whose objects cast shadows, move and reflect.
+fn busy_world<B: FrameBuilder>(world: World<B>) -> Switching<B> {
+    let mut switching = Switching::with(world, |settings| {
+        settings.set_ssr(Some(Ssr::default()));
+        settings.set_ssr_scale(0.0);
+        settings.set_motion_blur(Some(MotionBlur::default()));
+    });
+    set_flags(&mut switching, flags::CAST_SHADOWS, flags::CAST_SHADOWS);
+    switching.frame(true);
+    switching.late.clear();
+    switching
+}
+
+fn every_build_arrives_before_a_draw_needs_it<B: FrameBuilder>(world: impl Fn() -> World<B>) {
+    for seed in 1..=6 {
+        let mut rng = Rng::new(seed);
+        let mut switching = busy_world(world());
+        let mut added: Vec<Handle> = Vec::new();
+        let mut on = [false; CHANGES.len() + 1];
+        for _ in 0..200 {
+            if rng.chance(0.15) {
+                let k = rng.range(0.0, on.len() as f32) as usize;
+                on[k] = !on[k];
+                let settings = switching.world.renderer.settings_mut();
+                match CHANGES.get(k) {
+                    Some((_, set, _)) if on[k] => set(settings),
+                    Some((_, _, unset)) => unset(settings),
+                    None => settings.set_ssr_scale(if on[k] { 0.5 } else { 0.0 }),
+                }
+            }
+            let objects_change = rng.chance(0.1);
+            if objects_change {
+                let world = &mut switching.world;
+                let commands = if added.len() > 3 {
+                    vec![Command::destroy(added.remove(0))]
+                } else {
+                    let object = world.scene.reserve().unwrap();
+                    world.scene.set_position(object, [1.0, 1.0, 0.0]).unwrap();
+                    world.scene.set_local_radius(object, 0.9).unwrap();
+                    added.push(object);
+                    let shown = flags::VISIBLE | flags::CAST_SHADOWS;
+                    vec![
+                        Command::create(object, Handle::NONE, 1, shown),
+                        Command::set_material(object, 1),
+                    ]
+                };
+                world.scene.apply_commands(&commands, world.frame).unwrap();
+            }
+            switching.play(&mut rng, objects_change);
+        }
+    }
+}
+
+#[test]
+fn every_build_arrives_before_a_draw_needs_it_on_webgpu() {
+    every_build_arrives_before_a_draw_needs_it(|| {
+        World::with_config(RendererConfig {
+            gpu_occlusion: true,
+            ..RendererConfig::default()
+        })
+    });
+}
+
+#[test]
+fn every_build_arrives_before_a_draw_needs_it_on_webgl2() {
+    every_build_arrives_before_a_draw_needs_it(webgl2);
+}
+
+/// A change swaps the builds of the scene pass alone. So the switch waits for no other pass, and an
+/// object that starts to cast a shadow, move or hide others after a first change asks for nothing
+/// when the change comes again.
+fn no_other_pass_needs_builds_of_its_own_for_a_switch<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    type Step<B> = fn(&mut Switching<B>);
+    let passes: [(&str, Step<B>, Step<B>); 3] = [
+        (
+            "shadow casters",
+            |_| {},
+            |switching| set_flags(switching, flags::CAST_SHADOWS, flags::CAST_SHADOWS),
+        ),
+        (
+            "motion",
+            |_| {},
+            |switching| {
+                let settings = switching.world.renderer.settings_mut();
+                settings.set_motion_blur(Some(MotionBlur::default()));
+            },
+        ),
+        (
+            "occluders",
+            |switching| set_flags(switching, flags::NOT_OCCLUDER, flags::NOT_OCCLUDER),
+            |switching| set_flags(switching, flags::NOT_OCCLUDER, 0),
+        ),
+    ];
+    for (pass, before, begin) in passes {
+        for (name, on, off) in CHANGES {
+            println!("{pass}, {name}");
+            let mut switching = Switching::new(world());
+            before(&mut switching);
+            switching.frame(true);
+            switching.wait(on);
+            switching.arrive();
+            switching.wait(off);
+            switching.arrive();
+            begin(&mut switching);
+            switching.frame(true);
+            switching.arrive();
+            let asked = switching.builds.len();
+            switching.wait(on);
+            assert_eq!(switching.builds.len(), asked, "{pass}, {name}");
+        }
+    }
+}
+
+#[test]
+fn no_other_pass_needs_builds_of_its_own_for_a_switch_on_webgpu() {
+    no_other_pass_needs_builds_of_its_own_for_a_switch(|| {
+        World::with_config(RendererConfig {
+            gpu_occlusion: true,
+            ..RendererConfig::default()
+        })
+    });
+}
+
+#[test]
+fn no_other_pass_needs_builds_of_its_own_for_a_switch_on_webgl2() {
+    no_other_pass_needs_builds_of_its_own_for_a_switch(webgl2);
+}
+
+fn the_first_skinned_object_waits_for_the_builds_of_a_switch<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    for (name, on, _) in CHANGES {
+        for (skin_at, set_at) in [(5, 5), (5, 6), (5, 8), (6, 5), (8, 5)] {
+            println!("{name}: the object in frame {skin_at}, the setting in frame {set_at}");
+            let mut rng = Rng::new(5);
+            let mut switching = Switching::new(world());
+            for frame in 0..60 {
+                if frame == set_at {
+                    on(switching.world.renderer.settings_mut());
+                }
+                if frame == skin_at {
+                    switching.world.add_skinned([0.0; 3]);
+                }
+                switching.play(&mut rng, frame == skin_at);
+            }
+            let (builds, _) = switching.play(&mut rng, true);
+            let skinned = |build: &u32| build & permutation::SKIN != 0;
+            assert!(builds.iter().any(skinned), "the object appears");
+        }
+    }
+}
+
+#[test]
+fn the_first_skinned_object_waits_for_the_builds_of_a_switch_on_webgpu() {
+    the_first_skinned_object_waits_for_the_builds_of_a_switch(World::new);
+}
+
+#[test]
+fn the_first_skinned_object_waits_for_the_builds_of_a_switch_on_webgl2() {
+    the_first_skinned_object_waits_for_the_builds_of_a_switch(webgl2);
+}
+
+fn an_object_keeps_its_build_where_the_new_one_never_loads<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    for (name, on, off) in CHANGES {
+        println!("{name}");
+        let mut unchanged = Switching::new(world());
+        let plain = unchanged.wait(|_| {});
+        let plain_builds: HashSet<(u32, u32)> = unchanged.kinds.values().copied().collect();
+        let mut switching = Switching::new(world());
+        switching.wait(on);
+        let meshes = |switching: &Switching<B>, drawn: &Drawn| -> HashSet<u32> {
+            let of_meshes: HashSet<u32> = (switching.meshes.iter())
+                .map(|id| switching.builds[id])
+                .collect();
+            drawn.0.intersection(&of_meshes).copied().collect()
+        };
+        let kept = switching.lose(|_| true);
+        assert_eq!(
+            meshes(&switching, &kept),
+            meshes(&switching, &plain),
+            "{name}"
+        );
+        assert_eq!(kept.1, plain.1, "{name}: every object draws");
+        // Off again, nothing is lost.
+        assert_eq!(switching.wait(off), plain, "{name}: off");
+
+        // The builds of a scene that starts with the setting are lost after its first frames.
+        let mut started = Switching::with(world(), on);
+        let new: Vec<u32> = (started.meshes.iter().copied())
+            .filter(|id| !plain_builds.contains(&started.kinds[id]))
+            .collect();
+        for id in new {
+            started.world.renderer.pipeline_lost(id);
+            started.lost.insert(id);
+        }
+        // The next frame draws no lost build, though nothing in the scene changed.
+        let kept = started.frame(false);
+        assert_eq!(kept.1, plain.1, "{name}: every object draws from the start");
+    }
+}
+
+#[test]
+fn an_object_keeps_its_build_where_the_new_one_never_loads_on_webgpu() {
+    an_object_keeps_its_build_where_the_new_one_never_loads(World::new);
+}
+
+#[test]
+fn an_object_keeps_its_build_where_the_new_one_never_loads_on_webgl2() {
+    an_object_keeps_its_build_where_the_new_one_never_loads(webgl2);
 }

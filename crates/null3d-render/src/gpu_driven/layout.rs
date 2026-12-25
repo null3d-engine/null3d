@@ -43,8 +43,8 @@ use crate::frame::{
     grown_size, joined_rows, words_as_bytes,
 };
 use crate::levels::{
-    BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, KeyLinks, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of, measured_fade_pipelines,
 };
 use crate::materials::feature;
 use crate::meshes::MeshStorage;
@@ -1599,7 +1599,8 @@ impl Layout {
             Some(bucket)
         };
         let builds = settings.switches().drawn();
-        let next = settings.switches().next();
+        // The builds of the scene pass alone change: no other pass draws a fade or reads the prepass.
+        let next = settings.switches().next().filter(|_| drawn == Drawn::Scene);
         let index_instances = self.index_instances;
         let bands_fade =
             move |builds: Builds| drawn == Drawn::Scene && builds.bands && !index_instances;
@@ -1678,8 +1679,19 @@ impl Layout {
         let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
             pipelines_in(pipelines, pipeline, material, targets, prepass)
         };
+        // A bucket that fades with a build that can never draw leaves its levels to switch at once.
+        let fades_lost = pipelines.lacks_any() && !self.codes;
+        if fades_lost {
+            drop_lost_fades(key_counts, |key, material| {
+                let (shading, _) = pipelines_of(pipelines, key, material);
+                pipelines.lacks(shading)
+            });
+        }
         self.coming.clear();
         if let Some((next, mut keys)) = next_keys {
+            // The skinned objects that still wait for their first builds may appear with the switch.
+            let hidden = (0..scene_rows).filter(|&slot| skinning.hides(slot));
+            keys.extend(hidden.filter_map(|slot| Some((any_key(slot as usize)?, 1))));
             expand_level_keys(
                 &mut keys,
                 levels,
@@ -1693,6 +1705,12 @@ impl Layout {
             );
             let targets = next.targets(targets);
             let prepass = Prepass::DepthTemplate.if_on(next.prepass);
+            if fades_lost {
+                drop_lost_fades(&mut keys, |key, material| {
+                    let (shading, _) = pipelines_in(pipelines, key, material, targets, prepass);
+                    pipelines.lacks(shading)
+                });
+            }
             for &((pipeline, _, _, _, material, _), _) in &keys {
                 let pipeline = if index_instances && pipeline.reads_index() {
                     pipeline.by_index()
@@ -1700,13 +1718,8 @@ impl Layout {
                     pipeline
                 };
                 let (first, second) = pipelines_in(pipelines, pipeline, material, targets, prepass);
-                let occluder = if self.occluder_pass {
-                    pipelines.occluder(pipeline, targets).0
-                } else {
-                    0
-                };
                 self.coming
-                    .extend([first, second, occluder].into_iter().filter(|&id| id != 0));
+                    .extend([first, second].into_iter().filter(|&id| id != 0));
             }
         }
         if settings.lists_fades() && !self.index_instances {

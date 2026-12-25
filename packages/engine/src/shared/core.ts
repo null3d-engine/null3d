@@ -1238,6 +1238,8 @@ export interface CoreGlue extends CoreErrors {
 	 * in microseconds, which GPU occlusion culling's check compares with its passes on and off.
 	 */
 	gpuFrameTime(frame: number, micros: number): number;
+	/** Notes that the thread that draws can never build a render pipeline of the draw lists. */
+	pipelineLost(id: number): number;
 	/** Sets the control slot that GPU occlusion culling's reads of its counts raise. */
 	setOcclusionReadSlot(slot: number): number;
 	/** Lets materials with parallax draw it, or draws them with their displacement alone. */
@@ -1808,6 +1810,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFeatureInstanceReady',
 	'setSoftwareOcclusion',
 	'gpuFrameTime',
+	'pipelineLost',
 	'setOcclusionReadSlot',
 	'setParallax',
 	'setMomentTransparency',

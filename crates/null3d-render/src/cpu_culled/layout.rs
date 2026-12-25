@@ -37,8 +37,8 @@ use crate::frame::{
     UploadArena, bucket_of, collect_bucket_keys, put_u32,
 };
 use crate::levels::{
-    BucketKey, StageWatches, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, StageWatches, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of, measured_fade_pipelines,
 };
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
@@ -749,7 +749,8 @@ impl Layout {
             Some(bucket)
         };
         let builds = settings.switches().drawn();
-        let next = settings.switches().next();
+        // The builds of the scene pass alone change: no other pass draws a fade or reads the prepass.
+        let next = settings.switches().next().filter(|_| drawn == Drawn::Scene);
         let bands_fade = move |builds: Builds| drawn == Drawn::Scene && builds.bands;
         let fades = bands_fade(builds);
         // A measured level fades when the governed threshold is high enough that its switch shows.
@@ -806,8 +807,19 @@ impl Layout {
         let pipelines_of = move |pipelines: &mut PipelineCache, key: DrawKey| {
             pipelines_in(pipelines, key, targets, prepass)
         };
+        // A bucket that fades with a build that can never draw leaves its levels to switch at once.
+        let fades_lost = pipelines.lacks_any() && !self.codes;
+        if fades_lost {
+            drop_lost_fades(key_counts, |key, _| {
+                let (shading, _) = pipelines_of(pipelines, key);
+                pipelines.lacks(shading)
+            });
+        }
         self.coming.clear();
         if let Some((next, mut keys)) = next_keys {
+            // The skinned objects that still wait for their first builds may appear with the switch.
+            let hidden = (0..self.scene_rows as usize).filter(|&slot| skins.hides(slot));
+            keys.extend(hidden.filter_map(any_key).map(|key| (key, 1)));
             expand_level_keys(
                 &mut keys,
                 levels,
@@ -819,26 +831,18 @@ impl Layout {
                 eligible,
                 &level_bucket,
             );
-            let scene = drawn == Drawn::Scene;
-            let targets = if scene {
-                next.targets(targets)
-            } else {
-                targets
-            };
-            let prepass = Prepass::OwnVertexShader.if_on(scene && next.prepass);
-            for &((pipeline, _, _, _, material, _), _) in &keys {
+            let targets = next.targets(targets);
+            let prepass = Prepass::OwnVertexShader.if_on(next.prepass);
+            if fades_lost {
+                drop_lost_fades(&mut keys, |key, _| {
+                    let (shading, _) = pipelines_in(pipelines, key, targets, prepass);
+                    pipelines.lacks(shading)
+                });
+            }
+            for &((pipeline, ..), _) in &keys {
                 let (first, depth) = pipelines_in(pipelines, pipeline, targets, prepass);
-                let second = match drawn {
-                    Drawn::Outlined => pipelines.id(mask_keys(pipeline).1.in_pass(targets)),
-                    Drawn::Scene => motion
-                        .and_then(|motion| {
-                            Some((settings.motion_of(pipeline, material)?.0, motion))
-                        })
-                        .map_or(0, |(key, motion)| pipelines.id(key.in_pass(motion))),
-                    _ => 0,
-                };
                 self.coming
-                    .extend([first, depth, second].into_iter().filter(|&id| id != 0));
+                    .extend([first, depth].into_iter().filter(|&id| id != 0));
             }
         }
         if settings.lists_fades() {

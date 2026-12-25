@@ -450,6 +450,9 @@ pub trait FrameBuilder {
     /// which GPU occlusion culling's check compares with its passes on and off. Elsewhere it does
     /// nothing.
     fn gpu_frame_time(&mut self, _frame: u32, _micros: u32) {}
+    /// Notes that the thread that draws can never build the render pipeline `id`, as its shader file
+    /// did not load. The objects that need it draw without what it is for, where they can.
+    fn pipeline_lost(&mut self, id: u32);
     /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Without one,
     /// its check judges by the frame times alone. Elsewhere it does nothing.
     fn set_occlusion_read_slot(&mut self, _slot: u32) {}
@@ -1875,6 +1878,7 @@ impl SceneSettings {
         prepass: bool,
         mask: bool,
         at_once: bool,
+        pipelines_built: u32,
         built: impl FnOnce() -> bool,
     ) -> bool {
         let wanted = Builds {
@@ -1883,7 +1887,12 @@ impl SceneSettings {
             bands: self.level_quality.distance_bands,
             measured: self.level_quality.measured_fades(),
         };
-        self.switches.step(wanted, at_once, built)
+        self.switches.step(wanted, at_once, pipelines_built, built)
+    }
+
+    /// Notes that `frame` built the layouts again. See [`Switches::listed`].
+    pub(crate) fn listed_builds(&mut self, frame: u32, same_objects: bool) {
+        self.switches.listed(frame, same_objects);
     }
 
     /// The builds that the opaque objects draw with, and the ones that a switch waits for.

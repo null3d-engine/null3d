@@ -6013,6 +6013,16 @@ pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     })
 }
 
+/// Notes that the thread that draws can never build the render pipeline `id`, as its shader file did
+/// not load. The objects that need it then draw another way, where they can.
+#[wasm_bindgen(js_name = pipelineLost)]
+pub fn pipeline_lost(id: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.pipeline_lost(id);
+        0
+    })
+}
+
 /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Nothing reads the
 /// slot: the counts name their frame.
 #[wasm_bindgen(js_name = setOcclusionReadSlot)]
