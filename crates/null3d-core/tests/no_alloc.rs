@@ -365,7 +365,8 @@ fn frame(world: &mut World, jobs: &JobSystem, frame: u32, rng: &mut Rng) {
         None,
         &mut world.cull_space,
         &mut world.bucketed,
-    );
+    )
+    .unwrap();
 
     // A parallel loop that takes scratch memory from the threads' arenas, and a background task.
     world.arenas.reset_all();

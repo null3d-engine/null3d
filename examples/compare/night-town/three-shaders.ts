@@ -449,8 +449,8 @@ function streetNodes(
 	material.normalNode = normalize(cameraViewMatrix.mul(vec4(worldNormal, 0)).xyz);
 	if (reflection) {
 		// A ripple bounces the line of sight, and the pixel samples where the flat mirror shows the
-		// light from there, a meter out. The reflection adds as light from the mirror direction, weighed by Schlick's Fresnel
-		// term for water, where the puddles lie.
+		// light from there, a meter out. The reflection adds as light from the mirror direction, weighed
+		// by Schlick's Fresnel term for water, where the puddles lie.
 		// The asphalt's grain moves each pixel's sample up or down the screen, between the puddles.
 		const node = reflection.node;
 		const wet = one.sub(puddle);

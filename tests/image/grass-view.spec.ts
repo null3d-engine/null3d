@@ -2,7 +2,8 @@
 // blades draw the same tufts, to the picture's sides. The field covers its share of the ground, near
 // and far. The blade list leaves out the tufts behind its camera, and the page draws on when that
 // camera is gone. A blade keeps its color at a smoothed outline, and its fold and ribs close to the
-// camera.
+// camera. Two meadows, and the shapes of tuft in one meadow, stand each at their own places, which
+// `grass-meadows-sketch.ts` draws.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns, TIERS, type Tier } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -16,7 +17,9 @@ const LONE = 30;
  * How far around a pixel that check looks. The two ways round a blade's turn differently, which moves
  * the dots of a blade thinner than a pixel. A tuft that is not there leaves a wider gap.
  */
-const NEARBY = 4;
+const NEARBY = 8;
+/** The picture's size for that check: large, so a missing tuft leaves many pixels. */
+const FINE = [1920, 1080] as const;
 /**
  * The per cent of the pixels that the field covers, in a band of rows far from the camera and in one
  * close to it, with smoothed edges and without. It is what a field of upright tufts with flat blades
@@ -42,10 +45,19 @@ const BANDS = [
  * compatibility mode, smoothed edges dim thin blades, and each color a little differently.
  */
 const SAME_HUE: Record<Tier, number> = { webgpu: 0.01, compat: 0.02, webgl2: 0.01 };
+/** The most red light that a lawn planted in white shows for each part of its blue. */
+const LAWN_YELLOW = 1.1;
+/** The least red light that wild grass planted in white shows for each part of its blue. */
+const WILD_YELLOW = 2;
 /** The least share of the blades' pixels where the light changes at once, at a fold or a rib. */
 const DETAIL = 0.53;
 /** The step of brightness between neighbors that counts as such a change. */
 const STEP = 6;
+
+/** The fewest pixels of grass that a meadow shows alone. */
+const MEADOW = 2000;
+/** The most that a meadow's cover may change when another meadow comes or goes, as a share. */
+const SAME_COVER = 0.02;
 
 /** A picture's pixels, four bytes each, and its width. */
 interface Picture {
@@ -53,21 +65,23 @@ interface Picture {
 	readonly width: number;
 }
 
-/** Draws one picture of the field. */
+/** Draws one picture of the field, or of another sketch's grass. */
 async function draw(
 	page: Page,
 	tier: Tier,
 	query: string,
 	switches: readonly string[] = [],
+	size: readonly [number, number] = [960, 540],
+	sketch = 'grass-view',
 ): Promise<Picture> {
 	const [run] = imageRuns([
 		{
-			name: `grass-view-${query.replaceAll(/[=&]/g, '-')}`,
-			sketch: `tests/pages/sketches/grass-view-sketch.ts?${query}`,
+			name: `${sketch}-${query.replaceAll(/[=&]/g, '-')}`,
+			sketch: `tests/pages/sketches/${sketch}-sketch.ts?${query}`,
 			// The view that culls the blade list is the frame before's, so some frames pass first.
 			hold: 0.2,
 			tiers: [tier],
-			size: [960, 540],
+			size,
 			switches,
 		},
 	]);
@@ -107,8 +121,8 @@ for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
 	test(`the blade list and the batch draw the same tufts on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
 		for (const turn of [0, 1, 2, 3]) {
-			const tiles = await draw(page, tier, `look=edge&turn=${turn}&cull=tiles`);
-			const views = await draw(page, tier, `look=edge&turn=${turn}&cull=views`);
+			const tiles = await draw(page, tier, `look=edge&turn=${turn}&cull=tiles`, [], FINE);
+			const views = await draw(page, tier, `look=edge&turn=${turn}&cull=views`, [], FINE);
 			const only = lone(tiles, views) + lone(views, tiles);
 			expect(only, `${only} pixels hold grass in one picture at turn ${turn}`).toBeLessThan(LONE);
 		}
@@ -179,23 +193,42 @@ for (const tier of TIERS)
 			});
 		});
 
+/** The light of the whole field in one channel for each part of it in another. */
+async function lightRatio(
+	page: Page,
+	tier: Tier,
+	query: string,
+	antialias: string,
+	[over, under]: readonly [number, number],
+): Promise<number> {
+	let [top, bottom] = [0, 0];
+	for (const turn of [0, 1, 2, 3]) {
+		const { pixels } = await draw(page, tier, `look=light&turn=${turn}${query}`, [
+			`aa=${antialias}`,
+		]);
+		for (let at = 0; at < pixels.length; at += 4) {
+			top += light(pixels[at + over] ?? 0);
+			bottom += light(pixels[at + under] ?? 0);
+		}
+	}
+	return top / bottom;
+}
+
+for (const tier of TIERS)
+	test(`a lawn keeps the color it is given, and wild grass dries on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		// White blades show the tint that the grass adds, and nothing else.
+		const yellow = (query: string) =>
+			lightRatio(page, tier, `&color=white${query}`, 'none', [0, 2]);
+		expect(await yellow('&clump=0'), 'the red of a white lawn').toBeLessThan(LAWN_YELLOW);
+		expect(await yellow(''), 'the red of white wild grass').toBeGreaterThan(WILD_YELLOW);
+	});
+
 for (const tier of TIERS)
 	test(`a blade keeps its color at a smoothed edge on ${tier}`, async ({ page }) => {
 		test.setTimeout(300_000);
-		/** The red light of the whole field for each part of its green. */
-		const redness = async (antialias: string) => {
-			let [red, green] = [0, 0];
-			for (const turn of [0, 1, 2, 3]) {
-				const { pixels } = await draw(page, tier, `look=light&turn=${turn}`, [`aa=${antialias}`]);
-				for (let at = 0; at < pixels.length; at += 4) {
-					red += light(pixels[at] ?? 0);
-					green += light(pixels[at + 1] ?? 0);
-				}
-			}
-			return red / green;
-		};
-		const plain = await redness('none');
-		const smooth = await redness('msaa');
+		const plain = await lightRatio(page, tier, '', 'none', [0, 1]);
+		const smooth = await lightRatio(page, tier, '', 'msaa', [0, 1]);
 		expect(Math.abs(smooth / plain - 1), 'how far the color moves').toBeLessThan(SAME_HUE[tier]);
 	});
 
@@ -217,4 +250,47 @@ for (const tier of TIERS)
 		expect(blades, 'the picture shows blades').toBeGreaterThan(20_000);
 		const share = sharp / blades;
 		expect(share, `the light changes at once in ${share.toFixed(3)}`).toBeGreaterThan(DETAIL);
+	});
+
+for (const tier of TIERS)
+	test(`two meadows of one size each stand on their own ground on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		/** The pixels of grass in the left and the right half of the picture. */
+		const halves = async (show: string) => {
+			const { pixels, width } = await draw(
+				page,
+				tier,
+				`show=${show}`,
+				[],
+				undefined,
+				'grass-meadows',
+			);
+			const grass = [0, 0];
+			for (let at = 0; at < pixels.length / 4; at++) {
+				const half = at % width < width / 2 ? 0 : 1;
+				if ((pixels[at * 4 + 1] ?? 0) > 24) grass[half] = (grass[half] ?? 0) + 1;
+			}
+			return grass as [number, number];
+		};
+		const [first] = await halves('first');
+		const [bare, second] = await halves('second');
+		expect(Math.min(first, second), 'each meadow shows').toBeGreaterThan(MEADOW);
+		expect(bare).toBe(0);
+		const both = await halves('both');
+		expect(Math.abs(both[0] / first - 1), 'the first meadow').toBeLessThan(SAME_COVER);
+		expect(Math.abs(both[1] / second - 1), 'the second meadow').toBeLessThan(SAME_COVER);
+		// The meadow that stays keeps its own ground once the other one is destroyed.
+		const left = await halves('destroyed');
+		expect(left[0]).toBe(0);
+		expect(Math.abs(left[1] / second - 1), 'the meadow that stays').toBeLessThan(SAME_COVER);
+	});
+
+// WebGL2 has no compute pass, so an instance batch always draws its shapes.
+for (const tier of TIERS.filter((tier) => tier !== 'webgl2'))
+	test(`each shape of tuft stands at its own places on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const list = await draw(page, tier, 'show=shapes', [], undefined, 'grass-meadows');
+		const batch = await draw(page, tier, 'show=shapes&cull=views', [], undefined, 'grass-meadows');
+		const only = lone(list, batch) + lone(batch, list);
+		expect(only, `${only} pixels hold grass in one picture`).toBeLessThan(LONE);
 	});

@@ -83,6 +83,7 @@ use crate::shadows::{
 use crate::sky_maps::{MapSky, SkyMaps};
 use crate::ssr::{self, Ssr, TraceFrame};
 use crate::subsurface::{self, SubsurfaceFrame};
+use crate::switches::{Builds, Switches};
 use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
@@ -134,14 +135,19 @@ const _: () = assert!(
         && null3d_core::cells::CELL_SHIFT == null3d_gpu::drawlist::sizes::CELL_SHIFT
 );
 
-/// The part of scene rows `start..start + count` from the first to the last row whose bucket is
-/// not [`HIDDEN`], by each slot's bucket in `buckets`, or `None` when no row of it draws. A camera,
-/// a light or an empty group moves without anything to upload.
-pub(crate) fn drawn_rows(buckets: &[u32], start: u32, count: u32) -> Option<(u32, u32)> {
-    let end = start.saturating_add(count).min(buckets.len() as u32);
-    let draws = |slot: &u32| buckets[*slot as usize] != HIDDEN;
-    let first = (start..end).find(draws)?;
-    let last = (first..end).rev().find(draws)?;
+/// The part of scene rows `start..start + count` from the first to the last row that some view
+/// draws, as `draws` says of each slot below `slots`, or `None` when no row of it draws. A camera, a
+/// light or an empty group moves without anything to upload.
+pub(crate) fn drawn_rows(
+    draws: impl Fn(usize) -> bool,
+    slots: usize,
+    start: u32,
+    count: u32,
+) -> Option<(u32, u32)> {
+    let end = start.saturating_add(count).min(slots as u32);
+    let draws = |slot: &u32| draws(*slot as usize);
+    let first = (start..end).find(&draws)?;
+    let last = (first..end).rev().find(&draws)?;
     Some((first, last + 1 - first))
 }
 
@@ -289,6 +295,17 @@ impl From<DrawListError> for RecordError {
     }
 }
 
+/// The words that every index list has room for from the start, or all that its layout could list if
+/// that is less. So a small list takes no memory in play when its view sees a little more.
+pub(crate) const SHORT_LIST: u32 = 4096;
+
+/// The error of a list or table that memory could not grow for.
+pub(crate) fn out_of_memory(error: TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
+    }
+}
+
 /// What one frame of the scene looks like to a builder.
 pub struct FrameInput<'a> {
     /// The frame number, counting from 1.
@@ -428,6 +445,9 @@ pub trait FrameBuilder {
     fn cull(&mut self, _input: &FrameInput<'_>) -> Result<(), RecordError> {
         Ok(())
     }
+    /// Records a frame that only uploads textures, into the list of its parity, before the scene
+    /// has a frame to draw. `apart` is as [`TextureStore::record_loads`] says.
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError>;
     /// Records the frame's draw list into the list of its parity. Returns true when the frame
     /// rebuilt the draw tables.
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError>;
@@ -442,8 +462,8 @@ pub trait FrameBuilder {
         None
     }
     /// True when GPU picking finds every source that the scene draws: every drawn pair has a pick
-    /// build, and no blended, transmissive, sprite, point or line source draws. Else a pick
-    /// answers the scene with a raycast, which tests triangles and ignores masks.
+    /// build whose shader file loads, and no blended, transmissive, sprite, point or line source
+    /// draws. Else a pick answers the scene with a raycast, which tests triangles and ignores masks.
     fn pick_covers_scene(&self) -> bool {
         false
     }
@@ -463,6 +483,9 @@ pub trait FrameBuilder {
     /// which GPU occlusion culling's check compares with its passes on and off. Elsewhere it does
     /// nothing.
     fn gpu_frame_time(&mut self, _frame: u32, _micros: u32) {}
+    /// Notes that the thread that draws can never build the render pipeline `id`, as its shader file
+    /// did not load. The objects that need it draw without what it is for, where they can.
+    fn pipeline_lost(&mut self, id: u32);
     /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Without one,
     /// its check judges by the frame times alone. Elsewhere it does nothing.
     fn set_occlusion_read_slot(&mut self, _slot: u32) {}
@@ -810,15 +833,37 @@ pub(crate) const UPLOAD_BLOCK: usize = 256 << 10;
 /// The share of a large copy, as its divisor, that a new block for it holds to spare, so the same
 /// copy a little larger in a later frame still fits.
 const LARGE_BLOCK_SPARE: usize = 8;
-/// The frames with no large copy after which an arena first gives its large blocks back. Scenes that
-/// change often keep them, so those frames take no new block.
-const LARGE_BLOCK_FRAMES: u32 = 30;
-/// The most frames with no large copy that an arena waits before it gives its room back. The wait
-/// doubles each time room that went back is needed again within the wait.
-const LARGE_BLOCK_FRAMES_MAX: u32 = 32 * LARGE_BLOCK_FRAMES;
+/// The frames that leave a block empty after which an arena first gives the block back. Scenes that
+/// change often use it again before that, so those frames take no new block.
+const IDLE_BLOCK_FRAMES: u32 = 30;
+/// The most frames that an arena lets a block stand empty before it gives the block back. The wait
+/// doubles each time a frame takes a new block within this many frames of the last that went back, and
+/// starts again once so many frames took none.
+const IDLE_BLOCK_FRAMES_MAX: u32 = 32 * IDLE_BLOCK_FRAMES;
 /// The fewest bytes that a piece of a split write puts in the rest of a block, so a long write
 /// does not spend a command on a sliver.
 const MIN_PIECE: usize = 4 << 10;
+
+/// One block of an [`UploadArena`]: its bytes, and the frames in a row that left it empty.
+#[derive(Default)]
+struct UploadBlock {
+    bytes: Vec<u8>,
+    idle: u32,
+}
+
+impl std::ops::Deref for UploadBlock {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Vec<u8> {
+        &self.bytes
+    }
+}
+
+impl std::ops::DerefMut for UploadBlock {
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.bytes
+    }
+}
 
 /// Copies of data a frame's list uploads, in blocks that never move, so addresses stay valid until
 /// the arena is reset for the next frame of the same parity. It takes a block when a copy needs one,
@@ -826,7 +871,7 @@ const MIN_PIECE: usize = 4 << 10;
 #[derive(Default)]
 pub(crate) struct UploadArena {
     /// The blocks: the ones up to `at` hold this frame's copies, and the ones after it stand empty.
-    blocks: Vec<Vec<u8>>,
+    blocks: Vec<UploadBlock>,
     /// The block that takes the next copy.
     at: usize,
     /// The bytes in the blocks before `at`.
@@ -837,75 +882,40 @@ pub(crate) struct UploadArena {
     volatile: Vec<Range<usize>>,
     /// The most bytes that a frame has copied into the arena since it was made.
     high_water: usize,
-    /// The frames since the last with a copy in a large block.
-    frames_since_large: u32,
-    /// Whether the frame made a write longer than one block.
-    long_write: bool,
-    /// The most blocks that a frame with no large copy and no long write used.
-    quiet_blocks: usize,
-    /// The frames with no large copy after which the arena gives its room back, or 0 before the
-    /// first doubling, which stands for [`LARGE_BLOCK_FRAMES`]. A scene whose large copies come at a
-    /// steady pace, just past the wait, would otherwise free and take the same room again and again.
+    /// The frames that a block stands empty before it goes back, or 0 before the first doubling,
+    /// which stands for [`IDLE_BLOCK_FRAMES`]. A scene whose large copies come at a steady pace
+    /// slower than the wait would otherwise free and take the same room again and again.
     wait_frames: u32,
-    /// The frames since the arena last gave room back, while that room has not been needed again.
+    /// The frames since the arena last gave room back, while no frame has taken a new block and the
+    /// longest wait has not passed.
     since_give_back: Option<u32>,
 }
 
 impl UploadArena {
-    /// Empties the arena, whose last frame's list has been replayed. Once frames have gone on for a
-    /// while with no large copy and no write longer than a block, the large blocks and the ordinary
-    /// blocks past what those quiet frames fill go back to the heap: a first frame's copies of every
-    /// mesh leave no room standing for frames that never use it. One ordinary block stands ready, so
-    /// a steady frame's first copy takes none.
+    /// Empties the arena, whose last frame's list has been replayed. A block that frame after frame
+    /// left empty goes back to the heap, whatever the other blocks hold: a first frame's copies of
+    /// every mesh leave no room standing for frames that never use it. One ordinary block stands
+    /// ready, so a steady frame's first copy takes none.
     pub(crate) fn begin_frame(&mut self) -> Result<(), RecordError> {
         self.high_water = self.high_water.max(self.len());
-        self.frames_since_large = self.frames_since_large.saturating_add(1);
-        if self
-            .blocks
-            .iter()
-            .any(|block| block.capacity() > UPLOAD_BLOCK && !block.is_empty())
-        {
-            self.frames_since_large = 0;
-        }
-        let used = if self.blocks.is_empty() {
-            0
-        } else {
-            self.at + 1
-        };
-        if self.long_write {
-            self.frames_since_large = 0;
-        } else if self.frames_since_large > 0 {
-            self.quiet_blocks = self.quiet_blocks.max(used);
-        }
-        self.long_write = false;
-        let wait = self.wait_frames.max(LARGE_BLOCK_FRAMES);
-        if let Some(since) = self.since_give_back {
-            // Room that went back is needed again within the wait: the next wait is twice as long.
-            if self.frames_since_large == 0 {
-                self.since_give_back = None;
-                if since < wait {
-                    self.wait_frames = wait.saturating_mul(2).min(LARGE_BLOCK_FRAMES_MAX);
-                }
-            } else {
-                self.since_give_back = Some(since.saturating_add(1));
-            }
-        }
-        // After frames with no large copy and no long write, the room that those copies took goes
-        // back: large blocks, and the ordinary blocks past what the quiet frames fill.
-        let drop_large = self.frames_since_large >= self.wait_frames.max(LARGE_BLOCK_FRAMES);
-        let keep = self.quiet_blocks.max(1);
+        let wait = self.wait();
         let held = self.blocks.len();
         let mut ordinary = 0;
         self.blocks.retain_mut(|block| {
+            block.idle = if block.is_empty() { block.idle + 1 } else { 0 };
             block.clear();
-            if block.capacity() > UPLOAD_BLOCK {
-                return !drop_large;
-            }
-            ordinary += 1;
-            !drop_large || ordinary <= keep
+            let ready = block.capacity() <= UPLOAD_BLOCK && ordinary == 0;
+            ordinary += u32::from(ready);
+            ready || block.idle < wait
         });
-        if self.blocks.len() < held {
-            self.since_give_back = Some(0);
+        self.since_give_back = if self.blocks.len() < held {
+            Some(0)
+        } else {
+            self.since_give_back.map(|since| since + 1)
+        };
+        if self.since_give_back == Some(IDLE_BLOCK_FRAMES_MAX) {
+            self.since_give_back = None;
+            self.wait_frames = 0;
         }
         self.at = 0;
         self.before = 0;
@@ -921,17 +931,21 @@ impl UploadArena {
             .map_err(|_| RecordError::OutOfMemory { bytes: 0 })
     }
 
+    /// The frames that a block stands empty before it goes back.
+    fn wait(&self) -> u32 {
+        self.wait_frames.max(IDLE_BLOCK_FRAMES)
+    }
+
     /// Frees every block, for a frame whose copies will never replay.
     fn give_back(&mut self) {
         self.blocks = Vec::new();
         self.at = 0;
         self.before = 0;
-        self.frames_since_large = 0;
     }
 
     /// The bytes that the frame copied so far.
     pub(crate) fn len(&self) -> usize {
-        self.before + self.blocks.get(self.at).map_or(0, Vec::len)
+        self.before + self.blocks.get(self.at).map_or(0, |block| block.len())
     }
 
     /// Makes the block at `at` one with room for `padded` more bytes: the present one, the smallest
@@ -977,7 +991,11 @@ impl UploadArena {
         } else {
             UPLOAD_BLOCK
         };
-        let mut block = Vec::new();
+        // A new block after room went back needs that room again: later room stays for longer.
+        if self.since_give_back.take().is_some() {
+            self.wait_frames = (2 * self.wait()).min(IDLE_BLOCK_FRAMES_MAX);
+        }
+        let mut block = UploadBlock::default();
         block.try_reserve_exact(size).map_err(refused)?;
         self.blocks.try_reserve(1).map_err(refused)?;
         self.blocks.insert(next, block);
@@ -999,7 +1017,7 @@ impl UploadArena {
     /// The first block's bytes, which hold all of a test's small copies.
     #[cfg(test)]
     pub(crate) fn bytes(&self) -> &[u8] {
-        self.blocks.first().map_or(&[], Vec::as_slice)
+        self.blocks.first().map_or(&[], |block| block.as_slice())
     }
 
     /// Puts the frame's copies, in order, in `out`, for a comparison of the whole frame.
@@ -1033,7 +1051,7 @@ impl UploadArena {
     /// has copied into it.
     pub(crate) fn memory_use(&self) -> MemoryUse {
         let range = size_of::<Range<usize>>();
-        let blocks: usize = self.blocks.iter().map(Vec::capacity).sum();
+        let blocks: usize = self.blocks.iter().map(|block| block.capacity()).sum();
         let reserved = blocks + self.volatile.capacity() * range;
         let used = self.len() + self.volatile.len() * range;
         MemoryUse::with_peak(
@@ -1072,7 +1090,6 @@ impl UploadArena {
         len: usize,
         mut fill: impl FnMut(usize, &mut [u8]),
     ) -> Result<(), RecordError> {
-        self.long_write |= len > UPLOAD_BLOCK;
         let mut done = 0;
         while done < len {
             let room = self
@@ -1322,6 +1339,26 @@ impl ParityLists {
             self.skip(frame);
         }
         result
+    }
+
+    /// Records a frame of texture uploads alone into the list of its parity. It compares with no
+    /// other frame, and a failure halts the builder as a whole frame's does.
+    pub(crate) fn record_loads(
+        &mut self,
+        frame: u32,
+        textures: &mut TextureStore,
+        apart: bool,
+    ) -> Result<(), RecordError> {
+        let (mut list, arena) = self.take(frame)?;
+        let result = textures.record_loads(&mut list, frame, apart);
+        let marks = StillMarks {
+            settled: false,
+            words: &[],
+            weight_at: None,
+        };
+        let figures = HaltFigures::default();
+        self.restore(frame, list, arena, marks, result.map(|()| false), figures)?;
+        Ok(())
     }
 
     /// Empties the list of the frame's parity, for a frame that failed or that stops before it
@@ -1596,6 +1633,8 @@ pub struct SceneSettings {
     /// True while the objects that receive no other shadows draw with the pipelines that read the
     /// clouds'.
     cloud_shading: bool,
+    /// The builds that the opaque objects draw with, and the ones that the settings want.
+    switches: Switches,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1801,6 +1840,7 @@ impl SceneSettings {
             light_tables: LightTables::default(),
             cloud_shadows: None,
             cloud_shading: false,
+            switches: Switches::default(),
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1879,6 +1919,35 @@ impl SceneSettings {
         }
         self.cloud_shading = wanted;
         true
+    }
+
+    /// Takes the builds of the opaque objects that this frame's settings want: `prepass` and `mask`
+    /// as the frame's passes ask, and the levels' fades. See [`Switches::step`].
+    pub(crate) fn step_switches(
+        &mut self,
+        prepass: bool,
+        mask: bool,
+        at_once: bool,
+        pipelines_built: u32,
+        built: impl FnOnce() -> bool,
+    ) -> bool {
+        let wanted = Builds {
+            prepass,
+            mask,
+            bands: self.level_quality.distance_bands,
+            measured: self.level_quality.measured_fades(),
+        };
+        self.switches.step(wanted, at_once, pipelines_built, built)
+    }
+
+    /// Notes that `frame` built the layouts again. See [`Switches::listed`].
+    pub(crate) fn listed_builds(&mut self, frame: u32, same_objects: bool) {
+        self.switches.listed(frame, same_objects);
+    }
+
+    /// The builds that the opaque objects draw with, and the ones that a switch waits for.
+    pub(crate) fn switches(&self) -> Switches {
+        self.switches
     }
 
     /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
@@ -2898,6 +2967,13 @@ impl SceneSettings {
         self.subsurface_taps() > 0 && self.materials.any_scatters()
     }
 
+    /// True when the material, by engine id, only casts shadows, so no camera's pass draws it.
+    pub fn only_casts(&self, material: u32) -> bool {
+        material
+            .checked_sub(1)
+            .is_some_and(|id| self.materials.only_casts(id))
+    }
+
     /// True when the material, by engine id, keeps its color as the display shows it.
     pub fn keeps_display_color(&self, material: u32) -> bool {
         material
@@ -3407,14 +3483,10 @@ impl SceneSettings {
         self.level_quality
     }
 
-    /// Sets how the levels of detail are picked. Returns true when the buckets change: the
-    /// distance bands turned on or off, or measured levels started or stopped fading. Either way
-    /// the scene's structure must count as changed.
-    pub fn set_level_quality(&mut self, quality: LevelQuality) -> bool {
-        let rebuild = quality.distance_bands != self.level_quality.distance_bands
-            || quality.measured_fades() != self.level_quality.measured_fades();
+    /// Sets how the levels of detail are picked. Bands or measured levels that start to fade do so
+    /// once the pipelines for it are built.
+    pub fn set_level_quality(&mut self, quality: LevelQuality) {
         self.level_quality = quality;
-        rebuild
     }
 
     /// Sets the render scale that the levels of detail pick by: the frame's.
@@ -3454,19 +3526,6 @@ impl SceneSettings {
     /// True while the page records its shader list, as [`SceneSettings::set_lists_fades`] set it.
     pub(crate) fn lists_fades(&self) -> bool {
         self.lists_fades
-    }
-
-    /// True when the buckets of sources that draw in a distance band get fade buckets, which the
-    /// quality settings turn on.
-    pub(crate) fn levels_fade(&self) -> bool {
-        self.level_quality.distance_bands
-    }
-
-    /// True when a measured level hands over in a fading band: the governor raised the threshold
-    /// far enough that a measured switch shows, so the level fades where it would otherwise switch
-    /// at once.
-    pub(crate) fn measured_levels_fade(&self) -> bool {
-        self.level_quality.measured_fades()
     }
 
     /// The level inputs of `view`, for a canvas of `canvas` pixels drawn at the frame's render scale.
@@ -5426,6 +5485,29 @@ pub(crate) fn bucket_of(table: &[(BucketKey, u32)], key: Option<BucketKey>) -> O
         .map(|bucket| bucket as u32)
 }
 
+/// The error for a heap with no room for the marks of lent mesh memory.
+fn no_marks() -> RecordError {
+    RecordError::OutOfMemory { bytes: 0 }
+}
+
+/// Records one write to the buffer `id` for each of `runs`, which lie one after the other in the
+/// buffer from byte `offset` on. The writes read the runs where they are, so the caller keeps their
+/// memory until the frame's list has been replayed. Each run holds whole four-byte words.
+pub(crate) fn write_lent<'a>(
+    list: &mut DrawList,
+    id: u32,
+    mut offset: usize,
+    runs: impl Iterator<Item = &'a [u8]>,
+) -> Result<(), RecordError> {
+    for run in runs {
+        debug_assert!(run.len().is_multiple_of(4) && address(run).is_multiple_of(4));
+        let words = [id, offset as u32, address(run), run.len() as u32];
+        list.push(Op::WriteBuffer, &words)?;
+        offset += run.len();
+    }
+    Ok(())
+}
+
 /// How large one mesh page's GPU vertex and index buffers are, and how much of the page they hold.
 #[derive(Clone, Copy, Debug, Default)]
 struct PageBuffers {
@@ -5446,8 +5528,8 @@ impl PageBuffers {
         vertex_bytes > u64::from(self.vertex_bytes) || index_bytes > u64::from(self.index_bytes)
     }
 
-    /// The bytes that the next upload copies into the arena: the page's data added since the last
-    /// one, or the whole page when it outgrew its buffers.
+    /// The bytes that the next upload copies into the arena: the vertices that changed in place, and
+    /// the last word of the new indices, which can need padding.
     fn pending_bytes(&self, page: &Page) -> usize {
         let held = if self.outgrown(page) {
             PageBuffers::default()
@@ -5455,9 +5537,8 @@ impl PageBuffers {
             *self
         };
         let (first, end) = held.changed;
-        (page.vertices.len() - held.vertices)
-            + end.min(held.vertices).saturating_sub(first)
-            + ((page.indices.len() - (held.indices & !1)) * 2).next_multiple_of(4)
+        let padded = page.indices.len() % 2 == 1 && held.indices < page.indices.len();
+        end.min(held.vertices).saturating_sub(first) + if padded { 4 } else { 0 }
     }
 }
 
@@ -5467,6 +5548,10 @@ impl PageBuffers {
 pub(crate) struct MeshBuffers {
     first_id: u32,
     pages: Vec<PageBuffers>,
+    /// The frame of the last upload, or `None` before the first.
+    frame: Option<u32>,
+    /// True when the last upload wrote from the pages' own memory.
+    lent: bool,
 }
 
 impl MeshBuffers {
@@ -5474,7 +5559,15 @@ impl MeshBuffers {
         Self {
             first_id,
             pages: Vec::new(),
+            frame: None,
+            lent: false,
         }
+    }
+
+    /// True when the last upload wrote from the pages' own memory. The still-camera comparison
+    /// sees only the addresses of such writes, not their bytes, so the frame counts as changed.
+    pub(crate) fn lent(&self) -> bool {
+        self.lent
     }
 
     /// The vertex and index buffer ids of a page.
@@ -5502,8 +5595,10 @@ impl MeshBuffers {
             .sum()
     }
 
-    /// Uploads the pages' data added since the last upload, from copies in the frame's arena, in
-    /// pieces of at most one of its ordinary blocks. A
+    /// Uploads the pages' data added since the last upload in the frame `frame`. The writes read the
+    /// pages' own blocks, which the pages lend to the frame, so a scene's meshes take no second
+    /// place in memory while they load. Vertices that changed in place go through copies in the
+    /// arena, as they can change again before the thread that draws reads them. A
     /// page whose buffers are too small gets new ones, with room to grow, and uploads again whole.
     /// Returns true when it made a buffer again, which a recorded bundle that draws from it must
     /// see. Writes land on four-byte boundaries, so index uploads start at an even index; the index
@@ -5512,10 +5607,19 @@ impl MeshBuffers {
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        pages: &[Page],
+        pages: &mut [Page],
+        frame: u32,
     ) -> Result<bool, RecordError> {
+        self.lent = false;
+        // A frame that records again after a failure lets no reader go.
+        if self.frame.replace(frame) != Some(frame) {
+            for page in &mut *pages {
+                page.vertices.next_frame();
+                page.indices.next_frame();
+            }
+        }
         let mut remade = false;
-        for (p, page) in pages.iter().enumerate() {
+        for (p, page) in pages.iter_mut().enumerate() {
             if self.pages.len() <= p {
                 self.pages.push(PageBuffers::default());
             }
@@ -5557,17 +5661,25 @@ impl MeshBuffers {
             }
             let (held, len) = (buffers.vertices, page.vertices.len());
             if held < len {
-                let runs = page.vertices.slices(held..len);
-                arena.write_buffer_runs(list, vertex_id, held as u32, len - held, runs)?;
+                page.vertices.lend(held..len).map_err(|_| no_marks())?;
+                write_lent(list, vertex_id, held, page.vertices.slices(held..len))?;
                 buffers.vertices = len;
+                self.lent = true;
             }
             if buffers.indices < page.indices.len() {
                 let first = buffers.indices & !1;
-                let offset = (first * 2) as u32;
                 let len = page.indices.len();
-                let runs = page.indices.slices(first..len).map(indices_as_bytes);
-                arena.write_buffer_runs(list, index_id, offset, (len - first) * 2, runs)?;
+                // The bytes behind an odd last index are not the page's, so it goes from a copy.
+                let whole = len & !1;
+                page.indices.lend(first..whole).map_err(|_| no_marks())?;
+                let runs = page.indices.slices(first..whole).map(indices_as_bytes);
+                write_lent(list, index_id, first * 2, runs)?;
+                if whole < len {
+                    let last = page.indices[whole].to_le_bytes();
+                    arena.write_buffer(list, index_id, (whole * 2) as u32, &last)?;
+                }
                 buffers.indices = len;
+                self.lent = true;
             }
         }
         Ok(remade)
@@ -5910,7 +6022,7 @@ mod tests {
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         let large = vec![2u8; UPLOAD_BLOCK * 3];
-        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..2 * IDLE_BLOCK_FRAMES {
             arena.push(&large).unwrap();
             arena.begin_frame().unwrap();
         }
@@ -5920,7 +6032,7 @@ mod tests {
                 .iter()
                 .any(|block| block.capacity() >= large.len())
         );
-        for _ in 0..=LARGE_BLOCK_FRAMES {
+        for _ in 0..=IDLE_BLOCK_FRAMES {
             arena.push(&[1u8; 100]).unwrap();
             arena.begin_frame().unwrap();
         }
@@ -6048,11 +6160,57 @@ mod tests {
             .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
             .unwrap();
         assert!(arena.blocks.len() >= 20);
-        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..2 * IDLE_BLOCK_FRAMES {
             arena.begin_frame().unwrap();
             arena.push(&[1u8; 100]).unwrap();
         }
         assert_eq!(arena.blocks.len(), 1);
+    }
+
+    /// The room of one large upload goes back while every later frame still makes a large copy, as a
+    /// scene with a large sorted batch does.
+    #[test]
+    fn an_upload_arena_gives_room_back_while_large_copies_go_on() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
+            .unwrap();
+        let large = vec![2u8; 3 * UPLOAD_BLOCK];
+        for _ in 0..=IDLE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+            arena.push(&[1u8; 100]).unwrap();
+            arena.push(&large).unwrap();
+        }
+        let reserved = arena.memory_use().reserved as usize;
+        assert!(
+            reserved <= 6 * UPLOAD_BLOCK,
+            "{reserved} bytes stay for copies of {}",
+            large.len() + 100
+        );
+    }
+
+    /// Large copies at any steady pace up to the longest wait soon keep their room, so no scene
+    /// frees and takes the same room every few seconds.
+    #[test]
+    fn an_upload_arena_settles_for_large_copies_at_any_steady_pace() {
+        let large = vec![2u8; 3 * UPLOAD_BLOCK];
+        for pace in [1, 7, IDLE_BLOCK_FRAMES + 1, 100, 500, IDLE_BLOCK_FRAMES_MAX] {
+            let mut arena = UploadArena::default();
+            let mut given_back = 0;
+            for frame in 0..12 * pace {
+                arena.begin_frame().unwrap();
+                arena.push(&[1u8; 100]).unwrap();
+                let blocks = arena.blocks.len();
+                if frame % pace == 0 {
+                    arena.push(&large).unwrap();
+                    // The first copy of all takes its block too.
+                    given_back += u32::from(arena.blocks.len() > blocks);
+                }
+            }
+            assert!(given_back <= 7, "a pace of {pace}: {given_back} new blocks");
+        }
     }
 
     /// Room that goes back and is needed again soon after makes the arena wait twice as long before
@@ -6070,7 +6228,7 @@ mod tests {
         };
         // A large copy every few frames past the first wait: the room goes back after the first
         // copy, and the second copy, which needs it again, doubles the wait.
-        let pace = LARGE_BLOCK_FRAMES + 5;
+        let pace = IDLE_BLOCK_FRAMES + 5;
         arena.push(&large).unwrap();
         for _ in 0..pace {
             arena.begin_frame().unwrap();
@@ -6086,7 +6244,7 @@ mod tests {
         }
         arena.push(&large).unwrap();
         // With no more large copies, the room still goes back after the longer wait.
-        for _ in 0..=2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..=2 * IDLE_BLOCK_FRAMES {
             arena.begin_frame().unwrap();
         }
         assert!(!holds_large(&arena));
@@ -6106,6 +6264,34 @@ mod tests {
         let second = arena.memory_use();
         assert_eq!(second.peak, 300);
         assert_eq!(second.used, 100);
+    }
+
+    /// The writes of new meshes read the pages' own memory, so a mesh that moves within its page
+    /// before the frame is drawn moves in a copy, and the bytes that the frame reads stay.
+    #[test]
+    fn a_page_keeps_the_memory_that_a_frame_uploads_from() {
+        let mut meshes = MeshStorage::new(crate::meshes::Packing::SharedBuffers);
+        let mesh = crate::geometry::box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap();
+        let first = meshes.add(&mesh).unwrap();
+        meshes.add(&mesh).unwrap();
+        let blocks = |meshes: &MeshStorage| {
+            let page = &meshes.pages()[0];
+            let vertices = page.vertices.slices(0..page.vertices.len()).next().unwrap();
+            let indices = page.indices.slices(0..page.indices.len()).next().unwrap();
+            (vertices.as_ptr(), indices.as_ptr())
+        };
+        let before = blocks(&meshes);
+        let mut list = DrawList::with_capacity(256);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        MeshBuffers::new(1)
+            .upload(&mut list, &mut arena, meshes.pages_mut(), 1)
+            .unwrap();
+        assert_eq!(blocks(&meshes), before, "an upload moves nothing");
+        meshes.remove(&[first]);
+        let after = blocks(&meshes);
+        assert_ne!(after.0, before.0, "the vertices moved in a copy");
+        assert_ne!(after.1, before.1, "the indices moved in a copy");
     }
 
     /// A halted builder retries only on a changed scene, a row drop, or a forecast below both the
@@ -6221,12 +6407,13 @@ mod tests {
 
     #[test]
     fn drawn_rows_trim_the_rows_that_draw_nowhere() {
-        let buckets = [HIDDEN, 3, HIDDEN, 4, HIDDEN, HIDDEN];
-        assert_eq!(drawn_rows(&buckets, 0, 6), Some((1, 3)));
-        assert_eq!(drawn_rows(&buckets, 2, 2), Some((3, 1)));
-        assert_eq!(drawn_rows(&buckets, 4, 2), None);
-        assert_eq!(drawn_rows(&buckets, 5, 9), None);
-        assert_eq!(drawn_rows(&buckets, 1, 0), None);
+        let drawn = [false, true, false, true, false, false];
+        let rows = |start, count| drawn_rows(|slot| drawn[slot], drawn.len(), start, count);
+        assert_eq!(rows(0, 6), Some((1, 3)));
+        assert_eq!(rows(2, 2), Some((3, 1)));
+        assert_eq!(rows(4, 2), None);
+        assert_eq!(rows(5, 9), None);
+        assert_eq!(rows(1, 0), None);
     }
 
     #[test]

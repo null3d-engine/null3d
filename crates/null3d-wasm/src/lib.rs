@@ -1436,6 +1436,15 @@ pub fn record_frame(
     failed
 }
 
+/// Records a frame that only uploads textures. `apart` is 1 where the frames around it never draw.
+#[wasm_bindgen(js_name = recordLoads)]
+pub fn record_loads(frame: u32, apart: u32) -> u32 {
+    with_engine(|e| match e.renderer.record_loads(frame, apart != 0) {
+        Ok(()) => 0,
+        Err(error) => record_failure(error),
+    })
+}
+
 /// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
 fn record_whole_frame(
     frame: u32,
@@ -3963,6 +3972,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::MAX_ANISOTROPY => f64::from(textures.max_anisotropy()),
             texture_stat::MEMORY_BUDGET => bytes(textures.memory_budget()),
             texture_stat::MEMORY_FLOOR => bytes(textures.memory_floor()),
+            texture_stat::WAITING_BYTES => bytes(textures.waiting_bytes()),
             texture_stat::DROPPED_LEVELS => match textures.dropped_levels(handle) {
                 Ok(levels) => f64::from(levels),
                 Err(error) => return texture_failure(error),
@@ -4025,7 +4035,8 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 }
 
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
-// may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
+// may upload, the largest anisotropy, an upload of every waiting image in the next frame, or a
+// texture that a shader reads as a texture array.
 /// Changes one of the texture store's settings.
 #[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
@@ -4038,6 +4049,12 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
                 textures.set_memory_budget(u64::from(value) * 1024)
             }
             texture_option::KEEP_COPIES => textures.set_keep_copies(value != 0),
+            texture_option::READ_AS_ARRAY => {
+                match textures.read_as_array(Handle::from_raw(value)) {
+                    Ok(moved) => e.structure_changed |= moved,
+                    Err(error) => return texture_failure(error),
+                }
+            }
             _ => textures.upload_all_next_frame(),
         }
         0
@@ -5140,7 +5157,7 @@ pub fn stage_frames(mesh: u32) -> u32 {
 /// threshold before the governor's raise, 0 for none.
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
-/// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
+/// Bands and measured levels start to fade once the pipelines for it are built.
 #[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
@@ -5152,9 +5169,7 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
             distance_bands: bands,
             governed,
         };
-        if e.renderer.settings_mut().set_level_quality(quality) {
-            e.structure_changed = true;
-        }
+        e.renderer.settings_mut().set_level_quality(quality);
         0
     })
 }
@@ -6036,6 +6051,16 @@ pub fn set_software_occlusion(on: bool) -> u32 {
 pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     with_engine(|e| {
         e.renderer.gpu_frame_time(frame, micros);
+        0
+    })
+}
+
+/// Notes that the thread that draws can never build the render pipeline `id`, as its shader file did
+/// not load. The objects that need it then draw another way, where they can.
+#[wasm_bindgen(js_name = pipelineLost)]
+pub fn pipeline_lost(id: u32) -> u32 {
+    with_engine(|e| {
+        e.renderer.pipeline_lost(id);
         0
     })
 }

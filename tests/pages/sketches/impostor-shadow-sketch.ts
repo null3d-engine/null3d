@@ -66,7 +66,7 @@ export default defineSketch((ctx) => {
 		data: bake.color.data,
 		colorSpace: 'srgb',
 		wrap: 'clamp',
-		mipmaps: false,
+		mipmaps: true,
 	});
 	const surface = textures.fromData({
 		width: bake.surface.width,
@@ -74,7 +74,7 @@ export default defineSketch((ctx) => {
 		data: bake.surface.data,
 		colorSpace: 'linear',
 		wrap: 'clamp',
-		mipmaps: false,
+		mipmaps: true,
 	});
 	const [cardWidth, cardHeight] = bake.size;
 	const positions: number[] = [];

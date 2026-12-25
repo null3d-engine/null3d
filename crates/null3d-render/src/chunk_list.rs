@@ -7,9 +7,18 @@
 //! a block that a removal empties goes back to the heap as a run that the next block fits exactly.
 //! The first block grows like a `Vec` up to the block size, so a short list takes only what it
 //! needs.
+//!
+//! # Lent entries
+//!
+//! A frame's draw list can point straight at a list's entries, so the thread that draws reads them
+//! while the sketch prepares the next frame. [`ChunkList::lend`] marks the blocks that hold such
+//! entries. Until the frame's list has been replayed, a lent block keeps its bytes and its place:
+//! a change in it goes to a copy of the block, and a block that the list no longer needs waits
+//! before it goes back to the heap. [`ChunkList::next_frame`] counts the frames. Entries added
+//! behind the lent ones share their block, since the reader never reads them.
 
 use std::collections::TryReserveError;
-use std::ops::{Index, IndexMut, Range};
+use std::ops::{Index, Range};
 
 /// The bytes of each full block.
 pub const BLOCK_BYTES: usize = 256 * 1024;
@@ -18,12 +27,22 @@ pub const BLOCK_BYTES: usize = 256 * 1024;
 /// its first block at each one.
 const MIN_GROWTH: usize = 64;
 
+/// The frames that must begin before the list of a frame that borrowed a block has been replayed:
+/// the frame after it is recorded while the thread that draws replays it.
+const LENT_FRAMES: u8 = 2;
+
 /// A list of `T` in blocks of [`BLOCK_BYTES`]: entry `i` lives in block `i / block_len()` at
 /// `i % block_len()`. Every block but the last is full.
 #[derive(Debug)]
 pub struct ChunkList<T> {
     blocks: Vec<Vec<T>>,
     len: usize,
+    /// For each block, the frames that must still begin before no reader holds it, or 0 for a
+    /// block that is not lent. Blocks past the end of this list are not lent.
+    lent: Vec<u8>,
+    /// Blocks that left the list while they were lent: the ones that the next frame frees, then
+    /// the ones that the frame after it frees.
+    retired: [Vec<Vec<T>>; 2],
 }
 
 impl<T> Default for ChunkList<T> {
@@ -31,6 +50,8 @@ impl<T> Default for ChunkList<T> {
         Self {
             blocks: Vec::new(),
             len: 0,
+            lent: Vec::new(),
+            retired: Default::default(),
         }
     }
 }
@@ -47,6 +68,58 @@ impl<T: Copy> ChunkList<T> {
     /// An empty list. It allocates nothing until it grows.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Lends the entries of `range` to the frame being recorded. Fails with nothing lent when the
+    /// heap has no room for the marks.
+    pub fn lend(&mut self, range: Range<usize>) -> Result<(), TryReserveError> {
+        assert!(range.start <= range.end && range.end <= self.len);
+        if range.is_empty() {
+            return Ok(());
+        }
+        let blocks = self.blocks.len();
+        self.lent
+            .try_reserve(blocks.saturating_sub(self.lent.len()))?;
+        // A lent block retires at most once, so the changes that follow need no room for this.
+        for retired in &mut self.retired {
+            retired.try_reserve(blocks)?;
+        }
+        if self.lent.len() < blocks {
+            self.lent.resize(blocks, 0);
+        }
+        self.lent[range.start >> Self::SHIFT..=(range.end - 1) >> Self::SHIFT].fill(LENT_FRAMES);
+        Ok(())
+    }
+
+    /// Starts the next frame's record, when the list of the frame two before it has been replayed.
+    /// Frees the retired blocks that only that frame could read.
+    pub fn next_frame(&mut self) {
+        self.retired[0].clear();
+        self.retired.swap(0, 1);
+        for frames in &mut self.lent {
+            *frames = frames.saturating_sub(1);
+        }
+    }
+
+    /// Puts `block` in the place of block `b`, whose bytes a reader may still hold.
+    fn retire(&mut self, b: usize, block: Vec<T>) {
+        self.retired[1].push(std::mem::replace(&mut self.blocks[b], block));
+        self.lent[b] = 0;
+    }
+
+    /// Makes block `b` safe to change: a lent block moves to a copy of itself. When the heap has no
+    /// room for the copy, the change goes to the lent block, so the frame being drawn can show it
+    /// early. Every change is uploaded again by the next frame.
+    fn own(&mut self, b: usize) {
+        if self.lent.get(b).is_none_or(|&frames| frames == 0) {
+            return;
+        }
+        let old = &self.blocks[b];
+        let mut copy = Vec::new();
+        if copy.try_reserve_exact(old.capacity()).is_ok() {
+            copy.extend_from_slice(old);
+            self.retire(b, copy);
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -86,7 +159,7 @@ impl<T: Copy> ChunkList<T> {
         if head.capacity() < first {
             let step = (head.len() / 4).max(MIN_GROWTH);
             let target = first.max((head.len() + step).min(Self::BLOCK_LEN));
-            head.try_reserve_exact(target - head.len())?;
+            self.grow_head(target)?;
         }
         let blocks = total.div_ceil(Self::BLOCK_LEN);
         if blocks > self.blocks.len() {
@@ -94,8 +167,7 @@ impl<T: Copy> ChunkList<T> {
         }
         // A list that grew past one block fills its first block before it starts the second.
         if blocks > 1 && self.blocks[0].capacity() < Self::BLOCK_LEN {
-            let head = &mut self.blocks[0];
-            head.try_reserve_exact(Self::BLOCK_LEN - head.len())?;
+            self.grow_head(Self::BLOCK_LEN)?;
         }
         while self.blocks.len() < blocks {
             let mut block = Vec::new();
@@ -105,13 +177,25 @@ impl<T: Copy> ChunkList<T> {
         Ok(())
     }
 
+    /// Makes room for `target` entries in the first block. A lent block stays where it is for its
+    /// reader, and the list goes on in a copy.
+    fn grow_head(&mut self, target: usize) -> Result<(), TryReserveError> {
+        let head = &mut self.blocks[0];
+        if self.lent.first().is_none_or(|&frames| frames == 0) {
+            return head.try_reserve_exact(target - head.len());
+        }
+        let mut grown = Vec::new();
+        grown.try_reserve_exact(target)?;
+        grown.extend_from_slice(head);
+        self.retire(0, grown);
+        Ok(())
+    }
+
     /// Adds `values` at the end. Allocates where [`ChunkList::try_reserve`] did not make room.
     pub fn extend_from_slice(&mut self, mut values: &[T]) {
         while !values.is_empty() {
             let b = self.len >> Self::SHIFT;
-            if b == self.blocks.len() {
-                self.blocks.push(Vec::with_capacity(Self::BLOCK_LEN));
-            }
+            self.open_block(b, values.len());
             let block = &mut self.blocks[b];
             let take = values.len().min(Self::BLOCK_LEN - block.len());
             block.extend_from_slice(&values[..take]);
@@ -125,11 +209,23 @@ impl<T: Copy> ChunkList<T> {
     pub fn extend(&mut self, values: impl IntoIterator<Item = T>) {
         for value in values {
             let b = self.len >> Self::SHIFT;
-            if b == self.blocks.len() {
-                self.blocks.push(Vec::with_capacity(Self::BLOCK_LEN));
-            }
+            self.open_block(b, 1);
             self.blocks[b].push(value);
             self.len += 1;
+        }
+    }
+
+    /// Makes block `b`, the last or the one after it, ready to take entries of the `more` that come.
+    #[inline]
+    fn open_block(&mut self, b: usize, more: usize) {
+        if b == self.blocks.len() {
+            self.blocks.push(Vec::with_capacity(Self::BLOCK_LEN));
+        }
+        let block = &self.blocks[b];
+        let take = more.min(Self::BLOCK_LEN - block.len());
+        if block.capacity() - block.len() < take {
+            // Growth moves the block, which a reader of a lent one must not see.
+            self.own(b);
         }
     }
 
@@ -138,13 +234,21 @@ impl<T: Copy> ChunkList<T> {
         self.extend_from_slice(&[value]);
     }
 
-    /// Keeps the first `len` entries. Blocks that hold none of them go back to the heap.
+    /// Keeps the first `len` entries. Blocks that hold none of them go back to the heap, a lent one
+    /// once its reader is done.
     pub fn truncate(&mut self, len: usize) {
         if len >= self.len {
             return;
         }
         let blocks = len.div_ceil(Self::BLOCK_LEN).max(1);
+        for b in blocks..self.blocks.len() {
+            if self.lent.get(b).is_some_and(|&frames| frames > 0) {
+                self.retire(b, Vec::new());
+            }
+        }
         self.blocks.truncate(blocks);
+        // Later entries go over the ones that this drops.
+        self.own(blocks - 1);
         let last = len - (blocks - 1) * Self::BLOCK_LEN;
         self.blocks[blocks - 1].truncate(last);
         self.len = len;
@@ -172,6 +276,9 @@ impl<T: Copy> ChunkList<T> {
 
     /// Every entry, in order, to change in place.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> + '_ {
+        for b in 0..self.blocks.len() {
+            self.own(b);
+        }
         self.blocks.iter_mut().flatten()
     }
 
@@ -195,6 +302,7 @@ impl<T: Copy> ChunkList<T> {
         while !values.is_empty() {
             let (b, offset) = (at >> Self::SHIFT, at & Self::MASK);
             let take = values.len().min(Self::BLOCK_LEN - offset);
+            self.own(b);
             self.blocks[b][offset..offset + take].copy_from_slice(&values[..take]);
             at += take;
             values = &values[take..];
@@ -212,6 +320,7 @@ impl<T: Copy> ChunkList<T> {
             let take = (from.end - at)
                 .min(Self::BLOCK_LEN - so)
                 .min(Self::BLOCK_LEN - dof);
+            self.own(db);
             if sb == db {
                 self.blocks[sb].copy_within(so..so + take, dof);
             } else {
@@ -231,13 +340,6 @@ impl<T: Copy> Index<usize> for ChunkList<T> {
     #[inline(always)]
     fn index(&self, i: usize) -> &T {
         &self.blocks[i >> Self::SHIFT][i & Self::MASK]
-    }
-}
-
-impl<T: Copy> IndexMut<usize> for ChunkList<T> {
-    #[inline(always)]
-    fn index_mut(&mut self, i: usize) -> &mut T {
-        &mut self.blocks[i >> Self::SHIFT][i & Self::MASK]
     }
 }
 
@@ -360,5 +462,102 @@ mod tests {
         list.write(at, &[9, 8, 7, 6]);
         list.copy_to(at..at + 4, &mut out);
         assert_eq!(out, [9, 8, 7, 6]);
+    }
+
+    /// Where a reader of block 0 finds its entries, and what they are.
+    fn borrowed(list: &ChunkList<u16>, b: usize) -> (*const u16, Vec<u16>) {
+        (list.blocks[b].as_ptr(), list.blocks[b].clone())
+    }
+
+    /// True while the block at the reader's place is allocated and starts with the reader's entries.
+    fn holds(list: &ChunkList<u16>, (at, entries): &(*const u16, Vec<u16>)) -> bool {
+        list.blocks
+            .iter()
+            .chain(list.retired.iter().flatten())
+            .any(|block| block.as_ptr() == *at && block.starts_with(entries))
+    }
+
+    type Change = fn(&mut ChunkList<u16>);
+
+    /// Each way that a list changes entries, or lets their memory go.
+    const CHANGES: [(&str, Change); 7] = [
+        ("a write", |list| list.write(BLOCK - 2, &[9; 4])),
+        ("a move to the front", |list| {
+            list.copy_within(BLOCK..BLOCK + 50, 3)
+        }),
+        ("a change through iter_mut", |list| {
+            list.iter_mut().for_each(|entry| *entry ^= 0xFFFF)
+        }),
+        ("a cut inside a block", |list| {
+            list.truncate(BLOCK + 10);
+            list.extend_from_slice(&[9; 60]);
+        }),
+        ("a cut to the first block", |list| list.truncate(20)),
+        ("a cut to nothing, then new entries", |list| {
+            list.truncate(0);
+            list.extend_from_slice(&vec![9; 2 * BLOCK]);
+        }),
+        ("a packing", |list| {
+            list.copy_within(100..list.len(), 0);
+            list.truncate(list.len() - 100);
+        }),
+    ];
+
+    #[test]
+    fn lent_entries_stay_for_two_frames_whatever_the_list_does() {
+        for (name, change) in CHANGES {
+            for frames_before in 0..2 {
+                let mut list = filled(2 * BLOCK + 100);
+                let mut plain = filled(2 * BLOCK + 100);
+                list.next_frame();
+                list.lend(0..list.len()).unwrap();
+                let readers: Vec<_> = (0..3).map(|b| borrowed(&list, b)).collect();
+                let kept = |list: &ChunkList<u16>| readers.iter().all(|reader| holds(list, reader));
+                for _ in 0..frames_before {
+                    list.next_frame();
+                }
+                change(&mut list);
+                change(&mut plain);
+                assert_eq!(entries(&list), entries(&plain), "{name}");
+                assert!(kept(&list), "{name}");
+                if frames_before == 0 {
+                    list.next_frame();
+                    assert!(kept(&list), "{name}, in the frame after");
+                }
+                list.next_frame();
+                list.next_frame();
+                assert!(list.retired.iter().all(Vec::is_empty), "{name}");
+                assert_eq!(entries(&list), entries(&plain), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lent_first_block_that_grows_stays_for_its_reader() {
+        for reserve in [true, false] {
+            let mut list = filled(100);
+            list.lend(0..100).unwrap();
+            let reader = borrowed(&list, 0);
+            if reserve {
+                list.try_reserve(BLOCK).unwrap();
+            }
+            list.extend_from_slice(&vec![5; BLOCK]);
+            assert!(holds(&list, &reader), "reserved: {reserve}");
+            assert_eq!(list[99], 99);
+            assert_eq!(list[100], 5);
+        }
+    }
+
+    #[test]
+    fn entries_added_behind_lent_ones_and_changes_of_free_blocks_copy_nothing() {
+        let mut list = filled(BLOCK + 10);
+        list.lend(BLOCK..BLOCK + 10).unwrap();
+        list.extend_from_slice(&[1; 50]);
+        list.write(0, &[2; 9]);
+        assert!(list.retired.iter().all(Vec::is_empty));
+        list.next_frame();
+        list.next_frame();
+        list.write(BLOCK, &[2; 9]);
+        assert!(list.retired.iter().all(Vec::is_empty));
     }
 }

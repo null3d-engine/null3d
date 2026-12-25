@@ -1,7 +1,13 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
-import { controlViews, createControlBuffer, Slot } from '../shared/control';
+import {
+	BEFORE_LOAD_FRAMES,
+	controlViews,
+	createControlBuffer,
+	nextFrame,
+	Slot,
+} from '../shared/control';
 import {
 	createMetricsBuffer,
 	FrameRecorder,
@@ -71,6 +77,7 @@ function fakeBackend() {
 		joins: new JoinedBuilds(new Map()),
 		readSink: undefined,
 		early: [] as Uint32Array[],
+		lostBuilds: [] as number[],
 		listings: 0,
 		buildEarly(list: Uint32Array) {
 			this.early.push(list);
@@ -104,6 +111,37 @@ describe('FrameReplay', () => {
 		places().fill(0);
 		replay.publishBuilds(0);
 		expect(Array.from(places())).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+	});
+
+	it('tells the sketch thread of each pipeline that can never be built before it says that none builds', () => {
+		const { slots, backend, replay } = setup();
+		const places = () => slots.subarray(Slot.PipelineLost0, Slot.PipelinesLostWaiting + 1);
+		// The last builds fail as the replay asks whether one still builds.
+		Object.defineProperty(backend, 'building', {
+			get() {
+				if (backend.lostBuilds.length === 0 && Atomics.load(slots, Slot.PipelineLost0) === 0)
+					for (let id = 30; id < 40; id++) backend.lostBuilds.push(id);
+				return false;
+			},
+		});
+		expect(replay.building).toBe(false);
+		expect(Array.from(places())).toEqual([30, 31, 32, 33, 34, 35, 36, 37, 2]);
+		places().fill(0, 1, 8);
+		expect(replay.building).toBe(false);
+		expect(Array.from(places())).toEqual([30, 38, 39, 0, 0, 0, 0, 0, 0]);
+	});
+
+	it('finds the lists of the frames that only load before the first frame', () => {
+		const { slots, backend, replay } = setup();
+		const load = nextFrame(BEFORE_LOAD_FRAMES);
+		Atomics.store(slots, Slot.DrawListAddress0 + (load & 1), 400);
+		replay.replay(load, false);
+		expect(backend.replayedFrom).toEqual([101]);
+		replay.replay(load, false);
+		expect(backend.prepared).toEqual([100]);
+		Atomics.store(slots, Slot.DrawListAddress0 + 1, 800);
+		replay.replay(1);
+		expect(backend.replayedFrom).toEqual([101, 101, 201]);
 	});
 
 	it('tells the sketch thread before each frame how many pipelines a new version replaced', () => {
