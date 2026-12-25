@@ -35,17 +35,17 @@ The Brotli figure, 260 KB, is the owner's figure for now. It is headroom, not a 
 
 The owner's standing ruling lets the start's Brotli figure rise when a feature needs the room, and accepts about 45 ms of extra cold start. Each kilobyte of start download costs about 6.5 ms on the Galaxy S24+, against its 5.5 s cold-start target ([D-83](D-83-m1-gate-rulings.md)).
 
-The figure rose from 256 KB to 260 KB under that ruling for the calibration at a game's first run ([D-489](D-489-calibration-at-first-run.md)). In local builds, main's WebGL2 pipelined start measures 261,327 bytes after Brotli, and the calibration takes it to 265,073 bytes. CI measures the core about 1 KB larger, and its size table on the change is the figure of record. The 3,746 bytes of growth cost about 24 ms of cold start on the Galaxy S24+.
+The figure rose from 256 KB to 260 KB under that ruling for the calibration at a game's first run ([D-489](D-489-calibration-at-first-run.md)). In local builds, main's WebGL2 pipelined start measures 261,327 bytes after Brotli, and the calibration takes it to 265,129 bytes. CI measures the core about 1 KB larger, and its size table on the change is the figure of record. The 3,802 bytes of growth cost about 24 ms of cold start on the Galaxy S24+.
 
 Only a start that calibrates downloads the calibration's own code, in files that load later. They hold its rules, rounds, climb and switches, the builds of the other presets ahead, and the reading of the room. What stays in the start runs before the first frame, or on every start:
 
-- The sketch's worker, 1,924 bytes. The runner grows by 6,685 bytes before compression. It begins the calibration from the setup's frames, asks for the stall probe, and holds the first sight where builds stall. The governor grows by 1,339 bytes: the headroom watch and the calibration read its windows from the first frame.
+- The sketch's worker, 1,985 bytes. The runner grows by 6,759 bytes before compression. It begins the calibration from the setup's frames, asks for the stall probe, and holds the first sight where builds stall. The governor grows by 1,339 bytes: the headroom watch and the calibration read its windows from the first frame.
 - The render thread, 2,235 bytes, in three files. The frame completion times, about 576 bytes, feed the governor and the headroom watch from the first frame on every governed start.
 - The watch of the frames' gaps, the stall probe, the fence timing and each preset's record of builds serve only a start that builds ahead. They hold about 420 bytes in all. The probe must be ready while the first frame waits for its pipelines. A later load on the render thread would add a fetch that a fast first frame outruns.
 - The backends' holds of builds ahead, about 506 bytes on WebGL2, are part of each frame's pipeline preparation. So are the scene renderer's bits for each preset, about 106. Moving them behind a hook would change that path on every frame, so they stay.
-- The page's start file grows by 11 bytes. The store of the calibration's checks left it. The stores of the built pipelines and of the player's pick grew by more, and so did the start's file list. The page reads them before the first frame.
+- The page's start file grows by 10 bytes. The store of the calibration's checks left it. The stores of the built pipelines and of the player's pick grew by more, and so did the start's file list. The page reads them before the first frame.
 
-At 260 KB (266,240 bytes) the start has 1,167 bytes of room in local builds. Another branch's work, which calibrates on every preset, measured its largest start 2,178 bytes over an earlier main. If both land, the start comes to about 267,251 bytes, about 1,011 over the figure.
+At 260 KB (266,240 bytes) the start has 1,111 bytes of room in local builds. Another branch's work, which calibrates on every preset, measured its largest start 2,178 bytes over an earlier main. If both land, the start comes to about 267,307 bytes, about 1,067 over the figure.
 
 The calibration lands first. The other branch then measures the start again after it merges main. It makes the room from its own additions, without a raise of the figure.
 
