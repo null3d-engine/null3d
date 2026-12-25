@@ -193,6 +193,8 @@ export default defineSketch(async ({ scene, assets }) => {
 | `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
 | `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
 
+A cloud in front of the sun or the moon glows around it. A thin cloud shows the disc inside a soft glow a few degrees wide. The glow fades steadily as the cloud gets thicker, and a thick cloud hides the disc and the glow. The glow takes the color and the strength of the light behind the cloud, so it grows as that light rises. It shows with flat, volumetric and layered clouds, and it needs no setting. The sky's environment map leaves the glow out, so the glow does not change the light on the scene. On Low, the analytic sky that stands in draws no such glow.
+
 The sky's light is in the units of a directional light's intensity, so the exposure that suits the scene's lights suits the sky. It does not move a light: set the main light's direction and color with it, or take them from [`timeOfDay`](#time-of-day).
 
 The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
@@ -237,7 +239,7 @@ Each layer takes these settings. A setting left out takes its kind's default:
 | `kind` | `'stratus'`, `'stratocumulus'`, `'cumulus'`, `'cumulonimbus'`, `'altocumulus'`, `'cirrus'` | `'cumulus'` | The shape of the layer's clouds, their towers and their life. Cirrus is a thin sheet |
 | `base` | 0 to 15,000 m | Stratus 400, stratocumulus 1,000, cumulus and cumulonimbus 1,200, altocumulus 4,500, cirrus 9,000 | The height of the layer's base above the ground |
 | `thickness` | 0 to 3,000 m | Stratus 300, stratocumulus 500, cumulus 700, cumulonimbus 1,000, altocumulus 600, cirrus 0 | The depth of the layer's body. 0 makes a sheet |
-| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. At 1 a few small gaps stay, and a second layer covers most of them |
+| `coverage` | 0 to 1 | 0.5 | The share of the sky that the layer covers. 0 removes the layer. 1 closes the sky |
 | `density` | 0 to 4 | 1 | The factor of the cloud's density. At 1, light falls to a third in each 80 m of cloud |
 | `size` | 200 to 50,000 m | Stratus 6,000, stratocumulus 1,500, cumulus 2,500, cumulonimbus 15,000, altocumulus 800, cirrus 6,000 | The width of the layer's main shapes |
 | `towers` | 0 to 1 | Cumulus 0.3, cumulonimbus 1, the others 0 | The share of the layer's tower cells that hold a tower, whose surface breaks into lobes |
@@ -263,7 +265,7 @@ Where the preset's `cloudSteps` is above 0, the layers are ray marched. The marc
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
-Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun shades each cloud by the cloud in front of it. After sunset a cloud also takes the sky's glow along the horizon, on the side of the sun and then of the moon, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
+Each point of a cloud takes the sun's light through the air at its own height. The earth's shadow therefore climbs the towers after sunset. A short march toward the sun or the moon shades each cloud by the cloud in front of it. It goes toward the one that gives the cloud more light, so the moon shades the clouds at night as the sun does by day. The clouds lose the sun's color as the shadow reaches them, and then darken with the sky. As night falls they also take the sky's glow along the horizon on the moon's side, so a sea of cloud keeps its shapes into the night. The air between the camera and a cloud hazes it toward the sky's own color, by `aerialPerspective`. Air below the horizon takes the sky just above it, so a deck seen from above is not shaded toward the dark ground.
 
 A deck seen far along a grazing view holds more of the view than its coverage alone gives, because a ray through its gaps passes more cloud behind. The far sea therefore stands solid toward the horizon, where isolated cells would otherwise show the sky through it.
 
@@ -365,7 +367,7 @@ The [volumetric fog](#fog) takes the same mean shade as land past the distance, 
 
 ### The sky's light under clouds
 
-The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, at any cover: about a quarter of it under a half-covered sky.
+The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, in step with the part of the ground in shade. Under small, scattered clouds it loses almost nothing, and under a half-covered sky about a fifth.
 
 The sky's light on level ground under a cumulus layer with a `density` of 0.4, in the units of a light's intensity:
 

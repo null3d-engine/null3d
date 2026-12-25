@@ -11,6 +11,7 @@ import {
 	timeOfDay,
 } from '@null3d/engine';
 import { createAurora } from '../addons/aurora/index';
+import { followDay } from '../lib/day';
 
 /** Where the camera stands and looks, over the ice toward the ridges. */
 const EYE = [0, 2.4, 30] as const;
@@ -133,9 +134,7 @@ export default defineSketch(async (ctx) => {
 			sky.stars = day.atmosphere.stars;
 			sky.time = time.now;
 			scene.setBackground({ atmosphere: sky });
-			moon.setDirection(...day.light.direction);
-			moon.setColor(day.light.color);
-			moon.setIntensity(day.light.intensity);
+			followDay(moon, day);
 			scene.setFog({ color: day.fog.color, density: 0.0009, height: 0, heightFalloff: 0.08 });
 			post.set({ exposure: day.exposure });
 			// The curtains swell and thin as they drift, as a real aurora does over a minute.

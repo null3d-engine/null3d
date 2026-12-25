@@ -10,7 +10,9 @@
 // rows of its module's cases. A variant that does not compile, link or build a pipeline is a
 // failure that names the module and the GPU's own message, in the result and in the page's
 // trail. The page still draws the other modules and compares their results.
-import { type GlslProgram, SHADERS, type ShaderVariant } from '@null3d/engine/internal';
+import type { GlslProgram, ShaderVariant } from '@null3d/engine/internal';
+import { TEST_LIBRARY_SHADER as GLSL_BUILDS } from '../../packages/engine/src/generated/shaders-test-library-glsl';
+import { TEST_LIBRARY_SHADER as WGSL_BUILDS } from '../../packages/engine/src/generated/shaders-test-library-wgsl';
 import { DFG_COLUMN, DFG_SIZE, dfgTexels } from './lib/dfg-table';
 import { progress, run } from './lib/result';
 import {
@@ -46,7 +48,10 @@ const MATERIALS_BINDING = 1;
  * The test shader's variants, by name: one for each library module, and one more where a module's
  * WebGL2 build differs from its WebGPU build, such as the reflection's.
  */
-const VARIANTS: [string, ShaderVariant<'main'>][] = Object.entries(SHADERS.test_library);
+const VARIANTS: [string, ShaderVariant<'main'>][] = Object.entries({
+	...WGSL_BUILDS,
+	...GLSL_BUILDS,
+});
 
 /** The library module of each function, by function number. */
 const MODULES = FUNCTIONS.map((fn) => fn.name.slice(0, fn.name.indexOf('::')));

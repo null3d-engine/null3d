@@ -11,7 +11,7 @@ import type { LutData } from '@null3d/engine';
 
 /**
  * The texels along each side of the table. The final pass reads between them, so what `nightSight`
- * tells apart must change over several texels: the hues of lamplight below start and end widely.
+ * tells apart must change over a texel or more.
  */
 const SIZE = 32;
 /** How much a unit of linear red, green and blue tells the cells that see in the dark. */
@@ -27,20 +27,14 @@ const MOST = 0.7;
  * the hue starts to where it is whole, over steps between the channels of the display color in
  * shares of red. The first is the step from red down to green, which leaves out green things. The
  * second is the step from green down to blue, which leaves out grays and pinks. The last is that
- * second step less most of the first, which leaves out the red of leaves and of roof tiles. The
- * ranges start a little early, on the side of green and of blue, so the table's texels around a dim
- * warm color hold the hue as well.
+ * second step less the first, which leaves out the red of leaves and of roof tiles. The ranges start
+ * a little early, so the table's texels around a dim warm color hold the hue as well. The last one is
+ * about a texel wide in dim colors, so a deep orange between tiles and lamplight comes out between
+ * the two.
  */
-const LAMP = {
-	red: [-0.25, 0.1],
-	yellow: [-0.05, 0.2],
-	notRed: [-0.2, -0.15],
-	lessRed: 0.9,
-} as const;
+const LAMP = { red: [-0.25, 0.1], yellow: [-0.08, 0.25], notRed: [-0.3, -0.1] } as const;
 /** Light too weak to tell a hue by, which keeps near black steady. */
 const NO_HUE = 0.01;
-/** The most that a lamplit pixel holds back of the change. */
-const LAMP_KEEPS = 0.9;
 
 /** The sun's height, as the sine of its elevation, at which night sight starts, and is whole. */
 const [FIRST_DARK, FULL_DARK] = [-0.07, -0.24] as const;
@@ -60,7 +54,7 @@ const lampHue = (r: number, g: number, b: number) => {
 	return (
 		smoothstep(LAMP.red[0], LAMP.red[1], down) *
 		smoothstep(LAMP.yellow[0], LAMP.yellow[1], yellow) *
-		smoothstep(LAMP.notRed[0], LAMP.notRed[1], yellow - LAMP.lessRed * down)
+		smoothstep(LAMP.notRed[0], LAMP.notRed[1], yellow - down)
 	);
 };
 
@@ -72,7 +66,7 @@ export function nightSight(r: number, g: number, b: number): [number, number, nu
 	const night =
 		MOST *
 		smoothstep(Math.log2(LIT), Math.log2(DARK), Math.log2(bright + 1e-6)) *
-		(1 - LAMP_KEEPS * lampHue(r, g, b));
+		(1 - lampHue(r, g, b));
 	const seen = DARK_SIGHT[0] * color[0] + DARK_SIGHT[1] * color[1] + DARK_SIGHT[2] * color[2];
 	const at = (c: 0 | 1 | 2) =>
 		Math.min(1, toDisplay(color[c] + (NIGHT_BLUE[c] * seen - color[c]) * night));
