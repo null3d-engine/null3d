@@ -321,7 +321,7 @@ An image file larger than the limit throws [E1412](../errors/E1412.md) from `ass
 
 ## From texels to GPU
 
-The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset).
+The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). Uploads start during the setup, once more texels wait than one budget holds, so engine memory need not hold every texture of the scene at once.
 
 The first view's first maps upload first. Then each later [residency group](engine.md#residency-groups) follows, in the order that the scene named the groups. Inside a group, a texture's first map uploads before any full chain, then by `priority`, higher first, then in the order that the textures got their texels. A progressive texture's common case is its reduced chain first and its full chain later; a texture without progressive has one chain, at its first-map place.
 
@@ -380,7 +380,7 @@ WebGPU and WebGL2 store, upload and sample textures the same way, and make the s
 
 When the browser takes the GPU away, the engine starts a new device and uploads the texels that it still holds. A texture from a file loads its file again. On a phone or a tablet the engine also keeps its copy of an image or of data after their upload, so the texture draws with its map again.
 
-The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update.
+The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update. The setup releases texels too, as its uploads go to the GPU.
 
 ## Related pages
 
