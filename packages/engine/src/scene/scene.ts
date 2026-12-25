@@ -2860,10 +2860,10 @@ export class SpotLight extends Light {
 	 * up to 512 texels a side, so a small gobo costs less memory than a detailed photograph. Give
 	 * sRGB pixels, or a texture that the engine copies once: a texture larger than 512 texels a
 	 * side is reduced, and one that changes every frame, such as a video's or a render pass's,
-	 * throws E1112, because the copy would show a single frame. A surface far from the light shows
-	 * the picture blurred. Up to 32 lights show pictures at once, and rectangle and spot lights
-	 * share those places. A new picture takes up to a few tens of milliseconds, so set it at setup
-	 * or now and then, not in every frame.
+	 * throws E1112, because the copy would show a single frame. The picture blurs where its detail
+	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 lights show
+	 * pictures at once, and rectangle and spot lights share those places. A new picture takes up to
+	 * a few tens of milliseconds, so set it at setup or now and then, not in every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
 		const call = 'setMap';

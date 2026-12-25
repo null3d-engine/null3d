@@ -155,8 +155,8 @@ export interface ParticleLook {
 	 */
 	softness?: number;
 	/**
-	 * The distance from the camera inside which particles fade out, in meters, so one never fills
-	 * the view. 0 turns it off. The default is 0.
+	 * The distance from a perspective camera inside which particles fade out, in meters, so one
+	 * never fills the view. 0 turns it off. The default is 0.
 	 */
 	nearFade?: number;
 }

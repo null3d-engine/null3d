@@ -127,7 +127,7 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     // toward its middle, and toward the camera. Dashed lines have no caps, so their corners stay
     // beside the ends. The depth is the end point's, so that segments meet without gaps.
     let along = normalize(end - start);
-    let forward = normalize(mix(start, end, 0.5) * eye.w - eye.xyz * (1.0 - eye.w));
+    let forward = normalize(mix(start, end, 0.5) * eye.w - eye.xyz);
     let up = normalize(cross(along, forward));
     let toward = cross(along, up);
     let hw = 0.5 * width;
@@ -227,10 +227,12 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
             || modulo(in.distance + dash.w, dash.x + dash.y) > dash.x;
     }
     if (bits & WORLD_UNITS_BIT) != 0u {
-        // The closest points of the view ray through the fragment and of the segment.
+        // The closest points of the view ray through the fragment and of the segment. A mirrored view's
+        // camera stands away from the origin of the positions, so the ray starts at its own place.
         let eye = engine_frame.camera_position;
-        let ray_start = select(in.world + eye.xyz * 1e5, vec3f(0.0), eye.w > 0.5);
-        let ray_end = select(in.world - eye.xyz * 1e5, normalize(in.world) * 1e5, eye.w > 0.5);
+        let ray_start = select(in.world + eye.xyz * 1e5, eye.xyz, eye.w > 0.5);
+        let ahead = eye.xyz + normalize(in.world - eye.xyz) * 1e5;
+        let ray_end = select(in.world - eye.xyz * 1e5, ahead, eye.w > 0.5);
         let line = in.world_end - in.world_start;
         let t = closest_line_to_line(in.world_start, in.world_end, ray_start, ray_end);
         let gap = in.world_start + line * t.x - mix(ray_start, ray_end, t.y);
