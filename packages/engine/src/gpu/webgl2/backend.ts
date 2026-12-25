@@ -356,6 +356,308 @@ function pointAttribute(gl: WebGL2RenderingContext, stride: number, a: VertexAtt
  */
 export class WebGL2TargetRefused extends Error {}
 
+/** Prototype: draws once with each listed or created pipeline as soon as its program has linked. */
+class WarmDraws {
+	private readonly pending = new Map<string, Uint32Array>();
+	private readonly warmed = new Set<string>();
+	private readonly seen = new Set<string>();
+	private readonly listed = new Set<string>();
+	private readonly record = new Map<string, number[]>();
+	private fence: WebGLSync | null = null;
+	private busy = '';
+	private began = 0;
+	private zero: WebGLBuffer | null = null;
+	private vertices: WebGLBuffer | null = null;
+	private readonly targets = new Map<string, WebGLFramebuffer | null>();
+	private readonly blanks = new Map<number, [number, WebGLTexture]>();
+	private readonly log: unknown[] = [];
+	private told = 0;
+	private linked = new Set<string>();
+	constructor(
+		// biome-ignore lint/suspicious/noExplicitAny: a prototype
+		private readonly b: any,
+		private readonly gl: WebGL2RenderingContext,
+		private readonly flags: number,
+	) {
+		setInterval(() => this.step(), 4);
+		setInterval(() => this.tell(), 500);
+	}
+	note(what: string, more: Record<string, unknown> = {}): void {
+		this.log.push({ at: performance.timeOrigin + performance.now(), what, ...more });
+	}
+	private tell(): void {
+		if (this.log.length > 0) console.log(`PROTO ${JSON.stringify(this.log.splice(0))}`);
+		if (this.record.size === this.told) return;
+		this.told = this.record.size;
+		const list = [...this.record.values()].flat();
+		if (this.b.sunJoin.asked) list.push(0xff);
+		console.log(`PROTOLIST ${JSON.stringify(list)}`);
+	}
+	/** The program, formats, samples, blend, masks and vertex layout: what a driver builds for. */
+	private keyOf(w: Uint32Array, a: number): string {
+		const flags =
+			(w[a + 6] as number) &
+			(G.STATE_BLEND | G.STATE_NO_COLOR_WRITE | G.STATE_ALPHA_TO_COVERAGE | G.STATE_LINE_LIST);
+		return `${programKey(w[a + 1] as number, w[a + 2] as number, programRole(w, a))}/${w[a + 3]}/${w[a + 4]}/${w[a + 5]}/${flags}/${w[a + 7]}`;
+	}
+	expect(list: Uint32Array): void {
+		for (let i = 0; i < list.length; ) {
+			const op = list[i] as number;
+			if (op === G.OP_CREATE_RENDER_PIPELINE) {
+				const w = new Uint32Array(10);
+				w.set(list.subarray(i + 1, i + 10), 1);
+				this.listed.add(this.keyOf(w, 0));
+				this.want(w);
+				i += 10;
+			} else if (op === G.OP_CREATE_COMPUTE_PIPELINE) i += 3;
+			else break;
+		}
+		this.note('list', { pipelines: this.listed.size });
+	}
+	private want(w: Uint32Array): void {
+		const key = this.keyOf(w, 0);
+		if ((this.flags & 2) !== 0 && !this.warmed.has(key) && !this.seen.has(key))
+			this.pending.set(key, w);
+	}
+	created(words: Uint32Array, a: number): void {
+		const key = this.keyOf(words, a);
+		const w = words.slice(a, a + 10);
+		const all = [...w.subarray(1)].join();
+		if (!this.record.has(all))
+			this.record.set(all, [G.OP_CREATE_RENDER_PIPELINE, ...w.subarray(1)]);
+		if (this.listed.size > 0 && !this.listed.has(key)) this.note('not listed', { key });
+		this.want(w);
+	}
+	/** Notes the first real draw of a pipeline: warmed in time or not. */
+	used(p: Pipeline): void {
+		if (this.drawing) return;
+		const key = this.keyOf((p as unknown as { words: Uint32Array }).words, 0);
+		if (this.seen.has(key)) return;
+		this.seen.add(key);
+		this.pending.delete(key);
+		this.note('used', { key, warm: this.warmed.has(key), busy: this.busy === key });
+	}
+	private drawing = false;
+	private step(): void {
+		const { gl, b } = this;
+		if (gl.isContextLost()) return;
+		if (this.flags !== 0) b.queue.look();
+		for (const [key, p] of b.programs) {
+			if (this.linked.has(key) || b.queue.has(p) || p.waiting) continue;
+			this.linked.add(key);
+			this.note('linked', { key, early: p.early });
+		}
+		if (this.fence) {
+			if (gl.getSyncParameter(this.fence, gl.SYNC_STATUS) !== gl.SIGNALED) return;
+			gl.deleteSync(this.fence);
+			this.fence = null;
+			this.note('warmed', { key: this.busy, ms: performance.now() - this.began });
+			this.busy = '';
+		}
+		for (const [key, w] of this.pending) {
+			const p = b.programs.get(programKey(w[1] as number, w[2] as number, programRole(w, 0))) as
+				| Program
+				| undefined;
+			if (!p || p.waiting || b.queue.has(p) || p.joined?.failed || p.objects?.refused) continue;
+			this.pending.delete(key);
+			this.busy = key;
+			this.began = performance.now();
+			this.drawing = true;
+			try {
+				if (this.draw(p, w)) this.warmed.add(key);
+				else this.note('skipped', { key });
+			} catch (error) {
+				this.note('failed', { key, error: String(error) });
+			}
+			this.drawing = false;
+			this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+			gl.flush();
+			return;
+		}
+	}
+	private target(
+		color: number,
+		depth: number,
+		samples: number,
+	): WebGLFramebuffer | null | undefined {
+		const { gl, b } = this;
+		const name = `${color} ${depth} ${samples}`;
+		if (this.targets.has(name)) return this.targets.get(name);
+		let made: WebGLFramebuffer | null | undefined;
+		if (color === G.FORMAT_CANVAS && depth === G.FORMAT_NONE && samples <= 1) made = null;
+		else {
+			made = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, made);
+			for (const code of [color, depth]) {
+				if (code === G.FORMAT_NONE) continue;
+				const format = b.format(code) as GlFormat;
+				gl.bindRenderbuffer(gl.RENDERBUFFER, gl.createRenderbuffer());
+				if (samples > 1)
+					gl.renderbufferStorageMultisample(
+						gl.RENDERBUFFER,
+						Math.min(samples, b.maxSamples),
+						format.internal,
+						1,
+						1,
+					);
+				else gl.renderbufferStorage(gl.RENDERBUFFER, format.internal, 1, 1);
+				gl.framebufferRenderbuffer(
+					gl.FRAMEBUFFER,
+					format.attachment,
+					gl.RENDERBUFFER,
+					gl.getParameter(gl.RENDERBUFFER_BINDING),
+				);
+			}
+			if (color === G.FORMAT_NONE) gl.drawBuffers(NO_DRAW_BUFFERS);
+			if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) made = undefined;
+		}
+		this.targets.set(name, made as WebGLFramebuffer | null);
+		return made;
+	}
+	private blank(type: number): [number, WebGLTexture] {
+		const known = this.blanks.get(type);
+		if (known) return known;
+		const { gl, b } = this;
+		const one = gl.TEXTURE_2D,
+			many = gl.TEXTURE_2D_ARRAY,
+			cube = gl.TEXTURE_CUBE_MAP,
+			deep = gl.TEXTURE_3D;
+		const kinds: Record<number, [number, number]> = {
+			[gl.SAMPLER_2D]: [one, gl.RGBA8],
+			[gl.SAMPLER_2D_ARRAY]: [many, gl.RGBA8],
+			[gl.SAMPLER_CUBE]: [cube, gl.RGBA8],
+			[gl.SAMPLER_3D]: [deep, gl.RGBA8],
+			[gl.INT_SAMPLER_2D]: [one, gl.RGBA32I],
+			[gl.INT_SAMPLER_2D_ARRAY]: [many, gl.RGBA32I],
+			[gl.UNSIGNED_INT_SAMPLER_2D]: [one, gl.RGBA32UI],
+			[gl.UNSIGNED_INT_SAMPLER_2D_ARRAY]: [many, gl.RGBA32UI],
+			[gl.SAMPLER_2D_SHADOW]: [one, gl.DEPTH_COMPONENT24],
+			[gl.SAMPLER_2D_ARRAY_SHADOW]: [many, gl.DEPTH_COMPONENT24],
+			[gl.SAMPLER_CUBE_SHADOW]: [cube, gl.DEPTH_COMPONENT24],
+		};
+		const kind = kinds[type];
+		if (!kind) throw new Error(`no blank for sampler type ${type}`);
+		const [target, internal] = kind;
+		const texture = gl.createTexture() as WebGLTexture;
+		b.editTexture(UPLOAD_UNIT, target, texture);
+		if (target === many || target === deep) gl.texStorage3D(target, 1, internal, 1, 1, 1);
+		else gl.texStorage2D(target, 1, internal, 1, 1);
+		gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+		gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+		if (internal === gl.DEPTH_COMPONENT24)
+			gl.texParameteri(target, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+		const made: [number, WebGLTexture] = [target, texture];
+		this.blanks.set(type, made);
+		return made;
+	}
+	private draw(program: Program, w: Uint32Array): boolean {
+		const { gl, b } = this;
+		const template = b.templates[w[1] as number] as GlslTemplate;
+		const target = this.target(w[3] as number, w[4] as number, w[5] as number);
+		if (target === undefined) return false;
+		const flags = w[6] as number;
+		const depth = w[4] !== G.FORMAT_NONE;
+		b.setPipeline({
+			program,
+			cull: b.cullOf(flags),
+			depth,
+			depthWrite: false,
+			depthFunc: b.depthFuncOf(flags),
+			colorWrite: (flags & G.STATE_NO_COLOR_WRITE) === 0,
+			blend: flags & G.STATE_BLEND,
+			alphaToCoverage: (flags & G.STATE_ALPHA_TO_COVERAGE) !== 0,
+			offsetUnits: 0,
+			offsetFactor: 0,
+			vertexFormat: w[7],
+			mode: gl.TRIANGLES,
+			vertices: template.vertices,
+		});
+		if (b.skipDraws) return false;
+		if (!this.zero) {
+			this.zero = gl.createBuffer();
+			gl.bindBuffer(gl.UNIFORM_BUFFER, this.zero);
+			gl.bufferData(gl.UNIFORM_BUFFER, 65536, gl.STATIC_DRAW);
+			this.vertices = gl.createBuffer();
+			gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
+			gl.bufferData(gl.ARRAY_BUFFER, 4096, gl.STATIC_DRAW);
+		}
+		for (const stage of [program.source.vertex, program.source.fragment])
+			for (const block of stage.uniformBlocks) {
+				const slot = slotOf(block.group, block.binding);
+				if (slot >= MIN_UNIFORM_BLOCK_SLOTS) continue;
+				gl.bindBufferRange(gl.UNIFORM_BUFFER, slot, this.zero, 0, 65536);
+				b.blockBuffers[slot] = undefined;
+			}
+		const count = gl.getProgramParameter(program.program, gl.ACTIVE_UNIFORMS) as number;
+		const types = new Map<string, number>();
+		for (let k = 0; k < count; k++) {
+			const active = gl.getActiveUniform(program.program, k);
+			if (active) types.set(active.name, active.type);
+		}
+		for (const stage of [program.source.vertex, program.source.fragment])
+			for (const texture of stage.textures) {
+				const type = types.get(texture.name);
+				if (type === undefined) continue;
+				const slot = slotOf(texture.group, texture.binding);
+				const units = program.textureUnits;
+				for (let k = 0; k < units.length; k += 3) {
+					if (units[k + 1] !== slot) continue;
+					const [kind, blank] = this.blank(type);
+					b.bindTexture(units[k] as number, kind, blank);
+					b.bindUnitSampler(units[k] as number, null);
+				}
+			}
+		const vao = gl.createVertexArray();
+		b.useVertexArray(vao);
+		gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
+		const layout = template.vertices;
+		if (layout)
+			for (const attribute of layout.attributes) {
+				const [size, type, normalized] = glAttribute(gl, attribute.format);
+				gl.enableVertexAttribArray(attribute.shaderLocation);
+				if (attribute.format.startsWith('uint') || attribute.format.startsWith('sint'))
+					gl.vertexAttribIPointer(
+						attribute.shaderLocation,
+						size,
+						type,
+						layout.arrayStride,
+						attribute.offset,
+					);
+				else
+					gl.vertexAttribPointer(
+						attribute.shaderLocation,
+						size,
+						type,
+						normalized,
+						layout.arrayStride,
+						attribute.offset,
+					);
+				gl.vertexAttribDivisor(attribute.shaderLocation, layout.stepMode === 'instance' ? 1 : 0);
+			}
+		else if (program.objects) {
+			const format = w[7] as number;
+			const stride = vertexStride(format);
+			const point = (attribute: VertexAttribute) => pointAttribute(gl, stride, attribute);
+			forEachVertexAttribute(format, point);
+			forEachFallbackAttribute(format, point);
+		}
+		gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+		b.setViewport(0, 0, 1, 1);
+		b.setScissorTest(false);
+		gl.drawArraysInstanced((flags & G.STATE_LINE_LIST) !== 0 ? gl.LINES : gl.TRIANGLES, 0, 3, 1);
+		b.useVertexArray(null);
+		gl.deleteVertexArray(vao);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		b.current = undefined;
+		b.unitsChanged = true;
+		if ((this.flags & 4) !== 0) {
+			const error = gl.getError();
+			if (error !== 0) this.note('gl error', { error, key: this.busy });
+		}
+		return true;
+	}
+}
+
 /**
  * How GL stores each texture format, by format code, for a canvas with alpha or without. A
  * compressed format is there only when the context turned on its extension, which the backend
@@ -648,6 +950,7 @@ export class WebGL2Backend implements ViewHolder {
 	private readonly sunJoin: SunJoin;
 	/** True once a frame has drawn: a new program then waits for no code of the soft edges. */
 	private firstDrawn = false;
+	private warm: WarmDraws | undefined;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
 	private replayed = false;
 	/**
@@ -1674,7 +1977,13 @@ export class WebGL2Backend implements ViewHolder {
 	 * pipeline comes, as its failure sends the effects back to a pass each. Without background
 	 * compiles, a program of the scene's objects waits for its pipeline and the queue.
 	 */
-	buildEarly(list: Uint32Array): void {
+	buildEarly(given: Uint32Array): void {
+		let list = given;
+		if (list[0] === 0xfe) {
+			this.warm = new WarmDraws(this as never, this.gl, list[1] as number);
+			list = list.slice(2);
+			this.warm.expect(list);
+		}
 		this.early?.stop();
 		if (listsSoftSun(list)) this.sunJoin.want();
 		this.early = new EarlyBuilds<never>(list, (op, operands) => {
@@ -1721,11 +2030,14 @@ export class WebGL2Backend implements ViewHolder {
 	 * stop.
 	 */
 	takeListing(): ListedPipelines | undefined {
-		this.early?.stop();
-		this.early = undefined;
 		this.firstDrawn = true;
-		for (const program of this.programs.values())
-			if (program.early === 'listed' && program.waiting) this.deleteProgram(program);
+		if (this.warm) this.warm.note('first frame drawn');
+		else {
+			this.early?.stop();
+			this.early = undefined;
+			for (const program of this.programs.values())
+				if (program.early === 'listed' && program.waiting) this.deleteProgram(program);
+		}
 		return this.listing.take(this.sunJoin.asked);
 	}
 
@@ -1804,6 +2116,7 @@ export class WebGL2Backend implements ViewHolder {
 		const permutation = words[a + 2] as number;
 		const role = programRole(words, a);
 		if (DEV) this.buildVersions?.note(words, a);
+		this.warm?.created(words, a);
 		if (background && !this.joins.joined(template)) {
 			const id = words[a] as number;
 			this.pending.set(id, this.creatingAhead || this.pending.get(id) === true);
@@ -1855,7 +2168,8 @@ export class WebGL2Backend implements ViewHolder {
 			vertexFormat: words[a + 7] as number,
 			mode: flags & G.STATE_LINE_LIST ? this.gl.LINES : this.gl.TRIANGLES,
 			vertices: this.templates[template]?.vertices,
-		};
+			words: words.slice(a, a + 10),
+		} as never;
 		this.counts.pipelines++;
 		if (program.objects?.refused && !this.joins.joined(template))
 			this.lostBuilds.push(words[a] as number);
@@ -3857,6 +4171,7 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	private setPipeline(p: Pipeline): void {
+		this.warm?.used(p);
 		const program = p.program;
 		program.setIn = this.replays;
 		if (program.waiting && this.waitForPrograms) this.compileNow(program);

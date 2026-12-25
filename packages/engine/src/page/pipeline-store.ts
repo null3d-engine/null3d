@@ -79,6 +79,12 @@ export class PipelineStore {
 
 	/** The stored list that applies to this start, or undefined. */
 	read(): Uint32Array | undefined {
+		const proto = new URLSearchParams(location.search).get('proto');
+		if (proto !== null) {
+			const flags = Number(proto);
+			const text = (flags & 1) !== 0 ? localStorage.getItem('proto.list') : null;
+			return Uint32Array.from([0xfe, flags, ...(text ? (JSON.parse(text) as number[]) : [])]);
+		}
 		try {
 			const text = this.storage?.getItem(this.key);
 			if (!text) return undefined;
