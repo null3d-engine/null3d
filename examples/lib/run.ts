@@ -308,6 +308,7 @@ export async function startDemo({
 			canvas,
 			sketch: demo.sketch,
 			largeWorld: demo.largeWorld,
+			leaveOut: demo.leaveOut,
 			hdr: demo.hdr,
 			momentTransparency: demo.momentTransparency,
 			transparent: behind,
