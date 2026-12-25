@@ -22,7 +22,7 @@ import {
 	streamZ,
 } from './land';
 import { type LooseStone, ROCK_REACH, rockPlaces } from './stones';
-import { mossyRock, type Scans, whitened } from './surfaces';
+import { mossyRock, pebble, type Scans, whitened } from './surfaces';
 import {
 	anchorsOf,
 	bare,
@@ -530,7 +530,10 @@ export function createGroundStones(
 		})),
 	);
 	kinds.forEach(({ tone, detail, foot, mine }, shape) => {
-		const mesh = geometry.fromArrays(whitened(rock(610 + shape, detail, [1, 0.6, 0.78])));
+		const mesh =
+			detail === 0
+				? geometry.fromArrays(whitened(rock(610 + shape, detail, [1, 0.6, 0.78])))
+				: pebble(geometry, 610 + shape, [1, 0.6, 0.78]);
 		const batch = scene.createInstances(mesh, mine.length, {
 			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot }),
 			receiveShadows: true,

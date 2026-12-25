@@ -12,7 +12,7 @@ import {
 	type SketchContext,
 } from '@null3d/engine';
 import { type Part, placedTurned } from '../../lib/blender-models';
-import { Noise, random, rock, within } from '../../lib/procedural';
+import { Noise, random, within } from '../../lib/procedural';
 import {
 	bearingOf,
 	fromStream,
@@ -33,8 +33,8 @@ import {
 	boulderRock,
 	castInside,
 	mossyRock,
+	pebble,
 	type Scans,
-	whitened,
 	withColors,
 } from './surfaces';
 
@@ -234,6 +234,35 @@ export function lipStones(lip: number): LipStone[] {
 	});
 }
 
+/**
+ * The rubble on the bed along the near bank's foot by each lip, which breaks the line that the bank's
+ * big stones shade on it: how many stones, how far up the creek from the lip they lie, in meters,
+ * where they lie across it, in half widths, and their sizes, small ones the most common.
+ */
+const RUBBLE = { count: 4, back: [2.4, 5.8], across: [0.5, 0.86], size: [0.12, 0.42] } as const;
+
+/**
+ * The stones that stand where the big stones of the near bank end their shade on the bed, so the
+ * shade climbs over them and shows no straight edge: each one's x, its place across the creek in half
+ * widths, and its size.
+ */
+const SHADE_BREAK = [
+	[-17.32, 0.95, 0.3],
+	[-17.05, 0.87, 0.44],
+	[-17.42, 0.84, 0.2],
+	[-16.78, 0.79, 0.27],
+	[-16.98, 0.74, 0.17],
+	[-16.42, 0.83, 0.36],
+	[-16.62, 0.7, 0.13],
+	[17.95, 0.94, 0.28],
+	[17.72, 0.85, 0.42],
+	[18.05, 0.83, 0.17],
+	[17.36, 0.88, 0.31],
+	[17.44, 0.78, 0.19],
+	[17.02, 0.84, 0.38],
+	[16.8, 0.75, 0.15],
+] as const;
+
 /** How far a rock's foot reaches about its middle, as a share of its size. */
 export const ROCK_REACH = 1.6;
 /** The stones in the current, most of them under the water. */
@@ -405,6 +434,15 @@ function placeRocks(): StonePlace[] {
 			atLip(1.2 + 1.0 * next(), across + (next() - 0.5) * 0.15, 0.4 + 0.15 * next());
 	}
 	for (const [x, across, size] of EAST_BANK) add(x, across, size, 'bank');
+	const strewn = random(83);
+	for (const lip of [LIPS.west, LIPS.east])
+		for (let k = 0; k < RUBBLE.count; k++) {
+			const back = math.lerp(RUBBLE.back[0], RUBBLE.back[1], (k + strewn()) / RUBBLE.count);
+			const across = math.lerp(RUBBLE.across[0], RUBBLE.across[1], strewn());
+			const size = math.lerp(RUBBLE.size[0], RUBBLE.size[1], strewn() ** 1.8);
+			add(lip - Math.sign(lip) * back, across, size, 'broken', 0);
+		}
+	for (const [x, across, size] of SHADE_BREAK) add(x, across, size, 'broken', 0);
 	return places;
 }
 
@@ -737,9 +775,7 @@ export function createStones(
 
 	// Pebbles on the bed and the shore: two shapes in three colors, each pair one batch.
 	const tints = ['#6e6455', '#7a6a52', '#5c564c'];
-	const pebbleShapes = [0, 1].map((s) =>
-		geometry.fromArrays(whitened(rock(500 + s, 1, [1, 0.5, 0.8]))),
-	);
+	const pebbleShapes = [0, 1].map((s) => pebble(geometry, 500 + s, [1, 0.5, 0.8]));
 	const capacity = Math.ceil(PEBBLES.ultra / 6);
 	const pebbles = pebblePlaces(capacity * 6);
 	const pebbleBatches = pebbleShapes.flatMap((mesh, shape) =>

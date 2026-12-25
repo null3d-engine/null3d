@@ -383,7 +383,9 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 				-0.05,
 				0.2,
 			);
-			const mossed = flank * tongue * (1 - hug);
+			// Round a fall the gaps close, so no painted moss marks an edge that the rock lacks: only the
+			// cracks and the hollows of the rock's own surface hold moss there.
+			const mossed = flank * tongue * (1 - hug) * (1 - smoothstep(clear, 0, 0.25));
 			for (let c = 0; c < 3; c++) {
 				const shade =
 					(CHARCOAL[c] as number) + ((GREY_BROWN[c] as number) - (CHARCOAL[c] as number)) * light;

@@ -636,9 +636,9 @@ export default defineSketch(async (ctx) => {
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,
 						// White water in open shade is a pale grey blue, so its ropes and its froth show.
-						// Its two faces hardly differ in color, so they draw as one program. Thick white water
-						// sends most light back, so a low sun in front warms it as it warms the rock.
-						material: { color: '#dde6ea', forceSinglePass: true, diffuseTransmission: 0.3 },
+						// Thick white water sends most light back, so a low sun in front warms it as it warms
+						// the rock.
+						material: { color: '#dde6ea', diffuseTransmission: 0.3 },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
 					});
