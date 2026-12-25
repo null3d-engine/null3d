@@ -44,6 +44,8 @@ struct Uniforms {
     windRipple: f32,
     // How hard rain falls on the surface, from 0 for none to 1 for a downpour.
     rain: f32,
+    // The rate for each meter at which the water takes each color out of the light.
+    absorption: vec3f,
 }
 
 // The mirrored view of the scene above the water, which the reflection pass draws.
@@ -1231,6 +1233,97 @@ fn edge_foam(depth: f32, lift: f32, speed: f32, flecks: f32, change: f32, span: 
     return (1.0 - smoothstep(0.0, EDGE_FOAM_DEPTH, depth)) * max(washed, rubbed) * min(pixels, 1.0);
 }
 
+/// The depth of water, in meters, that the bend of the view nears as the bed falls away.
+const BEND_DEPTH: f32 = 0.3;
+/// How much slower light runs in water than in air, as a share of its speed in air.
+const INTO_WATER: f32 = 0.75;
+/// The steps of the search for a bend that fits the place where it lands, how far a bend may miss
+/// before that search starts, and how far the bend that ends on a thing's rim may miss.
+const BEND_STEPS: i32 = 4;
+const BEND_MISS: f32 = 0.02;
+const RIM_MISS: f32 = 0.05;
+/// How many pixels before a thing's rim a bend ends that fits nowhere. The picture is read smoothly,
+/// so a view that ends closer would mix in some of the thing, as a dotted fringe along its rim.
+const RIM_BLUR: f32 = 2.0;
+
+/// The bend of the view over water of a depth, which levels off as the depth grows.
+fn bend_over(depth: f32) -> f32 {
+    return BEND_DEPTH * (1.0 - exp(-max(depth, 0.0) / BEND_DEPTH));
+}
+
+/// The water at one pixel, for the view that it bends: its place from the camera, the bent ray, its
+/// pixel and depth value, and the change of that value from pixel to pixel.
+struct BentView {
+    relative: vec3f,
+    ray: vec3f,
+    own: vec3f,
+    slope: vec2f,
+    fall: f32,
+}
+
+/// The pixel that the view reaches when it runs `bend` meters along the bent ray.
+fn landing(view: BentView, bend: f32) -> vec2f {
+    let end = camera.viewProjection * vec4f(view.relative + view.ray * bend, 1.0);
+    let place = vec2f(0.5) + vec2f(0.5, -0.5) * end.xy / end.w;
+    return clamp(place, vec2f(0.0), vec2f(1.0)) * frame.resolution;
+}
+
+/// The depth of the water over what the scene shows at a pixel, below 0 for a thing before the water.
+/// The water's depth value changes evenly over a flat sheet, which gives its distance there.
+fn depth_there(view: BentView, pixel: vec2f) -> f32 {
+    let water = distance_of(max(view.own.z + dot(view.slope, pixel - view.own.xy), 0.0));
+    return (sceneDistance(pixel / frame.resolution) - water) * view.fall;
+}
+
+/// The bend of the view in x, and the depth of the water over the place that it shows in y, for a
+/// pixel whose own bed lies `depth` under the water.
+///
+/// Beside a stone the bed asks for a long bend, which lands on the stone, and the stone's top asks
+/// for a short one. Taking either draws the stone a second time. So where the first bend does not fit
+/// its landing place, a search finds the one that does. It keeps a bend that is too short and one
+/// that is too long, and tries a third between them. Where the depth jumps between the two, no bend
+/// fits: the view then ends on the stone's rim, or a little before it.
+fn fitted_bend(view: BentView, depth: f32) -> vec2f {
+    let bend = bend_over(depth);
+    let moved = distance(landing(view, bend), view.own.xy);
+    if moved < 1.0 {
+        return vec2f(bend, depth);
+    }
+    // The first look reaches a little past the landing place, so it finds a rim that lies close by.
+    let blur = RIM_BLUR * bend / moved;
+    var long = bend + blur;
+    var longDepth = depth_there(view, landing(view, long));
+    var longMiss = bend_over(longDepth) - long;
+    if longMiss + blur > -BEND_MISS {
+        return vec2f(bend, longDepth);
+    }
+    var short = 0.0;
+    var shortDepth = depth;
+    var shortMiss = bend;
+    for (var step = 0; step < BEND_STEPS; step++) {
+        let middle = mix(short, long, clamp(shortMiss / (shortMiss - longMiss), 0.2, 0.8));
+        let found = depth_there(view, landing(view, middle));
+        let miss = bend_over(found) - middle;
+        if miss >= 0.0 {
+            short = middle;
+            shortDepth = found;
+            shortMiss = miss;
+        } else {
+            long = middle;
+            longDepth = found;
+            longMiss = miss;
+        }
+    }
+    var share = shortMiss / max(shortMiss - longMiss, 1e-6);
+    if abs(shortDepth - longDepth) > BEND_DEPTH + 2.0 * (long - short) {
+        if longMiss <= -RIM_MISS {
+            return vec2f(max(short - blur, 0.0), shortDepth);
+        }
+        share = 1.0;
+    }
+    return vec2f(mix(short, long, share), mix(shortDepth, longDepth, share));
+}
+
 /// The meters that a pixel covers where thin foam's lace has given way to its mean.
 const LACE_FAR: f32 = 0.06;
 
@@ -1336,7 +1429,20 @@ fn surface(input: SurfaceInput) -> Surface {
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
-    s.thickness = max(mix(depth, gap, material.viewPath * grazing), 0.02);
+    // The bend follows the nearer of the bed and what stands before it, so it ends at every waterline,
+    // and it levels off with depth. A long bend would land on stones and boats from far around.
+    let fall = abs(input.viewDirection.y);
+    var bent = max(bend_over(min(depth, gap * fall)), 0.02);
+    // The light takes the color of the water over the place that the bent view shows.
+    var shown = depth;
+    let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * dpdy(input.fragCoord.y));
+    if input.frontFacing && material.bedFromShape < 0.5 && depth > 0.0 {
+        let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
+        let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall), depth);
+        bent = fitted.x;
+        shown = max(fitted.y, 0.0);
+    }
+    let colored = mix(shown, max(gap, shown), material.viewPath * grazing);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
     // downstream, and moving noise breaks it into flecks that the current carries away. Clear water
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
@@ -1448,7 +1554,10 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = mix(s.baseColor, white, foam);
     s.baseColor = mix(s.baseColor, FOAM_MILK, 0.7 * milk * (1.0 - foam));
     // Milky water lets no light through from far down, so a stone on the bed draws no outline in it.
-    s.thickness = mix(s.thickness, MILK_DEPTH, milk);
+    let through = mix(colored, MILK_DEPTH, milk);
+    s.thickness = min(bent, max(through, 0.02));
+    // The light takes the color of its whole way, past the part that bends the view.
+    s.transmissionColor = s.baseColor * exp(-material.absorption * max(through - s.thickness, 0.0));
     milk *= 0.4;
     // Foam scatters what falls on it, so no mirror and no glint shows on it close to the camera.
     s.roughness = mix(s.roughness, mix(0.6, 1.0, matte), foam);
@@ -1468,6 +1577,7 @@ fn surface(input: SurfaceInput) -> Surface {
         s.thickness = 0.05;
         s.transmission = mix(0.8, 1.0, window) * (1.0 - 0.9 * foam);
         s.baseColor = mix(vec3f(0.08, 0.16, 0.15), s.baseColor, window);
+        s.transmissionColor = s.baseColor;
         s.alpha = 1.0;
         return s;
     }

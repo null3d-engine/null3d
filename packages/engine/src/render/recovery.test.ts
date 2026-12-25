@@ -160,6 +160,21 @@ describe('Drawing', () => {
 		expect(failures).toEqual([]);
 	});
 
+	it('forgets what the lost device built and could not build', async () => {
+		const { slots, last } = setup();
+		const reports = [
+			Slot.PipelinesBuilt,
+			Slot.FramePipelinesBuilt,
+			Slot.PipelineLost0,
+			Slot.PipelineLost7,
+			Slot.PipelinesLostWaiting,
+		];
+		for (const slot of reports) Atomics.store(slots, slot, 9);
+		last().lose('driver reset');
+		await settle();
+		expect(reports.map((slot) => Atomics.load(slots, slot))).toEqual([0, 0, 0, 0, 0]);
+	});
+
 	it('says that the GPU is lost at once, and ready once the first frame after it is done', async () => {
 		const { loops, changes, last } = setup();
 		last().lose('driver reset');
