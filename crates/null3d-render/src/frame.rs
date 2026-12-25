@@ -1470,6 +1470,9 @@ pub struct SceneSettings {
     /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
     /// draws the flat layer.
     cloud_steps: u32,
+    /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
+    /// draw neither.
+    keep_sky_tiers: bool,
     /// True while the clouds draw with the reference march.
     cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
@@ -1663,7 +1666,8 @@ pub struct SceneSettings {
     /// The meshes' trees of cluster patches, which large static meshes draw instead of their whole
     /// triangle lists.
     patches: crate::patches::PatchStorage,
-    /// How the levels of detail are picked, which the quality settings set.
+    /// How the levels of detail are picked, which the quality settings set. The views pick by
+    /// [`Self::level_quality`], which holds a raise until its fades are built.
     level_quality: LevelQuality,
     /// The render scale that the levels of detail pick by: the frame's, which the WebGL2 builder's
     /// culling, which runs at the canvas's full size, would not see otherwise.
@@ -1675,8 +1679,10 @@ pub struct SceneSettings {
     /// True while the page lets a still view accumulate its frames, which the image tests and hold
     /// mode turn off.
     still_enabled: bool,
-    /// True while the page records its shader list, so the layouts also ask for the pipelines that
-    /// measured levels fade with once the governor raises their threshold.
+    /// True while the page asks the layouts to list the pipelines that measured levels fade with
+    /// once the governor raises their threshold: while it records its shader list, and after the
+    /// first frame of a governed start whose builds do not stall its frames. A raise that starts
+    /// those fades asks for them itself ([`Self::step_switches`]).
     lists_fades: bool,
 }
 
@@ -1754,6 +1760,7 @@ impl SceneSettings {
             air: None,
             physical_sky: true,
             cloud_steps: 0,
+            keep_sky_tiers: false,
             cloud_reference: false,
             depth_prepass: false,
             stand_in: None,
@@ -3481,9 +3488,15 @@ impl SceneSettings {
             .forget_removed(|mesh| mesh.checked_sub(1).and_then(|id| meshes.mesh(id)).is_some());
     }
 
-    /// How the levels of detail are picked.
+    /// How the views pick the levels of detail now. A raise that makes measured levels fade stays
+    /// at the threshold where their switch starts to show until the pipelines for the fades are
+    /// built, so no level changes in one visible step meanwhile.
     pub fn level_quality(&self) -> LevelQuality {
-        self.level_quality
+        let mut quality = self.level_quality;
+        if quality.measured_fades() && !self.switches.drawn().measured {
+            quality.threshold = MEASURED_FADE_FROM;
+        }
+        quality
     }
 
     /// Sets how the levels of detail are picked. Bands or measured levels that start to fade do so
@@ -3519,14 +3532,17 @@ impl SceneSettings {
         self.still_enabled
     }
 
-    /// Says whether the page records its shader list. The layouts then ask for the pipelines that
-    /// measured levels fade with, and draw nothing with them, so a list recorded on a device that
-    /// keeps its quality also serves a device whose governor raises the levels' threshold.
-    pub fn set_lists_fades(&mut self, lists: bool) {
+    /// Says whether the layouts ask for the pipelines that measured levels fade with, and draw
+    /// nothing with them. A list recorded on a device that keeps its quality then also serves a
+    /// device whose governor raises the levels' threshold, and a governed start has them built
+    /// before a raise needs them. Returns true when it changes, so the layouts build again.
+    pub fn set_lists_fades(&mut self, lists: bool) -> bool {
+        let changed = self.lists_fades != lists;
         self.lists_fades = lists;
+        changed
     }
 
-    /// True while the page records its shader list, as [`SceneSettings::set_lists_fades`] set it.
+    /// True while the layouts list those fades ([`SceneSettings::set_lists_fades`]).
     pub(crate) fn lists_fades(&self) -> bool {
         self.lists_fades
     }
@@ -3536,7 +3552,7 @@ impl SceneSettings {
     /// and the outline view pick as the camera's view does, as their positions are relative to the
     /// main camera. Off while no mesh has levels, or without a camera.
     pub(crate) fn level_view(&self, view: ViewId, canvas: (u32, u32)) -> LevelRule {
-        let quality = self.level_quality;
+        let quality = self.level_quality();
         let band = FADE_BAND;
         let own = self
             .views
@@ -3552,7 +3568,7 @@ impl SceneSettings {
     /// moves. Distance bands, and levels given by a distance or by coverage, keep the camera's
     /// measures, and the view draws no fading band ([`LevelRule::for_light`]).
     pub(crate) fn shadow_level_view(&self, canvas: (u32, u32), lens: LightLens) -> LevelRule {
-        let quality = self.level_quality;
+        let quality = self.level_quality();
         let camera = self.level_view_of(self.views.first(), canvas, quality.threshold, 0.0);
         LevelRule::for_light(&camera, lens, quality.shadow_threshold)
     }
@@ -3723,6 +3739,19 @@ impl SceneSettings {
     /// number greater than 0 the volumetric clouds, at that many steps.
     pub fn set_cloud_steps(&mut self, steps: u32) {
         self.cloud_steps = steps;
+    }
+
+    /// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+    /// that draw neither; else the first such frame frees them. A calibration keeps them from the
+    /// frames that build its heavier presets ahead until it ends, so its switch finds them made.
+    pub fn set_keep_sky_tiers(&mut self, keep: bool) {
+        self.keep_sky_tiers = keep;
+    }
+
+    /// True while the physical sky's tables and the cloud noise field stay in frames that draw
+    /// neither.
+    pub fn keeps_sky_tiers(&self) -> bool {
+        self.keep_sky_tiers
     }
 
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.
@@ -3904,7 +3933,11 @@ impl SceneSettings {
                 } else {
                     let (sky, gain) = self.stand_in_cache.stand_in(&atmosphere, model);
                     self.stand_in = Some((sky, gain));
-                    self.sky_maps.set_sky(MapSky::Analytic { sky, gain });
+                    self.sky_maps.set_sky(MapSky::Analytic {
+                        sky,
+                        gain,
+                        matched: self.stand_in_cache.light(),
+                    });
                 }
             }
             _ => {}

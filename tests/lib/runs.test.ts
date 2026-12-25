@@ -397,6 +397,26 @@ describe('waitForRunners', () => {
 		});
 	});
 
+	it('runs a page once more in a new runner page, in any browser, when its sketch module did not arrive', () => {
+		const url = 'https://bs-local.com:7174/__null3d/load/cold/k/assets/demo/sketch-BGh1mHOA.js';
+		const hint =
+			"Pass the sketch as new URL('./sketch.ts', import.meta.url), so that the bundler ships the module and the engine finds it.";
+		// The cloud iPhone 17 failed two visits so in run 20261224-054633-calibration-visits.
+		const safari = `E1410: the sketch module ${url} did not load: Importing a module script failed. ${hint}`;
+		const firefox = `E1410: the sketch module ${url} did not load: error loading dynamically imported module: ${url}. ${hint}`;
+		const chrome = `E1410: the sketch module ${url} did not load: Failed to fetch dynamically imported module: ${url}. ${hint}`;
+		for (const browser of ['Firefox', 'Chrome', 'Safari'])
+			for (const problem of [safari, firefox, chrome])
+				expect(rerunsInNewTab(browser, ['another problem', problem])).toBe(true);
+		// A sketch module whose own code threw would throw again in a new runner page.
+		expect(
+			rerunsInNewTab('Chrome', [
+				`E1410: the sketch module ${url} did not load: TypeError: setup is not a function. ${hint}`,
+			]),
+		).toBe(false);
+		expect(unloadedModule([safari])).toEqual({ url });
+	});
+
 	it('runs a page once more in a new runner page on iOS, whatever the browser is called', () => {
 		// Chromium on iOS names itself Chrome, but its memory is WebKit's.
 		const iphone = {
@@ -921,28 +941,35 @@ describe('the checks plan', () => {
 		};
 		expect(judge(quality.check, result('medium'), NONE_MISSING, context)).toEqual([]);
 		expect(notes).toEqual([
-			'quality preset medium on webgpu for a tablet (coarse pointer, smaller screen edge 834 px, no memory reading, 0 crashed starts); the preset check measured medium at 60 frames per second, against a target of 60; medium runs',
+			'quality preset medium on webgpu for a tablet (coarse pointer, smaller screen edge 834 px, no memory reading, 0 crashed starts); the calibration measured medium at 60 frames per second, against a target of 60; medium runs',
 		]);
 		expect(judge(quality.check, result('high'), NONE_MISSING, context)).toEqual([
 			'the engine chose the high preset, where the chooser gives medium',
 		]);
 
-		// The heavy scene's page: the check must lower the chosen preset.
+		// The heavy scene's page: the calibration must lower the chosen preset.
 		const heavy = overloadPlan().find((item) => item.id === 'preset-check');
-		if (!heavy) throw new Error('the plan lacks the preset check page');
+		if (!heavy) throw new Error('the plan lacks the calibration page');
 		expect(heavy.path).toBe('/tests/pages/quality.html?spheres=32768&check=fresh');
 		const lowered = result('medium', [round('medium', 20), round('low', 25)]);
 		expect(judge(heavy.check, lowered, NONE_MISSING, context)).toEqual([]);
 		expect(judge(heavy.check, result('medium'), NONE_MISSING, context)).toEqual([
-			'the check kept medium without trying a lighter preset',
+			'the calibration kept medium without trying a lighter preset',
 		]);
-		// A phone starts at Low, which the engine does not check.
+		// A phone starts at Low, where a calibration that misses twice stays.
 		const phone = {
-			...result('low'),
-			mode: { preset: 'low', presetCheck: null, crashedStarts: 0 },
+			...result('low', [round('low', 20), round('low', 21)]),
 			hints: { ...tablet, screenMinEdge: 412 },
 		};
 		expect(judge(heavy.check, phone, NONE_MISSING, context)).toEqual([]);
+		expect(
+			judge(
+				heavy.check,
+				{ ...phone, mode: { ...phone.mode, presetCheck: null } },
+				NONE_MISSING,
+				context,
+			),
+		).toEqual(['the engine did not calibrate the preset it chose']);
 	});
 
 	it("checks the stats overlay and the sketch's frame figures on both GPU paths", () => {

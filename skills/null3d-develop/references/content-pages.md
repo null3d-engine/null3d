@@ -26,7 +26,7 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 2. The stills: one for each scroll stop, in each color mode and each screen shape, with the live view's framing.
 3. The head script: the checks that give the static page before the first paint.
 4. The start: the engine starts once the first still has loaded. A `try` around `createEngine`, and `engine.onStop`, keep the scroll story with the stills.
-5. The reveal: the canvas replaces the stills once `engine.settled` resolves, and once a weak device passes the speed check.
+5. The reveal: the canvas replaces the stills once `engine.settled` and `engine.presetChecked` resolve, and once a weak device passes the speed check.
 6. The scene itself: the first view in the setup, the rest in later stages that the sketch names with `ctx.engine.settleAfter` (`references/performance.md`, section 11).
 7. Pausing: off screen, under reduced motion, and a pause button for motion that lasts longer than five seconds.
 8. Second visits: HTTP caching, `assets.cache` for generated data (`references/performance.md`, section 12), `detach` and `attach` in single-page apps.
@@ -47,6 +47,48 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 - Keep the still at `opacity: 0` until the page's own code runs and the picture has loaded. A Galaxy S24 (Exynos 2400, Xclipse 940, WebGL2) showed the cost on a repeat visit. A cached still drawn while the browser still read the page delayed `DOMContentLoaded` by 1.2 to 2.5 s. The engine's start came as much later.
 - The static page (`scene-off`) is exempt from that rule. A timer in the head script shows the still after a few seconds, in case the page's code never downloads.
 - Light words that stand over the scene keep the page's own ink until a still or the canvas stands behind them.
+- Leave the preset to the engine: the first visit calibrates it, for 6 s at most once the scene has settled. Pass `calibrationScreen: false` to `createEngine`, because the still covers the canvas meanwhile. `engine.firstFrame` resolves before the calibration, so keep the still until `Promise.all([engine.settled, engine.presetChecked])` resolves. Otherwise the visitor sees the presets change.
+- Show a small progress indicator in a corner of the scene's place, never over the text: one step for each start stage that `onProgress` reports, the `calibration` stage among them, moving forward only. A dotted outline pulses where the next step goes, so a long stage never reads as a hang. Show it only after about 0.5 s, so a quick start never flashes it, and remove it when the canvas fades in or the page gives up. `guides/content-pages` has a minimal one in code and CSS.
+- Any failure keeps the stills: a start that throws, `engine.onStop`, a rejected `engine.settled`, or a time limit of the page's own.
+
+```ts
+// page.ts: the outline of a background scene's start
+const steps: StartupStage[] = ['core', 'sketch', 'texture-upload', 'pipelines', 'first-frame', 'calibration'];
+const dots = steps.map(() => indicator.appendChild(document.createElement('i')));
+const reach = (count: number) =>
+  dots.forEach((dot, i) => { dot.classList.toggle('done', i < count); dot.classList.toggle('next', i === count); });
+let reached = 0;
+reach(0);
+const showing = setTimeout(() => indicator.classList.add('shown'), 500);
+try {
+  const engine = await createEngine({
+    canvas,
+    sketch,
+    calibrationScreen: false, // the still covers the canvas
+    onProgress: (stage) => {
+      const k = steps.indexOf(stage);
+      if (k > reached) reach((reached = k)); // forward only; a stage that never reports is passed over
+    },
+  });
+  engine.onStop(() => keepStills()); // any later failure keeps the stills
+  await Promise.all([engine.settled, engine.presetChecked]); // firstFrame comes before the calibration
+  root.classList.add('ready'); // CSS crossfades the canvas in over the still
+} catch {
+  keepStills();
+} finally {
+  clearTimeout(showing);
+  indicator.remove();
+}
+```
+
+```css
+.indicator { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.4s; }
+.indicator.shown { opacity: 1; }
+.indicator i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.25; }
+.indicator i.done { background: currentColor; opacity: 1; }
+.indicator i.next { border-style: dotted; opacity: 1; animation: next-step 0.9s ease-in-out infinite alternate; }
+@keyframes next-step { to { opacity: 0.3; } }
+```
 - Load third-party scripts, such as analytics, with `async`, never `defer`. Module scripts run in order with deferred scripts, so a deferred script placed before the page's code holds it back until it arrives. Every deferred script also delays `DOMContentLoaded`. A slow analytics server held the page's code back by over a second, and a server that hangs holds it until the request fails.
 - Start every value that the sketch eases, such as the hour of a day cycle, at the page's state. The first frame shows it.
 - A fill light that only a plain first view needs fades with that view. A directional light lights every view, and a device that skips the rich stage keeps it.
@@ -56,7 +98,7 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 
 ### Weak devices
 
-- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 or WebGPU's compatibility mode. Then `engine.capabilities.tier` is not `'webgpu'`. Judge it when the check starts: the preset check can lower the preset after the setup.
+- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 or WebGPU's compatibility mode. Then `engine.capabilities.tier` is not `'webgpu'`. Judge it once `engine.presetChecked` resolves: the calibration can change the preset after the setup.
 - On a weak device, the canvas waits for a speed check once `engine.settled` resolves. The sketch counts frames in `onUpdate` over about 4 seconds of the real clock (`performance.now()`). The sketch's step is capped at a quarter of a second, so a sum of steps overstates the rate. Under about 12 frames a second, the stills stay.
 - A `dt` of 0 marks a pause and starts the window again. A strong device shows the canvas without the check.
 - Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.

@@ -835,6 +835,11 @@ export class ProgramQueue {
 		this.running.push(p);
 	}
 
+	/** True when `test` holds for a program of the queue that waits or compiles. */
+	some(test: (p: Program) => boolean): boolean {
+		return this.wanted.some(test) || this.waiting.some(test) || this.running.some(test);
+	}
+
 	/** True while a program of the queue waits or compiles. */
 	has(p: Program): boolean {
 		return p.waiting === true || this.running.includes(p);

@@ -101,7 +101,7 @@ const POLL_MS = 250;
 /**
  * The longest the tool waits for the page's network to settle after the last mark and the page's
  * own facts: no request running, and none started for the quiet time. A lazy request can start
- * after the last mark, such as the preset check's module during play, so the wait follows it to its
+ * after the last mark, such as the calibration's module during play, so the wait follows it to its
  * answer rather than reading the log mid-flight. A network that has not settled by this limit fails
  * the run, naming the request that stayed running.
  */
@@ -453,7 +453,7 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 			await sleep(POLL_MS);
 		}
 		// The page's own facts take a moment to read on a slow device, and a lazy request can start
-		// during that read, such as the preset check's module during play. Read them first, then wait
+		// during that read, such as the calibration's module during play. Read them first, then wait
 		// until the network settles: nothing running and no request started for the quiet time. The
 		// wait follows a late request to its answer, and its limit fails the run rather than reading
 		// the request mid-flight.

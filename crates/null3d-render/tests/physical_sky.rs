@@ -2,7 +2,9 @@
 //! they hold changes; the background draws once every table holds the frame's sky; a scene
 //! without it records nothing of it; the aerial perspective's values reach the frame's block; and
 //! with the quality setting off, the analytic sky stands in. Settled volumetric clouds march
-//! again when the camera's height gives the tables a new height. Checked through the mock backend,
+//! again when the camera's height gives the tables a new height. The tables and the cloud noise go
+//! once their tiers stop drawing, and nothing keeps them or a sky map's fill reads them, and come
+//! back with them. Checked through the mock backend,
 //! which rejects what a real GPU would, and by decoding the lists the builders record.
 
 mod common;
@@ -455,6 +457,214 @@ fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgpu() {
 #[test]
 fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgl2() {
     a_camera_that_rises_under_settled_clouds_marches_them_again(World::build(
+        CpuCulledRenderer::new(CpuCulledConfig {
+            canvas: HDR,
+            ..CpuCulledConfig::default()
+        }),
+    ));
+}
+
+/// The ids of the textures that a frame's list makes: the physical sky's four tables, then the
+/// cloud tier's noise field.
+fn sky_textures(commands: &[(Op, Vec<u32>)]) -> (Vec<u32>, Vec<u32>) {
+    let made = |keep: &dyn Fn(&[u32]) -> bool| {
+        commands
+            .iter()
+            .filter(|(op, o)| *op == Op::CreateTexture && keep(o))
+            .map(|(_, o)| o[0])
+            .collect::<Vec<_>>()
+    };
+    let tables = made(&|o| {
+        o[4] == format::RGBA16_FLOAT
+            && o[3] == 1
+            && [(256, 64), (32, 32), (256, 128), (512, 256)].contains(&(o[1], o[2]))
+    });
+    let noise = made(&|o| (o[1], o[2], o[3]) == (64, 64, 64));
+    (tables, noise)
+}
+
+/// The ids of the textures that a frame's list destroys.
+fn destroyed(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    commands
+        .iter()
+        .filter(|(op, _)| *op == Op::DestroyTexture)
+        .map(|(_, o)| o[0])
+        .collect()
+}
+
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept<B: FrameBuilder>(
+    mut world: World<B>,
+) {
+    let mut mock = MockBackend::default();
+    let atmosphere = Atmosphere {
+        cloud_coverage: 0.4,
+        ..Atmosphere::default()
+    };
+    let on = |world: &mut World<B>| {
+        let settings = world.renderer.settings_mut();
+        settings.set_physical_sky(true);
+        settings.set_cloud_steps(16);
+        settings.set_background_source(physical(atmosphere));
+    };
+    on(&mut world);
+    let mut commands = world.step(&mut mock, true);
+    commands.extend(world.step(&mut mock, false));
+    let (tables, noise) = sky_textures(&commands);
+    assert_eq!(
+        (tables.len(), noise.len()),
+        (4, 1),
+        "the tiers make their tables and their noise"
+    );
+
+    // A lighter preset draws the analytic sky and the flat layer. While a calibration keeps the
+    // tiers, their textures stay for its switch.
+    let settings = world.renderer.settings_mut();
+    settings.set_keep_sky_tiers(true);
+    settings.set_physical_sky(false);
+    settings.set_cloud_steps(0);
+    settings.set_background_source(physical(atmosphere));
+    for _ in 0..2 {
+        let gone = destroyed(&world.step(&mut mock, false));
+        for id in tables.iter().chain(&noise) {
+            assert!(!gone.contains(id), "kept texture {id} stays: {gone:?}");
+        }
+    }
+
+    // Once nothing keeps them, the next frame frees both tiers' textures.
+    world.renderer.settings_mut().set_keep_sky_tiers(false);
+    let gone = destroyed(&world.step(&mut mock, false));
+    for id in tables.iter().chain(&noise) {
+        assert!(gone.contains(id), "texture {id} goes: {gone:?}");
+    }
+    assert!(destroyed(&world.step(&mut mock, false)).is_empty());
+
+    // The heavier preset again makes both, draws every table and marches the clouds, with the
+    // mock backend accepting every group that reads them.
+    on(&mut world);
+    let mut commands = Vec::new();
+    for _ in 0..4 {
+        commands.extend(world.step(&mut mock, false));
+    }
+    let (again, noise_again) = sky_textures(&commands);
+    assert_eq!((again.len(), noise_again.len()), (4, 1));
+    let table_pipeline = commands
+        .windows(2)
+        .find_map(|w| {
+            (w[0].0 == Op::BeginRenderPass && w[0].1[0] == again[0] && w[1].0 == Op::SetPipeline)
+                .then_some(w[1].1[0])
+        })
+        .expect("the transmittance table draws again");
+    assert_eq!(steps(&commands, table_pipeline)[..3], [0, 1, 2]);
+}
+
+/// The width, levels and stages of a sky map that the tests fill: one stage a frame once filled.
+const MAP_SIZE: u32 = 16;
+const MAP_LEVELS: u32 = 4;
+const MAP_STAGES: u32 = 9;
+
+fn the_tables_stay_while_a_sky_map_fill_reads_the_panorama<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    let at = |degrees: f32| Atmosphere {
+        sun_position: [0.0, degrees.to_radians().sin(), degrees.to_radians().cos()],
+        ..Atmosphere::default()
+    };
+    world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    settings.set_physical_sky(true);
+    settings.set_background_source(physical(at(45.0)));
+    let cube = settings
+        .textures_mut()
+        .create_cube(MAP_SIZE, MAP_LEVELS, format::RGB9E5_UFLOAT)
+        .unwrap();
+    let generator = settings.textures_mut().set_generated(cube).unwrap();
+    settings
+        .sky_maps_mut()
+        .add(cube, MAP_STAGES, MAP_STAGES - 3);
+    let taken = world.frame - 1;
+    mock.provide_generator(generator);
+    world
+        .renderer
+        .settings_mut()
+        .textures_mut()
+        .sync(generator, taken);
+    let mut tables = Vec::new();
+    for _ in 0..4 {
+        tables.extend(sky_textures(&world.step(&mut mock, false)).0);
+    }
+    assert_eq!(tables.len(), 4, "the tables are made");
+
+    // A sun that moves starts a refresh of the map, one stage a frame, each naming the panorama.
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(at(50.0)));
+    let named = |commands: &[(Op, Vec<u32>)]| {
+        commands
+            .iter()
+            .filter(|(op, o)| *op == Op::SkyMapStep && o[3] != 0)
+            .count()
+    };
+    let mut stages = 0;
+    for _ in 0..3 {
+        stages += named(&world.step(&mut mock, false));
+    }
+    assert!(stages > 0, "the refresh has begun");
+
+    // A lighter preset draws the analytic sky while the refresh runs: the tables stay until its
+    // stages end, which the mock backend would refuse to replay without them, and go after.
+    world.renderer.settings_mut().set_physical_sky(false);
+    let mut gone = Vec::new();
+    for _ in 0..MAP_STAGES + 4 {
+        let commands = world.step(&mut mock, false);
+        if named(&commands) > 0 {
+            assert!(
+                gone.is_empty(),
+                "no table goes while a stage reads the panorama"
+            );
+        }
+        gone.extend(destroyed(&commands));
+    }
+    for id in &tables {
+        assert!(
+            gone.contains(id),
+            "table {id} goes once the refresh ends: {gone:?}"
+        );
+    }
+}
+
+#[test]
+fn the_tables_stay_while_a_sky_map_fill_reads_the_panorama_on_webgpu() {
+    the_tables_stay_while_a_sky_map_fill_reads_the_panorama(World::build(GpuDrivenRenderer::new(
+        RendererConfig {
+            canvas: HDR,
+            ..RendererConfig::default()
+        },
+    )));
+}
+
+#[test]
+fn the_tables_stay_while_a_sky_map_fill_reads_the_panorama_on_webgl2() {
+    the_tables_stay_while_a_sky_map_fill_reads_the_panorama(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig {
+            canvas: HDR,
+            ..CpuCulledConfig::default()
+        },
+    )));
+}
+
+#[test]
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept_on_webgpu() {
+    the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept(World::build(
+        GpuDrivenRenderer::new(RendererConfig {
+            canvas: HDR,
+            ..RendererConfig::default()
+        }),
+    ));
+}
+
+#[test]
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept_on_webgl2() {
+    the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept(World::build(
         CpuCulledRenderer::new(CpuCulledConfig {
             canvas: HDR,
             ..CpuCulledConfig::default()

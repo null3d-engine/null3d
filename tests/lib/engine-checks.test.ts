@@ -124,6 +124,26 @@ describe('the start stage checks of the engine page', () => {
 		).toEqual([]);
 	});
 
+	it('accepts a calibration between the core and the sketch, and nowhere else', () => {
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'pipelines',
+				'calibration',
+				'texture-decode',
+				'sketch',
+				'first-frame',
+			]),
+		).toEqual([]);
+		expect(
+			stageProblems(['core-download', 'core', 'sketch', 'calibration', 'first-frame']).length,
+		).toBe(1);
+		expect(
+			stageProblems(['calibration', 'core-download', 'core', 'sketch', 'first-frame']).length,
+		).toBe(1);
+	});
+
 	it('rejects a start stage that is missing, out of order or unknown', () => {
 		expect(stageProblems(['core-download', 'core', 'first-frame']).length).toBe(1);
 		expect(stageProblems(['core', 'core-download', 'sketch', 'first-frame']).length).toBe(1);

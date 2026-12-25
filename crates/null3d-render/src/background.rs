@@ -1004,6 +1004,12 @@ impl BackgroundPass {
         Ok(())
     }
 
+    /// Forgets the bind group of the analytic sky's clouds after the noise field that it reads was
+    /// released, so the next frame that draws the clouds makes it again with the next field.
+    pub(crate) fn forget_cloud_group(&mut self) {
+        self.cloud_group_made = false;
+    }
+
     /// Forgets the GPU's objects after the GPU was lost, so the next frame makes them again.
     pub(crate) fn reset_gpu(&mut self) {
         self.created = false;
