@@ -4843,6 +4843,16 @@ impl FrameBuilder for GpuDrivenRenderer {
     }
 
     fn skip(&mut self, frame: u32) -> bool {
+        for layout in [
+            &mut self.layout,
+            &mut self.casters,
+            &mut self.outlined,
+            &mut self.scattering,
+            &mut self.moving,
+            &mut self.tone,
+        ] {
+            layout.forget_rows();
+        }
         self.lists.skip(frame)
     }
 

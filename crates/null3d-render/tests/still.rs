@@ -8,6 +8,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::World;
+use null3d_core::scene::flags;
 use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{Op, format, permutation, template};
 use null3d_gpu::mock::MockBackend;
@@ -17,6 +18,7 @@ use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
+use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::still::MAX_SAMPLES;
 
 /// The seconds between frames.
@@ -454,26 +456,48 @@ fn a_still_view_rests_with_gpu_occlusion_culling_and_its_check() {
 
 /// The index list textures of WebGL2 get smaller some seconds after a view stops needing their room.
 /// That changes the frame's draw list, so a view that rests must leave it for a frame that draws.
+/// The camera looks at the rows and then away, alone or under a sun. A spot light keeps the tile that
+/// it drew once, so with a camera that never moves, its view stays out of the later frames.
 #[test]
 fn a_view_that_rests_keeps_resting_with_large_list_textures() {
     const ROWS: u32 = 60_000;
-    for shadows in [false, true] {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Light {
+        None,
+        Sun,
+        Spot,
+    }
+    for light in [Light::None, Light::Sun, Light::Spot] {
         let (_, mut world) = worlds(Antialias::None);
-        let batch = world
-            .batches
-            .create(ROWS, false, shadows, 1, 1, 0.9)
-            .unwrap();
+        let batch = world.batches.create(ROWS, false, false, 1, 1, 0.9).unwrap();
         let rows = world.batches.get_mut(batch).unwrap();
         rows.set_active_count(ROWS).unwrap();
-        if shadows {
-            world.add_sun(2);
+        rows.set_shadows(flags::CAST_SHADOWS);
+        match light {
+            Light::None => {}
+            Light::Sun => {
+                world.add_sun(2);
+            }
+            Light::Spot => {
+                world
+                    .renderer
+                    .settings_mut()
+                    .set_tile_settings(TileSettings {
+                        tiles: 12,
+                        size: 512,
+                        point_shadows: true,
+                    });
+                world.add_spot([0.0, 8.0, 0.0], 30.0);
+            }
         }
         let mut device = device();
         world.aim([0.0, 0.0, 20.0], 0.0, 0.0);
         for _ in 0..4 {
             step(&mut world, &mut device);
         }
-        world.aim([0.0, 0.0, 20.0], std::f32::consts::PI, 0.0);
+        if light != Light::Spot {
+            world.aim([0.0, 0.0, 20.0], std::f32::consts::PI, 0.0);
+        }
         rest(&mut world, &mut device);
         // Many times as long as a view remembers its longest list.
         holds(&mut world, &mut device, 1200);
