@@ -3,11 +3,13 @@
 // steps, which run at half the render size, see each as a texel or two that no texel beside it
 // continues. Nothing in the scene hides the sky, so the picture must stay even. ?ao turns the
 // occlusion on. ?tall makes a thick field of long blades, which the occlusion must still darken.
+// ?zoom looks through a long lens with a short reach of the occlusion, so few texels lie near a blade.
 // The blades draw no levels of detail, which would leave most of them out.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const TALL = params.has('tall');
+const ZOOM = params.has('zoom');
 
 /** The blades of one pad, the pad's half width, and each blade's half width and height, in meters. */
 const BLADES = 400;
@@ -20,11 +22,15 @@ const STEP = 0.6;
 
 export default defineSketch(({ scene, geometry, materials, post, quality }) => {
 	quality.set({ governor: false, aoScale: 0.5 });
-	post.set({ ao: params.has('ao') ? { radius: 0.7 } : false, bloom: false, vignette: false });
+	post.set({
+		ao: params.has('ao') ? { radius: ZOOM ? 0.25 : 0.7 } : false,
+		bloom: false,
+		vignette: false,
+	});
 	scene.setBackground('#8090a0');
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({
-			fov: 60,
+			fov: ZOOM ? 25 : 60,
 			near: 0.3,
 			far: 500,
 			position: [0, 1.7, 0],
