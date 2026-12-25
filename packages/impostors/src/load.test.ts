@@ -38,8 +38,8 @@ describe('loadImpostorAtlas', () => {
 		const { assets, loads } = fakeAssets(FILE);
 		const pine = await loadImpostorAtlas(assets, 'trees/pine-impostor.json');
 		expect(loads).toEqual([
-			{ url: 'trees/pine-impostor-color.png', options: { colorSpace: 'srgb', mipmaps: false } },
-			{ url: 'trees/pine-impostor-surface.png', options: { colorSpace: 'linear', mipmaps: false } },
+			{ url: 'trees/pine-impostor-color.png', options: { colorSpace: 'srgb', wrap: 'clamp' } },
+			{ url: 'trees/pine-impostor-surface.png', options: { colorSpace: 'linear', wrap: 'clamp' } },
 		]);
 		expect(pine.atlas).toEqual({ columns: 5, rows: 5 });
 		expect(pine.size).toEqual([2.4, 7.4]);

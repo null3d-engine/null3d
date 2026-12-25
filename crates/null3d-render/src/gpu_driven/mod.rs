@@ -3199,8 +3199,10 @@ impl GpuDrivenRenderer {
             opaque::record_bundle(list, view, casters, meshes, targets, kind, 0, &|_| false)?;
         }
         let changed = motion_on.then_some(self.motion.changed_matrices());
+        // The scene's layout holds no blended object, which can still cast and take an outline.
+        let others = [&self.casters, &self.outlined];
         self.layout
-            .upload_matrices(list, input, parity, upload_everything, changed)?;
+            .upload_matrices(list, input, parity, upload_everything, others, changed)?;
         self.layout
             .upload_row_values(list, input, parity, upload_everything || values_remade)?;
         self.layout.upload_object_ranges(list, arena)?;
@@ -4761,7 +4763,9 @@ impl FrameBuilder for GpuDrivenRenderer {
     fn pick_covers_scene(&self) -> bool {
         let lost = |id| self.pipelines.lacks(id);
         let drawn = |id| id != 0 && !lost(id);
-        self.layout.buckets.iter().all(|bucket| drawn(bucket.pick))
+        // A bucket without a pipeline holds surfaces that only cast shadows, which no query meets.
+        let picks = |bucket: &layout::Bucket| bucket.pipeline == 0 || drawn(bucket.pick);
+        self.layout.buckets.iter().all(picks)
             && !self.pick.resolve.is_some_and(|(id, _)| lost(id))
             && self.sorted.is_empty()
     }

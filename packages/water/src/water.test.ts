@@ -114,12 +114,30 @@ describe('the water’s waves', () => {
 		expect(two).toBeCloseTo(one * 2, 10);
 	});
 
-	it('reads the foam map’s second channel only where the map says that it holds solid foam', () => {
+	it('gives clear water none of the near foam’s relief, so its glints stay round', () => {
+		const surface = wgslFunction(read('water.wgsl'), 'surface');
+		// The lumps and the bubbles' walls tilt the surface by the share that the foam covers there.
+		const near = surface.slice(surface.indexOf('foamTilt += held('));
+		const relief = near.slice(0, near.indexOf(';'));
+		for (const part of [
+			'strands.yz',
+			'near.lumpSlope',
+			'near.wideSlope',
+			'near.smallSlope',
+			'near.fineSlope',
+		])
+			expect(relief).toContain(part);
+		expect(relief).toMatch(/\) \* \(close \* covered\), [\d.]+\)$/);
+	});
+
+	it('reads the foam map’s other channels only where the map says that they hold white water', () => {
 		// A gray picture carries the same value in each channel, so its green must not close the foam.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
-		const [before, after] = surface.split('if material.foamSolid > 0.0 && ');
-		expect(before).not.toContain('marks.g');
-		expect(after).toContain('marks.g');
+		const [before, after] = surface.split('if material.foamSolid > 0.0 {');
+		expect(before).not.toMatch(/marks\.[gb]/);
+		// The default share needs a current, and a share that the page gives does not.
+		expect(after).toContain('comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));');
+		expect(after).toMatch(/let runs = smoothstep\([^)]*current\.z \* share\);/);
 		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
 	});
 
@@ -413,8 +431,8 @@ describe('the water’s color along a low view', () => {
 			wgslFunction(read('water.wgsl'), 'surface')
 				.split('\n')
 				.find((line) => line.startsWith('let colored =')) ?? '';
-		// The depth is that of the place the bent view shows, and the way there is never shorter.
-		expect(way).toContain('mix(shown, max(gap, shown),');
+		// Both the depth and the way belong to the place that the bent view shows.
+		expect(way).toContain('mix(shown, shown / max(fall, 1e-3),');
 		expect(way).toContain('material.viewPath');
 	});
 });
