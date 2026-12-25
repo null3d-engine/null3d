@@ -806,6 +806,8 @@ export class SketchRunner {
 
 	/** True once a development build has named the lighting that the scene never used. */
 	private namedUnusedLighting = false;
+	/** True when the page gives `createEngine` a `leaveOut` list, which may be empty. */
+	private listsLighting = false;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
 	/** When the scene last became quiet, in the frames' own time, or -1 while work runs. */
@@ -1210,7 +1212,8 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
-		this.core.leftOut = device.leaveOut;
+		this.core.leftOut = device.leaveOut ?? [];
+		this.listsLighting = device.leaveOut !== undefined;
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
@@ -2272,10 +2275,11 @@ export class SketchRunner {
 
 	/**
 	 * Names, once the scene first settles, the kinds of lighting that it has not used, which
-	 * `createEngine`'s `leaveOut` could name so that the materials' shaders compile sooner.
+	 * `createEngine`'s `leaveOut` could name so that the materials' shaders compile sooner. Only a
+	 * page that gives a list, even an empty one, hears it, and only when the list could name more.
 	 */
 	private nameUnusedLighting(): void {
-		if (this.namedUnusedLighting) return;
+		if (this.namedUnusedLighting || !this.listsLighting) return;
 		this.namedUnusedLighting = true;
 		const { usedLighting, leftOut } = this.core;
 		const unused = LEFT_OUT_PARTS.filter(

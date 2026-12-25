@@ -1,4 +1,11 @@
-import { expect, type Page, type Response, type Route, test } from '@playwright/test';
+import {
+	type ConsoleMessage,
+	expect,
+	type Page,
+	type Response,
+	type Route,
+	test,
+} from '@playwright/test';
 import {
 	SHADER_FEATURES,
 	type ShaderFeature,
@@ -924,6 +931,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
  * surfaces catch no shadows of their own and that holds only a sun leaves out.
  */
 const ALL_BUT_CATCHER = LEFT_OUT_PARTS.filter((part) => part !== 'shadow_catcher');
+/** How long the lit water page may take to build every pipeline and give its result. */
+const PAGE_WAIT_MS = 180_000;
 
 // Apple's shader compiler once failed on a lit water build that held two copies of the sun's
 // shadow filter, for a shadow catcher and for a lit surface, with the surrounding light a constant,
@@ -932,6 +941,9 @@ const ALL_BUT_CATCHER = LEFT_OUT_PARTS.filter((part) => part !== 'shadow_catcher
 // page's GPU with the widest list that keeps the catcher, so a build that its compiler refuses fails
 // here.
 test('lit water builds with every light but the sun left out, on webgpu', async ({ page }) => {
+	// A software GPU builds the water's pipelines in minutes, and the project's own minute would
+	// stop the test before the page's wait ran out, so the test sets a limit that contains it.
+	test.setTimeout(PAGE_WAIT_MS + 60_000);
 	await page.addInitScript(() => {
 		type Device = {
 			addEventListener(
@@ -967,10 +979,40 @@ test('lit water builds with every light but the sun left out, on webgpu', async 
 		tier: string;
 		failures: string[];
 		errors: string[];
-	}>(page, 180_000);
+	}>(page, PAGE_WAIT_MS);
 	expect(result.error).toBeUndefined();
 	expect(result.tier).toBe('webgpu');
 	expect(result.failures).toEqual([]);
 	expect(result.errors).toEqual([]);
 	expect(unbuilt).toEqual([]);
+});
+
+// Once the scene settles, a development build names the kinds of lighting that the scene has not
+// used and the list does not name, for a page that gives a list. A page without one hears nothing.
+test('a development build names unused lighting only to a page that gives a list', async ({
+	page,
+}, testInfo) => {
+	test.skip(testInfo.project.name === 'production build', 'a production build names nothing');
+	// A worker's console line can reach the page's console too, so the notes count once each.
+	const notes = new Set<string>();
+	const hear = (message: ConsoleMessage) => {
+		if (message.text().includes('lighting. If it never will')) notes.add(message.text());
+	};
+	page.on('console', hear);
+	page.on('worker', (worker) => worker.on('console', hear));
+	const heard = async (switches: string) => {
+		notes.clear();
+		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&render=main${switches}`);
+		const result = await pageResult<{ error?: string }>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		return [...notes];
+	};
+	expect(await heard('')).toEqual([]);
+	const listed = await heard('&leave-out=area_lights');
+	expect(listed).toHaveLength(1);
+	expect(listed[0]).toContain("'local_lights'");
+	expect(listed[0]).not.toContain("'area_lights'");
+	const empty = await heard('&leave-out=');
+	expect(empty).toHaveLength(1);
+	expect(empty[0]).toContain("'area_lights'");
 });

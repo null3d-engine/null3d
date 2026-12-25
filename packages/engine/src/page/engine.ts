@@ -642,8 +642,9 @@ export interface EngineOptions {
 	 * shader builds again while the scene plays. The preset then draws no contact shadows and no
 	 * bounce light of its own when it lists `'screen_light'`. Development builds throw E1449 where
 	 * the sketch uses lighting that this list names, and other builds report E1449 once as a
-	 * console error and draw without it. Once the scene first settles, a development build names
-	 * in the console the kinds that the scene has not used. The default leaves nothing out.
+	 * console error and draw without it. For a page that gives a list, even an empty one, a
+	 * development build names in the console, once the scene first settles, the kinds that the
+	 * scene has not used and the list does not name. The default leaves nothing out.
 	 */
 	leaveOut?: readonly LeftOutPart[];
 	/**

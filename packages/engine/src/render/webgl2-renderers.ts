@@ -194,7 +194,7 @@ class WebGL2SceneRenderer implements Renderer {
 			device.transparent,
 			device.multiDraw,
 		);
-		leaveOutOf(gl, device.leaveOut);
+		leaveOutOf(gl, device.leaveOut ?? []);
 		this.slots = new Int32Array(control);
 		this.backend.moreShaders = shaders;
 		this.backend.programTimes = programTimes;

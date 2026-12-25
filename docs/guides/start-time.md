@@ -452,7 +452,7 @@ const engine = await createEngine({
 | `'shadow_catcher'` | The shadow catcher material |
 
 - A scene that uses none of the kinds it names draws the same picture. The quality preset's own contact shadows and bounce light turn off with `'screen_light'`, so compare the picture at each preset.
-- Once the scene first settles, a development build names in the console the kinds that the scene has not used. Name only those that no part of the app turns on later.
+- Give `leaveOut: []` to find the kinds. Once the scene first settles, a development build names in the console the kinds that the scene has not used and the list does not name. A page without the option hears nothing. Name only the kinds that no part of the app turns on later.
 - A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build reports E1449 once in the console and draws without that light.
 - The list holds for the engine's whole life, on WebGPU and WebGL2, so no shader builds again while the scene plays.
 
