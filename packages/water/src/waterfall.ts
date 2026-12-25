@@ -191,7 +191,7 @@ export interface Waterfall {
 	 * Sets the spray and the mist, as a factor of the fall's own, from 0 to 3. A storm raises it.
 	 */
 	setSpray(amount: number): void;
-	/** Removes the sheet, its material and its particles. */
+	/** Removes the sheet with its mesh, its material and its particles. */
 	destroy(): void;
 }
 
@@ -369,8 +369,9 @@ export async function createWaterfall(
 			speed,
 		},
 	});
+	const surface = geometry.fromArrays(fallSheet(sheet));
 	const mesh = scene.createMesh({
-		mesh: geometry.fromArrays(fallSheet(sheet)),
+		mesh: surface,
 		material,
 		receiveShadows: true,
 		...(options.layers !== undefined && { layers: options.layers }),
@@ -524,6 +525,7 @@ export async function createWaterfall(
 			for (let k = 0; k < emitters.length; k++) (emitters[k] as Emitter).system.destroy();
 			emitters.length = 0;
 			mesh.destroy();
+			surface.destroy();
 			material.destroy();
 		},
 	};
