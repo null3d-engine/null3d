@@ -45,6 +45,9 @@ const HEIGHT_STEP = 0.15;
 const BREAKERS = 38;
 const BREAKER_ACROSS = 8;
 const BREAKER_LIP = 0.78;
+/** How far a crest's ends lead its middle, and how far its middle bows, as shares of its length. */
+const CREST_SLANT = 0.13;
+const CREST_BOW = 0.09;
 /** The shore foam's steps along the bay, and its lines of vertices across. */
 const FOAM_STEPS = 320;
 const FOAM_ACROSS = 20;
@@ -157,17 +160,18 @@ function breakers(ocean: Ocean): Breakers {
 		const duty = 0.65 + next() * 0.25;
 		const phase = next();
 		const start = next() * (1 - duty);
-		const lead = -9 + next() * 18;
-		const bow = -5 + next() * 10;
-		const width = 5 + next() * 9;
+		const [askew, bowed] = [next() * 2 - 1, next() * 2 - 1];
+		const width = 2.5 + next() * 3.5;
 		const lift = 0.1 + next() * 0.18;
-		const strength = 0.7 + next() * 0.3;
+		const strength = 0.45 + next() * 0.4;
 		const seed = next() * 40;
 		// A crest keeps inside the sand's bearings, and alternate crests lean opposite ways, so
 		// neighbouring lines cross rather than run parallel.
 		const room = Math.min(place, 1 - place) * 2 * arc + 12;
 		const length = Math.min(reach, room);
 		const lean = c % 2 === 0 ? 1 : -1;
+		// The waves turn toward the shore as the water gets shallow, so a crest never stands across it.
+		const [lead, bow] = [askew * CREST_SLANT * length, bowed * CREST_BOW * length];
 		const sweep = (lean * length) / (BAY.radius - 40);
 		const count = Math.max(4, Math.round(length / 2.5));
 		const angle = BAY.from + BAY.sweep * place - sweep * 0.5;
@@ -227,13 +231,14 @@ function breakers(ocean: Ocean): Breakers {
 				// wander and the noise tear the line into white patches.
 				const skew = crest.lead * (2 * u - 1) + crest.bow * Math.sin(u * Math.PI);
 				const wander = 3.5 * noise.fbm2(a * 7 + crest.seed, q * 5 + t * 0.04, 2);
-				const patches = smoothstep01(noise.fbm2(a * 22 + crest.seed * 3, t * 0.09, 2), -0.4, 0.15);
+				const patches = smoothstep01(noise.fbm2(a * 22 + crest.seed * 3, t * 0.09, 2), -0.12, 0.3);
 				const centre = r0 - skew - wander;
 				const at = crest.first + k * (BREAKER_ACROSS + 1);
 				if (resample)
 					heights[crest.heights + k] = ocean.heightAt(BAY.x + cx * centre, BAY.z + cz * centre);
 				const water = heights[crest.heights + k] as number;
-				const across = crest.width * lump;
+				// The crest is thickest near its middle and runs out to a thread at both ends.
+				const across = crest.width * lump * (0.3 + 0.7 * ends);
 				for (let w = 0; w <= BREAKER_ACROSS; w++) {
 					const f = w / BREAKER_ACROSS;
 					// White water runs from the raised lip back over the seaward face, and a thin surge
@@ -246,7 +251,7 @@ function breakers(ocean: Ocean): Breakers {
 					positions[vertex] = BAY.x + cx * rr;
 					positions[vertex + 1] = water + 0.06 + profile * crest.lift * fade;
 					positions[vertex + 2] = BAY.z + cz * rr;
-					const alpha = ends * fade * crest.strength * profile * (0.75 + 0.25 * patches);
+					const alpha = ends * fade * crest.strength * profile * (0.12 + 0.88 * patches);
 					colors[(at + w) * 4] = 1;
 					colors[(at + w) * 4 + 1] = 1;
 					colors[(at + w) * 4 + 2] = 1;

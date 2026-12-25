@@ -159,7 +159,7 @@ var groundTints: texture_2d<f32>;
 var groundColors: texture_2d_array<f32>;
 
 /// The meters that one repeat of each of the ground's layers covers.
-const GROUND_TILES: vec4f = vec4f(3.0, 3.5, 8.0, 5.6);
+const GROUND_TILES: vec4f = vec4f(3.0, 3.5, 5.5, 5.6);
 
 fn is(kind: u32) -> bool {
     return (u32(material.kinds + 0.5) & kind) != 0u;
@@ -172,6 +172,7 @@ fn boards() -> f32 {
 
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
 const RUBBLE: i32 = 1;
+const PLASTER: i32 = 0;
 const RUBBLE_REPEATS: f32 = 0.5;
 /// How rough its stones are, and how far its joints lie under them, in meters.
 const RUBBLE_ROUGH: f32 = 0.86;
@@ -184,12 +185,6 @@ const ROAD_DUST: vec3f = vec3f(0.23, 0.195, 0.145);
 /// The warm limestone that the bare rubble is made of.
 const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
 
-/// How near two places lie that tell which way the plaster's edge faces, in meters.
-const LIP_STEP: f32 = 0.004;
-/// How wide the lip is, in meters.
-const LIP_WIDE: f32 = 0.018;
-/// How far past the lip a hole must still be open, in meters.
-const LIP_AHEAD: f32 = 0.02;
 /// The share of a board's width between its gaps, and the number of a board with little damage.
 const PLANK_SHARE: f32 = 0.7;
 const PLANK_CLEAN: f32 = 10.0;
@@ -204,15 +199,77 @@ fn plasterGone(p: vec3f, height: f32) -> f32 {
         - 0.14 * smoothstep(1.8, 3.2, height) + 0.22 * (1.0 - smoothstep(0.0, 1.6, height));
 }
 
+/// How broad the pieces are in which plaster breaks, in meters.
+const CHIP: f32 = 0.06;
+
+/// The middle of the piece of plaster that grows from a cell, in cells.
+fn chipMiddle(cell: vec2f) -> vec2f {
+    return cell + 0.12 + 0.76 * vec2f(random2(cell + 0.5), random2(cell.yx + 23.5));
+}
+
+/// Whether a piece of plaster is gone, above 0, or still holds: all of it by the height at its middle.
+fn chipGone(p: vec3f, u: vec2f, along: vec3f, height: f32, holds: f32, cell: vec2f) -> f32 {
+    let away = chipMiddle(cell) * CHIP - u;
+    let there = plasterGone(p + along * away.x + vec3f(0.0, away.y, 0.0), height + away.y);
+    return there - holds + 0.05 * (random2(cell + 71.5) - 0.5);
+}
+
+/// The broken plaster at a place of a wall. x is how far the edge of the hole is, in meters, above 0
+/// inside it. y is how far the next crack between two pieces that hold is, and zw the way to the hole.
+fn plasterChip(p: vec3f, u: vec2f, along: vec3f, height: f32, holds: f32) -> vec4f {
+    // The pieces' straight sides are a little rough.
+    let w = u / CHIP + 0.1 * (vec2f(value2(u * 60.0), value2(u * 60.0 + 9.0)) - 0.5);
+    let home = floor(w);
+    var mine = home;
+    var least = 1e3;
+    for (var k = 0; k < 9; k++) {
+        let cell = home + vec2f(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+        let off = chipMiddle(cell) - w;
+        let far = dot(off, off);
+        if (far < least) {
+            least = far;
+            mine = cell;
+        }
+    }
+    let middle = chipMiddle(mine);
+    let lost = chipGone(p, u, along, height, holds, mine) > 0.0;
+    var edge = 1.0;
+    var crack = 1.0;
+    var way = vec2f(0.0);
+    for (var k = 0; k < 25; k++) {
+        let cell = mine + vec2f(f32(k % 5) - 2.0, f32(k / 5) - 2.0);
+        if (k == 12) {
+            continue;
+        }
+        let other = chipMiddle(cell);
+        let toward = normalize(other - middle);
+        let border = dot(0.5 * (other + middle) - w, toward);
+        if (border >= max(edge, crack) || border > 0.7) {
+            continue;
+        }
+        if ((chipGone(p, u, along, height, holds, cell) > 0.0) != lost) {
+            if (border < edge) {
+                edge = border;
+                way = toward;
+            }
+        } else if (random2(cell + mine) > 0.45) {
+            crack = min(crack, border);
+        }
+    }
+    return vec4f(select(-edge, edge, lost) * CHIP, crack * CHIP, way);
+}
+
 /// How many times longer than high a cut block is.
 const BLOCK_LONG: f32 = 1.7;
 
 /// How near two places lie that tell which way a stone's grain leans, in meters.
-const GRAIN_STEP: f32 = 0.004;
+const GRAIN_STEP: f32 = 0.0022;
 
 /// The height of a cut stone's face: the dents of the mason's tool, and fine pores.
 fn stoneGrain(p: vec3f) -> f32 {
-    return 0.45 * value3(p * 31.0) + 0.35 * value3(p.zxy * 83.0) + 0.2 * value3(p.yzx * 11.0);
+    // The pores are flat, as the beds in which the stone grew are.
+    let q = p * vec3f(1.0, 1.7, 1.0);
+    return 0.45 * value3(q * 64.0) + 0.35 * value3(q.zxy * 150.0) + 0.2 * value3(q.yzx * 23.0);
 }
 
 /// The stone that lies over a place of a bed of gravel, in steps of one stone: the way from its
@@ -347,7 +404,11 @@ fn surface(input: SurfaceInput) -> Surface {
         rough = mix(rough, textureSampleGrad(scanRough, scanRoughSampler, next, layer, dx, dy).ga, change);
     }
     rough = coarseness(layer, rough);
-    let share = texel.rgb / material.mean;
+    var share = texel.rgb / material.mean;
+    if (layer == PLASTER) {
+        // The scan's grains are pink and brown, which reads as noise on a painted wall.
+        share = mix(vec3f(1.0), share, 0.3);
+    }
     var color = tone * mix(vec3f(dot(share, vec3f(0.3, 0.59, 0.11))), share, material.hue);
     var roughness = s.roughness * rough.x;
     var occlusion = rough.y;
@@ -366,9 +427,13 @@ fn surface(input: SurfaceInput) -> Surface {
         let inside = input.uv.x - (bite - 0.12) * material.crumble;
         let grain = 0.6 * value2(ground * 31.0) + 0.4 * value2(ground * 83.0);
         s.alpha = clamp(0.5 + (inside - material.loose * (grain - 0.25)) * 28.0, 0.0, 1.0);
-        let grit = (1.0 - smoothstep(0.0, 0.75, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
+        let grit = (1.0 - smoothstep(0.0, 1.1, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
         if (!is(DUST_FREE)) {
-            color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit);
+            // Tires leave their rubber in two bands of each lane, which wander a little and wear off in places.
+            let lane = input.uv.x + 0.3 * (value2(ground * 0.3) - 0.5);
+            let worn = exp(-pow((lane - 0.8) / 0.3, 2.0)) + exp(-pow((lane - 2.25) / 0.3, 2.0));
+            color *= 1.0 - 0.36 * worn * (0.4 + 0.6 * value2(ground * 0.8 + 13.0));
+            color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.85 * grit);
         }
         if (material.stones > 0.0) {
             // The gravel thins out over its edge: the bed ends first, in a ragged line, and past it
@@ -433,30 +498,36 @@ fn surface(input: SurfaceInput) -> Surface {
         if (material.bare > 0.0) {
             gone = plasterGone(p, height) - (1.0 - material.bare);
         }
-        if (gone > -0.03) {
-            let uv = vec2f(side, -p.y) * RUBBLE_REPEATS;
-            let step1 = dx / material.repeats * RUBBLE_REPEATS;
-            let step2 = dy / material.repeats * RUBBLE_REPEATS;
-            let stone = textureSampleGrad(scanColor, scanColorSampler, uv, RUBBLE, step1, step2);
-            let cut = textureSampleGrad(scanNormal, scanNormalSampler, uv, RUBBLE, step1, step2).ga;
-            let coarse = coarseness(RUBBLE, textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga);
-            let open = smoothstep(0.0, 0.004, gone);
-            color = mix(color, BARE_STONE * stone.rgb / RUBBLE_MEAN, open);
-            roughness = mix(roughness, coarse.x, open);
-            // The plaster's broken edge is a thin pale lip of one width, so how fast the plaster comes
-            // off there tells how far the hole is. The stone behind it lies in a narrow shade.
-            let here = gone + 1.0 - material.bare;
-            let steep = (vec2f(plasterGone(p + right * LIP_STEP, height), plasterGone(p + top * LIP_STEP, height)) - here) / LIP_STEP;
-            let away = -gone / max(length(steep), 1e-3);
-            // Where the plaster only thins out there is no hole just beyond, and so no lip.
-            let beyond = steep / max(length(steep), 1e-3) * (away + LIP_AHEAD);
-            let hole = smoothstep(0.0, 0.006, plasterGone(p + right * beyond.x + top * beyond.y, height) - 1.0 + material.bare);
-            let lip = (1.0 - smoothstep(LIP_WIDE * 0.4, LIP_WIDE, away)) * (1.0 - open) * hole;
-            color = mix(color, PLASTER_BREAK, 0.7 * lip);
-            occlusion = mix(occlusion, coarse.y * mix(0.55, 1.0, smoothstep(0.0, 0.02, gone)), open);
-            bent = mix(bent, cut * 2.0 - 1.0, open);
-            // The lip bends toward the hole, so the sun catches its upper rim or its lower one.
-            bent += 0.6 * lip * steep / max(length(steep), 1e-6);
+        if (gone > -0.09) {
+            let u = vec2f(side, p.y);
+            let pixel = max(length(dp1), length(dp2));
+            let chip = plasterChip(p, u, along, height, 1.0 - material.bare);
+            // Farther off, where a chip is smaller than a pixel, the smooth patch stands for the chips.
+            let fine = 1.0 - smoothstep(0.35, 0.9, pixel / CHIP);
+            let blur = max(pixel, 0.0004) * 0.7;
+            let open = mix(smoothstep(-0.006, 0.006, gone), smoothstep(-blur, blur, chip.x), fine);
+            if (open > 0.0) {
+                let uv = vec2f(side, -p.y) * RUBBLE_REPEATS;
+                let step1 = dx / material.repeats * RUBBLE_REPEATS;
+                let step2 = dy / material.repeats * RUBBLE_REPEATS;
+                let stone = textureSampleGrad(scanColor, scanColorSampler, uv, RUBBLE, step1, step2);
+                let cut = textureSampleGrad(scanNormal, scanNormalSampler, uv, RUBBLE, step1, step2).ga;
+                let coarse = coarseness(RUBBLE, textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga);
+                color = mix(color, BARE_STONE * stone.rgb / RUBBLE_MEAN, open);
+                roughness = mix(roughness, coarse.x, open);
+                // The stone lies in a narrow shade behind the plaster's edge.
+                occlusion = mix(occlusion, coarse.y * mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.03, chip.x)), fine), open);
+                bent = mix(bent, cut * 2.0 - 1.0, open);
+            }
+            // The broken edge crumbles to pale lime over a finger's breadth at most, and leans to the hole.
+            let crumbs = 0.007 * value2(u * 130.0) + 0.006 * value2(u * 41.0);
+            let rim = (1.0 - open) * (1.0 - smoothstep(crumbs * 0.6, crumbs + 0.001, -chip.x)) * fine;
+            color = mix(color, PLASTER_BREAK * (0.7 + 0.4 * value2(u * 210.0)), 0.6 * rim);
+            bent += 0.55 * rim * chip.zw;
+            // Hairline cracks run on from the hole between chips that still hold.
+            let near = smoothstep(-0.055, -0.005, gone) * (1.0 - smoothstep(0.0012, 0.004, pixel));
+            let crack = (1.0 - open) * (1.0 - smoothstep(0.0004, 0.0011 + pixel, chip.y)) * near;
+            color *= 1.0 - 0.42 * crack;
         }
     }
 
@@ -468,16 +539,18 @@ fn surface(input: SurfaceInput) -> Surface {
         color *= mix(vec3f(0.74, 0.71, 0.66), vec3f(1.1, 1.07, 1.03), smoothstep(0.28, 0.7, cloud));
         // The fine parts fade out before they grow smaller than a pixel.
         let pixel = max(length(dp1), length(dp2));
-        let near = 1.0 - smoothstep(0.004, 0.016, pixel);
+        let near = 1.0 - smoothstep(0.002, 0.008, pixel);
         let lichen = smoothstep(0.6, 0.72, 0.6 * value3(q * 3.7 + 53.0) + 0.4 * value3(q.yzx * 27.0));
         color = mix(color, color * vec3f(0.6, 0.58, 0.5), 0.65 * lichen * (0.45 + 0.55 * max(n.y, 0.0)));
         if (near > 0.0) {
             let here = stoneGrain(p);
             let slope = vec2f(stoneGrain(p + right * GRAIN_STEP), stoneGrain(p + top * GRAIN_STEP)) - here;
             bent -= clamp(slope * 1.5, vec2f(-0.5), vec2f(0.5)) * near;
-            let pit = smoothstep(0.34, 0.22, here) * near;
-            color *= 1.0 - 0.42 * pit;
-            occlusion *= 1.0 - 0.4 * pit;
+            // The pits gather in level bands, with dense stone between them.
+            let bed = value3(vec3f(q.x * 1.7, q.y * 15.0, q.z * 1.7) + 83.0);
+            let pit = smoothstep(0.36, 0.24, here) * smoothstep(0.42, 0.68, bed) * near;
+            color *= 1.0 - 0.22 * pit;
+            occlusion *= 1.0 - 0.2 * pit;
         }
     }
 

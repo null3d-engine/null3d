@@ -32,14 +32,24 @@ import {
 	shrubSpots,
 	treeSpots,
 } from './plan';
-import { LOUNGER_OFFSETS, loungerStands } from './props';
+import {
+	LOUNGER_OFFSETS,
+	loungerStands,
+	PARASOL_LEAN,
+	type PropModel,
+	parasolDyes,
+	parasolModels,
+	parasolStands,
+} from './props';
 import { STREET } from './routes';
 import {
+	coastRocks,
 	HARBOUR_STAIR,
 	HULL_HALF,
 	HULL_WATER,
 	hullDepth,
 	mooringSpots,
+	nearTrunk,
 	parasolClubs,
 	parkLawns,
 	parkPlans,
@@ -381,6 +391,38 @@ describe('the island props stand on their surfaces', () => {
 		expect(offenders).toEqual([]);
 	});
 
+	it('grows no tree out of a boulder of the coast', () => {
+		const rooted = nearTrunk();
+		const grown = coastRocks().filter(({ x, z, scales }) =>
+			rooted(x, z, Math.max(scales[0], scales[2]) * 1.3),
+		);
+		expect(grown.map(({ x, z }) => `${x.toFixed(1)},${z.toFixed(1)}`)).toEqual([]);
+	});
+
+	it('stands every tree in the soil all around its trunk', () => {
+		const roots = [0.3, 0.55, 0.45, 0.9] as const;
+		const bare = [...TREE_SPOTS, ...FILL_SPOTS].filter(({ kind, x, y, z, scale }) => {
+			const reach = (roots[kind as 0] ?? 0.9) * scale;
+			const low = Math.min(
+				...Array.from({ length: 16 }, (_, k) => (k / 8) * Math.PI).map((a) =>
+					groundHeight(x + Math.cos(a) * reach, z + Math.sin(a) * reach),
+				),
+			);
+			return y > low;
+		});
+		expect(bare.length).toBe(0);
+	});
+
+	it('leans every parasol a little and its own way, with its pole in the sand', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: 0, size: 1 }));
+		const stands = parasolStands(spots);
+		const leans = stands.map(({ lean }) => lean ?? 9);
+		expect(Math.max(...leans)).toBeLessThanOrEqual(PARASOL_LEAN);
+		expect(new Set(leans.map((lean) => lean.toFixed(4))).size).toBeGreaterThan(spots.length / 2);
+		expect(Math.max(...stands.map(({ y }) => y))).toBeLessThanOrEqual(0);
+		expect(Math.min(...stands.map(({ y }) => y))).toBeGreaterThan(-0.3);
+	});
+
 	it('lets the beach rise out of the water without a step', () => {
 		let steepest = 0;
 		for (let t = 0.12; t <= 0.88; t += 0.01) {
@@ -394,6 +436,33 @@ describe('the island props stand on their surfaces', () => {
 				steepest = Math.max(steepest, Math.abs(height(off + 1) - height(off)));
 		}
 		expect(steepest).toBeLessThan(0.15);
+	});
+
+	it('sorts every parasol once by the dye of its cloth, and no dye is empty', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: 0, size: 1 }));
+		const dyes = parasolDyes(parasolStands(spots));
+		expect(dyes.length).toBe(3);
+		expect(dyes.reduce((sum, { stands }) => sum + stands.length, 0)).toBe(spots.length);
+	});
+
+	it('stands every parasol once, and some in two colors of cloth', () => {
+		const spots = parasolClubs().map((spot) => ({ ...spot, y: 0, size: 1 }));
+		const model = (form: PropModel['form']) =>
+			({ form, parts: { canvas: {} } }) as unknown as PropModel;
+		const parasol = model('parasol');
+		const stripedParasol = model('parasol-striped');
+		const standing = parasolModels(
+			{ parasol, stripedParasol },
+			parasolStands(spots),
+			() => ({}) as never,
+		);
+		const count = (one: PropModel) =>
+			standing
+				.filter(({ model }) => model === one)
+				.reduce((sum, { stands = [] }) => sum + stands.length, 0);
+		expect(count(parasol) + count(stripedParasol)).toBe(spots.length);
+		expect(count(stripedParasol)).toBeGreaterThan(spots.length * 0.1);
+		expect(count(stripedParasol)).toBeLessThan(spots.length * 0.5);
 	});
 
 	it('keeps every shrub off the parasols and the sunbeds', () => {
