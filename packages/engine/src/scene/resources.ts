@@ -4635,6 +4635,7 @@ export function textureSlots(
 				'E1216',
 				`${call}() got a texture of ${value.depth} layers for the texture ${name}; a texture declared \`var ${name}: texture_2d<f32>;\` takes one layer. Declare \`var ${name}: texture_2d_array<f32>;\`, and pick the layer in the shader.`,
 			);
+		if (array && value.depth === 1) value.readAsArray(call);
 		slots[slot] = value;
 	}
 	return slots;

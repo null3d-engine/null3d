@@ -3,7 +3,8 @@
 // curb, flat stones and cobbles lie in full sun beside them. The sun is the only light, so shade is
 // black. ?angle= sets the sun's angular size in radians, and ?mapSize= the texels on each side of a
 // cascade. ?hero=1 shades the whole view through the sun's hero shadow, whose box is wide enough to
-// make its texels as coarse as a cascade's.
+// make its texels as coarse as a cascade's. ?edge= hangs a slab high over the flat stones, whose wide
+// soft edge falls across them, and ?edge=bare takes the stones away.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -75,7 +76,9 @@ export default defineSketch(({ scene, materials, geometry, quality, post }) => {
 		block([1.4, 0.09 * (k + 1), -0.6 - k * 0.3], [1.6, 0.18 * (k + 1), 0.3]);
 	block([0.5, 0.7, -1.1], [0.1, 1.4, 1.9]);
 	block([-1.2, 0.06, 2.6], [4, 0.12, 0.15]);
-	for (let k = 0; k < 6; k++)
+	const edge = params.get('edge');
+	if (edge) block([-3.96, 4.5, -0.07], [3, 0.1, 2.4]);
+	for (let k = 0; k < 6 && edge !== 'bare'; k++)
 		block([0.9 + (k % 3) * 0.5, 0.02, 1 + Math.floor(k / 3) * 0.45], [0.3, 0.05, 0.22]);
 	for (let k = 0; k < 40; k++)
 		block([-2.2 + (k % 8) * 0.17, 0.015, 1.3 + Math.floor(k / 8) * 0.17], [0.13, 0.05, 0.13]);

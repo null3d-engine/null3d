@@ -881,4 +881,24 @@ describe('the WebGL2 compile queue over random sequences', () => {
 		},
 		scaledBudget(600_000),
 	);
+
+	// These seeds caught a frame that skipped a draw before the frames stopped waiting, when the
+	// check of the builds that a frame's scene needs missed the programs of pipelines that a list
+	// creates among its draws. They run whatever count of seeds the run asks for.
+	it.each([
+		['in steps', false],
+		['in the background', true],
+	])(
+		'compiles %s through the sequences that caught a missed scene build',
+		async (_, background) => {
+			const glsl = await loadGlslShaders(0);
+			const problems: string[] = [];
+			for (const seed of [12, 92, 129]) {
+				const problem = await runSequence(seed, glsl, background as boolean);
+				if (problem) problems.push(problem);
+			}
+			expect(problems).toEqual([]);
+		},
+		scaledBudget(60_000),
+	);
 });

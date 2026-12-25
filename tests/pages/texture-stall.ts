@@ -2,9 +2,9 @@
 // textures-ready signal, and the sketch reports its frame and the textures that still wait. A test
 // sees the stall rejection, that the frames kept running, and that the uploads finish once the page
 // frees the heap. The page also gives the time after the stall at which the scene-built and settled
-// signals and the preset check ended, so a test sees that the check, which waits for the scene,
-// holds none of them. With ?freeAfterMs, the page frees the heap before the stall's threshold, and
-// the signal resolves as usual.
+// signals ended. With ?freeAfterMs, the page frees the heap before the stall's threshold, and the
+// signal resolves as usual. The sketch fills the heap during play, so the test fixes the preset: a
+// calibration before play would let every upload finish first.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -52,9 +52,6 @@ run('texture-stall', async () => {
 	let framesAtReject = 0;
 	let framesAtEnd = 0;
 	let rejectedAt = 0;
-	let checkEnded = false;
-	/** True when the preset check still ran at the stall. */
-	let checking = false;
 	/** The time of each signal after the stall, and whether it resolved. */
 	let after: Record<string, { ms: number; resolved: boolean }> = {};
 	const engine = await createEngine({
@@ -79,14 +76,9 @@ run('texture-stall', async () => {
 			resident = 'rejected';
 			residentError = error.message;
 			rejectedAt = performance.now();
-			checking = !checkEnded;
 		},
 	);
-	const checked = ended(engine.presetChecked);
-	void checked.then(() => {
-		checkEnded = true;
-	});
-	const signals = Promise.all([ended(engine.sceneBuilt), ended(engine.settled), checked]);
+	const signals = Promise.all([ended(engine.sceneBuilt), ended(engine.settled)]);
 	try {
 		await waitFor(() => filled, 'the sketch to fill the heap');
 		if (freeAfterMs !== null) {
@@ -101,12 +93,12 @@ run('texture-stall', async () => {
 				ends = value;
 			});
 			await waitFor(() => ends !== undefined, 'the signals to end');
-			const [built, settled, check] = ends as Awaited<typeof signals>;
+			const [built, settled] = ends as Awaited<typeof signals>;
 			const since = (end: { at: number; resolved: boolean }) => ({
 				ms: end.at - rejectedAt,
 				resolved: end.resolved,
 			});
-			after = { built: since(built), settled: since(settled), checked: since(check) };
+			after = { built: since(built), settled: since(settled) };
 			engine.postToSketch('free');
 			await waitFor(() => report.total > 0 && report.pending === 0, 'the uploads to finish');
 			framesAtEnd = report.frame;
@@ -122,8 +114,6 @@ run('texture-stall', async () => {
 		total: report.total,
 		framesAtReject,
 		framesAtEnd,
-		checking,
 		after,
-		measured: engine.mode.presetCheck !== null,
 	};
 });

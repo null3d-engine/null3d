@@ -7,9 +7,7 @@
 //
 // The noise field and the shader load on the tier's first use. The physical sky's uniform block
 // carries the march's step count in the fourth value of its view.
-#import null3d::fog
-#import null3d::globals::Frame
-#import null3d::tonemap
+#import null3d::cloud_blend::{cloud_over_sky, frame}
 #import null3d::backdrop::box_corner
 #import null3d::sky_scattering::{SkyValues, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
@@ -20,7 +18,6 @@
 #import null3d::cloud_volume::{cloud_accumulate, cloud_footprint, cloud_kept, cloud_marches}
 #import null3d::cloud_volume::{cloud_nears_light, cloud_ray, cloud_stored}
 
-@group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> values: SkyValues;
 @group(1) @binding(1) var transmittance_table: texture_2d<f32>;
 @group(1) @binding(2) var multiscatter_table: texture_2d<f32>;
@@ -119,27 +116,7 @@ fn with_glow(clouds: vec4f, direction: vec3f) -> vec4f {
 /// `cloud_march` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
     let scale = values.view.z * frame.output.exposure;
-    // The clouds take the fog that the sky behind them takes, so they fade into the same haze.
-    let cloud = null3d::fog::fogged_cloud(
-        frame.fog,
-        clouds,
-        scale,
-        direction,
-        frame.camera_range.y,
-        frame.sun_direction.xyz,
-        frame.sun_color.xyz,
-    );
-    let color =
-        null3d::tonemap::finish(
-            cloud.rgb,
-            position,
-            frame.occlusion.y,
-            frame.output,
-            frame.target_size.xy,
-            frame.vignette,
-        );
-    // Blending adds the premultiplied light over the sky and keeps the rest of the sky.
-    return vec4f(color.rgb * cloud.a, cloud.a);
+    return cloud_over_sky(clouds, sky_view(direction), scale, direction, position);
 }
 
 /// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held

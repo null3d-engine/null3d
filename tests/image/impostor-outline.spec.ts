@@ -2,7 +2,8 @@
 // one edge about the tree, with no dots from a view of another shape, and light with no seam that
 // falls on the side where it falls on the mesh. It must be smooth too: a small move of the camera
 // changes a few pixels, and never swaps one view's shape for the next one's. The page draws one tree
-// as its card and as its mesh, or the shadow of each. The spec needs no reference picture.
+// as its card and as its mesh, or the shadow of each. A small far card must not sparkle against the
+// sun either. The spec needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -41,6 +42,15 @@ const MOST_LIGHT = 12;
 const MOST_LIGHT_FLAT = 25;
 /** The most that a leafy card's cover may differ from its mesh's, as a share of it. */
 const MOST_COVER = 0.1;
+/** How much brighter than the pixels around it a pixel is that stands out as a dot, in levels. */
+const DOT = 25;
+/**
+ * The most dots that a small card against the sun may show in all the test's pictures together. The
+ * card shows 3 or 4, and 32 to 39 where its atlases have no mipmaps.
+ */
+const MOST_SPARKLE = 15;
+/** The most that the cover of a card 20 pixels tall may differ from its mesh's, as a share of it. */
+const MOST_COVER_SMALL = 0.15;
 /** The most of the card that may change for one degree of the camera's way. */
 const MOST_CHANGE = 0.06;
 
@@ -118,15 +128,32 @@ async function lightOff(page: Page, gpu: string, switches: string): Promise<numb
  * The light of an evenly lit tree on black, summed over the picture: the area that the tree covers,
  * with each pixel at the edge of a leaf weighed by the part of it that the leaf covers.
  */
-async function area(page: Page, gpu: string, switches: string): Promise<number> {
+async function area(page: Page, gpu: string, switches: string, least = 300): Promise<number> {
 	const { pixels } = await drawn(page, gpu, switches);
 	let sum = 0;
 	for (let at = 0; at < pixels.length; at += 4) {
 		const value = (pixels[at] as number) / 255;
 		sum += value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 	}
-	expect(sum).toBeGreaterThan(300);
+	expect(sum).toBeGreaterThan(least);
 	return sum;
+}
+
+/** The pixels that are brighter than the middle value of the 5 by 5 pixels around them by `DOT`. */
+async function sparkles(page: Page, gpu: string, switches: string): Promise<number> {
+	const { pixels, width, height } = await drawn(page, gpu, switches);
+	let dots = 0;
+	for (let y = 2; y < height - 2; y++)
+		for (let x = 2; x < width - 2; x++) {
+			const here = pixels[(y * width + x) * 4] as number;
+			if (here <= DOT) continue;
+			const around: number[] = [];
+			for (let v = -2; v <= 2; v++)
+				for (let u = -2; u <= 2; u++) around.push(pixels[((y + v) * width + x + u) * 4] as number);
+			around.sort((a, b) => a - b);
+			if (here - (around[12] as number) > DOT) dots++;
+		}
+	return dots;
 }
 
 /** The light of the page's picture with these switches, added up and in linear steps of 255. */
@@ -291,6 +318,34 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 			console.log(`OUTLINE ${gpu} leafy at ${el}: cover ${(card / mesh).toFixed(3)}`);
 			expect.soft(Math.abs(card / mesh - 1)).toBeLessThan(MOST_COVER);
 		}
+		for (const tall of [20, 40, 80]) {
+			let card = 0;
+			let mesh = 0;
+			for (let az = 7; az < 360; az += 72) {
+				const view = `shape=leafy&tall=${tall}&el=9&az=${az}`;
+				card += await area(page, gpu, view, 40);
+				mesh += await area(page, gpu, `${view}&as=mesh`, 40);
+			}
+			console.log(`OUTLINE ${gpu} leafy ${tall} pixels tall: cover ${(card / mesh).toFixed(3)}`);
+			const most = tall < 40 ? MOST_COVER_SMALL : MOST_COVER;
+			expect.soft(Math.abs(card / mesh - 1)).toBeLessThan(most);
+		}
+	});
+
+	test(`impostor-outline: a small far card does not sparkle against the sun on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 2);
+		let dots = 0;
+		for (const tall of [20, 40])
+			for (let az = 7; az < 360; az += 45)
+				dots += await sparkles(
+					page,
+					gpu,
+					`show=shade&shape=leafy&tall=${tall}&el=9&az=${az}&sunel=12&sunaz=165`,
+				);
+		console.log(`OUTLINE ${gpu} sparkle against the sun: ${dots} dots`);
+		expect(dots).toBeLessThanOrEqual(MOST_SPARKLE);
 	});
 
 	test(`impostor-outline: a card's shadow has one clean edge on ${gpu}`, async ({ page }) => {

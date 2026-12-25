@@ -1,12 +1,13 @@
 // One tree of revolution, as its mesh or as its card, from a camera `?el=` degrees above the level
 // and `?az=` degrees around it. `?shape=` picks a slim cypress, a cone on a trunk, a flat crown on
 // a leaning trunk, or a crown of loose leaves. `?small=on` draws the tree at the size where a card
-// takes over from its mesh, and `?views=` sets how many views the card holds. The tree is white
-// under even light on black, so a test can read its outline. `?show=shadow` hides the tree and
+// takes over from its mesh, and `?tall=` draws it that many pixels tall in a picture 240 pixels
+// high. `?views=` sets how many views the card holds, and `?levels=off` leaves the atlases with no
+// mipmaps. The tree is white under even light on black, so a test can read its outline. `?show=shadow` hides the tree and
 // draws its shadow on white ground from straight above, with the sun at those angles in the
 // camera's place. `?show=light` lights the tree by a sun above the camera and to its right.
-// `?show=shade` lights it by a sun alone, `?sunel=` degrees up and 40 degrees to the camera's side,
-// whose shadows the tree casts and takes. `?cast=off` leaves its cast out, and
+// `?show=shade` lights it by a sun alone, `?sunel=` degrees up and `?sunaz=` degrees around from
+// the camera, 40 by default, whose shadows the tree casts and takes. `?cast=off` leaves its cast out, and
 // `?meshcast=off` the mesh's alone. `?cascades=` and `?reach=` set the light's cascades and shadow
 // distance, and `?soft=on` gives it soft edges.
 // `?wall=` stands a wall that many meters from the tree's middle toward the sun, unseen by the
@@ -118,6 +119,8 @@ export default defineSketch((ctx) => {
 	const casts = shadow || (shade && params.get('cast') !== 'off');
 	const meshCasts = casts && params.get('meshcast') !== 'off';
 	const hand = Number(params.get('hand') ?? 0);
+	const tall = Number(params.get('tall') ?? 0);
+	const tallFov = (Math.atan((HEIGHT * 120) / tall / FAR) * 360) / Math.PI;
 	const above = (Number(params.get('el') ?? 0) * Math.PI) / 180;
 	const around = (Number(params.get('az') ?? 0) * Math.PI) / 180;
 	const toward: [number, number, number] = [
@@ -128,7 +131,7 @@ export default defineSketch((ctx) => {
 	scene.setBackground('#000000');
 	post.set({ toneMapping: 'none' });
 	const camera = scene.createPerspectiveCamera({
-		fov: shadow ? 14 : params.get('small') === 'on' ? 24 : 6,
+		fov: shadow ? 14 : tall > 0 ? tallFov : params.get('small') === 'on' ? 24 : 6,
 		near: 1,
 		far: FAR * 2,
 		position: shadow
@@ -161,7 +164,7 @@ export default defineSketch((ctx) => {
 		scene.createAmbientLight({ color: '#ffffff', intensity: 0.8 });
 	} else if (shade) {
 		const up = (Number(params.get('sunel') ?? 49) * Math.PI) / 180;
-		const side = around + (40 * Math.PI) / 180;
+		const side = around + (Number(params.get('sunaz') ?? 40) * Math.PI) / 180;
 		const sun: [number, number, number] = [
 			Math.sin(side) * Math.cos(up),
 			Math.sin(up),
@@ -219,7 +222,12 @@ export default defineSketch((ctx) => {
 		max,
 	});
 	const texture = (from: typeof bake.color, colorSpace: 'srgb' | 'linear') =>
-		textures.fromData({ ...from, colorSpace, wrap: 'clamp', mipmaps: false });
+		textures.fromData({
+			...from,
+			colorSpace,
+			wrap: 'clamp',
+			mipmaps: params.get('levels') !== 'off',
+		});
 	const cards = createImpostors(
 		{ scene, materials, geometry },
 		{

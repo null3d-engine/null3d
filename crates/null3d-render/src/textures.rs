@@ -338,8 +338,11 @@ struct TextureSlot {
     /// True when the page can load the texture's texels again, at any level, as it can a file's.
     /// Only such a texture drops levels, so every level it drops can come back.
     reloadable: bool,
-    /// True while the texture waits to move to a smaller array in the next recorded frame.
+    /// True while the texture waits to move to another array in the next recorded frame.
     moving: bool,
+    /// True once a shader reads the texture as a texture array, which names the layer itself. The
+    /// texture then takes an array of its own, at every size.
+    alone: bool,
     /// The dropped levels that a load of the texels again asks for, while one waits for the page.
     reload: Option<u32>,
     /// The hidden texture that takes the texels of a load again, and which the texture swaps with
@@ -390,6 +393,7 @@ impl TextureSlot {
             held_back: 0,
             reloadable: false,
             moving: false,
+            alone: false,
             reload: None,
             incoming: Handle::NONE,
             owner: Handle::NONE,
@@ -458,6 +462,8 @@ struct ArrayKey {
     depth: u32,
     /// How shaders see the texture. A 3D or a cube texture has a texture of its own.
     kind: Kind,
+    /// True for the array of one texture that shaders read as a texture array, from its first layer.
+    alone: bool,
 }
 
 /// Where a band of texels starts: a row of blocks of one layer of one mip level.
@@ -480,9 +486,13 @@ impl ArrayKey {
     }
 
     /// True when textures share the array. A texture of several layers, of a format that takes
-    /// writes only, of three dimensions or of a cube's faces has an array of its own.
+    /// writes only, of three dimensions or of a cube's faces, and one that shaders read as a
+    /// texture array, has an array of its own.
     fn shared(&self) -> bool {
-        self.depth == 1 && !format::writes_only(self.format) && self.kind == Kind::Layers
+        self.depth == 1
+            && !self.alone
+            && !format::writes_only(self.format)
+            && self.kind == Kind::Layers
     }
 
     /// The view dimension that bind groups see the GPU texture as.
@@ -768,8 +778,8 @@ struct GroupSlot {
     created: bool,
 }
 
-/// A texture that moves to the array of its size one mip level smaller, which takes every level
-/// of its layers but the largest.
+/// A texture that moves to another array: the one of its size one mip level smaller, which takes
+/// every level of its layers but the largest, or one of its own, which takes every level.
 #[derive(Clone, Copy, Debug)]
 struct Move {
     texture: Handle,
@@ -778,6 +788,8 @@ struct Move {
     /// The array and first layer that the texture takes.
     to: (u32, u32),
     layers: u32,
+    /// The largest level that the texture takes along.
+    level: u32,
 }
 
 /// Every texture, the arrays that hold them, their samplers and bind groups, and their uploads.
@@ -927,7 +939,7 @@ impl TextureStore {
 
     /// Creates a texture with no texels yet, in a free layer of an array of its key.
     pub fn create(&mut self, desc: TextureDesc) -> Result<Handle, TextureError> {
-        self.create_in(desc, Kind::Layers)
+        self.create_in(desc, Kind::Layers, false)
     }
 
     /// Creates a 3D texture of `width` x `height` x `depth` texels in `format::RGBA8_UNORM` or
@@ -956,7 +968,7 @@ impl TextureStore {
             levels: 1,
             sampling: Sampling::default(),
         };
-        self.create_in(desc, Kind::Volume)
+        self.create_in(desc, Kind::Volume, false)
     }
 
     /// Creates a cube texture with faces of `size` x `size` texels in `format::RGB9E5_UFLOAT` or
@@ -987,7 +999,7 @@ impl TextureStore {
             levels,
             sampling: Sampling::default(),
         };
-        self.create_in(desc, Kind::Cube)
+        self.create_in(desc, Kind::Cube, false)
     }
 
     /// Creates a texture that shows the target of view `view`: `width` x `height` texels of a
@@ -1017,7 +1029,7 @@ impl TextureStore {
         };
         // The groups that bind the target bind the white texel until the graph makes it.
         self.placeholder()?;
-        let texture = self.create_in(desc, Kind::Pass)?;
+        let texture = self.create_in(desc, Kind::Pass, false)?;
         let array = self.slot(texture)?.array;
         self.arrays[array as usize].pass = Some((view, None));
         self.arrays[array as usize].capacity = 1;
@@ -1076,7 +1088,12 @@ impl TextureStore {
     }
 
     /// Creates a texture of `desc` that shaders see as `kind`.
-    fn create_in(&mut self, desc: TextureDesc, kind: Kind) -> Result<Handle, TextureError> {
+    fn create_in(
+        &mut self,
+        desc: TextureDesc,
+        kind: Kind,
+        alone: bool,
+    ) -> Result<Handle, TextureError> {
         self.check_size(desc.format, desc.width, desc.height)?;
         let sampling = desc.sampling;
         let known = |code: u32, last: u32| code <= last;
@@ -1113,6 +1130,7 @@ impl TextureStore {
         let mut slot =
             TextureSlot::new(sampler, desc.mipmaps, desc.levels, desc.width, desc.height);
         slot.seen = self.recorded;
+        slot.alone = alone;
         let key = ArrayKey {
             width: desc.width,
             height: desc.height,
@@ -1120,6 +1138,7 @@ impl TextureStore {
             mips: slot.mips(desc.width, desc.height),
             depth: desc.depth,
             kind,
+            alone,
         };
         self.settle(&mut slot, key)?;
         let index = handle.slot() as usize;
@@ -1130,11 +1149,12 @@ impl TextureStore {
         Ok(handle)
     }
 
-    /// Gives a texture a layer of an array of `key`, and the bind group of that array and its
-    /// sampler, or none for a 3D or a cube texture. A store with no room for the array refuses and
-    /// changes nothing.
+    /// Gives a texture a layer of an array of `key`, or an array of its own where shaders read it
+    /// as a texture array, and the bind group of that array and its sampler, or none for a 3D or a
+    /// cube texture. A store with no room for the array refuses and changes nothing.
     fn settle(&mut self, slot: &mut TextureSlot, key: ArrayKey) -> Result<(), TextureError> {
-        let (array, layer) = self.place(key)?;
+        let alone = slot.alone;
+        let (array, layer) = self.place(ArrayKey { alone, ..key })?;
         self.arrays[array as usize].mark(layer, true);
         slot.array = array;
         slot.layer = layer;
@@ -1569,6 +1589,53 @@ impl TextureStore {
         Ok(true)
     }
 
+    /// Notes that a shader reads a texture as a texture array. Such a shader names the layer itself
+    /// and knows of one texture only, so the texture moves out of an array that it shares into one
+    /// of its own, whose first layer it is. Texels on the GPU move with a copy there, and the
+    /// texture keeps drawing. Returns true when it moved, which changes its bind group.
+    pub fn read_as_array(&mut self, texture: Handle) -> Result<bool, TextureError> {
+        let index = self.handles.resolve(texture).map_err(TextureError::Core)? as usize;
+        let mut slot = self.textures[index];
+        let from = (slot.array, slot.layer);
+        let key = self.arrays[from.0 as usize].key;
+        if !key.shared() {
+            return Ok(false);
+        }
+        if self.is_live(slot.incoming) {
+            self.read_as_array(slot.incoming)?;
+        }
+        slot.alone = true;
+        let on_gpu = slot.on_gpu;
+        self.settle(&mut slot, key)?;
+        let to = (slot.array, slot.layer);
+        if slot.moving {
+            // The copy under way goes straight to the new place, and the place between is free.
+            for step in self.moves.iter_mut().filter(|step| step.texture == texture) {
+                step.to = to;
+            }
+            self.arrays[from.0 as usize].mark(from.1, false);
+        } else if let State::Uploaded { .. } = slot.state {
+            slot.on_gpu = on_gpu;
+            slot.moving = true;
+            self.arrays[from.0 as usize].leaving += key.depth;
+            self.moves.push(Move {
+                texture,
+                from,
+                to,
+                layers: key.depth,
+                level: 0,
+            });
+        } else {
+            self.arrays[from.0 as usize].mark(from.1, false);
+            if let State::Queued { source, .. } = slot.state {
+                slot.state = State::Queued { source, rows: 0 };
+            }
+        }
+        self.layers_changed = true;
+        self.textures[index] = slot;
+        Ok(true)
+    }
+
     /// Makes `source` the texels that a texture uploads next, and releases texels that were
     /// waiting. `relayer` says that the new texels may change the layer that materials sample or
     /// whether they sample one, as a new size does.
@@ -1801,13 +1868,14 @@ impl TextureStore {
             },
             depth: key.depth,
             kind: key.kind,
+            alone: key.alone,
         };
         let sampling = self.samplers[slot.sampler as usize].sampling;
         // The hidden texture and the reduced one may each need a new array.
         self.check_room(2)?;
         // The hidden texture holds the full chain, and takes the source that the texture had: an
         // image that is on its way, or the data in engine memory.
-        let hidden = self.create(TextureDesc {
+        let full = TextureDesc {
             width: slot.full[0],
             height: slot.full[1],
             depth: key.depth,
@@ -1815,7 +1883,8 @@ impl TextureStore {
             mipmaps: slot.mipmaps,
             levels: if slot.mipmaps { 1 } else { chain },
             sampling,
-        })?;
+        };
+        let hidden = self.create_in(full, Kind::Layers, slot.alone)?;
         let hidden_index = self.handles.resolve(hidden).map_err(TextureError::Core)?;
         self.textures[hidden_index as usize].owner = texture;
         self.textures[hidden_index as usize].residency = slot.residency;
@@ -2388,7 +2457,7 @@ impl TextureStore {
         Ok(copied)
     }
 
-    /// Copies each moving texture's levels but its largest into its new layers, and frees the
+    /// Copies the levels that each moving texture takes along into its new layers, and frees the
     /// layers it left. Returns true when it copied.
     fn record_moves(&mut self, list: &mut DrawList, frame: u32) -> Result<bool, RecordError> {
         let mut copied = false;
@@ -2398,13 +2467,14 @@ impl TextureStore {
                 from,
                 to,
                 layers,
+                level,
             } = self.moves[k];
             if let Ok(slot) = self.slot(texture)
                 && (slot.array, slot.layer) == to
                 && matches!(slot.state, State::Uploaded { .. })
             {
                 let key = self.arrays[to.0 as usize].key;
-                let source = (self.array_id(from.0), 1, from.1);
+                let source = (self.array_id(from.0), level, from.1);
                 let target = (self.array_id(to.0), 0, to.1);
                 Self::copy_layers(list, key, source, target, layers)?;
                 copied = true;

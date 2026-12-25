@@ -30,9 +30,10 @@ export interface FoamObstacle {
 	 */
 	readonly strength?: number;
 	/**
-	 * How far this obstacle's foam turns into white water, from 0 to 1. It is 0 by default, where the
-	 * foam lies in flecks. A higher value draws strands along the current with torn edges, as where a
-	 * stream breaks over a step in its bed.
+	 * How far this obstacle's foam turns into white water, from 0 to 1. At 0 the foam lies in flecks. A
+	 * higher value draws strands along the current with torn edges, as where a stream breaks over a
+	 * step in its bed. Without a value the foam follows the current: where the water runs, it is white
+	 * water that opens downstream, less of it in a slow stream, and where it stands, it lies in flecks.
 	 */
 	readonly solid?: number;
 }
@@ -61,6 +62,22 @@ export interface FoamMapOptions {
 	 * default, and 0 leaves a ring.
 	 */
 	readonly trail?: number;
+}
+
+/** The share of white water around an obstacle that gives none, where the current runs. */
+const RUNNING_SOLID = 0.5;
+/** The part of that share which is left in the open wake, and in front of the obstacle. */
+const RUNNING_OPEN = 0.55;
+
+/**
+ * The part of the default share at a place `dx` meters downstream of the middle of an obstacle of
+ * radius `r`. White water is closed beside the obstacle and right behind it. It opens over the next
+ * width of the obstacle downstream, and within half a radius upstream.
+ */
+function runningPart(dx: number, r: number): number {
+	const away = dx > 0 ? (dx - 1.5 * r) / (2 * r) : (-dx - 0.5 * r) / (0.5 * r);
+	const t = Math.min(Math.max(away, 0), 1);
+	return 1 - (1 - RUNNING_OPEN) * t * t * (3 - 2 * t);
 }
 
 /**
@@ -92,15 +109,18 @@ export function foamMap(
 	const texel = size[0] / width;
 	const near = new Float32Array(width * height);
 	const closed = new Float32Array(width * height);
-	for (const { x, z, r, reach: own, strength = 1, solid = 0 } of obstacles) {
+	const running = new Float32Array(width * height);
+	for (const { x, z, r, reach: own, strength = 1, solid } of obstacles) {
 		// Each mark reaches as far as it names, and as far as the map names without one.
 		const mark = own ?? reach;
 		if (!(mark > 0) || !Number.isFinite(mark))
 			throw new Error('@null3d/water: a foam reach must be a finite number above 0');
 		if (!(strength >= 0 && strength <= 1))
 			throw new Error('@null3d/water: a foam strength must be a number from 0 to 1');
-		if (!(solid >= 0 && solid <= 1))
+		if (solid !== undefined && !(solid >= 0 && solid <= 1))
 			throw new Error('@null3d/water: a solid foam share must be a number from 0 to 1');
+		// A share that the obstacle gives holds in any water, and the default needs a current.
+		const [whites, share] = solid === undefined ? [running, RUNNING_SOLID] : [closed, solid];
 		// Downstream the foam fades out at the end that the mark's reach gives the trail, which the
 		// radius stretches: the loop must run to there, or the map cuts a tail that still foams. A mark
 		// with no trail leaves a ring, which reaches its reach past the edge on every side.
@@ -118,7 +138,10 @@ export function foamMap(
 				const k = j * width + i;
 				if (edge > -r) {
 					near[k] = Math.max(near[k] as number, value);
-					closed[k] = Math.max(closed[k] as number, value * solid);
+					whites[k] = Math.max(
+						whites[k] as number,
+						value * share * (solid === undefined ? runningPart(dx, r) : 1),
+					);
 				}
 			}
 		}
@@ -127,11 +150,12 @@ export function foamMap(
 	for (let k = 0; k < near.length; k++) {
 		data[k * 4] = Math.round((near[k] as number) * 255);
 		data[k * 4 + 1] = Math.round((closed[k] as number) * 255);
+		data[k * 4 + 2] = Math.round((running[k] as number) * 255);
 	}
 	return {
 		texture: textures.fromData({ width, height, data, colorSpace: 'linear' }),
 		origin: [origin[0], origin[1]],
 		size: [size[0], size[1]],
-		solid: obstacles.some(({ solid = 0 }) => solid > 0),
+		solid: obstacles.some(({ solid = RUNNING_SOLID }) => solid > 0),
 	};
 }

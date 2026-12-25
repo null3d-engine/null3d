@@ -124,7 +124,7 @@ export interface WebGPUReport {
 	sceneColorRounding: 'toward-zero' | 'nearest' | null;
 	/**
 	 * Reported for the record. The engine reads no meaning from it, and only compares it with an
-	 * earlier start's, to tell whether a stored preset check came from the same GPU.
+	 * earlier start's, to tell whether a stored calibration came from the same GPU.
 	 */
 	adapterInfo: { vendor: string; architecture: string; device: string; description: string } | null;
 	/** Why the probe failed, when it did. */
@@ -189,7 +189,7 @@ export interface WebGL2Report {
 	} | null;
 	/**
 	 * Reported for the record. The engine reads no meaning from it, and only compares it with an
-	 * earlier start's, to tell whether a stored preset check came from the same GPU.
+	 * earlier start's, to tell whether a stored calibration came from the same GPU.
 	 */
 	renderer: string | null;
 	/** Why the probe failed, when it did. */
