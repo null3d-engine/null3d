@@ -179,9 +179,9 @@ water, as where a stream breaks over a step in its bed: strands that lie along t
 blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
 high value and the marks downstream of them less, so the white water thins into flecks.
 
-Within a few meters of the camera, solid foam shows its parts. Thick white patches ride with the
-current and break into lace and crumbs at their edges. Water full of fine bubbles turns milky green
-beside and behind them. Foam piles up on the side of a stone that meets the current. The extra work
+Within a few meters of the camera, solid foam shows its bubbles. Thick white patches ride with the
+current. Toward their edges the bubbles open into a lace of threads, and the threads break into short
+pieces over clear water. Foam piles up on the side of a stone that meets the current. The extra work
 runs only where solid foam lies close to the camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your

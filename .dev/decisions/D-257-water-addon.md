@@ -588,9 +588,29 @@ reads pale, as the concept's does.
 
 **White water from close by.** Solid foam drawn from its far pattern alone reads as smooth paint a
 few meters from the camera. So a near layer fades in where a pixel covers less than about 5 cm of
-water. It holds four things: wide patches that ride with the current, lace and crumbs that eat their
-edges, a milky green tint of fine bubbles, and a matte relief. The tint also reads as deep water, so
-no stone on the bed draws its outline through it.
+water. It holds three things: wide patches that hang behind what breaks the water, bubbles of three
+sizes, and a matte relief.
+
+The bubbles are about 18, 60 and 130 to the meter. A cell pattern gives each bubble a wall, and the
+walls' width follows how thick the foam lies. In thick foam they close up. In thin foam they draw out
+to a lace of threads, and at the edge the threads part into short pieces. The holes show clear water.
+
+An older layer cut round holes in a white sheet and filled them with a milky tint. It read as paint,
+and its relief ran on under the clear water, which drew cracks between the clumps. The relief now
+ends with the foam, and the milky tint is a fifth as strong. The new layer reads the foam map no
+more often than the old one.
+
+The wide patches used to drift into the lee of a stone at random, one or two at a time, so the amount
+of white water there swung like a pulse. Both copies of the patches now draw one pattern, held near
+its place as an eddy holds foam, while the bubbles stream through it.
+
+| White water in the lee of a stone in the Creek | Before | After |
+| --- | --- | --- |
+| Moments within a quarter of the mean | 3 of 9 | 29 of 32 |
+| Least and greatest share of the lee | 28% and 62% | 20% and 42% |
+
+The moments lie half a second apart, over 4 s before and 16 s after. The rest of the swing comes from
+the froth that tears the patches' edges.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes
@@ -598,9 +618,9 @@ the noise's exact slope, since the difference between two pixels drew bands. The
 texture. It runs behind the `solid` switch and the distance, so gray foam maps and far water do none
 of its work.
 
-The near foam's edges come from thresholds on fine patterns. A pattern can cross its whole threshold
-within one pixel, which draws the edge as square steps. So each threshold is at least as wide as the
-pattern's change over one pixel, round the same middle. The amount of foam then stays the same.
+A bubble's wall can be finer than a pixel, which would draw square steps. So each wall's edge is at
+least three pixels wide in the pattern. A size of bubble that no pixel can show gives way to the
+share of water that its walls cover, and costs nothing.
 
 ## Rain on the surface
 
