@@ -218,7 +218,7 @@ test('a heap that frees before the threshold does not stall the textures', async
 });
 
 /** The mesh data to try, in MiB: from a first frame that fits the limit to one that does not. */
-const MESH_MIB = [70, 85, 100, 110, 120, 130, 140, 160, 200];
+const MESH_MIB = [70, 110, 150, 180, 200, 220, 240, 260, 280, 300, 330];
 
 /** The memory maximum in MiB that the island scene must draw under, on the direct path's peak. */
 const ISLAND_LIMIT = 320;
