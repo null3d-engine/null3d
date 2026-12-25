@@ -3090,14 +3090,14 @@ impl SceneSettings {
                 if let Some(shadows) = self.drawn_cloud_shadows() {
                     let [x, y, z, _] = self.sun_direction();
                     let clouded = self.clouded_sky();
-                    let ground = match &shadows.own {
-                        Some(_) => 0.0,
-                        None => clouded.unwrap_or_default().height_of(0.0),
-                    };
-                    let scattered = self.clouds_in_sky_light(ground);
+                    let sun = [-x, -y, -z];
+                    // The grid's lowest probes stand at the ground whose light it bounces.
+                    let ground = clouded.unwrap_or_default().height_of(grid.origin[1]);
+                    // As in the shadow map, clouds of the scene's own stand for all that the sky draws.
+                    let from = if shadows.own.is_some() { 0.0 } else { ground };
+                    let scattered = self.clouds_in_sky_light(from);
                     let marched = self.cloud_steps() > 0;
-                    let left =
-                        sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered, marched);
+                    let left = sun_left(shadows, clouded.as_ref(), sun, ground, scattered, marched);
                     for value in &mut suns[0].1[..3] {
                         *value *= left;
                     }

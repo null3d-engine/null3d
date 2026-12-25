@@ -220,7 +220,7 @@ pub(crate) fn sky_left(shadows: &CloudShadows, clouded: Option<&Atmosphere>, sky
 }
 
 /// The share of the light toward `light`, which casts the shadows, that the clouds of `shadows` leave
-/// on the ground at large, for the light that the ground sends on. `clouded` is the scene's sky with
+/// on ground `height` kilometres above the sky's own, for the light that the ground sends on. `clouded` is the scene's sky with
 /// the clouds that cast them, unless `shadows` has its own. `scattered` is how much of the light that
 /// the clouds scatter the ground takes from the sky, which counts there and not here. `marched` tells
 /// that the sky's clouds are drawn in depth. Clouds that the scene names for its shadows alone draw as
@@ -229,10 +229,10 @@ pub(crate) fn sun_left(
     shadows: &CloudShadows,
     clouded: Option<&Atmosphere>,
     light: [f32; 3],
+    height: f32,
     scattered: f32,
     marched: bool,
 ) -> f32 {
-    let height = clouded.copied().unwrap_or_default().height_of(0.0);
     let layers = match (&shadows.own, clouded) {
         (Some((clouds, _)), _) => Some(clouds),
         (None, sky) => sky.map(|sky| &sky.clouds).filter(|clouds| clouds.on),
@@ -378,6 +378,7 @@ mod tests {
                 shadows,
                 Some(a),
                 a.sun_position,
+                a.height_of(0.0),
                 scattered_in(&map, a.height_of(0.0)),
                 true,
             ),
@@ -539,6 +540,7 @@ mod tests {
                     &shadows(),
                     Some(&closed),
                     closed.sun_position,
+                    0.0,
                     scattered,
                     true,
                 )
@@ -567,7 +569,7 @@ mod tests {
         let lost = |coverage: f32, thickness: f32, marched: bool| {
             let mut sky = heaped(50.0, coverage, thickness, 0.4);
             sky.clouds.layers[0].towers = 0.0;
-            1.0 - sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0, marched)
+            1.0 - sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0, 0.0, marched)
         };
         for (drawn, marched) in [(MARCHED, true), (FLAT, false)] {
             for (tenth, shaded) in drawn.iter().enumerate() {
@@ -587,7 +589,7 @@ mod tests {
                 own: Some((cloudy.clouds, 0.0)),
                 ..shadows()
             };
-            1.0 - sun_left(&own, None, cloudy.sun_position, 0.0, marched)
+            1.0 - sun_left(&own, None, cloudy.sun_position, 0.0, 0.0, marched)
         };
         assert_eq!(named(true), named(false));
         assert_eq!(named(false), lost(0.7, 700.0, false));
@@ -601,7 +603,7 @@ mod tests {
             let mut sky = heaped(degrees, 0.1, 700.0, 0.4);
             sky.clouds.layers[0].towers = towers;
             sky.clouds.layers[0].top = 4500.0;
-            sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0, true)
+            sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0, 0.0, true)
         };
         for degrees in [15.0, 50.0, 90.0] {
             assert!(share(degrees, 1.0) < share(degrees, 0.3), "{degrees}");
