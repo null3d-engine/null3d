@@ -737,13 +737,13 @@ const engine = await createEngine({
 The listed files download beside the engine's own shaders, so the start waits only for the largest file. Their downloads start right after the engine tests the GPU, while the engine's core downloads. The list also loads the file of each pair or group of listed features whose shaders need them together. When the sketch turns a listed feature on during play, the engine downloads nothing.
 
 <details>
-<summary>Technical details: what a preload list builds before the first frame</summary>
+<summary>Technical details: what a preload list compiles</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. Full-screen passes, such as bloom's, compile ahead on both GPU paths. On WebGL2, sprites and lines compile ahead too, so the first ones draw at once. Other objects wait for their pipelines, and can take a few frames to appear. A feature such as `row_values`, `bump` or `skinning` has a shader for each mix of a material's features. The engine cannot tell which ones the scene needs until its objects exist, and compiling them all would hold up the first frame.
+A file holds a shader for each mix of features, and a scene draws with a few of them. So the first frame waits only for the shaders that it draws with, whatever the list names. On WebGL2, sprites and lines compile right after the first frame, so the first ones that you add during play draw at once. That needs `KHR_parallel_shader_compile`, which Chrome on some Android phones lacks. Other objects that come during play can take a few frames to appear.
 
 </details>
 
-To build those too before the loading screen goes, create the objects in the setup and `await scene.warmUp()`, as [A later loading stage](#a-later-loading-stage) shows. On WebGL2 without `KHR_parallel_shader_compile`, that warm-up builds only the objects that show in the first frame. For hidden objects there, await a second `scene.warmUp()` after the first frame, post a phase when it resolves, and hide the loader at that phase. The `createEngine` call throws [E1421](../errors/E1421.md) for a name it does not know.
+To build those before the loading screen goes, create the objects in the setup and `await scene.warmUp()`, as [A later loading stage](#a-later-loading-stage) shows. On WebGL2 without `KHR_parallel_shader_compile`, that warm-up builds only the objects that show in the first frame. For hidden objects there, await a second `scene.warmUp()` after the first frame, post a phase when it resolves, and hide the loader at that phase. The `createEngine` call throws [E1421](../errors/E1421.md) for a name it does not know.
 
 The engine does not put every feature into the start's file. That file would then grow for every page, also for the pages that never use a feature. A list keeps the cost on the games that ask for it.
 
