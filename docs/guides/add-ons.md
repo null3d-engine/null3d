@@ -55,7 +55,7 @@ The name rules:
 
 A second add-on that takes a name is refused. [Namespaces](../api/features.md#namespaces) gives the full rules.
 
-The engine's own add-ons hold the names `splats`, `water`, `wind`, `sound` and `cloth`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499, 2500 to 2599 and 2600 to 2699.
+The engine's own add-ons hold the names `splats`, `water`, `wind`, `sound`, `cloth` and `particles`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499, 2500 to 2599, 2600 to 2699 and 2700 to 2799.
 
 The plugin interface version changes only when a stable hook changes, so an add-on can span many engine releases. A page whose engine lies outside the declared range stops with [E1433](../errors/E1433.md) before it draws.
 
@@ -154,6 +154,8 @@ host.add(
 	}),
 );
 ```
+
+A setting that adds, removes or resizes a pass makes that pass from the `quality` callback, between frames, and not only in the add-on's update. On a start that calibrates, the engine builds the shaders of the presets that the calibration can try during the load, lighter and heavier. It gives each feature those presets' values, in frames that run no update.
 
 The overlay gives the feature a row of its own, such as `water  gpu not measured  reflectionEvery 2  budget 1.7 of 1.7 ms`. The row shows the feature's settings, its budget and the memory that it reports. The water add-on ([packages/water](https://github.com/null3d-engine/null3d/tree/main/packages/water)) draws its reflection every other frame on Low and Medium, so that pass costs half as much on average there. Call `host.destroy()` when the add-on stops.
 

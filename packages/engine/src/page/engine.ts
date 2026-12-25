@@ -21,13 +21,7 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
-import {
-	CALIBRATION_SHORT_LOAD_MS,
-	maxTargetFps,
-	type PresetCheck,
-	type PresetCheckTiming,
-	type TargetFps,
-} from '../quality/check';
+import type { PresetCheck } from '../quality/check';
 import {
 	afterCrashes,
 	antialiasChoice,
@@ -42,6 +36,7 @@ import {
 	type PresetRequest,
 	presetCapped,
 	textureMemoryCap,
+	uncheckedPreset,
 	visitorPreset,
 	withinTier,
 } from '../quality/chooser';
@@ -51,12 +46,12 @@ import {
 	checkedSettings,
 	checkSettings,
 	lowestTierSettings,
-	presetCheckOption,
 	presetOption,
 	presetValue,
 	type QualityPreset,
 	targetFpsOption,
 } from '../quality/presets';
+import { maxTargetFps, type TargetFps } from '../quality/target';
 import type { DrawingSetup } from '../render/draw';
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { GpuErrorKind } from '../render/loss';
@@ -137,14 +132,6 @@ import {
 	probeCapabilities,
 	type WorkerProbeFailure,
 } from './capabilities';
-import {
-	CheckStore,
-	checkConditions,
-	checkEnded,
-	checkedPreset,
-	readPresetChoice,
-	savePresetChoice,
-} from './check-store';
 import { expectedPath } from './core-path';
 import { watchDisplay } from './display';
 import {
@@ -190,15 +177,17 @@ import {
 import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
-import { PipelineStore, pipelineConditions } from './pipeline-store';
+import { BuildStallNote, PipelineStore, pipelineConditions } from './pipeline-store';
 import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
+import { checkedPreset, readPresetChoice, savePresetChoice } from './preset-store';
 import { ReadinessMarks } from './readiness-marks';
 import {
 	materialFilesFor,
 	prefetchStartFiles,
 	type StartFileRole,
+	sketchAddresses,
 	sketchKey,
 	startFilesFor,
 } from './start-files';
@@ -262,7 +251,7 @@ export interface EngineOptions {
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
-	 * The frame rate that the engine defends: the preset check, and the quality governor where it
+	 * The frame rate that the engine defends: the calibration, and the quality governor where it
 	 * runs, lower the quality when frames fall below it. Without it, the target is the display's
 	 * refresh rate, at most 60. `display` targets the display's full rate, such as 120 or 144 for a
 	 * game on a fast display. A whole number from 1 up caps the target at that rate. The engine
@@ -271,35 +260,19 @@ export interface EngineOptions {
 	 */
 	targetFps?: TargetFps;
 	/**
-	 * When the preset check measures, on a start where the engine checks the preset that it chose.
-	 * With `during-play`, the default, the scene shows at its first frame: `createEngine` resolves
-	 * once the setup has run, and `engine.firstFrame` once the GPU has finished the first frame. The
-	 * check then measures the first frames of play, a lighter preset applies in front of the viewer,
-	 * and `engine.presetChecked` resolves once the check has ended. With `before-play`, the check
-	 * measures the scene that the setup built before the sketch's update runs, and `createEngine`
-	 * resolves after it, so a loading screen hides the check and any change of preset. A start that
-	 * takes the stored result of an earlier check, or that runs no check, plays at once either way.
-	 *
-	 * With `first-run`, the game calibrates at its first run on a device, before play and for 10
-	 * seconds at most. It starts at the device's preset and goes up one preset at a time while each
-	 * holds the target, up to High, or Medium where the GPU path allows no more. The result holds
-	 * for good, until the player picks a preset through `quality.setPreset` in the sketch.
-	 * `onProgress` reports the `calibration` stage, and `calibrationScreen` turns the engine's own
-	 * screen off. Another value fails with E1213. The `?preset-check=` switch wins over it.
-	 */
-	presetCheck?: PresetCheckTiming;
-	/**
-	 * False when the game shows a screen of its own while the first run calibrates, from the
-	 * `calibration` stage of `onProgress`. By default the engine shows a small card with a bar over
-	 * the canvas.
+	 * False when the game shows a screen of its own while the engine calibrates, from the
+	 * `calibration` stage of `onProgress`, or when the scene is a page's background, which a still
+	 * picture covers until the calibration ends. By default the engine shows a small card with a bar
+	 * over the canvas.
 	 */
 	calibrationScreen?: boolean;
 	/**
 	 * The name under which the engine keeps what belongs to the game and its player in this browser:
-	 * the preset that the player picked and the result of the first run's calibration. Without it,
-	 * the page's address is the name with `presetCheck: 'first-run'`, and the sketch's address
-	 * otherwise, which a new build can change. Give a fixed name, such as `my-game`, to keep both
-	 * through every release and at every address, and to tell two games of one page apart.
+	 * the preset that the player picked and the result of the calibration. Without it,
+	 * the engine takes the page's address without its query and its fragment, or the sketch's
+	 * address where the page has none. Give a fixed name, such as `my-game`, to keep both at every
+	 * address. A page that shows several games at one address, such as a gallery that names each
+	 * game in its query, gives each game a name of its own, or every game shares one result.
 	 */
 	storageKey?: string;
 	/**
@@ -512,11 +485,10 @@ export interface EngineOptions {
 	 * Called as the start reaches each stage: `core-download` as the engine core's file
 	 * downloads, with the bytes that have arrived; `core` once the engine core is compiled and
 	 * the GPU paths are tested; `sketch` once the sketch's setup has run; and `first-frame` once the
-	 * GPU has finished the first frame after the setup. The preset check does not hold up either
-	 * stage, unless the `presetCheck` option is `before-play`: `sketch` then comes after the check
-	 * too. Before `core`, `core-download` reports the core file's bytes,
-	 * and `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. The
-	 * engine then tries for about 35 seconds more before it fails with E1109. `progress` gives a
+	 * GPU has finished the first frame after the setup. A calibration that runs before play reports
+	 * `calibration` with its progress, and `sketch` comes after it. Before `core`, `core-download`
+	 * reports the core file's bytes, and `memory-wait` comes when the browser has refused the
+	 * engine's memory for 10 seconds. The engine then tries for about 35 seconds more before it fails with E1109. `progress` gives a
 	 * stage's figures while it has some: the bytes of a download, measured against the length that
 	 * the server announced, and for `first-frame` the GPU pipelines that the first frame built.
 	 *
@@ -539,9 +511,8 @@ export interface EngineOptions {
 	 * `pipelines` reports, from `core` until the scene has settled, how many of the pipelines that
 	 * started to build are built: the setup's warm-up and the first frame build most of them.
 	 *
-	 * `calibration` reports the calibration of a first run, with the `presetCheck` option's
-	 * `first-run`: the ms that have passed out of the most that it takes, and the `preset` that it
-	 * tests. It can end sooner than its total, and its last report is always full.
+	 * `calibration` reports the calibration of a game's first run on the device: the ms that have
+	 * passed out of the most that it takes, and the `preset` that it tests. It can end sooner than its total, and its last report is always full.
 	 */
 	onProgress?: (stage: StartupStage, progress?: StartupProgress) => void;
 	/**
@@ -636,14 +607,18 @@ export interface EngineOptions {
 	preload?: readonly ShaderFeature[];
 	/**
 	 * The lighting that the scene never uses, whose code the materials' shaders then leave out, so
-	 * they compile sooner on a visitor's first visit: `'area_lights'` for rectangle and tube lights,
-	 * `'environment'` for environment lighting, reflection probes and the light probe grid,
-	 * `'screen_light'` for ambient occlusion, contact shadows, and screen-space bounce light and
-	 * reflections, and `'shadow_catcher'` for `materials.shadowCatcher`. It holds for the engine's
-	 * whole life, and the preset then draws no contact shadows and no bounce light of its own when
-	 * it lists `'screen_light'`. Development builds throw E1449 where the sketch uses lighting that
-	 * this list names, and other builds draw without it. It has no effect on WebGL2. The default
-	 * leaves nothing out.
+	 * they compile sooner on a visitor's first visit: `'local_lights'` for point and spot lights,
+	 * glTF files' among them, `'area_lights'` for rectangle and tube lights, `'environment'` for
+	 * the environment's light, `'probes'` for reflection probes and light probe grids,
+	 * `'screen_light'` for ambient occlusion, contact shadows and screen-space bounce light,
+	 * `'screen_reflections'` for screen-space reflections, and `'shadow_catcher'` for
+	 * `materials.shadowCatcher`. It holds for the engine's whole life, on every GPU path, so no
+	 * shader builds again while the scene plays. The preset then draws no contact shadows and no
+	 * bounce light of its own when it lists `'screen_light'`. Development builds throw E1449 where
+	 * the sketch uses lighting that this list names, and other builds report E1449 once as a
+	 * console error and draw without it. For a page that gives a list, even an empty one, a
+	 * development build names in the console, once the scene first settles, the kinds that the
+	 * scene has not used and the list does not name. The default leaves nothing out.
 	 */
 	leaveOut?: readonly LeftOutPart[];
 	/**
@@ -900,22 +875,29 @@ export interface EngineMode {
 	/** The sketch time in seconds that hold mode holds the sketch at, or null for a live engine. */
 	hold: number | null;
 	/**
-	 * The quality preset that the engine runs now. The preset check can lower it while it runs:
-	 * during the first frames of play, or before `createEngine` resolves with the `presetCheck`
-	 * option's `before-play`. `ctx.quality.setPreset` in the sketch changes it later. Once
-	 * `engine.presetChecked` has resolved, it holds the preset that the check chose.
+	 * The quality preset that the engine runs now. The calibration moves it while it runs.
+	 * `ctx.quality.setPreset` in the sketch changes it later. Once `engine.presetChecked` has
+	 * resolved, it holds the preset that the calibration chose.
 	 */
 	preset: QualityPreset;
 	/**
-	 * What the preset check measured, or null while the check runs, and when no check ran or the
-	 * sketch chose its own preset first. The engine checks the preset when it chose it from the
-	 * device: after the first frame, it measures the frame rate of the scene, and lowers the preset
-	 * until one holds the target. A later start of the sketch in the same browser on the same
-	 * device takes the stored result instead, and starts at its preset. `reused` is then true. A
-	 * start after a check that never ended starts at the preset that the check had lowered to, and
-	 * its own check goes on from there, with the earlier rounds first.
+	 * What the calibration measured, or null while it runs, and when none ran or the sketch chose its
+	 * own preset first. The engine calibrates the preset when it chose it from the device, at the
+	 * game's first run on the device: it measures the frame rate of the scene, goes up one preset at
+	 * a time while each holds the target, and down while the device's own preset misses. A later
+	 * start of the game in the same browser on the same device takes the stored result instead, and
+	 * starts at its preset. `reused` is then true. After play showed lasting headroom, or once the
+	 * result is old, a start calibrates again from the stored preset.
 	 */
 	presetCheck: PresetCheck | null;
+	/**
+	 * True when this start calibrates its preset, the first time or again after lasting headroom or
+	 * age, and false where it measures nothing, as with a stored result that is not due, a preset
+	 * that the page, a switch or the player names, hold mode or a replay. It
+	 * keeps its value once the calibration ends. A loading screen that gives up on a scene after a
+	 * fixed time reads it, because a calibration holds the settled signal until it ends.
+	 */
+	calibrates: boolean;
 	/**
 	 * The starts of this sketch before this one that crashed the tab, one after another, as the
 	 * engine's note in `localStorage` records them. After one, the engine starts a preset lower, and
@@ -1089,7 +1071,10 @@ export interface Engine {
 	readonly quality: EngineQuality;
 	/**
 	 * Resolves once the GPU has finished the first frame after the setup, so it is on screen: the
-	 * moment to remove a loading screen. It rejects when the engine stops drawing first, with the
+	 * moment to remove a loading screen. Where the browser's pipeline builds stall the frames, the
+	 * first frame also waits for the work that the sketch marked with `settleAfter(work,
+	 * { beforeFirstFrame: true })` and the builds that it starts, for 45 seconds at most. It rejects
+	 * when the engine stops drawing first, with the
 	 * failure that ended its frames, such as E1404 when the thread that draws fails at its first
 	 * frame. A destroy before the first frame rejects it with E1420. A page that never waits for it
 	 * gets no unhandled rejection.
@@ -1116,27 +1101,27 @@ export interface Engine {
 	readonly texturesResident: Promise<void>;
 	/**
 	 * Resolves once the scene is built after its first frame: the moment to remove a loading screen
-	 * when the preset check may still run. It waits for the first frame, for every texture of every
+	 * when a calibration may still run. It waits for the first frame, for every texture of every
 	 * residency group to hold its full chain on the GPU, for every load to end, for every pipeline to
 	 * finish building, and for the work that the sketch names with `ctx.engine.settleAfter`, such as
 	 * plants that it grows or a later group that it loads after the first frame. All of that must
 	 * hold for a short quiet time, so a scene whose next load starts just as one ends does not
-	 * settle between them. It does not wait for the preset check to end. A held frame is built with
+	 * settle between them. It does not wait for a calibration to end. A held frame is built with
 	 * the first frame, and a replay with its last frame. The canvas then takes the
 	 * `data-null3d-scene-built` readiness mark. It resolves once per start: a load after it, or a
-	 * scene that `swapScene` brings in, does not reopen it. If the preset check later lowers the
+	 * scene that `swapScene` brings in, does not reopen it. If a calibration later moves the
 	 * preset, pipelines or the render scale can change after it resolves, so a page that waits for
 	 * final picture waits for `settled`. It rejects for the same failures as `settled`: when the
 	 * engine stops drawing first, with E1448 when work that the sketch named fails, and with E1109
 	 * when a texture waits to upload while every frame fails for engine memory. It does not wait for
-	 * the preset check to reject.
+	 * a calibration to reject.
 	 */
 	readonly sceneBuilt: Promise<void>;
 	/**
 	 * Resolves once the scene has finished loading after its first frame: the moment to remove a
 	 * loading screen that covers the whole load. It waits for the first frame, for every texture of
 	 * every residency group to hold its full chain on the GPU, for every load to end, for every
-	 * pipeline to finish building, for the preset check to end, and for the work that the sketch
+	 * pipeline to finish building, for a calibration to end, and for the work that the sketch
 	 * names with `ctx.engine.settleAfter`, such as plants that it grows or a later group that it
 	 * loads after the first frame. All of that must hold for a short quiet time, so a scene whose
 	 * next load starts just as one ends does not settle between them. A held frame settles
@@ -1148,9 +1133,9 @@ export interface Engine {
 	 * every frame fails for engine memory. It also rejects with E1448 when work that the sketch
 	 * named with `ctx.engine.settleAfter` before the scene settled fails, such as a file that does
 	 * not load. The scene then misses a part, and the engine keeps drawing. A page that awaits it
-	 * must catch the rejection. While the preset check or a calibration measures, those two failures
-	 * reject it when that ends. Thus, a loading screen that leaves at the rejection does not show a
-	 * preset change. A check or a calibration that still waits for the scene to settle stops at the
+	 * must catch the rejection. While a calibration measures, those two failures reject it when that
+	 * ends. Thus, a loading screen that leaves at the rejection does not show a preset change. A
+	 * calibration that still waits for the scene to settle stops at the
 	 * failure, with no result, and the rejection comes at once.
 	 */
 	readonly settled: Promise<void>;
@@ -1176,17 +1161,16 @@ export interface Engine {
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	/**
-	 * Resolves once the preset check has ended, so `mode.preset` holds the preset that the check
-	 * chose and `mode.presetCheck` what it measured. It has resolved when `createEngine` resolves
-	 * where no check runs: for a preset that the page names, a stored result, Low, and hold mode,
-	 * and with the `presetCheck` option's `before-play`. When the engine stops drawing first, it
-	 * resolves then, and `mode.presetCheck` stays null. With `first-run`, a setup that names later
-	 * work with `engine.settleAfter` has its calibration after that work, so this promise waits for
-	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. A
-	 * texture stall, or named work that fails, also ends a check or a calibration that still waits
-	 * for the scene to settle: it resolves then, and `mode.presetCheck` stays null. With
-	 * `before-play`, named work that fails during the setup ends the check after its first frame,
-	 * with no result. It never resolves for a scene that never settles.
+	 * Resolves once the calibration has ended, so `mode.preset` holds the preset that it chose and
+	 * `mode.presetCheck` what it measured. It has resolved when `createEngine` resolves where no
+	 * calibration runs: for a preset that the page names, a stored result, the player's pick, hold
+	 * mode and a replay. A calibration of a scene that the setup loads itself ends before
+	 * `createEngine` resolves too. When the engine stops drawing first, it resolves then, and
+	 * `mode.presetCheck` stays null. A setup that names later work with `engine.settleAfter` has its
+	 * calibration after that work, so this promise waits for it, as `settled` does. When such work
+	 * fails, no calibration runs, and it resolves then. A texture stall, or named work that fails,
+	 * also ends a calibration that still waits for the scene to settle: it resolves then, and
+	 * `mode.presetCheck` stays null. It never resolves for a scene that never settles.
 	 */
 	readonly presetChecked: Promise<void>;
 	/** The HTML elements that follow the labels the sketch tracks with `ui.trackLabel`. */
@@ -1382,7 +1366,7 @@ export interface Engine {
 	 * starts a new one instead.
 	 *
 	 * The call runs swaps one at a time: a second call waits for the first. It fails with E1427
-	 * while the engine is paused, while the preset check measures the scene, in hold mode, a replay
+	 * while the engine is paused, while the calibration measures the scene, in hold mode, a replay
 	 * or a recording, or if a swap already runs. Texture progress can arrive after the call
 	 * resolves. The returned promise rejects if the engine stops during the swap.
 	 */
@@ -1634,7 +1618,7 @@ interface WorkerEvents {
 	gpuChange(state: GpuState): void;
 	/** The GPU refused a shader of the engine, and the thread draws on. `failure` hears it too. */
 	shaderRefused?(error: EngineError): void;
-	/** The quality preset and settings after a change, and the preset check's result. */
+	/** The quality preset and settings after a change, and the calibration's result. */
 	quality(update: QualityUpdate): void;
 	/** The sketch asked to show or hide the stats overlay, or to change its options. */
 	stats(show: StatsRequest): void;
@@ -2928,25 +2912,22 @@ async function startEngine(
 			: undefined;
 	const history = marker?.read() ?? NO_HISTORY;
 	const optionPreset = presetOption(options.preset);
-	// The highest frame rate that the preset check, the governor and the stats overlay aim for.
+	// The highest frame rate that the calibration, the governor and the stats overlay aim for.
 	const optionTarget = targetFpsOption(options.targetFps);
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
-	const optionCheck = presetCheckOption(options.presetCheck);
-	const checkTiming = switches.presetCheck ?? optionCheck ?? 'during-play';
+	const hints = readDeviceHints();
+	const kind = deviceKind(hints);
 	/** True where the engine or the visitor chooses the preset, and not the page, a switch or a hold. */
 	const choiceAllowed =
 		optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
 	// The calibration's code downloads beside the core. A game whose copy does not arrive starts
 	// without a calibration.
-	const firstRun =
-		choiceAllowed && checkTiming === 'first-run'
-			? import('./first-run').catch((error) => console.warn(error))
-			: undefined;
+	const firstRun = choiceAllowed
+		? import('./first-run').catch((error) => console.warn(error))
+		: undefined;
 	/** The name of what the browser keeps for the game and its player. */
 	// A new build can change the sketch's address, and a calibration holds for every build.
-	const gameKey =
-		options.storageKey ??
-		(checkTiming === 'first-run' ? (pageUrl ?? sketchUrl).replace(/[?#].*/, '') : sketchUrl);
+	const gameKey = options.storageKey ?? (pageUrl ?? sketchUrl).replace(/[?#].*/, '');
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
@@ -2969,7 +2950,7 @@ async function startEngine(
 	checkSettings('createEngine()', pageSettings);
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
-		hints: readDeviceHints(),
+		hints,
 		crashedStarts: history.crashed,
 	};
 	/**
@@ -2977,10 +2958,7 @@ async function startEngine(
 	 * phone or a tablet, which is likeliest to lose its GPU, unless the page's option says
 	 * otherwise (D-164).
 	 */
-	const keepTextureCopies = keepTextureCopiesOption(
-		options.keepTextureCopies,
-		deviceKind(presetRequest.hints) !== 'desktop',
-	);
+	const keepTextureCopies = keepTextureCopiesOption(options.keepTextureCopies, kind !== 'desktop');
 	const maximumMiB = memoryMaximumMiB(
 		options.memory?.maximumMiB,
 		switches.memoryMiB,
@@ -3084,8 +3062,8 @@ async function startEngine(
 	let endHold: ((error: EngineError) => void) | undefined;
 	const stopHandlers = new Set<() => void>();
 	/**
-	 * Resolves `engine.presetChecked`: once the check ends, at once where none runs, and once the
-	 * engine draws no new frames, which ends a check that measures them.
+	 * Resolves `engine.presetChecked`: once the calibration ends, at once where none runs, and once
+	 * the engine draws no new frames, which ends a calibration that measures them.
 	 */
 	let endCheck: () => void = () => {};
 	const presetChecked = new Promise<void>((resolve) => {
@@ -3220,8 +3198,6 @@ async function startEngine(
 		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
 	if (options.onSketchError) sketchErrorHandlers.add(options.onSketchError);
-	/** Where a start that checks its preset keeps the check's result for later starts. */
-	let checkStore: CheckStore | undefined;
 	/** The calibration's stored result, on a page that calibrates a game's first run. */
 	let calibrationStore: CalibrationStore | undefined;
 	/** True while the engine runs the calibration's result, and not the player's pick. */
@@ -3238,6 +3214,12 @@ async function startEngine(
 	let calibration: CalibrationProgress | undefined;
 	/** The stored list of the first frame's pipelines, on a start that keeps one. */
 	let pipelineStore: PipelineStore | undefined;
+	/**
+	 * The stored note of the stalls that builds ahead gave this sketch's starts, on a start that
+	 * keeps the list. The calibration's reports and the settled signal hand it this start's stalls,
+	 * as the thread that draws counts them.
+	 */
+	let stallNote: BuildStallNote | undefined;
 	/**
 	 * Ends the start when the caller cancels it, or when a thread fails before the engine has
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
@@ -3407,9 +3389,11 @@ async function startEngine(
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
+			stallNote?.follow(slots);
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
+			stallNote?.follow(slots);
 			if (workFailed) return;
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
@@ -3454,10 +3438,14 @@ async function startEngine(
 			if (swapWaiter?.id === id) swapWaiter.cancelled();
 		},
 		// The page applies the settings that it owns: the pixel ratio cap sizes the canvas. The
-		// engine's mode reports the preset and the preset check's result, which the page stores for
-		// later starts. It also stores the check's rounds at each lowering, so a page that closes
-		// before the check ends keeps them.
+		// engine's mode reports the preset and the calibration's result, which the page stores for
+		// later starts.
 		quality: (update) => {
+			// Lasting headroom at the stored preset: the next start calibrates again.
+			if (update.room) {
+				calibrationStore?.markRoom();
+				return;
+			}
 			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
@@ -3469,8 +3457,7 @@ async function startEngine(
 			}
 			if (update.check) {
 				if (update.checked) mode.presetCheck = update.check;
-				checkStore?.save(update.check, maxTarget);
-				calibrationStore?.save(update.check, update.checked === true, maxTarget);
+				calibrationStore?.save(update.check, update.checked === true);
 				runsCalibrated = calibrationStore?.settled === true;
 				if (update.checked) notePlay();
 			}
@@ -4049,44 +4036,33 @@ async function startEngine(
 		const chosen = choosePreset(presetRequest, tier);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
 		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
-		// crashed start, and the check never measures it: the visitor's choice stands.
+		// crashed start, and no calibration measures it: the visitor's choice stands.
 		const visitorChoice =
 			choiceAllowed && !switches.freshCheck ? readPresetChoice(gameKey) : undefined;
 		const chosenByVisitor = visitorPreset(visitorChoice, tier, history.crashed);
-		// The engine checks a preset that it chose itself, when a lighter one exists. A preset that the
-		// page, a switch, the visitor or hold mode fixes stays as it is. A start after a crash measures
-		// again, and so does one that ?check=fresh asks to. Otherwise the result of an earlier check of
-		// the sketch on this device and browser gives the preset at once, while it applies. The rounds
-		// of an earlier check that never ended give the preset that they lowered to, and this start's
-		// check goes on from them.
+		// The engine calibrates a preset that it chose itself, with no pick of the player. A preset
+		// that the page, a switch, the player or hold mode fixes stays as it is.
 		const choosesItself = choiceAllowed && chosenByVisitor === undefined;
-		const checkable = choiceAllowed && !firstRun && chosen !== 'low';
-		const checks = checkable && choosesItself;
-		/** The result of an earlier check, which the engine runs without a pick, or goes back to. */
-		let earlier: PresetCheck | undefined;
-		if (checkable && history.crashed === 0) {
-			const { width, height } = options.canvas.getBoundingClientRect();
-			const conditions = checkConditions(report, tier, chosen, switches.fps, maxTarget);
-			const store = new CheckStore(sketchUrl, conditions, width * height);
-			if (!switches.freshCheck) earlier = store.read();
-			if (checks) checkStore = store;
-		}
-		const stored = checks ? earlier : undefined;
-		const storedCheck = stored && checkEnded(stored) ? stored : undefined;
-		// A game that calibrates its first run keeps the result for good. A start after a crash runs
-		// what is stored, a preset lower as any other choice, and leaves the calibration to a start
-		// after a clean one. A start at the player's pick leaves the result alone: its crash is not
-		// the result's.
+		// A game keeps its calibration's result, and calibrates again from it after lasting headroom
+		// or once it is old. A start after a crash runs what is stored, a preset lower as any other
+		// choice, and leaves the calibration to a start after a clean one. A start at the player's
+		// pick leaves the result alone: its crash is not the result's.
 		const firstRunParts = firstRun && (await abortable(firstRun, signal));
 		// The preset at which the game seems to have died in this tab, which takes its note out.
-		const died = firstRunParts?.takePlayEnd(gameKey, deviceKind(presetRequest.hints) !== 'desktop');
+		const died = firstRunParts?.takePlayEnd(gameKey, kind !== 'desktop');
 		if (firstRunParts) {
 			const store = new firstRunParts.CalibrationStore(gameKey, {
 				highest: withinTier('ultra', tier),
 			});
 			calibrationStore = store;
+			// The calibration waits for the scene's pipelines, and its frames build those of the
+			// other presets ahead, so from its first report its stage counts the start's wait. The
+			// pipeline stage then ends with no last report, and the stages never go back.
 			calibration = new firstRunParts.CalibrationProgress(
-				(progress) => onProgress('calibration', progress),
+				(progress) => {
+					pipelineProgress?.stop();
+					onProgress('calibration', progress);
+				},
 				options.calibrationScreen === false ? undefined : options.canvas,
 				{
 					began: () => {
@@ -4101,18 +4077,23 @@ async function startEngine(
 			);
 			playNote = new firstRunParts.PlayNote(gameKey);
 		}
-		const calibrated =
-			choosesItself && !switches.freshCheck ? calibrationStore?.read(history, died) : undefined;
-		runsCalibrated = calibrated !== undefined;
 		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
-		const calibrates =
-			calibrationStore !== undefined &&
-			replay === undefined &&
-			(chosen !== 'low' || calibrateTo !== 'low') &&
-			choosesItself &&
-			!calibrationStore.waits &&
-			!calibrated &&
-			history.crashed === 0;
+		const plan = calibrationStore?.plan(history, died, {
+			chooses: choosesItself,
+			fresh: switches.freshCheck,
+			replays: replay !== undefined,
+			from: chosen,
+			ceiling: calibrateTo,
+		});
+		const calibrated = plan?.result;
+		runsCalibrated = calibrated !== undefined;
+		const calibrates = plan?.calibrates === true;
+		// A calibration that goes on from an unfinished one begins at the preset that held there.
+		const planned =
+			calibrationStore && plan
+				? firstRunParts?.calibrationStart(calibrationStore, plan, choosesItself, calibrateTo)
+				: undefined;
+		const resumes = planned?.calibrationResumes;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck
@@ -4120,9 +4101,7 @@ async function startEngine(
 				: calibrationStore?.result;
 		const automatic = kept
 			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
-			: earlier
-				? checkedPreset(earlier)
-				: choosePreset({ ...presetRequest, wanted: 'auto' }, tier);
+			: uncheckedPreset(presetRequest, tier, resumes);
 		const preset = choosesItself ? automatic : (chosenByVisitor ?? chosen);
 		const chosenForSettings = chosenByVisitor ?? chosen;
 		// A page that names a heavier preset than WebGL2 can run gets Medium with no other sign. When
@@ -4140,7 +4119,6 @@ async function startEngine(
 				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
 			);
 		}
-		const kind = deviceKind(presetRequest.hints);
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
 		// when the page asks.
 		const gpuOcclusion =
@@ -4181,16 +4159,9 @@ async function startEngine(
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
-			desktop: kind === 'desktop',
-			userChosen: chosenByVisitor !== undefined,
-			// A replay steps through its recording, which leaves no frames of play to measure.
-			check:
-				((checks && !storedCheck) || calibrates) && replay === undefined ? checkTiming : undefined,
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
-			calibrateTo: calibrates ? calibrateTo : undefined,
-			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
-			resume: storedCheck ? undefined : stored,
+			...planned,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,
@@ -4205,7 +4176,8 @@ async function startEngine(
 			jobWorkers,
 			hold: hold ?? null,
 			preset,
-			presetCheck: storedCheck ?? calibrated?.check ?? null,
+			presetCheck: calibrated?.check ?? null,
+			calibrates,
 			crashedStarts: history.crashed,
 			webgpuRefusal: tier === 'webgl2' ? (refusal ?? null) : null,
 			memoryMaximumMiB: threaded ? maximumMiB : null,
@@ -4213,11 +4185,11 @@ async function startEngine(
 			keepTextureCopies,
 		};
 		notePlay();
-		if (quality.check === undefined) endCheck();
+		if (!calibrates) endCheck();
 		/**
 		 * The preset that the first frame draws at: the one the engine starts with, because its own
-		 * preset check draws that frame before it can step down. The page can end on a lighter preset,
-		 * so the measurement keeps this one.
+		 * calibration draws that frame before it can switch. The page can end on another preset, so
+		 * the measurement keeps this one.
 		 */
 		const firstFramePreset = preset;
 		/** Each engine thread's name and the roles it runs, for the frame figures. */
@@ -4287,7 +4259,7 @@ async function startEngine(
 			transparent: options.transparent === true,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,
-			leaveOut: options.leaveOut,
+			leaveOut: switches.leaveOut ?? options.leaveOut,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
 		});
@@ -4306,6 +4278,9 @@ async function startEngine(
 			);
 			rendererSetup.keepBuilds = true;
 			if (!switches.freshBuilds) rendererSetup.earlyBuilds = pipelineStore.read();
+			// A start after enough stalls of earlier starts' builds ahead builds none.
+			stallNote = new BuildStallNote(sketchKey(sketchUrl));
+			stallNote.start(slots);
 		}
 		// The GPU path and the device choose the renderers and the shader files that the thread that
 		// draws loads first, and the GPU device that it asks for, so it starts them now, while the core
@@ -4329,6 +4304,9 @@ async function startEngine(
 		);
 		// The setup asks for its custom materials' shaders only once it runs, after the core.
 		const materialFiles = materialFilesFor(tier, device.shaderBits, sketchUrl);
+		// A build without a list of its shaders names them in a file that the sketch reads only
+		// while marked work holds the first frame, so no page downloads them at its start.
+		const addresses = sketchAddresses(sketchUrl, pageUrl);
 		if (sketchOnPage) prefetchStartFiles(materialFiles);
 		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
@@ -4586,7 +4564,7 @@ async function startEngine(
 			let imagePort: MessagePort | undefined;
 			if (render) {
 				// The setup can wait for frames of the render worker: in hold mode, for a warm-up, and
-				// for the preset check. So a render worker that does not start ends the start at once.
+				// for the calibration. So a render worker that does not start ends the start at once.
 				render.ready().catch((error: unknown) => start.abort(error));
 				// Texture images and custom materials' shaders go from the page straight to the render
 				// worker.
@@ -4610,8 +4588,7 @@ async function startEngine(
 					applyQuality: events.quality,
 					capabilities,
 					...senders,
-					pageUrl: pageUrl ?? sketchUrl,
-					sketchUrl,
+					...addresses,
 					data: modes.sketchData,
 					maxTargetFps: maxTarget,
 					threads: engineThreads,
@@ -4698,8 +4675,7 @@ async function startEngine(
 				taskPorts,
 				type: 'init',
 				...handoff,
-				sketchUrl,
-				pageUrl: pageUrl ?? sketchUrl,
+				...addresses,
 				data: modes.sketchData,
 				keyCodes: KEY_CODES,
 				jobWorkers,
@@ -4754,6 +4730,8 @@ async function startEngine(
 				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
 				chosenPath?.drew();
+				// A stall that the probe found while the first frame waited is stored at once.
+				stallNote?.follow(slots);
 				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
 				if (hold !== undefined) {
 					events.built?.();
@@ -4764,15 +4742,10 @@ async function startEngine(
 			requestAnimationFrame(check);
 		};
 		requestAnimationFrame(check);
-		// The note covers the preset check as well as the first seconds of play, so a start whose
-		// check ends in a crash counts as one. A calibration can wait far into play for the scene, or
-		// for ever, so the note ends without it, and the calibration begins a note of its own.
-		const covered = quality.check === 'first-run' ? [] : [presetChecked];
-		marker?.endAfter(
-			Promise.all([firstFrame.promise, ...covered]).then(() => undefined),
-			undefined,
-			lived,
-		);
+		// The note covers the first frame and the first seconds of play. A calibration can wait far
+		// into play for the scene, or for ever, so the note ends without it, and the calibration
+		// begins a note of its own.
+		marker?.endAfter(firstFrame.promise, undefined, lived);
 		if (DEV && switches.twoStep)
 			void firstFrame.promise.then(
 				() => logTwoStep(slots, false),
@@ -5123,6 +5096,7 @@ async function startEngine(
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',
 					refreshHz: reader.refreshHz > 0 ? reader.refreshHz : null,
+					reportDelayMs: reader.reportMs > 0 ? reader.reportMs : null,
 					mainThread: mainThread.stop(),
 					perSecond: secondRates(reader.records),
 					...(options?.slowMs === undefined

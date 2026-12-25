@@ -2,11 +2,11 @@
 // with the engine's mode, its GPU path, the device hints of its capability report, and the crash
 // notes in localStorage once the first frame is on screen. ?option= passes createEngine's preset
 // option, and ?antialias= its anti-aliasing option. ?spheres=<n> starts the GPU-bound page's scene
-// with n spheres instead, without levels of detail, for the preset check to measure. ?budget= has
+// with n spheres instead, without levels of detail, for the calibration to measure. ?budget= has
 // the sketch set its own texture upload budget in bytes first. ?set= sends the sketch settings to
 // change, as JSON, and reports the change it hears of, or the error that refused it. ?wait=<ms>
 // waits that long after the first frame and reports the notes again. The page waits for the
-// preset check to end, and reports what the check had measured when createEngine resolved. It also
+// calibration to end, and reports what the check had measured when createEngine resolved. It also
 // reports a first run's calibration: each report of it, and whether the engine's card showed and is
 // gone. It reports the sketch's preset and settings twice: from the setup, and once the check has
 // ended. ?key= passes createEngine's storage key, ?pick= has the sketch change the preset as a
@@ -14,13 +14,25 @@
 // play, once the check at the start has ended. With ?calibrate=grown, the setup names work that
 // loads textures after the first frame, and the page reports what had happened when that work ended
 // and when the scene settled. With ?calibrate=never, that work never ends, and neither does the
-// preset check, so the page does not wait for it.
+// calibration, so the page does not wait for it. With ?stall=, the page reports the stalls of the
+// builds ahead that the engine's control block held when createEngine resolved, and those that the
+// stored note held at each calibration report that came before the calibration's end. The thread
+// that draws counts the stalls in that block, and ?stall=plant counts enough of them to stop the
+// builds ahead of later starts, once the sketch builds ahead. ?stall=fresh removes the stored note
+// before the start, and counts as many at once. ?stall=probe removes the stored note too, and marks
+// a stall that the probe before the first frame found, as soon as createEngine resolves. The page
+// also reports whether the sketch built pipelines ahead, the stalls of the stored note at the first
+// frame and as it ends, and the stalls that it counted. It always reports whether the GPU path
+// compiles pipelines in the background, which the builds ahead need, and whether they ran.
 import {
 	createEngine,
 	type EngineOptions,
 	type QualityPreset,
 	type StartupProgress,
 } from '@null3d/engine';
+import { STALLS_TO_SKIP } from '../../packages/engine/src/page/pipeline-store';
+import { Slot } from '../../packages/engine/src/shared/control';
+import { engineSlots } from './lib/engine-watch';
 import { run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -28,6 +40,20 @@ const params = new URLSearchParams(location.search);
 const ANSWER_MS = 2_000;
 /** How long it waits for a calibration during play, whose limit is shorter. */
 const CALIBRATED_MS = 20_000;
+
+/** The prefix of the key of the engine's stored note of the stalls of builds ahead. */
+const STALL_NOTE = 'null3d.builds-ahead-stall:';
+
+/** The stalls that the stored note of the builds ahead holds, or 0 without a note. */
+function storedStalls(): number {
+	try {
+		for (const [key, value] of Object.entries(localStorage))
+			if (key.startsWith(STALL_NOTE)) return (JSON.parse(value) as { stalls: number }).stalls;
+	} catch {
+		// Storage that cannot be read holds no note.
+	}
+	return 0;
+}
 
 /** The keys of the engine's crash notes in localStorage, or null where storage throws. */
 function crashNotes(): string[] | null {
@@ -59,9 +85,17 @@ run('quality', async () => {
 	const calibrate = params.get('calibrate');
 	const light = new URL('./sketches/quality-sketch.ts', import.meta.url);
 	if (calibrate !== null) light.searchParams.set('calibrate', calibrate);
+	const addon = params.get('addon');
+	if (addon !== null) light.searchParams.set('addon', addon);
 	const calibration: StartupProgress[] = [];
 	const card = () => document.querySelector('[role=progressbar]') !== null;
 	let cardSeen = false;
+	const stall = params.get('stall');
+	if (stall === 'fresh' || stall === 'probe')
+		for (const key of Object.keys(localStorage))
+			if (key.startsWith(STALL_NOTE)) localStorage.removeItem(key);
+	/** The stored stalls at each calibration report before the calibration's end. */
+	const stallsInReports: number[] = [];
 	const engine = await createEngine({
 		canvas,
 		sketch: spheres === null ? light : heavy,
@@ -73,17 +107,40 @@ run('quality', async () => {
 			if (stage !== 'calibration' || !progress) return;
 			calibration.push(progress);
 			cardSeen ||= card();
+			if (stall !== null && progress.done < progress.total) stallsInReports.push(storedStalls());
 		},
 		onSketchMessage: (name, data) => {
 			messages.set(name, data);
 			waiters.get(name)?.(data);
 		},
 	});
-	// What the preset check had measured when createEngine resolved: nothing yet, when the check
+	// What the calibration had measured when createEngine resolved: nothing yet, when the check
 	// measures during play.
 	const presetCheckAtStart = engine.mode.presetCheck;
+	const slots = stall === null ? undefined : engineSlots();
+	if (stall !== null && !slots) throw new Error('the engine handed no control block to a worker');
+	const stallsAtStart = slots && Atomics.load(slots, Slot.BuildsAheadStall);
+	if (slots && stall === 'plant') {
+		// The thread that draws counts a stall while the sketch builds pipelines ahead.
+		const until = performance.now() + CALIBRATED_MS;
+		while (Atomics.load(slots, Slot.BuildingAhead) === 0 && performance.now() < until)
+			await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	const planted = stall === 'plant' || stall === 'fresh' ? STALLS_TO_SKIP : 0;
+	if (slots && planted > 0) Atomics.add(slots, Slot.BuildsAheadStall, planted);
+	let drawn = false;
+	void engine.firstFrame.then(() => {
+		drawn = true;
+	});
+	await Promise.resolve();
+	const probedBeforeFirstFrame = !drawn;
+	if (slots && stall === 'probe') {
+		Atomics.store(slots, Slot.StallProbe, 2);
+		Atomics.add(slots, Slot.BuildsAheadStall, 1);
+	}
 	await engine.firstFrame;
 	const notesAtFirstFrame = crashNotes();
+	const stallsAtFirstFrame = storedStalls();
 	let grown: unknown;
 	if (calibrate === 'grown') {
 		await message('grown', CALIBRATED_MS);
@@ -137,11 +194,24 @@ run('quality', async () => {
 	const wait = Number(params.get('wait') ?? 0);
 	if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
+	const { tier, features } = engine.capabilities;
+	const control = engineSlots();
+	const stalls = slots && {
+		atStart: stallsAtStart,
+		probedBeforeFirstFrame,
+		atFirstFrame: stallsAtFirstFrame,
+		inReports: stallsInReports,
+		builtAhead: Atomics.load(slots, Slot.BuildingAhead) !== 0,
+		atEnd: storedStalls(),
+		planted,
+	};
 	return {
 		mode: engine.mode,
 		quality: engine.quality,
 		presetCheckAtStart,
-		tier: engine.capabilities.tier,
+		tier,
+		backgroundCompiles: tier !== 'webgl2' || features.includes('KHR_parallel_shader_compile'),
+		builtAhead: control ? Atomics.load(control, Slot.BuildingAhead) !== 0 : null,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
 		transientAttachments: engine.report.webgpu.transientAttachments,
 		sketch,
@@ -158,5 +228,6 @@ run('quality', async () => {
 		cardLeft: card(),
 		notesAtFirstFrame,
 		notesAfterWait: wait > 0 ? crashNotes() : undefined,
+		stalls,
 	};
 });

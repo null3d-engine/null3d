@@ -412,7 +412,7 @@ impl Transparent {
     /// `groups` sets the frame's and the instances' bind groups; `records_at` is the dynamic
     /// offset of the transparent part of the view's ring slot of draw records. It leaves out each
     /// call whose maps' group `hidden` names: a group that binds a target that the view draws
-    /// into, or one that it does not read. `rows` picks the calls: those of the transparent pass,
+    /// into, or one that is not ready for it. `rows` picks the calls: those of the transparent pass,
     /// or of one of the camera's layers.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(

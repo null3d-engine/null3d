@@ -896,6 +896,17 @@ fn refused_removal_keeps_the_pass_in_its_place<B: FrameBuilder>(mut world: World
         world.renderer.settings().view_draws(reader),
         "{path}: the reader draws"
     );
+    let settings = world.renderer.settings();
+    let hides =
+        |view: ViewId, other: ViewId| settings.hidden_targets(view) & (1 << other.index()) != 0;
+    assert!(
+        !hides(reader, read),
+        "{path}: a pass shows a scene pass's texture that it names"
+    );
+    assert!(
+        hides(read, reader),
+        "{path}: a pass leaves out a scene pass's texture that it does not name"
+    );
 }
 
 #[test]

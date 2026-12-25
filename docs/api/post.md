@@ -192,6 +192,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 
 - Distance counts in stops, each twice as bright as the one before. At `shadows: 0.7`, a place 4 stops under middle gray shows 1.2 stops lighter, a little more than twice as bright. Black stays black.
 - It lifts every dark place, also one that must stay dark. The engine cannot tell a night from a dark lane by day, because both hold the same light. A lit night gains from the lift, and keeps the default. Give a scene whose black should stay black `shadows: 1`. A scene whose light changes through the day can move the value with it, because `post.set` allocates nothing.
+- It dims a noon scene's whites. The table below shows how much. When sunlit white looks gray, raise the exposure first, then raise `highlights`. At 1, only the dark places change.
 - Strong settings show. Under about 0.5, the picture looks flat, and a soft glow shows along the edge between a dark place and a bright one.
 - It works on the light after [automatic exposure](#automatic-exposure), which still meters the picture without it. The two work together: automatic exposure sets the whole picture, and local exposure brings its parts closer.
 - [Bloom](#bloom) reads the light without it, so a lamp glows as much as before. The vignette, the tone mapping and the color grading come after it.
@@ -200,6 +201,18 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - It works the same on every preset and has no quality setting.
 - While it is on, the engine does not smooth a still view over several frames ([Still views](#still-views)), and custom effects do not join the final pass.
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+
+This is how bright a wide white place draws, from 0 to 255, with the default tone mapping. The first column is its light, in stops over middle gray. Half a stop more exposure multiplies `exposure` by 1.41 and moves a place half a stop down the table.
+
+| White at | `highlights: 1` | 0.85 | 0.7 |
+| --- | --- | --- | --- |
+| 2 stops | 171 | 160 | 150 |
+| 2.5 stops | 187 | 175 | 162 |
+| 3 stops | 201 | 188 | 174 |
+| 3.5 stops | 214 | 201 | 185 |
+| 4 stops | 225 | 212 | 196 |
+
+In a full-size picture of a sunny noon, sunlit white should measure about 200 to 225. The 99th percentile, the level that all but the brightest hundredth of the pixels stay under, should lie above 200.
 
 [The post-processing chain](../concepts/post-processing.md#local-exposure) explains how it works and what it costs.
 
@@ -626,7 +639,7 @@ post.removeEffect(effect);
 | --- | --- | --- |
 | `wgsl` | WGSL that the null3D Vite plugin compiled, which declares `fn effect(input: EffectInput) -> vec4f` | Required |
 | `uniforms` | The first value of each field of the WGSL's `struct Uniforms`, by name | 0 for each field |
-| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of several layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
+| `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of one or more layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
 | `order` | A number. Effects run from the lowest order to the highest. | 0 |
 | `bloomLevel` | The level of bloom's chain that the WGSL reads with `effectBloom`, a whole number from 0 for the narrowest glow to 9 for the widest | Required when the WGSL calls `effectBloom`, and E1213 without it. A level for WGSL that does not call `effectBloom` throws E1213 too. The compiler reads the shader text rather than the uniform values, so a call inside a branch that never runs still needs a level. Otherwise it reads no bloom |
 

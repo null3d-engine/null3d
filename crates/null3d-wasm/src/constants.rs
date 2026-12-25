@@ -416,8 +416,10 @@ pub mod background_value {
     /// without one, and the time in seconds of the layers that cast shadows in the sky's place.
     pub const SHADE: u32 =
         CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
+    /// The star map's turn, a quaternion.
+    pub const STAR_TURN: u32 = SHADE + 4;
     /// The values in the block.
-    pub const COUNT: u32 = SHADE + 4;
+    pub const COUNT: u32 = STAR_TURN + 4;
 }
 
 /// The places of one cloud layer's values among the background's layered cloud values, from the
@@ -559,6 +561,9 @@ pub mod texture_option {
     /// Any value makes the store keep each texture's texels after its upload, so that a new GPU
     /// device uploads them again; 0 frees them once the upload is done (D-164).
     pub const KEEP_COPIES: u32 = 4;
+    /// The value is a texture that a shader reads as a texture array, so the store gives it an
+    /// array of its own.
+    pub const READ_AS_ARRAY: u32 = 5;
 }
 
 /// The arrays that `createMeshFromArrays` finds in the staging words, and what it does with them.
@@ -1394,6 +1399,7 @@ pub fn typescript() -> String {
                 ("ROUGHNESS", param::ROUGHNESS as u32),
                 ("NORMAL_SCALE", param::NORMAL_SCALE as u32),
                 ("OCCLUSION_STRENGTH", param::OCCLUSION_STRENGTH as u32),
+                ("OCCLUSION_DIRECT", param::OCCLUSION_DIRECT as u32),
                 ("LIGHT_MAP_INTENSITY", param::LIGHT_MAP_INTENSITY as u32),
                 (
                     "LIGHT_MAP_MIN_RADIANCE",
@@ -1631,6 +1637,7 @@ pub fn typescript() -> String {
                 ("CLOUD_WIND_OFFSET", background_value::CLOUD_WIND_OFFSET),
                 ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
                 ("SHADE", background_value::SHADE),
+                ("STAR_TURN", background_value::STAR_TURN),
                 ("COUNT", background_value::COUNT),
             ],
         ),
@@ -1816,6 +1823,7 @@ pub fn typescript() -> String {
                 ("UPLOAD_ALL", texture_option::UPLOAD_ALL),
                 ("MEMORY_BUDGET_KIB", texture_option::MEMORY_BUDGET_KIB),
                 ("KEEP_COPIES", texture_option::KEEP_COPIES),
+                ("READ_AS_ARRAY", texture_option::READ_AS_ARRAY),
                 ("DEFAULT_UPLOAD_BUDGET", DEFAULT_UPLOAD_BUDGET),
                 ("DEFAULT_MAX_ANISOTROPY", DEFAULT_MAX_ANISOTROPY),
             ],

@@ -128,7 +128,7 @@ A static batch, the default, updates only the segments of the points that you ma
 
 - `setActiveCount(n)` draws only the segments between the first `n` points. A loop then closes from point `n - 1` back to point 0. Use it for a trail or a graph that grows.
 - `setLayers(mask)` moves every segment to other layers.
-- `destroy()` removes the batch and frees its points. After it, stop using the batch and its arrays.
+- `destroy()` removes the batch and frees its points and its material. After it, stop using the batch and its arrays.
 
 ## Widths in pixels and in the world
 

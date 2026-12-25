@@ -81,7 +81,7 @@ const YAW = (Number(params.get('yaw') ?? 0) * Math.PI) / 180;
 
 export default defineSketch(({ scene, materials, geometry, quality, time }) => {
 	// Moving casters keep far cascades drawing, so the driving box's shadow follows it wherever the
-	// preset check places the test's browser, unless the page asks for the preset's own setting.
+	// calibration places the test's browser, unless the page asks for the preset's own setting.
 	quality.set({
 		farCascadeInterval: FAR,
 		...(!PRESET_FOLLOWS && { followMovingCasters: true }),

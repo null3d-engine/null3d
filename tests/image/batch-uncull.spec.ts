@@ -45,17 +45,21 @@ for (const gpu of PATHS)
 		// The sketch turns culling off in each green frame, before the engine draws it, and on in
 		// each blue one. The marker and the culling come from the same frame, so a change that
 		// waits for a later table rebuild leaves every green frame without the rows. A frame's
-		// background names the state that its own picture shows, and the capture now reports the
-		// frame it drew, so the marker and the reported number agree.
+		// background names the state that its own picture shows, and the capture reports the frame
+		// it drew, so every green frame's number has one parity and every blue frame's the other.
+		// The sketch picks the color from its own count of play frames, while the capture names the
+		// engine's frame, which counts the setup's frames too. A calibration before play draws a
+		// number of frames that depends on the GPU, so which parity is green differs between runs.
 		const green = result.frames.filter(({ green }) => green > 0.5);
 		const blue = result.frames.filter(({ blue }) => blue > 0.5);
 		expect(green.length).toBeGreaterThanOrEqual(3);
 		expect(blue.length).toBeGreaterThanOrEqual(3);
+		const greenParity = (green[0]?.frame ?? 0) % 2;
 		for (const frame of green) {
 			expect(
 				frame.frame % 2,
 				`green ${frame.green.toFixed(3)} frame ${frame.frame}: the capture names the frame it drew`,
-			).toBe(0);
+			).toBe(greenParity);
 			expect(
 				frame.red,
 				`green ${frame.green.toFixed(3)} red ${frame.red.toFixed(3)}: the frame draws the unculled batch`,
@@ -65,7 +69,7 @@ for (const gpu of PATHS)
 			expect(
 				frame.frame % 2,
 				`blue ${frame.blue.toFixed(3)} frame ${frame.frame}: the capture names the frame it drew`,
-			).toBe(1);
+			).toBe(greenParity ^ 1);
 			expect(
 				frame.red,
 				`blue ${frame.blue.toFixed(3)} red ${frame.red.toFixed(3)}: the frame culls the batch again`,

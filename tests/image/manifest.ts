@@ -1647,6 +1647,44 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		switches: ['cloudSteps=0'],
 		timeoutSeconds: 120,
 	},
+	// The shape and the light of cloud towers that stand near the camera.
+	{
+		name: 'clouds-near-tower',
+		sketch: 'tests/pages/sketches/clouds-near-tower-sketch.ts',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	// The layered clouds in a planar mirror, behind a tower and a thin post: a flat mirror and rippled
+	// water under a still sky, then with the clouds adrift, and while the camera turns too.
+	{
+		name: 'mirror-clouds',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-water',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water',
+		hold: 0,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-drift',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?water&drift',
+		hold: 1,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
+	{
+		name: 'mirror-clouds-turn',
+		sketch: 'tests/pages/sketches/mirror-clouds-sketch.ts?turn=6',
+		hold: 1,
+		switches: ['cloudSteps=32'],
+		timeoutSeconds: 600,
+	},
 	// The sky of a report of grain at the soft edges of distant clouds, low toward a sun just below
 	// the horizon, in a live engine whose cloud history settles before the capture
 	// (tests/pages/cloud-grain.ts). ?target-fps=1 keeps the preset at the references' one.
@@ -3509,6 +3547,39 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/particles-sketch.ts?wind=on',
 		hold: 2,
 	},
+	// Leaves of the particles add-on that settle on a bank, drift down a stream and go over a fall.
+	// The held frame runs every step up to its time, so it shows the leaves where the live scene has
+	// them. The close view shows leaves at rest with their shadows, the view at the lip those that
+	// ride the waves and fall in front of the sheet, and the gust those that it has lifted.
+	{
+		name: 'settling-leaves',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts',
+		hold: 4,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-close',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close',
+		hold: 4,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-lip',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=lip',
+		hold: 4,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'settling-leaves-gust',
+		sketch: 'tests/pages/sketches/settling-leaves-sketch.ts?view=close&gust=2',
+		hold: 3.2,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
 	// Terrain of the terrain add-on: a height field drawn as a camera-centred quadtree of blocks,
 	// lit per pixel from normals baked over the ground, with grass, soil, rock and snow blended by
 	// a splat map and each layer's own height, and stones seated with heightAt.
@@ -4347,6 +4418,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			// page to pass. Both take the 8-bit path that the demo's own start takes.
 			...(demo.hdr === false ? ['hdr=off'] : []),
 			...(demo.momentTransparency ? ['moments=on'] : []),
+			...(demo.leaveOut ? [`leave-out=${demo.leaveOut.join(',')}`] : []),
 		];
 		return {
 			name: `demo-${demo.name}`,

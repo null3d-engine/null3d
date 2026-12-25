@@ -30,7 +30,7 @@ export interface PassFacts {
 export function passFeatures({ tier, device, settings }: PassFacts): ShaderFeature[] {
 	const features: ShaderFeature[] = [];
 	if (tier !== 'webgl2' && device.gpuOcclusion && !device.directDraws) features.push('occlusion');
-	const bounces = settings().bounceRays > 0 && !device.leaveOut.includes('screen_light');
+	const bounces = settings().bounceRays > 0 && !device.leaveOut?.includes('screen_light');
 	if (bounces && device.sceneColor !== FORMAT_CANVAS) features.push('ao', 'color_copy');
 	return features;
 }

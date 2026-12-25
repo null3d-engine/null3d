@@ -83,7 +83,7 @@ use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
-use null3d_render::physical_sky::Atmosphere;
+use null3d_render::physical_sky::{Atmosphere, StarMap};
 use null3d_render::pipelines::DepthBias;
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::probes::ProbeSettings;
@@ -1566,12 +1566,16 @@ pub fn pipelines_replaced() {
     });
 }
 
-/// Says whether the page records its shader list: the frames then also ask for the pipelines that
-/// measured levels of detail fade with once the governor raises their threshold.
+/// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
+/// the governor raises their threshold, and draw nothing with them: while the page records its
+/// shader list, and after the first frame of a governed start whose builds do not stall its frames.
+/// A raise asks for them itself. A change builds the draw tables again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
-        e.renderer.settings_mut().set_lists_fades(lists);
+        if e.renderer.settings_mut().set_lists_fades(lists) {
+            e.structure_changed = true;
+        }
         0
     });
 }
@@ -4035,7 +4039,8 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 }
 
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
-// may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
+// may upload, the largest anisotropy, an upload of every waiting image in the next frame, or a
+// texture that a shader reads as a texture array.
 /// Changes one of the texture store's settings.
 #[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
@@ -4048,6 +4053,12 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
                 textures.set_memory_budget(u64::from(value) * 1024)
             }
             texture_option::KEEP_COPIES => textures.set_keep_copies(value != 0),
+            texture_option::READ_AS_ARRAY => {
+                match textures.read_as_array(Handle::from_raw(value)) {
+                    Ok(moved) => e.structure_changed |= moved,
+                    Err(error) => return texture_failure(error),
+                }
+            }
             _ => textures.upload_all_next_frame(),
         }
         0
@@ -6090,8 +6101,9 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 
 // Draws the source `kind` (`background_kind`) behind every object in the camera's view, with the
 // background's values, or only the background color for `NONE`. A texture, an environment or a
-// cube map is cube texture or texture `texture`; the analytic and the physical sky take none. The TypeScript API checks the
-// values. Fails for a texture that is not live.
+// cube map is cube texture or texture `texture`, the physical sky's is its star map, a 3D texture,
+// or 0 for none, and the analytic sky takes none. The TypeScript API checks the values. Fails for a
+// texture that is not live, or a star map that is not a 3D texture.
 /// Draws a background source behind every object, or none.
 #[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
@@ -6104,12 +6116,17 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
         let atmosphere = atmosphere_of(&values[..]);
         let (intensity, blur, rotation) =
             (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
+        let turn = std::array::from_fn(|k| value(at::STAR_TURN + k as u32));
         let settings = e.renderer.settings_mut();
         let texture = match texture_or_none(settings, texture) {
             Ok(texture) => texture,
             Err(failure) => return failure,
         };
         use constants::background_kind as kind_of;
+        let mapped = kind == kind_of::ATMOSPHERE && !texture.is_none();
+        if mapped && !settings.textures().is_volume(texture) {
+            return render_failure(render_detail::NOT_A_VOLUME, 0);
+        }
         let source = match kind {
             kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
             kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
@@ -6131,6 +6148,7 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
             rotation,
             sun_visibility: 1.0,
         }));
+        settings.set_star_map(mapped.then_some(StarMap { texture, turn }));
         0
     })
 }
@@ -6274,6 +6292,16 @@ pub fn set_physical_sky(on: bool) -> u32 {
 pub fn set_cloud_steps(steps: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_cloud_steps(steps);
+        0
+    })
+}
+
+/// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+/// that draw neither; else the first such frame frees them.
+#[wasm_bindgen(js_name = setKeepSkyTiers)]
+pub fn set_keep_sky_tiers(keep: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_keep_sky_tiers(keep);
         0
     })
 }

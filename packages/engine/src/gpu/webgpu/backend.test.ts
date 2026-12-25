@@ -8,6 +8,7 @@ import { MemoryViews } from '../../shared/memory-views';
 import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { STUCK_BUILD_MS } from '../running-builds';
 import { ShaderLoadError } from '../shader-load-error';
 import {
 	MissingVariantError,
@@ -399,6 +400,426 @@ describe('WebGPUBackend', () => {
 		replayFrom(backend, words, from);
 		expect(log.filter((entry) => entry.startsWith('dispatch'))).toEqual(['dispatch 3 x 1 x 1']);
 		expect(backend.counts.dispatches).toBe(1);
+	});
+
+	it('keeps a list waiting only for the pipelines that it dispatches or draws with, its bundles’ too', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		// The preset that runs has built its compute pipeline.
+		const running = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(running, 0, running.length);
+		await settle();
+		// A frame of another preset starts its pipelines ahead, a compute pipeline and the render
+		// pipeline of a bundle, which build until the test ends them.
+		const ends: (() => void)[] = [];
+		const later = () =>
+			new Promise((resolve) => ends.push(() => resolve({ getBindGroupLayout: () => ({}) })));
+		device.createComputePipelineAsync = later as unknown as GPUDevice['createComputePipelineAsync'];
+		device.createRenderPipelineAsync = later as unknown as GPUDevice['createRenderPipelineAsync'];
+		const ahead = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[3, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		replayFrom(backend, ahead, backend.prepare(ahead, 0, ahead.length, true), false);
+		expect(backend.building).toBe(true);
+		const dispatches = (id: number) =>
+			drawList(
+				[G.OP_BEGIN_COMPUTE_PASS],
+				[G.OP_SET_COMPUTE_PIPELINE, id],
+				[G.OP_DISPATCH, 1, 1, 1],
+				[G.OP_END_COMPUTE_PASS],
+			);
+		const bundle = drawList(
+			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+			[G.OP_EXECUTE_BUNDLES, 1, 5],
+			[G.OP_END_RENDER_PASS],
+		);
+		const waits = (words: Uint32Array) => backend.waitsFor(words, 0, words.length);
+		expect([waits(dispatches(1)), waits(dispatches(2)), waits(bundle)]).toEqual([
+			false,
+			true,
+			true,
+		]);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.building).toBe(false);
+		expect([waits(dispatches(2)), waits(bundle)]).toEqual([false, false]);
+	});
+
+	it("names each preset whose pipelines built ahead still build, a shared one's too, and counts none of the scene's own", async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const ends: (() => void)[] = [];
+		const later = () =>
+			new Promise((resolve) => ends.push(() => resolve({ getBindGroupLayout: () => ({}) })));
+		device.createComputePipelineAsync = later as unknown as GPUDevice['createComputePipelineAsync'];
+		device.createRenderPipelineAsync = later as unknown as GPUDevice['createRenderPipelineAsync'];
+		const [MEDIUM, ULTRA] = [1, 3];
+		// Ultra's frame builds a compute pipeline of its own and a render pipeline that it shares with
+		// Medium. Medium's frame, later, builds a compute pipeline and draws with the shared one. The
+		// scene builds its own content.
+		const ultra = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0],
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[3, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+		);
+		backend.prepare(ultra, 0, ultra.length, true, ULTRA);
+		const medium = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_CULL, 1],
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		backend.prepare(medium, 0, medium.length, true, MEDIUM);
+		const own = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 6, G.TEMPLATE_SKIN, 0]);
+		backend.prepare(own, 0, own.length, false);
+		// The builds of Ultra's compute, the shared render, Medium's compute and the scene's.
+		expect(ends).toHaveLength(4);
+		const end = async (k: number) => {
+			ends[k]?.();
+			await settle();
+			return backend.aheadWaiting();
+		};
+		expect(backend.aheadWaiting()).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium waits for the shared pipeline still.
+		expect(await end(2)).toBe((1 << MEDIUM) | (1 << ULTRA));
+		// Medium's pipelines have built while Ultra's own still builds.
+		expect(await end(1)).toBe(1 << ULTRA);
+		expect(await end(0)).toBe(0);
+		expect(backend.building).toBe(true);
+		// A pipeline that builds ahead and is destroyed while it builds keeps no preset waiting.
+		const HIGH = 2;
+		const high = drawList([
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[7, G.TEMPLATE_INSTANCED_LIT, 0],
+			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		backend.prepare(high, 0, high.length, true, HIGH);
+		expect(backend.aheadWaiting()).toBe(1 << HIGH);
+		const destroy = drawList([G.OP_DESTROY_PIPELINE, 7]);
+		replayFrom(backend, destroy, 0, false);
+		expect(backend.aheadWaiting()).toBe(0);
+	});
+
+	it("waits for a scene's build that starts before its pipeline's command, and builds nothing early for a list that builds ahead", async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const started: number[] = [];
+		device.createComputePipelineAsync = (() => {
+			started.push(started.length);
+			return new Promise(() => {});
+		}) as unknown as GPUDevice['createComputePipelineAsync'];
+		backend.waitForPrograms = true;
+		// A list building ahead creates a compute pipeline after other commands: it builds at its
+		// command, and nothing builds early.
+		const ahead = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		backend.prepare(ahead, 0, ahead.length, true, 1);
+		expect(started).toEqual([]);
+		// The scene's list does: its pipeline has no entry yet, and the frame waits for the build.
+		const scene = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 5, G.TEMPLATE_SKIN, 0],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const rest = backend.prepare(scene, 0, scene.length);
+		expect(started).toEqual([0]);
+		const play = drawList([G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]);
+		expect([backend.building, backend.waitsFor(scene, rest, scene.length)]).toEqual([true, true]);
+		expect(backend.waitsFor(play, 0, play.length)).toBe(true);
+	});
+
+	it('holds the builds ahead after a stall until a list that does not build ahead sets them', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const started: string[] = [];
+		const ends: (() => void)[] = [];
+		const built = { getBindGroupLayout: () => ({}) };
+		device.createComputePipelineAsync = (() => {
+			started.push('compute');
+			return new Promise((resolve) => ends.push(() => resolve(built)));
+		}) as unknown as GPUDevice['createComputePipelineAsync'];
+		// One build ahead started before the stall; the next lists that build ahead hand none over.
+		const first = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(first, 0, first.length, true);
+		expect(started).toEqual(['compute']);
+		backend.holdAhead = true;
+		const second = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 3, G.TEMPLATE_CULL, 1]);
+		backend.prepare(second, 0, second.length, true);
+		// A pipeline that the list creates after other commands, as an add-on's compute pass does,
+		// is held too, and builds neither in the background nor at once.
+		device.createComputePipeline = (() => {
+			started.push('compute at once');
+			return built;
+		}) as unknown as GPUDevice['createComputePipeline'];
+		const third = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		replayFrom(backend, third, backend.prepare(third, 0, third.length, true), false);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		// The last list building ahead counts the one pipeline that it asked for, which is not built.
+		expect(backend.aheadUnbuilt).toBe(1);
+		// The held builds count as no build, so a switch or a settle that waits for quiet ends.
+		expect(backend.building).toBe(false);
+		expect(backend.pendingBuilds).toBe(0);
+		expect(started).toEqual(['compute']);
+		// A frame of the preset that runs, which never dispatches with them, keeps them held, and
+		// waits for neither.
+		const play = drawList([G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]);
+		expect(backend.waitsFor(play, backend.prepare(play, 0, play.length), play.length)).toBe(false);
+		expect(backend.building).toBe(false);
+		expect(started).toEqual(['compute']);
+		// The switch to their preset dispatches with one, which then builds, and its frame waits.
+		const switched = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 3],
+			[G.OP_DISPATCH, 1, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const rest = backend.prepare(switched, 0, switched.length);
+		expect(backend.building).toBe(true);
+		expect(started).toEqual(['compute', 'compute']);
+		expect(backend.waitsFor(switched, rest, switched.length)).toBe(true);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.waitsFor(switched, rest, switched.length)).toBe(false);
+		// The one that no list set stays held.
+		expect(backend.building).toBe(false);
+		expect(started).toEqual(['compute', 'compute']);
+	});
+
+	it('releases a held pipeline that only a bundle sets, once a list that does not build ahead runs that bundle', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const ends: (() => void)[] = [];
+		let starts = 0;
+		device.createRenderPipelineAsync = (() => {
+			starts++;
+			return new Promise((resolve) => ends.push(() => resolve({})));
+		}) as unknown as GPUDevice['createRenderPipelineAsync'];
+		backend.holdAhead = true;
+		// After a stall, a frame of another preset creates a pipeline that only its bundle draws with.
+		const ahead = drawList(
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[3, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		replayFrom(backend, ahead, backend.prepare(ahead, 0, ahead.length, true), false);
+		expect([backend.building, starts]).toEqual([false, 0]);
+		// The switch's frame runs that bundle, which sets the pipeline, so it builds and the frame
+		// waits for it rather than drawing without it.
+		const bundle = drawList(
+			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+			[G.OP_EXECUTE_BUNDLES, 1, 5],
+			[G.OP_END_RENDER_PASS],
+		);
+		const rest = backend.prepare(bundle, 0, bundle.length);
+		expect([backend.building, starts]).toEqual([true, 1]);
+		expect(backend.waitsFor(bundle, rest, bundle.length)).toBe(true);
+		for (const end of ends.splice(0)) end();
+		await settle();
+		expect(backend.building).toBe(false);
+		expect(backend.waitsFor(bundle, rest, bundle.length)).toBe(false);
+	});
+
+	it('counts what each held frame asks for that is not built, whichever frame asked first', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		backend.holdAhead = true;
+		const pipeline = (id: number): [number, ...number[]] => [
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[id, G.TEMPLATE_INSTANCED_LIT, 0],
+			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		];
+		const pass: [number, ...number[]] = [
+			G.OP_BEGIN_RENDER_PASS,
+			...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
+		];
+		// The scene's own frame built a pipeline before the stall, which no switch builds again.
+		backend.holdAhead = false;
+		const own = drawList(pipeline(2));
+		backend.prepare(own, 0, own.length);
+		await settle();
+		expect(backend.building).toBe(false);
+		backend.holdAhead = true;
+		// A start at Medium builds Low ahead first. Low's frame creates a pipeline that High draws
+		// with too, and draws with the built one.
+		const low = drawList(
+			pipeline(3),
+			pass,
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_SET_PIPELINE, 2],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_RENDER_PASS],
+		);
+		backend.prepare(low, 0, low.length, true);
+		expect(backend.aheadUnbuilt).toBe(1);
+		// High's frame creates one of its own and draws with both, so the switch to High builds two,
+		// though Low's frame asked for the first.
+		const high = drawList(
+			pipeline(4),
+			pass,
+			[G.OP_SET_PIPELINE, 3],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_SET_PIPELINE, 4],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_RENDER_PASS],
+		);
+		backend.prepare(high, 0, high.length, true);
+		expect(backend.aheadUnbuilt).toBe(2);
+		// A frame that draws with a pipeline only through a bundle that an earlier frame recorded
+		// counts it too.
+		const recorded = drawList(
+			pipeline(6),
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_SET_PIPELINE, 6],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_BUNDLE],
+		);
+		replayFrom(backend, recorded, backend.prepare(recorded, 0, recorded.length, true), false);
+		const bundled = drawList(pass, [G.OP_EXECUTE_BUNDLES, 1, 5], [G.OP_END_RENDER_PASS]);
+		backend.prepare(bundled, 0, bundled.length, true);
+		expect(backend.aheadUnbuilt).toBe(1);
+	});
+
+	it('keeps a held list waiting for every pipeline of its scene, and for no failed one', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		// Each build waits until the test settles it, with a pipeline or with a refusal.
+		const builds: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[] = [];
+		device.createComputePipelineAsync = (() =>
+			new Promise((resolve, reject) =>
+				builds.push({ resolve, reject }),
+			)) as unknown as GPUDevice['createComputePipelineAsync'];
+		const renders: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[] = [];
+		device.createRenderPipelineAsync = (() =>
+			new Promise((resolve, reject) =>
+				renders.push({ resolve, reject }),
+			)) as unknown as GPUDevice['createRenderPipelineAsync'];
+		const built = { getBindGroupLayout: () => ({}) };
+		// A frame of another preset builds a pipeline ahead.
+		const ahead = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(ahead, 0, ahead.length, true);
+		// The held frame creates pipelines that only a later frame dispatches or draws with.
+		const held = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0],
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[7, G.TEMPLATE_INSTANCED_LIT, 0],
+				...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+			],
+		);
+		const rest = backend.prepare(held, 0, held.length);
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(true);
+		(builds[1] as (typeof builds)[number]).resolve(built);
+		await settle();
+		expect(backend.waitsFor(held, rest, held.length)).toBe(true);
+		(renders[0] as (typeof renders)[number]).resolve(built);
+		await settle();
+		// Only the build ahead is left, which the held frame does not dispatch with.
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
+		// A pipeline whose build failed keeps no frame waiting, even one that dispatches with it,
+		// while the build ahead still runs.
+		const failing = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 6, G.TEMPLATE_CULL, 1],
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 6],
+			[G.OP_DISPATCH, 1, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const from = backend.prepare(failing, 0, failing.length);
+		expect(backend.waitsFor(failing, from, failing.length)).toBe(true);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		(builds[2] as (typeof builds)[number]).reject(new Error('the shader is refused'));
+		await settle();
+		warn.mockRestore();
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(failing, from, failing.length)).toBe(false);
+		// The replay still reports the failure.
+		expect(() => replayFrom(backend, failing, from)).toThrow('a pipeline failed to build');
+	});
+
+	it('keeps the mark of a parked pipeline built ahead once its shader arrives and it builds', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		let asked = 0;
+		device.createRenderPipelineAsync = (() => {
+			asked++;
+			return new Promise(() => {});
+		}) as unknown as GPUDevice['createRenderPipelineAsync'];
+		let arrived = false;
+		backend.moreShaders = { ready: () => arrived } as unknown as DeviceShaderSet;
+		// A frame of another preset creates a pipeline whose shader has not arrived, so it parks.
+		const ahead = drawList([
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[2, G.TEMPLATE_INSTANCED_LIT, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT],
+			...[1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		backend.prepare(ahead, 0, ahead.length, true);
+		const held = drawList([G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]);
+		const rest = backend.prepare(held, 0, held.length);
+		expect(backend.building).toBe(true);
+		// A pipeline that waits for its shader file runs no build, so it keeps no round waiting,
+		// however long the file takes, or if it never arrives.
+		expect(backend.buildsCompiling).toBe(0);
+		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
+		// The shader arrives while a held frame is prepared, and the pipeline starts to build.
+		arrived = true;
+		// A whole number of ms, so that adding a stuck build's time to it rounds to nothing.
+		const start = Math.ceil(performance.now());
+		let now = start;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			expect(backend.building).toBe(true);
+			expect(asked).toBe(1);
+			expect(backend.buildsCompiling).toBe(1);
+			// The build never ends, so once it compiled for a stuck build's time it no longer counts.
+			now = start + STUCK_BUILD_MS;
+			expect(backend.building).toBe(true);
+			expect(backend.buildsCompiling).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
 	});
 
 	it('lists the pipelines that the lists before the first frame create, once', async () => {
@@ -1349,6 +1770,13 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		expect(built.count).toBe(2);
 		// The frames no longer wait for it, and its draws draw nothing.
 		expect(backend.building).toBe(false);
+		// It keeps no held frame waiting while a build ahead runs either.
+		backend.device.createComputePipelineAsync = (() =>
+			new Promise(() => {})) as unknown as GPUDevice['createComputePipelineAsync'];
+		const ahead = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+		backend.prepare(ahead, 0, ahead.length, true);
+		expect(backend.building).toBe(true);
+		expect(backend.waitsFor(words, from, words.length)).toBe(false);
 		replayFrom(backend, words, from);
 		replayFrom(backend, words, from);
 		expect(backend.counts.drawCalls).toBe(0);
@@ -1434,6 +1862,13 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 			await settle();
 			expect(backend.building).toBe(false);
 			expect(built.count).toBe(1);
+			// A pipeline refused for good keeps no held frame waiting while a build ahead runs.
+			backend.device.createComputePipelineAsync = (() =>
+				new Promise(() => {})) as unknown as GPUDevice['createComputePipelineAsync'];
+			const ahead = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+			backend.prepare(ahead, 0, ahead.length, true);
+			expect(backend.building).toBe(true);
+			expect(backend.waitsFor(words, from, words.length)).toBe(false);
 			expect(() => replayFrom(backend, words, from)).toThrow(
 				`${message}: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN`,
 			);

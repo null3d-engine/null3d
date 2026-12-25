@@ -1,7 +1,7 @@
 ---
 id: guides/start-time
 title: A fast start
-summary: "Where a page's start goes, on a simulated phone link and on real phones; a budget model with the rates to plan it; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, residency groups and progressive first maps for the textures that the first view does not need or needs at less detail; reading a model's materials once; the preset check; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
+summary: "Where a page's start goes, on a simulated phone link and on real phones; a budget model with the rates to plan it; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, residency groups and progressive first maps for the textures that the first view does not need or needs at less detail; reading a model's materials once; the calibration of a first run; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
 ---
 
 # A fast start
@@ -20,7 +20,7 @@ flowchart LR
     during --> setup["The setup downloads<br/>and builds the first view"]
     core --> setup
     setup --> frame["The first frame<br/>builds its pipelines"]
-    frame --> later["Large models and the<br/>preset check during play"]
+    frame --> later["Large models, and the<br/>calibration of a first run"]
 ```
 
 </details>
@@ -88,7 +88,7 @@ The same demos ran on real phones, over a tunnel of about 100 ms for each round 
 | Galaxy Tab A9 Plus, Chrome | 11.3 s | 17.7 s | 39 s | 31 s |
 | iPhone 17, Safari | 8.9 s | 17.2 s | 20.4 s | 11.1 s |
 
-The phones start at Low and run no preset check. On the Galaxy Tab A9 Plus, the check runs during play for 12 to 38 seconds after the first frame, and settles on Low. There the creek demo lost its GPU in 2 of 6 loads. The iPhone 17's repeat visits drew their first frame in 0.4 to 3.1 seconds. The small demo's times follow the tunnel's speed, which differed between the two runs.
+On the Galaxy Tab A9 Plus, the creek demo lost its GPU in 2 of 6 loads. The iPhone 17's repeat visits drew their first frame in 0.4 to 3.1 seconds. The small demo's times follow the tunnel's speed, which differed between the two runs.
 
 </details>
 
@@ -357,6 +357,8 @@ export default defineSketch(async ({ assets, engine, scene }) => {
 });
 ```
 
+Where the browser's pipeline builds stall the frames, as Safari's do on a first visit, a later load's builds freeze play: on an iPhone, the Creek's plants froze it for about 8 seconds. Mark such work with `engine.settleAfter(work, { beforeFirstFrame: true })`, as the Creek marks its plants and its garden. A probe while the first frame waits for its pipelines finds the stall. The sketch's `engine.firstFrame` then resolves once that frame's pipelines are built, and the frame does not show yet. The marked work starts, and its pipelines build behind the loading screen. While the hold lasts, the engine downloads its glTF loader, its KTX2 transcoder and the sketch's custom materials beside the first frame's own builds, so marked work that loads models does not wait for them after the first frame. The transcoder compiles once the first frame's own pipelines are built, so that compile does not slow them. The first frame shows once no marked work runs and no pipeline builds, or 45 seconds after the first frame's pipelines were built. The page shows its first frame later, by the downloads and the builds in series, and play then never freezes for them. Work that is not marked, and every browser whose builds do not stall, keep the first frame as early as before.
+
 Give those loads a later [residency group](../api/engine.md#residency-groups) with the `group` option, as the Creek does. Their textures then upload after the first view's textures. The `texture-upload` reports that name the group let the page show their progress after the loading screen has gone. On the page, `engine.resident()` waits for the first view's textures alone, and `engine.resident('detail')` waits for the later group.
 
 On a host that serves HTTP/2, the setup can also start a later group's loads. The first frame does not wait for their textures. Until it draws, their downloads wait for the first view's downloads, two at a time and at a low priority. Over HTTP/1.1 they still share the six connections with the first frame's shader files, so start them at the first frame there.
@@ -377,11 +379,11 @@ The queue also builds a program again when its shader changes in play, as when a
 
 The same holds for work that the first view does not need. Light maps that a scene can draw without, such as a sky's environment, need not be awaited: hand them over when they land. Make a map that only one mode of the page uses, such as a studio's room light, when that mode is first picked.
 
-## The preset check
+## The calibration
 
-When the engine picks the quality preset itself, it checks the preset on a first visit, and the check can lower the preset in front of the viewer. On a Galaxy Tab A9 Plus, a check during play ran 12 to 38 seconds after the first frame. A check before play held the loading screen 8 to 18 seconds after it. `presetCheck: 'before-play'` hides the change behind the loading screen, and `createEngine` waits for it ([The preset check](../concepts/quality-presets.md#the-preset-check)).
+When the engine picks the quality preset itself, a game's first run on a device calibrates it, for 6 seconds at most after the scene has settled. A scene that the setup loads itself is measured before play, so `createEngine` waits for it behind the loading screen ([The calibration](../concepts/quality-presets.md#the-calibration)). A later start runs the stored result, and adds no time, until the result is due for a [calibration again](../concepts/quality-presets.md#calibrating-again).
 
-A page or a tool that measures steady play waits for `engine.presetChecked`, because the check can lower the preset inside the measured window.
+A page or a tool that measures steady play waits for `engine.presetChecked`, because the calibration can change the preset inside the measured window.
 
 ## Pipelines on phones
 
@@ -441,23 +443,26 @@ Each lit material's shader holds the code of every kind of light, and the phone 
 const engine = await createEngine({
 	canvas,
 	sketch,
-	leaveOut: ['area_lights', 'environment', 'screen_light', 'shadow_catcher'],
+	leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 });
 ```
 
 | Name | What the scene then cannot use |
 | --- | --- |
+| `'local_lights'` | Point and spot lights, those of glTF files among them |
 | `'area_lights'` | Rectangular area lights and tube lights |
-| `'environment'` | The environment's light, reflection probes and light probe grids |
-| `'screen_light'` | Ambient occlusion, screen-space reflections, contact shadows and bounce light |
+| `'environment'` | The environment's light |
+| `'probes'` | Reflection probes and light probe grids |
+| `'screen_light'` | Ambient occlusion, contact shadows and bounce light |
+| `'screen_reflections'` | Screen-space reflections |
 | `'shadow_catcher'` | The shadow catcher material |
 
 - A scene that uses none of the kinds it names draws the same picture. The quality preset's own contact shadows and bounce light turn off with `'screen_light'`, so compare the picture at each preset.
-- A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build draws without that light and gives no error.
-- The list holds for the engine's whole life. Name only what no part of the app turns on later.
-- The option works on WebGPU, and does nothing on WebGL2.
+- Give `leaveOut: []` to find the kinds. Once the scene first settles, a development build names in the console the kinds that the scene has not used and the list does not name. A page without the option hears nothing. Name only the kinds that no part of the app turns on later.
+- A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build reports E1449 once in the console and draws without that light.
+- The list holds for the engine's whole life, on WebGPU and WebGL2, so no shader builds again while the scene plays.
 
-The engine's first-visit test scene has 10 custom materials in its first view. With all four kinds left out, the wait from the setup's end to the first frame fell, on the release that follows 0.3.5:
+The engine's first-visit test scene has 10 custom materials in its first view. On WebGPU, with the area lights, the environment, the probes, the screen's light and reflections and the shadow catcher left out, the wait from the setup's end to the first frame fell, on the release that follows 0.3.5:
 
 | Phone and visit | Whole lighting | Left out |
 | --- | --- | --- |
@@ -467,7 +472,7 @@ The engine's first-visit test scene has 10 custom materials in its first view. W
 | Galaxy S23, Chrome, first visit | 1.8 s | 1.1 s |
 | Galaxy S23, Chrome, repeat visit | 1.1 s | 0.5 s |
 
-A real homepage that uses environment light left out the other three kinds. From opening the page to its first frame, the median of three visits, on the same release:
+A real homepage that uses environment light left out the area lights, the screen's light and the shadow catcher. From opening the page to its first frame, the median of three visits, on the same release:
 
 | Phone and visit | Whole lighting | Left out |
 | --- | --- | --- |
@@ -537,7 +542,7 @@ A browser that drives the test must draw WebGPU on the real GPU, or it measures 
 | `load.coreMs` | From the start of `createEngine` until the core was downloaded and compiled |
 | `load.probeMs` | From the start of `createEngine` until the probe of the GPU paths finished |
 | `load.drawingStart` | When the thread that draws got its WebGPU adapter and device, its shader file, the core and its renderer, in milliseconds from the page's navigation |
-| `load.engineStartMs` | How long `createEngine` took, with the setup, and with the preset check before play |
+| `load.engineStartMs` | How long `createEngine` took, with the setup, and with a calibration before play |
 | `load.firstFrameMs` and `load.firstFrameDoneMs` | From the page's navigation until the first frame was submitted, and until the GPU finished it |
 | `load.warmUpMs` and `load.firstFramePipelines` | How long the first frame's pipelines took to build, and how many distinct pipelines the GPU built up to and including the first frame |
 | `load.firstFrameSkippedDraws` | How many draws the first frame skipped because their pipelines were still building. Each one is an object missing from the first picture. The engine holds the first frame until its pipelines are built, so the figure is 0 |
@@ -599,7 +604,7 @@ The engine's repository times its own start with `bun run bench:startup`. It loa
 
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): compression, cache headers and the compiled core.
 - [Offline play](offline-play.md): the service worker that caches the game's files.
-- [Loading screens and warm-up](loading-screens.md): progress, warm-up and the preset check.
-- [Quality presets](../concepts/quality-presets.md#the-preset-check): the preset check's rules.
+- [Loading screens and warm-up](loading-screens.md): progress, warm-up and the calibration.
+- [Quality presets](../concepts/quality-presets.md#the-calibration): the calibration's rules.
 - [Phones and tablets](phones.md): networks and repeat visits.
 - [Network use](../getting-started/network-use.md): what the engine downloads, and when.

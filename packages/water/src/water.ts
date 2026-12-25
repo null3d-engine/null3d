@@ -26,6 +26,15 @@ import { bodyMesh, type MeshDetail } from './mesh';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import waterShader from './water.wgsl';
 
+/**
+ * The place of every water among the blended objects: before those that set no order of their own.
+ * The surface paints over all that drew before it, since it shows the opaque scene alone through
+ * itself, so what lies over it has to draw after it. What lies behind it then fails the depth test.
+ * Several waters sort among themselves, far to near. The place lies between two whole numbers, so
+ * an object that a page gives a whole number other than zero keeps its side of the water.
+ */
+export const WATER_ORDER = -0.5;
+
 /** The add-on's names, claimed once as the sketch's module loads. */
 export const NAMESPACE = declareAddonNamespace({
 	name: 'water',
@@ -93,9 +102,10 @@ export interface FoamMap {
 	 */
 	texture: Texture;
 	/**
-	 * Whether the map's green channel holds how far the foam turns into white water, from 0 to 1.
-	 * Without it the water reads only the red channel, so a gray picture works as a map.
-	 * `foamMap` sets it when an obstacle has a `solid` share.
+	 * Whether the map says how far the foam turns into white water, from 0 to 1: its green channel
+	 * for any water, and its blue channel only for water that a current moves. Without it the water
+	 * reads only the red channel, so a gray picture works as a map. `foamMap` sets it unless every
+	 * obstacle has a `solid` share of 0.
 	 */
 	solid?: boolean;
 	/** The world point that the map's first texel covers, as [x, z] in meters. */
@@ -141,9 +151,9 @@ export interface WaterOptions {
 	 */
 	readonly foam?: FoamMap;
 	/**
-	 * How much of the water a full fleck of foam covers, from 0 to 1. It is 1 by default, which draws
-	 * thick white water. A lower value draws the thin foam of a calm stream: the bed shows through it,
-	 * and close up it breaks into lace.
+	 * How much of the water a full fleck of foam or white water covers, from 0 to 1. It is 1 by
+	 * default, which draws both thick. A lower value draws the thin foam of a calm stream: the bed
+	 * shows through it, and close up it breaks into lace.
 	 */
 	readonly foamOpacity?: number;
 	/** The water's ripples, as a factor of their base height, from 0. It is 1 by default. */
@@ -237,6 +247,16 @@ export interface Water {
 	readonly level: number;
 	/** The height of the long waves and of the wind's lift, as a factor of their base height. */
 	readonly waveAmplitude: number;
+	/**
+	 * The height of the ripples, as a factor of their base height. It scales the long waves too, so
+	 * something that floats works out the surface from it, `waveAmplitude` and the current.
+	 */
+	readonly ripple: number;
+	/**
+	 * How far the wind lifts the surface, in meters for each meter a second of the air. It is 0 for
+	 * water that takes no wind.
+	 */
+	readonly windLift: number;
 	/** The bodies of water that the surface draws, in the order that the shapes give. */
 	readonly bodies: readonly WaterBody[];
 	/** The frames between two draws of the reflection now. */
@@ -674,6 +694,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			position: [0, 0, 0],
 			receiveShadows: true,
 		});
+		object.setRenderOrder(WATER_ORDER);
 		return { mesh, object };
 	});
 	// The feature carries the cadence through the sketch's quality: the preset gives the row, and
@@ -820,6 +841,8 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	return {
 		level,
 		waveAmplitude,
+		ripple,
+		windLift: wind ? LIFT.height * waveAmplitude : 0,
 		bodies,
 		get reflectionEvery() {
 			return every;

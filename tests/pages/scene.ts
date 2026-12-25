@@ -3,7 +3,8 @@
 // frame. Without it, the page measures the engine's frames for a second first. With ?lose-gpu, it
 // also acts out a loss of the GPU before that, so the capture shows the scene the engine drew again
 // on a new device. ?sketch= draws another sketch module, by its path from this page, with the
-// sketch's own query after it. ?stop-after= sets a pause in ms between the capture and the stop,
+// sketch's own query after it. ?copies keeps the engine's copy of each texture that code made, so it
+// draws again after the loss. ?stop-after= sets a pause in ms between the capture and the stop,
 // while the engine goes on drawing. ?frames= sets the fewest frames to measure: the page measures
 // again until its measurements hold that many, so a slow runner still gives a test enough frames.
 // It also measures again until they hold one frame at least and, where the device has timestamp
@@ -65,6 +66,7 @@ run('scene', async () => {
 		sketch: new URL(params.get('sketch') ?? './sketches/boxes-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
 		pointLightShadows: params.has('pointLightShadows') || undefined,
+		...(params.has('copies') && { keepTextureCopies: true }),
 	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(`${error.code} ${error.message}`));
@@ -79,8 +81,8 @@ run('scene', async () => {
 	// engine's own passes.
 	if (live) {
 		await engine.firstFrame;
-		// The preset check measures the first frames of play, and a lowering builds the draw tables
-		// again. The page measures the preset that plays, so it starts once the check has ended.
+		// The calibration switches the preset, which builds the draw tables again. The page measures
+		// the preset that plays, so it starts once the calibration has ended.
 		await engine.presetChecked;
 	}
 	const stats = live ? await measureFrames(engine) : undefined;

@@ -18,7 +18,7 @@ struct Uniforms {
     clear: f32,
     // The gap to the surface behind the sheet, in meters, over which the sheet fades as it nears it.
     softness: f32,
-    // The seconds that the apron's water takes to reach the lip, over which the apron fades in.
+    // How far upstream of the lip the fall's clear water starts to thicken, in meters.
     apron: f32,
     // Half the water's width at the lip, in meters.
     halfWidth: f32,
@@ -124,7 +124,11 @@ fn pattern_pixel(relative: vec3f, normal: vec3f, view: vec3f, t: f32, around: f3
 /// second along, and `pixel` how far `lip` and `crossed` move from one pixel to the next. Where one
 /// pixel covers more than a cell, the layer gives way to its mean, so a far fall does not shimmer.
 fn streak_layer(lip: f32, crossed: f32, pixel: vec2f, cells: vec2f, seed: f32) -> f32 {
-    let p = vec2f(lip * cells.x + seed * 17.0, crossed * cells.y + seed * 5.3);
+    // Each layer's grid leans by an amount of its own, so the cells of no two layers line up in rows
+    // and columns. The water's slopes would show those as squares that face to and from the sun.
+    let straight = vec2f(lip * cells.x + seed * 17.0, crossed * cells.y + seed * 5.3);
+    let lean = mix(0.35, 0.75, fract(seed * 7.31)) * select(-1.0, 1.0, fract(seed * 3.17) > 0.5);
+    let p = straight + vec2f(0.0, lean) * straight.x;
     let footprint = max(pixel.x * cells.x, pixel.y * cells.y);
     let resolved = 1.0 - smoothstep(0.6, 1.6, footprint);
     return mix(0.5, value2(p), resolved);
@@ -278,17 +282,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let frontal = smoothstep(0.1, 0.7, abs(facing));
     let rope = mix(0.65, mix(0.8, mix(0.9, mix(0.72, 1.0, lumpy), frontal), white), banded);
 
-    // Uneven white streak lines ride over the brink into the glassy tongue.
-    let streaks = streak_layer(lip + warp * 2.0, crossed, pixel, vec2f(3.7, 0.6), 1.9);
     let patches = streak_layer(lip, crossed, pixel, vec2f(1.1, 0.3), 2.3);
-    let lines = smoothstep(0.5, 0.8, streaks) * smoothstep(0.15, 0.6, patches);
-    // On the apron the water breaks into froth before the brink, as white water piles up before an
-    // edge. The froth there is small and loose, so the glassy water shows through it.
-    let loose = smoothstep(0.3, 0.75, 0.55 * fine + 0.45 * streak_layer(lip, crossed, pixel, vec2f(14.0, 5.0), 7.9));
-    let piled = smoothstep(-0.8 * material.apron, -0.5 * material.apron, t) * smoothstep(0.3, 0.7, froth) * loose;
-    // The froth sinks as the water draws thin and fast over the brink, so the turn itself is clear.
-    let turned = smoothstep(-0.45 * material.apron, -0.05 * material.apron, t);
-    var foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, mix(0.4, 0.12, material.gather), turned) * (1.0 - white));
     // Broken sheets of water run down the fall, a hand or two wide and a meter or more long, with a
     // few finer strands between them. The clumps of froth tear them and wander across them, so they
     // read as falling water rather than as combed threads.
@@ -298,17 +292,27 @@ fn surface(input: SurfaceInput) -> Surface {
     let hair = streak_layer(lip + drift, crossed, pixel, vec2f(43.0, 7.0), 6.7);
     // The finest threads part the water where it is thin: in its first meter, and beside a stone.
     let threads = 0.5 + 1.5 * (0.55 * thin + 0.45 * hair - 0.5);
+    // Over the river only the river shows, with the foam that its own stones make, and the falling
+    // water's threads start past the edge.
+    var foam = white;
     let gaps = 1.0 - smoothstep(0.3, 0.52, threads);
-    // The apron before the lip keeps its soft froth: the threads start where the water turns down.
+    // The threads start where the water turns down.
     let over = smoothstep(0.0, 0.12, fallen);
     let first = over * (1.0 - smoothstep(0.5, 1.8, fallen));
     // Stones on the lip part the water: each leaves a notch with white threads down its sides.
     let reach = streak_layer(lip, crossed, pixel, vec2f(15.0, 0.9), 9.7);
     let before = max(-t, 0.0) * material.speed;
-    let parted = max(
-        max(parting(input.uv.x, fallen, before, reach, material.stonesA.xy), parting(input.uv.x, fallen, before, reach, material.stonesA.zw)),
-        max(parting(input.uv.x, fallen, before, reach, material.stonesB.xy), parting(input.uv.x, fallen, before, reach, material.stonesB.zw)),
+    // Each notch wanders as it runs down, so its sides are no two straight cuts, and a few threads of
+    // the water cross it.
+    let sway = streak_layer(lip, crossed, pixel, vec2f(2.2, 0.35), 12.1) - 0.5;
+    let wanders = (0.14 * sway + 0.07 * (reach - 0.5) + 0.12 * (tuft - 0.5)) * smoothstep(0.0, 0.7, fallen);
+    let across_notch = input.uv.x + wanders;
+    var parted = max(
+        max(parting(across_notch, fallen, before, reach, material.stonesA.xy), parting(across_notch, fallen, before, reach, material.stonesA.zw)),
+        max(parting(across_notch, fallen, before, reach, material.stonesB.xy), parting(across_notch, fallen, before, reach, material.stonesB.zw)),
     );
+    parted.y *= smoothstep(-0.06, 0.04, t * material.speed);
+    parted.x *= 1.0 - 0.8 * smoothstep(0.52, 0.7, threads) * smoothstep(0.05, 0.5, fallen);
     foam = max(foam, parted.y * mix(0.6 * smoothstep(0.2, 0.9, froth), 0.95 * smoothstep(0.35, 0.65, threads), over));
     // Drops are clear water: they take the light of their place, and only a part of the froth's white.
     foam = mix(foam, 0.45, parted.x);
@@ -318,7 +322,9 @@ fn surface(input: SurfaceInput) -> Surface {
     let streaked = streak_layer(lip * 1.6, crossed, pixel * vec2f(1.6, 1.0), vec2f(5.0, 1.4), 3.3);
     let strands = clamp(0.5 + 1.4 * (0.42 * thick + 0.34 * thin + 0.24 * hair - 0.5) + 0.5 * (froth - 0.5) + 0.3 * (fine - 0.5), 0.0, 1.0);
     let body = clamp(rope * mix(0.7, 1.16, froth) * mix(0.92, 1.08, streaked) * mix(mix(0.76, 0.5, first), 1.14, strands), 0.0, 1.0);
-    s.baseColor = mix(material.glass, white_color * mix(0.25, 1.15, body), foam);
+    // Foam on the level water is as white as the river's.
+    let whiteness = mix(0.92, mix(0.25, 1.15, body), over);
+    s.baseColor = mix(material.glass, white_color * whiteness, foam);
     s.roughness = mix(0.06, s.roughness, foam);
     s.diffuseTransmission = s.diffuseTransmission * white;
     s.diffuseTransmissionColor = s.baseColor;
@@ -327,7 +333,13 @@ fn surface(input: SurfaceInput) -> Surface {
     // from all round: it takes the sky's light as a surface facing up does, the sun's much as one
     // does, and it gives back a share of the air's light round it, as the mist beside it does. So
     // a fall reads as the lightest thing in its corner.
-    let relief = (0.08 * lumpy + 0.05 * froth + 0.035 * fine + 0.02 * strands) * white;
+    // The bumps shorter than a thread take the light only close up. From further off their slopes
+    // change from pixel to pixel, and would cut each thread into dashes of sun and shade. The ropes and
+    // the broad threads, which run on for a meter and more, keep their light.
+    let close = 1.0 - smoothstep(0.002, 0.008, pixel.x);
+    let long_ropes = smoothstep(0.05, 0.75, core + (froth - 0.5) * 0.4 * close);
+    let long_threads = mix(thick, strands, close);
+    let relief = (0.08 * long_ropes + (0.05 * froth + 0.035 * fine) * close + 0.02 * long_threads) * white;
     s.normal = bent_normal(input.normal, input.relativePosition, relief);
     s.diffuseNormal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), 0.6 * white));
     s.ambientNormal = normalize(mix(s.normal, vec3f(0.0, 1.0, 0.0), white));
@@ -337,11 +349,16 @@ fn surface(input: SurfaceInput) -> Surface {
     // show as shade, not as gaps. Lower down the column breaks up: long upright gaps open in the
     // shade between the ropes first, until only the ropes' cores are left, torn into clumps.
     // Between the strands the sheet is thin, and the wall behind it shows.
-    // The glassy water before the turn is a thin film over the river, so only its froth shows there;
-    // it gains body as it bends down.
-    // Threads of it turn dark at different places before the brink, so the brink draws no line.
-    let bends = 0.6 * smoothstep(-0.7, -0.05, t / material.apron + (reach - 0.5) * 0.5) + 0.4 * smoothstep(0.0, 0.35, fallen);
-    let glassy = max(mix(mix(0.3, 0.12, material.gather), mix(0.9, 0.72, material.gather), bends), foam);
+    // Over the river the water before the turn is the river's own, so none of it shows. Past the
+    // river's end it is a thin film with a mirror's sheen at a low view, as the river has, and it gains
+    // body as it bends down, sooner in some places than in others.
+    let past = t * material.speed;
+    let sheen = 0.02 + 0.98 * pow(1.0 - saturate(abs(dot(input.normal, input.viewDirection))), 5.0);
+    let bends = smoothstep(0.0, 0.2, fallen + (reach - 0.5) * 0.1);
+    let film = mix(mix(0.6, mix(0.92, 0.75, material.gather), bends), 1.0, sheen);
+    // It thickens sooner in some places across, so no line crosses the river where it starts.
+    let sooner = 0.6 * (patches - 0.5) * max(-past, 0.0);
+    let glassy = max(film * smoothstep(-0.7 * material.apron, 0.0, past + sooner), foam);
     var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
     // Dark gaps show between the threads down a notch's sides. In the notch, drops that the threads
     // have shed ride down with the water.
@@ -362,7 +379,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // and by lobes that ride with the water, so no edge is clean, whichever way the column is seen.
     let grazing = abs(dot(input.normal, input.viewDirection));
     let lobes = value2(vec2f(around * 9.0 + 11.0, crossed * 2.2));
-    alpha *= smoothstep(0.1, 0.5, grazing + (froth - 0.5) * 1.1 + (lobes - 0.5) * 0.5 + (fine - 0.5) * 0.5);
+    // Close under the lip the sheet is still whole, so a steep view down it shows no holes.
+    let whole = 0.45 * (1.0 - smoothstep(1.5, 4.0, fallen));
+    alpha *= smoothstep(0.1, 0.5, grazing + whole + (froth - 0.5) * 1.1 + (lobes - 0.5) * 0.5 + (fine - 0.5) * 0.5);
     // Seen from the front, the column's sides break into separate ropes as it falls, with the rock
     // showing between them, so its edges are never two straight lines. A view along the lip, which
     // sees the ends of the oval face on, keeps them whole.
@@ -389,11 +408,6 @@ fn surface(input: SurfaceInput) -> Surface {
     // clump ends at its own height, so no line runs across the fall.
     let ending = share + (froth - 0.5) * 0.3 + (core - 0.5) * 0.12;
     alpha *= 1.0 - smoothstep(mix(0.66, 0.42, material.gather), mix(1.0, 0.75, material.gather), ending);
-    // The apron fades in from its upstream end, over the river's own surface, sooner in some places
-    // across than in others, so neither it nor the river's square end draws a line. The column's
-    // back lies on its front at the lip, so it shows only once the column has some depth.
-    let start = t + (patches - 0.5) * 0.5 * material.apron;
-    alpha *= smoothstep(-material.apron, -0.4 * material.apron, start);
     let back = 1.0 - smoothstep(-0.3, 0.3, facing);
     alpha *= mix(1.0, smoothstep(0.05, 0.8, fallen), back);
     s.baseColor *= mix(1.0, 0.85, back);

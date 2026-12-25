@@ -1701,9 +1701,9 @@ jobs:
             tests: engine.spec.ts content-security-policy.spec.ts ktx2.spec.ts readiness-marks.spec.ts path-fallback.spec.ts
             later: cdn.spec.ts
           - id: others
-            part: the errors, sketch shaders, stats, glTF, runtime levels, residency, later groups and pipeline parity pages
-            pages: errors sketch-shaders stats gltf-files runtime-levels texture-groups later-groups pipeline-parity
-            tests: errors.spec.ts sketch-shaders.spec.ts stats.spec.ts gltf.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts pipeline-parity.spec.ts
+            part: the errors, sketch shaders, stats, glTF, runtime levels, residency, later groups, build-ahead and pipeline parity pages
+            pages: errors sketch-shaders stats gltf-files runtime-levels texture-groups later-groups build-ahead pipeline-parity
+            tests: errors.spec.ts sketch-shaders.spec.ts stats.spec.ts gltf.spec.ts runtime-levels.spec.ts texture-groups-production.spec.ts texture-progressive.spec.ts later-groups.spec.ts build-ahead.spec.ts pipeline-parity.spec.ts
             later: ""
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
@@ -2358,7 +2358,7 @@ jobs:
           if-no-files-found: ignore
 
   real-browsers-firefox:
-    # Firefox's share of the pages that the job above runs, in 64 shards rather than Safari's 49.
+    # Firefox's share of the pages that the job above runs, in shards of its own count.
     # Firefox compiles every build of the shaders page, and the bounce light's surface term adds a
     # program for every build of the materials that shade, so its plan nearly doubled. Its shards
     # run on Linux, which has no cap like the 50 macOS jobs that Safari's shards take, and the

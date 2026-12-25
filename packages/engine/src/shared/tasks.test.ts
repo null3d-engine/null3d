@@ -32,6 +32,7 @@ import { tasksPending } from './task-pending';
 import {
 	compiledModule,
 	compileOnce,
+	downloadEarly,
 	hrefOf,
 	keyOf,
 	runTaskWithError,
@@ -879,5 +880,57 @@ describe("the task loader's caches", () => {
 		expect(await first).toBe(await second);
 		expect(compiledModule(file)).toBe(await first);
 		expect(calls).toBe(1);
+	});
+
+	test('compiles a file from the download that started early, once', async () => {
+		const file = fileOf('early');
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			return new Response(EMPTY_BYTES, { headers: { 'Content-Type': 'application/wasm' } });
+		}) as unknown as typeof fetch;
+		downloadEarly(file);
+		downloadEarly(file);
+		expect(calls).toBe(1);
+		const module = await compileOnce(file, error);
+		expect(compiledModule(file)).toBe(module);
+		expect(calls).toBe(1);
+		// A file that compiled starts no download again.
+		downloadEarly(file);
+		expect(calls).toBe(1);
+	});
+
+	test('downloads a file once more where its early download failed, so the load does not inherit it', async () => {
+		for (const failure of ['refused', 'status'] as const) {
+			const file = fileOf(`early-${failure}`);
+			let calls = 0;
+			globalThis.fetch = (async () => {
+				calls++;
+				if (calls === 1) {
+					if (failure === 'refused') throw new TypeError('the network went away');
+					return new Response(null, { status: 503 });
+				}
+				return new Response(EMPTY_BYTES, { headers: { 'Content-Type': 'application/wasm' } });
+			}) as unknown as typeof fetch;
+			downloadEarly(file);
+			expect(await compileOnce(file, error)).toBeInstanceOf(WebAssembly.Module);
+			expect(calls).toBe(2);
+		}
+	});
+
+	test('takes an early download once, so a compile that fails after it arrived downloads again', async () => {
+		const file = fileOf('early-spent');
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			// The first answer arrives whole and compiles to nothing.
+			const bytes = calls === 1 ? new Uint8Array([1, 2, 3, 4]) : EMPTY_BYTES;
+			return new Response(bytes, { headers: { 'Content-Type': 'application/wasm' } });
+		}) as unknown as typeof fetch;
+		downloadEarly(file);
+		await expect(compileOnce(file, error)).rejects.toBeDefined();
+		expect(calls).toBe(1);
+		expect(await compileOnce(file, error)).toBeInstanceOf(WebAssembly.Module);
+		expect(calls).toBe(2);
 	});
 });

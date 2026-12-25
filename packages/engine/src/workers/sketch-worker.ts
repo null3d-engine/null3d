@@ -17,7 +17,7 @@ import {
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
-import { prefetchStartFiles } from '../page/start-files';
+import { addressesOf, prefetchStartFiles } from '../page/start-files';
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { EarlyStart, Tier } from '../render/renderer';
 import type { GltfWorkerHost } from '../scene/gltf';
@@ -191,8 +191,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					applyQuality: (update) => replyToPage({ type: 'quality', update }),
 					capabilities: message.capabilities,
 					...senders,
-					pageUrl: message.pageUrl,
-					sketchUrl: message.sketchUrl,
+					...addressesOf(message),
 					data: message.data,
 					maxTargetFps: message.maxTargetFps,
 					threads: message.threads,

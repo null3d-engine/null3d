@@ -1,5 +1,5 @@
 // The stats overlay's rules for the colors of the frame rate and the work bars against the target
-// frame rate. The target is the engine's own (`checkTargetFps`): the one that the preset check and
+// frame rate. The target is the engine's own (`checkTargetFps`): the one that the calibration and
 // the quality governor aim at. It is the display's refresh rate, at most 60 frames a second unless
 // the page's `targetFps` setting allows more, and at most a cap such as `?fps=`.
 
@@ -12,7 +12,7 @@ export type Level = 'ok' | 'warn' | 'bad';
 const WORK_OK_SHARE = 0.8;
 /**
  * The share of the target frame rate from which the frame rate counts as within it: the share that
- * a preset must hold in the preset check.
+ * a preset must hold in the calibration.
  */
 const RATE_OK_SHARE = CHECK_HOLD_SHARE;
 /** The share of the target frame rate below which the frame rate counts as past it. */
