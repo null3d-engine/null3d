@@ -1,6 +1,7 @@
 // The line of a river's lip: how far its edge stands out at each place across the water. The river's
 // mesh ends on this line and the fall's mesh turns down on it. Both put a vertex at every point of the
 // line, so the two edges stay one line between their vertices as well.
+import { error } from './error';
 import type { WaterPoint } from './shape';
 
 /**
@@ -28,13 +29,6 @@ export interface WaterLip {
 	 * last value hold on past the ends. The lip is one straight line by default.
 	 */
 	readonly lipForm?: readonly LipPoint[];
-}
-
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
 }
 
 /** Checks a lip's line: finite numbers, in order across the water. */

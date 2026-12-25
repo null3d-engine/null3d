@@ -9,6 +9,7 @@
 // place across the lip and how long its water has fallen, which the material reads to move its
 // streaks with the water. The fall's particle emitters stand along the same path.
 import type { MeshArrays } from '@null3d/engine';
+import { error } from './error';
 import { checkLipForm, type LipPoint, lipOut } from './lip';
 
 /** Gravity, in meters a second squared. */
@@ -98,13 +99,6 @@ export function fallTime(drop: number): number {
 	return DRAG_TIME * (a + Math.log1p(Math.sqrt(1 - Math.exp(-2 * a))));
 }
 
-/** An error of the water add-on's own. */
-function error(message: string): Error {
-	const error = new Error(`@null3d/water: ${message}`);
-	error.name = 'WaterError';
-	return error;
-}
-
 /** Checks a fall's numbers, and names the first one that a sheet cannot take. */
 export function checkFallSheet(sheet: FallSheet): void {
 	const finite = (value: number, what: string) => {
@@ -156,7 +150,8 @@ const BRINK_GROWTH = 0.5;
 
 /**
  * How far out past the lip's line the falling water stands at a place across the lip, from -1 at one
- * end to 1 at the other: an uneven curve from 0 to `BRINK`, so no two parts of the fall are alike. It writes the distance and its rate across into `out`.
+ * end to 1 at the other: an uneven curve from 0 to `BRINK`, so no two parts of the fall are alike. It
+ * writes the distance and its rate across into `out`.
  */
 export function brinkAt(across: number, out: [shift: number, slope: number]): void {
 	out[0] = BRINK * (0.5 + 0.3 * Math.sin(5.1 * across + 0.7) + 0.2 * Math.sin(11.3 * across + 2.1));

@@ -386,6 +386,51 @@ describe('a river’s lip', () => {
 		}
 	});
 
+	it.each([10, 20, 45, -30])('keeps the line at a lip that points %i degrees aside', (degrees) => {
+		const turn = (degrees * Math.PI) / 180;
+		const lip: WaterLip = { ...LIP, direction: [Math.cos(turn), Math.sin(turn)] };
+		const shape = { ...river({ end: lip }), halfWidth: 3 };
+		const fall = fallSheet({
+			...lip,
+			halfWidth: 2,
+			level: 0,
+			speed: 0.5,
+			drop: 12,
+			spread: 0,
+			mesh: { across: 7, down: 6 },
+		});
+		const [cos, sin] = lip.direction;
+		const inLip = (positions: ArrayLike<number>, v: number): [number, number] => {
+			const [x, z] = [(positions[v * 3] as number) - 10, positions[v * 3 + 2] as number];
+			return [z * cos - x * sin, x * cos + z * sin];
+		};
+		// The river's last section holds its last vertices, as many as the even steps and the lip's points.
+		const mesh = meshOf(shape, 0, { step: 5, across: 5, reach: 1 });
+		const count = mesh.positions.length / 3;
+		const edge: [number, number][] = [];
+		for (let v = count - 6 - (LIP.lipForm?.length ?? 0); v < count; v++)
+			edge.push(inLip(mesh.positions, v));
+		const top: [number, number][] = [];
+		const times = fall.uvs as Float32Array;
+		for (let v = 0; v < times.length / 2; v++)
+			if (times[v * 2 + 1] === 0) top.push(inLip(fall.positions as Float32Array, v));
+		const [ofRiver, ofFall] = [inOrder(edge), inOrder(top)];
+		for (let across = -1.99; across < 2; across += 0.013) {
+			const line = lipOut(LIP.lipForm, across);
+			expect(lipOut(ofRiver, across)).toBeCloseTo(line, 4);
+			expect(lipOut(ofFall, across)).toBeCloseTo(line, 3);
+		}
+		for (let k = 0; k < mesh.indices.length / 3; k++)
+			expect(normalOf(mesh, k)[1]).toBeGreaterThan(0);
+	});
+
+	it('refuses a slanted lip that crosses the section before it', () => {
+		const lip: WaterLip = { lip: [10, 0], direction: [1, 1] };
+		expect(() => meshOf(river({ end: lip }), 0, { step: 1, across: 5, reach: 1 })).toThrow(
+			/before the mesh's next section/,
+		);
+	});
+
 	it('keeps the river whole at the lip: every triangle faces up, and its area is the river’s', () => {
 		const mesh = meshOf(river({ end: LIP }), 0, { step: 2, across: 5, reach: 1 });
 		let area = 0;
