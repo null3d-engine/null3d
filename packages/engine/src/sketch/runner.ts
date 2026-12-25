@@ -2286,6 +2286,14 @@ export class SketchRunner {
 		);
 	}
 
+	/**
+	 * True unless the page left the screen's light out of its shaders. Shaders without its code
+	 * would never read what the contact shadows and the bounce light draw, so no frame turns them on.
+	 */
+	private screenLight(): boolean {
+		return !this.core.leftOut.includes('screen_light');
+	}
+
 	/** Loads the module of the builds ahead, once for the start. */
 	private loadAhead(): Promise<typeof import('./builds-ahead')> {
 		this.aheadModule ??= import('./builds-ahead');
@@ -2326,6 +2334,7 @@ export class SketchRunner {
 			},
 			mayBuild: () => this.mayBuildAhead(),
 			stalled: () => this.aheadStalled(),
+			screenLight: () => this.screenLight(),
 			addonPasses: () => this.quality[BUILD_AHEAD].hosts.size > 0,
 			grown: () =>
 				!this.calibrating &&
@@ -3454,8 +3463,7 @@ export class SketchRunner {
 		governor.setSsr(this.ssrOn, this.ssrSetting);
 		this.fogSetting = settings.fogSlices;
 		governor.setFog(this.fogOn, this.fogSetting);
-		// Shaders without the code of the screen's light would never read what these passes draw.
-		const screenLight = !this.core.leftOut.includes('screen_light');
+		const screenLight = this.screenLight();
 		if (DEV && screenLight && (settings.contactShadowSteps > 0 || settings.bounceRays > 0))
 			this.core.usedLighting.add('screen_light');
 		governor.setContact(screenLight ? settings.contactShadowSteps : 0);

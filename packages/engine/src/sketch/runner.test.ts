@@ -5656,6 +5656,42 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		"builds no contact shadows or bounce light ahead once the page leaves out the screen's light",
+		async () => {
+			/** The contact steps and bounce rays above zero that the start's frames turn on. */
+			const screenLight = async (device: Partial<CoreDevice>) => {
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				const drawing: FakeDrawing = {
+					presentedMs: 16,
+					completedMs: 16,
+					aheadFrames: [],
+					aheadPresets: [],
+				};
+				const { calls, stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing,
+					control,
+					device,
+				});
+				stopDrawing();
+				expect(drawing.aheadPresets).toContain(2);
+				return calls
+					.filter((call) => call[0] === 'setContactSteps' || call[0] === 'setBounceRays')
+					.filter((call) => (call[1] as number) > 0)
+					.map((call) => call[0]);
+			};
+			// High's frame that builds ahead turns both on where the page keeps the screen's light.
+			expect(await screenLight({})).toEqual(
+				expect.arrayContaining(['setContactSteps', 'setBounceRays']),
+			);
+			// Without it, no frame turns either on, so none builds their pipelines.
+			expect(await screenLight({ leaveOut: ['screen_light'] })).toEqual([]);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'builds the lighter presets ahead on a start above Low, so a step down builds no shader',
 		async () => {
 			const control = controlViews(createControlBuffer(false));

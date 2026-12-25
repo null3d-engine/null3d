@@ -66,6 +66,8 @@ export interface AheadHost {
 	setLevelQuality(lodFade: QualitySettings['lodFade']): number;
 	/** Reports that the core refused a setting of a frame that builds ahead. */
 	refused(): void;
+	/** True unless the page left the screen's light out of its shaders. */
+	screenLight(): boolean;
 }
 
 /** One frame that builds a preset ahead, with the settings that it records with. */
@@ -367,6 +369,7 @@ export class BuildsAhead {
 		const { host } = this;
 		const { glue } = host;
 		host.prepare(settings, preset)[0] = settings.shadowCascadeBlend;
+		const screenLight = host.screenLight();
 		if (
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
 			glue.setShadowQuality(
@@ -377,8 +380,8 @@ export class BuildsAhead {
 			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
 			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||
 			glue.setSsrQuality(Math.round(settings.ssrScale * FULL_SCALE), settings.ssrSteps) !== 0 ||
-			glue.setBounceRays(settings.bounceRays) !== 0 ||
-			glue.setContactSteps(settings.contactShadowSteps) !== 0 ||
+			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
+			glue.setContactSteps(screenLight ? settings.contactShadowSteps : 0) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
 			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
