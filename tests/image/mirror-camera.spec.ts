@@ -35,8 +35,14 @@ async function pictureOf(page: Page, tier: string, query: string) {
 }
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	for (const show of ['lines', 'particles', 'lamp', 'cloth'])
-		test(`${tier}: a mirror shows ${show} as a camera at the mirrored place sees them`, async ({
+	for (const [show, name] of [
+		['lines', 'lines'],
+		['particles', 'particles'],
+		['particles&ortho', 'particles without perspective'],
+		['lamp', 'a lamp'],
+		['cloth', 'cloth'],
+	])
+		test(`${tier}: a mirror shows ${name} as a camera at the mirrored place sees them`, async ({
 			page,
 		}) => {
 			test.setTimeout(240_000);

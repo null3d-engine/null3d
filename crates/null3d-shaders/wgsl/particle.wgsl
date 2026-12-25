@@ -749,11 +749,12 @@ fn vs(
 
     var color = mix(params.color_a, params.color_b, chance(seed, 7u)) * curve_color(life);
     color = vec4f(color.rgb * params.look.y, color.a * params.look.z);
-    // Particles fade as they near the camera, so one never fills the view at once.
+    // Particles fade as they near the camera, so one never fills the view at once. An orthographic
+    // camera, whose w is 0, draws a near particle no larger than a far one, so it needs no fade.
     let fade_near = params.ground.z;
-    if fade_near > 0.0 {
-        let eye = frame.camera_position;
-        color.a *= clamp(length(center - eye.xyz * eye.w) / fade_near - 0.25, 0.0, 1.0);
+    let eye = frame.camera_position;
+    if fade_near > 0.0 && eye.w > 0.0 {
+        color.a *= clamp(length(center - eye.xyz) / fade_near - 0.25, 0.0, 1.0);
     }
     out.color = color;
 
