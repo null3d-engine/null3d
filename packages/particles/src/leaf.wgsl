@@ -108,7 +108,7 @@ fn spot(at: vec2f, share: f32, rough: f32, seed: u32, grain: f32) -> f32 {
     let offset = at - cell - mix(vec2f(1.6 * size), vec2f(1.0 - 1.6 * size), chance.xy);
     let away = length(offset * vec2f(1.0, 0.85 + 0.5 * chance.x)) * (1.0 + 0.5 * rough);
     let fade = size / max(size, grain);
-    return (0.4 + 0.6 * chance.y) * fade * fade * smoothstep(size + grain, 0.0, away);
+    return (0.4 + 0.6 * chance.y) * fade * fade * (1.0 - smoothstep(0.0, size + grain, away));
 }
 
 /// A lying leaf trembles in the wind: one end of it lifts and falls back, each leaf at a pace of its
