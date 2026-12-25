@@ -1,4 +1,4 @@
-// Creek's sea of cloud toward a low sun, on the three GPU paths. The light shafts, the sea's hidden
+// Creek's sea of cloud at a low sun, on the three GPU paths. The light shafts, the sea's hidden
 // floor, the far sea and the sky must meet without a line: neither where the floor ends nor at the
 // horizon may the picture's brightness step from one row to the next. Seen from straight above, no
 // ring may show round the cliff, where the near sea's own detail ends.
@@ -15,13 +15,26 @@ const COLUMNS = 16;
 const APART = 2;
 /** The most levels of 255 by which the brightness of two such rows may differ. */
 const STEP = 3;
+/** The same at Low, where no shafts soften the light, so rows of far billows show more contrast. */
+const LOW_STEP = 6.5;
+/** The rows round the horizon, and the same limit there, where the sea has no billows left. */
+const HORIZON = { from: 322, to: 356 };
+const HORIZON_STEP = 2;
 
 /** The brightness of the pixel that starts at a byte, in levels of 255. */
 const luminance = (pixels: Buffer, at: number): number =>
 	0.2126 * (pixels[at] ?? 0) + 0.7152 * (pixels[at + 1] ?? 0) + 0.0722 * (pixels[at + 2] ?? 0);
 
-/** The largest step in the picture between two rows close together, in levels, and its row. */
-function largestStep(pixels: Buffer, width: number, height: number): { step: number; row: number } {
+/**
+ * The largest step between two rows close together, in levels, and its row, from the row `from` up to
+ * the row `to` of the picture.
+ */
+function largestStep(
+	pixels: Buffer,
+	width: number,
+	from: number,
+	to: number,
+): { step: number; row: number } {
 	const band = Math.floor(width / COLUMNS);
 	const rowOf = (y: number) =>
 		Array.from({ length: COLUMNS }, (_, column) => {
@@ -32,10 +45,12 @@ function largestStep(pixels: Buffer, width: number, height: number): { step: num
 			return sum / band;
 		});
 	let largest = { step: 0, row: 0 };
-	const rows = Array.from({ length: height }, (_, y) => rowOf(y));
-	for (let y = APART; y < height; y++) {
-		const above = rows[y - APART] ?? [];
-		const steps = (rows[y] ?? []).map((level, k) => level - (above[k] ?? 0)).sort((a, b) => a - b);
+	const rows = Array.from({ length: to - from + APART }, (_, k) => rowOf(from - APART + k));
+	for (let y = from; y < to; y++) {
+		const above = rows[y - from] ?? [];
+		const steps = (rows[y - from + APART] ?? [])
+			.map((level, k) => level - (above[k] ?? 0))
+			.sort((a, b) => a - b);
 		const step = Math.abs(((steps[COLUMNS / 2 - 1] ?? 0) + (steps[COLUMNS / 2] ?? 0)) / 2);
 		if (step > largest.step) largest = { step, row: y };
 	}
@@ -76,10 +91,15 @@ interface Frame {
 }
 
 /** The low sun's scene as one GPU path draws it. */
-async function draw(page: Page, tier: string, query: string): Promise<Frame & { data: Buffer }> {
+async function draw(
+	page: Page,
+	tier: string,
+	query: string,
+	preset = 'high',
+): Promise<Frame & { data: Buffer }> {
 	const sketch = encodeURIComponent(SKETCH + query).replaceAll('%2F', '/');
 	await page.goto(
-		`/tests/pages/image.html?gpu=${tier}&hold=0.25&preset=high&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${tier}&hold=0.25&preset=${preset}&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, 200_000);
 	expect(frame.error).toBeUndefined();
@@ -115,17 +135,29 @@ function largestRing(pixels: Buffer, width: number, height: number): { step: num
 }
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	for (const [name, query] of [
-		['evening', '?hour=17.8'],
-		['morning', '?hour=6.2'],
-		['evening, with half the slices of the shafts', '?hour=17.8&slices=32'],
+	for (const [name, query, preset] of [
+		['evening', '?hour=17.8', 'high'],
+		['morning', '?hour=6.2', 'high'],
+		['evening, with half the slices of the shafts', '?hour=17.8&slices=32', 'high'],
+		['evening, with the shafts of a low view', '?hour=17.8&garden', 'high'],
+		['dusk', '?hour=18.4', 'high'],
+		['dusk, away from the sun', '?hour=18.4&turn=180', 'high'],
+		['evening at Low', '?hour=17.8', 'low'],
+		['morning at Low', '?hour=6.2', 'low'],
 	] as const)
-		test(`${tier}: no line crosses the sea toward a low sun: ${name}`, async ({ page }) => {
+		test(`${tier}: no line crosses the sea toward the horizon: ${name}`, async ({ page }) => {
 			test.setTimeout(240_000);
-			const { data, width, height } = await draw(page, tier, query);
-			const { step, row } = largestStep(data, width, height);
-			console.log(`HORIZON ${tier} ${query}: largest step ${step.toFixed(2)} at row ${row}`);
-			expect.soft(step, `the step at row ${row}`).toBeLessThan(STEP);
+			const { data, width, height } = await draw(page, tier, query, preset);
+			const whole = largestStep(data, width, APART, height);
+			const horizon = largestStep(data, width, HORIZON.from, HORIZON.to);
+			console.log(
+				`HORIZON ${tier} ${preset} ${query}: largest step ${whole.step.toFixed(2)} at row ${whole.row}, at the horizon ${horizon.step.toFixed(2)} at row ${horizon.row}`,
+			);
+			const limit = preset === 'low' ? LOW_STEP : STEP;
+			expect.soft(whole.step, `the step at row ${whole.row}`).toBeLessThan(limit);
+			expect
+				.soft(horizon.step, `the step at row ${horizon.row}, at the horizon`)
+				.toBeLessThan(HORIZON_STEP);
 		});
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
