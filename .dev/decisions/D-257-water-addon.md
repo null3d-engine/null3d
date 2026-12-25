@@ -642,7 +642,23 @@ the far one, on the three GPU paths.
 
 Where the foam closes, its walls meet and the sheet would read as flat paint. There each bubble keeps
 a small dome with a darker line round it, and the foam is brightest where it lies thickest. The domes
-change only the color and the normal, so the share stays.
+change only the color, so the share stays.
+
+**White water by itself where a current breaks.** A stone without a `solid` share gets half white water
+where the current runs, and flecks where the water stands. Pictures of the water demo, the add-on's
+page and three test waters decided it, from 3 and 9 m, at shares of 0, 0.5 and 0.7. In a current the
+flecks read as blurred white blots, and white water reads as foam. In a lake, white water is wrong:
+nothing breaks there. The default is a half at the stone's sides and right behind it. In front of the
+stone, and from about a stone's width downstream, it falls to about half of that. An even share closed
+the whole wake into one mat, and real white water tears open there. The
+map holds this share in a third channel, and the shader scales it by the current's own speed, so a
+river's slow edge needs no choice either.
+
+The flecks end wherever this share counts, however thin the white water is there. Faded by the amount
+instead, the end of the wake was a gray haze of both. The near foam's normal leans little from the
+surface's, at most about 14 degrees. Closed foam also
+leaves its bubbles out of the normal. Steep bubbles turned from a low sun, and their folds showed as
+dark blue steps in white foam. `tests/image/water-foam-default.spec.ts` checks the river and the lake.
 
 Two reads kept grids out of the near layer. The side of a stone comes from the foam map over 20 cm
 each way, since neighboring texels differ by whole steps of 8 bits and draw squares. The relief takes

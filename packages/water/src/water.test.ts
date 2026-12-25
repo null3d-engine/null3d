@@ -130,12 +130,14 @@ describe('the water’s waves', () => {
 		expect(relief).toMatch(/\) \* \(close \* covered\), [\d.]+\)$/);
 	});
 
-	it('reads the foam map’s second channel only where the map says that it holds solid foam', () => {
+	it('reads the foam map’s other channels only where the map says that they hold white water', () => {
 		// A gray picture carries the same value in each channel, so its green must not close the foam.
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
-		const [before, after] = surface.split('if material.foamSolid > 0.0 && ');
-		expect(before).not.toContain('marks.g');
-		expect(after).toContain('marks.g');
+		const [before, after] = surface.split('if material.foamSolid > 0.0 {');
+		expect(before).not.toMatch(/marks\.[gb]/);
+		// The default share needs a current, and a share that the page gives does not.
+		expect(after).toMatch(/max\(marks\.g, marks\.b \* runs\)/);
+		expect(after).toMatch(/let runs = smoothstep\([^)]*current\.z \* share\);/);
 		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
 	});
 

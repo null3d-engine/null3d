@@ -93,9 +93,10 @@ export interface FoamMap {
 	 */
 	texture: Texture;
 	/**
-	 * Whether the map's green channel holds how far the foam turns into white water, from 0 to 1.
-	 * Without it the water reads only the red channel, so a gray picture works as a map.
-	 * `foamMap` sets it when an obstacle has a `solid` share.
+	 * Whether the map says how far the foam turns into white water, from 0 to 1: its green channel
+	 * for any water, and its blue channel only for water that a current moves. Without it the water
+	 * reads only the red channel, so a gray picture works as a map. `foamMap` sets it unless every
+	 * obstacle has a `solid` share of 0.
 	 */
 	solid?: boolean;
 	/** The world point that the map's first texel covers, as [x, z] in meters. */
@@ -141,8 +142,8 @@ export interface WaterOptions {
 	 */
 	readonly foam?: FoamMap;
 	/**
-	 * How much of the water a full fleck of foam covers, from 0 to 1. It is 1 by default, which draws
-	 * thick white water. A lower value draws the thin foam of a calm stream: the bed shows through it,
+	 * How much of the water a full fleck of foam or white water covers, from 0 to 1. It is 1 by
+	 * default, which draws both thick. A lower value draws the thin foam of a calm stream: the bed shows through it,
 	 * and close up it breaks into lace.
 	 */
 	readonly foamOpacity?: number;

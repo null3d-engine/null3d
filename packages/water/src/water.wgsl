@@ -24,9 +24,10 @@ struct Uniforms {
     // The world point and the size in meters that the foam map covers.
     foamOrigin: vec2f,
     foamSize: vec2f,
-    // How much of the water a full fleck of foam covers, from 0 to 1.
+    // How much of the water a full fleck of foam or white water covers, from 0 to 1.
     foamOpacity: f32,
-    // 1 when the foam map's second value closes the flecks, and 0 when the map holds one value alone.
+    // 1 when the foam map's other values turn the flecks into white water, and 0 when the map holds one
+    // value alone.
     foamSolid: f32,
     // The world point and the size in meters that the junction map covers, and no size without one.
     junctionOrigin: vec2f,
@@ -50,7 +51,8 @@ struct Uniforms {
 
 // The mirrored view of the scene above the water, which the reflection pass draws.
 var mirror: texture_2d<f32>;
-// How near each point lies to something that breaks the surface, in its red channel.
+// How near each point lies to something that breaks the surface, in its red channel, and how far the
+// foam there is white water: in green for any water, and in blue for water that a current moves.
 var foamMap: texture_2d<f32>;
 // Where two bodies meet: the body that draws each texel, counted from 1, or 0 where each mesh draws
 // its part, in red; the share of the river's waves in green; and 0 in alpha, which a texture still
@@ -467,6 +469,9 @@ fn rain_rings(p: vec2f, t: f32, flow: vec2f, rain: f32, footprint: f32) -> vec2f
 /// mean, 0.114 at a power of 14, times the mean of the patches that brighten and dim them.
 const CAUSTIC_MEAN: f32 = 0.077;
 
+/// The speeds of the current, in meters a second, between which a stone starts to break it into white
+/// water by itself.
+const FOAM_RUNS: vec2f = vec2f(0.12, 0.35);
 /// How far the strands of white water stand over the surface, in meters.
 const WHITE_HEIGHT: f32 = 0.06;
 /// The bubbles of white water close to the camera, to the meter: the wide holes of its lace, the
@@ -589,9 +594,9 @@ fn white_froth(p: vec2f, flow: vec2f, t: f32, footprint: f32) -> vec3f {
     return vec3f(clamp(0.5 + froth.x, 0.0, 1.0), froth.yz);
 }
 
-/// A slope held to `most`, so no part of the foam turns away from the camera.
+/// A slope that eases toward `most` and never passes it, so no part of the foam turns away from the camera.
 fn held(slope: vec2f, most: f32) -> vec2f {
-    return slope * min(1.0, most / max(length(slope), 1e-4));
+    return slope * (most * inverseSqrt(most * most + dot(slope, slope)));
 }
 
 /// How far eddies push the strands of white water aside at a point: a slow turn of two sizes, which
@@ -1468,7 +1473,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // is the rule: foam needs both a stone close by and a strong fleck, so it gathers in streaks
     // behind the stones and thins to scattered flecks further off.
     let foamUv = (p - material.foamOrigin) / material.foamSize;
-    let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rg;
+    let marks = textureSampleLevel(foamMap, foamMapSampler, foamUv, 0.0).rgb;
     let near = marks.r;
     var flecks = foam_flecks(p, current.xy * current.z, frame.time, footprint);
     if share < 1.0 {
@@ -1499,7 +1504,17 @@ fn surface(input: SurfaceInput) -> Surface {
     var milk = 0.0;
     var matte = 0.0;
     var foamTilt = vec2f(0.0);
-    if material.foamSolid > 0.0 && marks.g > 0.0 {
+    // One share of white water holds in any water, and the other as far as the current runs.
+    // Where the current brings its share, white water takes the whole wake from the flecks, so its thin
+    // end breaks into threads and never into a haze of both.
+    var marked = 0.0;
+    var taken = 0.0;
+    if material.foamSolid > 0.0 {
+        let runs = smoothstep(FOAM_RUNS.x, FOAM_RUNS.y, current.z * share);
+        marked = max(marks.g, marks.b * runs);
+        taken = max(marks.g, min(marks.r, 4.0 * marks.b) * runs);
+    }
+    if marked > 0.0 {
         let flow = current.xy * current.z;
         let close = 1.0 - smoothstep(0.012, 0.05, footprint);
         // Eddies curl the strands, most behind a stone. Far off the strands stay as the current lays them.
@@ -1511,9 +1526,9 @@ fn surface(input: SurfaceInput) -> Surface {
         let froth = strands.x;
         // Solid foam takes over from the plain foam beside it as its mark grows, so no edge shows
         // where the two meet.
-        let torn = smoothstep(0.0, 0.25, marks.g);
+        let torn = smoothstep(0.0, 0.25, taken);
         let solid = close * torn;
-        let body = 1.1 * marks.g + 1.2 * (froth - 0.5) * torn;
+        let body = 1.1 * marked + 1.2 * (froth - 0.5) * torn;
         let cover = smoothstep(0.3, 0.85, body);
         let lit = smoothstep(0.2, 0.75, 0.8 * froth + 0.3 * cover);
         white = mix(vec3f(1.0), mix(vec3f(0.42, 0.53, 0.58), vec3f(1.0), lit), cover);
@@ -1545,9 +1560,9 @@ fn surface(input: SurfaceInput) -> Surface {
             let patches = foam_patches(laid, flow, frame.time);
             let wake = max(patches.x, patches.y);
             let piled = 0.25 * beside * (ahead - 1.3 * (1.0 - kept));
-            let clear = mix(FOAM_CLEAR.x, FOAM_CLEAR.y, smoothstep(0.0, 0.5, marks.g))
+            let clear = mix(FOAM_CLEAR.x, FOAM_CLEAR.y, smoothstep(0.0, 0.5, marked))
                 - FOAM_CLEAR.z * min(footprint, FOAM_CLEAR_FAR);
-            let lies = 1.1 * marks.g - clear + torn * (1.1 * (froth - 0.5) + piled);
+            let lies = 1.1 * marked - clear + torn * (1.1 * (froth - 0.5) + piled);
             let laying = lies + torn * (patches.x - 0.5);
             let cloud = lies + torn * (wake - 0.5);
             let resolved = vec3f(1.0) - smoothstep(vec3f(0.3), vec3f(0.9), footprint * BUBBLES * 2.0);
@@ -1586,17 +1601,20 @@ fn surface(input: SurfaceInput) -> Surface {
             white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep * (1.0 - closed * shade)), solid);
             thick = mix(thick, covered, close);
             milk = 0.2 * solid * smoothstep(-0.35, 0.15, cloud + 0.5 * near.lump + 0.3 * near.streak);
-            // The lumps and the walls stand up, and so do the domes of closed foam, so each has a side in
-            // the sun and one in the shade. Clear water holds none of them, so the relief ends with the
-            // foam.
-            let stands = vec3f(wide.y, small.y, fine.y) + 4.0 * closed * resolved;
+            // The lumps and the walls stand up, so each has a side in the sun and one in the shade. Clear
+            // water holds none of them, so the relief ends with the foam. Closed foam keeps its lumps
+            // alone: its bubbles meet at sharp folds, which would show as steps of light and shade.
+            let stands = vec3f(wide.y, small.y, fine.y) * (1.0 - closed);
             foamTilt += held((strands.yz * (0.33 * WHITE_HEIGHT * smoothstep(0.1, 0.6, dense))
                 + near.lumpSlope * (FOAM_HEIGHT.x * smoothstep(0.2, 0.8, dense))
                 + near.wideSlope * (FOAM_HEIGHT.y * stands.x)
                 + near.smallSlope * (FOAM_HEIGHT.z * stands.y)
-                + near.fineSlope * (FOAM_HEIGHT.w * stands.z)) * (close * covered), 0.8);
+                + near.fineSlope * (FOAM_HEIGHT.w * stands.z)) * (close * covered), 0.25);
         }
-        foam = max(foam, thick);
+        // A page that asks for thin foam gets thin white water too.
+        foam = max(foam, thick * material.foamOpacity);
+        milk *= material.foamOpacity;
+        foamTilt *= material.foamOpacity;
         matte = solid * foam;
     }
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.

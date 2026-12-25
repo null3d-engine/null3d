@@ -133,7 +133,7 @@ the bed at a point, and the current there.
 | `shapes` | A shape or a list of shapes | Required | The bodies of water that the surface draws |
 | `level` | A number, in meters | 0 | The height of the water's surface |
 | `foam` | A `FoamMap` | None | The map of the foam around what breaks the surface. `foamMap(ctx, obstacles, { origin, size })` makes one |
-| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
+| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam or white water covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
 | `ripple` | A number from 0 | 1 | The height of the ripples, as a factor of their base height |
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
@@ -174,10 +174,14 @@ A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flec
 water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
 between them. Give the marks of a wake less strength the further they lie from the stone.
 
-A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
-water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
-blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
-high value and the marks downstream of them less, so the white water thins into flecks.
+A mark can also be `solid`, from 0 to 1. It turns the foam there into white water, as where a stream
+breaks over a step in its bed: strands that lie along the current, with gray blue troughs and torn
+edges, and clear water between them. Give the marks where the water breaks a high value and the marks
+downstream of them less, so the white water thins into flecks.
+
+Without `solid`, the foam follows the current. Where the water runs faster than about 0.35 m/s, the
+foam turns into white water. It is closed beside the stone and right behind it, and it opens into lace
+downstream. Where the water stands or runs slower than about 0.12 m/s, the foam stays in flecks. A value that you give holds in any water, so `solid: 0` keeps flecks in a fast stream.
 
 Within a few meters of the camera, solid foam shows its bubbles. Thick white patches stay near the
 place where the water breaks, and the bubbles stream through them with the current. Toward their
@@ -188,7 +192,8 @@ camera.
 
 You can also draw a map yourself or load one from a picture. The water reads the red channel of your
 texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
-share in the green channel and set `solid: true` on the `FoamMap`.
+share in the green channel and set `solid: true` on the `FoamMap`. A share in the blue channel counts
+only where the water runs, so leave that channel at 0 if you do not want it.
 
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
