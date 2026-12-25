@@ -265,8 +265,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					recordPermutations((word) =>
 						replyToPage({ type: 'recorded-word', role: 'sketch', word }),
 					);
-				receiveMissingVariants((pipeline, word) =>
-					replyToPage({ type: 'missing-word', role: 'sketch', pipeline, word }),
+				receiveMissingVariants((pipeline, word, joints) =>
+					replyToPage({ type: 'missing-word', role: 'sketch', pipeline, word, joints }),
 				);
 				receiveUnavailableShaders((pipeline, reason) =>
 					replyToPage({ type: 'unavailable-shader', role: 'sketch', pipeline, reason }),

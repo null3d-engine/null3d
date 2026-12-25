@@ -164,3 +164,11 @@ export function plainScale(attribute: VertexAttribute): number {
 	const [, max, normalized] = typeInfo(attribute.type);
 	return attribute.integer || normalized ? 1 : max;
 }
+
+/** True when a shader that reads the mesh `locations` takes the joints or the weights itself. */
+export function takesJoints(locations: readonly number[] = []): boolean {
+	return (
+		locations.includes(locationOfAttribute(VERTEX_JOINTS)) ||
+		locations.includes(locationOfAttribute(VERTEX_WEIGHTS))
+	);
+}

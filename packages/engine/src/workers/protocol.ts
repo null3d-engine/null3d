@@ -236,7 +236,13 @@ export type WorkerReply =
 	 * An object pipeline whose shader variant the loaded set lacks. Its draws draw nothing, and the
 	 * page publishes the word for a production build's check.
 	 */
-	| { type: 'missing-word'; role: 'sketch' | 'render'; pipeline: string; word: number }
+	| {
+			type: 'missing-word';
+			role: 'sketch' | 'render';
+			pipeline: string;
+			word: number;
+			joints: boolean;
+	  }
 	/**
 	 * A pipeline or pass whose shader file failed to load. The engine draws without it, and the
 	 * page warns once.
