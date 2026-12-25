@@ -966,7 +966,8 @@ export default defineSketch(async (ctx) => {
 			underwater?.update(underAir, caustics);
 			const lens = controls.lens();
 			camera.getPosition(here);
-			closeLens(here, lens === null && film.mode === 'auto');
+			// The lens focuses on the tour's own point, which may lie behind a camera that the address fixes.
+			closeLens(here, lens === null && film.mode === 'auto' && !VIEW);
 			if (lens) post.set(lens);
 			water?.update();
 			// The sedge's blades are culled by the frame's own view.
