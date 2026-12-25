@@ -136,7 +136,7 @@ describe('the water’s waves', () => {
 		const [before, after] = surface.split('if material.foamSolid > 0.0 {');
 		expect(before).not.toMatch(/marks\.[gb]/);
 		// The default share needs a current, and a share that the page gives does not.
-		expect(after).toMatch(/max\(marks\.g, marks\.b \* runs\)/);
+		expect(after).toContain('comes = mix(runs, 1.0, marks.g / max(marked, 1e-4));');
 		expect(after).toMatch(/let runs = smoothstep\([^)]*current\.z \* share\);/);
 		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
 	});
