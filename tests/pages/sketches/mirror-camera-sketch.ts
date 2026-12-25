@@ -1,7 +1,7 @@
 // What a mirror floor shows of the things that depend on where the camera stands. ?show=lines is a
 // helix with a width in meters, ?show=particles a dot that fades near the camera, ?show=lamp a wall
-// seen edge-on under a spot light that projects stripes, and ?show=cloth a level sheet whose two
-// sides take other light. ?from=mirror draws the floor, and ?from=under
+// seen edge-on under a spot light that projects stripes, and ?show=cloth a sheet between the camera
+// and the floor, whose two sides take other light. ?from=mirror draws the floor, and ?from=under
 // leaves it out and puts the camera at its own mirror image. That camera sees the true reflection,
 // upside down. ?from=lamp also leaves it out, and looks at the lit wall from the lamp's own place.
 import { createCloth } from '@null3d/cloth';
@@ -88,16 +88,17 @@ const SHOWS: Record<
 	},
 	async cloth(ctx, camera) {
 		const { scene } = ctx;
-		scene.createDirectionalLight({ direction: [0.3, -1, -0.2], intensity: 3 });
+		// The light comes from below, so the camera's own side of the sheet stays black.
+		scene.createDirectionalLight({ direction: [0.3, 1, -0.2], intensity: 3 });
 		const cloth = createCloth(ctx, { camera, air: { speed: 0 } });
 		cloth.sheet({
 			corners: [
-				[-1, HEIGHT + 0.8, -1],
-				[1, HEIGHT + 0.8, -1],
-				[1, HEIGHT + 0.6, 1],
-				[-1, HEIGHT + 0.6, 1],
+				[-1, HEIGHT - 0.5, -1],
+				[1, HEIGHT - 0.5, -1],
+				[1, HEIGHT - 1, 1],
+				[-1, HEIGHT - 1, 1],
 			],
-			pins: 'corners',
+			pins: 'topBottom',
 			pegs: false,
 			color: '#d07040',
 			through: 0,
@@ -137,5 +138,5 @@ export default defineSketch(async (ctx) => {
 		floor.setRotationEuler(-Math.PI / 2, 0, 0);
 	}
 	const step = await SHOWS[params.get('show') ?? 'lines']?.(ctx, camera);
-	return { onLateUpdate: () => step?.() };
+	return { onUpdate: () => step?.() };
 });
