@@ -34,11 +34,6 @@ export const CLOSE_PICTURES: readonly ClosePictures[] = [
 		'Ambient light alone lights the scene, so the occlusion moves each pixel a few levels: px>=4 is 2.7 to 6.9% in the creases and contact rims, by up to 17 to 42 levels.',
 	),
 	{
-		tests: ['background-sky', 'background-sky-flat'],
-		reason:
-			"SwiftShader's references of background-sky show the flat layer, which the harness drew there before the test named High's step count; CI's next drawing run replaces them with the clouds. On a Mac with an Apple GPU the two differ by 35 levels on average.",
-	},
-	{
 		tests: ['bloom-strong', 'bloom-scale-50'],
 		reason:
 			'Half the render scale moves only the hard edges, in 2-pixel steps (px>=4 0.5 to 0.8%, up to 24 levels); the glow covers most of the frame and must keep its look at either scale.',
