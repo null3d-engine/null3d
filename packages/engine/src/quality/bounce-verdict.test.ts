@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+	BounceFollower,
 	type BounceFrameFacts,
 	BounceVerdict,
 	MEASURE_GAP_MS,
@@ -10,6 +11,7 @@ import {
 	RESETTLE_MS,
 	SETTLE_FRAMES,
 } from './bounce-verdict';
+import type { HdrLightFacts } from './presets';
 import { type ComposedScene, followComposition, SceneComposition } from './scene-composition';
 
 /** The milliseconds of one frame at 60 frames a second. */
@@ -735,5 +737,71 @@ describe('the change of a scene as a whole', () => {
 				steps(Math.floor(random() * 20));
 			}
 		}
+	});
+});
+
+describe('the follower and the settled signal', () => {
+	/** A follower of an empty scene, whose core counts nothing. */
+	const follower = (): BounceFollower =>
+		new BounceFollower(
+			{
+				lightingObjects: [],
+				lightingBatches: [],
+				watcher: undefined,
+				lightFacts: 0,
+				litLights: [],
+				litEnvironment: undefined,
+				litBackground: undefined,
+				skyLayerKey: 0,
+			},
+			{
+				bounceLightPlaces: () => 0,
+				bounceViewChanged: () => 0,
+				measureBounce: () => 0,
+				takeBounceMeasure: () => 0,
+				bounceMeasurePending: () => 0,
+				readsLastFrame: () => 0,
+				probesWaiting: () => 0,
+				lightImagesWaiting: () => 0,
+			},
+			new Int32Array(256),
+			{ callValues: () => [0] },
+		);
+
+	/** The facts of a High frame whose bounce light draws. */
+	const facts: HdrLightFacts = {
+		settings: { bounceRays: 4, subsurfaceSamples: 0 },
+		preset: 'high',
+		chose: () => false,
+		probeGrid: false,
+		screenLight: true,
+		debugView: false,
+		scatters: false,
+	};
+
+	it('holds the signal only while it follows the frames with its verdict open', () => {
+		const light = follower();
+		expect(light.verdict.open).toBe(true);
+		// Before any frame, and on a path that stops it in every frame, as where the scene draws no
+		// bounce light or its color is HDR already, the open verdict never holds the scene back.
+		expect(light.settling).toBe(false);
+		light.stop();
+		expect(light.settling).toBe(false);
+		light.followHeld(false, true);
+		expect(light.settling).toBe(true);
+		light.stop();
+		expect(light.settling).toBe(false);
+	});
+
+	it('holds no signal for a scene that has not loaded, which it cannot measure', () => {
+		const light = follower();
+		// A first run's preset check runs before the scene counts as loaded, so a preset whose
+		// bounce light draws leaves it nothing to wait for.
+		for (let frame = 0; frame < 100; frame++) {
+			light.follow(facts, false, true, frame * FRAME_MS, undefined);
+			expect(light.settling).toBe(false);
+		}
+		light.follow(facts, true, true, 100 * FRAME_MS, undefined);
+		expect([light.verdict.open, light.settling]).toEqual([true, true]);
 	});
 });

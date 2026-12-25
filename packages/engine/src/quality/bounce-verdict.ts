@@ -455,8 +455,14 @@ export class BounceFollower {
 	 * light's measure can send back to the 8-bit path with MSAA.
 	 */
 	hdr = false;
-	/** The frames in a row that the verdict has been open, on either output. */
+	/** The frames in a row that the verdict has been open and able to measure, on either output. */
 	private openFrames = 0;
+	/**
+	 * True while the verdict can measure the frames that the follower follows: held frames, and
+	 * live frames of a loaded scene. A stopped follower, as where the scene draws no bounce light or
+	 * its color is HDR already, and a scene that has not loaded hold no settled signal.
+	 */
+	private measurable = false;
 	/** The core's run of the measure, 0 while it does not measure, and the last. */
 	private measureRun = 0;
 	private measureRuns = 0;
@@ -485,10 +491,11 @@ export class BounceFollower {
 
 	/**
 	 * True while the canvas may still move between HDR color and the 8-bit path for the light, up
-	 * to a limit for a scene whose lighting never stays the same.
+	 * to a limit for a scene whose lighting never stays the same. A verdict that cannot measure
+	 * moves nothing until it can, so a preset check before the scene has loaded never waits for it.
 	 */
 	get settling(): boolean {
-		return this.verdict.open && this.openFrames < SETTLE_WAIT_FRAMES;
+		return this.measurable && this.verdict.open && this.openFrames < SETTLE_WAIT_FRAMES;
 	}
 
 	/**
@@ -511,6 +518,7 @@ export class BounceFollower {
 		now: number,
 		measure: BounceMeasure | undefined,
 	): boolean {
+		this.measurable = loaded;
 		this.setMeasure(this.frame(facts, loaded, hdr, now), true);
 		if (measure !== undefined) this.take(measure);
 		const drawsHdr = this.settle();
@@ -523,6 +531,7 @@ export class BounceFollower {
 	 * on, which switches to it in this frame, and decide in their own rounds (`heldRounds`).
 	 */
 	followHeld(hdr: boolean, drawn: boolean): boolean {
+		this.measurable = true;
 		if (this.estimating) {
 			this.setMeasure(drawn && this.estimateCounts, true);
 			return false;
@@ -534,6 +543,7 @@ export class BounceFollower {
 
 	/** Stops the measure, and no longer keeps its pipeline asked for. */
 	stop(): void {
+		this.measurable = false;
 		this.setMeasure(false);
 	}
 
@@ -550,7 +560,7 @@ export class BounceFollower {
 	/** Counts the open frames, and returns the verdict's color, which the follower keeps. */
 	private settle(): boolean {
 		const { verdict } = this;
-		this.openFrames = verdict.open ? this.openFrames + 1 : 0;
+		this.openFrames = verdict.open && this.measurable ? this.openFrames + 1 : 0;
 		this.hdr = verdict.drawsHdr;
 		return this.hdr;
 	}
