@@ -67,10 +67,11 @@ export interface HostOptions {
 	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
 	prebuilt?: readonly QualityPreset[];
 	/**
-	 * The clock time, in ms, until which the `prebuilt` presets build ahead behind the frames: a
-	 * switch to one of them before then builds its pipelines in its frames.
+	 * The clock time, in ms, until which the `prebuilt` presets build ahead behind the frames, for
+	 * all of them or for each: a switch to one of them before its time builds its pipelines in its
+	 * frames.
 	 */
-	aheadUntil?: number;
+	aheadUntil?: number | Partial<Record<QualityPreset, number>>;
 	/** The engine stops once the check has switched back to this preset. */
 	stopsAfterRestore?: QualityPreset;
 	/** The display's refresh rate, 60 without it. */
@@ -157,10 +158,13 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const heard: PresetCheck[] = [];
 	/** The presets whose pipelines are built. */
 	const built = new Set<QualityPreset>([start]);
-	const aheadBuilding = () => clock < (options.aheadUntil ?? 0);
+	const { aheadUntil = 0 } = options;
+	/** True while `preset`, one of the `prebuilt` presets, still builds ahead. */
+	const aheadBuilding = (preset: QualityPreset) =>
+		clock < (typeof aheadUntil === 'number' ? aheadUntil : (aheadUntil[preset] ?? 0));
 	/** Adds the presets built ahead once their builds ended. */
 	const builtAhead = () => {
-		if (!aheadBuilding()) for (const each of options.prebuilt ?? []) built.add(each);
+		for (const each of options.prebuilt ?? []) if (!aheadBuilding(each)) built.add(each);
 	};
 	builtAhead();
 	let draws = 0;
@@ -320,7 +324,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		buildsAtSwitch: () => options.buildsAtSwitch === true,
 		...(options.aheadUntil !== undefined && {
 			aheadBuilding: (to: QualityPreset) =>
-				aheadBuilding() && (options.prebuilt ?? []).includes(to),
+				aheadBuilding(to) && (options.prebuilt ?? []).includes(to),
 		}),
 	};
 	return host;

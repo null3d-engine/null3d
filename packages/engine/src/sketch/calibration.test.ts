@@ -115,6 +115,18 @@ test('switches once the target preset has built ahead, while the scene still bui
 	expect(result?.times?.unbuilt).toBeUndefined();
 });
 
+test("switches once the target preset has built ahead, while another preset's builds ahead still run", async () => {
+	const { host, result, measured } = await calibrate({
+		prebuilt: ['medium', 'high'],
+		aheadUntil: { medium: 1500, high: CALIBRATION_LIMIT_MS * 2 },
+	});
+	expect(host.restoreCalls[0]).toBe('medium');
+	expect(measured?.slice(0, 2)).toEqual(['low', 'medium']);
+	expect(result?.rounds[1]).toMatchObject({ preset: 'medium', pipelines: 0 });
+	// High still builds ahead at the limit, so the climb stops below it and records it.
+	expect(result?.times?.unbuilt).toBe('high');
+});
+
 test('switches without a wait for the builds ahead where a preset builds at its switch', async () => {
 	const { measured } = await calibrate({
 		buildsAtSwitch: true,

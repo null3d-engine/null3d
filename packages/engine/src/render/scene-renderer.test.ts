@@ -402,6 +402,28 @@ describe('FrameReplay', () => {
 		Atomics.store(slots, Slot.BuildsAheadStall, 1);
 		expect(replay.prepare(5)).toBe(true);
 		expect(backend.holdAhead).toBe(true);
+		// A frame of odd number reads its preset from its own slot, beside an even frame's.
+		replay.replay(5);
+		Atomics.store(slots, Slot.BuildAheadFrame1, 7);
+		Atomics.store(slots, Slot.BuildAheadPreset1, 3);
+		replay.prepare(7);
+		expect(backend.preparedFor.at(-1)).toBe(3);
+	});
+
+	it("publishes the presets that still build ahead only after it noted the frame's own, so no taken frame reads as built", () => {
+		const { slots, backend, replay } = setup();
+		replay.replay(1);
+		// The backend counts a preset's builds once its list is prepared.
+		const prepare = backend.prepare.bind(backend);
+		backend.prepare = (words, start, end, ahead = false, preset = -1) => {
+			if (ahead) backend.waiting |= 1 << preset;
+			return prepare(words, start, end, ahead, preset);
+		};
+		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadFrame0, 2);
+		Atomics.store(slots, Slot.BuildAheadPreset0, 1);
+		replay.prepare(2);
+		expect(Atomics.load(slots, Slot.AheadWaiting)).toBe(1 << 1);
 	});
 
 	it('holds the first frame for every build, also those that it draws with none of', () => {

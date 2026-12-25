@@ -5548,13 +5548,24 @@ describe('SketchRunner and quality presets', () => {
 				aheadFrames: [],
 				aheadPresets: [],
 			};
-			const { context, updates, calls, stopDrawing } = await start(() => ({}), undefined, {
+			const { context, updates, calls, stopDrawing, runner } = await start(() => ({}), undefined, {
 				quality: FIRST_RUN,
 				drawing,
 				control,
 			});
 			stopDrawing();
 			expect(context.quality.preset).toBe('high');
+			// The sketch keeps the last frame that built each preset ahead, which its waits for that
+			// preset's builds read.
+			const names = ['low', 'medium', 'high', 'ultra'];
+			const last = new Map(
+				(drawing.aheadFrames ?? []).map((frame, k) => [
+					names[drawing.aheadPresets?.[k] ?? 0],
+					frame,
+				]),
+			);
+			const kept = (runner as unknown as { aheadFrames: Map<string, number> }).aheadFrames;
+			expect(Object.fromEntries(kept)).toEqual(Object.fromEntries(last));
 			// The thread that draws hears which frames build ahead, so a held frame waits for no build
 			// of theirs.
 			expect(drawing.aheadFrames?.length).toBeGreaterThanOrEqual(2);

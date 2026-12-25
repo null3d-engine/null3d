@@ -500,6 +500,18 @@ describe('WebGPUBackend', () => {
 		expect(await end(1)).toBe(1 << ULTRA);
 		expect(await end(0)).toBe(0);
 		expect(backend.building).toBe(true);
+		// A pipeline that builds ahead and is destroyed while it builds keeps no preset waiting.
+		const HIGH = 2;
+		const high = drawList([
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[7, G.TEMPLATE_INSTANCED_LIT, 0],
+			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		backend.prepare(high, 0, high.length, true, HIGH);
+		expect(backend.aheadWaiting()).toBe(1 << HIGH);
+		const destroy = drawList([G.OP_DESTROY_PIPELINE, 7]);
+		replayFrom(backend, destroy, 0, false);
+		expect(backend.aheadWaiting()).toBe(0);
 	});
 
 	it("waits for a scene's build that starts before its pipeline's command, and builds nothing early for a list that builds ahead", async () => {
