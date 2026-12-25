@@ -675,6 +675,13 @@ test('takes the first round after the load as the room where the reading during 
 	});
 	expect(busy.measured).toEqual(['low']);
 	expect(busy.host.roomsAfterLoad).toEqual([]);
+	// A Low that holds its target but costs more GPU time than the line leaves no room either: it is
+	// kept, and nothing builds ahead during play.
+	const held = await calibrate({ roomReading: loadReading, aheadAfterRoomMs: 800, gpuMs: 25 });
+	expect(held.measured).toEqual(['low']);
+	expect(held.result?.endedAt).toBe('low');
+	expect(held.result?.unfinished).toBeFalsy();
+	expect(held.host.roomsAfterLoad).toEqual([]);
 });
 
 test('the time that went by before the calibration counts in its limit and its reports', async () => {
