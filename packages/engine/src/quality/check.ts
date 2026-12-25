@@ -297,6 +297,12 @@ export interface CalibrationTimes {
 	 * Its round counts what the switch built. Absent where no step down built at its switch.
 	 */
 	builtAtSwitch?: QualityPreset;
+	/**
+	 * The preset whose frames stopped coming until a short time past the limit, which ended the
+	 * calibration there. It counts as a preset that misses, so the last preset that held stays, or
+	 * the one below it where none held. Absent where the frames kept coming.
+	 */
+	stalled?: QualityPreset;
 }
 
 /**

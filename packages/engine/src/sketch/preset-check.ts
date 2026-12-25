@@ -94,6 +94,8 @@ export interface CheckHost {
 	pageDisplay?(): PageDisplay;
 	/** How many times the page showed again after it was hidden, or resumed after a pause. */
 	resumes(): number;
+	/** True while the page is hidden or paused, so the frames wait without counting against time. */
+	away?(): boolean;
 	/** How many times the browser took the GPU away, after which every pipeline builds again. */
 	losses(): number;
 	/** How many pipelines the thread that draws started to build since the engine started. */

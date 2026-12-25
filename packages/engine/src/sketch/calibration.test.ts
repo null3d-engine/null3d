@@ -43,6 +43,48 @@ test('goes up one preset at a time while each holds, and ends at the ceiling', a
 	expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS);
 });
 
+test('ends a short time past its limit when the frames of a trial stop, keeping the last preset that held', async () => {
+	const { host, result, measured } = await calibrate({ stallsOn: 'high' });
+	expect(measured).toEqual(['low', 'medium']);
+	// The preset whose frames stopped counts as one that misses, and the result is final.
+	expect(result).toMatchObject({ endedAt: 'medium', times: { stalled: 'high', leftMs: 0 } });
+	expect(result?.unfinished).toBeUndefined();
+	// The calibration switches no more once it ended: the caller does so when frames come again.
+	expect(host.preset).toBe('high');
+	expect(host.backCalls).toEqual([]);
+	// The limit held on the page's own time, though no frame came to end the calibration. The margin
+	// holds the fake clock's steps and a timer that a busy machine runs late.
+	expect(host.now()).toBeGreaterThan(CALIBRATION_LIMIT_MS);
+	expect(host.now()).toBeLessThan(CALIBRATION_LIMIT_MS + 1000 + 500);
+}, 10_000);
+
+test('a calibration whose frames keep coming ends with no stall and leaves no timer behind', async () => {
+	const realSet = globalThis.setTimeout;
+	const realClear = globalThis.clearTimeout;
+	const pending = new Set<unknown>();
+	globalThis.setTimeout = ((run: () => void, ms?: number) => {
+		const id = realSet(() => {
+			pending.delete(id);
+			run();
+		}, ms);
+		pending.add(id);
+		return id;
+	}) as typeof setTimeout;
+	globalThis.clearTimeout = ((id: Parameters<typeof clearTimeout>[0]) => {
+		pending.delete(id);
+		realClear(id);
+	}) as typeof clearTimeout;
+	try {
+		const { result, measured } = await calibrate({ buildMs: { medium: 400, high: 600 } });
+		expect(measured).toEqual(['low', 'medium', 'high']);
+		expect(result?.times?.stalled).toBeUndefined();
+		expect(pending.size).toBe(0);
+	} finally {
+		globalThis.setTimeout = realSet;
+		globalThis.clearTimeout = realClear;
+	}
+});
+
 test('a round after a switch gives the switch time and the pipelines that it built', async () => {
 	const { result } = await calibrate({ buildMs: { medium: 400, high: 600 } });
 	const [low, medium, high] = result?.rounds ?? [];

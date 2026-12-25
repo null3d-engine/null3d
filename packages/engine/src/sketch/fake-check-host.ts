@@ -54,6 +54,13 @@ export interface HostOptions {
 	resumeAt?: number;
 	/** The check's times, where a test shortens them. */
 	timing?: Partial<CalibrationTiming>;
+	/**
+	 * The preset whose frames stop coming once it runs: from then, the clock moves on with the
+	 * page's own time, as a stalled thread that draws leaves it.
+	 */
+	stallsOn?: QualityPreset;
+	/** True while the page is hidden or paused. */
+	away?: () => boolean;
 	/** The time, in ms, that each preset's pipelines take to build at its first switch. */
 	buildMs?: Partial<Record<QualityPreset, number>>;
 	/** The pipelines that the switch to each preset builds, which the host counted ahead. */
@@ -139,6 +146,8 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	presented.setRefreshHz(options.loadRefreshHz ?? options.refreshHz ?? 60);
 	completed.setReportMs(options.reportMs ?? 0);
 	let clock = 0;
+	/** The page's time at which the frames stopped, as `stallsOn` asks. */
+	let stalledSince: number | undefined;
 	let frame = 0;
 	let preset = start;
 	let resumed = false;
@@ -192,7 +201,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		get preset() {
 			return preset;
 		},
-		now: () => clock,
+		now: () => clock + (stalledSince === undefined ? 0 : performance.now() - stalledSince),
 		settled: () => clock >= settledAt,
 		failed: () => clock >= (options.failedAt ?? Number.POSITIVE_INFINITY),
 		highest: options.highest ?? 'ultra',
@@ -243,6 +252,10 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		async drawFrame() {
 			const { stopsAfterRestore } = options;
 			if (stopsAfterRestore && restoreCalls.at(-1) === stopsAfterRestore) return false;
+			if (preset === options.stallsOn) {
+				stalledSince ??= performance.now();
+				return new Promise<boolean>(() => {});
+			}
 			draws++;
 			frame++;
 			const { meterFrom } = options;
@@ -307,6 +320,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 				}
 			: undefined,
 		resumes: () => resumes,
+		...(options.away && { away: options.away }),
 		losses: () => losses,
 		pipelinesStarted: () =>
 			pipelines +

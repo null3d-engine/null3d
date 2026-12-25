@@ -2137,6 +2137,14 @@ export class SketchRunner {
 			console.warn(`null3D could not calibrate the quality preset: ${messageOf(error)}`);
 		}
 		if (this.engineStopped) return false;
+		// Frames that stopped past the limit end the calibration before it switched to the preset to
+		// keep, which the frames then draw once they come again.
+		if (check?.times?.stalled && check.endedAt && check.endedAt !== this.quality.preset) {
+			this.switching = undefined;
+			this.quality
+				.step(check, check.endedAt)
+				.catch((error) => console.warn(`null3D could not switch the preset: ${messageOf(error)}`));
+		}
 		const measured = check !== undefined && check.rounds.length > 0;
 		if (check && measured) this.governorLoop?.takeTarget(check.targetFps);
 		try {
@@ -2226,6 +2234,10 @@ export class SketchRunner {
 				};
 			},
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
+			away: () => {
+				const { slots } = this.sketch.control;
+				return Atomics.load(slots, Slot.Hidden) !== 0 || Atomics.load(slots, Slot.Paused) !== 0;
+			},
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
 			pipelinesBuilding: () =>
