@@ -430,6 +430,8 @@ function townGrowth(): ReturnType<typeof bankGrowth> & {
 	};
 }
 
+/** How far the wrack lies over the sand, so that it stays on top of people's tracks, in meters. */
+const WRACK_LIFT = 0.045;
 /** The meters in from the still water where the waves leave what they carry, and the band's width. */
 const WRACK_LINE = 9.5;
 const WRACK_WIDE = 2.6;
@@ -458,7 +460,7 @@ function beachWrack(): { weed: FloorSpot[]; shells: FloorSpot[] } {
 			if (grows < near * near * heap)
 				weed.push({
 					x: px,
-					y: y - 0.01,
+					y: y + WRACK_LIFT - 0.01,
 					z: pz,
 					turn: tone * 6.3,
 					scale: 0.45 + size * 0.5,
@@ -467,7 +469,7 @@ function beachWrack(): { weed: FloorSpot[]; shells: FloorSpot[] } {
 			if (lies < 0.012 + 0.16 * near)
 				shells.push({
 					x: px,
-					y,
+					y: y + WRACK_LIFT,
 					z: pz,
 					turn: tone * 6.3,
 					scale: 0.7 + size * 0.6,
