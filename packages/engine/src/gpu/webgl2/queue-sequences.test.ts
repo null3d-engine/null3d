@@ -1,8 +1,10 @@
 // Seeded random sequences over the engine's own WebGL2 renderer on a context without background
 // compiles, with its frame replay, its capture and the frame loop's presenter. A sequence mixes
-// load-only and drawn frames; new programs of objects, of mask pipelines and of passes, created at
-// a list's front or among its other commands; objects whose shader file comes late; hidden objects
-// that show later; a stored list of pipelines from the last visit; holds; captures; warm-ups; a
+// load-only and drawn frames; new programs of objects, of surfaces that take the clouds' shadows
+// alone, of mask pipelines and of passes, created at a list's front or among its other commands;
+// objects whose shader file comes late; hidden objects that show later; a light that asks for soft
+// shadow edges, whose code arrives later; edits of a custom material's shader; a stored list of
+// pipelines from the last visit; holds; captures; warm-ups; a
 // resting view; frames that stop, as in a hidden tab; slow phones; replays that take time; and
 // contexts lost between frames or while a frame waits. The context's compiles run in order, as in
 // Chrome's GPU process, so a query waits for every link before it.
@@ -13,7 +15,9 @@
 //    within a bounded number of polls, a warm-up ends within a bounded number of frames, and at the
 //    end every pipeline builds.
 // 2. In play, the queue compiles at most one slow program of the scene's objects from the end of
-//    one frame to the end of the next, the frame's replay and every read after it included.
+//    one frame to the end of the next, the frame's replay and every read after it included. The
+//    programs that take the place of others, with soft edges or an edited shader, count too, and
+//    in play they never hold the frames.
 // 3. No frame skips a draw before a frame drawn with every pipeline built has been published, nor
 //    while the frames wait for builds; no pass draw ever skips; and a capture skips no draw.
 // 4. No program of the scene's objects compiles unless a list created a pipeline that draws with
@@ -26,13 +30,15 @@
 //    screen promises the pipelines shown then, and a later one every pipeline, hidden ones that
 //    show later included. A warm-up never ends in a lost context while programs wait in the queue,
 //    since none of them built.
+// 7. At the end, every program draws the newest shader of its template, with soft edges once their
+//    code has arrived.
 //
 // A failure names its seed and the events up to it. NULL3D_QUEUE_SEEDS sets how many seeds run,
 // NULL3D_QUEUE_SEED runs one, and NULL3D_QUEUE_PROBLEMS sets how many failures it lists.
 import { describe, expect, it, spyOn } from 'bun:test';
 import { scaledBudget } from '../../../../../tests/lib/run-budget.ts';
 import * as G from '../../generated/gpu';
-import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import { type GlslProgram, loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
 import { Presenter } from '../../render/loop';
 import type { Renderer } from '../../render/renderer';
 import { FrameReplay } from '../../render/scene-renderer';
@@ -42,6 +48,7 @@ import { type CustomShader, ImageTable } from '../../shared/images';
 import { createMetricsBuffer } from '../../shared/metrics';
 import { DeviceShaderSet } from '../device-shaders';
 import type { WebGL2Backend } from './backend';
+import { type ProgramRole, programKey } from './programs';
 
 /** The fake context's number for the extension's completion status of a program. */
 const COMPLETION = 0x91b1;
@@ -60,6 +67,8 @@ const DRAIN_LIMIT = 300;
 const CAPTURE_POLL_MS = 4;
 /** The latest time after a sequence's start that a late shader file arrives, in ms. */
 const LATE_ARRIVAL_MS = 4000;
+/** The longest time from a light's ask for soft edges until their code arrives, in ms. */
+const SOFT_ARRIVAL_MS = 1000;
 const EVENTS = 40;
 /** A draw's vertex count is this plus its pipeline's id, so the context knows what drew. */
 const DRAW_BASE = 1000;
@@ -95,36 +104,56 @@ function random(seed: number): () => number {
 	};
 }
 
+/** The bits of a template's pipelines: every surface reads the sun's shadow, and no pass does. */
+const permutationOf = (template: number) =>
+	kindOf(template) === 'pass' ? 0 : G.PERMUTATION_RECEIVE_SHADOWS;
+
 /**
- * A template's shader, whose sources name the template, and the mask build's sources the mask
- * too, so the context knows which program each link is.
+ * A template's shader after `edits` edits. The sources name the template and the edit, so the
+ * context knows which program each link is, and say what else they are: the mask build, the build
+ * that receives no shadow, which draws a surface that takes the clouds' shadows alone until the code
+ * of those arrives, or the build with hard shadow edges, which that code makes soft.
  */
-function shaderOf(template: number): CustomShader {
+function shaderOf(template: number, edits: number): CustomShader {
 	const stage = (name: string) => ({ source: `// ${name}`, uniformBlocks: [], textures: [] });
-	const program = (name: string) => ({ vertex: stage(name), fragment: stage(name) });
+	const program = (what: string) => {
+		const name = `T${template} edit ${edits} ${what}`;
+		return { vertex: stage(name), fragment: stage(name) };
+	};
+	const build = (permutation: number, what: string) => ({
+		permutation,
+		wgsl: null,
+		glsl: { main: program(what), mask: program('mask') },
+	});
+	const pass = kindOf(template) === 'pass';
 	const variants = {
-		table: {
-			permutation: 0,
-			wgsl: null,
-			glsl: { main: program(`T${template}`), mask: program(`T${template} mask`) },
-		},
+		plain: build(0, pass ? 'pass' : 'clouds plain'),
+		...(!pass && { shadows: build(G.PERMUTATION_RECEIVE_SHADOWS, 'hard') }),
 	} as unknown as ShaderVariants;
 	const shader = { variants, locations: [], textures: 0 };
-	return kindOf(template) === 'pass' ? { ...shader, kind: 'effect' } : shader;
+	return pass ? { ...shader, kind: 'effect' } : shader;
+}
+
+/** The role that a program's text draws, by the words that `shaderOf` and the soft edges give it. */
+function roleOf(text: string): ProgramRole {
+	return text.endsWith(' mask') ? 'mask' : text.includes(' clouds') ? 'clouds' : undefined;
 }
 
 interface Pipe {
 	template: number;
 	kind: Kind;
+	role: ProgramRole;
 	shown: boolean;
 	/** True when its list creates it among other commands, not at the list's front. */
 	among: boolean;
 }
 
 /** The operands of a pipeline's create command, its id first. */
-function createOperands(id: number, template: number, mask: boolean): number[] {
-	const color = mask ? G.FORMAT_R8_UNORM : G.FORMAT_RGBA16_FLOAT;
-	return [id, template, 0, color, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0];
+function createOperands(id: number, template: number, role: ProgramRole): number[] {
+	const color = role === 'mask' ? G.FORMAT_R8_UNORM : G.FORMAT_RGBA16_FLOAT;
+	const state = role === 'clouds' ? G.STATE_CLOUD_SHADOWS_ONLY : 0;
+	const permutation = permutationOf(template);
+	return [id, template, permutation, color, G.FORMAT_NONE, 1, state, G.VERTEX_ALL, 0, 0];
 }
 
 /** One sequence; returns a problem, or undefined when every property held. */
@@ -159,14 +188,23 @@ async function runSequence(
 	const images = new ImageTable();
 	const arrivals = new Map<number, number>();
 	for (let t = LATE_FIRST; t < TEMPLATES; t++) arrivals.set(t, now + next() * LATE_ARRIVAL_MS);
+	/** The edits that each template's shader has had. */
+	const edits = new Map<number, number>();
+	/** When a light asks for soft edges and when their code arrives, or never until the end. */
+	const asksAt = pick([0, 0, 1, 2]) * next() * LATE_ARRIVAL_MS;
+	const soft = { asksAt: now + asksAt, at: now + asksAt + next() * SOFT_ARRIVAL_MS, ready: false };
 	const arrive = (all = false) => {
+		if ((all || soft.at <= now) && !soft.ready) {
+			soft.ready = true;
+			log.push('soft edges');
+		}
 		for (const [template, at] of arrivals)
 			if (all || at <= now) {
 				arrivals.delete(template);
-				images.setShader(template, shaderOf(template));
+				images.setShader(template, shaderOf(template, 0));
 			}
 	};
-	for (let t = FIRST; t < LATE_FIRST; t++) images.setShader(t, shaderOf(t));
+	for (let t = FIRST; t < LATE_FIRST; t++) images.setShader(t, shaderOf(t, 0));
 	const advance = (ms: number) => {
 		now += ms;
 		arrive();
@@ -204,11 +242,11 @@ async function runSequence(
 				continue;
 			}
 			now += info.ms;
-			const match = /T(\d+)( mask)?/.exec(info.name ?? '');
+			const match = /T(\d+)/.exec(info.name ?? '');
 			if (!match) continue;
 			const template = Number(match[1]);
 			if (kindOf(template) === 'pass') continue;
-			const key = `${template}${match[2] ?? ''}`;
+			const key = programKey(template, permutationOf(template), roleOf(info.name ?? ''));
 			if (!listed.has(key))
 				fail(`the program of ${key} compiled, and no list created a pipeline that draws with it`);
 			if (info.ms === SLOW_MS && !(replaying && capturing)) slowCompiles++;
@@ -248,7 +286,8 @@ async function runSequence(
 							return null;
 						case 'attachShader': {
 							const info = programs.get(args[0] as object);
-							if (info && info.name === undefined) info.name = shaderText.get(args[1] as object);
+							// The fragment shader comes last, and only its text gets the soft edges.
+							if (info) info.name = shaderText.get(args[1] as object);
 							return null;
 						}
 						case 'linkProgram': {
@@ -294,7 +333,7 @@ async function runSequence(
 			const template = FIRST + Math.floor(next() * (LATE_FIRST - FIRST));
 			words.push(
 				G.OP_CREATE_RENDER_PIPELINE,
-				...createOperands(0, template, kindOf(template) === 'mask').slice(1),
+				...createOperands(0, template, kindOf(template) === 'mask' ? 'mask' : undefined).slice(1),
 			);
 		}
 		stored = Uint32Array.from(words);
@@ -337,6 +376,37 @@ async function runSequence(
 			fail(`${where} skipped the draws of ${warmed.join(', ')}, which a finished warm-up built`);
 	};
 
+	/**
+	 * A stand-in for a backend's soft edges, whose code arrives by the test's clock. A light that
+	 * asks before the first frame holds the pipelines that read the sun's shadow until then.
+	 */
+	const softEdges = () => {
+		let news = !soft.ready;
+		return {
+			get ready() {
+				return soft.ready;
+			},
+			get asked() {
+				return soft.ready || soft.asksAt <= now;
+			},
+			want: () => {},
+			waits: () => !soft.ready && soft.asksAt <= now,
+			arrived: () => {
+				const arrived = news && soft.ready;
+				if (arrived) news = false;
+				return arrived;
+			},
+			buildOf: (permutation: number, clouds: boolean) =>
+				clouds && !soft.ready ? permutation & ~G.PERMUTATION_RECEIVE_SHADOWS : permutation,
+			glsl: (program: GlslProgram, clouds = false) => {
+				const { fragment } = program;
+				if (!soft.ready || !fragment.source.endsWith(' hard')) return program;
+				const source = fragment.source.replace(/hard$/, clouds ? 'clouds soft' : 'soft');
+				return { ...program, fragment: { ...fragment, source } };
+			},
+		};
+	};
+
 	const start = () => {
 		renderer = webgl2Renderer(
 			canvas,
@@ -352,12 +422,14 @@ async function runSequence(
 					multiDraw: false,
 				},
 				imageTable: images,
-				earlyBuilds: stored,
 			} as never,
 			shaders,
 			undefined,
 		);
 		backend = (renderer as unknown as { backend: WebGL2Backend }).backend;
+		Object.assign(backend, { sunJoin: softEdges() });
+		// The frame replay does this as it starts, before the stand-in for the soft edges is there.
+		if (stored) backend.buildEarly(stored);
 		// The hold on builds after the first drawn frame (`holdBuilds`) ends when `finished`
 		// settles: the renderer's `contextFinished` checks a fence that follows the frame on a timer,
 		// and settles once the GPU has finished, or once the context is lost. Its answer would come
@@ -421,9 +493,8 @@ async function runSequence(
 		const create = (among: boolean) => {
 			for (const [id, pipe] of pipes) {
 				if (created.has(id) || pipe.among !== among) continue;
-				const mask = pipe.kind === 'mask';
-				push(G.OP_CREATE_RENDER_PIPELINE, createOperands(id, pipe.template, mask));
-				listed.add(`${pipe.template}${mask ? ' mask' : ''}`);
+				push(G.OP_CREATE_RENDER_PIPELINE, createOperands(id, pipe.template, pipe.role));
+				listed.add(programKey(pipe.template, permutationOf(pipe.template), pipe.role));
 				created.add(id);
 				newestCreated = frame;
 			}
@@ -560,10 +631,21 @@ async function runSequence(
 				}
 				endWarmUps();
 				recover();
-				drawFrame(loadOnly, rests);
+				// The new context's first frame draws, as its list creates every pipeline again.
+				drawFrame(loadOnly);
 				return;
 			}
 			advance(16);
+		}
+		if (inPlay && !background) {
+			const waits = backend as unknown as {
+				queue: { wantedCount: number };
+				parked: { size: number };
+				awaited: { size: number };
+			};
+			const missing = waits.queue.wantedCount + waits.parked.size + waits.awaited.size;
+			if (backend.holding && missing === 0)
+				fail(`frame ${frame} in play was held, and it lacks no program`);
 		}
 		Atomics.store(slots, Slot.FramesTaken, frame);
 		takenEpoch = Atomics.load(slots, Slot.GpuEpoch);
@@ -609,6 +691,32 @@ async function runSequence(
 		if (polls > 1) flowing = false;
 	};
 
+	/** Edits the shader of a template that a pipeline draws with, as the dev server's update does. */
+	const edit = () => {
+		const used = [...pipes.values()].map(({ template }) => template);
+		const here = used.filter((template) => !arrivals.has(template));
+		if (here.length === 0) return;
+		const template = pick(here);
+		const count = (edits.get(template) ?? 0) + 1;
+		edits.set(template, count);
+		images.setShader(template, shaderOf(template, count));
+		log.push(`edit ${template}`);
+	};
+
+	/** Checks that every program draws its template's newest shader, with soft edges. */
+	const checkNewest = () => {
+		const { programs } = backend as unknown as {
+			programs: Map<string, { source: GlslProgram }>;
+		};
+		for (const [id, { template, role }] of pipes) {
+			const key = programKey(template, permutationOf(template), role);
+			const text = programs.get(key)?.source.fragment.source ?? '';
+			const what = kindOf(template) === 'pass' ? 'pass' : (role ?? 'soft');
+			const newest = `// T${template} edit ${edits.get(template) ?? 0} ${what === 'clouds' ? 'clouds soft' : what}`;
+			if (text !== newest) fail(`pipeline ${id} drew "${text}" at the end, not "${newest}"`);
+		}
+	};
+
 	/** Adds new pipelines, at the list's front or among its commands, and names them for the log. */
 	const addPipes = (count: number) => {
 		const added: string[] = [];
@@ -623,13 +731,19 @@ async function runSequence(
 			const template = first + Math.floor(next() * size);
 			const shown = kind === 'pass' || next() < 0.6;
 			const among = next() < 0.4;
-			pipes.set(nextId++, { template, kind, shown, among });
-			added.push(`${kind}${shown ? '' : ' hidden'}${among ? ' among' : ''}`);
+			const clouds = kind === 'object' && next() < 0.3;
+			const role = kind === 'mask' ? 'mask' : clouds ? 'clouds' : undefined;
+			pipes.set(nextId++, { template, kind, role, shown, among });
+			added.push(`${role ?? kind}${shown ? '' : ' hidden'}${among ? ' among' : ''}`);
 		}
 		return `+${added.join('+')}`;
 	};
 
 	const clock = spyOn(performance, 'now').mockImplementation(() => now);
+	// No shader of a sequence has a fault, so the engine reports none.
+	const errors = spyOn(console, 'error').mockImplementation((message) => {
+		fail(`the engine logged "${message}"`);
+	});
 	const setTimer = spyOn(globalThis, 'setTimeout').mockImplementation(((
 		run: () => void,
 		ms = 0,
@@ -665,6 +779,7 @@ async function runSequence(
 			}
 		}
 		for (let event = 0; event < EVENTS && !problem; event++) {
+			if (next() < 0.06) edit();
 			const roll = next();
 			if (roll < 0.24) {
 				const added = addPipes(1 + Math.floor(next() * 3));
@@ -731,9 +846,11 @@ async function runSequence(
 			drawFrame(false);
 			if (Atomics.load(slots, Slot.PipelinesBuilt) === frame && warmUps.length === 0) break;
 		}
+		checkNewest();
 	} finally {
 		captureReplay.mockRestore();
 		clock.mockRestore();
+		errors.mockRestore();
 		setTimer.mockRestore();
 		clearTimer.mockRestore();
 	}
