@@ -327,6 +327,18 @@ struct ClearSky {
 /// The sky's light toward the unit `direction` where no cloud stands. `forward` is the directional
 /// factor of the haze's scattering, and `sun_disc` the brightness of the sun's disc.
 fn clear_sky(direction: vec3f, whole: SkyWhole, forward: f32, sun_disc: f32) -> ClearSky {
+    let air = rayleigh_phase(dot(direction, whole.sun_direction) * 0.5 + 0.5);
+    return clear_sky_of(direction, whole, air, forward, sun_disc);
+}
+
+/// `clear_sky` for the share `air` of the sun's light that the air scatters toward the eye.
+fn clear_sky_of(
+    direction: vec3f,
+    whole: SkyWhole,
+    air: f32,
+    forward: f32,
+    sun_disc: f32,
+) -> ClearSky {
     let sun_direction = whole.sun_direction;
     let beta_r = whole.beta_r;
     let beta_m = whole.beta_m;
@@ -344,7 +356,7 @@ fn clear_sky(direction: vec3f, whole: SkyWhole, forward: f32, sun_disc: f32) -> 
     // The extinction, and the light scattered in.
     let fex = exp(-(beta_r * s_r + beta_m * s_m));
     let cos_theta = dot(direction, sun_direction);
-    let beta_r_theta = beta_r * rayleigh_phase(cos_theta * 0.5 + 0.5);
+    let beta_r_theta = beta_r * air;
     let beta_m_theta = beta_m * hg_phase(cos_theta, forward);
     let scattered = sun_e * ((beta_r_theta + beta_m_theta) / (beta_r + beta_m));
     var lin = pow_three_halves(scattered * (1.0 - fex));
