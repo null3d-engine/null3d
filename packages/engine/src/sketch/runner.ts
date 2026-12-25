@@ -123,6 +123,7 @@ import {
 	type PreloadSender,
 	type ShaderSender,
 } from '../shared/images';
+import { LEFT_OUT_PARTS } from '../shared/left-out';
 import { MEMORY_AREA_COUNT } from '../shared/memory-area';
 import { MemoryViews } from '../shared/memory-views';
 import {
@@ -817,6 +818,11 @@ export class SketchRunner {
 	 * the scene settled, or that work which the sketch named failed first.
 	 */
 	private settledReported = false;
+
+	/** True once a development build has named the lighting that the scene never used. */
+	private namedUnusedLighting = false;
+	/** True when the page gives `createEngine` a `leaveOut` list, which may be empty. */
+	private listsLighting = false;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
 	/** When the scene last became quiet, in the frames' own time, or -1 while work runs. */
@@ -1021,6 +1027,8 @@ export class SketchRunner {
 	 * with its passes on and off; none without GPU occlusion culling.
 	 */
 	private readonly frameTimes: RingFrames | undefined;
+	/** The newest frame whose pipelines the core took as built, or 0 for none of this device. */
+	private builtBefore = 0;
 	/** The governor's count of changes when the core last took the settings that its steps move. */
 	private stepChanges = 0;
 	/** The governor's count of tier changes when the sketch last took the tier's settings. */
@@ -1242,7 +1250,8 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
-		this.core.leftOut = device.leaveOut;
+		this.core.leftOut = device.leaveOut ?? [];
+		this.listsLighting = device.leaveOut !== undefined;
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
@@ -2355,6 +2364,25 @@ export class SketchRunner {
 		this.settledReported = true;
 		this.settleFailed = false;
 		this.sketch.settled?.();
+		if (DEV) this.nameUnusedLighting();
+	}
+
+	/**
+	 * Names, once the scene first settles, the kinds of lighting that it has not used, which
+	 * `createEngine`'s `leaveOut` could name so that the materials' shaders compile sooner. Only a
+	 * page that gives a list, even an empty one, hears it, and only when the list could name more.
+	 */
+	private nameUnusedLighting(): void {
+		if (this.namedUnusedLighting || !this.listsLighting) return;
+		this.namedUnusedLighting = true;
+		const { usedLighting, leftOut } = this.core;
+		const unused = LEFT_OUT_PARTS.filter(
+			(part) => !usedLighting.has(part) && !leftOut.includes(part),
+		);
+		if (unused.length > 0)
+			console.info(
+				`null3D: the scene has used no ${unused.map((part) => `'${part}'`).join(', ')} lighting. If it never will, createEngine({ leaveOut }) can name them, and a phone compiles the shaders sooner. See "Leave out lighting" in docs/guides/start-time.md.`,
+			);
 	}
 
 	/** Starts a setup's residency groups, with none resident and no wait. */
@@ -2993,6 +3021,21 @@ export class SketchRunner {
 			Atomics.store(control.slots, Slot.TwoStepWanted + k, answers[k] as number);
 	}
 
+	/**
+	 * The newest frame that drew with every pipeline built, once the core has heard of each pipeline
+	 * that can never be. While some of those still wait to be reported, it stays the frame before, so
+	 * the core moves to no build that will not come.
+	 */
+	private takeBuilt(slots: Int32Array, glue: CoreGlue): number {
+		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		if (Atomics.load(slots, Slot.PipelinesLostWaiting) === 0) this.builtBefore = built;
+		for (let place = Slot.PipelineLost0; place <= Slot.PipelineLost7; place++) {
+			const lost = Atomics.exchange(slots, place, 0);
+			if (lost !== 0) glue.pipelineLost(lost);
+		}
+		return this.builtBefore;
+	}
+
 	private renderScale(): number {
 		return this.governorLoop ? this.governor.scale : this.heldScale;
 	}
@@ -3144,6 +3187,8 @@ export class SketchRunner {
 		governor.setFog(this.fogOn, this.fogSetting);
 		// Shaders without the code of the screen's light would never read what these passes draw.
 		const screenLight = !this.core.leftOut.includes('screen_light');
+		if (DEV && screenLight && (settings.contactShadowSteps > 0 || settings.bounceRays > 0))
+			this.core.usedLighting.add('screen_light');
 		governor.setContact(screenLight ? settings.contactShadowSteps : 0);
 		governor.setAnimation(settings.farAnimationInterval);
 		this.stepChanges = governor.stepChanges;
@@ -4207,7 +4252,7 @@ export class SketchRunner {
 		this.checkResidency();
 		this.checkSettled();
 		const loadsOnly = this.loadsOnlyFrame(play);
-		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		const built = this.takeBuilt(slots, glue);
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
@@ -4327,6 +4372,7 @@ export class SketchRunner {
 		// A new GPU device has none of the old one's objects: this frame creates them all again.
 		if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
 		this.gpuEpoch = epoch;
+		this.builtBefore = 0;
 	}
 
 	/**

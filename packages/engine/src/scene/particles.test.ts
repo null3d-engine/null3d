@@ -82,7 +82,15 @@ function buffer(capacity: number, additive = true) {
 		setBounds: (center: number[], radius: number) => bounds.push([...center, radius]),
 	} as unknown as Mesh;
 	const linear = (color: Parameters<typeof linearColor>[0]) => linearColor(color, 'test');
-	const particles = new ParticleBuffer(core, 1, capacity, object, additive, linear);
+	const particles = new ParticleBuffer(
+		core,
+		1,
+		capacity,
+		object,
+		{ destroy: () => {} },
+		additive,
+		linear,
+	);
 	particles.reset({});
 	const values = core.f32(VALUES, PARTICLE_PARAM_FLOATS + PARTICLE_FRAME_FLOATS);
 	return {

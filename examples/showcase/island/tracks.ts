@@ -141,6 +141,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let hole = clamp(-here, 0.0, 1.0);
     s.baseColor *= 1.0 - 0.22 * hole;
     s.occlusion = 1.0 - 0.45 * hole;
+    s.occlusionDirect = 1.0;
     // Farther off the prints melt into the sand between them, so the line draws no pale road.
     s.alpha = 0.85 * smoothstep(0.02, 0.4, abs(here)) * (1.0 - 0.9 * smoothstep(0.04, 0.2, texel));
     return s;

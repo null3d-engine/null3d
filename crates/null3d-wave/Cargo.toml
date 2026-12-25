@@ -1,0 +1,11 @@
+[package]
+name = "null3d-wave"
+description = "The water add-on's long waves as plain functions, which the water module and the settling leaves share."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

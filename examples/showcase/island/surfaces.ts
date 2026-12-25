@@ -521,6 +521,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.roughness = mix(clamp(roughness, 0.05, 1.0), 0.18, soaked);
     s.occlusion *= occlusion;
     s.sunlight = sunlight;
+    s.occlusionDirect = 1.0;
     let rise = sqrt(max(1.0 - dot(bent, bent), 0.05));
     var mapped = normalize(right * bent.x + top * bent.y + n * rise);
     if (material.climb > 0.0) {

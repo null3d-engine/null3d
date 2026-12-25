@@ -21,6 +21,7 @@ declare const shader: CompiledMaterial<
 		readonly windLayer: 'f32';
 		readonly windRipple: 'f32';
 		readonly rain: 'f32';
+		readonly absorption: 'vec3f';
 	},
 	'mirror' | 'foamMap' | 'junctionMap' | 'wind' | 'airSettings'
 >;

@@ -813,7 +813,7 @@
       "status": "direct",
       "target": "materials.standard({ color, map, metalness, roughness, normalMap, aoMap, emissive, ... })",
       "notes": "Both follow glTF's metallic-roughness model with the same formulas, so color, metalness, roughness and emissive carry over. `roughnessMap` and `metalnessMap` become one `metalnessRoughnessMap`. A texture's repeat, offset and rotation become the material's `uvTransform`, or a per-map `mapUvTransforms` entry.",
-      "details": "Roughness has three.js r187's floor of 0.045. Highlights on small curved shapes widen by Filament's specular anti-aliasing. three.js adds its own term, so they are a little brighter and narrower there. A normal map that tilts a reflection below the surface fades the environment's reflection, which three.js does not. A normal map on a mesh without tangents takes its frame from how positions and texture coordinates change between pixels, as in three.js.",
+      "details": "Roughness has three.js r187's floor of 0.045. Highlights on small curved shapes widen by Filament's specular anti-aliasing. three.js adds its own term, so they are a little brighter and narrower there. A normal map that tilts a reflection below the surface fades the environment's reflection, which three.js does not. A normal map on a mesh without tangents takes its frame from how positions and texture coordinates change between pixels, as in three.js. `aoMapDirectIntensity` has no counterpart in three.js: it lets the occlusion map shade direct light in cracks too, and 0, the default, draws as three.js does.",
       "docs": "api/materials",
       "detect": "\\bMeshStandardMaterial\\b"
     },
@@ -1958,7 +1958,7 @@
       "status": "changed",
       "target": "await createParticles(ctx, { rate, bursts, lifetime, shape, speed, gravity, drag, wind, turbulence, size, colors, alphaOverLife, blending, map, flipbook }) from @null3d/particles; system.update() in onLateUpdate",
       "notes": "three.js has no particle system. A port replaces the loop that moves `Points` or `InstancedMesh` rows with an emitter whose particles the GPU moves in closed form. Gravity, drag toward the wind, turbulence and a bouncing ground come from options. `AdditiveBlending` becomes `blending 'additive'`; particles never write depth. A system does not sort its own particles, cast shadows or take light. Write the effect's look as curves over life in place of per-frame color and size code.",
-      "details": "A sprite atlas becomes `map` with `flipbook`. three.quarks's sub-emitters become `subEmitters` on `'death'` or `'ground'`.",
+      "details": "A sprite atlas becomes `map` with `flipbook`. three.quarks's sub-emitters become `subEmitters` on `'death'` or `'ground'`. Leaves that must lie on uneven ground, float or blow away again become `createLeaves`, which keeps each leaf's place.",
       "docs": "api/particles",
       "detect": "\\b(ParticleSystem|BatchedRenderer|ParticleEmitter)\\b|three\\.quarks|three-nebula"
     },

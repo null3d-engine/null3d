@@ -206,7 +206,9 @@ impl BlurHistory {
                 a[0] * b[1] - a[1] * b[0],
             ];
             let along = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-            cross[0].hypot(cross[1]).hypot(cross[2]).atan2(along)
+            // Both directions are 1 long, so the squares cannot overflow.
+            let across = cross.iter().map(|c| c * c).sum::<f32>().sqrt();
+            across.atan2(along)
         };
         let rates = [moved / step, turned / step];
         let before = std::mem::replace(&mut self.rates, rates);
@@ -532,7 +534,15 @@ fn for_each_uncovered<E>(
     covered: &mut [[u32; 4]],
     mut draw: impl FnMut([u32; 4]) -> Result<(), E>,
 ) -> Result<(), E> {
-    covered.sort_unstable();
+    // An insertion sort, as a frame has few views, and the library's sort takes far more code.
+    for end in 1..covered.len() {
+        for at in (1..=end).rev() {
+            if covered[at] >= covered[at - 1] {
+                break;
+            }
+            covered.swap(at, at - 1);
+        }
+    }
     let mut top = 0;
     while top < height {
         // The band of rows down to the next row where an area starts or ends, so each area covers
