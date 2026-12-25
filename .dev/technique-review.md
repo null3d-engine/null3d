@@ -135,7 +135,7 @@ The extension points it uses are public, so other add-ons can use them too:
 - Color above 65,504, the largest 16-bit float, becomes infinity or NaN on SwiftShader. Chrome on Android draws WebGPU through Vulkan, which may do the same. The tone curves then draw black, and bloom vanishes.
 - The GGX peak is 1 / (π r⁴). At a roughness floor of 0.0525 it is about 42,000 times the light's irradiance, and a floor of 0.045 raises it about 1.85 times.
 - Exposure in the lights keeps real-unit scenes in range: a 100,000 lux sun at EV100 15 stores values near 1. Scenes at exposure 1, as most ports are, still need the color limit.
-- URP limits bloom's input at 65,472. Filament limits or compresses bright texels of HDR files on upload. A Karis average damps bright pixels, but it does not stop infinity.
+- URP limits bloom's input at 65,472. Filament limits or compresses bright texels of HDR files on upload. A weight that falls with brightness damps bright pixels, but it does not stop infinity.
 - Bevy found that the largest 32-bit float as a WGSL literal breaks Chrome.
 
 ### Output and post-processing
