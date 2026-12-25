@@ -51,6 +51,12 @@ impl Mirror {
         [x, y, z, height as f32]
     }
 
+    /// The place of the mirror image of a camera at `camera` from the world's origin, relative to the
+    /// camera, as a homogeneous point.
+    pub fn image_of(&self, camera: [f64; 3]) -> [f32; 4] {
+        reflect_point([0.0; 3], self.relative_to(camera))
+    }
+
     /// Where the camera's view, drawn mirrored across the plane, stands and how it sees, for a
     /// camera with world transform `world` at `camera` from the world's origin, through `lens`
     /// onto a target of `aspect`. `None` when the camera stands on the plane or behind it, or when
@@ -76,7 +82,7 @@ impl Mirror {
             Lens::Orthographic(lens) => (lens.near, lens.far, false),
         };
         let eye = match lens {
-            Lens::Perspective(_) => reflect_point([0.0; 3], plane),
+            Lens::Perspective(_) => self.image_of(camera),
             Lens::Orthographic(_) => reflect_direction(back_axis(world), plane),
         };
         Some(MirrorView {
@@ -470,6 +476,11 @@ mod tests {
             mirrored.eye,
             [0.0, -4.0, 0.0, 1.0],
             "the eye 2 units below the water"
+        );
+        assert_eq!(
+            mirror.image_of(camera),
+            [0.0, -4.0, 0.0, 1.0],
+            "the camera's image, which a camera without perspective has too"
         );
         // A point on the water straight ahead of the mirrored camera lies along its view.
         let ahead = [0.0, -2.0, -2.0 / 0.3f32.tan()];

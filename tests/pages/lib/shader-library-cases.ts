@@ -1610,14 +1610,17 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	},
 	// null3d::fog's scene fog, numbered after the other modules' functions. Each curve, by the
 	// engine's codes, at points around the camera, in fog that thins with height and in fog that
-	// does not.
+	// does not, and at points that a mirror shows.
 	{
 		name: 'fog::fog_factor',
 		cases: (random) =>
 			[FOG_CURVE_NONE, FOG_CURVE_LINEAR, FOG_CURVE_EXP2, FOG_CURVE_EXPONENTIAL].flatMap((curve) =>
-				[0, 0.05].flatMap((falloff) => sceneFogCases(curve, falloff)(random)),
+				[0, 0.05].flatMap((falloff) => [
+					...sceneFogCases(curve, falloff)(random),
+					...samples((r) => mirroredFog(r, curve, falloff))(random),
+				]),
 			),
-		expected: (i) => scalar(fogFactor(i)),
+		expected: (i) => scalar(i.f(7)[3] === 1 ? mirroredFogFactor(i) : fogFactor(i)),
 	},
 	// null3d::vertex, the attribute readers. The test page sets no pipeline constants, so each
 	// scale keeps its default of 1, as on WebGL2 and for float attributes on WebGPU.
@@ -2748,6 +2751,47 @@ function sceneFog(random: () => number, curve: number, falloff: number): Inputs 
 
 const sceneFogCases = (curve: number, falloff: number) =>
 	samples((random) => sceneFog(random, curve, falloff));
+
+/**
+ * A scene fog in a view that draws a reflection: the place of the camera's mirror image, and a point
+ * on the camera's side of the mirror, which stands halfway between the two places.
+ */
+function mirroredFog(random: () => number, curve: number, falloff: number): Inputs {
+	const image = scale(
+		normalize([between(random, -0.6, 0.6), -1, between(random, -0.6, 0.6)]),
+		between(random, 1, 30),
+	);
+	const toImage = normalize(image);
+	const point: V3 = [between(random, -40, 40), between(random, -10, 40), between(random, -40, 40)];
+	const behind = Math.max(dot(point, toImage) - length(image) / 2, 0);
+	return sceneFog(random, curve, falloff)
+		.setF(4, add(point, scale(toImage, -2 * behind)))
+		.setF(7, [...image, 1]);
+}
+
+/**
+ * The fog that the way behind a mirror adds: the whole way from the camera to the mirror and on to
+ * the point hides as much as the way to the mirror and this factor do together.
+ */
+function mirroredFogFactor(i: Inputs): number {
+	const curve = i.u(1)[0];
+	const density = i.f(0)[3];
+	const [near, far, falloff] = i.f(2);
+	const point = xyz(i.f(4));
+	const image = xyz(i.f(7));
+	const toCamera = scale(normalize(image), -1);
+	const [from, to] = [length(image) / 2, dot(point, toCamera) + length(image) / 2];
+	const surface = mix3(image, point, from / (from + to));
+	const way = add(point, scale(surface, -1));
+	const before = fogPathAt(surface, i);
+	const path = fogPathAt(way, i) * Math.exp(-falloff * surface[1]);
+	if (curve === FOG_CURVE_LINEAR)
+		return 1 - (1 - smooth(near, far, before + path)) / (1 - smooth(near, far, before));
+	if (curve === FOG_CURVE_EXP2)
+		return 1 - Math.exp(density * density * (before ** 2 - (before + path) ** 2));
+	if (curve === FOG_CURVE_EXPONENTIAL) return 1 - Math.exp(-density * path);
+	return 0;
+}
 
 /** The mean fog density along a ray whose rise times the falloff is `x`, as a share of the density at its start. */
 function heightRatio(x: number): number {
