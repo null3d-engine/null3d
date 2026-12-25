@@ -320,3 +320,9 @@ export const BounceMeasure = 87;
  * instead. The thread that draws keeps drawing what is published until it is zero.
  */
 export const HeldRound = 88;
+/**
+ * Nonzero while the canvas may still move between its anti-aliasing modes for the scene as it
+ * stands: the bounce light's verdict has no answer yet for the lighting, the scene and the view of
+ * the newest recorded frame, so a measure, which draws with FXAA, is due or runs.
+ */
+export const AntialiasOpen = 89;

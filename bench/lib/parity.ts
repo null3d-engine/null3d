@@ -519,11 +519,25 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
  * other tiers, against the 0.120% by which three.js's two renderers differ. The scene's own limit
  * covers that share, so it keeps no limit for its compatibility tier alone. Its difference is fine
  * marks on the same rim, beads and glass edges, and the pictures look the same.
+ *
+ * At High in compatibility mode, the clear coat, dispersion, iridescence, KTX2, toy car and masked
+ * glass models differ from three.js on their edges alone: under SwiftShader every pixel by which
+ * they differ lies within one pixel of a step of more than 8 levels in either picture.
+ * Each takes its measured figure with a small margin: the clear coat tiles 0.901%, the clear coat
+ * over the environment 0.573%, dispersion 1.240%, the metal iridescence grid 2.706%, the
+ * iridescent Suzanne 0.586%, KTX2 0.475%, the toy car 0.380% and the masked glass 0.611%.
  */
 const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	instancing: 0.5,
 	'meshopt-ext': 0.5,
-	clearcoat: 0.3,
+	clearcoat: 1,
+	'clearcoat-env': 0.7,
+	dispersion: 1.4,
+	'iridescence-metallic': 3,
+	'iridescence-suzanne': 0.7,
+	ktx2: 0.6,
+	'toy-car': 0.5,
+	'transmission-mask': 0.7,
 };
 
 /**

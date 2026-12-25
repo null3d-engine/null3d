@@ -2385,8 +2385,11 @@ impl GpuDrivenRenderer {
         // pass's pipelines the frame asks for.
         self.graph
             .set_scaling(self.settings.render_scaling(), input.render_scale);
-        self.graph
-            .request_pipelines(&mut self.pipelines, input.pipelines_built);
+        self.graph.request_pipelines(
+            &mut self.pipelines,
+            input.pipelines_built,
+            input.joins_built,
+        );
         self.graph.request_fullscreen_pipelines(
             &mut self.pipelines,
             input.pipelines_built,

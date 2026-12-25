@@ -294,12 +294,14 @@ export class FrameReplay {
 			this.drewWaiting = false;
 		}
 		this.backend.compileStep?.();
+		// The frames stop waiting only here, before a frame, once a frame drew while they waited
+		// and the builds that it started have ended. A load-only frame draws nothing, so only a
+		// frame that drew ends the wait. The check comes before this frame starts its own builds:
+		// a frame after the wait builds behind the frames, as the order passes do behind a live
+		// start's first frame, and the frames keep drawing meanwhile.
+		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
 		this.backend.waitForPrograms = !this.complete;
 		this.restOf(frame);
-		// The frames stop waiting only here, before a frame, where the frame loop's read of the
-		// same answer names this frame as drawn with every pipeline built. A load-only frame draws
-		// nothing, so only a frame that drew ends the wait.
-		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
 		if (this.complete) return true;
 		const building = this.backend.building;
 		if (DEV && building) this.waitingSince ??= performance.now();

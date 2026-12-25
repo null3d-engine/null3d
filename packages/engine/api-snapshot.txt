@@ -699,6 +699,7 @@ export interface EngineOptions {
 
 export interface EngineQuality {
 	readonly antialias: 'fxaa' | 'msaa' | 'none';
+	readonly antialiasSettled: boolean;
 	readonly lowestTier: boolean;
 	readonly pixelRatio: number;
 	readonly preset: QualityPreset;

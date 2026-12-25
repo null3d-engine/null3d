@@ -358,6 +358,17 @@ export class BounceVerdict {
 		return this.state === 'waiting' || this.state === 'measuring';
 	}
 
+	/**
+	 * True when the verdict answers for the lighting, the scene and the view as they stand: the
+	 * bounce light shows, or this lighting was found negligible in them. No measure comes until
+	 * one of them changes, so the device stays on its output.
+	 */
+	get answered(): boolean {
+		return (
+			this.state === 'shows' || (this.state === 'negligible' && this.quietStates.has(this.key))
+		);
+	}
+
 	/** Starts the hold of a new state over. A measure that starts again ends, back on MSAA. */
 	private change(): void {
 		this.since = this.now;

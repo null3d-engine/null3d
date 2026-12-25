@@ -963,6 +963,14 @@ export interface EngineQuality {
 	 */
 	readonly antialias: 'none' | 'fxaa' | 'msaa';
 	/**
+	 * False while the anti-aliasing mode may still change for the scene as it stands. In
+	 * compatibility mode, the engine measures whether the screen-space bounce light shows before it
+	 * trades FXAA for MSAA, and it measures again after the lighting, the scene or the view changed
+	 * as a whole. Until that measure answers, edges may still change their look, so a test that
+	 * compares frames waits for this.
+	 */
+	readonly antialiasSettled: boolean;
+	/**
 	 * Device pixels per CSS pixel of the canvas, after the `maxPixelRatio` setting. Times
 	 * `renderScale`, it gives the device pixels per CSS pixel that the scene draws at.
 	 */
@@ -4889,6 +4897,7 @@ async function startEngine(
 				return {
 					preset: mode.preset,
 					antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
+					antialiasSettled: Atomics.load(slots, Slot.AntialiasOpen) === 0,
 					pixelRatio: views.slotFloats[Slot.PixelRatio] as number,
 					renderScale: Atomics.load(slots, Slot.RenderScale) / 1000,
 					lowestTier: Atomics.load(slots, Slot.LowestTier) !== 0,

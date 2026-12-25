@@ -4875,7 +4875,7 @@ describe('SketchRunner and quality presets', () => {
 		}
 	});
 
-	it("counts every pipeline as built in a restart's frames until the thread that draws reports the restart drawn", async () => {
+	it("counts every pipeline but the joined effects' as built in a restart's frames until the thread that draws reports the restart drawn", async () => {
 		const drawing = { presentedMs: 16, completedMs: 16 };
 		const { runner, control, context, calls, stopDrawing } = await start(() => ({}), undefined, {
 			drawing,
@@ -4884,6 +4884,7 @@ describe('SketchRunner and quality presets', () => {
 			const { slots } = control;
 			const publish = (frame: number) => Atomics.store(slots, Slot.FramesPublished, frame);
 			const built = () => calls.findLast((call) => call[0] === 'recordFrame')?.[5];
+			const joinsBuilt = () => calls.findLast((call) => call[0] === 'recordFrame')?.[6];
 			const drawn = async (frame: number) => {
 				while (Atomics.load(slots, Slot.PipelinesBuilt) !== frame)
 					await new Promise((resolve) => setTimeout(resolve, 2));
@@ -4894,11 +4895,15 @@ describe('SketchRunner and quality presets', () => {
 			const changed = context.quality.setPreset('low');
 			// The restart makes new targets and pipelines, which a frame recorded against the last
 			// drawn frame would leave out, so the restart's frames count them all as built and hold.
+			// Joined effects keep the real state: a join whose file never arrives fails to build, and
+			// a frame that counted it as built would lose its effects.
 			const restart = runner.step(16);
 			expect(built()).toBe(0);
+			expect(joinsBuilt()).toBe(before);
 			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(restart);
 			const next = runner.step(32);
 			expect(built()).toBe(0);
+			expect(joinsBuilt()).toBe(before);
 			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(next);
 			publish(next);
 			await changed;
@@ -4906,6 +4911,7 @@ describe('SketchRunner and quality presets', () => {
 			// Once the thread that draws reports them drawn, frames count the pipelines as it reports.
 			runner.step(48);
 			expect(built()).toBe(next);
+			expect(joinsBuilt()).toBe(next);
 			expect(Atomics.load(slots, Slot.PipelineHold)).toBe(next);
 		} finally {
 			stopDrawing();

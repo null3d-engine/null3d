@@ -321,6 +321,13 @@ describe('feature scenes', () => {
 			'gltf-instancing',
 			'gltf-meshopt-ext',
 			'gltf-clearcoat',
+			'gltf-clearcoat-env',
+			'gltf-dispersion',
+			'gltf-iridescence-metallic',
+			'gltf-iridescence-suzanne',
+			'gltf-ktx2',
+			'gltf-toy-car',
+			'gltf-transmission-mask',
 		])
 			expect(featureScene(scene)?.compatLimit).toBeGreaterThan(
 				featureScene(scene)?.limit ?? MAX_DIFFERENT_PERCENT,

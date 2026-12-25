@@ -244,6 +244,23 @@ describe('FrameReplay', () => {
 		expect(replay.prepare(3)).toBe(true);
 	});
 
+	it('draws the frame after the wait at once, though its own list starts builds', () => {
+		const { backend, replay } = setup();
+		backend.building = true;
+		expect(replay.prepare(1)).toBe(false);
+		backend.building = false;
+		expect(replay.prepare(1)).toBe(true);
+		replay.replay(1);
+		// The next frame asks for pipelines that build behind the frames, as the order passes do
+		// after a live start's first frame: it draws while they build.
+		const prepareList = backend.prepare.bind(backend);
+		backend.prepare = (words: Uint32Array, start: number) => {
+			backend.building = true;
+			return prepareList(words, start);
+		};
+		expect(replay.prepare(2)).toBe(true);
+	});
+
 	it('keeps the frames waiting after a load-only frame, which draws nothing', () => {
 		const { backend, replay } = setup();
 		expect(replay.prepare(1)).toBe(true);

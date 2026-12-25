@@ -424,6 +424,8 @@ console.log(preset, antialias, scenePixelRatio, lowestTier); // 'low', 'fxaa', 0
 
 The mode in `antialias` is the one that draws. It can differ from the option, as on a phone that [would keep MSAA's targets in memory](../concepts/backends.md#color-and-anti-aliasing-on-each-tier).
 
+In compatibility mode, the mode can also change during play. The engine measures whether the screen-space bounce light shows before it trades FXAA for MSAA, and it measures again after the lighting, the scene or the view changes as a whole. `antialiasSettled` is false until that measure answers for the scene as it stands. A test that compares frames across a change of lighting waits for it, because edges look different under each mode.
+
 These values are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts).
 
 ## The running engine

@@ -367,6 +367,65 @@ describe('BounceVerdict', () => {
 			expect(answers[0]).toBe(counted === FLOOR ? 'negligible' : 'shows');
 		}
 	});
+
+	it('moves the output at most once after one change of the lighting while the verdict is open', () => {
+		let changesWhileOpen = 0;
+		for (const shows of [false, true])
+			for (let at = 0; at < SETTLE_FRAMES + MEASURED_FRAMES + 4; at++) {
+				// The page draws in HDR color while the verdict is open, and each frame draws with the
+				// output that the frame before chose. The environment arrives at frame `at`.
+				const run = new Run();
+				let hdr = true;
+				let openAtChange = false;
+				let switches = 0;
+				for (let frame = 0; frame < framesOf(MEASURE_GAP_MS * 3); frame++) {
+					const lighting = frame < at ? 'dark' : 'room';
+					if (frame === at) openAtChange = run.verdict.open;
+					if (run.frames(1, { lighting, hdr })) run.take(shows && lighting === 'room' ? TEXELS : 0);
+					if (frame >= at && run.verdict.drawsHdr !== hdr) switches++;
+					hdr = run.verdict.drawsHdr;
+				}
+				expect(run.verdict.answered).toBe(true);
+				if (!openAtChange) continue;
+				changesWhileOpen++;
+				expect(switches).toBeLessThanOrEqual(1);
+				expect(run.verdict.state).toBe(shows ? 'shows' : 'negligible');
+			}
+		expect(changesWhileOpen).toBeGreaterThanOrEqual(2 * (SETTLE_FRAMES + MEASURED_FRAMES - 1));
+	});
+
+	it('is settled only while it answers for the lighting as it stands', () => {
+		const run = new Run();
+		expect(run.verdict.answered).toBe(false);
+		run.frames(SETTLE_FRAMES);
+		run.take(0, MEASURED_FRAMES);
+		expect(run.verdict.answered).toBe(true);
+		// A new lighting state waits for its hold and the gap, then for its measure, which may draw
+		// with FXAA: the verdict is not settled through all of that.
+		let frames = 0;
+		while (run.verdict.state === 'negligible') {
+			run.frames(1, { lighting: 'room', hdr: false });
+			expect(run.verdict.answered).toBe(false);
+			frames++;
+		}
+		expect(frames).toBeGreaterThanOrEqual(framesOf(RESETTLE_MS));
+		run.frames(SETTLE_FRAMES, { lighting: 'room' });
+		expect(run.verdict.answered).toBe(false);
+		run.take(0, MEASURED_FRAMES);
+		expect<string>(run.verdict.state).toBe('negligible');
+		expect(run.verdict.answered).toBe(true);
+		// A step back to a state found negligible needs no measure.
+		run.frames(1, { lighting: 'scene', hdr: false });
+		expect(run.verdict.answered).toBe(true);
+		// A change of the scene as a whole forgets the states found negligible.
+		run.frames(1, { lighting: 'scene', scene: 1, hdr: false });
+		expect(run.verdict.answered).toBe(false);
+		// A bounce light that shows keeps HDR color for good, whatever changes.
+		const shows = settled();
+		shows.take(FLOOR + 1);
+		shows.frames(1, { lighting: 'room', scene: 2 });
+		expect(shows.verdict.answered).toBe(true);
+	});
 });
 
 describe('the verdict under a page whose lighting or view changes', () => {

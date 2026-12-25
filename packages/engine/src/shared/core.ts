@@ -159,9 +159,12 @@ export interface CoreGlue extends CoreErrors {
 	): number;
 	/**
 	 * Records the frame's draw list. `built` is the newest frame that the thread that draws drew
-	 * with every pipeline built. `draws` is 1 for a frame that draws and 0 for one that only loads,
-	 * whose draws and dispatches the thread that draws drops: work that lasts across frames then
-	 * waits for the next frame that draws.
+	 * with every pipeline built, and `joinsBuilt` the same frame for the joined effects' pipelines,
+	 * whose build fails when a file that joins them never arrives. The two differ only in the
+	 * frames after a restart, which count every pipeline as built while joined effects wait for
+	 * their real builds. `draws` is 1 for a frame that draws and 0 for one that only loads, whose
+	 * draws and dispatches the thread that draws drops: work that lasts across frames then waits
+	 * for the next frame that draws.
 	 */
 	recordFrame(
 		frame: number,
@@ -169,6 +172,7 @@ export interface CoreGlue extends CoreErrors {
 		height: number,
 		scale: number,
 		built: number,
+		joinsBuilt: number,
 		draws: number,
 	): number;
 	/**

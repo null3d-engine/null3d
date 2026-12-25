@@ -318,6 +318,11 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// The same frame for the joined effects' pipelines, whose build fails when a file that joins
+    /// them never arrives, and whose effects then draw alone. It differs from `pipelines_built`
+    /// only while the frames after a restart count every pipeline as built: a joined pass then
+    /// still waits for its real build, so a join whose build fails never enters a frame.
+    pub joins_built: u32,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,

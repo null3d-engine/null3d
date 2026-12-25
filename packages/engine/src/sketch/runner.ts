@@ -1084,6 +1084,11 @@ export class SketchRunner {
 	private antialiasPreset: QualityPreset = 'low';
 	/** True once a frame copied its scene in the middle, where Low then leaves MSAA. */
 	private sceneCopied = false;
+	/**
+	 * True while the newest frame's anti-aliasing may still move for the scene as it stands, as
+	 * `Slot.AntialiasOpen` tells the page.
+	 */
+	private antialiasOpen = false;
 	/** The output of the anti-aliasing mode that the preset asks for. */
 	private output: SceneOutput;
 	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
@@ -3118,6 +3123,7 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		Atomics.store(slots, Slot.RenderScale, scale);
 		Atomics.store(slots, Slot.Antialias, this.canvasAntialias);
+		Atomics.store(slots, Slot.AntialiasOpen, this.antialiasOpen ? 1 : 0);
 		Atomics.store(slots, Slot.LowestTier, this.governor.lowest ? 1 : 0);
 	}
 
@@ -3447,6 +3453,7 @@ export class SketchRunner {
 			this.governor.setBloom(on, this.bloomSetting);
 		}
 		const { bounce } = this;
+		this.antialiasOpen = false;
 		const held = this.holding || this.replaying;
 		const measure = held ? undefined : bounce?.takeMeasure();
 		if (
@@ -3485,6 +3492,7 @@ export class SketchRunner {
 		const hdr = held
 			? bounce.followHeld(this.effectsHdr, this.time.drawn)
 			: bounce.follow(facts, this.sceneLoaded(), this.effectsHdr, this.frameMs, measure);
+		this.antialiasOpen = !bounce.verdict.answered;
 		if (hdr === this.effectsHdr) return false;
 		this.effectsHdr = hdr;
 		return this.setOutput(this.output, 'post.set');
@@ -4228,12 +4236,15 @@ export class SketchRunner {
 		// A frame after a restart counts every pipeline as built, and so does a held frame that may
 		// measure the bounce light, as the held frames recorded before the thread that draws reports
 		// one do: that thread draws such a frame only once no pipeline builds, so every run records
-		// and draws the same frames, whenever that thread gets to them.
+		// and draws the same frames, whenever that thread gets to them. The joined effects of a
+		// restart's frames keep the real state: their build fails when a file that joins them never
+		// arrives, and a frame that counted such a join as built would lose its effects.
 		const built =
 			this.restartHold !== 0 ||
 			((this.holding || this.replaying) && this.time.drawn && this.bounce?.heldMeasures)
 				? 0
 				: builtFrame;
+		const joinsBuilt = this.restartHold !== 0 ? builtFrame : built;
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
@@ -4263,7 +4274,8 @@ export class SketchRunner {
 				this.report(error);
 			}
 		}
-		const recorded = glue.recordFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
+		const recorded =
+			glue.recordFrame(frame, width, height, scale, built, joinsBuilt, loadsOnly ? 0 : 1) === 0;
 		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
