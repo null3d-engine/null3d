@@ -1,0 +1,103 @@
+// A round rock that stands out of calm water, in front of a bed whose green rises evenly with the
+// distance. The water bends the view of that bed. It is a river that runs toward the camera.
+// `?water=ocean` makes it the open sea, and `?water=lake` a lake whose shape describes the bed.
+// `?rock=off` leaves the rock out.
+import { defineSketch } from '@null3d/engine';
+import { createOcean, createWater } from '@null3d/water';
+
+const params = new URL(import.meta.url).searchParams;
+const kind = params.get('water');
+const lake = kind === 'lake';
+/** The bed's depth, and the near and the far end of its ramp of green, in meters. */
+const BED = 1.5;
+const [NEAR, FAR] = [-1, -7];
+
+export default defineSketch((ctx) => {
+	const { scene, geometry, materials } = ctx;
+	scene.setBackground('#000000');
+	const camera = scene.createPerspectiveCamera({
+		fov: 40,
+		near: 0.1,
+		far: 200,
+		position: [0, 4, 9],
+		target: [0, 0, -1],
+	});
+	scene.setActiveCamera(camera);
+	const [positions, colors, indices]: number[][] = [[], [], []];
+	for (const [k, [z, green]] of [
+		[20, 0],
+		[NEAR, 0],
+		[FAR, 1],
+		[-40, 1],
+	].entries() as Iterable<[number, [number, number]]>) {
+		positions?.push(-30, -BED, z, 30, -BED, z);
+		colors?.push(0, green, 0, 1, 0, green, 0, 1);
+		if (k > 0) indices?.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
+	}
+	scene.createMesh({
+		mesh: geometry.fromArrays({
+			positions: positions as number[],
+			normals: [0, 1, 2, 3, 4, 5, 6, 7].flatMap(() => [0, 1, 0]),
+			colors: colors as number[],
+			indices: indices as number[],
+		}),
+		material: materials.unlit({ vertexColors: true }),
+	});
+	if (params.get('rock') !== 'off')
+		scene.createMesh({
+			mesh: geometry.sphere({ radius: 1, widthSegments: 64, heightSegments: 32 }),
+			material: materials.unlit({ color: '#ff0000' }),
+			position: [0, 0, 1],
+			scale: [1.6, 0.6, 0.8],
+		});
+	const clear = {
+		attenuationColor: '#ffffff',
+		attenuationDistance: Number.POSITIVE_INFINITY,
+	} as const;
+	const water =
+		kind === 'ocean'
+			? createOcean(ctx, {
+					camera,
+					bands: [
+						{ tile: 200, height: 0.0005, wind: 3, direction: 0, seed: 1 },
+						{ tile: 24, height: 0.0005, wind: 3, direction: 0, seed: 2 },
+					],
+					material: clear,
+				})
+			: createWater(ctx, {
+					camera,
+					shapes: lake
+						? {
+								kind: 'lake',
+								shore: [
+									[-20, -20],
+									[20, -20],
+									[20, 20],
+									[-20, 20],
+								],
+								depth: BED,
+								shoreWidth: 0.5,
+								bed: () => BED,
+							}
+						: {
+								kind: 'river',
+								middle: [
+									[0, -30],
+									[0, 20],
+								],
+								halfWidth: 20,
+								depth: BED,
+								speed: 0.5,
+							},
+					bed: lake ? 'shape' : 'scene',
+					foamOpacity: 0,
+					ripple: 0,
+					waveAmplitude: 0,
+					material: clear,
+				});
+	return {
+		onUpdate() {
+			water.update();
+		},
+	};
+});

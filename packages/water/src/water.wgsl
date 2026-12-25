@@ -1328,6 +1328,39 @@ fn depth_there(view: BentView, pixel: vec2f) -> f32 {
     return (sceneDistance(pixel / frame.resolution) / max(water, 1e-4) - 1.0) * view.height;
 }
 
+/// The halvings of the search for the rim of a thing that stands out of the water, and the pixels
+/// before that rim that count as the rim itself.
+const RIM_HALVES: i32 = 6;
+const DRY_RIM_BLUR: f32 = 1.5;
+
+/// The bend of the view, at most `bend`, that never reaches a thing that stands out of the water. The
+/// view that lands on such a thing misses the ground, which the thing hides there. So from twice the
+/// bend away from the thing's rim, the view goes half the way to the rim. The ground then spreads out
+/// evenly up to the rim, with no line across it.
+fn bend_beside(view: BentView, bend: f32) -> f32 {
+    let reach = landing(view, 2.0 * bend);
+    // A bend of less than a pixel moves nothing that shows, so it needs no look at the scene.
+    let moved = distance(reach, view.own.xy);
+    if moved < 2.0 {
+        return bend;
+    }
+    if depth_there(view, reach) >= 0.0 && depth_there(view, landing(view, bend)) >= 0.0 {
+        return bend;
+    }
+    var clear = 0.0;
+    var hidden = 2.0 * bend;
+    for (var half = 0; half < RIM_HALVES; half++) {
+        let middle = 0.5 * (clear + hidden);
+        if depth_there(view, landing(view, middle)) < 0.0 {
+            hidden = middle;
+        } else {
+            clear = middle;
+        }
+    }
+    let blur = DRY_RIM_BLUR * 2.0 * bend / moved;
+    return 0.5 * max(clear - blur, 0.0);
+}
+
 /// The bend of the view in x, and the depth of the water over the place that it shows in y, for a
 /// pixel whose own bed lies `depth` under the water.
 ///
@@ -1512,11 +1545,20 @@ fn surface(input: SurfaceInput) -> Surface {
     // stands nearer than the bed that the shape describes.
     var shown = nearer;
     let change = vec2f(dpdx(input.fragCoord.z), dpdy(input.fragCoord.z) * rows);
-    if input.frontFacing && material.bedFromShape < 0.5 && depth > 0.0 {
+    if input.frontFacing && depth > 0.0 {
         let ray = refract(-input.viewDirection, s.normal, INTO_WATER);
-        let fitted = fitted_bend(BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance), depth);
-        bent = fitted.x;
-        shown = max(fitted.y, 0.0);
+        let view = BentView(input.relativePosition, ray, input.fragCoord.xyz, change, fall * distance);
+        let beside = bend_beside(view, bent);
+        if beside < bent {
+            bent = max(beside, 0.02);
+            if material.bedFromShape < 0.5 {
+                shown = max(depth_there(view, landing(view, bent)), 0.0);
+            }
+        } else if material.bedFromShape < 0.5 {
+            let fitted = fitted_bend(view, depth);
+            bent = fitted.x;
+            shown = max(fitted.y, 0.0);
+        }
     }
     let colored = mix(shown, shown / max(fall, 1e-3), material.viewPath * grazing);
     // Foam around the stones: the map holds how near each point lies to a stone, stretched
