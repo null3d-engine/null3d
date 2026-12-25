@@ -1630,6 +1630,8 @@ pub struct SceneSettings {
     cloud_shading: bool,
     /// The builds that the opaque objects draw with, and the ones that the settings want.
     switches: Switches,
+    /// True while the objects that receive shadows draw with the pipelines that read the shadow maps.
+    object_shading: bool,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1836,6 +1838,7 @@ impl SceneSettings {
             cloud_shadows: None,
             cloud_shading: false,
             switches: Switches::default(),
+            object_shading: false,
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1943,6 +1946,35 @@ impl SceneSettings {
     /// The builds that the opaque objects draw with, and the ones that a switch waits for.
     pub(crate) fn switches(&self) -> Switches {
         self.switches
+    }
+
+    /// Moves the objects that receive shadows to or from the pipelines that read the shadow maps, for
+    /// a frame where `wanted` says whether a light casts shadows, as [`Self::update_cloud_shading`]
+    /// does for the clouds'. Until the other pipelines are built, the objects keep theirs, which
+    /// light them in full while no light casts shadows.
+    pub(crate) fn update_object_shading(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        wanted: bool,
+        pipelines_built: u32,
+    ) -> bool {
+        let clouds = self.cloud_shading;
+        if self.object_shading == wanted
+            || (pipelines_built != 0
+                && !pipelines.others_built(
+                    |key| key.with_object_shadows(wanted, clouds),
+                    pipelines_built,
+                ))
+        {
+            return false;
+        }
+        self.object_shading = wanted;
+        true
+    }
+
+    /// True while the objects that receive shadows draw with the pipelines that read the shadow maps.
+    pub(crate) fn object_shading(&self) -> bool {
+        self.object_shading
     }
 
     /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
@@ -4590,6 +4622,7 @@ impl SceneSettings {
         self.shadow_schedule.reset();
         self.area_shading.forget_gpu();
         self.cloud_shading = false;
+        self.object_shading = false;
     }
 
     /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
@@ -4923,12 +4956,13 @@ impl SceneSettings {
     }
 
     /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
-    /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
-    /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
-    /// standard material does, so they receive shadows too. While the sky's clouds cast shadows,
-    /// they fall on everything that the sun lights, so an object that receives no shadows takes the
-    /// clouds' alone.
+    /// shadows while a light casts them: the same one, reading the shadow maps where its shading
+    /// reflects the lights, or showing the shadows in the shadows debug views. Custom materials light
+    /// their surfaces as the standard material does, so they receive shadows too. While the sky's
+    /// clouds cast shadows, they fall on everything that the sun lights, so an object that receives
+    /// no shadows takes the clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
+        let receives = receives && self.object_shading;
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
         } else {

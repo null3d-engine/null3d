@@ -659,7 +659,8 @@ fn a_masked_caster_with_a_map_reads_its_alpha_on_both_paths() {
 
 #[test]
 fn standard_and_custom_materials_receive_shadows_and_unlit_ones_do_not() {
-    let world = shadowed(SUN);
+    let mut world = shadowed(SUN);
+    world.record(true);
     let key = |template: u32| DrawKey {
         template,
         permutation: permutation::VERTEX_COLOR,

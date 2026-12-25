@@ -2020,11 +2020,17 @@ impl GpuDrivenRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let shadows_switched = self.settings.update_object_shading(
+            &mut self.pipelines,
+            shadows,
+            input.pipelines_built,
+        );
         let parallax_switched = self
             .settings
             .update_parallax(&mut self.pipelines, input.pipelines_built);
         let objects_changed = particles_changed
             || clouds_switched
+            || shadows_switched
             || parallax_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
@@ -2102,7 +2108,6 @@ impl GpuDrivenRenderer {
                     input.batches,
                     |index, _| (layout.batch_base(index), 0),
                     0,
-                    shadows,
                     |slot, key| skinning.sorted_pipeline(slot as u32, key),
                     weighted,
                     moment,
@@ -2119,7 +2124,6 @@ impl GpuDrivenRenderer {
                     input.batches,
                     |index, _| (layout.batch_base(index), 0),
                     0,
-                    shadows,
                     |_, _| SkinnedPipeline::NotSkinned,
                     None,
                     None,
@@ -2140,7 +2144,6 @@ impl GpuDrivenRenderer {
                         input.batches,
                         |index, _| (layout.batch_base(index), 0),
                         0,
-                        shadows,
                         |slot, key| skinning.sorted_pipeline(slot as u32, key),
                         None,
                         None,
@@ -3470,12 +3473,13 @@ impl GpuDrivenRenderer {
             )?;
         }
         self.cascade_frames = [None; MAX_CASCADES];
-        if shadow.is_none() && self.cascades_held && shadows {
+        let read = self.settings.object_shading();
+        if shadow.is_none() && self.cascades_held && read {
             // Receivers of point and spot light shadows read the cascades too: none now.
             let (at, bytes) = arena.push(ShadowUniform::default().as_bytes())?;
             list.push(Op::WriteBuffer, &[ids::SHADOWS, 0, at, bytes])?;
         }
-        self.cascades_held = shadow.is_some() || (self.cascades_held && !shadows);
+        self.cascades_held = shadow.is_some() || (self.cascades_held && !read);
         self.tiles
             .upload(list, arena, ids::SHADOWS, sizes::SHADOW_UNIFORM_BYTES)?;
         for tile in 0..tiles {

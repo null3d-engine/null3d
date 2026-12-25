@@ -6,11 +6,11 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 
-use common::{Rng, World, base_sphere};
+use common::{Rng, World, base_sphere, sun_shadow};
 use null3d_core::handle::Handle;
 use null3d_core::levels::Switch;
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{Op, format, permutation, template};
+use null3d_gpu::drawlist::{Op, format, permutation, sizes, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::ao::Ao;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -45,6 +45,11 @@ struct Switching<B: FrameBuilder> {
     ready_at: HashMap<u32, u32>,
     /// The pipelines whose shader file did not load.
     lost: HashSet<u32>,
+    /// True where a caster may ask for a draw before its build is ready: its shadow then comes later
+    /// than the objects.
+    late_shadows: bool,
+    /// Whether the last frame's lit objects drew with a build that reads the shadow maps.
+    shadowed: HashSet<bool>,
 }
 
 /// The permutations that a frame draws with, and its draws.
@@ -97,6 +102,8 @@ impl<B: FrameBuilder> Switching<B> {
             late: HashSet::new(),
             ready_at: HashMap::new(),
             lost: HashSet::new(),
+            late_shadows: false,
+            shadowed: HashSet::new(),
         };
         switching.frame(true);
         switching.frame(true);
@@ -108,6 +115,7 @@ impl<B: FrameBuilder> Switching<B> {
     /// where `structure_changed` or a switch makes it.
     fn frame(&mut self, structure_changed: bool) -> Drawn {
         let (mut drawn, mut draws) = (HashSet::new(), 0);
+        self.shadowed.clear();
         for (op, o) in self.world.step(&mut self.mock, structure_changed) {
             match op {
                 Op::CreateRenderPipeline => {
@@ -120,6 +128,9 @@ impl<B: FrameBuilder> Switching<B> {
                 }
                 Op::SetPipeline => {
                     let build = self.builds[&o[0]];
+                    if self.late_shadows && build & permutation::CASTER_OFFSET != 0 {
+                        continue;
+                    }
                     assert!(
                         self.world.pipelines_built == u32::MAX || !self.late.contains(&o[0]),
                         "a draw with a late build of permutation {build:#x}"
@@ -129,12 +140,22 @@ impl<B: FrameBuilder> Switching<B> {
                         "a draw with a lost build of permutation {build:#x}"
                     );
                     drawn.insert(build);
+                    if self.kinds[&o[0]].0 == template::INSTANCED_LIT {
+                        self.shadowed
+                            .insert(build & permutation::RECEIVE_SHADOWS != 0);
+                    }
                 }
                 Op::DrawIndexed | Op::DrawIndexedIndirect => draws += 1,
                 _ => {}
             }
         }
         (drawn, draws)
+    }
+
+    /// Checks that the last frame drew its lit objects, each with a build that reads the shadow maps
+    /// where `shadows`, and with one that does not elsewhere.
+    fn assert_shadows(&self, shadows: bool, when: &str) {
+        assert_eq!(self.shadowed, HashSet::from([shadows]), "{when}");
     }
 
     /// Changes the settings, and draws frames while no build gets ready.
@@ -288,6 +309,82 @@ fn objects_keep_drawing_while_a_setting_switches<B: FrameBuilder>(world: impl Fn
     }
 }
 
+/// The world of [`Switching::with`], where every object receives shadows, so each shows whether it
+/// draws with them.
+fn receiving_shadows<B: FrameBuilder>(mut world: World<B>, start: Change) -> Switching<B> {
+    let receives = flags::RECEIVE_SHADOWS;
+    set_flags(&mut world, receives, receives);
+    let batch = world.batch;
+    world.batches.get_mut(batch).unwrap().set_shadows(receives);
+    let mut switching = Switching::with(world, start);
+    switching.late_shadows = true;
+    switching
+}
+
+/// The sun's shadows go off and come on during play. The objects keep their builds until the ones
+/// of the other way are ready, and no draw uses a late one.
+fn objects_keep_drawing_while_the_sun_s_shadows_switch<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    let off: Change = |settings| settings.set_sun_shadow(None);
+    let on: Change = |settings| settings.set_sun_shadow(Some(sun_shadow(1)));
+    for (first, change, before) in [(on, off, true), (off, on, false)] {
+        let mut switching = receiving_shadows(world(), first);
+        switching.wait(change);
+        switching.assert_shadows(before, "the old build");
+        assert!(!switching.late.is_empty(), "the new builds are asked for");
+        switching.arrive();
+        switching.assert_shadows(!before, "the new build");
+
+        // Two changes during one wait end on the last one.
+        let mut switching = receiving_shadows(world(), first);
+        switching.wait(change);
+        switching.wait(first);
+        switching.assert_shadows(before, "taken back");
+        switching.arrive();
+        switching.assert_shadows(before, "still taken back");
+        switching.wait(change);
+        switching.assert_shadows(!before, "built by now");
+    }
+}
+
+#[test]
+fn objects_keep_drawing_while_the_sun_s_shadows_switch_on_webgpu() {
+    objects_keep_drawing_while_the_sun_s_shadows_switch(World::new);
+}
+
+#[test]
+fn objects_keep_drawing_while_the_sun_s_shadows_switch_on_webgl2() {
+    objects_keep_drawing_while_the_sun_s_shadows_switch(webgl2);
+}
+
+/// While the objects keep the builds that read the shadow maps, the shadows' uniform holds no
+/// cascade, so the sun lights the objects in full from the frame that turns its shadows off.
+fn the_sun_s_cascades_go_with_its_shadows<B: FrameBuilder>(world: World<B>) {
+    let mut switching = receiving_shadows(world, |_| {});
+    let world = &mut switching.world;
+    world.pipelines_built = world.frame - 1;
+    world.renderer.settings_mut().set_sun_shadow(None);
+    let commands = world.step(&mut switching.mock, false);
+    let writes = commands
+        .iter()
+        .filter(|(op, o)| {
+            *op == Op::WriteBuffer && o[1] == 0 && o[3] == sizes::SHADOW_UNIFORM_BYTES
+        })
+        .count();
+    assert_eq!(writes, 1);
+}
+
+#[test]
+fn the_sun_s_cascades_go_with_its_shadows_on_webgpu() {
+    the_sun_s_cascades_go_with_its_shadows(World::new());
+}
+
+#[test]
+fn the_sun_s_cascades_go_with_its_shadows_on_webgl2() {
+    the_sun_s_cascades_go_with_its_shadows(webgl2());
+}
+
 #[test]
 fn objects_keep_drawing_while_a_setting_switches_on_webgpu() {
     objects_keep_drawing_while_a_setting_switches(World::new);
@@ -299,8 +396,7 @@ fn objects_keep_drawing_while_a_setting_switches_on_webgl2() {
 }
 
 /// Changes a flag of every object, which the next frame draws.
-fn set_flags<B: FrameBuilder>(switching: &mut Switching<B>, mask: u32, value: u32) {
-    let world = &mut switching.world;
+fn set_flags<B: FrameBuilder>(world: &mut World<B>, mask: u32, value: u32) {
     let commands: Vec<Command> = (world.objects.iter())
         .map(|&object| Command::set_flags(object, mask, value))
         .collect();
@@ -314,7 +410,11 @@ fn busy_world<B: FrameBuilder>(world: World<B>) -> Switching<B> {
         settings.set_ssr_scale(0.0);
         settings.set_motion_blur(Some(MotionBlur::default()));
     });
-    set_flags(&mut switching, flags::CAST_SHADOWS, flags::CAST_SHADOWS);
+    set_flags(
+        &mut switching.world,
+        flags::CAST_SHADOWS,
+        flags::CAST_SHADOWS,
+    );
     switching.frame(true);
     switching.late.clear();
     switching
@@ -386,7 +486,13 @@ fn no_other_pass_needs_builds_of_its_own_for_a_switch<B: FrameBuilder>(
         (
             "shadow casters",
             |_| {},
-            |switching| set_flags(switching, flags::CAST_SHADOWS, flags::CAST_SHADOWS),
+            |switching| {
+                set_flags(
+                    &mut switching.world,
+                    flags::CAST_SHADOWS,
+                    flags::CAST_SHADOWS,
+                )
+            },
         ),
         (
             "motion",
@@ -398,8 +504,14 @@ fn no_other_pass_needs_builds_of_its_own_for_a_switch<B: FrameBuilder>(
         ),
         (
             "occluders",
-            |switching| set_flags(switching, flags::NOT_OCCLUDER, flags::NOT_OCCLUDER),
-            |switching| set_flags(switching, flags::NOT_OCCLUDER, 0),
+            |switching| {
+                set_flags(
+                    &mut switching.world,
+                    flags::NOT_OCCLUDER,
+                    flags::NOT_OCCLUDER,
+                )
+            },
+            |switching| set_flags(&mut switching.world, flags::NOT_OCCLUDER, 0),
         ),
     ];
     for (pass, before, begin) in passes {
