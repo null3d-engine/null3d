@@ -304,6 +304,13 @@ export interface StageOptions {
 	/** The factor of the air's ozone, which deepens the blue of the twilight sky. Left out, the sky's own. */
 	ozone?: number;
 	/**
+	 * The share of the sun's light that the land under the horizon gives back to the scene, from 0 to 1,
+	 * such as a high one for a scene above a sea of clouds. It holds while the sun gives the main light;
+	 * under the moon the sky takes its own share back, so a bright land does not lift the night. Left
+	 * out, the sky's own.
+	 */
+	groundAlbedo?: number;
+	/**
 	 * A factor on the exposure in some moods, such as a brighter golden hour. It moves between moods
 	 * with the light, and multiplies `exposureScale`. A mood that it leaves out takes 1.
 	 */
@@ -614,6 +621,7 @@ export function createMoods(
 					aerialPerspective: options.aerialPerspective,
 				}),
 				...(options.ozone !== undefined && { ozone: options.ozone }),
+				groundAlbedo: undefined as number | undefined,
 			},
 		},
 		backgroundOptions: { intensity: skyScale },
@@ -843,6 +851,7 @@ export function createMoods(
 		air.moonIntensity = current.moonLight;
 		air.stars = current.stars;
 		air.cloudCoverage = current.clouds;
+		air.groundAlbedo = source === 'sunPosition' ? options.groundAlbedo : undefined;
 		air.time = clouds.time;
 		// The sky keeps its own call in every frame: its clouds drift with the time.
 		if (shown.sky) {
