@@ -308,12 +308,12 @@ impl EffectPass {
             let Some((len, template)) = joins.group_at(place, effects.len()) else {
                 continue;
             };
-            if self.alone_built(place..place + len, pipelines, pipelines_built) {
-                let multisampled = self.reads_multisampled(&effects[place..place + len]);
-                pipelines.keep(
-                    &mut self.group_pipelines[place],
-                    pipeline(template, multisampled),
-                );
+            let places = place..place + len;
+            let key = pipeline(template, self.reads_multisampled(&effects[places.clone()]));
+            if self.alone_built(places, pipelines, pipelines_built) {
+                pipelines.keep(&mut self.group_pipelines[place], key);
+            } else {
+                pipelines.drop_other(&mut self.group_pipelines[place], key);
             }
         }
     }

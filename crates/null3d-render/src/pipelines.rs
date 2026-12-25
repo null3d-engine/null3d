@@ -573,13 +573,16 @@ impl PipelineCache {
     /// every frame compares no other key. A slot asks again when its key changed, or when
     /// [`PipelineCache::release`] took its pipeline.
     pub(crate) fn keep(&mut self, slot: &mut KeptPipeline, key: PipelineKey) -> u32 {
-        match *slot {
-            Some((asked, id)) if asked == key && self.keys[id as usize - 1] == key => id,
-            _ => {
-                let id = self.id(key);
-                *slot = Some((key, id));
-                id
-            }
+        self.drop_other(slot, key);
+        slot.get_or_insert_with(|| (key, self.id(key))).1
+    }
+
+    /// Empties `slot` unless it keeps the pipeline of `key` and the cache still holds that one. An
+    /// owner that cannot ask for its pipeline yet calls it, so nothing draws with one that is gone
+    /// or that belonged to another key.
+    pub(crate) fn drop_other(&self, slot: &mut KeptPipeline, key: PipelineKey) {
+        if slot.is_some_and(|(asked, id)| asked != key || self.keys[id as usize - 1] != key) {
+            *slot = None;
         }
     }
 

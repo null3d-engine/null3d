@@ -1,20 +1,34 @@
 // Adds a full-screen pass or a custom effect, takes it away, and adds it again with the same shader,
-// for the test of passes that come back. `?kind=` names the one. A material goes with each, since
-// the engine frees the shader programs that nothing draws with when a material is destroyed. After
-// each change the sketch posts what the picture shows, and waits for the page to look at it.
+// for the test of passes that come back. `?kind=` names the one: a pass, an effect, or an effect
+// after another that stays, which the engine joins with it in a group before bloom, or in its last
+// pass. A material goes with each, since the engine frees the shader programs that nothing draws
+// with when a material is destroyed. After each change the sketch posts what the picture shows, and
+// waits for the page to look at it.
 import { defineSketch } from '@null3d/engine';
 
 const KIND = new URL(import.meta.url).searchParams.get('kind');
 
 /** Times that the pass or the effect comes. */
 const ROUNDS = 3;
-/** Frames that a change draws before the page may look, so that its programs are built. */
-const FRAMES = 12;
+/** The kinds whose effect joins one that stays. */
+const JOINS = KIND === 'group' || KIND === 'fold';
+/**
+ * Frames that a change draws before the page may look, so that its programs are built. Joined
+ * effects build one after the other.
+ */
+const FRAMES = JOINS ? 60 : 12;
 
 /** Red over the top half of the pass's texture, and green over the other. */
 const paint = /* wgsl */ `
 fn effect(input: EffectInput) -> vec4f {
     return select(vec4f(0.1, 0.8, 0.2, 1.0), vec4f(0.9, 0.1, 0.1, 1.0), input.uv.y < 0.5);
+}
+`;
+
+/** The frame a little darker, for the effect that stays. */
+const dim = /* wgsl */ `
+fn effect(input: EffectInput) -> vec4f {
+    return vec4f(input.color.rgb * 0.8, input.color.a);
 }
 `;
 
@@ -32,6 +46,9 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pos
 	scene
 		.createMesh({ mesh: plane, material: materials.unlit({ color: '#c06020' }) })
 		.setPosition(-2, 0, 0);
+
+	if (JOINS) post.addEffect({ wgsl: dim });
+	if (KIND === 'group') post.set({ bloom: {} });
 
 	/** Adds the pass, on a screen of its own, or the effect. Returns what takes it away. */
 	const add = (): (() => void) => {
