@@ -27,6 +27,7 @@ import { FrameReplay, recordCounts } from './scene-renderer';
 
 /** The WebGL call timing of a benchmark page, which loads only with its switch. */
 type CallTiming = typeof import('../gpu/webgl2/call-timing');
+type ProgramTimes = InstanceType<CallTiming['ProgramTimes']>;
 
 /**
  * The renderer on the canvas's WebGL2 context `gl`: the scene's renderer for a thread that draws a
@@ -44,7 +45,9 @@ export function webgl2Renderer(
 	if (!scene || !shaders) return new WebGL2Renderer(canvas, gl, metrics);
 	return new WebGL2SceneRenderer(
 		canvas,
-		timing && options.glTiming ? timing.timeGlCalls(gl, metrics, options.glTiming) : gl,
+		timing && options.glTiming && options.glTiming !== 'programs'
+			? timing.timeGlCalls(gl, metrics, options.glTiming)
+			: gl,
 		scene.memory,
 		scene.control,
 		metrics,
@@ -53,6 +56,7 @@ export function webgl2Renderer(
 		shaders,
 		options,
 		options.gpuError,
+		timing && options.glTiming === 'programs' ? new timing.ProgramTimes() : undefined,
 	);
 }
 
@@ -94,6 +98,7 @@ class WebGL2Renderer implements Renderer {
 	}
 
 	readonly building = false;
+	readonly holding = false;
 	/** A renderer without a scene builds no pipeline of its own. */
 	readonly firstFramePipelines = 0;
 
@@ -160,7 +165,8 @@ class WebGL2SceneRenderer implements Renderer {
 	 * The device also gives the depth mode, and whether the canvas is transparent, with alpha.
 	 * `images` holds the images that texture uploads read. `shaders` are the GLSL builds that the
 	 * device loaded, which load another module when a pipeline needs it. `gpuError` hears the first
-	 * program of the scene's objects that the driver refused to link.
+	 * program of the scene's objects that the driver refused to link. `programTimes` times each
+	 * program, for ?gl-timing=programs.
 	 */
 	constructor(
 		readonly canvas: RenderCanvas,
@@ -173,6 +179,7 @@ class WebGL2SceneRenderer implements Renderer {
 		shaders: DeviceShaderSet,
 		lists: PipelineLists,
 		gpuError?: GpuErrorReport,
+		programTimes?: ProgramTimes,
 	) {
 		this.lost = contextLoss(canvas, this.release.signal);
 		this.backend = new WebGL2Backend(
@@ -188,6 +195,7 @@ class WebGL2SceneRenderer implements Renderer {
 		);
 		this.slots = new Int32Array(control);
 		this.backend.moreShaders = shaders;
+		this.backend.programTimes = programTimes;
 		const reports = new GpuReports(gpuError);
 		this.backend.refused = (pipeline, reason) =>
 			reports.hear('pipeline', refusalText(pipeline, reason));
@@ -239,6 +247,11 @@ class WebGL2SceneRenderer implements Renderer {
 			this.lostDuring(error);
 			return true;
 		}
+	}
+
+	/** True while a pipeline that the frames wait for is building, and while the context is lost. */
+	get holding(): boolean {
+		return this.backend.holding || this.gl.isContextLost();
 	}
 
 	/**

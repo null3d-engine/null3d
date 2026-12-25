@@ -4,8 +4,10 @@
 // route to that shape, so a later edit to the shots cannot quietly lose the opening view.
 import { expect, test } from 'bun:test';
 import { routePosition, routeTimeline } from '../lib/cinematic';
+import { placeText, routePlaces } from '../lib/route-poses';
 import { CAR_PERIOD, carPose, TOWARD_STREET } from './route';
 import { SHOTS } from './shots';
+import { STREET_ROOM } from './street';
 
 /** The tablet's panel, and the car's middle, in the world. */
 const TABLET = [3.6, 1.18, 10.2] as const;
@@ -76,4 +78,39 @@ test('the camera backs away in front of the car as it returns', () => {
 	// It goes that way: each pose is nearer the studio than the one before it.
 	expect(pose(25)[2]!).toBeGreaterThan(pose(23)[2]!);
 	expect(pose(27)[2]!).toBeGreaterThan(pose(25)[2]!);
+});
+
+/** The radius about the car's middle that holds it at any turn, and its height, in meters. */
+const CAR_ROOM = { radius: 2.6, height: 1.6 } as const;
+/** The studio's half width, its depth, and the half width of its opening to the street, in meters. */
+const STUDIO = { half: 11, depth: 22, open: 6 } as const;
+/** How far the camera keeps from a wall and from the floor, in meters. */
+const CLEARANCE = 0.5;
+
+test('the camera keeps off the car, the floor, the studio’s walls and the street’s lamps and buildings all the way round', () => {
+	for (const place of routePlaces(SHOTS)) {
+		const { at, x, y, z } = place;
+		const where = placeText(place);
+		expect(y, `the camera nears the floor at ${where}`).toBeGreaterThan(CLEARANCE);
+		// The car drives by the route's own clock, so it stands at one place at each time of the film.
+		const gap = Math.hypot(x, z - carPose(at).z) - CAR_ROOM.radius;
+		expect(
+			gap > CLEARANCE || y > CAR_ROOM.height + CLEARANCE,
+			`the camera meets the car at ${where}`,
+		).toBe(true);
+		if (z > -CLEARANCE) {
+			const half = z < CLEARANCE ? STUDIO.open : STUDIO.half;
+			expect(Math.abs(x), `the camera meets a wall at ${where}`).toBeLessThan(half - CLEARANCE);
+			expect(z, `the camera meets the back wall at ${where}`).toBeLessThan(
+				STUDIO.depth - CLEARANCE,
+			);
+		} else {
+			expect(Math.abs(x), `the camera meets a lamp or a building at ${where}`).toBeLessThan(
+				STREET_ROOM.half - CLEARANCE,
+			);
+			expect(z, `the camera meets the street's far wall at ${where}`).toBeGreaterThan(
+				STREET_ROOM.end + CLEARANCE,
+			);
+		}
+	}
 });

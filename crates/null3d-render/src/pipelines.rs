@@ -51,13 +51,23 @@ pub struct PipelineKey {
 
 impl PipelineKey {
     /// The key that draws the same objects once the clouds' shadows are `on`, or off, for a lit
-    /// pipeline that the objects' shadows never reach. Every other pipeline draws both ways, and
+    /// pipeline that the objects' shadows never reach, also in the skin pass, the moment layer and a
+    /// depth pass that draws with the pair's own template. Every other pipeline draws both ways, and
     /// gives none.
     pub fn clouded(self, on: bool) -> Option<Self> {
         let clouds = state_flags::CLOUD_SHADOWS_ONLY;
         if on {
-            let plain = self.permutation & permutation::RECEIVE_SHADOWS == 0;
-            (plain && crate::debug_view::shades_with_lights(self.template)).then_some(Self {
+            let apart = permutation::CASTER | permutation::MOTION | permutation::PICK;
+            let plain = self.permutation & (permutation::RECEIVE_SHADOWS | apart) == 0;
+            let lit = crate::debug_view::shades_with_lights(self.template)
+                || matches!(
+                    self.template,
+                    template::SUBSURFACE
+                        | template::SUBSURFACE_MAPS
+                        | template::MOMENT_LIT
+                        | template::MOMENT_STANDARD_MAPS
+                );
+            (plain && lit).then_some(Self {
                 permutation: self.permutation | permutation::RECEIVE_SHADOWS,
                 state: self.state | clouds,
                 ..self
@@ -68,6 +78,30 @@ impl PipelineKey {
                 state: self.state & !clouds,
                 ..self
             })
+        }
+    }
+
+    /// The key that draws the same objects with their parallax `on`, or off, for a pipeline whose
+    /// displaced material can draw both ways. Every other pipeline gives none.
+    pub fn with_parallax(self, on: bool) -> Option<Self> {
+        let parallax = permutation::PARALLAX;
+        if on {
+            let unfit = state_flags::BLEND | state_flags::LINE_LIST;
+            (self.template == template::INSTANCED_STANDARD_MAPS
+                && self.permutation & (permutation::DISPLACEMENT | parallax)
+                    == permutation::DISPLACEMENT
+                && self.state & unfit == 0
+                && permutation::buildable(self.permutation | parallax))
+            .then_some(Self {
+                permutation: self.permutation | parallax,
+                ..self
+            })
+        } else {
+            (self.template == template::INSTANCED_STANDARD_MAPS && self.permutation & parallax != 0)
+                .then_some(Self {
+                    permutation: self.permutation & !parallax,
+                    ..self
+                })
         }
     }
 
@@ -361,6 +395,13 @@ impl DrawKey {
         }
     }
 
+    /// The state of `depth`, the pair's depth key, for a pipeline that draws the depth with the pair's
+    /// own template. It keeps the mark of a pair that takes the clouds' shadows alone, as the pipeline
+    /// that shades the pair does.
+    const fn own_depth_state(self, depth: DrawKey) -> u32 {
+        depth.state | (self.state & state_flags::CLOUD_SHADOWS_ONLY)
+    }
+
     /// True for a pair that the objects' shadows fall on.
     pub const fn receives_objects(self) -> bool {
         self.permutation & permutation::RECEIVE_SHADOWS != 0
@@ -547,6 +588,9 @@ pub struct PipelineCache {
     created_in: Vec<u32>,
     /// The ids of created pipelines that the cache released, which the next list destroys.
     released: Vec<u32>,
+    /// The frame whose list created the newest render or compute pipeline that the GPU has, or none
+    /// before the first.
+    newest: Option<u32>,
 }
 
 /// The template of a released key, which no pipeline has, so no key asks for it again.
@@ -625,7 +669,7 @@ impl PipelineCache {
         let own = PipelineKey {
             color_format: format::NONE,
             permutation: shading.permutation | permutation::PREPASS,
-            state: depth.state,
+            state: key.own_depth_state(depth),
             ..shading
         };
         (self.id(own), true)
@@ -662,7 +706,8 @@ impl PipelineCache {
                 state: shading.state | state_flags::DEPTH_OR_EQUAL,
                 ..shading
             };
-            let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
+            let kept =
+                state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::CLOUD_SHADOWS_ONLY;
             let depth = PipelineKey {
                 color_format: if mask {
                     targets.mask_format
@@ -671,9 +716,9 @@ impl PipelineCache {
                 },
                 permutation: shading.permutation | permutation::PREPASS,
                 state: if mask {
-                    key.state & faces
+                    key.state & kept
                 } else {
-                    (key.state & faces) | state_flags::NO_COLOR_WRITE
+                    (key.state & kept) | state_flags::NO_COLOR_WRITE
                 },
                 ..shading
             };
@@ -703,9 +748,9 @@ impl PipelineCache {
                 color_format,
                 permutation: shading.permutation | permutation::PREPASS,
                 state: if mask {
-                    depth.state & !state_flags::NO_COLOR_WRITE
+                    key.own_depth_state(depth) & !state_flags::NO_COLOR_WRITE
                 } else {
-                    depth.state
+                    key.own_depth_state(depth)
                 },
                 ..shading
             }
@@ -751,6 +796,27 @@ impl PipelineCache {
         self.keys
             .iter()
             .any(|key| key.template != RELEASED && reads_frame_clock(key.template))
+    }
+
+    /// Notes the list of `frame` once it is recorded. Its creations of render pipelines, which
+    /// this cache records, and of compute pipelines, which passes outside it record, make it the
+    /// frame of the newest pipeline.
+    pub fn note_list(&mut self, frame: u32, list: &DrawList) {
+        if list.creates_pipeline() {
+            self.newest = Some(frame);
+        }
+    }
+
+    /// True when every render and compute pipeline that the GPU has works, by [`Self::built`]: the
+    /// list that created the newest of them came in frame `pipelines_built` or before, by
+    /// [`Self::note_list`]. A compute pipeline that still builds dispatches nothing. A frame drawn while one still
+    /// builds, or waits for its shader file, may skip that pipeline's draws, so a still view counts
+    /// no such frame (see [`crate::still`]).
+    pub fn every_built(&self, pipelines_built: u32) -> bool {
+        pipelines_built == 0
+            || self
+                .newest
+                .is_none_or(|frame| built_by(frame, pipelines_built))
     }
 
     /// True when every pipeline of `ids` draws, by [`Self::built`].
@@ -1170,6 +1236,69 @@ mod tests {
     }
 
     #[test]
+    fn every_pipeline_is_built_once_a_frame_drew_after_the_newest_one_came() {
+        let mut cache = PipelineCache::default();
+        let mut list = DrawList::with_capacity(256);
+        assert!(
+            cache.every_built(3),
+            "a cache without pipelines has none to build"
+        );
+        cache.id(lit(0).in_pass(TARGETS));
+        cache.create_new(&mut list, 5).unwrap();
+        cache.note_list(5, &list);
+        assert!(cache.every_built(0), "before the first frame, frames wait");
+        assert!(!cache.every_built(4));
+        assert!(cache.every_built(5));
+        list.clear();
+        cache.note_list(6, &list);
+        assert!(
+            cache.every_built(5),
+            "a list that creates nothing changes nothing"
+        );
+        cache.id(lit(vertex::UV0).in_pass(TARGETS));
+        cache.create_new(&mut list, 8).unwrap();
+        cache.note_list(8, &list);
+        assert!(
+            !cache.every_built(7),
+            "a frame built before the newest pipeline came may skip its draws"
+        );
+        assert!(cache.every_built(8));
+        cache.forget();
+        list.clear();
+        cache.create_new(&mut list, 11).unwrap();
+        cache.note_list(11, &list);
+        assert!(
+            !cache.every_built(10),
+            "a new device builds each pipeline again"
+        );
+        assert!(cache.every_built(11));
+    }
+
+    #[test]
+    fn a_compute_pipeline_that_a_pass_creates_counts_as_the_newest_pipeline() {
+        let mut cache = PipelineCache::default();
+        cache.id(lit(0).in_pass(TARGETS));
+        let mut list = DrawList::with_capacity(256);
+        cache.create_new(&mut list, 5).unwrap();
+        cache.note_list(5, &list);
+        // A later frame gains a pass whose compute pipeline is created outside the cache, as the
+        // light clustering's is in the frame after the first.
+        let mut later = DrawList::with_capacity(64);
+        later.push(Op::CreateComputePipeline, &[1, 2, 0]).unwrap();
+        cache.note_list(9, &later);
+        assert!(
+            !cache.every_built(8),
+            "a frame built before the compute pipeline came may skip its dispatches"
+        );
+        assert!(cache.every_built(9));
+        // Commands that another list recorded carry their creations with them.
+        let mut joined = DrawList::with_capacity(64);
+        joined.append(later.words()).unwrap();
+        cache.note_list(12, &joined);
+        assert!(!cache.every_built(11));
+    }
+
+    #[test]
     fn a_pipeline_created_in_the_last_frame_of_the_count_draws_once_the_first_frame_is_built() {
         use null3d_core::frames::{FIRST_FRAME, previous_frame};
         let last = previous_frame(FIRST_FRAME);
@@ -1264,6 +1393,76 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// A frame waits for every pipeline that it draws with once the clouds' shadows are on, and asks
+    /// for no other.
+    #[test]
+    fn the_clouds_shadows_wait_for_every_pipeline_of_a_pair() {
+        let pairs = [
+            (template::INSTANCED_LIT, 0),
+            (template::INSTANCED_STANDARD_MAPS, 0),
+            (template::INSTANCED_STANDARD_MAPS, permutation::DISPLACEMENT),
+            (template::CUSTOM_FIRST, 0),
+            (template::CUSTOM_FIRST, permutation::ALPHA_MASK),
+        ];
+        let targets = [
+            TARGETS,
+            PassTargets {
+                mask_format: format::R8_UNORM,
+                ..TARGETS
+            },
+        ];
+        for ((template, bits), targets) in pairs.into_iter().flat_map(|p| targets.map(|t| (p, t))) {
+            let pair = DrawKey { template, ..lit(0) };
+            let pair = DrawKey {
+                permutation: bits,
+                ..pair
+            };
+            let blended = DrawKey {
+                state: state_flags::BLEND_NORMAL,
+                ..pair
+            };
+            let ask = |cache: &mut PipelineCache, clouds: bool| {
+                let key = pair.shadowed(false, clouds);
+                for prepass in [Prepass::DepthTemplate, Prepass::OwnVertexShader] {
+                    cache.opaque_with(key, targets, prepass, true);
+                    cache.occluder(key, targets);
+                }
+                if let Some(skin) = crate::subsurface::skin_key(key) {
+                    cache.id(skin.in_pass(targets));
+                }
+                if let Some(motion) = crate::motion::motion_key(key, false, true) {
+                    cache.id(motion.in_pass(targets));
+                }
+                if let Some((pick, _)) = crate::pick::key_of(key, true, false) {
+                    cache.id(pick.in_pass(targets));
+                }
+                let glass = blended.shadowed(false, clouds);
+                if glass.moment_drawn() {
+                    cache.id(glass.moment().in_pass(targets));
+                    cache.id(glass.moment_colour().in_pass(targets));
+                }
+            };
+            let mut cache = PipelineCache::default();
+            ask(&mut cache, false);
+            assert!(!cache.others_built(|key| key.clouded(true), 1));
+            let asked = cache.keys().len();
+            ask(&mut cache, true);
+            assert_eq!(
+                cache.keys().len(),
+                asked,
+                "{pair:?} draws with one that it never awaited"
+            );
+            let mut drawn = PipelineCache::default();
+            ask(&mut drawn, false);
+            ask(&mut drawn, true);
+            assert_eq!(
+                drawn.keys().len(),
+                asked,
+                "{pair:?} waits for one that it never draws with"
+            );
+        }
     }
 
     #[test]

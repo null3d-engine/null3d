@@ -451,3 +451,31 @@ fn a_still_view_rests_with_gpu_occlusion_culling_and_its_check() {
     rest(&mut world, &mut device);
     holds(&mut world, &mut device, 3 * CHECK_PERIOD);
 }
+
+/// The index list textures of WebGL2 get smaller some seconds after a view stops needing their room.
+/// That changes the frame's draw list, so a view that rests must leave it for a frame that draws.
+#[test]
+fn a_view_that_rests_keeps_resting_with_large_list_textures() {
+    const ROWS: u32 = 60_000;
+    for shadows in [false, true] {
+        let (_, mut world) = worlds(Antialias::None);
+        let batch = world
+            .batches
+            .create(ROWS, false, shadows, 1, 1, 0.9)
+            .unwrap();
+        let rows = world.batches.get_mut(batch).unwrap();
+        rows.set_active_count(ROWS).unwrap();
+        if shadows {
+            world.add_sun(2);
+        }
+        let mut device = device();
+        world.aim([0.0, 0.0, 20.0], 0.0, 0.0);
+        for _ in 0..4 {
+            step(&mut world, &mut device);
+        }
+        world.aim([0.0, 0.0, 20.0], std::f32::consts::PI, 0.0);
+        rest(&mut world, &mut device);
+        // Many times as long as a view remembers its longest list.
+        holds(&mut world, &mut device, 1200);
+    }
+}

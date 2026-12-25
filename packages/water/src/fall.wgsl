@@ -7,7 +7,7 @@
 // crossed, so each clump rides down at the water's own speed and stretches as the water speeds up.
 // The animation needs the time alone, so the CPU does nothing in a frame. The scene's light lights
 // the column, and its depth softens the column near a wall.
-#import null3d::noise::{value2}
+#import null3d::noise::{lattice, to_unit, value2}
 
 struct Uniforms {
     // The glassy water's own color at the lip, a linear color.
@@ -170,19 +170,58 @@ fn clumps(lip: f32, crossed: f32, pixel: vec2f, t: f32, seed: f32) -> f32 {
     return clamp(0.5 + mixed / sqrt(wa * wa + wb * wb + wc * wc), 0.0, 1.0);
 }
 
+/// The cells of the falling water's drops: to the meter across the lip, and to the second along.
+const DROPS: vec2f = vec2f(26.0, 22.0);
+/// The share of a cell that its drop covers on average.
+const DROPS_COVER: f32 = 0.056;
+
 /// How a stone on the lip parts the water at a place across it and a depth below it, in meters: the
-/// notch that it leaves, which closes further down, and the white water down the notch's sides.
-fn parting(place: f32, fallen: f32, torn: f32, stone: vec2f) -> vec2f {
+/// notch that it leaves, the white water down the notch's sides, and how close the notch's edge is,
+/// which tells where drops come off it: a hand's width at the top, and further in lower down.
+/// `reach` tells from 0 to 1 how far down the thread at this place starts, so the notch ends in a
+/// ragged fringe and not in a point.
+fn parting(place: f32, fallen: f32, before: f32, reach: f32, stone: vec2f) -> vec3f {
     if stone.y <= 0.0 {
-        return vec2f(0.0);
+        return vec3f(0.0);
     }
     // Each notch closes at a depth of its own: here and there a long one between short ones.
     let long = pow(0.5 + 0.5 * sin(stone.x * 1.9 + 0.22), 3.0);
-    let open = 0.75 - fallen / (mix(1.6, 3.8, long) * stone.y) + (torn - 0.5) * 0.35;
+    let depth = mix(1.2, 2.9, long) * mix(0.45, 1.35, reach) * stone.y;
+    let left = 1.0 - fallen / depth;
     let away = abs(place - stone.x) / stone.y;
-    let notch = 1.0 - smoothstep(open - 0.2, open + 0.15, away);
-    let side = (1.0 - smoothstep(open + 0.1, open + 0.6, away)) * smoothstep(-0.5, 0.2, open);
-    return vec2f(notch, side);
+    let open = 0.8 * sqrt(max(left, 0.0)) + (reach - 0.5) * 0.3;
+    // Over the edge of the bed the sheet stays whole: it only thins beside the stone, and it opens in
+    // the stone's narrow lee. The full notch opens as the water falls clear of the rock.
+    let clear_of = smoothstep(0.12, 0.7, fallen + (reach - 0.5) * 0.2);
+    let wide = (1.0 - smoothstep(open - 0.12, open + 0.08, away)) * smoothstep(-0.02, 0.12, left);
+    let lee = 1.0 - smoothstep(0.15, 0.35, away);
+    let notch = wide * max(mix(0.18, 1.0, clear_of), 0.9 * lee);
+    let side = (1.0 - smoothstep(open + 0.1, open + 0.65, away)) * smoothstep(-0.9, 0.1, left);
+    let near = 1.0 - smoothstep(0.0, mix(0.2, 0.7, smoothstep(0.0, 1.5, fallen)), open - away);
+    // The water closes round the stone's upstream side, `before` meters ahead of the lip.
+    let past = 1.0 - smoothstep(0.4, 1.4, before / stone.y);
+    return vec3f(notch, side, near * notch) * past;
+}
+
+/// Separate drops that fall `t` seconds after the lip, as the share of a pixel that they cover: a
+/// drop in some of the `DROPS` cells, as many as `share` tells from 0 to 1. Each column of cells has
+/// a start and a speed of its own, so the drops form no rows. The cells count seconds, so the drops
+/// draw apart and grow longer as they fall faster. Their sizes and their strengths differ widely.
+/// Where a pixel covers most of a drop, they give way to the faint veil that they make together.
+fn drops(lip: f32, crossed: f32, t: f32, pixel: vec2f, share: f32) -> f32 {
+    let column = lattice(vec3i(i32(floor(lip * DROPS.x)), 0, 29));
+    let late = to_unit(column.x);
+    let slow = 0.3 * to_unit(column.y);
+    let p = vec2f(lip * DROPS.x, (crossed - slow * t) * DROPS.y + late * 9.0);
+    let cell = floor(p);
+    let seed = lattice(vec3i(vec2i(cell), 23));
+    let size = to_unit(seed.x);
+    let middle = 0.5 + (vec2f(to_unit(seed.y), to_unit(seed.z)) - 0.5) * 0.5;
+    let off = (p - cell - middle) / (mix(0.09, 0.3, size * size) * vec2f(1.0, 1.5));
+    let held = step(to_unit(lattice(vec3i(vec2i(cell), 31)).x), share);
+    let one = held * (1.0 - smoothstep(0.0, 1.0, dot(off, off))) * mix(0.3, 1.0, size);
+    let resolved = 1.0 - smoothstep(0.14, 0.34, max(pixel.x * DROPS.x, pixel.y * DROPS.y));
+    return mix(DROPS_COVER * share, one, resolved);
 }
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -250,15 +289,6 @@ fn surface(input: SurfaceInput) -> Surface {
     // The froth sinks as the water draws thin and fast over the brink, so the turn itself is clear.
     let turned = smoothstep(-0.45 * material.apron, -0.05 * material.apron, t);
     var foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, mix(0.4, 0.12, material.gather), turned) * (1.0 - white));
-    // Stones on the lip part the water: each leaves a notch with white water down its sides.
-    let parted = max(
-        max(parting(input.uv.x, fallen, froth, material.stonesA.xy), parting(input.uv.x, fallen, froth, material.stonesA.zw)),
-        max(parting(input.uv.x, fallen, froth, material.stonesB.xy), parting(input.uv.x, fallen, froth, material.stonesB.zw)),
-    );
-    foam = max(foam, 0.85 * parted.y);
-    // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
-    // white reads as streaked rather than mottled.
-    let streaked = streak_layer(lip * 1.6, crossed, pixel * vec2f(1.6, 1.0), vec2f(5.0, 1.4), 3.3);
     // Broken sheets of water run down the fall, a hand or two wide and a meter or more long, with a
     // few finer strands between them. The clumps of froth tear them and wander across them, so they
     // read as falling water rather than as combed threads.
@@ -266,8 +296,28 @@ fn surface(input: SurfaceInput) -> Surface {
     let thick = streak_layer(lip + drift, crossed, pixel, vec2f(7.0, 1.8), 4.1);
     let thin = streak_layer(lip + drift, crossed, pixel, vec2f(17.0, 3.6), 5.3);
     let hair = streak_layer(lip + drift, crossed, pixel, vec2f(43.0, 7.0), 6.7);
+    // The finest threads part the water where it is thin: in its first meter, and beside a stone.
+    let threads = 0.5 + 1.5 * (0.55 * thin + 0.45 * hair - 0.5);
+    let gaps = 1.0 - smoothstep(0.3, 0.52, threads);
+    // The apron before the lip keeps its soft froth: the threads start where the water turns down.
+    let over = smoothstep(0.0, 0.12, fallen);
+    let first = over * (1.0 - smoothstep(0.5, 1.8, fallen));
+    // Stones on the lip part the water: each leaves a notch with white threads down its sides.
+    let reach = streak_layer(lip, crossed, pixel, vec2f(15.0, 0.9), 9.7);
+    let before = max(-t, 0.0) * material.speed;
+    let parted = max(
+        max(parting(input.uv.x, fallen, before, reach, material.stonesA.xy), parting(input.uv.x, fallen, before, reach, material.stonesA.zw)),
+        max(parting(input.uv.x, fallen, before, reach, material.stonesB.xy), parting(input.uv.x, fallen, before, reach, material.stonesB.zw)),
+    );
+    foam = max(foam, parted.y * mix(0.6 * smoothstep(0.2, 0.9, froth), 0.95 * smoothstep(0.35, 0.65, threads), over));
+    // Drops are clear water: they take the light of their place, and only a part of the froth's white.
+    foam = mix(foam, 0.45, parted.x);
+    foam = max(foam, 0.7 * first * smoothstep(0.56, 0.78, threads));
+    // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
+    // white reads as streaked rather than mottled.
+    let streaked = streak_layer(lip * 1.6, crossed, pixel * vec2f(1.6, 1.0), vec2f(5.0, 1.4), 3.3);
     let strands = clamp(0.5 + 1.4 * (0.42 * thick + 0.34 * thin + 0.24 * hair - 0.5) + 0.5 * (froth - 0.5) + 0.3 * (fine - 0.5), 0.0, 1.0);
-    let body = clamp(rope * mix(0.7, 1.16, froth) * mix(0.92, 1.08, streaked) * mix(0.76, 1.14, strands), 0.0, 1.0);
+    let body = clamp(rope * mix(0.7, 1.16, froth) * mix(0.92, 1.08, streaked) * mix(mix(0.76, 0.5, first), 1.14, strands), 0.0, 1.0);
     s.baseColor = mix(material.glass, white_color * mix(0.25, 1.15, body), foam);
     s.roughness = mix(0.06, s.roughness, foam);
     s.diffuseTransmission = s.diffuseTransmission * white;
@@ -289,9 +339,17 @@ fn surface(input: SurfaceInput) -> Surface {
     // Between the strands the sheet is thin, and the wall behind it shows.
     // The glassy water before the turn is a thin film over the river, so only its froth shows there;
     // it gains body as it bends down.
-    let glassy = max(mix(mix(0.3, 0.12, material.gather), mix(0.9, 0.72, material.gather), smoothstep(0.02, 0.35, fallen)), foam);
+    // Threads of it turn dark at different places before the brink, so the brink draws no line.
+    let bends = 0.6 * smoothstep(-0.7, -0.05, t / material.apron + (reach - 0.5) * 0.5) + 0.4 * smoothstep(0.0, 0.35, fallen);
+    let glassy = max(mix(mix(0.3, 0.12, material.gather), mix(0.9, 0.72, material.gather), bends), foam);
     var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
-    alpha *= 1.0 - parted.x;
+    // Dark gaps show between the threads down a notch's sides. In the notch, drops that the threads
+    // have shed ride down with the water.
+    alpha *= 1.0 - 0.9 * parted.y * gaps * smoothstep(0.2, 0.7, fallen);
+    // They come off the notch's edges in loose groups, so most of the notch shows only the rock.
+    let group = smoothstep(0.45, 0.8, streak_layer(lip, crossed, pixel, vec2f(4.0, 2.4), 11.3));
+    let shed = parted.z * group * smoothstep(0.05, 0.5, fallen);
+    alpha = mix(alpha, drops(lip, crossed, t, pixel, shed), parted.x);
     // The pattern's two ends meet at the back's middle, where the sheet thins to nothing.
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
     // A sheet holds together for longer than a stream.

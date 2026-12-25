@@ -186,14 +186,24 @@ const SUN_GLOW_HEIGHT: f32 = 0.04;
 const MOON_GLOW_HEIGHT: f32 = 0.12;
 
 /// The sun's heights, as sines, over which the horizon's glow takes over the sky's upward light.
-const DUSK_GLOW_FROM: f32 = -0.12;
-const DUSK_GLOW_TO: f32 = -0.03;
+/// The change ends as the sun's own light leaves the clouds, so a cloud only darkens after sunset.
+const DUSK_GLOW_FROM: f32 = -0.03;
+const DUSK_GLOW_TO: f32 = 0.03;
 
 /// The shares of the upward light and the horizon's glow in a cloud's sky light after sunset.
 const GLOW_UP: f32 = 0.35;
 const GLOW_ACROSS: f32 = 0.5;
 
-/// The sky's light on a cloud's upper side, from the light straight up `zenith`.
+/// The sun's heights, as sines, over which the clouds lose the glow of its side of the horizon: the
+/// earth's shadow has risen over them by the first, while that band still shows on the horizon.
+const SUN_GLOW_GONE: f32 = -0.105;
+const SUN_GLOW_FULL: f32 = -0.01;
+
+/// The share of the glow of the sun's side that reaches a cloud's far side.
+const GLOW_FAR_SIDE: f32 = 0.25;
+
+/// The sky's light on a cloud, from the light straight up `zenith`: in the first column the light on
+/// its upper side, and in the second the glow that reaches it along the horizon from the sun's side.
 ///
 /// While the sun stands high, the sky above the clouds is the light that reaches them. As the sun
 /// sinks to the horizon and beyond, the glow that remains lies along the horizon, on the side of
@@ -201,12 +211,17 @@ const GLOW_ACROSS: f32 = 0.5;
 /// that glow, so the sea keeps its color after sunset and stands in the moon's light at night,
 /// where a single upward read would leave it black. The two horizon reads cost little beside the
 /// march.
-fn cloud_sky_light(zenith: vec3f) -> vec3f {
+fn cloud_sky_light(zenith: vec3f) -> mat2x3f {
     let sun_across = normalize(vec3f(values.sun.x, SUN_GLOW_HEIGHT, values.sun.z));
     let moon_across = normalize(vec3f(values.moon.x, MOON_GLOW_HEIGHT, values.moon.z));
-    let horizon = max(sky_view(sun_across), sky_view(moon_across));
+    let moon_side = sky_view(moon_across);
+    let sun_side = max(sky_view(sun_across) - moon_side, vec3f(0.0));
     let low = 1.0 - smoothstep(DUSK_GLOW_FROM, DUSK_GLOW_TO, values.sun.y);
-    return mix(zenith, zenith * GLOW_UP + horizon * GLOW_ACROSS, low);
+    let sunset = low * smoothstep(SUN_GLOW_GONE, SUN_GLOW_FULL, values.sun.y);
+    return mat2x3f(
+        mix(zenith, zenith * GLOW_UP + moon_side * GLOW_ACROSS, low),
+        sun_side * (GLOW_ACROSS * sunset),
+    );
 }
 
 /// The light of a light of `light` above the air, toward the unit direction `toward`, at a point
@@ -609,7 +624,9 @@ fn haze_over(d: vec3f, t: f32, camera_height: f32, cloud_height: f32) -> vec4f {
 /// The light that a cloud scatters toward the camera at `t` kilometres along the view, where its
 /// extinction per kilometre is `extinction`, it sits `body_up` up its body, and it keeps `ao` of
 /// the open light: direct sunlight and moonlight, scattered once through the cloud and many times,
-/// and the sky's light above and below. A crease keeps less of both.
+/// and the sky's light above and below. `open` holds the sky's light as `cloud_sky_light` gives it.
+/// The glow of a sunset comes through the cloud from the sun's side, so the far side stays darker.
+/// A crease keeps less of each.
 fn cloud_light(
     d: vec3f,
     camera: vec3f,
@@ -625,7 +642,7 @@ fn cloud_light(
     moon: vec3f,
     sun_phase: f32,
     moon_phase: f32,
-    zenith: vec3f,
+    open: mat2x3f,
     under: vec3f,
 ) -> vec3f {
     let p = camera + d * t;
@@ -640,12 +657,14 @@ fn cloud_light(
     // many times leaves the thin edge that faces the light.
     let once = exp(-depth);
     let powder = 1.0 - exp(-extinction * 0.06);
-    let many = exp(-depth * 0.25) * powder * (MANY_SCATTERING / (4.0 * PI));
+    let deep = exp(-depth * 0.25);
+    let many = deep * powder * (MANY_SCATTERING / (4.0 * PI));
     let sun_shade = mix(AO_SUN_FLOOR, 1.0, ao) * mix(1.0, crest * face, fade);
     let sky_shade = mix(AO_SKY_FLOOR, 1.0, ao) * mix(1.0, crest, fade);
     let direct =
         (sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once)) * sun_shade;
-    let sky = (zenith * mix(SKY_BASE, SKY_TOP, body_up) + under * SKY_BELOW) * sky_shade;
+    let sky = (open[0] * mix(SKY_BASE, SKY_TOP, body_up) + open[1] * mix(GLOW_FAR_SIDE, SKY_TOP, deep)
+        + under * SKY_BELOW) * sky_shade;
     return direct + sky;
 }
 
@@ -758,7 +777,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     let moon = values.moon.xyz;
     let sun_phase = cloud_phase(dot(d, sun));
     let moon_phase = cloud_phase(dot(d, moon)) + MANY_SCATTERING / (4.0 * PI);
-    let zenith = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
+    let open = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let under = sky_view(vec3f(0.0, -1.0, 0.0));
     // Where a body's density ramp starts and ends, from the cloud style.
     let band = edge_ramp(clamp(values.cloud_place.z, 0.0, 1.0));
@@ -900,7 +919,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    zenith,
+                    open,
                     under,
                 );
                 if (surface_solid > 0.0) {
@@ -998,7 +1017,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    zenith,
+                    open,
                     under,
                 );
                 cloud_slab(
@@ -1031,7 +1050,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    zenith,
+                    open,
                     under,
                 );
                 let alpha = SURFACE_ALPHA * surface_solid;
@@ -1077,7 +1096,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    zenith,
+                    open,
                     under,
                 );
                 cloud_slab(
@@ -1152,7 +1171,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    zenith,
+                    open,
                     under,
                 );
                 cloud_slab(
@@ -1200,7 +1219,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    zenith,
+                    open,
                     under,
                 ),
                 &scattered,
@@ -1240,7 +1259,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
     let seed = u32(values.layered.w) * 4u;
     let sun_phase = cloud_phase(dot(d, values.sun.xyz));
     let moon_phase = cloud_phase(dot(d, values.moon.xyz));
-    let zenith = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
+    let open = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let many = MANY_SCATTERING / (4.0 * PI);
     var front = vec4f(0.0);
     var back = vec4f(0.0);
@@ -1267,7 +1286,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
         let even = select(0.6 / (4.0 * PI), many * shade, body);
         let lit = sun * (sun_phase * through + even)
             + moon * (moon_phase * through + even)
-            + zenith * select(SKY_TOP, mix(SKY_BASE, SKY_TOP, shade), body);
+            + (open[0] + open[1]) * select(SKY_TOP, mix(SKY_BASE, SKY_TOP, shade), body);
         let haze = haze_over(d, plane.x, height, (heights.x + heights.y) * 0.5);
         let color = vec4f(lit * haze.a + haze.rgb, 1.0) * opacity;
         if marched > 0.0 && plane.x < marched {

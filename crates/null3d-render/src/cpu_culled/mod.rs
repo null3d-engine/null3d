@@ -1897,11 +1897,11 @@ impl CpuCulledRenderer {
         Ok(())
     }
 
-    /// Makes the data textures, and each view's, each shadow cascade's and each shadow tile's index
-    /// list textures and draw records, big enough for their layouts, with room to grow. Binds each
-    /// view's textures again when one is new: every view after a new layout, else only the new
-    /// ones, from `first_new` for the views, the cascades and the tiles in turn. Returns true when
-    /// the resident texture is new, so it needs every row again.
+    /// Makes the data textures and each view's draw records big enough for their layouts, and each
+    /// view's index list textures big enough for the frame's list, with room to grow. Binds a
+    /// view's textures again when one is new, and those of the new views, from `first_new` for
+    /// each kind of view in turn. Returns true when the resident texture is new, so it needs every
+    /// row again.
     fn size_resources(
         &mut self,
         list: &mut DrawList,
@@ -1910,6 +1910,7 @@ impl CpuCulledRenderer {
         rebuilt: bool,
     ) -> Result<bool, RecordError> {
         let limit = self.config.max_texture_size;
+        let [seconds, _] = self.settings.clock_seconds();
         let remade = if rebuilt {
             let mut remade = self.textures.size(list, &self.layout, limit)?;
             let meshes = self.settings.meshes();
@@ -1977,12 +1978,13 @@ impl CpuCulledRenderer {
                 first_new_tone,
             ),
         ] {
-            let first = if rebuilt { 0 } else { first_new };
-            for k in first..count {
+            for k in 0..count {
                 let view = culling.view(k);
-                let listed = culling.size(list, view, layout, limit)?;
+                let listed = culling.size(list, view, input.frame, seconds, limit)?;
                 let new_view = k >= first_new;
-                draws.size(list, view, layout, skins, remade.any || listed || new_view)?;
+                if rebuilt || listed || new_view {
+                    draws.size(list, view, layout, skins, remade.any || listed || new_view)?;
+                }
             }
         }
         Ok(remade.resident)
@@ -2218,10 +2220,11 @@ impl CpuCulledRenderer {
         let redraws = self.redraws_built && skipped != 0;
         self.graph
             .set_decals(!self.decal_layout.is_empty(), redraws);
-        let materials_read_depth = self.settings.materials().any_reads_scene_depth();
+        // The copy draws for the blended objects drawn whose material reads it; every live
+        // material that reads it takes the groups, whose blank texel an earlier draw binds.
         self.graph.set_soft_particles(
-            self.settings.particles().wants_depth() || materials_read_depth,
-            materials_read_depth,
+            self.settings.particles().wants_depth() || self.sorted.reads_scene_depth(),
+            self.settings.materials().any_reads_scene_depth(),
         );
         // The render scale's range, and the scale that the frame asks for, decide which of the final
         // pass's pipelines the frame asks for.
@@ -2577,25 +2580,15 @@ impl CpuCulledRenderer {
             ),
         )?;
         self.settings.particles_mut().clear_marks();
-        let new_views = first_new < views
-            || first_new_cascade < cascades
-            || first_new_tile < tiles
-            || first_new_outline < outlines
-            || first_new_skin < skin_views
-            || first_new_tone < tones;
-        let new_texture = if rebuilt || new_views {
-            let first_new = [
-                first_new,
-                first_new_cascade,
-                first_new_tile,
-                first_new_outline,
-                first_new_skin,
-                first_new_tone,
-            ];
-            self.size_resources(list, input, first_new, rebuilt)?
-        } else {
-            false
-        };
+        let first_new = [
+            first_new,
+            first_new_cascade,
+            first_new_tile,
+            first_new_outline,
+            first_new_skin,
+            first_new_tone,
+        ];
+        let new_texture = self.size_resources(list, input, first_new, rebuilt)?;
         self.upload_resident(list, input, rebuilt || new_texture)?;
         let motion_on =
             motion && self.layouts_moving && self.graph.motion_draws() && motion_frame.is_some();
@@ -3307,6 +3300,10 @@ impl FrameBuilder for CpuCulledRenderer {
         for layout in [&self.layout, &self.outlined, &self.scattering, &self.tone] {
             layout.account(&mut layouts);
         }
+        for culling in self.cullings() {
+            culling.account(&mut layouts);
+        }
+        layouts.add(self.cull_space.memory_use());
         register.add(null3d_core::memory::area::LAYOUTS, layouts);
         let mut casters = null3d_core::memory::MemoryUse::default();
         self.casters.account(&mut casters);
@@ -3321,6 +3318,10 @@ impl FrameBuilder for CpuCulledRenderer {
         );
         register.add(null3d_core::memory::area::CELLS, self.cells.memory_use());
         self.lists.account(register);
+    }
+
+    fn scene_samples_leave_tiles(&self) -> bool {
+        self.graph.scene_samples_leave_tiles()
     }
 
     fn settings(&self) -> &SceneSettings {
@@ -3478,6 +3479,9 @@ impl FrameBuilder for CpuCulledRenderer {
         let clouds_switched = self
             .settings
             .update_cloud_shading(&mut self.pipelines, input.pipelines_built);
+        let parallax_switched = self
+            .settings
+            .update_parallax(&mut self.pipelines, input.pipelines_built);
         let wanted = LayoutWanted {
             outlines,
             scatters,
@@ -3486,6 +3490,7 @@ impl FrameBuilder for CpuCulledRenderer {
         };
         if particles_changed
             || clouds_switched
+            || parallax_switched
             || input.structure_changed
             || !self.layout.built
             || area_switched
@@ -3723,6 +3728,7 @@ impl FrameBuilder for CpuCulledRenderer {
         } else {
             forecast
         };
+        self.pipelines.note_list(input.frame, &list);
         let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
         self.lists.restore(
             input.frame,

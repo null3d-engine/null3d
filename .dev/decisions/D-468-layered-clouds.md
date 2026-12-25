@@ -181,7 +181,12 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   camera's place and height over a round planet, through the shell that holds the volumetric layers.
   Each point takes the sun's light through the air at its own height, so the earth's shadow climbs
   the towers after sunset. Two lobes of scattering, the light scattered many times, and the sky's
-  light from above and below light each point. The march holds every pixel's start still, so no
+  light from above and below light each point. With the sun near the horizon, a cloud takes the
+  glow along the horizon in place of the light straight up. That change ends with the sun 1.7
+  degrees down, as the sun's own light leaves the clouds. A later change makes the clouds go dark
+  and then turn red a second time. The glow of the sun's side comes through the cloud from there, so
+  the far side stays darker. It fades from sunset until the sun is 6 degrees down, when the earth's
+  shadow has risen over the clouds. The march holds every pixel's start still, so no
   frame-to-frame pattern shows, and it places each soft edge where the field puts it: a refined
   crossing of the density's ramp, then short lit steps across the edge. A step that stays
   translucent is subdivided, so a ray that grazes a surface does not band.

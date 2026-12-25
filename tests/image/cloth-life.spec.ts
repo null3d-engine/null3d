@@ -5,6 +5,7 @@
 // for the solver draw no triangle.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 interface Ride {
 	solved: number;
@@ -69,7 +70,7 @@ for (const [path, isolated] of [
 		test.setTimeout(120_000);
 		// A page without the isolation headers has no shared memory.
 		if (!isolated)
-			await page.route('**/*', async (route) => {
+			await routeUntilEnded(page, '**/*', async (route) => {
 				const response = await route.fetch();
 				const headers = { ...response.headers() };
 				delete headers['cross-origin-opener-policy'];
@@ -79,7 +80,7 @@ for (const [path, isolated] of [
 		await page.goto(`cloth-life.html?${path}`);
 		const result = await pageResult<LifeResult>(page, 110_000);
 		// The page may still ask for a file when the test ends.
-		await page.unrouteAll({ behavior: 'ignoreErrors' });
+		endRoutes(page);
 		expect(result.error).toBeUndefined();
 		expect(result.shared).toBe(isolated);
 		const { steady, ride, churn } = result;

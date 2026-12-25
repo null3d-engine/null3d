@@ -92,12 +92,12 @@ export default defineSketch(async (ctx) => {
 				const nx = (x + 0.5) / CELL - 0.5;
 				const ny = (y + 0.5) / CELL - 0.5;
 				const r = Math.hypot(nx, ny) * 2;
-				if (r >= 0.9) continue;
 				const nz = Math.sqrt(Math.max(0, 1 - r * r));
 				normal[0] = nx;
 				normal[1] = ny;
 				normal[2] = nz;
-				encodeImpostorSurface(normal, 1 - nz, 1, texel);
+				// The alpha is one half on the disc's edge and rises toward its middle.
+				encodeImpostorSurface(normal, 1 - nz, 0.5 + (0.9 - r) * 2, texel);
 				const at = ((bottom + y) * width + left + x) * 4;
 				surfaceData[at] = texel[0] as number;
 				surfaceData[at + 1] = texel[1] as number;
