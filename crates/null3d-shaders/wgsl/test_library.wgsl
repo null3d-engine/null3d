@@ -451,7 +451,7 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         }
 #endif
 #ifdef LIGHTING
-        case 149u: { return scalar(null3d::lighting::crack_light(f[0].x, f[0].y)); }
+        case 149u: { return scalar(null3d::lighting::crack_light(f[0].x)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.

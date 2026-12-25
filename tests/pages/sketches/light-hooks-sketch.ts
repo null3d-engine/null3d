@@ -9,7 +9,8 @@
 // material: `plain` names no hook, `same` names the sky's normal and leaves it at the mesh's
 // normal, `up` turns the sky's normal straight up, and `diffuse-up` turns the diffuse normal up
 // instead, which bends the sun as well. `open` names the occlusion and leaves it at 1, `cracked`
-// halves it, and `cracked-shape` halves it as the shade of a shape that shadows see. `map` is a
+// halves it, `dipped` takes a fifth off, and `cracked-shape` halves it as the shade of a shape
+// that shadows see. `map` is a
 // standard material whose occlusion map holds one half, and `map-white` one whose map is white.
 //
 // ?hook=occlusion draws ambient occlusion's scene (bench/scenes/ao.ts), lit by ambient light
@@ -78,6 +79,13 @@ fn surface(input: SurfaceInput) -> Surface {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.occlusion = 0.5;
+    return s;
+}
+`,
+	dipped: /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.occlusion = 0.8;
     return s;
 }
 `,

@@ -23,6 +23,9 @@ type Pixels = Uint8Array;
 /** The fewest pixels that a hook that acts must move: far more than an edge's rounding. */
 const ACTS = 500;
 
+/** The least and the most brightness, as shares, that a crack of half openness keeps in the sun. */
+const CRACK_KEEPS = [0.5, 0.9] as const;
+
 /** Draws one picture of the sketch with `query`, as its pixels in order. */
 async function draw(page: Page, tier: Tier, query: string): Promise<Pixels> {
 	const [run] = imageRuns([
@@ -126,9 +129,11 @@ for (const tier of TIERS) {
 		// A surface with no gap draws the plain picture, from its own occlusion and from a white map.
 		const open = differing(plain, await sun('open'));
 		expect(open, `${open} pixels differ with an occlusion of 1`).toBe(0);
+		// A shallow dip sees the whole sun, so it draws the plain picture too.
+		const dipped = differing(plain, await sun('dipped'));
+		expect(dipped, `${dipped} pixels differ in a shallow dip`).toBe(0);
 		// The sun is the scene's only light, so all of the change is in direct light. The shade holds
-		// everywhere. It is deepest where the light comes in at a slant, and it fades again where the
-		// light runs almost along the surface, so flat tops keep a low sun's light.
+		// everywhere, by the same share at each height of the sun, and some light bounces in.
 		const cracked = await sun('cracked');
 		const shade = brightening(plain, cracked);
 		expect(shade.darker, `${shade.darker} pixels darken in the sun`).toBeGreaterThan(ACTS);
@@ -136,8 +141,10 @@ for (const tier of TIERS) {
 		const facing = kept(plain, cracked, 0.9, 1);
 		const slanted = kept(plain, cracked, 0.6, 0.8);
 		const low = kept(plain, cracked, 0.12, 0.35);
-		expect(facing, 'light from above reaches into a crack').toBeGreaterThan(slanted + 0.1);
-		expect(low, 'a low light reaches the tops around a crack').toBeGreaterThan(slanted + 0.05);
+		for (const [height, share] of Object.entries({ facing, slanted, low })) {
+			expect(share, `a crack keeps some of a ${height} light`).toBeGreaterThan(CRACK_KEEPS[0]);
+			expect(share, `a crack loses some of a ${height} light`).toBeLessThan(CRACK_KEEPS[1]);
+		}
 		// The shadows hold the shade of the shapes that they see, so their occlusion adds none.
 		const shape = differing(plain, await sun('cracked-shape'));
 		expect(shape, `${shape} pixels differ with the occlusion of a shape`).toBe(0);
