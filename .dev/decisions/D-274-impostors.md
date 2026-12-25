@@ -324,24 +324,14 @@ that darkens itself.
 17. The atlases store each normal in its own picture's frame, as three separate parts: across it and
     up it in the surface atlas, and toward the viewer in the color atlas's alpha. Each part is
     linear, so a filtered read or a smaller mip level gives the true mean of the normals that it
-    covers. The mean is shorter the more they differ, and the shader reads the leaves' spread from
-    its length. The bake keeps that length from a texel's own samples too. The shader knows each
+    covers. The mean is shorter the more they differ, and the shader dims the
+    sun by its length. The bake keeps that length from a texel's own samples too. The shader knows each
     cell's direction, so it turns the normal back into the object's frame with no more reads, and
     decision 2 holds from there on.
 
-    The light of the mean normal is not the mean light of the leaves. With the sun ahead of the
-    viewer, the mean of a crown's normals points away from it, and the few leaves that catch it
-    count for nothing. So the shader takes the leaves' normals as spread evenly about their mean,
-    and gives the sun's diffuse light a normal that takes the mean light of them all. The sky's
-    light, the lamps and the gloss keep the mean normal. A calculation with the Island's atlases
-    gives the sunlight of a level against the light of the full atlas:
-
-    | Sun, level | Olive | Stone pine | Holm oak | Cypress |
-    |---|---|---|---|---|
-    | 30 degrees off straight ahead, 32 pixels a cell, mean normal alone | 0.65 | 0.65 | 0.73 | 0.51 |
-    | The same with the spread | 1.09 | 1.06 | 1.10 | 1.19 |
-    | Behind the viewer, mean normal alone | 1.10 | 1.08 | 1.05 | 1.05 |
-    | The same with the spread | 0.97 | 0.96 | 0.98 | 1.00 |
+    Leaves that face apart take less of the sun together than one flat surface does. So the sun's
+    diffuse light takes a normal that leans away from the sun until its light is that of the mean.
+    The sky's light, the lamps and the gloss keep the mean's direction.
 
 18. The bake matches the card's cover to the object's, and each plant sets its own number of views.
     Two things made a crown of loose leaves too full. A blended distance keeps a leaf that only one

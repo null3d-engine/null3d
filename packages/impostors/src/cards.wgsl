@@ -422,26 +422,17 @@ fn clearOfOwnCast(at: vec3f, radius: f32) -> vec3f {
     return toSun * clamp(radius * CAST_CLEARANCE - dot(at - middle, toSun), 0.0, radius);
 }
 
-/// How sharply the smooth curve in `sunlitNormal` turns from no light to full light, for a spread of
-/// one. It gives the mean of a normal distribution's positive part at its middle.
-const SPREAD_TURN: f32 = 1.737;
-
-/// The unit normal that takes from the sun the mean light of all the leaves that a point covers.
+/// The unit normal that takes the sun's light as the mean of all the leaves that a point covers does.
 /// `mean` is their mean normal, which is shorter the more the leaves differ, and `normal` is its unit
-/// direction. Some leaves of a point that faces away from the sun still catch it, and some of a
-/// point that faces the sun do not, so the light of the mean normal alone is too dark against the
-/// sun and too bright with it.
+/// direction. Leaves that face apart take less of the sun together than one flat surface, so the
+/// normal leans away from the sun until its light is that of the mean.
 fn sunlitNormal(mean: vec3f, normal: vec3f) -> vec3f {
     let toSun = -engine_frame.sun_direction.xyz;
-    let toward = dot(mean, toSun);
-    // The leaves' spread along the sun's ray, one axis of the three that the lost length spreads over.
-    let spread = sqrt(max((1.0 - dot(mean, mean)) / 3.0, 1e-6)) / SPREAD_TURN;
-    let light = min(max(toward, 0.0) + spread * log(1.0 + exp(-abs(toward) / spread)), 1.0);
-    // The normal turns toward the sun or away from it, in the plane that holds both.
+    let light = clamp(dot(mean, toSun), 0.0, 1.0);
     let across = normal - toSun * dot(normal, toSun);
     let reach = length(across);
     let turned = toSun * light + across * (sqrt(1.0 - light * light) / max(reach, 1e-4));
-    return select(normal, normalize(turned), reach > 1e-4 && dot(toSun, toSun) > 0.5);
+    return select(normal, normalize(turned), light > 0.0 && reach > 1e-4);
 }
 
 fn surface(input: SurfaceInput) -> Surface {

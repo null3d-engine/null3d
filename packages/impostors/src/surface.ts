@@ -4,7 +4,7 @@
 // from the view's outline. The color atlas's alpha holds the normal's part toward the viewer.
 // The material lights the card with the normal, so the bake stores the surface instead of shading
 // it. The three parts stay apart so that a smaller level of the atlas holds their mean: its length
-// tells how far the leaves under a texel differ, which the card's light needs.
+// tells how far the leaves under a texel differ, and the card dims the sun by it.
 
 import type { Direction } from './octahedral';
 

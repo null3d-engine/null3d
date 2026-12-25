@@ -197,7 +197,7 @@ The second atlas holds what the card's light needs, in the cells of the first. R
 
 The normal's third part, toward the viewer, lies in the color atlas's alpha. Each part runs from -1 at 0 to 1 at 255. The card turns the normal into the object's frame, and then by the copy's own turn, so a turned copy lights correctly.
 
-A texel that covers leaves of many directions holds their mean normal, which is shorter the more they differ. The atlases' mipmaps shorten it further. The card reads the length as the leaves' spread, and takes from the sun the mean light of them all. So a card keeps its light as it shrinks, also with the sun behind it. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
+A texel that covers leaves of many directions holds their mean normal, which is shorter the more they differ. The atlases' mipmaps shorten it further. Leaves that face apart take less of the sun together than one flat surface does. So the card dims the sun by that length. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
 
 `encodeImpostorSurface(normal, depth, outline, out)` writes the four bytes of the surface atlas. For atlases that you make yourself, give it a normal of length 1, and store `Math.round((normal[2] * 0.5 + 0.5) * 255)` in the color atlas's alpha. For a picture that you paint, 1 inside and 0 outside is enough when every view shows the same shape. Views of different shapes need the distances, or the card jumps between them. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
 
