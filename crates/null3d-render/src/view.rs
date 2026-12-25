@@ -404,6 +404,35 @@ impl Fullscreen {
     }
 }
 
+/// The views whose targets are ready before any view draws the scene, as a mask of their places:
+/// the compute passes, and the full-screen passes, that read nothing the scene's views draw,
+/// neither directly nor through another pass. Every pass that draws the scene may sample them.
+pub fn views_before_scene(views: &[View]) -> u32 {
+    let mut late = views.iter().enumerate().fold(0, |mask, (index, view)| {
+        let early = view.is_removed()
+            || view.compute_pass().is_some_and(|pass| !pass.after_scene)
+            || view
+                .fullscreen_pass()
+                .is_some_and(|pass| !pass.reads_scene());
+        mask | (u32::from(!early) << index)
+    });
+    // A pass that reads a late pass is late too, however long the chain between them.
+    loop {
+        let grown = views.iter().enumerate().fold(late, |mask, (index, view)| {
+            let follows = !view.is_removed() && view.target().reads & late != 0;
+            mask | (u32::from(follows) << index)
+        });
+        if grown == late {
+            break;
+        }
+        late = grown;
+    }
+    views.iter().enumerate().fold(0, |mask, (index, view)| {
+        let ready = !view.is_removed() && late & (1 << index) == 0;
+        mask | (u32::from(ready) << index)
+    })
+}
+
 /// The image of the camera's view that a full-screen pass reads as its input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PassSource {

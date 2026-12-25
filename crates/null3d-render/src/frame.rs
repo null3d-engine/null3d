@@ -88,7 +88,7 @@ use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
 use crate::vertex_draws::VertexDrawTable;
-use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames};
+use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames, views_before_scene};
 
 /// Engine mesh ids count from 1; 0 marks an object with no mesh, such as a group or a camera.
 pub const NO_MESH: u32 = 0;
@@ -4465,11 +4465,14 @@ impl SceneSettings {
     }
 
     /// The views whose targets each view may not show, as a mask of view places, by view: for a
-    /// view other than the camera's, every view whose target it does not read, itself included.
-    /// The camera's view may show every target.
+    /// view other than the camera's, every view whose target it does not read, itself included. A
+    /// target that is ready before any view draws the scene hides from none, so an object that
+    /// sways with a wind field shows in every mirror. The camera's view may show every target.
     pub fn hidden_targets(&self, view: ViewId) -> u32 {
         match self.views.get(view.index()) {
-            Some(other) if view != ViewId::CAMERA && view.is_camera() => !other.target().reads,
+            Some(other) if view != ViewId::CAMERA && view.is_camera() => {
+                !(other.target().reads | views_before_scene(&self.views))
+            }
             _ => 0,
         }
     }
