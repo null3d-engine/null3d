@@ -5,6 +5,20 @@
 // `new URL('./<name>/sketch.ts', import.meta.url)`, so a production build of the page ships every
 // sketch, under any address prefix.
 
+/**
+ * A kind of lighting that `createEngine`'s `leaveOut` takes. This module imports nothing from the
+ * engine, so the tests read it without the engine's types; the page that starts a demo hands the
+ * list to `createEngine`, whose own type checks each name.
+ */
+type DemoLeftOut =
+	| 'local_lights'
+	| 'area_lights'
+	| 'environment'
+	| 'probes'
+	| 'screen_light'
+	| 'screen_reflections'
+	| 'shadow_catcher';
+
 /** The groups of demos, in the order that a page lists them. */
 export const DEMO_GROUPS = [
 	'Showcase',
@@ -92,6 +106,11 @@ export interface Demo {
 	focus?: boolean;
 	/** True for a demo that starts the engine in large-world mode. */
 	largeWorld?: boolean;
+	/**
+	 * The lighting that the demo never uses, which `createEngine`'s `leaveOut` leaves out of its
+	 * materials' shaders so that a phone compiles them sooner.
+	 */
+	leaveOut?: readonly DemoLeftOut[];
 	/**
 	 * True for a demo whose canvas is see-through over a page backdrop: `startDemo` starts the
 	 * engine on a transparent canvas, puts a page-like backdrop behind the canvas, and puts the
@@ -184,6 +203,9 @@ export const DEMOS: readonly Demo[] = [
 		hold: 0.5,
 		cinematic: true,
 		targetFps: 30,
+		// Its fireflies are particles, its water mirrors the sky in a pass of its own, and every
+		// control and preset keeps to the sun, the sky's light, the environment and ambient occlusion.
+		leaveOut: ['local_lights', 'area_lights', 'probes', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
 		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
 		// while the machine runs other work.

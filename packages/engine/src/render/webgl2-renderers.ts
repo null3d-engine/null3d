@@ -8,6 +8,7 @@ import { readbackWebGL2 } from '../gpu/readback';
 import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
+import { leaveOutOf } from '../gpu/webgl2/programs';
 import type { CoreDevice } from '../page/limits';
 import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
@@ -228,6 +229,7 @@ class WebGL2SceneRenderer implements Renderer {
 			device.transparent,
 			device.multiDraw,
 		);
+		leaveOutOf(gl, device.leaveOut ?? []);
 		this.slots = new Int32Array(control);
 		// The calibration builds the other presets' programs ahead only where they compile in the
 		// background.

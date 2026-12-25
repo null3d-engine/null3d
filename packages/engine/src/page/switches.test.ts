@@ -71,7 +71,16 @@ describe('parseSwitches', () => {
 			gpuSamples: undefined,
 			replayDelay: undefined,
 			loadFrames: undefined,
+			leaveOut: undefined,
 		});
+	});
+
+	it('reads ?leave-out= as the kinds of lighting that it names, and drops any other name', () => {
+		expect(parseSwitches('?leave-out=local_lights,probes').leaveOut).toEqual([
+			'local_lights',
+			'probes',
+		]);
+		expect(parseSwitches('?leave-out=probes,lamps').leaveOut).toEqual(['probes']);
 	});
 
 	it('reads ?load-frames= as on or off, and leaves the choice to the engine otherwise', () => {

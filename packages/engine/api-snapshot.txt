@@ -4517,9 +4517,12 @@ type Flat<Record> = {
 };
 
 declare const LEFT_OUT_PARTS: readonly [
+	"local_lights",
 	"area_lights",
 	"environment",
+	"probes",
 	"screen_light",
+	"screen_reflections",
 	"shadow_catcher"
 ];
 
