@@ -7,11 +7,13 @@ mod common;
 use std::collections::{HashMap, HashSet};
 
 use common::World;
-use null3d_gpu::drawlist::{Op, permutation, template};
+use null3d_gpu::drawlist::{Op, format, permutation, template};
 use null3d_gpu::mock::MockBackend;
+use null3d_render::ao::Ao;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, SceneSettings};
 use null3d_render::materials::feature;
+use null3d_render::output::{Antialias, SceneColor};
 
 /// The template and the permutation of a pipeline.
 type Build = (u32, u32);
@@ -106,6 +108,15 @@ impl<B: FrameBuilder> Switching<B> {
         self.frame(false);
         self.frame(true)
     }
+
+    /// Changes the settings, and draws a frame of the same objects that finds every build of before
+    /// it ready.
+    fn built(&mut self, change: fn(&mut SceneSettings)) -> HashSet<Build> {
+        self.world.pipelines_built = self.world.frame - 1;
+        self.late.clear();
+        change(self.world.renderer.settings_mut());
+        self.frame(false)
+    }
 }
 
 /// True when a wall draws with its relief.
@@ -143,6 +154,50 @@ fn a_wall_keeps_drawing_while_parallax_switches<B: FrameBuilder>(world: impl Fn(
         assert_eq!(relief(&switching.arrive()), before, "back again");
         assert_eq!(relief(&switching.wait(change)), !before, "built by now");
     }
+}
+
+/// Ambient occlusion goes off, and comes back in the frame that brings the builds with relief. The
+/// builds that it left hold no relief, so the wall waits for new ones.
+fn a_setting_comes_back_as_relief_comes_on<B: FrameBuilder>(mut world: World<B>) {
+    let on = |settings: &mut SceneSettings| settings.set_ao_scale(0.5);
+    let off = |settings: &mut SceneSettings| settings.set_ao_scale(0.0);
+    world.renderer.set_canvas_output(
+        SceneColor::from_format(format::RGBA16_FLOAT),
+        Antialias::Fxaa,
+    );
+    let mut switching = Switching::new(world, |settings| {
+        settings.set_parallax(false);
+        settings.set_ao(Some(Ao::default()));
+        settings.set_ao_scale(0.5);
+    });
+    let started = switching.arrive();
+    for _ in 0..3 {
+        switching.built(off);
+    }
+    assert_eq!(switching.built(on), started, "back at once");
+    for _ in 0..3 {
+        switching.built(off);
+    }
+
+    let settings = switching.world.renderer.settings_mut();
+    settings.set_parallax(true);
+    switching.frame(false);
+    switching.frame(false);
+    assert!(!switching.late.is_empty(), "relief asks for its builds");
+    switching.built(on);
+    switching.frame(false);
+    switching.frame(false);
+    assert!(relief(&switching.arrive()), "relief comes on");
+}
+
+#[test]
+fn a_setting_comes_back_as_relief_comes_on_on_webgpu() {
+    a_setting_comes_back_as_relief_comes_on(World::new());
+}
+
+#[test]
+fn a_setting_comes_back_as_relief_comes_on_on_webgl2() {
+    a_setting_comes_back_as_relief_comes_on(webgl2());
 }
 
 /// Turns parallax on in a scene whose material moves its vertices by a displacement map and asks for
