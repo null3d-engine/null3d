@@ -29,6 +29,7 @@ import {
 	TEXTURE_MAX_DEPTH,
 	TEXTURE_OPTION_MAX_ANISOTROPY,
 	TEXTURE_OPTION_MEMORY_BUDGET_KIB,
+	TEXTURE_OPTION_READ_AS_ARRAY,
 	TEXTURE_OPTION_UPLOAD_BUDGET,
 	TEXTURE_PREMULTIPLIED_ALPHA,
 	TEXTURE_STAT_BUDGET_EPOCH,
@@ -653,6 +654,11 @@ export class Texture {
 	 */
 	get layer(): number {
 		return this.textures.layerOf(this);
+	}
+
+	/** @internal Gives the texture storage of its own, for a shader that names its layer. */
+	readAsArray(call: string): void {
+		this.textures.readsAsArray(this, call);
 	}
 
 	/**
@@ -1980,6 +1986,20 @@ export class Textures {
 	/** @internal */
 	heldBackLevelsOf(texture: Texture): number {
 		return this.stat(TEXTURE_STAT_HELD_BACK_LEVELS, texture.handle);
+	}
+
+	/**
+	 * @internal Gives a texture of one layer storage of its own, for a shader that reads it as a
+	 * texture array and so names its layer.
+	 */
+	readsAsArray(texture: Texture, call: string): void {
+		const { core } = this;
+		core.check(
+			core.glue.setTextureOption(TEXTURE_OPTION_READ_AS_ARRAY, texture.handle),
+			call,
+			undefined,
+			true,
+		);
 	}
 
 	/** @internal */
