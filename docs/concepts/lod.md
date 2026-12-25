@@ -371,7 +371,7 @@ pixels = diameter × factor / distance
 
 The object hides where its diameter gives fewer pixels than the `lodThreshold` setting, that is past the distance diameter × factor. The render height, the render scale and the governor's doubled threshold all feed the factor, so they move the hide distance too. An orthographic camera hides an object by its diameter and the camera's zoom alone.
 
-The object draws nothing past the band that follows the hide distance. That band, 8% of the hide distance long, thins the coarsest level out with the same dither. A shrinking object then fades away instead of popping. The band needs a fading build, which a level that fades has.
+The object draws nothing past the band that follows the hide distance. That band, 8% of the hide distance long, thins the coarsest level out with the same dither. A shrinking object then fades away instead of popping. The band applies where the coarsest level fades. A coarsest level that switches at once also disappears at once, with or without a draw range.
 
 A mesh whose levels all switch at once, which a small threshold keeps, disappears at the hide distance.
 

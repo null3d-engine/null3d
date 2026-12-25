@@ -10,12 +10,13 @@ use common::{Rng, World, base_sphere};
 use null3d_core::handle::Handle;
 use null3d_core::levels::Switch;
 use null3d_core::scene::{Command, flags};
-use null3d_gpu::drawlist::{Op, format, permutation, template};
+use null3d_gpu::drawlist::{Op, format, permutation, state_flags, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::ao::Ao;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, LevelQuality, SceneSettings};
 use null3d_render::gpu_driven::RendererConfig;
+use null3d_render::materials::{Shading, feature};
 use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::ssr::Ssr;
@@ -246,6 +247,42 @@ const CHANGES: [(&str, Change, Change); 6] = [
         |settings| settings.set_level_quality(CRISP),
     ),
 ];
+
+/// The pipelines that would shade a lit surface that writes neither color nor depth. The camera
+/// draws no such surface, so none is ever built.
+fn invisible(commands: &[(Op, Vec<u32>)]) -> usize {
+    let nothing = state_flags::NO_COLOR_WRITE | state_flags::NO_DEPTH_WRITE;
+    commands
+        .iter()
+        .filter(|(op, o)| {
+            *op == Op::CreateRenderPipeline
+                && o[1] == template::INSTANCED_LIT
+                && o[6] & nothing == nothing
+        })
+        .count()
+}
+
+fn a_switch_asks_for_no_build_of_an_object_that_only_casts<B: FrameBuilder>(
+    world: impl Fn() -> World<B>,
+) {
+    for (name, on, _) in CHANGES {
+        let mut world = world();
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Lit, feature::ONLY_CASTS, [1.0; 4]);
+        let commands = [Command::set_material(
+            world.objects[0],
+            material.unwrap() + 1,
+        )];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        let mut switching = Switching::new(world);
+        switching.world.pipelines_built = switching.world.frame - 1;
+        on(switching.world.renderer.settings_mut());
+        for _ in 0..3 {
+            let commands = switching.world.step(&mut switching.mock, true);
+            assert_eq!(invisible(&commands), 0, "{name}");
+        }
+    }
+}
 
 fn webgl2() -> World<CpuCulledRenderer> {
     World::build(CpuCulledRenderer::new(CpuCulledConfig::default()))
@@ -559,4 +596,54 @@ fn a_skinned_object_appears_without_the_build_of_its_shadow_on_webgpu() {
 #[test]
 fn a_skinned_object_appears_without_the_build_of_its_shadow_on_webgl2() {
     a_skinned_object_appears_without_the_build_of_its_shadow(webgl2());
+}
+
+#[test]
+fn a_switch_asks_for_no_build_of_an_object_that_only_casts_on_webgpu() {
+    a_switch_asks_for_no_build_of_an_object_that_only_casts(World::new);
+}
+
+#[test]
+fn a_switch_asks_for_no_build_of_an_object_that_only_casts_on_webgl2() {
+    a_switch_asks_for_no_build_of_an_object_that_only_casts(webgl2);
+}
+
+/// A skinned object that only casts shadows waits for its shadow's build alone, and then draws in
+/// the shadow maps. The camera's passes ask for no build of it.
+fn a_skinned_object_that_only_casts_draws_its_shadow<B: FrameBuilder>(world: World<B>) {
+    let mut switching = Switching::new(world);
+    switching.wait(|_| {});
+    let world = &mut switching.world;
+    let table = world.renderer.settings_mut().materials_mut();
+    let material = table.create(Shading::Lit, feature::ONLY_CASTS, [1.0; 4]);
+    let object = world.add_skinned([0.0; 3]);
+    let commands = [Command::set_material(object, material.unwrap() + 1)];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    switching.frame(true);
+    let asked: HashSet<(u32, u32)> = (switching.late.iter())
+        .map(|id| switching.kinds[id])
+        .filter(|(_, build)| build & permutation::SKIN != 0)
+        .collect();
+    assert!(!asked.is_empty(), "the object asks for its shadow");
+    assert!(
+        asked
+            .iter()
+            .all(|&(template, _)| template == template::SHADOW_DEPTH),
+        "no camera pass asks for it: {asked:x?}"
+    );
+    let (builds, _) = switching.arrive();
+    assert!(
+        asked.iter().all(|(_, build)| builds.contains(build)),
+        "the shadow draws"
+    );
+}
+
+#[test]
+fn a_skinned_object_that_only_casts_draws_its_shadow_on_webgpu() {
+    a_skinned_object_that_only_casts_draws_its_shadow(World::new());
+}
+
+#[test]
+fn a_skinned_object_that_only_casts_draws_its_shadow_on_webgl2() {
+    a_skinned_object_that_only_casts_draws_its_shadow(webgl2());
 }

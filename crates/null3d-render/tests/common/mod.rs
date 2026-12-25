@@ -710,6 +710,39 @@ pub fn base_box() -> Geometry {
     base_format(box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
 }
 
+/// The label of each render pass that `commands` record, with its draws: its own and those of the
+/// bundles that it replays, which `commands` must record too.
+pub fn pass_draws(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, usize)> {
+    let mut bundles = std::collections::HashMap::<u32, usize>::new();
+    let (mut bundle, mut passes) = (None, Vec::<(u32, usize)>::new());
+    for (op, o) in commands {
+        let draws = match op {
+            Op::BeginBundle => {
+                bundle = Some(o[0]);
+                bundles.insert(o[0], 0);
+                continue;
+            }
+            Op::EndBundle => {
+                bundle = None;
+                continue;
+            }
+            Op::BeginRenderPass => {
+                passes.push((o[9], 0));
+                continue;
+            }
+            Op::ExecuteBundles => o[1..].iter().map(|id| bundles[id]).sum(),
+            Op::Draw | Op::DrawIndexed | Op::DrawIndexedIndirect => 1,
+            Op::MultiDrawIndexed => o[0] as usize,
+            _ => continue,
+        };
+        match bundle {
+            Some(id) => *bundles.get_mut(&id).unwrap() += draws,
+            None => passes.last_mut().expect("a pass draws").1 += draws,
+        }
+    }
+    passes
+}
+
 pub fn count(commands: &[(Op, Vec<u32>)], op: Op) -> usize {
     commands.iter().filter(|(o, _)| *o == op).count()
 }

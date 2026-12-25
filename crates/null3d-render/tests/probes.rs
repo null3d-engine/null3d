@@ -5,11 +5,13 @@
 
 mod common;
 
-use common::World;
+use common::{World, grid, pass_draws};
 use null3d_gpu::drawlist::Op;
 use null3d_gpu::mock::MockBackend;
+use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
+use null3d_render::materials::{Shading, feature};
 use null3d_render::probes::ProbeSettings;
 
 /// The filter commands that a frame records, with the place of each among the frame's commands.
@@ -135,6 +137,54 @@ fn a_probe_captures_when_made_and_again_on_request_on_both_paths() {
         multi_draw: true,
         ..CpuCulledConfig::default()
     })));
+}
+
+/// The draws of the six views that capture a probe, over an object beside the capture point with a
+/// material of `features` where there is one.
+fn capture_draws<B: FrameBuilder>(mut world: World<B>, features: Option<u32>) -> usize {
+    if let Some(features) = features {
+        world.add_object_at(&grid(1, 1), Shading::Unlit, features, [3.0, 1.0, 0.0]);
+    }
+    let mut mock = MockBackend::default();
+    let mut commands = world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    let first = settings.views().len() as u32;
+    settings.set_probe(0, probe_at(0.0)).unwrap();
+    let generator = settings.textures_mut().take_image_id();
+    settings.probes_mut().set_generator(generator);
+    commands.extend(world.step(&mut mock, true));
+    mock.provide_generator(generator);
+    let taken = world.frame - 1;
+    let textures = world.renderer.settings_mut().textures_mut();
+    textures.sync(generator, taken);
+    for _ in 0..3 {
+        let frame = world.step(&mut mock, false);
+        let captured = !filters(&frame).is_empty();
+        commands.extend(frame);
+        if captured {
+            break;
+        }
+    }
+    assert!(!world.renderer.settings().probes().waiting());
+    let faces = (first..first + 6).map(|view| pass_role::label(PassRole::Opaque, view));
+    let passes = pass_draws(&commands);
+    faces
+        .map(|face| passes.iter().rfind(|(label, _)| *label == face).unwrap().1)
+        .sum()
+}
+
+#[test]
+fn a_probe_leaves_out_an_object_that_only_casts_shadows() {
+    fn check(draws: impl Fn(Option<u32>) -> usize) {
+        let without = draws(None);
+        assert!(draws(Some(feature::CASTS_BOTH_FACES)) > without);
+        assert_eq!(draws(Some(feature::ONLY_CASTS)), without);
+    }
+    check(|features| capture_draws(World::new(), features));
+    check(|features| {
+        let renderer = CpuCulledRenderer::new(CpuCulledConfig::default());
+        capture_draws(World::build(renderer), features)
+    });
 }
 
 /// The probe slots whose filter a frame records.
