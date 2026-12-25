@@ -14,9 +14,10 @@ fn silver_lining(cos_theta: f32) -> f32 {
     return clamp(0.51 / (base * sqrt(base)), 0.0, 3.0);
 }
 
-/// The light `sky` in the unit direction `d`, above the horizon, with the clouds over it. `sky` holds
-/// the discs and the stars, and `air` is the sky's light alone, which hazes a cloud: a disc in the
-/// haze would shine through any cloud.
+/// The light `sky` in the unit direction `d`, above the horizon, with the clouds over it, and the
+/// share of `sky` that shows through them in `w`. `sky` holds the stars, and
+/// `air` is the sky's light alone, which hazes a cloud: a disc in the haze would shine through any
+/// cloud.
 /// `zenith` is the sky's light straight up, `sun_light` and `moon_light` the lights at the camera,
 /// `through` the air's transmittance along `d` to the top of the air, and `pixel` the width of a
 /// pixel in radians. `cloud_values`, `cloud_place`, `sun` and `moon` are the block's values of
@@ -37,12 +38,12 @@ fn clouds(
     moon_toward: vec3f,
     pixel: f32,
     glow: f32,
-) -> vec3f {
+) -> vec4f {
     // The cloud field is the analytic sky's.
     let cover = cloud_cover(d, cloud_values, cloud_place, pixel);
     let mask = cover.mask;
     if mask <= 0.0 {
-        return sky;
+        return vec4f(sky, 1.0);
     }
     let depth = max(0.0, cover.density - cover.threshold);
     let beer = exp(depth * -4.0);
@@ -66,5 +67,7 @@ fn clouds(
     // The layer's depth does not grow toward the horizon, so the glow needs no slant.
     let through_cloud = sun_light * cloud_glow(sun_cos, opacity, sun_share * opacity, 1.0)
         + moon_light * cloud_glow(moon_cos, opacity, moon_share * opacity, 1.0);
-    return mix(sky, mix(air, cloud, seen), alpha) + through_cloud * (glow * cover.horizon_fade);
+    let color = mix(sky, mix(air, cloud, seen), alpha)
+        + through_cloud * (glow * cover.horizon_fade);
+    return vec4f(color, 1.0 - alpha);
 }
