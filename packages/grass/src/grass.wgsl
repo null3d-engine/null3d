@@ -493,7 +493,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         );
         if (in_light) {
             let rows = transpose(engine_frame.view_proj);
-            share *= share_by_size(tall, clip.w, length(rows[1].xyz) * frame.resolution.y * 0.5);
+            share *= share_by_size(tall, clip.w, length(rows[1].xyz) * engine_frame.target_size.y * 0.5);
         }
     }
     // A shrinking tuft sinks to its root as a whole, with its bend.

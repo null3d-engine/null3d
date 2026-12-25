@@ -4,11 +4,11 @@
 // texture of its own, so the hill's placement stays the CPU's integer hash and both GPU paths
 // place the same tufts.
 //
-// The pass culls by view, thins by distance and leaves out the tufts too small to see. A tuft whose 4 meter tile lies outside the
-// camera's frustum is not listed, and a far tuft takes a share of the draws from its root's hash,
-// the same share that widens its blades in the draw shader. So the camera's view and the far
-// ground cost less, and the drawn hill looks as it does on WebGL2, where the vertex shader
-// collapses the tufts that the share leaves out.
+// The pass culls by view, thins by distance and leaves out the tufts too small to see. A tuft
+// whose 4 meter tile lies outside the camera's frustum is not listed, and a far tuft takes a share
+// of the draws from its root's hash, the same share that widens its blades in the draw shader. So
+// the camera's view and the far ground cost less, and the drawn hill looks as it does on WebGL2,
+// where the vertex shader collapses the tufts that the share leaves out.
 //
 // One workgroup builds the whole list, so it can zero the count and add to it without a race, and
 // the loop covers a hill of any size.
