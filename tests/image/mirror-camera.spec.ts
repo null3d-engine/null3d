@@ -13,9 +13,13 @@ const DRAWN = 12;
 const DIFFERENT = 24;
 /** The rows under the horizon that both cameras leave out, where the floor meets its far edge. */
 const HORIZON = 3;
+const EDGED = { different: DIFFERENT, horizon: HORIZON };
 /** The share of the drawn pixels that may differ: the soft edges, which the mirror's texture filters. */
 const SHARE = 0.05;
 const LEAST_DRAWN = 300;
+/** A surface without edges: the channel step that counts as different, and the rows left out where
+ * the surface ends short of the horizon. */
+const EVEN = { different: 6, horizon: 12 };
 
 interface Frame {
 	error?: string;
@@ -35,13 +39,16 @@ async function pictureOf(page: Page, tier: string, query: string) {
 }
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	for (const [show, name] of [
+	for (const [show, name, { different: differs, horizon } = EDGED] of [
 		['lines', 'lines'],
 		['particles', 'particles'],
 		['particles&ortho', 'particles without perspective'],
 		['lamp', 'a lamp'],
 		['cloth', 'cloth'],
-	])
+		['fog', 'a ceiling through fog', EVEN],
+		['height-fog', 'a ceiling through fog that thins with height', EVEN],
+		['air', "a ceiling through the sky's air", EVEN],
+	] as const)
 		test(`${tier}: a mirror shows ${name} as a camera at the mirrored place sees them`, async ({
 			page,
 		}) => {
@@ -49,8 +56,8 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 			const mirror = await pictureOf(page, tier, `show=${show}&from=mirror`);
 			const under = await pictureOf(page, tier, `show=${show}&from=under`);
 			expect([mirror.width, mirror.height]).toEqual([under.width, under.height]);
-			let [drawn, different] = [0, 0];
-			for (let row = mirror.height / 2 + HORIZON; row < mirror.height; row++)
+			let [drawn, different, largest] = [0, 0, 0];
+			for (let row = mirror.height / 2 + horizon; row < mirror.height; row++)
 				for (let column = 0; column < mirror.width; column++) {
 					const a = 4 * (row * mirror.width + column);
 					const b = 4 * ((mirror.height - 1 - row) * mirror.width + column);
@@ -61,8 +68,10 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 						step = Math.max(step, Math.abs(x - y));
 					}
 					if (most > DRAWN) drawn++;
-					if (step > DIFFERENT) different++;
+					if (step > differs) different++;
+					largest = Math.max(largest, step);
 				}
+			console.log(`MIRROR ${tier} ${show}: ${different} of ${drawn} differ, by ${largest} at most`);
 			expect(drawn, 'the pixels that show something').toBeGreaterThan(LEAST_DRAWN);
 			expect(different / drawn, `${different} of ${drawn} pixels differ`).toBeLessThan(SHARE);
 		});

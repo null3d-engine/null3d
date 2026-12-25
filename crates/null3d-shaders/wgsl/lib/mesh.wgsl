@@ -635,7 +635,7 @@ fn fogged(c: vec3f, relative: vec3f, m: Material) -> vec3f {
     if ((u32(m.strengths.z) & NO_FOG) != 0u) {
         return c;
     }
-    let hazed = aerial_perspective(frame.aerial, c, relative);
+    let hazed = aerial_perspective(frame.aerial, c, relative, frame.fog.mirror);
     let factor = fog_factor(frame.fog, relative);
     if (factor == 0.0) {
         return hazed;

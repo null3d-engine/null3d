@@ -108,9 +108,10 @@ fn transform(r: array<vec4f, 8>) -> null3d::vertex::Transform {
 
 #ifdef FOG
 /// A scene fog from the inputs: the color and density in the first texel, the curve in the second,
-/// the shape in the third, and the sun glow and its exponent in the fourth.
+/// the shape in the third, the sun glow, its exponent and the background's share in the fourth, and
+/// the place of the camera's mirror image in the eighth, for a function that leaves its last value 0.
 fn test_fog(u: array<vec4u, 8>, r: array<vec4f, 8>) -> null3d::fog::Fog {
-    return null3d::fog::Fog(r[0], r[2], r[3].x, r[3].y, r[3].z, u[1].x);
+    return null3d::fog::Fog(r[0], r[2], r[3].x, r[3].y, r[3].z, u[1].x, r[7]);
 }
 #endif
 

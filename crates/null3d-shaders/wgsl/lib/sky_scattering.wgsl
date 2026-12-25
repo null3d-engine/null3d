@@ -1,5 +1,5 @@
 #define_import_path null3d::sky_scattering
-#import null3d::fog::{fog_height_ratio}
+#import null3d::fog::{fog_height_ratio, way_start}
 
 // The physical sky's air: Rayleigh and Mie scattering and ozone over a round planet, after
 // Hillaire's "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (2020), as
@@ -286,14 +286,23 @@ fn mie_phase(cos_theta: f32, g: f32) -> f32 {
 /// sky's air. The air dims it by Rayleigh's and Mie's extinction along the ray, and adds the light
 /// that it scatters toward the camera from the sun, the moon and the sky. Each density falls
 /// exponentially with height, so each integrates exactly along the ray, as height fog does. Over a
-/// scene's distances, the light at each point of the ray is the light at the camera.
-fn aerial_perspective(air: Aerial, c: vec3f, relative: vec3f) -> vec3f {
+/// scene's distances, the light at each point of the ray is the light at the camera. The ray starts
+/// at the camera, or on the mirror in a view that draws a reflection (`way_start`, whose `mirror`
+/// this takes).
+fn aerial_perspective(air: Aerial, c: vec3f, position: vec3f, mirror: vec4f) -> vec3f {
     if (air.moon_light.w == 0.0) {
         return c;
     }
+    let start = way_start(mirror, position);
+    let relative = position - start;
     let distance = length(relative);
-    let rayleigh = air.rayleigh.xyz * (distance * fog_height_ratio(air.shape.y * relative.y));
-    let mie_path = distance * fog_height_ratio(air.shape.z * relative.y);
+    // How much thinner each haze is where the ray starts than at the camera.
+    var thinner = vec2f(1.0);
+    if (mirror.w != 0.0) {
+        thinner = exp(min(-air.shape.yz * start.y, vec2f(40.0)));
+    }
+    let rayleigh = air.rayleigh.xyz * (distance * thinner.x * fog_height_ratio(air.shape.y * relative.y));
+    let mie_path = distance * thinner.y * fog_height_ratio(air.shape.z * relative.y);
     let mie_scattering = air.rayleigh.w * mie_path;
     let depth = rayleigh + air.shape.x * mie_path;
     let through = exp(-depth);

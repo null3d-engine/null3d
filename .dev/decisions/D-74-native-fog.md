@@ -65,13 +65,19 @@ fog color + sun color × sunGlow × max(dot(view direction, direction toward the
 
 The frame's values already hold the main directional light's direction and exposed color, which the lit shaders read. So the glow needs no new data: it follows the light, its intensity and the exposure. The glow mixes by the fog's factor, so it grows with the fog in front of a point, as Filament's in-scattering does. It is off by default, as in Godot, Bevy and Filament, because it is a look that a scene chooses. The exponent's default is 8, Godot's fixed value. Bevy darkens the glow with the sun's shadow map. That would need the shadow lookup in unlit shaders, sprites and lines, so null3D's glow, like Godot's and Filament's, is not shadowed.
 
+### Reflections
+
+A reflection's view draws positions relative to the scene's camera, so their distance from the origin is not the way that the light takes. The light goes from the object to the mirror, and from there to the camera. The mirror's own surface takes the fog between the camera and the mirror. So the reflection takes only the fog behind the mirror, and the two together hide what the whole way hides.
+
+The shaders find where the view meets the mirror from the place of the camera's mirror image: the mirror stands halfway between the two. For exponential fog the second part of the way has a factor of its own. The other two curves need the way before the mirror too, because their factors do not multiply. The sky's air starts at the mirror in the same way. A view without a mirror pays one comparison.
+
 ### Where the fog mixes
 
 The fog mixes into each fragment's exposed linear color, before the tone curve. three.js's `WebGPURenderer` does the same, and so does its `WebGLRenderer` when it draws into a half-float target. Only `WebGLRenderer`'s default 8-bit canvas mixes after the sRGB encoding. The mapping note says where three.js mixes after encoding.
 
 ### The frame's values
 
-The fog keeps 48 bytes. The first vector holds the color and the density. The second holds near, far, the falloff and the camera's density share. Then come the glow, its exponent, a spare and the curve. Two `vec4f` and four scalars lay out alike in WGSL, in GLSL's std140 and by ANGLE's Metal rules, so no block moves.
+The fog keeps 64 bytes. The first vector holds the color and the density. The second holds near, far, the falloff and the camera's density share. Then come the glow, its exponent, the background's share and the curve. The last vector holds the place of the camera's mirror image in a reflection's view, and zeros elsewhere. Three `vec4f` and four scalars between them lay out alike in WGSL, in GLSL's std140 and by ANGLE's Metal rules, so no block moves.
 
 ### Cost
 
