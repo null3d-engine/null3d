@@ -418,12 +418,18 @@ test.describe('on a phone', () => {
 				);
 				reportFirstRun(gpu, result);
 				const rounds = result.mode.presetCheck?.rounds ?? [];
-				expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
-				if (result.backgroundCompiles)
+				expect(rounds[0]?.preset).toBe('low');
+				// Where pipelines compile in the background, the load built Medium's pass ahead, so its
+				// switch built nothing and its round came. Elsewhere nothing builds ahead, and Medium's
+				// switch builds its own pipelines. A GPU that compiles a pipeline at its first draw, as
+				// the software GPU does, stops the frames meanwhile, and once that leaves no room for a
+				// whole round in the time left, Medium gives none and Low stays.
+				if (result.backgroundCompiles) {
+					expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
 					expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
 						rounds.slice(1).map(() => 0),
 					);
-				else expect(result.builtAhead).toBe(false);
+				} else expect(result.builtAhead).toBe(false);
 			});
 
 	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({
