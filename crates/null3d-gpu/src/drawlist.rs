@@ -232,9 +232,9 @@ pub enum Op {
     /// of the probe's layer with the chain's light filtered for the level's roughness, as an
     /// octahedral map. Level `i` of `n` holds perceptual roughness `1 - sqrt(1 - i / (n - 1))`,
     /// as an environment map's levels do. Encoded says how the faces hold the light: 0 as it is;
-    /// 1 as `e = c / (1 + c)` in `RGBA8_UNORM_SRGB` textures, as capture views on the 8-bit path
-    /// store it, so the copy into the chain gives back `c = e / (1 - e)`; 2 the same, in 8-bit
-    /// textures that hold the sRGB code, which the copy decodes first.
+    /// 1 as `e = log2(1 + 16 c) / 20` in `RGBA8_UNORM_SRGB` textures, as capture views on the
+    /// 8-bit path store it, so the copy into the chain gives back `c = (2^(20 e) - 1) / 16`; 2 the
+    /// same, in 8-bit textures that hold the sRGB code, which the copy decodes first.
     ProbeFilter = 56,
     /// [view id, texture id, base layer, layer count]: a view of a range of one texture's array
     /// layers, for bind groups to name in place of the whole texture. A draw that writes one range

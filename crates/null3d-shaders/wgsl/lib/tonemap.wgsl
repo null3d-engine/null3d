@@ -61,11 +61,11 @@ fn captures_radiance(settings: Output) -> bool {
 }
 
 /// Exposed linear light `c`, from 0 up, as values from 0 to 1 that an 8-bit target holds and that
-/// `c = e / (1 - e)` gives back. Dark light keeps its value, so the sRGB code on top keeps the
-/// precision of the display's own dark tones.
+/// `(2^(20 e) - 1) / 16` gives back, up to the scene shaders' limit. The logarithm spreads the
+/// codes evenly over the light's stops, and the sRGB code on top gives dark light finer ones. An
+/// average of two values, as MSAA's resolve takes, gives light between the two lights.
 fn encode_radiance(c: vec3f) -> vec3f {
-    let light = max(c, vec3f(0.0));
-    return light / (1.0 + light);
+    return min(log2(1.0 + 16.0 * max(c, vec3f(0.0))) / 20.0, vec3f(1.0));
 }
 
 /// Exposed linear scene color after the tone mapping: linear color from 0 to 1. Without tone

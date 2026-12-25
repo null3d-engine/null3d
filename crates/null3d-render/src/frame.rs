@@ -4622,33 +4622,29 @@ impl SceneSettings {
     /// else the camera's.
     pub(crate) fn clear_color_of(&self, view: ViewId) -> [f32; 4] {
         let drawn = self.views.get(view.index());
-        if drawn.is_some_and(|v| v.captured_face().is_some()) {
-            return self.canvas.scene_color.capture_clear_color(
-                self.drawn_background(),
-                self.canvas.transparent,
-                self.drawn_output(),
-            );
-        }
+        let capture = drawn.is_some_and(|v| v.captured_face().is_some());
         match drawn.and_then(|v| v.target().clear) {
-            Some([r, g, b, a]) if view != ViewId::CAMERA => {
+            Some([r, g, b, a]) if view != ViewId::CAMERA && !capture => {
                 let [r, g, b, _] = self.canvas.scene_color.clear_color(
                     Some([r, g, b]),
                     false,
                     self.drawn_output(),
+                    false,
                 );
                 [r * a, g * a, b * a, a]
             }
-            _ => self.clear_color(),
+            _ => self.clear_color_as(capture),
         }
     }
 
-    /// The color that clears the color targets, as the scene's render passes hold it: black in a
-    /// debug view.
-    pub(crate) fn clear_color(&self) -> [f32; 4] {
+    /// The color that clears the color targets, as the scene's render passes hold it, black in a
+    /// debug view, and as a probe's capture view stores it where `capture` is true.
+    fn clear_color_as(&self, capture: bool) -> [f32; 4] {
         self.canvas.scene_color.clear_color(
             self.drawn_background(),
             self.canvas.transparent,
             self.drawn_output(),
+            capture,
         )
     }
 

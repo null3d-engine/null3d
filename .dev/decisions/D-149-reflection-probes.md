@@ -73,7 +73,7 @@ Rejected: moving the sampling into the light probe grid's first-use templates (`
 
 ### The 8-bit path
 
-On the 8-bit path, views draw display color ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). That is compatibility mode with MSAA. A probe's capture views share the camera's pipelines there, so they store their exposed light as x / (1 + x) under the sRGB code in place of display color, and `gather` decodes it. A surface that reflects the probe then takes the tone curve once, as on HDR color ([D-499](D-499-every-preset-on-every-path.md#reflection-probes-on-the-8-bit-path)). WebGL2 devices that draw into no half-float targets have no probes: the scene keeps the environment's light, and development builds warn once.
+On the 8-bit path, views draw display color ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). That is compatibility mode with MSAA. A probe's capture views share the camera's pipelines there, so they store their exposed light as log2(1 + 16x) / 20 under the sRGB code in place of display color, and `gather` decodes it. A surface that reflects the probe then takes the tone curve once, as on HDR color ([D-499](D-499-every-preset-on-every-path.md#reflection-probes-on-the-8-bit-path)). WebGL2 devices that draw into no half-float targets have no probes: the scene keeps the environment's light, and development builds warn once.
 
 ## Data
 

@@ -6854,22 +6854,14 @@ impl FrameGraph {
         self.first_texture + LAYER_VIEWS + first_view + layer
     }
 
-    /// Sets the frame's reflection probe filter, which [`Self::record`] records, from the words
-    /// that name its textures. The last word says how the capture views' targets hold their
-    /// light: as it is on HDR color, and on the 8-bit path encoded, in sRGB textures where a copy
-    /// fills each target, and as the sRGB code where a view draws into its target directly.
-    pub(crate) fn set_probe_filter(&mut self, filter: Option<[u32; 10]>) {
-        let encoded = match (
-            self.scene_color.encodes_captures(),
-            self.view_copies.is_some(),
-        ) {
-            (false, _) => 0,
-            (true, true) => 1,
-            (true, false) => 2,
-        };
-        self.probe_filter = filter.map(|named| {
-            let mut words = [0; 11];
-            words[..10].copy_from_slice(&named);
+    /// Sets the frame's reflection probe filter, which [`Self::record`] records, and fills its last
+    /// word, how the capture views' targets hold their light: 0 as it is on HDR color, and on the
+    /// 8-bit path encoded, 1 in sRGB textures where a copy fills each target and 2 as the sRGB
+    /// code where a view draws into its target directly.
+    pub(crate) fn set_probe_filter(&mut self, filter: Option<[u32; 11]>) {
+        let encoded =
+            u32::from(self.scene_color.encodes_captures()) << u32::from(self.view_copies.is_none());
+        self.probe_filter = filter.map(|mut words| {
             words[10] = encoded;
             words
         });

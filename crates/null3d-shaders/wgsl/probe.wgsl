@@ -16,7 +16,7 @@
 
 #import null3d::cubemap::{face_point, frame_bitangent, frame_tangent}
 #import null3d::cubemap::{octahedral_direction, octahedral_texel_point, radical_inverse}
-#import null3d::color::{srgb_to_linear}
+#import null3d::color::{HDR_LIMIT, srgb_to_linear}
 
 struct Step {
     /// The chain's layer that `half` reads.
@@ -81,16 +81,13 @@ fn fs_gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(decoded_radiance(stored), 1.0);
 }
 
-/// The most that an encoded value counts as: the light that it gives back stays finite where an
-/// 8-bit target holds its top code.
-const MOST_ENCODED: f32 = 0.999;
-
-/// The light that a capture view on the 8-bit path stored as `e = c / (1 + c)`, as
-/// null3d::tonemap encodes it: `c = e / (1 - e)`. The sampler reads the texel at its center, so the
-/// decode sees each stored value alone, before any filter mixes them.
+/// The light that a capture view on the 8-bit path stored as `e = log2(1 + 16 c) / 20`, as
+/// null3d::tonemap encodes it: `c = (2^(20 e) - 1) / 16`, no brighter than the scene shaders'
+/// limit, which the chain's 16-bit floats hold where the top code alone would not. The sampler
+/// reads the texel at its center, so the decode sees each stored value alone, before any filter
+/// mixes them.
 fn decoded_radiance(e: vec3f) -> vec3f {
-    let stored = clamp(e, vec3f(0.0), vec3f(MOST_ENCODED));
-    return stored / (1.0 - stored);
+    return min((exp2(20.0 * e) - 1.0) / 16.0, vec3f(HDR_LIMIT));
 }
 
 /// The average of the four texels of the level before that this texel covers: a linear filter
