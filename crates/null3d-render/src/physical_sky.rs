@@ -408,7 +408,8 @@ pub(crate) fn record_stars(
     };
     let stars = settings.star_map().map(|map| {
         let texture = settings.textures().held_volume(map.texture);
-        (texture.filter(|_| stars_built), sky.stars)
+        let drawn = texture.filter(|_| stars_built);
+        (drawn.map(|id| (map.texture, id)), sky.stars)
     });
     pass.record_stars(list, arena, stars)
 }
@@ -528,8 +529,9 @@ pub(crate) struct PhysicalSkyPass {
     ready: bool,
     /// True once the volumetric cloud tier's bind group is on the GPU.
     cloud_group_made: bool,
-    /// The star map's texture that the bind group of the sky with a star map holds, 0 for none.
-    stars_bound: u32,
+    /// The star map's texture that the bind group of the sky with a star map holds, and its GPU id. A
+    /// map made after another was destroyed may take the same id, so the id alone does not name it.
+    stars_bound: Option<(Handle, u32)>,
     /// True while the frame's sky draws its star map.
     stars_drawn: bool,
 }
@@ -549,7 +551,7 @@ impl PhysicalSkyPass {
             view: None,
             ready: false,
             cloud_group_made: false,
-            stars_bound: 0,
+            stars_bound: None,
             stars_drawn: false,
         }
     }
@@ -687,23 +689,23 @@ impl PhysicalSkyPass {
         Ok(())
     }
 
-    /// Records the scene's star map, if it has one: `stars` holds the map's texture, where the frame
-    /// can draw it, and the brightness of its stars. The sky's block follows in a frame where the
-    /// texture comes or goes.
+    /// Records the scene's star map, if it has one: `stars` holds the map's texture with its GPU id,
+    /// where the frame can draw it, and the brightness of its stars. The sky's block follows in a
+    /// frame where the texture comes or goes.
     fn record_stars(
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        stars: Option<(Option<u32>, f32)>,
+        stars: Option<(Option<(Handle, u32)>, f32)>,
     ) -> Result<(), RecordError> {
         let map = stars
             .and_then(|(texture, _)| texture)
             .filter(|_| self.created);
-        if let Some(texture) = map
-            && self.stars_bound != texture
+        if let Some((_, texture)) = map
+            && self.stars_bound != map
         {
             self.create_group(list, 5, [texture, self.ids.samplers])?;
-            self.stars_bound = texture;
+            self.stars_bound = map;
         }
         let changed = map.is_some() != self.stars_drawn;
         self.stars_drawn = map.is_some();
@@ -877,7 +879,7 @@ impl PhysicalSkyPass {
         self.view = None;
         self.ready = false;
         self.cloud_group_made = false;
-        self.stars_bound = 0;
+        self.stars_bound = None;
         self.stars_drawn = false;
     }
 }

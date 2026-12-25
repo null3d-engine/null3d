@@ -8,6 +8,7 @@
 mod common;
 
 use common::{World, count};
+use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{Op, format, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::background::{Background, BackgroundSource};
@@ -461,6 +462,25 @@ fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgl2() {
     ));
 }
 
+/// A 3D texture for a star map, whose texels wait for the next frame.
+fn star_texture<B: FrameBuilder>(world: &mut World<B>) -> Handle {
+    let textures = world.renderer.settings_mut().textures_mut();
+    let texture = textures
+        .create_volume(4, 4, 6, format::RGBA8_UNORM)
+        .unwrap();
+    textures.set_data(texture, 4, 4).unwrap().0.fill(0);
+    texture
+}
+
+/// The GPU id of a star map's texture while the GPU holds it.
+fn held<B: FrameBuilder>(world: &mut World<B>, texture: Handle) -> Option<u32> {
+    world
+        .renderer
+        .settings_mut()
+        .textures_mut()
+        .held_volume(texture)
+}
+
 /// A sky with a map of the real stars draws with the map's own pipeline and group once the map and
 /// the pipeline are on the GPU, and with the plain sky, whose stars stay out, until then. A map
 /// that dies gives the plain sky back, and turning the map draws no table again. The frame that
@@ -468,16 +488,12 @@ fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgl2() {
 fn a_star_map_draws_in_place_of_the_scattered_stars<B: FrameBuilder>(mut world: World<B>) {
     let mut mock = MockBackend::default();
     world.step(&mut mock, true);
-    let settings = world.renderer.settings_mut();
-    let textures = settings.textures_mut();
-    let texture = textures
-        .create_volume(4, 4, 6, format::RGBA8_UNORM)
-        .unwrap();
-    textures.set_data(texture, 4, 4).unwrap().0.fill(0);
+    let texture = star_texture(&mut world);
     let map = StarMap {
         texture,
         turn: [0.0, 0.0, 0.0, 1.0],
     };
+    let settings = world.renderer.settings_mut();
     settings.set_background_source(physical(Atmosphere {
         stars: 1.0,
         ..Atmosphere::default()
@@ -500,6 +516,7 @@ fn a_star_map_draws_in_place_of_the_scattered_stars<B: FrameBuilder>(mut world: 
     let commands = world.step(&mut mock, false);
     assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
 
+    let first = held(&mut world, texture);
     let turned = StarMap {
         turn: [0.6, 0.0, 0.0, 0.8],
         ..map
@@ -514,15 +531,27 @@ fn a_star_map_draws_in_place_of_the_scattered_stars<B: FrameBuilder>(mut world: 
     let commands = world.step(&mut mock, false);
     assert!(draws_with(&commands, plain) && !draws_with(&commands, mapped));
 
+    // A new map takes the id of the one that died, and the sky's group then holds the new texture.
+    let old = held(&mut world, texture);
+    let texture = star_texture(&mut world);
     let settings = world.renderer.settings_mut();
-    let textures = settings.textures_mut();
-    let texture = textures
-        .create_volume(4, 4, 6, format::RGBA8_UNORM)
-        .unwrap();
-    textures.set_data(texture, 4, 4).unwrap().0.fill(0);
     settings.set_star_map(Some(StarMap { texture, ..map }));
     let commands = world.step(&mut mock, false);
     assert!(draws_with(&commands, mapped) && !draws_with(&commands, plain));
+    let id = held(&mut world, texture);
+    assert_eq!(
+        (old, id),
+        (None, first),
+        "the new map takes the old one's id"
+    );
+    let made = commands
+        .iter()
+        .position(|(op, o)| *op == Op::CreateTexture && Some(o[0]) == id)
+        .expect("the frame makes the map's texture");
+    let names = |(op, o): &(Op, Vec<u32>)| *op == Op::CreateBindGroup && o.contains(&id.unwrap());
+    assert!(commands[made..].iter().any(names));
+    let commands = world.step(&mut mock, false);
+    assert!(!commands.iter().any(names), "the group is kept");
 }
 
 #[test]
