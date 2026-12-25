@@ -51,7 +51,8 @@ export const CARD_LIGHT: CardLight = { occlusion: 0.7, normalTrim: { viewer: 0.2
 /**
  * The light of each plant that sets its own, by kind. Each pair brings the card's mean brightness to
  * its mesh's, at a high and a low sun, from the sun's side and against it. The impostors page of the
- * docs gives the steps that find the pair for a new plant.
+ * docs gives the steps that find the pair for a new plant. The values hold for the Island's own sun
+ * and sky: a scene with less light from its sky needs values of its own.
  */
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
 	olive: { occlusion: 0.45, normalTrim: { viewer: 0.4 } },
