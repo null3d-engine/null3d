@@ -87,6 +87,8 @@ quality.onChange(() => {
 });
 ```
 
+`grass.destroy()` removes the grass and frees everything that `createGrass` made for it. The wind field and the camera stay. A call on the grass after it throws [E1101](../errors/E1101.md).
+
 <details>
 <summary>Technical details: how the tufts are placed</summary>
 
