@@ -381,9 +381,11 @@ fn webgl2_without_the_prepass_draws_each_opaque_draw_once() {
 }
 
 /// The kinds of the pipelines that a frame's first render pass draws with, in order: a mirror's,
-/// which draws before the camera's.
+/// which draws before the camera's. One object of the scene only casts shadows, which no view of
+/// the scene draws.
 fn mirror_kinds<B: FrameBuilder>(renderer: B) -> Vec<Kind> {
     let mut world = world_with(renderer);
+    world.add_object_with(&grid(2, 2), Shading::Unlit, feature::ONLY_CASTS);
     let plane = Mirror::new([0.0, 0.0, 1.0], [0.0, 0.0, -9.0]).unwrap();
     let mirror = View::mirror(plane, Some(1), None).with_target(ViewTarget {
         whole: true,
