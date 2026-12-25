@@ -57,8 +57,8 @@ export const CARD_LIGHT: CardLight = { occlusion: 0.7, normalTrim: { viewer: 0.2
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
 	olive: { occlusion: 0.65, normalTrim: { viewer: 0.35 } },
 	'stone-pine': { occlusion: 0.95, normalTrim: { viewer: 0.45, up: 0.4 } },
-	cypress: { occlusion: 1, normalTrim: { viewer: 0.45, up: 0.5 } },
-	'holm-oak': { occlusion: 0.9, normalTrim: { viewer: 0.25, up: 0.1 } },
+	cypress: { occlusion: 1, normalTrim: { viewer: 0.4, up: 0.5 } },
+	'holm-oak': { occlusion: 1, normalTrim: { viewer: 0.15, up: 0.2 } },
 };
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
