@@ -7,6 +7,7 @@ import { COMPARISONS } from '../../examples/compare/comparisons.ts';
 import { DEMOS, sketchPath } from '../../examples/demos.ts';
 import { levels } from '../../packages/cli/src/compare.js';
 import { RECORD_GPUS } from '../../packages/cli/src/shader-record.js';
+import { missingVariantWarning } from '../../packages/engine/src/gpu/variants.ts';
 import { IMAGE_RUNS, IMAGE_TESTS, manifestRun } from '../image/manifest.ts';
 import { ENGINE_MODES, type EngineMode } from './engine-checks.ts';
 import {
@@ -1132,6 +1133,18 @@ describe("judging a run's result", () => {
 		referenceOfBoxes();
 		const result = resultOf(image([10, 20, 30]), engineFacts('webgpu'));
 		expect(imageProblems(run('boxes-webgpu-pipelined'), result, REAL, undefined, dirs)).toEqual([]);
+	});
+
+	it('fails a picture that lacks a draw, and saves no candidate of it', () => {
+		const lostDraws = [missingVariantWarning('a material', 0x124, false)];
+		const result = resultOf(image([10, 20, 30]), { ...engineFacts('webgpu'), lostDraws });
+		const judged = () =>
+			imageProblems(run('boxes-webgpu-pipelined'), result, REAL, undefined, dirs);
+		expect(judged()).toEqual([expect.stringContaining('0x00000124')]);
+		expect(existsSync(dirs.candidates)).toBe(false);
+		result.lostDraws = undefined;
+		judged();
+		expect(existsSync(dirs.candidates)).toBe(true);
 	});
 
 	it('fails another tier, thread mode or hold time, GPU errors, and wrong values', () => {

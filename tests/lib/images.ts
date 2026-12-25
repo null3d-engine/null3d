@@ -49,6 +49,7 @@ import {
 	modeProblems,
 	type ReportedMode,
 } from './engine-checks.ts';
+import { lostDrawProblems } from './lost-draws.ts';
 import { type ItemResult, slug } from './runs.ts';
 import { REPO_ROOT } from './server.ts';
 
@@ -1392,7 +1393,8 @@ export function pageFactsOf(result: ItemResult): Record<string, unknown> {
 
 /**
  * Checks a run's result: its page's errors, its tier, its thread mode and its image against the
- * reference. The result's device facts go with a candidate, so a drawing that differs from its
+ * reference. A picture that lacks a draw is no candidate for a reference, so nothing compares or
+ * saves it. The result's device facts go with a candidate, so a drawing that differs from its
  * reference says what drew it.
  */
 export function imageProblems(
@@ -1402,6 +1404,8 @@ export function imageProblems(
 	first?: ItemResult,
 	dirs = HARNESS_DIRS,
 ): string[] {
+	const lost = (result.lostDraws ?? []) as string[];
+	if (lost.length > 0) return lostDrawProblems(lost.map((text) => ({ page: run.id, text })));
 	const problems = ((result.errors ?? []) as string[]).map((error) => `GPU error: ${error}`);
 	const tier = REPORTED_TIERS[run.tier];
 	if (typeof result.tier === 'string' && result.tier !== tier)
