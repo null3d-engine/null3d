@@ -2364,6 +2364,7 @@ export interface PresetCheckRound {
 	endMs?: number;
 	gpuDelayMs?: number;
 	gpuMs?: number;
+	held?: number;
 	pipelines?: number;
 	presentedFps: number;
 	preset: QualityPreset;

@@ -1246,6 +1246,22 @@ test('estimates a switch by the pipelines counted for it, at the slowest time fo
 	expect(uncounted.host.restoreCalls).toContain('high');
 });
 
+test('counts the pipelines that a switch starts beside those that a stall held for it, and names the held ones', async () => {
+	// A stall held Medium's 2 pipelines for its switch, which starts 1 more of its own.
+	const { measured, result } = await calibrate({
+		heldAhead: true,
+		switchPipelines: { medium: 2 },
+		startsAtSwitch: { medium: 1 },
+	});
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	const [, medium, high] = result?.rounds ?? [];
+	expect(medium).toMatchObject({ preset: 'medium', pipelines: 3, held: 2 });
+	// High's switch had nothing held, so its round names none.
+	expect(high?.held).toBeUndefined();
+	const plain = await calibrate();
+	expect(plain.result?.rounds.some((round) => 'held' in round)).toBe(false);
+});
+
 test('estimates a switch at the slowest time for each pipeline of the switches before it', async () => {
 	// Medium's switch builds 2 pipelines at about 120 ms each, and High's 2 at about 620 ms each, so
 	// Ultra's 4 take about 2.5 s: more than the time left beside its trial.
