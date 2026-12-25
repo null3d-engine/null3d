@@ -250,7 +250,7 @@ export default defineSketch(({ post }) => {
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. The shade of a pale surface keeps [some light in the surface's color](materials.md#warm-corners). It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';

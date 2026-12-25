@@ -74,6 +74,22 @@ function brightening(before: Pixels, after: Pixels, steps = 1.5) {
 }
 
 /**
+ * The mean brightness of the drawn sphere, and how much redder than blue it is, over the pixels
+ * where `pale`, a picture of the sphere in a pale color, is brighter than the background.
+ */
+function sphereLight(pixels: Pixels, pale: Pixels): { brightness: number; warmth: number } {
+	let [red, blue, sum, count] = [0, 0, 0, 0];
+	for (let at = 0; at < pixels.length; at += 4) {
+		if (luma(pale, at) < 60) continue;
+		red += pixels[at] ?? 0;
+		blue += pixels[at + 2] ?? 0;
+		sum += luma(pixels, at);
+		count++;
+	}
+	return { brightness: sum / count, warmth: red / blue };
+}
+
+/**
  * The share of its brightness that `after` keeps, over the pixels of `before` in a range of
  * brightness. `from` and `to` are shares of the brightest pixel of `before`.
  */
@@ -188,6 +204,25 @@ for (const tier of TIERS) {
 		// Lacquer fills the cracks, so a clear coat's highlight keeps its light.
 		const coated = differing(await lit('coated', 'sun'), await lit('coated-cracked', 'sun'));
 		expect(coated, `${coated} pixels of a clear coat change`).toBe(0);
+	});
+
+	test(`the shade of a pale corner turns warm on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const paint = (color: string, normal: string) =>
+			draw(page, tier, `paint=${color}&normal=${normal}&sky=ambient`);
+		// Light bounces between the walls of a cream corner, and each bounce takes their color.
+		const open = await paint('cream', 'open');
+		const corner = await paint('cream', 'cracked');
+		expect(brightening(open, corner).darker, 'the corner is shaded').toBeGreaterThan(ACTS);
+		const [bare, shade] = [sphereLight(open, open), sphereLight(corner, open)];
+		const warmer = shade.warmth / bare.warmth;
+		expect(warmer, 'the shade of a cream corner is warmer').toBeGreaterThan(1.04);
+		// A dark wall gives little of its light back, so its corner stays darker than the cream one.
+		const sootOpen = sphereLight(await paint('soot', 'open'), open);
+		const sootCorner = sphereLight(await paint('soot', 'cracked'), open);
+		const soot = sootCorner.brightness / sootOpen.brightness;
+		const cream = shade.brightness / bare.brightness;
+		expect(cream, 'a pale corner keeps more of its light').toBeGreaterThan(soot + 0.05);
 	});
 
 	test(`a surface's occlusion joins ambient occlusion by the smaller on ${tier}`, async ({

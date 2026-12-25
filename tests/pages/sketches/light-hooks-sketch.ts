@@ -17,7 +17,8 @@
 //
 // ?sky=point, spot, area and fill light the sphere by one such lamp in place of the sun, and
 // ?sky=around by the light from all around alone. `coated` is `dark` with a clear coat over a black
-// base, and `coated-cracked` is `cracked` with the same coat.
+// base, and `coated-cracked` is `cracked` with the same coat. ?sky=ambient lights it by one even
+// light alone. ?paint= picks the sphere's color: `cream`, or `soot`, a cream that is almost black.
 //
 // ?hook=occlusion draws ambient occlusion's scene (bench/scenes/ao.ts), lit by ambient light
 // alone, with every shape's own occlusion at a fixed share. ?occlusion= picks the join: `plain`
@@ -40,6 +41,8 @@ import {
 const params = new URL(import.meta.url).searchParams;
 const HOOK = params.get('hook') ?? 'sky';
 const SKY = params.get('sky') ?? 'hemisphere';
+/** The sphere's color for each `?paint=`, which keeps one hue from pale to dark. */
+const PAINT: Record<string, string> = { cream: '#e6c39a', soot: '#30281f' };
 const NORMAL = params.get('normal') ?? 'plain';
 const OCCLUSION = params.get('occlusion') ?? 'plain';
 const AO = params.get('ao') !== 'off';
@@ -284,7 +287,7 @@ export default defineSketch(
 		if (SKY === 'point') scene.createPointLight(near);
 		else if (SKY === 'spot') scene.createSpotLight({ ...toward, angle: 0.8 });
 		else if (SKY === 'area') scene.createRectAreaLight({ ...toward, width: 1, height: 1 });
-		else if (SKY !== 'around')
+		else if (SKY !== 'around' && SKY !== 'ambient')
 			scene.createDirectionalLight({
 				direction: [-0.6, -0.5, -0.6],
 				color: '#fff2dc',
@@ -293,13 +296,14 @@ export default defineSketch(
 		if (SKY === 'fill')
 			scene.createDirectionalLight({ direction: [0.7, 0.2, -0.6], intensity: 2.5 });
 		if (SKY === 'around') scene.createAmbientLight({ intensity: 0.5 });
+		if (SKY === 'ambient') scene.createAmbientLight({ intensity: 2 });
 		if (SKY === 'hemisphere')
 			scene.createHemisphereLight({ skyColor: '#7fb2ff', groundColor: '#5a3a1e', intensity: 1.5 });
 		if (SKY === 'environment' || SKY === 'around')
 			scene.setEnvironment(await assets.builtinEnvironment('room'), { intensity: 1 });
 		const look = COAT
 			? { color: '#000000', roughness: 1, metalness: 0, specularIntensity: 0 }
-			: { color: '#d8d0c4', roughness: 0.9, metalness: 0 };
+			: { color: PAINT[params.get('paint') ?? ''] ?? '#d8d0c4', roughness: 0.9, metalness: 0 };
 		const map = MAPS[NORMAL];
 		scene.createMesh({
 			mesh: geometry.sphere({ radius: 1, widthSegments: 64, heightSegments: 32 }),
