@@ -898,10 +898,15 @@ struct SunSoftReceiver {
 /// The smallest radius of a soft edge, in texels of its cascade: the blend that hides the steps
 /// between the map's texels, about as wide as the square of 3 texels blends.
 const SUN_SOFT_LEAST_TEXELS: f32 = 1.7;
-/// The share of the gap to the casters, times a tap's place from the disc's center to its rim, by
-/// which the tap leaves nearer casters out. A caster near the receiver hides only the middle of the
-/// light, so a tap toward the disc's rim must not count it.
+/// The share of the gap to the casters, times a tap's place from the disc's center to its rim,
+/// under which a caster is low for the tap. A low caster hides only the middle of the light, so a
+/// tap toward the disc's rim cannot tell whether the light passes it.
 const SUN_SOFT_RISE: f32 = 0.5;
+/// The weight in a soft edge of a texel that holds a low caster, which counts as dark. The map holds
+/// the foot of a box that stands on the ground, so a low caster may reach far up toward the light.
+/// The other texels decide the edge, and a receiver with none of them lies in the dark. The weight
+/// is more than 0, so a single open texel cannot light a receiver among low casters.
+const SUN_SOFT_LOW_WEIGHT: f32 = 0.1;
 /// The turn from one tap of the disc to the next, a golden angle, as its cosine and sine. The taps
 /// then lie evenly over the disc at any count.
 const SUN_SOFT_TURN: vec2f = vec2f(-0.737368878, 0.675490294);
@@ -1094,7 +1099,8 @@ fn sun_soft_edge(cascade: u32, clip: vec4f, receiver: SunSoftReceiver) -> SunSof
 
 /// The share of the main directional light that reaches a receiver through cascade `cascade`, where
 /// it lies at `clip`, blended over a disc of `radius` meters across the light. The taps lie
-/// evenly over the disc in the map's axes, and each blends four texels.
+/// evenly over the disc in the map's axes, and each blends four texels. A texel that holds a low
+/// caster takes little weight (`SUN_SOFT_LOW_WEIGHT`).
 fn sun_soft_disc(
     cascade: u32,
     clip: vec4f,
@@ -1109,25 +1115,26 @@ fn sun_soft_disc(
     let plane = sun_soft_plane(cascade, receiver);
     let rise = SUN_SOFT_RISE * radius / soft.x * sun_soft_depth_per_meter(cascade);
     var turn = vec2f(1.0, 0.0);
-    var sum = 0.0;
+    var sum = vec2f(0.0);
     for (var k = 0u; k < taps; k++) {
         let out = sqrt((f32(k) + 0.5) / soft.y);
         let tap = at + turn * (out * texels) - 0.5;
         turn = sun_soft_turn(turn);
         let first = floor(tap);
         let s = tap - first;
-        let raised = ReceiverPlane(plane.at, plane.depth + rise * out, plane.slope);
-        sum += sun_block(
-            first,
-            vec2f(1.0 - s.x, s.x),
-            vec2f(1.0 - s.y, s.y),
-            cascade,
-            clip.z + rise * out,
-            raised,
-            size,
-        );
+        let part = vec4f((1.0 - s.x) * (1.0 - s.y), s.x * (1.0 - s.y), (1.0 - s.x) * s.y, s.x * s.y);
+        let stored = sun_soft_stored(first, cascade, size);
+        let references = sun_soft_references(first, clip.z, plane);
+        let open = dot(part, step(stored, references));
+        sum += vec2f(open, sun_soft_weight(open, dot(part, step(stored, references + rise * out))));
     }
-    return sum / soft.y;
+    return sum.x / sum.y;
+}
+
+/// The weight of a tap where `open` of its texels hold no caster, and `above` of them hold none or a
+/// low one.
+fn sun_soft_weight(open: f32, above: f32) -> f32 {
+    return mix(1.0, SUN_SOFT_LOW_WEIGHT, above - open);
 }
 
 /// The widest radius of a soft edge that the taps fill evenly, in texels of a cascade.
@@ -1311,20 +1318,23 @@ fn sun_soft_hero(
     if edge <= 0.0 {
         return filtered(shadows.tiles.kernel, uv, layer, clip.z);
     }
-    // The disc of `sun_soft_disc`, through the comparison sampler, which blends four texels at each tap.
+    // The disc of `sun_soft_disc`, through the comparison sampler, which blends four texels at each
+    // tap. A second comparison finds the low casters.
     let soft = sun_soft_settings();
     let taps_in_disc = u32(soft.y);
     let radius = max(edge / texel, SUN_SOFT_LEAST_TEXELS) * shadows.tiles.kernel.y;
     let row = vec3f(view_proj[0].z, view_proj[1].z, view_proj[2].z);
     let rise = SUN_SOFT_RISE * edge / soft.x * length(row);
     var turn = vec2f(1.0, 0.0);
-    var sum = 0.0;
+    var sum = vec2f(0.0);
     for (var k = 0u; k < taps_in_disc; k++) {
         let out = sqrt((f32(k) + 0.5) / soft.y);
         let at = uv + turn * (out * radius);
         turn = sun_soft_turn(turn);
-        sum += textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, clip.z + rise * out);
+        let open = textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, clip.z);
+        let above = textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, clip.z + rise * out);
+        sum += vec2f(open, sun_soft_weight(open, above));
     }
-    return sum / soft.y;
+    return sum.x / sum.y;
 }
 #endif
