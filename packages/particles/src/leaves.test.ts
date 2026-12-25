@@ -238,6 +238,8 @@ describe('the options of createLeaves', () => {
 			[0, -1],
 		);
 		await refused(hook).toThrow(/E2700.*shape/);
+		const plain = side([0, 1], [0.4, 0.4], [0.4, -0.4], [0, -1]);
+		await refused({ shape: { ...plain.shape, joint: Number.NaN } }).toThrow(/E2700.*shape/);
 	});
 
 	it('refuses leaves that never come down', () => refused({ fall: 0 }).toThrow(/E2700.*fall 0/));
@@ -397,9 +399,30 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 	const sketch = (most = Number.POSITIVE_INFINITY) => {
 		const used = new Set<object>();
 		const make = (extra: object = {}) => {
-			const thing = { ...extra, destroy: () => used.delete(thing) };
+			const thing = {
+				...extra,
+				destroy() {
+					if (!used.delete(thing)) throw new Error('a call used a thing after its destroy()');
+				},
+			};
 			used.add(thing);
 			return thing;
+		};
+		/** A mesh that takes its lower levels along when it goes, as the engine's meshes do. */
+		const mesh = () => {
+			let lower: readonly { mesh: object }[] = [];
+			const own = make({
+				setLevels(levels: typeof lower) {
+					lower = levels;
+				},
+			});
+			const { destroy } = own;
+			own.destroy = () => {
+				destroy();
+				if (lower.every(({ mesh }) => used.has(mesh)))
+					for (const { mesh } of lower) used.delete(mesh);
+			};
+			return own;
 		};
 		const batches: {
 			positions: Float32Array;
@@ -421,7 +444,7 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 			quality,
 			engine: { capabilities: { tier: 'webgpu' } },
 			page: { post() {}, on() {} },
-			geometry: { fromArrays: () => make({ setLevels() {} }) },
+			geometry: { fromArrays: mesh },
 			materials: {
 				unlit: () => make(),
 				standard: () => make(),
@@ -621,7 +644,7 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 		const own: { destroy(): void }[] = [];
 		expect(() => show(ctx, own)).toThrow('no room for a batch');
 		expect(own.length).toBe(used.size);
-		for (const thing of own) thing.destroy();
+		for (const thing of own.reverse()) thing.destroy();
 		expect(used.size).toBe(0);
 	});
 });

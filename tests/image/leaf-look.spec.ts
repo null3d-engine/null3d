@@ -52,6 +52,8 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 		expect(right.length, found).toBe(0);
 		expect(back, found).toBeGreaterThan(0.35);
 		expect(face, found).toBeGreaterThan(0.2);
+		// Leaves that take the place of others that are gone look the same.
+		expect((await image(page, gpu, 'laid&again=1')).rgb).toEqual(still.rgb);
 		// They tremble in the gust, but none of them leaves its place.
 		const [blown, gone] = leavesOf(await image(page, gpu, 'laid&gust=40', 2));
 		expect(gone.length).toBe(0);
