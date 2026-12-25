@@ -20,8 +20,9 @@
 //! shades as it would without it (see [`DrawKey::prepass`]).
 //!
 //! A mirror view draws no prepass. Its opaque pass draws the same builds, with pipelines that write
-//! depth and keep the later of two surfaces at one depth, so its picture stays the same
-//! ([`PipelineCache::alone`]).
+//! depth and keep the later of two surfaces at one depth, so its picture is the one that a prepass
+//! gives ([`PipelineCache::alone`]). An opaque custom shader that discards pixels or writes its own
+//! depth differs: the prepass draws another depth than its pixels have, and the mirror does not.
 //!
 //! The test for equal depth needs both passes to give each pixel the same depth, to the last bit.
 //! Each GPU path draws the prepass in the way that does so on it ([`Prepass`]).
