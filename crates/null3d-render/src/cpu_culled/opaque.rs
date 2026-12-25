@@ -863,7 +863,7 @@ impl Opaque {
     /// every draw whose bucket has visible instances, where the index list of bucket `b` starts at
     /// `starts[b]`, from its mesh page's buffers in `meshes`, and the ring slots that
     /// [`Opaque::upload`] took. It leaves out each draw whose maps' group `hidden` names: a group
-    /// that binds a target that the view draws into, or one that it does not read.
+    /// that binds a target that the view draws into, or one that is not ready for it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &self,

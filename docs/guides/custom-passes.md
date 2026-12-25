@@ -305,7 +305,8 @@ The pass is a declaration. No sketch code runs while it draws, and the render gr
 
 - A pass draws the objects on its camera's layers, or on the layers of its `layers` option. Put the player's own model on a layer that a security camera does not draw, for example.
 - A pass never draws an object whose material shows its own texture. A minimap's screen, inside the map camera's view, does not appear in the minimap.
-- An object that shows another pass's texture draws in a pass only when that pass names the texture in `reads`. The pass then runs after the other one.
+- An object that shows the texture of another scene pass draws in a pass only when that pass names the texture in `reads`. The pass then runs after the other one. The same holds for a texture made from the scene, by a compute or full-screen pass that reads it.
+- A texture that is ready before the scene draws needs no name. A compute or full-screen pass makes one when it reads nothing of the scene.
 
 ```ts
 const hall = render.addPass({ kind: 'scene', camera: hallCamera, writes: 'hall', size: [512, 288] });
