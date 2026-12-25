@@ -146,18 +146,11 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 	],
 	'clipped-shrub': [
 		{
-			triangles: [534, 330, 256],
-			errors: [625.5665872788388, 828.2870198176441],
-			nodeScale: 0.00009767145695197658,
-			offset: [0.0501, 0.4452, 0.037],
-			radius: 1.2221,
-		},
-		{
-			triangles: [2640, 1320, 660],
-			errors: [439.376187940806, 706.5392513709147],
-			nodeScale: 0.00010742502961120624,
-			offset: [0.0397, 0.5088, 0.024],
-			radius: 1.3097,
+			triangles: [8716, 3210, 696, 240],
+			errors: SHRUB_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.4, 0],
+			radius: 0.95,
 		},
 	],
 	azalea: [
@@ -523,9 +516,9 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'clipped-shrub',
-		spacing: 2.6,
-		scale: [0.6, 1.2],
-		clump: [2, 1.3],
+		spacing: 4.4,
+		scale: [0.7, 1.45],
+		clump: [3, 1.55],
 		tolerances: [
 			['front', -41, -40, -7, -5.5],
 			['patch', 0.2, 0.35, 1, 1.01],
@@ -533,10 +526,13 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'low-shrub',
-		spacing: 1.55,
+		spacing: 2.1,
 		scale: [0.7, 1.5],
-		clump: [3, 0.9],
-		tolerances: [['front', -41, -40, -7, -5.5]],
+		clump: [4, 0.9],
+		tolerances: [
+			['front', -41, -40, -7, -5.5],
+			['patch', 0.3, 0.45, 1, 1.01],
+		],
 	},
 	{
 		kind: 'hosta',
@@ -817,11 +813,14 @@ function growingNear(
 }
 
 /**
- * The height of a tree's foot: a little under the ground, and deeper where the rim rounds down under
- * its roots, so none of them shows air under it.
+ * The height of a tree's foot: a little under the ground, and deeper where the rim rounds down or a
+ * ledge drops away under its roots, so none of them shows air under it.
  */
 const rootedAt = (x: number, z: number, size: number): number =>
-	groundHeight(x, z) - Math.max(0.1, rimFall(x, z, TRUNK * size));
+	Math.min(
+		groundHeight(x, z) - Math.max(0.1, rimFall(x, z, TRUNK * size)),
+		lowestGround(x, z, TRUNK * size),
+	);
 
 /** Stands the wood behind the creek between the trees of the map, where `fits` lets each stand. */
 function placeWood(mapped: readonly Spot<TreeKind>[], fits: (spot: Spot) => boolean) {

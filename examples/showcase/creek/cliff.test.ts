@@ -298,3 +298,32 @@ test("the cliff's outline is no saw: no vertex of the wall jumps out alone past 
 	}
 	expect(spikes, 'vertices that stand out alone').toBe(0);
 });
+
+test('beside each fall the mesh paints no moss, so no patch there takes the shape of its columns', () => {
+	const { rim } = landArrays(320);
+	const wall = wallArrays(rim);
+	const [at, tone] = [wall.positions as Float32Array, wall.colors as Float32Array];
+	const count = rim.length / 3;
+	const rows = at.length / 3 / (count + 1);
+	let seen = 0;
+	for (const lip of [LIPS.west, LIPS.east])
+		for (let column = 0; column < count; column++) {
+			const away = Math.hypot(
+				(rim[column * 3] as number) - lip,
+				(rim[column * 3 + 2] as number) - streamZ(lip),
+			);
+			if (away > streamHalf(lip) * 2.6 + 1.5) continue;
+			for (let row = 1; row < rows; row++) {
+				const v = (row * (count + 1) + column) * 3;
+				// The turf's own soil lies over the first of the rock.
+				if ((at[column * 3 + 1] as number) - (at[v + 1] as number) < 1) continue;
+				const bright = Math.max(tone[v] as number, tone[v + 1] as number);
+				expect(
+					(tone[v + 2] as number) / bright,
+					`${away.toFixed(1)} m from the fall`,
+				).toBeGreaterThan(0.6);
+				seen++;
+			}
+		}
+	expect(seen, 'vertices beside the falls').toBeGreaterThan(1000);
+});

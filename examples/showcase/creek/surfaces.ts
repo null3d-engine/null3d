@@ -13,6 +13,7 @@ import type {
 	Texture,
 } from '@null3d/engine';
 import { type GroundPicture, groundPicture } from '@null3d/engine/ground';
+import { rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { CASTER_LAYER, groundCover, groundTint, RIM, sameHeight, WATER } from './land';
 
@@ -189,14 +190,22 @@ fn surface(input: SurfaceInput) -> Surface {
     // Under the water no shine shows a stone's relief, so its shading takes more of it.
     let sunk = select(0.0, smoothstep(0.02, 0.35, material.water - p.y), material.splash > 0.0);
     var bump = rockBump * material.relief * (1.0 + 0.8 * sunk);
-    // Thin shaded cracks run down the face, and break its broad planes.
-    let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
+    // Two sizes of noise, which bend the cracks and break the borders of the moss.
+    let bend = vec2f(value3(p * vec3f(1.3, 0.8, 1.3) + 71.0), value3(p * vec3f(3.7, 2.6, 3.7) + 37.0)) - 0.5;
+    // Thin shaded cracks wander down the face, and break its broad planes. Each one widens, thins out
+    // and ends, so none rules a line down the rock.
+    let strays = vec3f(p.x + 0.8 * bend.x + 0.22 * bend.y, p.y * 0.3, p.z - 0.7 * bend.x + 0.26 * bend.y);
+    let opened = smoothstep(0.38, 0.66, broad + 0.7 * bend.y);
+    let seam = opened * (1.0 - smoothstep(0.0, mix(0.02, 0.07, fine), abs(value3(strays * vec3f(1.9, 1.0, 1.9)) - 0.5)));
     color *= 1.0 - material.cracks * seam;
     // Moss holds on in the wider cracks, in short stretches where the water keeps them damp. The
     // cracks that hold it bend and branch down the face, and the moss fills the stone's hollows first,
     // so it ends in tufts and never on a line.
     if (material.crevices > 0.0) {
-        let bend = vec2f(value3(p * vec3f(1.3, 0.8, 1.3) + 71.0), value3(p * vec3f(3.7, 2.6, 3.7) + 37.0)) - 0.5;
+        // What the mesh paints says where moss may grow. The noise and the stone's hollows draw its edge,
+        // so no patch shows the straight sides of the mesh's own columns.
+        let creeps = share + 1.1 * bend.x + 0.9 * bend.y + 0.7 * (0.5 - rock.a);
+        share *= smoothstep(0.3, 0.85, creeps);
         let along = vec3f(p.x + 1.1 * bend.x + 0.4 * bend.y, p.y * 0.3, p.z - 0.9 * bend.x + 0.5 * bend.y);
         let crevice = 1.0 - smoothstep(0.0, 0.09, abs(value3(along * vec3f(1.9, 1.0, 1.9)) - 0.5));
         let damp = smoothstep(0.45, 0.75, value3(vec3f(p.x * 0.9, p.y * 0.7, p.z * 0.9) + 29.0) + 0.3 * bend.y);
@@ -444,6 +453,25 @@ export function withColors({ uvs: _, ...arrays }: MeshArrays, colors = arrays.co
 	return { ...arrays, colors };
 }
 
+/** How far a loose stone's lightest form strays from its own, as a share of its reach, at the most. */
+const PEBBLE_ERROR = 0.2;
+
+/**
+ * A pebble's mesh, with a form of a few triangles for where it covers a few pixels. One that covers
+ * less than a pixel draws nothing.
+ */
+export function pebble(
+	geometry: SketchContext['geometry'],
+	seed: number,
+	squash: readonly [number, number, number],
+): MeshGeometry {
+	const at = (detail: number) =>
+		geometry.fromArrays({ ...whitened(rock(seed, detail, squash)), levels: false });
+	const mesh = at(1);
+	mesh.setLevels([{ mesh: at(0), error: PEBBLE_ERROR }], { fade: false });
+	return mesh;
+}
+
 /** A mesh of rock with plain white colors, for a material that gives it one tone. */
 export function whitened(arrays: MeshArrays): MeshArrays {
 	const { length } = arrays.positions as ArrayLike<number>;
@@ -474,6 +502,18 @@ export const boulderRock = (
 const CASTER = 0.94;
 
 /**
+ * The form that a boulder's hidden copies cast with: its first lighter one, with the lighter ones
+ * after it for the maps of wide texels. It strays from the boulder's own form by about half the gap
+ * that the copy's size leaves under the skin, so it stays inside the stone.
+ */
+function casterForm(mesh: MeshGeometry): MeshGeometry {
+	const [light, ...lighter] = mesh.levels;
+	if (!light) return mesh;
+	light.mesh.setLevels(lighter);
+	return light.mesh;
+}
+
+/**
  * Fills the shadows of a batch of boulders from hidden copies a little inside them, which cast with
  * all their faces. The boulders' own shadows give the outline and start late under a foot that leans
  * out; the copies shade the ground up to the foot. They lie under the skin, so they blacken no
@@ -486,7 +526,7 @@ export function castInside(
 	stands: readonly { readonly x: number; readonly y: number; readonly z: number }[],
 	material: Material,
 ): void {
-	const inside = scene.createInstances(mesh, stands.length, {
+	const inside = scene.createInstances(casterForm(mesh), stands.length, {
 		material,
 		castShadows: true,
 		receiveShadows: false,
