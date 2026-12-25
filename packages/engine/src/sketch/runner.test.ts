@@ -5,6 +5,8 @@ import { EngineErrorWithFix } from '../errors/engine-error-core';
 import { messageOf } from '../errors/message';
 import * as C from '../generated/core';
 import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
+import { JoinedBuilds } from '../gpu/effect-join';
+import { GpuMemory } from '../gpu/memory';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
@@ -18,6 +20,8 @@ import type {
 import type { HeadroomWatch } from '../quality/headroom';
 import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
 import { WINDOW_MS } from '../quality/target';
+import { runRenderLoop } from '../render/loop';
+import { FrameReplay } from '../render/scene-renderer';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
 import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
@@ -33,6 +37,7 @@ import {
 	EVENT_KEY_DOWN,
 	EVENT_KEY_UP,
 	frameAfter,
+	frameLoadsOnly,
 	frameReached,
 	nextFrame,
 	Slot,
@@ -3639,6 +3644,162 @@ describe('SketchRunner and the settled signal', () => {
 		expect(hold()).toBe(1);
 		scene.frames(100);
 		expect(hold()).toBe(0);
+	});
+
+	/**
+	 * A held start whose frames the real frame loop takes, over a backend whose builds the test
+	 * ends. `wanted` programs hold the frames, and `queued` ones build behind them. `play` steps
+	 * the sketch and the loop by turns, as a page with both on one thread does.
+	 */
+	const joinedStart = async () => {
+		const pending: FrameRequestCallback[] = [];
+		const scope = globalThis as { requestAnimationFrame: unknown };
+		const before = scope.requestAnimationFrame;
+		scope.requestAnimationFrame = (callback: FrameRequestCallback) => pending.push(callback);
+		const held = await heldStart(true);
+		const { slots } = held.scene.control;
+		const builds = { wanted: 1, queued: 1, lost: false };
+		const drew: { frame: number; wanted: number }[] = [];
+		const backend = {
+			get building() {
+				return builds.wanted + builds.queued > 0;
+			},
+			get holding() {
+				return builds.wanted > 0;
+			},
+			waitsFor: () => builds.wanted > 0,
+			pendingBuilds: 0,
+			buildsCompiling: 0,
+			aheadUnbuilt: 0,
+			aheadWaiting: () => 0,
+			replaced: 0,
+			counts: { pipelines: 0 },
+			prepare: (_words: Uint32Array, from: number) => from,
+			replay() {},
+			gpuMemory: new GpuMemory(),
+			joins: new JoinedBuilds(new Map()),
+			lostBuilds: [] as number[],
+			takeListing() {},
+		};
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const block = slots.buffer;
+		for (const place of [Slot.DrawListAddress0, Slot.DrawListAddress1, Slot.DrawListWords0])
+			Atomics.store(slots, place, 0);
+		const replay = new FrameReplay(backend as never, memory, block);
+		const renderer = {
+			prepare: (frame: number) => {
+				// The core of this test records no list, so each frame's is empty.
+				Atomics.store(slots, Slot.DrawListAddress0 + (frame & 1), 0);
+				Atomics.store(slots, Slot.DrawListWords0 + (frame & 1), 0);
+				return replay.prepare(frame);
+			},
+			get building() {
+				return replay.building;
+			},
+			get holding() {
+				return backend.holding;
+			},
+			drawFrame: ({ frame }: { frame: number }) => {
+				const draws = !frameLoadsOnly(slots, frame);
+				replay.replay(frame, draws);
+				replay.publishBuilds(0);
+				if (draws) drew.push({ frame, wanted: builds.wanted });
+			},
+			firstFramePipelines: 0,
+			finished: () => Promise.resolve(true),
+			confirmLoss: () => Promise.resolve(undefined),
+			resize() {},
+		};
+		Atomics.store(slots, Slot.Running, 1);
+		const loop = runRenderLoop(renderer as never, block, createMetricsBuffer(false, 0), {});
+		const recorded = (held.scene.runner as unknown as { recorded: { frame: number } }).recorded;
+		const play = async (ms: number) => {
+			for (let k = 0; k < ms / 50; k++) {
+				if (Atomics.load(slots, Slot.FramesTaken) === Atomics.load(slots, Slot.FramesPublished)) {
+					held.scene.frames(50);
+					Atomics.store(slots, Slot.FramesPublished, recorded.frame);
+				}
+				for (const callback of pending.splice(0)) callback(held.scene.now());
+				await flush();
+			}
+		};
+		const end = () => {
+			loop.stop();
+			scope.requestAnimationFrame = before;
+		};
+		return { ...held, slots, builds, drew, play, end };
+	};
+
+	it('reaches the first frame under a hold and shows it with its shaders, through the real frame loop', async () => {
+		for (const queue of [false, true]) {
+			const { state, hold, builds, drew, play, finish, end, slots } = await joinedStart();
+			try {
+				if (!queue) builds.queued = 0;
+				await play(3000);
+				expect({ queue, reached: state.reached, hold: hold(), drew }).toEqual({
+					queue,
+					reached: false,
+					hold: 1,
+					drew: [],
+				});
+				builds.wanted = 0;
+				await play(300);
+				// The frame was reached and nothing showed.
+				expect({ queue, reached: state.reached, drew }).toEqual({ queue, reached: true, drew: [] });
+				expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+				// The marked work makes pipelines, then ends while they build.
+				builds.wanted = 1;
+				await play(200);
+				finish();
+				await play(5000);
+				expect({ queue, hold: hold(), drew }).toEqual({ queue, hold: 1, drew: [] });
+				builds.wanted = 0;
+				builds.queued = 0;
+				await play(1000);
+				expect(hold()).toBe(0);
+				expect(drew.length).toBeGreaterThan(0);
+				expect(drew[0]?.wanted).toBe(0);
+				expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBeGreaterThan(0);
+			} finally {
+				end();
+			}
+		}
+	});
+
+	it('shows the first frame at the limit where a build never ends after the first ones', async () => {
+		const { hold, builds, drew, play, finish, end } = await joinedStart();
+		try {
+			builds.wanted = 0;
+			await play(300);
+			finish();
+			builds.queued = 1;
+			await play(FIRST_SIGHT_LIMIT_MS + 1000);
+			expect(hold()).toBe(0);
+			expect(drew.length).toBeGreaterThan(0);
+		} finally {
+			end();
+		}
+	});
+
+	it('reaches the first frame after the GPU was lost under the hold', async () => {
+		const { state, hold, builds, drew, play, finish, end, slots } = await joinedStart();
+		try {
+			await play(500);
+			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
+			Atomics.add(slots, Slot.GpuEpoch, 1);
+			await play(500);
+			expect(state.reached).toBe(false);
+			builds.wanted = builds.queued = 0;
+			await play(500);
+			expect(state.reached).toBe(true);
+			finish();
+			await play(1000);
+			expect(hold()).toBe(0);
+			expect(drew[0]?.wanted).toBe(0);
+		} finally {
+			end();
+		}
 	});
 
 	it('shows the first frame at the limit while a compile or marked work never ends', async () => {
