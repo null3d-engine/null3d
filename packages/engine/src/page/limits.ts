@@ -212,6 +212,8 @@ export interface CoreDevice extends SceneOutput {
 	 * that it never draws, from the ?prepass-color= switch (`PREPASS_COLOR_*`).
 	 */
 	prepassColor: number;
+	/** True to draw the depth prepass in mirrors too, from the ?mirror-prepass= switch. */
+	mirrorPrepass: boolean;
 	/**
 	 * The core's code of WebGPU's skinning mode: the vertex shader of each pass, or the skinning
 	 * pass, with or without its savings.
@@ -308,6 +310,7 @@ export type DeviceOptions = Pick<
 	| 'cells'
 	| 'join'
 	| 'prepassColor'
+	| 'mirrorPrepass'
 	| 'skinning'
 	| 'indexInstances'
 	| 'direct'
@@ -579,6 +582,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		joinEffects: options.join,
 		depthPrepass: options.depthPrepass,
 		prepassColor: PREPASS_COLOR_CODES[options.prepassColor ?? 'none'],
+		mirrorPrepass: options.mirrorPrepass,
 		skinning: SKINNING_CODES[options.skinning],
 		shadowDepthBits: options.shadowDepthBits,
 		largeWorld: options.largeWorld,

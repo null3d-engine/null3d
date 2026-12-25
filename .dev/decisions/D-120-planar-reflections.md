@@ -130,6 +130,19 @@ GPU check, `bun run bench:gpu-check` against the branch's base: not judged, as t
 
 Image tests: `reflection-mirror`, `reflection-water` and `reflection-quarter` on WebGPU, compatibility mode and WebGL2, with references on a Mac's GPU and on SwiftShader. `reflections.spec.ts` checks that each box's reflection hangs below it on its own side, and that the magenta box below the plane never shows. With the clip turned off on purpose, that check failed on all three paths.
 
+## Mirrors draw no depth prepass
+
+Where the preset or an effect draws the depth prepass, a reflection used to draw one too. It then drew every opaque object twice. On Island at 30 s, on WebGL2 at High, the mirror's list held 4.9 million triangles in one count, and the mirror drew 8.8 million.
+
+A mirror now draws each object once. Its objects keep their shader builds and take a pipeline that writes depth. That pipeline also draws where the depth is equal, so of two surfaces at one depth the later one shows, as it does after a prepass. The picture is the same to the pixel, which `mirror-prepass.spec.ts` checks on the three GPU paths, with masked leaves, see-through panes, sprites, a sky, fog and two boxes in one place.
+
+- No pass reads a mirror's depth before its opaque pass. Ambient occlusion, contact shadows, bounce light and screen-space reflections read the camera's.
+- WebGL2 builds no program for it, since only the depth state differs. WebGPU builds one more pipeline from the same shader for each kind of opaque object, in scenes that have a mirror and a prepass. The mirrors keep the prepass until those pipelines are built.
+- Without the prepass, a mirror can shade a pixel more than once. A mirror at half size has a quarter of the pixels and all the vertices, so the vertices weigh more there than in the camera's view.
+- A phone's GPU sorts the objects into tiles before it shades. A second pass over the vertices also fills its tile lists twice, so a mirror with many triangles should gain more there than on a desktop. Many phone GPUs drop hidden opaque pixels themselves, but masked leaves hinder that. This is an expectation from how these GPUs work, not a measurement.
+
+`?mirror-prepass=on` draws the prepass in mirrors again, to compare the time.
+
 ## Decision
 
 Options A throughout: a reflection pass, an oblique near plane, and the surface's `reflection` read through `reflection_uv`. Presets: Low draws the reflection at a quarter of the render size each way, a sixteenth of its pixels, since phones start on Low and their fill rate is low. Medium and High draw it at half size, as the task asked. Ultra, which only desktops start with, draws it whole: on a Mac it cost 0.1 ms more than half size. By the owner's ruling (above), a preset drops the size only where a quarter saves at least 1 ms on a phone.

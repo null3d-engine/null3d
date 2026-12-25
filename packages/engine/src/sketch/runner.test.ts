@@ -834,6 +834,7 @@ async function start(
 				joinEffects: true,
 				depthPrepass: false,
 				prepassColor: C.PREPASS_COLOR_LOAD,
+				mirrorPrepass: false,
 				skinning: C.SKINNING_VERTEX,
 				indexInstances: false,
 				shadowDepthBits: 16,

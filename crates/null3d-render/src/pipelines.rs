@@ -19,6 +19,10 @@
 //! depth. A pair whose depth the prepass cannot draw the same way stays out of the prepass and
 //! shades as it would without it (see [`DrawKey::prepass`]).
 //!
+//! A mirror view draws no prepass. Its opaque pass draws the same builds, with pipelines that write
+//! depth and keep the later of two surfaces at one depth, so its picture stays the same
+//! ([`PipelineCache::alone`]).
+//!
 //! The test for equal depth needs both passes to give each pixel the same depth, to the last bit.
 //! Each GPU path draws the prepass in the way that does so on it ([`Prepass`]).
 
@@ -820,6 +824,22 @@ impl PipelineCache {
             depth
         };
         (self.id(shading), self.id(depth))
+    }
+
+    /// The id of the pipeline that draws the pair of `shading` and `depth`, which
+    /// [`Self::opaque_with`] gave, in a view without the depth prepass. It keeps the shading
+    /// pipeline's build and writes depth itself. It draws where its depth equals the target's too,
+    /// so of two surfaces at one depth the later one shows, as after the prepass.
+    pub fn alone(&mut self, shading: u32, depth: u32) -> u32 {
+        let key = self.keys[shading as usize - 1];
+        if depth == 0 || key.state & state_flags::DEPTH_EQUAL == 0 {
+            return shading;
+        }
+        self.id(PipelineKey {
+            state: (key.state & !(state_flags::DEPTH_EQUAL | state_flags::NO_DEPTH_WRITE))
+                | state_flags::DEPTH_OR_EQUAL,
+            ..key
+        })
     }
 
     /// Every key, in id order: the key at index `k` has id `k + 1`.
@@ -1756,6 +1776,22 @@ mod tests {
         let (shading, depth) = cache.opaque(masked, targets, Prepass::DepthTemplate);
         assert_eq!(depth, 0);
         assert_eq!(cache.keys()[shading as usize - 1], masked.in_pass(targets));
+        assert_eq!(cache.alone(shading, depth), shading);
+    }
+
+    #[test]
+    fn a_view_without_the_prepass_draws_the_same_build_and_writes_its_own_depth() {
+        let mut cache = PipelineCache::default();
+        let (shading, depth) = cache.opaque(lit(0), TARGETS, Prepass::OwnVertexShader);
+        let alone = cache.alone(shading, depth);
+        let keys = cache.keys();
+        assert_eq!(
+            keys[alone as usize - 1],
+            PipelineKey {
+                state: lit(0).state | state_flags::DEPTH_OR_EQUAL,
+                ..keys[shading as usize - 1]
+            }
+        );
     }
 
     #[test]
