@@ -89,7 +89,7 @@ Until the Android library is published, the command takes an AAR from `NULL3D_AN
 
 The Android sketch build uses the installed null3D Vite plugin with the project's sketch and assets. Custom plugins and resolve aliases in the project's `vite.config.ts` are not carried into it; the starter templates need none. A release build with no release AAR in the checkout uses the debug AAR and prints a warning. A sketch that uses a browser API that Android lacks stops the build with that API's name, such as `OffscreenCanvas`.
 
-When `android/app/build.gradle` names OkHttp, `build android` copies `OKHTTP-NOTICES.txt` into `android/app/src/main/assets` beside the sketch. The app's package then carries OkHttp's classes and the notices of OkHttp, Okio, the Kotlin standard library and annotations. An app without OkHttp carries neither the classes nor the notice.
+When a direct `implementation` line of `android/app/build.gradle` names OkHttp, `build android` copies `OKHTTP-NOTICES.txt` into `android/app/src/main/assets` beside the sketch. The app's package then carries OkHttp's classes and the notices of OkHttp, Okio, the Kotlin standard library and annotations. An app without OkHttp carries neither the classes nor the notice. The INTERNET permission stays the app's own declaration; `build android` neither adds nor checks it.
 
 ## run android
 

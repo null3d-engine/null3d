@@ -10,7 +10,7 @@
 // name or a mail address, which a game can hold on purpose.
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ANDROID_TARGETS, buildNative, ndkTools, parseAndroidAbi, run } from '../build-native';
 import { INTERNET_PERMISSION, storeFilterProblems, usesPermission } from '../lib/android-store';
@@ -129,6 +129,8 @@ for (const setting of [
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
 const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
 copyFileSync(SOUND_NOTICES, join(dawnNoticesDir, basename(SOUND_NOTICES)));
+// An earlier build wrote the OkHttp notice here, and Gradle would still package it into the AAR.
+rmSync(join(dawnNoticesDir, OKHTTP_NOTICE_NAME), { force: true });
 const okhttpNoticesDir = join(androidDawnOutputDir(ABI), 'okhttp-notices');
 if (WITH_LIVE) {
 	mkdirSync(okhttpNoticesDir, { recursive: true });

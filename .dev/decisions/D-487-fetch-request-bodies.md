@@ -32,7 +32,7 @@ OkHttp nor that notice.
 ## Offline apps and the network client
 
 - **Library:** `platforms/android/lib/build.gradle` uses OkHttp as `compileOnly` and as
-  `testImplementation` for `NativeNetworkTest`, so the AAR packages no OkHttp classes. The library
+  `testImplementation` for `NativeNetworkTest`, so the AAR's classes.jar holds no okhttp3 entries. The library
   manifest declares no `android.permission.INTERNET` permission.
 - **Optional bridge:** `NativeHost` loads `NativeNetwork` reflectively with its constructor and
   stores the bridge as an `Object`. When OkHttp is absent, loading the class or calling its
@@ -46,8 +46,8 @@ OkHttp nor that notice.
   lists no dependencies, so an app that adds OkHttp gets it from its own `dependencies` block
   against Maven Central; an app that wants a different client can add that instead.
 - **Notices:** `OKHTTP-NOTICES.txt` belongs only to packages that carry OkHttp classes. The build
-  tool checks that the AAR and smoke APK have no OkHttp dex classes and no such notice and no
-  INTERNET permission, and that the live APK has all three. The CLI ships `OKHTTP-NOTICES.txt` and
+  tool checks that the AAR's classes.jar and the smoke APK's dex hold no OkHttp classes, and that
+  neither carries the notice nor the INTERNET permission, and that the live APK has all three. The CLI ships `OKHTTP-NOTICES.txt` and
   copies it into `android/app/src/main/assets` only when `android/app/build.gradle` names OkHttp.
 
 ## Rule
