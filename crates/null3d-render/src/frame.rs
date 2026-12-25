@@ -2889,6 +2889,13 @@ impl SceneSettings {
         self.subsurface_taps() > 0 && self.materials.any_scatters()
     }
 
+    /// True when the material, by engine id, only casts shadows, so no camera's pass draws it.
+    pub fn only_casts(&self, material: u32) -> bool {
+        material
+            .checked_sub(1)
+            .is_some_and(|id| self.materials.only_casts(id))
+    }
+
     /// True when the material, by engine id, keeps its color as the display shows it.
     pub fn keeps_display_color(&self, material: u32) -> bool {
         material

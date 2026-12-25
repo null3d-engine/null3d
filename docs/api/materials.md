@@ -362,6 +362,16 @@ With the `mask` or `hash` alpha mode, the parts that the alpha drops write no de
 
 A blended surface that writes no color keeps its place among the blended objects, which `setRenderOrder` orders. It hides only the surfaces that draw after it.
 
+### Objects that only cast shadows
+
+Add `depthWrite: false` and `shadowSide: 'both'`, and the surface only casts shadows. An object with `castShadows` and such a material draws in the shadow maps, and costs nothing in the camera's passes, on every layer. Raycasts pass through it. Use it for a simple shape that casts the shadow of a detailed one.
+
+```ts
+// sketch.ts: a plain box that casts the shadow of a detailed crate, which casts none itself.
+const caster = materials.unlit({ colorWrite: false, depthWrite: false, shadowSide: 'both' });
+scene.createMesh({ mesh: geometry.box(), material: caster, castShadows: true });
+```
+
 ```ts
 // sketch.ts: a plane at a page's plane, which holds back the frame's faces behind the page.
 const holdout = materials.unlit({ colorWrite: false });

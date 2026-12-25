@@ -529,6 +529,10 @@ impl Layout {
             if pipeline.decal() {
                 return None;
             }
+            // A surface that only casts shadows costs a camera's passes nothing.
+            if drawn.overrides() && settings.only_casts(material) {
+                return None;
+            }
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             match drawn {
                 Drawn::Casters => {

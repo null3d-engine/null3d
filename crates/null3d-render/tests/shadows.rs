@@ -720,6 +720,39 @@ fn a_blended_object_casts_shadows_and_receives_them_in_the_transparent_pass() {
     assert!(cascades.iter().all(|(_, draws)| *draws == 2));
 }
 
+/// The draws of the camera's bundles, and those of each cascade's, once the lit box has a material
+/// with `features`.
+fn camera_and_cascade_draws(features: u32) -> (usize, Vec<usize>) {
+    let mut world = shadowed(SUN);
+    let table = world.renderer.settings_mut().materials_mut();
+    let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+    let commands = [Command::set_material(world.objects[0], material)];
+    world.scene.apply_commands(&commands, world.frame).unwrap();
+    world.record(true);
+    MockBackend::default()
+        .replay(world.renderer.list(1).words())
+        .unwrap();
+    let (cascades, camera): (Vec<_>, Vec<_>) = bundles(&world.commands())
+        .into_values()
+        .partition(|(formats, _)| formats[0] == format::NONE);
+    (
+        camera.iter().map(|(_, draws)| draws).sum(),
+        cascades.iter().map(|(_, draws)| *draws).collect(),
+    )
+}
+
+#[test]
+fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
+    let (plain, casts) = camera_and_cascade_draws(feature::CASTS_BOTH_FACES);
+    let (hidden, still_casts) = camera_and_cascade_draws(feature::ONLY_CASTS);
+    assert_eq!(hidden, plain - 1, "the camera leaves out the box");
+    assert_eq!(casts, [2; 3]);
+    assert_eq!(
+        still_casts, casts,
+        "each cascade draws the box and the ball"
+    );
+}
+
 #[test]
 fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
     let mut world = shadowed(SUN);
