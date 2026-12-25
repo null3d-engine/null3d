@@ -8,7 +8,8 @@
 // sky over a brown ground) or ?sky=environment (the built-in room). ?normal= picks the sphere's
 // material: `plain` names no hook, `same` names the sky's normal and leaves it at the mesh's
 // normal, `up` turns the sky's normal straight up, and `diffuse-up` turns the diffuse normal up
-// instead, which bends the sun as well.
+// instead, which bends the sun as well. `diffuse-same` names the diffuse normal and leaves it at the
+// mesh's normal.
 //
 // The rest set the surface's own occlusion, and how much of it shades direct light. `open` has an
 // occlusion of 1 with the full share, `dipped` takes a fifth off it, and `cracked` halves it. `dark`
@@ -68,6 +69,13 @@ fn surface(input: SurfaceInput) -> Surface {
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.ambientNormal = vec3f(0.0, 1.0, 0.0);
+    return s;
+}
+`,
+	'diffuse-same': /* wgsl */ `
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.diffuseNormal = input.normal;
     return s;
 }
 `,

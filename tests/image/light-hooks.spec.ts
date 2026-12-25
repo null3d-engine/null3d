@@ -134,6 +134,10 @@ for (const tier of TIERS) {
 		const sun = await sky('plain', 'sun');
 		const sunUp = differing(sun, await sky('up', 'sun'));
 		expect(sunUp, `${sunUp} pixels differ under the sun alone`).toBe(0);
+		// The sun on a diffuse normal of its own spreads as it does on a plain rough surface. The two
+		// round in different precisions, so a pixel may move by one step.
+		const { brighter, darker } = brightening(sun, await sky('diffuse-same', 'sun'));
+		expect(brighter + darker, 'pixels that move under a diffuse normal left as it is').toBe(0);
 		const sunBent = differing(sun, await sky('diffuse-up', 'sun'));
 		expect(sunBent, `${sunBent} pixels change with the diffuse normal`).toBeGreaterThan(ACTS);
 	});
