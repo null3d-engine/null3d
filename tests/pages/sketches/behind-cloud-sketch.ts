@@ -4,7 +4,8 @@
 // switch draws flat or as a volume, or `layer` for a layered cloud. `?density=` is the cloud's
 // density. The picture takes the hour's own exposure times `?open=`, as a scene opens its lens in the
 // dark, and `?look=film` adds the tone curve and the bloom of a scene.
-// `?auto` lets the engine meter the picture.
+// `?auto` lets the engine meter the picture. The page's message `drift` moves the clouds for that many
+// frames, at the default cloud speed.
 import { type AtmosphereOptions, defineSketch, timeOfDay } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -14,7 +15,7 @@ const film = params.get('look') === 'film';
 
 const CLOUDS: Record<string, AtmosphereOptions> = {
 	none: { cloudCoverage: 0 },
-	broad: { cloudCoverage: 1, cloudDensity: density, cloudSpeed: 0 },
+	broad: { cloudCoverage: 1, cloudDensity: density },
 	layer: {
 		clouds: {
 			layers: [{ kind: 'stratus', base: 1500, thickness: 500, coverage: 1, density }],
@@ -25,7 +26,7 @@ const CLOUDS: Record<string, AtmosphereOptions> = {
 	},
 };
 
-export default defineSketch(({ scene, post, quality }) => {
+export default defineSketch(({ scene, post, quality, page }) => {
 	quality.set({ physicalSky: true });
 	const day = timeOfDay(Number(params.get('hour') ?? 12), { model: 'physical' });
 	const { sunPosition, moonPosition } = day.atmosphere;
@@ -42,5 +43,19 @@ export default defineSketch(({ scene, post, quality }) => {
 			target: params.get('light') === 'moon' ? moonPosition : sunPosition,
 		}),
 	);
-	scene.setBackground({ atmosphere: { ...day.atmosphere, stars: 0, ...CLOUDS[cloud] } });
+	let [frames, time] = [0, 0];
+	const draw = () =>
+		scene.setBackground({ atmosphere: { ...day.atmosphere, stars: 0, ...CLOUDS[cloud], time } });
+	draw();
+	page.onMessage((name, count) => {
+		if (name === 'drift') frames = Number(count);
+	});
+	return {
+		onUpdate() {
+			if (frames === 0) return;
+			frames--;
+			time += 1 / 60;
+			draw();
+		},
+	};
 });

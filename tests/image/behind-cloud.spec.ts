@@ -2,7 +2,8 @@
 // still passes. Under a clear sky the disc stands out at each step from its rise into the night, and
 // back from the night to its setting. A cloud that hides the disc glows where the light stands, less
 // the thicker it is, and a really thick one does not glow at all. The spec reads each picture against
-// the sky or the cloud beside the light, so it needs no reference picture.
+// the sky or the cloud beside the light, so it needs no reference picture. While the clouds drift, the
+// glow stays round its light and leaves no trail.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -20,10 +21,31 @@ const CLOUDED: Size = [160, 90];
 /** How far beside the light the plain sky is read, in pixels: past the light's haze. */
 const BESIDE = 180;
 /** Two places beside the light, in pixels: within the glow but off the disc, and past the glow. */
-const [GLOW, PAST] = [4, 24];
+const AROUND = [4, 24] as const;
+/**
+ * Two places within the glow. A layered cloud also sends a far wider light toward the camera, which
+ * hardly changes from the one to the other.
+ */
+const NEAR = [2, 8] as const;
+/** The disc's middle, and a place just off the disc. */
+const DISC = [0, 6] as const;
+/** The frames that the clouds drift for, and how far from the light a trail of its glow would show. */
+const DRIFT = 300;
+const TRAIL = 18;
 /** The least that a light stands over its surroundings, and the most that a hidden one may, of 255. */
 const SHOWN = 6;
 const HIDDEN = 4;
+/** The most that a disc may stand over its surroundings behind a cloud that nearly hides it. */
+const FADED = 25;
+/**
+ * The lights, each at the hour that it stands highest or near it, with the share of the hour's
+ * exposure at which its disc behind a thin cloud stays under full white, then the density and the
+ * share of the exposure at which the glow in a medium layer stands out most.
+ */
+const LIGHTS = [
+	['sun', 12, 0.3, 0.6, 0.2],
+	['moon', 22, 1, 0.3, 1],
+] as const;
 /** The longest that one page may take to draw its image, for a slow software GPU. */
 const PAGE_MS = 180_000;
 
@@ -85,21 +107,72 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 		page,
 	}) => {
 		test.setTimeout(PAGE_MS * 4);
-		const glow = async (cloud: string, light: string, hour: number, density: number) => {
-			const query = `cloud=${cloud}&light=${light}&hour=${hour}&density=${density}`;
-			return stands(await picture(page, gpu, 32, CLOUDED, query), CLOUDED, GLOW, PAST);
-		};
-		for (const [light, hour] of [
-			['sun', 12],
-			['moon', 22],
-		] as const) {
+		const seen = async (
+			query: string,
+			steps: number,
+			[from, to]: readonly [number, number],
+			size = CLOUDED,
+		) => stands(await picture(page, gpu, steps, size, query), size, from, to);
+		for (const [light, hour, dim, medium, share] of LIGHTS) {
+			const behind = (cloud: string, density: number) =>
+				`cloud=${cloud}&light=${light}&hour=${hour}&density=${density}`;
+			for (const [tier, steps, thick] of [
+				['flat', 0, 8],
+				['volumetric', 32, 2],
+			] as const) {
+				expect(
+					await seen(behind('broad', 0.2), steps, AROUND),
+					`the ${light} behind a medium ${tier} cloud`,
+				).toBeGreaterThan(SHOWN);
+				expect(
+					await seen(behind('broad', thick), steps, AROUND),
+					`the ${light} behind a thick ${tier} cloud`,
+				).toBeLessThan(HIDDEN);
+				expect(
+					await seen(`${behind('broad', 0.05)}&open=${dim}`, steps, DISC, CLEAR),
+					`the ${light}'s disc behind a thin ${tier} cloud`,
+				).toBeGreaterThan(SHOWN);
+			}
 			expect(
-				await glow('broad', light, hour, 0.2),
-				`the ${light} behind a medium cloud`,
+				await seen(`${behind('layer', medium)}&open=${share}`, 32, NEAR),
+				`the ${light} behind a medium layer`,
 			).toBeGreaterThan(SHOWN);
-			expect(await glow('broad', light, hour, 2), `the ${light} behind a thick cloud`).toBeLessThan(
-				HIDDEN,
-			);
+			// The disc goes out in a thinner cloud than the sky does.
+			expect(
+				await seen(`${behind('layer', 0.4)}&open=0.1`, 0, DISC, CLEAR),
+				`the ${light}'s disc behind a denser flat layer`,
+			).toBeLessThan(FADED);
 		}
-		expect(await glow('layer', 'sun', 12, 2), 'the sun behind a thick layer').toBeLessThan(HIDDEN);
+		expect(
+			await seen('cloud=broad&light=sun&hour=12&density=0.4&open=0.1', 0, DISC, CLEAR),
+			"the sun's disc behind a denser flat cloud",
+		).toBeLessThan(FADED);
+		expect(
+			await seen('cloud=layer&light=sun&hour=12&density=2', 32, AROUND),
+			'the sun behind a thick layer',
+		).toBeLessThan(HIDDEN);
+	});
+
+for (const [light, hour, open] of [
+	['sun', 12, 1],
+	['moon', 22, 3],
+] as const)
+	test(`the glow of the ${light} stays round it while the clouds drift`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 2);
+		const [width, height] = CLEAR;
+		const behind = `cloud=broad&density=0.2&light=${light}&hour=${hour}&open=${open}`;
+		await page.goto(
+			`cloud-grain.html?gpu=webgpu&preset=high&governor=off&width=${width}&height=${height}&drift=${DRIFT}&behind=${encodeURIComponent(behind)}`,
+		);
+		const result = await pageResult<Frame & { drifted?: string }>(page, PAGE_MS);
+		expect(result.error).toBeUndefined();
+		const pixels = new Uint8Array(Buffer.from(result.drifted ?? '', 'base64'));
+		const around = [
+			[-1, -1],
+			[1, -1],
+			[-1, 1],
+			[1, 1],
+		].map(([x = 0, y = 0]) => mean(pixels, width, width / 2 + x * TRAIL, height / 2 + y * TRAIL));
+		expect(Math.min(...around)).toBeGreaterThan(SHOWN);
+		expect(Math.max(...around) - Math.min(...around)).toBeLessThan(SHOWN);
 	});

@@ -30,7 +30,7 @@
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_ray, cloud_stored}
-#import null3d::cloud_volume::{cloud_kept, cloud_marches}
+#import null3d::cloud_volume::{cloud_kept, cloud_marches, cloud_nears_light}
 #ifdef SHADOW_MAP
 #import null3d::atmosphere::{cloud_cover}
 #import null3d::cloud_volume::{CloudField, cloud_depth_along}
@@ -1318,25 +1318,7 @@ fn layered_clouds(d: vec3f, steps: u32, pixel: f32) -> vec4f {
     var behind = vec4f(0.0);
     let front = plane_layers(d, pixel, select(0.0, distance, clouds.a > 0.0), &behind);
     clouds += behind * (1.0 - clouds.a);
-    clouds = front + clouds * (1.0 - front.a);
-    // The light at the camera of the sun and the moon behind the clouds shines through them. The
-    // clouds' own light already holds the wide light that one turn in a drop sends to the camera. The
-    // glow stays under the share of that light that the cloud lets through, so it is gone in a thick one.
-    let up = vec3f(0.0, 1.0, 0.0);
-    let r = values.air.ground.w + values.layered.z;
-    let left = 1.0 - clouds.a;
-    let once = -left * log(max(left, CLOUD_GLOW_ENDS));
-    let sun_cos = dot(d, values.sun.xyz);
-    let moon_cos = dot(d, values.moon.xyz);
-    let sun_wide = cloud_phase(sun_cos) * once;
-    let moon_wide = cloud_phase(moon_cos) * once;
-    let sun_glow =
-        min(cloud_glow(sun_cos, clouds.a, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
-    let moon_glow =
-        min(cloud_glow(moon_cos, clouds.a, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
-    let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
-        + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
-    return vec4f(clouds.rgb + through, clouds.a);
+    return front + clouds * (1.0 - front.a);
 }
 
 /// The march's steps for the setting `steps`, up to the count that the finest reference spends.
@@ -1351,6 +1333,32 @@ fn pixel_width(d: vec3f) -> f32 {
 }
 
 #ifndef SHADOW_MAP
+/// `clouds` as [`layered_clouds`] gives them toward the unit direction `d`, with the glow of the sun
+/// and the moon behind them. The glow stays with its light while the clouds drift, so the draw adds
+/// it, and the history holds the clouds alone. The clouds' own light already holds the wide light that
+/// one turn in a drop sends to the camera. The glow stays under the share of that light that the
+/// cloud lets through, so it is gone in a thick one.
+fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
+    let sun_cos = dot(d, values.sun.xyz);
+    let moon_cos = dot(d, values.moon.xyz);
+    if max(sun_cos, moon_cos) <= CLOUD_GLOW_NEAR {
+        return clouds;
+    }
+    let up = vec3f(0.0, 1.0, 0.0);
+    let r = values.air.ground.w + values.layered.z;
+    let left = 1.0 - clouds.a;
+    let once = -left * log(max(left, CLOUD_GLOW_ENDS));
+    let sun_wide = cloud_phase(sun_cos) * once;
+    let moon_wide = cloud_phase(moon_cos) * once;
+    let sun_glow =
+        min(cloud_glow(sun_cos, clouds.a, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
+    let moon_glow =
+        min(cloud_glow(moon_cos, clouds.a, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
+    let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
+        + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
+    return vec4f(clouds.rgb + through, clouds.a);
+}
+
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
 /// `layered_clouds` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
@@ -1385,7 +1393,7 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let pixel = pixel_width(direction);
     let clouds = layered_clouds(direction, layered_steps(in.steps), pixel);
-    return blended(clouds, direction, in.clip.xy);
+    return blended(with_glow(clouds, direction), direction, in.clip.xy);
 }
 #endif
 
@@ -1395,25 +1403,28 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 }
 
 #ifndef SHADOW_MAP
-/// The camera's cloud step: this frame's march at the pixel, blended into the history. The
-/// reference march reads the field's full detail.
+/// The camera's cloud step: this frame's march at the pixel, blended into the history. Clouds that
+/// come near a light march in every frame. The reference march reads the field's full detail.
 @fragment
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
     let pixel = pixel_width(ray.center);
-    if !cloud_marches(vec2u(position.xy)) {
+    let nears = cloud_nears_light(ray.center, values.sun.xyz, values.moon.xyz);
+    let turn = cloud_marches(vec2u(position.xy));
+    if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }
     let history = cloud_values();
     let detail = select(pixel, 0.0, history.blend.z >= 0.5);
     let clouds = layered_clouds(ray.direction, layered_steps(u32(values.view.w)), detail);
-    return cloud_accumulate(clouds, ray.center, position.xy);
+    return cloud_accumulate(clouds, ray.center, position.xy, turn, nears);
 }
 
 /// The camera's draw over the sky: the clouds that the cloud step left at the pixel.
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
-    return blended(cloud_stored(in.clip.xy), normalize(in.direction), in.clip.xy);
+    let direction = normalize(in.direction);
+    return blended(with_glow(cloud_stored(in.clip.xy), direction), direction, in.clip.xy);
 }
 #else
 /// The values of the map of the clouds' shadows, as the renderer's `cloud_shadow` module writes them.

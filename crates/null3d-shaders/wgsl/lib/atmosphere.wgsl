@@ -127,6 +127,10 @@ const CLOUD_GLOW_LOSS: f32 = 0.22;
 const CLOUD_GLOW_ENDS: f32 = 1e-6;
 const CLOUD_GLOW_NEAR: f32 = 0.985;
 
+/// The cosine of a slightly smaller angle from a light, about three quarters of a degree inside the
+/// one above. The clouds between the two just came near the light, or soon leave it.
+const CLOUD_GLOW_INSIDE: f32 = 0.987;
+
 /// The light that a cloud passes on around a light behind it, as a share of that light, at
 /// `cos_theta` from it. `opacity` is the cloud's: a thin cloud shows the light's disc in a small
 /// glow, a deeper one a weaker and wider glow, and a thick one none. `sent` is the share that the
