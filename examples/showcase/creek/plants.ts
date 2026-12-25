@@ -38,6 +38,7 @@ import {
 	azalea,
 	clippedShrub,
 	fern,
+	hanger,
 	hosta,
 	LEAFY_ERRORS,
 	LEAFY_SHAPES,
@@ -147,8 +148,23 @@ export function standing({ x, z, yaw, lean }: Spot): QuatLike {
  */
 const SWITCH = { fade: false } as const;
 
+/** The kind of plant that hangs on the cliff's wall. */
+export type WallKind = 'hanger';
+
+/** Where the garden's trees and plants stand, with those that hang on the wall under its rim. */
+export interface Planted extends Valley {
+	readonly wall: readonly Spot<WallKind>[];
+}
+
 /** The kinds of ground plant that are built in code. */
-type LeafyKind = 'fern' | 'hosta' | 'low-shrub' | 'clipped-shrub' | 'azalea' | 'autumn-clump';
+type LeafyKind =
+	| 'fern'
+	| 'hosta'
+	| 'low-shrub'
+	| 'clipped-shrub'
+	| 'azalea'
+	| 'autumn-clump'
+	| WallKind;
 
 /**
  * The tints over the ferns' and the hostas' own colors, one to a copy, in linear shares: as built,
@@ -170,6 +186,16 @@ const SHRUB_TINTS: readonly (readonly [number, number, number])[] = [
 	[0.17, 0.15, 0.03],
 	[0.06, 0.1, 0.03],
 	[0.36, 0.17, 0.025],
+];
+
+/** The colors of the plants that hang on the wall, in linear shares: moss greens, an olive and a gold. */
+const HANGER_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.085, 0.13, 0.026],
+	[0.12, 0.14, 0.026],
+	[0.06, 0.1, 0.03],
+	[0.19, 0.15, 0.028],
+	[0.1, 0.135, 0.032],
+	[0.24, 0.15, 0.026],
 ];
 
 /** The clipped shrubs' colors, in linear shares: dark greens, an olive and two on the turn to rust. */
@@ -229,6 +255,7 @@ const LEAFY_TINTS = {
 	fern: GROUND_TINTS,
 	hosta: GROUND_TINTS,
 	'low-shrub': SHRUB_TINTS,
+	hanger: HANGER_TINTS,
 	'clipped-shrub': CLIPPED_TINTS,
 	azalea: AZALEA_TINTS,
 	'autumn-clump': MOUND_TINTS,
@@ -378,7 +405,7 @@ export interface Plants {
 export function createPlants(
 	ctx: SketchContext,
 	wind: Wind,
-	valley: Valley,
+	valley: Planted,
 	models: PlantModels,
 	scans: Scans,
 ): Plants {
@@ -488,20 +515,22 @@ export function createPlants(
 		azalea: leafyIn(GLOW.azalea),
 		'autumn-clump': leafyIn(GLOW.mound),
 	};
+	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...valley.plants, ...valley.wall];
 	const autumn = valley.plants.filter((spot) => spot.kind in redder);
 	const colors = spreadColors(autumn);
-	const autumnColors = new Map(autumn.map((spot, k) => [spot, colors[k] as number]));
+	const autumnColors = new Map<Spot, number>(autumn.map((spot, k) => [spot, colors[k] as number]));
 	for (const { kind, build, errors } of [
 		{ kind: 'fern', build: fern, errors: LEAFY_ERRORS },
 		{ kind: 'hosta', build: hosta, errors: LEAFY_ERRORS },
 		{ kind: 'low-shrub', build: shrub, errors: LOW_SHRUB_ERRORS },
 		{ kind: 'clipped-shrub', build: clippedShrub, errors: SHRUB_ERRORS },
 		{ kind: 'azalea', build: azalea, errors: SHRUB_ERRORS },
+		{ kind: 'hanger', build: hanger, errors: LOW_SHRUB_ERRORS },
 		{ kind: 'autumn-clump', build: autumnShrub, errors: LOW_SHRUB_ERRORS },
 	] as const) {
 		// An azalea and an autumn mound are lower and wider than the shrub whose shape they take.
 		const [wide, high] = LOW_FORMS[kind as keyof typeof LOW_FORMS] ?? [1, 1];
-		const spots = valley.plants.filter((spot) => spot.kind === kind);
+		const spots = growing.filter((spot) => spot.kind === kind);
 		for (let shape = 0; shape < LEAFY_SHAPES; shape++) {
 			const mine = spots.filter((_, k) => k % LEAFY_SHAPES === shape);
 			if (mine.length === 0) continue;
@@ -523,7 +552,7 @@ export function createPlants(
 				colors: true,
 			});
 			mine.forEach((spot, row) => {
-				const { x, y, z, yaw, size, light = 1 } = spot;
+				const { x, y, z, yaw, size, width = 1, light = 1 } = spot;
 				const tints = LEAFY_TINTS[kind];
 				const color = autumnColors.get(spot);
 				const turn =
@@ -534,7 +563,7 @@ export function createPlants(
 				const shade = (0.8 + 0.35 * next()) * light;
 				batch.positions.set([x, y - 0.02, z], row * 3);
 				batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
-				batch.scales.set([size * wide, size * high, size * wide], row * 3);
+				batch.scales.set([size * wide * width, size * high, size * wide], row * 3);
 				batch.colors?.set([...tint.map((share) => share * shade), 1], row * 4);
 			});
 			markPlant(batch).markDirty();

@@ -10,6 +10,7 @@
 import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
 import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
+import type { WallKind } from './plants';
 import { mossy, TEXTURED_MOSS } from './stones';
 import { mossyRock, type Scans, standRock } from './surfaces';
 import { createTurf } from './turf';
@@ -269,8 +270,8 @@ export function relief(
 }
 
 /** Linear colors of the rock: near-black faces, a grey-green on the lighter ones. */
-const CHARCOAL = [0.028, 0.0275, 0.0255];
-const GREY_BROWN = [0.072, 0.067, 0.059];
+const CHARCOAL = [0.0295, 0.0272, 0.0245];
+const GREY_BROWN = [0.081, 0.069, 0.057];
 /**
  * The share of the rock's color that its deepest cracks keep. The scene's own shade and bounced light
  * darken a hollow further, so a crack never turns into a black patch.
@@ -280,7 +281,12 @@ const CRACK_TONE = 0.37;
 const SOIL_TONE = [0.07, 0.052, 0.032];
 
 /** Linear color of the moss that runs down the sides of the gaps between the pillars. */
-const GAP_MOSS = [0.05, 0.062, 0.013];
+const GAP_MOSS = [0.064, 0.062, 0.013];
+/**
+ * The moss that hangs over the wall's top edge: how deep it reaches down the rock at the most, in
+ * meters, and the size of the noise that breaks its foot into tongues, in cells to a meter.
+ */
+const DRAPE = { reach: 2.4, scale: 0.75 } as const;
 
 /** Builds the wall's arrays from the rim's vertices, in order up the bearings. */
 export function wallArrays(rim: Float32Array): MeshArrays {
@@ -383,15 +389,21 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 				-0.05,
 				0.2,
 			);
+			// The garden's moss hangs over the edge and runs down the rock in tongues of its own.
+			const hanging =
+				DRAPE.reach * Math.max(0, 0.45 + 1.4 * aroundNoise(run, length, DRAPE.scale, 61, 3));
+			const draped = 1 - smoothstep(depth, 0.55 * hanging, hanging + 0.05);
 			// Round a fall the gaps close, so no painted moss marks an edge that the rock lacks: only the
 			// cracks and the hollows of the rock's own surface hold moss there.
-			const mossed = flank * tongue * (1 - hug) * (1 - smoothstep(clear, 0, 0.25));
+			const mossed =
+				Math.max(flank * tongue, 0.9 * draped) * (1 - hug) * (1 - smoothstep(clear, 0, 0.25));
 			for (let c = 0; c < 3; c++) {
 				const shade =
 					(CHARCOAL[c] as number) + ((GREY_BROWN[c] as number) - (CHARCOAL[c] as number)) * light;
 				const rock = shade * dark;
 				const grown = rock + ((GAP_MOSS[c] as number) - rock) * mossed;
-				colors[v + c] = grown + ((SOIL_TONE[c] as number) * dark - grown) * soil;
+				colors[v + c] =
+					grown + ((SOIL_TONE[c] as number) * dark - grown) * soil * (1 - 0.85 * mossed);
 			}
 		}
 	}
@@ -484,9 +496,16 @@ function ringNormals(positions: Float32Array, columns: number, rows: number): Fl
 /**
  * The rocks of the rim's fringe: how far apart they stand, their size, how far inside the rim their
  * feet stand, so each one's outer side breaks the land's clean edge, and how deep each lies in the
- * turf, as a share of its size, so its widest part is buried and no underside shows.
+ * turf, as a share of its size, so its widest part is buried and no underside shows. A share of them stand
+ * on the very edge, lower and larger, so they break the turf's lower line too.
  */
-const RIM_FRINGE = { spacing: 0.95, size: [0.18, 0.8], inset: 0.7, sink: 0.32 } as const;
+const RIM_FRINGE = {
+	spacing: 0.85,
+	size: [0.18, 0.8],
+	inset: 0.7,
+	sink: 0.32,
+	edge: { share: 0.3, inset: 0.12, sink: 0.62, larger: 1.35 },
+} as const;
 /** How far past the creek's half width the rim's fringe stays, as the planting's bank keep does. */
 export const STREAM_KEEP = 1.3;
 
@@ -523,11 +542,14 @@ export function rimFringePlaces(rim: Float32Array): RimRock[] {
 		const [x, y, z] = [rim[a] as number, rim[a + 1] as number, rim[a + 2] as number];
 		if (Math.abs(z - streamZ(x)) < streamHalf(x) * STREAM_KEEP) continue;
 		const reach = Math.hypot(x, z) || 1;
-		const inset = RIM_FRINGE.inset * next();
-		const size = RIM_FRINGE.size[0] + (RIM_FRINGE.size[1] - RIM_FRINGE.size[0]) * next();
+		const edge = next() < RIM_FRINGE.edge.share ? RIM_FRINGE.edge : undefined;
+		const inset = (edge ?? RIM_FRINGE).inset * next();
+		const size =
+			(edge?.larger ?? 1) *
+			(RIM_FRINGE.size[0] + (RIM_FRINGE.size[1] - RIM_FRINGE.size[0]) * next());
 		places.push({
 			x: x * (1 - inset / reach),
-			y: y - RIM_FRINGE.sink * size + (next() - 0.5) * 0.06,
+			y: y - (edge ?? RIM_FRINGE).sink * size + (next() - 0.5) * 0.06,
 			z: z * (1 - inset / reach),
 			turn: next() * Math.PI * 2,
 			size,
@@ -573,40 +595,45 @@ const WALL_SURFACE = {
 	seeps: 1,
 	weeps: 1,
 	crevices: 0.9,
-	damp: { share: 1, from: -1.5, to: CLOUD_TOP + 1 },
+	damp: { share: 0.8, from: -1.5, to: CLOUD_TOP + 1 },
 } as const;
 
 /**
- * The shrubs that hold on in the wall: the depths under the rim that they root at, in meters; how
- * far the rock must step out under a root on an open face, and the depth to which such faces hold
- * any; the share of the plants there that an open face holds; how high the slow wave round the wall
- * must stand for a gap to hold any; the room between two of them; their sizes from least to most; the share of the places that
- * suit one where one grows; and the light that one takes at the least and the greatest depth, as a
- * share of an open plant's, since the wall hides the sky from it.
+ * The plants that hang on the wall: the depths under the rim that they root at, in meters; how far the
+ * rock must step out under a root on an open face, and the depth to which such faces hold any; the
+ * share of the plants there that an open face holds; how high the slow wave round the wall must stand
+ * for a gap to hold any; the room between two of them at a size of one; their sizes and their widths
+ * from least to most, with how rare the large ones are; the share of the places that suit one where one
+ * grows, near the rim and at the greatest depth; how far each turns aside from straight out, in
+ * radians; and the light that one takes at the least and the greatest depth, as a share of an open
+ * plant's, since the wall hides the sky from it.
  */
 const GROWTH = {
-	depth: [0.15, 7],
+	depth: [0.12, 7],
 	ledge: 0.1,
 	faces: 1.3,
 	open: 0.3,
 	gaps: 0.12,
-	room: 0.8,
-	size: [0.6, 2],
-	share: 0.42,
+	room: 0.95,
+	size: [0.4, 1.9],
+	rare: 1.8,
+	width: [0.65, 1.3],
+	share: [0.32, 0.05],
+	turn: 1.1,
 	light: [0.75, 0.4],
 } as const;
 
 /**
- * Where shrubs root in the wall: down the mossy sides of a few of its gaps, thinner further down, and
- * sparsely on the ledges just under the rim. None grows beside a fall.
+ * Where plants root in the wall: down the mossy sides of a few of its gaps, ever fewer further down, and
+ * sparsely on the ledges just under the rim. Each faces out from the rock. None grows beside a fall.
  *
  * @param wall The wall's arrays, from `wallArrays`.
  * @param count The rim's vertices.
  */
-export function wallGrowth(wall: MeshArrays, count: number): Spot<'low-shrub'>[] {
+export function wallGrowth(wall: MeshArrays, count: number): Spot<WallKind>[] {
 	const next = random(59);
 	const at = wall.positions as Float32Array;
-	const spots: Spot<'low-shrub'>[] = [];
+	const spots: Spot<WallKind>[] = [];
 	const columns = count + 1;
 	const reach = (v: number) => Math.hypot(at[v] as number, at[v + 2] as number);
 	const tone = wall.colors as Float32Array;
@@ -616,38 +643,41 @@ export function wallGrowth(wall: MeshArrays, count: number): Spot<'low-shrub'>[]
 		const bearing = Math.atan2(at[column * 3 + 2] as number, at[column * 3] as number);
 		return noise.value2(Math.cos(bearing) * 7 + 90, Math.sin(bearing) * 7) > GROWTH.gaps;
 	});
+	const between = ([least, most]: readonly [number, number], share: number) =>
+		math.lerp(least, most, share);
 	for (let row = 2; row <= ROWS; row++)
 		for (let column = 0; column < count; column++) {
 			const v = (row * columns + column) * 3;
 			const depth = (at[column * 3 + 1] as number) - (at[v + 1] as number);
 			if (depth < GROWTH.depth[0] || depth > GROWTH.depth[1]) continue;
 			const chance = next();
-			const size = GROWTH.size[0] + (GROWTH.size[1] - GROWTH.size[0]) * next();
-			const yaw = next() * Math.PI * 2;
+			const size = between(GROWTH.size, next() ** GROWTH.rare);
+			const width = between(GROWTH.width, next());
+			const aside = GROWTH.turn * (next() - 0.5);
 			const down = (depth - GROWTH.depth[0]) / (GROWTH.depth[1] - GROWTH.depth[0]);
-			if (chance > GROWTH.share * (1 - 0.8 * down)) continue;
+			if (chance > between(GROWTH.share, Math.sqrt(down))) continue;
 			const juts = reach(v) - reach(((row - 2) * columns + column) * 3);
 			// The moss marks the sides of the gaps. A few of the gaps hold plants all the way down, and the
 			// faces between them hold a few near the rim alone.
 			const gap = mossed(v) && planted[column];
 			const face = juts >= GROWTH.ledge && depth < GROWTH.faces;
-			if (!gap && !(face && chance < GROWTH.open * GROWTH.share)) continue;
+			if (!gap && !(face && chance < GROWTH.open * GROWTH.share[0])) continue;
 			const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
 			if (lipShares(x, z).clear > 0) continue;
-			const room = GROWTH.room * size;
+			const room = GROWTH.room * (size + 0.35);
 			if (spots.some((s) => Math.hypot(s.x - x, s.y - y, s.z - z) < room)) continue;
-			const light = GROWTH.light[0] + (GROWTH.light[1] - GROWTH.light[0]) * down;
-			spots.push({ kind: 'low-shrub', x, y: y - 0.12 * size, z, yaw, size, light });
+			const light = between(GROWTH.light, down);
+			spots.push({ kind: 'hanger', x, y, z, yaw: Math.atan2(x, z) + aside, size, width, light });
 		}
 	return spots;
 }
 
-/** Makes the cliff's walls under the land's rim, and gives the places where shrubs root in them. */
+/** Makes the cliff's walls under the land's rim, and gives the places where plants root in them. */
 export function createCliff(
 	{ scene, geometry, materials }: SketchContext,
 	rim: Float32Array,
 	scans: Scans,
-): Spot<'low-shrub'>[] {
+): Spot<WallKind>[] {
 	const wall = wallArrays(rim);
 	standRock(scene, geometry.fromArrays(wall), mossyRock(materials, scans, WALL_SURFACE));
 	createTurf({ scene, geometry, materials }, rim, scans);

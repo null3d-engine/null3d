@@ -226,15 +226,15 @@ test('the ground rounds down into the rock along the rim, clear of the lips', ()
 	expect(falls[falls.length >> 1] as number, "the rim's middle").toBeGreaterThan(0.18);
 });
 
-test('the shrubs in the wall take less light the deeper they root, since the wall hides the sky', () => {
+test('the plants in the wall take less light the deeper they root, since the wall hides the sky', () => {
 	const { rim } = landArrays(QUADS);
-	const shrubs = wallGrowth(wallArrays(rim), rim.length / 3);
-	expect(shrubs.length).toBeGreaterThan(50);
-	/** The mean light of the shrubs whose root lies between two heights. */
+	const growth = wallGrowth(wallArrays(rim), rim.length / 3);
+	expect(growth.length).toBeGreaterThan(50);
+	/** The mean light of the growth whose root lies between two heights. */
 	const light = (from: number, to: number) => {
-		const here = shrubs.filter(({ y }) => y >= from && y < to);
+		const here = growth.filter(({ y }) => y >= from && y < to);
 		expect(here.length).toBeGreaterThan(5);
-		return here.reduce((sum, shrub) => sum + (shrub.light ?? 1), 0) / here.length;
+		return here.reduce((sum, plant) => sum + (plant.light ?? 1), 0) / here.length;
 	};
 	expect(light(-1.5, 9)).toBeLessThan(0.8);
 	expect(light(-9, -2.5)).toBeLessThan(light(-1.5, 9) - 0.1);

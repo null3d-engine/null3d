@@ -1288,8 +1288,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // Several mosses share the ground: fresh green, deep green and gold, each in cushions of its own,
     // and a little of it has turned brown.
     let kinds = value3(p * 0.8 + 41.0) + 0.5 * (value3(p * 2.9 + 13.0) - 0.5);
-    muted *= mix(vec3f(0.62, 0.98, 0.62), vec3f(0.95, 1.32, 0.72), smoothstep(0.3, 0.48, kinds));
-    muted *= mix(vec3f(1.0), vec3f(1.38, 1.05, 0.7), smoothstep(0.58, 0.74, kinds));
+    muted *= mix(vec3f(0.74, 0.88, 0.5), vec3f(1.16, 1.18, 0.56), smoothstep(0.3, 0.48, kinds));
+    muted *= mix(vec3f(1.0), vec3f(1.38, 1.05, 0.7), smoothstep(0.5, 0.68, kinds));
     muted *= mix(vec3f(1.0), vec3f(0.95, 0.62, 0.66), 0.7 * smoothstep(0.66, 0.84, value3(p * 1.3 + 7.0)));
     // The hollows between the cushions of moss lie in shade.
     muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, moss.a));

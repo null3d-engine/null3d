@@ -535,7 +535,7 @@ export default defineSketch(async (ctx) => {
 
 	const scans = await loadScans(ctx);
 	const land = createLand(ctx, detail.land, scans);
-	const wallShrubs = createCliff(ctx, land.rim, scans);
+	const wall = createCliff(ctx, land.rim, scans);
 	createLips(ctx, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
@@ -579,11 +579,8 @@ export default defineSketch(async (ctx) => {
 		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
 	);
-	/** The garden's plants, with the shrubs that root in the wall. */
-	const planted = () => {
-		const valley = placeValley();
-		return { ...valley, plants: [...valley.plants, ...wallShrubs] };
-	};
+	/** The garden's plants, with those that hang on the wall. */
+	const planted = () => ({ ...placeValley(), wall });
 	let plants: Plants | undefined;
 	let grasses: Grasses | undefined;
 	if (!WITHOUT.has('plants')) {
