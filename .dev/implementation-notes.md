@@ -1813,14 +1813,15 @@ reference's.
 | Far sea and towers | 0.98 | 0.85 | 1.66 | 1.67 |
 | Route's opening | 1.31 | 1.21 | 1.01 | 1.01 |
 
-The steps that a pixel takes, on average over the picture at High on WebGPU, beside the same march
-with one step length for sea and towers and one price for every step:
+The steps that a pixel takes, on average over the picture at High on WebGPU with the sea alone in it,
+beside the same march with one step length for sea and towers and one price for every step:
 
 | View | This march | One length, one price |
 | --- | --- | --- |
-| Far sea and towers | 18.8 | 17.0 |
-| Route at 10 s, 24 s and 40 s | 13.7, 7.6, 12.1 | 12.3, 6.5, 9.4 |
-| East fall's foot | 25.6 | 25.4 |
+| Far sea and towers | 20.0 | 17.7 |
+| Route's opening | 33.9 | 32.0 |
+| East fall's foot | 44.5 | 41.7 |
+| From high above | 17.4 | 16.1 |
 
 Most of the added steps cross clear air, which costs less than cloud.
 
@@ -1857,7 +1858,8 @@ A low sun behind the sea shows every place where the picture changes at once. Fo
 
 The sea's light at dusk follows a table by the sun's depth. The eye opens as the sun sets, so a plain
 fade of the light lets the sea brighten again after sunset. The table is fitted to the picture that
-the eye sees, and holds only for the demo's own exposures.
+the eye sees: the near sea stays about as bright as the raked sand until the moon lights both. It
+holds only for the demo's own exposures.
 
 `creek-horizon.spec.ts` checks the steps between rows and between rings.
 `creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
