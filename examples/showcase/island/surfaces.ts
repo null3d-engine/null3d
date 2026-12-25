@@ -60,7 +60,7 @@ export const SCANS = {
 	plaster: { layer: 0, tile: 2, mean: [0.68, 0.651, 0.629] },
 	rubble: { layer: 1, tile: 2, mean: [0.376, 0.243, 0.136] },
 	tile: { layer: 2, tile: 2.5, mean: [0.311, 0.086, 0.026] },
-	cobble: { layer: 3, tile: 1.8, mean: [0.211, 0.193, 0.165] },
+	cobble: { layer: 3, tile: 1.8, mean: [0.426, 0.328, 0.213] },
 	asphalt: { layer: 4, tile: 3, mean: [0.107, 0.106, 0.093] },
 	// The town's stone has the stucco's fine pits, closer together.
 	limestone: { layer: 0, tile: 1.2, mean: [0.68, 0.651, 0.629] },
@@ -173,6 +173,12 @@ fn boards() -> f32 {
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
 const RUBBLE: i32 = 1;
 const PLASTER: i32 = 0;
+/// The paving's stones. Some squares of one repeat hold one gray stone, whose red is near its blue. It
+/// stays gray here and there and else takes the sand of the rest, so the strays keep to no pattern.
+const SETTS: i32 = 3;
+const SETT_SQUARES: f32 = 4.0;
+const SETT_STRAYS: f32 = 0.3;
+const SETT_WARM: vec3f = vec3f(1.42, 1.2, 0.9);
 const RUBBLE_REPEATS: f32 = 0.5;
 /// How rough its stones are, and how far its joints lie under them, in meters.
 const RUBBLE_ROUGH: f32 = 0.86;
@@ -404,6 +410,10 @@ fn surface(input: SurfaceInput) -> Surface {
         rough = mix(rough, textureSampleGrad(scanRough, scanRoughSampler, next, layer, dx, dy).ga, change);
     }
     rough = coarseness(layer, rough);
+    if (layer == SETTS && random2(floor(place * SETT_SQUARES)) > SETT_STRAYS) {
+        let gray = 1.0 - smoothstep(1.46, 1.62, texel.r / max(texel.b, 0.001));
+        texel = vec4f(texel.rgb * mix(vec3f(1.0), SETT_WARM, gray), texel.a);
+    }
     var share = texel.rgb / material.mean;
     if (layer == PLASTER) {
         // The scan's grains are pink and brown, which reads as noise on a painted wall.

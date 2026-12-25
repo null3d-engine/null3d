@@ -98,20 +98,25 @@ import {
 	plantFoot,
 	shelfScrub,
 	squareFloor,
-	squarePavingHeight,
+	squareStoneHeight,
 	townGardens,
 	wallEndScrub,
 } from './town';
 import { loadVines, standVines, vinePlaces } from './vines';
 import {
 	bankGrowth,
+	bloom,
 	dryFlower,
 	dryTuft,
 	type FloorSpot,
 	fieldStone,
+	GRIT_ERROR,
 	gritPatch,
 	insideHouses,
+	type Posy,
 	pavingEdge,
+	STONE_ERROR,
+	TUFT_ERROR,
 	wallFoot,
 } from './weeds';
 
@@ -136,6 +141,15 @@ const DAISY_SHOWS = 1.6;
 const TURF_REACH: Record<QualityPreset, number> = { low: 16, medium: 26, high: 40, ultra: 60 };
 /** The tufts of dry grass on the town's banks at High, and their color: straw with a little green. */
 const BANK_TUFTS = 52000;
+/** Groups of flowers in bloom by the old olive and along the square's edge, where visitors walk. */
+const POSIES: readonly Posy[] = [
+	{ x: -73.6, z: 200.3, count: 28, bloom: 'chamomile' },
+	{ x: -78.9, z: 200.5, count: 21, bloom: 'poppy' },
+	{ x: -76, z: 198.9, count: 22, bloom: 'mallow' },
+	{ x: -71.2, z: 199.1, count: 24, bloom: 'poppy' },
+];
+/** How far off a tuft of it still shows, in meters: past it, its blades stand about a pixel high. */
+const BANK_REACH = 300;
 const BANK_COLOR = '#8d7a43';
 
 /**
@@ -397,17 +411,18 @@ function townGrowth(): ReturnType<typeof bankGrowth> & {
 		{ ...ground, lee, free: (x, z) => !beside(x, z) && free(x, z) },
 		footpath,
 	);
-	const inner = bankGrowth(close, { ...ground, lee }, footpath, CHURCH_BANK_STEP);
+	const inner = bankGrowth(close, { ...ground, lee }, footpath, CHURCH_BANK_STEP, POSIES);
 	const banks = {
 		tufts: [...outer.tufts, ...inner.tufts],
 		grit: [...outer.grit, ...inner.grit],
 		stones: [...outer.stones, ...inner.stones],
 		leaves: [...outer.leaves, ...inner.leaves],
 		flowers: [...outer.flowers, ...inner.flowers],
+		blooms: inner.blooms,
 		shrubs: [...outer.shrubs, ...inner.shrubs],
 	};
 	const foot = wallFoot(HOUSE_LOTS, drawnGround, offRoad);
-	const edge = pavingEdge(paving, ground, squarePavingHeight);
+	const edge = pavingEdge(paving, ground, squareStoneHeight);
 	return {
 		...banks,
 		grassy: (x, z) => free(x, z) && footpath(x, z) < 0.15 + 0.5 * placeShare(x, z, 91),
@@ -1406,9 +1421,14 @@ export async function createTrees(
 	const heaps = leafHeaps(roadEdge);
 	standFloor(ctx, leafDrift(HEAP_LEAVES), heaps.thick, 1, reach, false, HEAP_LEVELS);
 	standFloor(ctx, leafDrift(LOOSE_LEAVES), heaps.loose, share, reach, false);
-	standFloor(ctx, dryTuft(), town.tufts.map(footed), share, reach, true);
-	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
-	standFloor(ctx, fieldStone(), town.stones.map(footed), share, reach, true);
+	standFloor(ctx, dryTuft(), town.tufts.map(footed), share, reach, true, [
+		{ mesh: dryTuft(true), error: TUFT_ERROR },
+	]);
+	const plainGrit = [{ mesh: gritPatch(true), error: GRIT_ERROR }];
+	standFloor(ctx, gritPatch(), town.grit, share, reach, false, plainGrit);
+	standFloor(ctx, fieldStone(), town.stones.map(footed), share, reach, true, [
+		{ mesh: fieldStone(true), error: STONE_ERROR },
+	]);
 	for (const kind of CROP_KINDS)
 		standFloor(
 			ctx,
@@ -1423,10 +1443,12 @@ export async function createTrees(
 			],
 		);
 	standFloor(ctx, dryFlower(), town.flowers.map(footed), share, reach, false);
+	for (const kind of ['poppy', 'chamomile', 'mallow'] as const)
+		standFloor(ctx, bloom(kind), town.blooms[kind].map(footed), 1, reach, false);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();
 	standFloor(ctx, driedWeed(), wrack.weed, share, reach, false);
-	standFloor(ctx, gritPatch(), wrack.shells, share, reach, false);
+	standFloor(ctx, gritPatch(), wrack.shells, share, reach, false, plainGrit);
 	standTurf(ctx, sway, TURF_REACH[preset]);
 	// The banks' dry grass covers the whole town, so its far tufts thin out and those out of view cost
 	// nothing.
@@ -1435,16 +1457,18 @@ export async function createTrees(
 		area: { x: TOWN.x, z: TOWN.z, size: (TOWN.radius + BANK_MARGIN) * 2 },
 		count: BANK_TUFTS,
 		seed: 57,
-		blades: 11,
+		blades: 16,
 		segments: 2,
 		shapes: 2,
+		// Thin flat blades, since a wide folded one shows a dark half.
+		blade: { widthAt: (t) => 0.0052 * (1 - t) ** 0.7, fold: 0 },
 		where: town.grassy,
 		maxSlope: 1.4,
 		color: BANK_COLOR,
 		wind: wind.field,
 		camera,
 	});
-	for (const batch of straw.batches) unmirrored(batch);
+	for (const batch of straw.batches) unmirrored(batch).setDrawRange(0, BANK_REACH);
 	ctx.quality.onChange(() => straw.fit(ctx.quality.preset));
 	return {
 		// The island's sound reads the same air, for the wind's and the leaves' levels.

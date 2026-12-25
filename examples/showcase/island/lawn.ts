@@ -161,6 +161,8 @@ const DAISY_HEIGHT = 0.13;
 /** The linear colors of a long blade, of a daisy's petals and of its middle. */
 const LONG_BLADE: Color = [0.105, 0.17, 0.045];
 const PETAL: Color = [0.78, 0.78, 0.74];
+/** The petals of a daisy near the camera. */
+const DAISY_PETALS = 9;
 const DAISY_EYE: Color = [0.62, 0.36, 0.03];
 
 /** A small patch that the mower left: longer blades, and a few daisies that face the sky. */
@@ -188,14 +190,22 @@ export function daisies(level: number): Build {
 		const [x, z] = [Math.cos(way) * out, Math.sin(way) * out];
 		const [high, wide] = [0.045 + 0.04 * own(3), 0.011 + 0.004 * own(4)];
 		const petals = tone(PETAL, 0.85 + 0.15 * own(5));
-		quad(
-			b,
-			[x - wide, high, z],
-			[x, high + 0.004, z + wide],
-			[x + wide, high, z],
-			[x, high - 0.004, z - wide],
-			petals,
-		);
+		if (level === 0)
+			for (let q = 0; q < DAISY_PETALS; q++) {
+				const a = way + (q / DAISY_PETALS) * Math.PI * 2;
+				const at = (turn: number, out: number, up: number) =>
+					[x + Math.cos(a + turn) * out, high + up, z + Math.sin(a + turn) * out] as const;
+				triangle(b, at(0, 0, 0.001), at(0.27, wide, 0.002), at(-0.27, wide, -0.001), petals);
+			}
+		else
+			quad(
+				b,
+				[x - wide, high, z],
+				[x, high + 0.004, z + wide],
+				[x + wide, high, z],
+				[x, high - 0.004, z - wide],
+				petals,
+			);
 		const eye = wide * 0.36;
 		if (level === 0)
 			quad(
