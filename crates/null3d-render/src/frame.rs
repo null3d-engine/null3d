@@ -422,6 +422,9 @@ pub trait FrameBuilder {
     fn cull(&mut self, _input: &FrameInput<'_>) -> Result<(), RecordError> {
         Ok(())
     }
+    /// Records a frame that only uploads textures, into the list of its parity, before the scene
+    /// has a frame to draw. `apart` is as [`TextureStore::record_loads`] says.
+    fn record_loads(&mut self, frame: u32, apart: bool) -> Result<(), RecordError>;
     /// Records the frame's draw list into the list of its parity. Returns true when the frame
     /// rebuilt the draw tables.
     fn record(&mut self, input: &FrameInput<'_>) -> Result<bool, RecordError>;
@@ -1310,6 +1313,26 @@ impl ParityLists {
             self.skip(frame);
         }
         result
+    }
+
+    /// Records a frame of texture uploads alone into the list of its parity. It compares with no
+    /// other frame, and a failure halts the builder as a whole frame's does.
+    pub(crate) fn record_loads(
+        &mut self,
+        frame: u32,
+        textures: &mut TextureStore,
+        apart: bool,
+    ) -> Result<(), RecordError> {
+        let (mut list, arena) = self.take(frame)?;
+        let result = textures.record_loads(&mut list, frame, apart);
+        let marks = StillMarks {
+            settled: false,
+            words: &[],
+            weight_at: None,
+        };
+        let figures = HaltFigures::default();
+        self.restore(frame, list, arena, marks, result.map(|()| false), figures)?;
+        Ok(())
     }
 
     /// Empties the list of the frame's parity, for a frame that failed or that stops before it
