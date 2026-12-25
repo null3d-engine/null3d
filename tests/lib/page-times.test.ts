@@ -42,6 +42,7 @@ describe('wholeReading', () => {
 			'[]',
 			JSON.stringify({ shards: 0, times }),
 			JSON.stringify({ shards: 1, times: [] }),
+			JSON.stringify({ shards: 2, times }),
 			JSON.stringify({ shards: 1, times: [{ browser: 'Safari', pages: [] }] }),
 			JSON.stringify({ shards: 1, times: [{ browser: 'Safari', pages: [{ id: 'slow' }] }] }),
 		])
