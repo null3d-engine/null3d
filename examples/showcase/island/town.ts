@@ -109,6 +109,7 @@ import {
 	potGroup,
 	standObjects,
 } from './objects';
+import { atOnce, type Pace } from './pace';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -5214,6 +5215,8 @@ export interface TownOptions {
 	readonly ground?: TerrainGround;
 	/** The island's wind, which moves the parasols' cloth. */
 	readonly wind: Wind;
+	/** Waits between the town's parts, from the largest to the smallest. The default stands them at once. */
+	readonly pace?: Pace;
 }
 
 /** The meters round the town's middle that the picture of its ground covers, and its samples. */
@@ -5884,7 +5887,7 @@ async function settleLandmarks(
 	night: Nightwork,
 	waiting: readonly Parameters<Surfaces['later']>[],
 	sway: Sway,
-	{ load, ground }: TownOptions,
+	{ load, ground, pace = atOnce }: TownOptions,
 ): Promise<unknown> {
 	let failure: unknown;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
@@ -5915,8 +5918,13 @@ async function settleLandmarks(
 	]);
 	const scans = loaded && { ...loaded, ...(ground && { ground: townGround(ctx, ground) }) };
 	if (scans)
-		for (const [dressed, name, look] of waiting)
+		for (const [dressed, name, look] of waiting) {
 			dressed.setMaterial(townSurface(ctx, scans, name, look));
+			// No model takes the place of the roads, the paving and the walls, and they fill the most of
+			// the view, so they stand first.
+			dressed.stand(ctx);
+		}
+	await pace();
 	if (scans)
 		createWallStones(
 			ctx,
@@ -6023,6 +6031,7 @@ async function settleLandmarks(
 			}
 		});
 	}
+	await pace();
 	if (objects) {
 		standObjects(ctx, objects, objectPlaces());
 		// Polished marble keeps a little of the plaster scan's mottle, and none of its relief.
@@ -6037,6 +6046,7 @@ async function settleLandmarks(
 		for (const batch of kit.furniture) batch.destroy();
 		standGlow(ctx, night, lampPosts(), SCANNED_LANTERN);
 	} else kit.standLampGlow();
+	await pace();
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
 	if (props) {
 		const swap = (kitBatch: Form, standings: readonly ModelStanding[]): void => {
@@ -6088,7 +6098,7 @@ async function settleLandmarks(
 				...loungerModels(props, loungerStands(spots, groundHeight)),
 			]);
 	}
-	// What no model replaced stands now, in its scanned surface where one landed.
+	// What no model replaced stands now.
 	for (const form of kit.forms) form.stand(ctx);
 	return failure;
 }

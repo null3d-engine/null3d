@@ -36,6 +36,7 @@ import { wrongFiles } from './files';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
+import { inTurns } from './pace';
 import { groundHeight, ROADS } from './plan';
 import { createPoolWater } from './poolwater';
 import { type RoadPoint, SPINE } from './routes';
@@ -772,9 +773,11 @@ export default defineSketch(
 		// `?pool=N` sets how many lights follow the view, so a cost run compares counts.
 		const askedPool = params.get('pool');
 		const pool = askedPool === null ? undefined : Number(askedPool);
+		// The parts that arrive after a live page's first frame stand one after another.
+		const pace = inTurns(scene);
 		const town = createTown(ctx, {
 			...(pool !== undefined && Number.isFinite(pool) && { lights: Math.max(0, pool) }),
-			...(grownFirst ? {} : { load: LATER }),
+			...(grownFirst ? {} : { load: LATER, pace }),
 			ground: land.ground(),
 			wind,
 		});
@@ -814,7 +817,9 @@ export default defineSketch(
 		// The loading card hides the roads meanwhile, so placeholders stand only when a model fails.
 		const settleTraffic = async (): Promise<void> => {
 			try {
-				traffic = createTraffic(ctx, await loadLifeModels(ctx, LATER), trafficOptions);
+				const models = await loadLifeModels(ctx, LATER);
+				await pace();
+				traffic = createTraffic(ctx, models, trafficOptions);
 			} catch (error) {
 				console.error(
 					'island: the people and vehicle models did not load or stand, so placeholders move',
@@ -863,7 +868,7 @@ export default defineSketch(
 		}
 		const loadLater = (): void => {
 			cloth = createIslandCloth(ctx, camera, wind);
-			void createTrees(ctx, camera, { wind, load: LATER })
+			void createTrees(ctx, camera, { wind, load: LATER, pace })
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);

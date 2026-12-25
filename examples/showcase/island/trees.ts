@@ -60,6 +60,7 @@ import {
 	type Species,
 } from './models';
 import { placeShare } from './objects';
+import { atOnce, type Pace } from './pace';
 import {
 	CHURCH_AT,
 	CYPRESS,
@@ -1181,12 +1182,13 @@ export interface GrownTrees {
 
 /**
  * Grows the island's trees for the preset, and returns the call that moves them in the wind. A
- * page that passes its own wind field steps it itself, once for every reader.
+ * page that passes its own wind field steps it itself, once for every reader. With `pace`, the trees,
+ * the shrubs, the ground's litter and the grass wait for their turns.
  */
 export async function createTrees(
 	ctx: SketchContext,
 	camera: PerspectiveCamera,
-	{ wind: shared, load }: { wind?: Wind; load?: LoadGltfOptions } = {},
+	{ wind: shared, load, pace = atOnce }: { wind?: Wind; load?: LoadGltfOptions; pace?: Pace } = {},
 ): Promise<GrownTrees> {
 	const preset = ctx.quality.preset;
 	const { kept, fills } = treeStands(ctx);
@@ -1321,6 +1323,7 @@ export async function createTrees(
 			})),
 		);
 	} else placeCypresses(ctx, kept, fills);
+	await pace();
 	const walled = besideRoadWall();
 	const shrubs = standing(shrubSpots(), TREE_SHARE[preset])
 		.filter(({ x, z, wild }) => !walled(x, z, wild ? SCRUB_ROOM : BUSH_ROOM))
@@ -1381,6 +1384,7 @@ export async function createTrees(
 			FLOOR_REACH[preset],
 		);
 	}
+	await pace();
 	standFloor(
 		ctx,
 		leafLitter(),
@@ -1449,6 +1453,7 @@ export async function createTrees(
 	const wrack = beachWrack();
 	standFloor(ctx, driedWeed(), wrack.weed, share, reach, false);
 	standFloor(ctx, gritPatch(), wrack.shells, share, reach, false, plainGrit);
+	await pace();
 	standTurf(ctx, sway, TURF_REACH[preset]);
 	// The banks' dry grass covers the whole town, so its far tufts thin out and those out of view cost
 	// nothing.
