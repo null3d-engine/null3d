@@ -4,64 +4,31 @@
 // ring may show round the cliff, where the near sea's own detail ends.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+import { COLUMNS, columnMeans, luminance, strongestLine } from '../lib/row-lines.ts';
 
 test.describe.configure({ mode: 'parallel' });
 
 const SKETCH = '/tests/pages/sketches/creek-horizon-sketch.ts';
 const [WIDTH, HEIGHT] = [1280, 720];
-/** The columns, side by side, whose middle step counts, so no single billow or the sun's disc does. */
-const COLUMNS = 16;
 /** The rows between two that are compared: a line may lie across two rows. */
 const APART = 2;
 /** The most levels of 255 by which the brightness of two such rows may differ. */
 const STEP = 3;
 /** The same at Low, where no shafts soften the light, so rows of far billows show more contrast. */
 const LOW_STEP = 6.5;
-/**
- * The rows round the horizon, and the most levels by which a step there may stand out from the steps
- * a few rows above and below it. The sky fades over many rows and far heaps of cloud slope there, so
- * only a step that its neighbors do not share is a line.
- */
-const HORIZON = { from: 322, to: 356, beside: 6 };
-const HORIZON_STEP = 2;
-
-/** The brightness of the pixel that starts at a byte, in levels of 255. */
-const luminance = (pixels: Buffer, at: number): number =>
-	0.2126 * (pixels[at] ?? 0) + 0.7152 * (pixels[at + 1] ?? 0) + 0.0722 * (pixels[at + 2] ?? 0);
+/** The rows round the horizon, where no line may show, sharp or soft. */
+const HORIZON = { from: 322, to: 356 };
 
 /**
- * The largest step between two rows close together, in levels, and its row, from the row `from` up to
- * the row `to` of the picture. With `beside`, each step counts by how far it stands out from the mean
- * of the steps that many rows above and below it.
+ * The largest step between two rows close together, in levels, and its row. Each row counts by the
+ * middle step of its columns, so no single billow or the sun's disc does.
  */
-function largestStep(
-	pixels: Buffer,
-	width: number,
-	from: number,
-	to: number,
-	beside = 0,
-): { step: number; row: number } {
-	const band = Math.floor(width / COLUMNS);
-	const rowOf = (y: number) =>
-		Array.from({ length: COLUMNS }, (_, column) => {
-			let sum = 0;
-			for (let x = column * band; x < (column + 1) * band; x++) {
-				sum += luminance(pixels, 4 * (y * width + x));
-			}
-			return sum / band;
-		});
+function largestStep(means: readonly Float64Array[]): { step: number; row: number } {
 	let largest = { step: 0, row: 0 };
-	const first = from - APART - beside;
-	const rows = Array.from({ length: to + beside - first }, (_, k) => rowOf(first + k));
-	const stepAt = (y: number, column: number) =>
-		(rows[y - first]?.[column] ?? 0) - (rows[y - APART - first]?.[column] ?? 0);
-	for (let y = from; y < to; y++) {
-		const steps = Array.from({ length: COLUMNS }, (_, column) =>
-			beside === 0
-				? stepAt(y, column)
-				: stepAt(y, column) - (stepAt(y - beside, column) + stepAt(y + beside, column)) / 2,
-		).sort((a, b) => a - b);
-		const step = Math.abs(((steps[COLUMNS / 2 - 1] ?? 0) + (steps[COLUMNS / 2] ?? 0)) / 2);
+	for (let y = APART; y < means.length; y++) {
+		const above = means[y - APART];
+		const steps = means[y]?.map((value, column) => value - (above?.[column] ?? 0)).sort();
+		const step = Math.abs(((steps?.[COLUMNS / 2 - 1] ?? 0) + (steps?.[COLUMNS / 2] ?? 0)) / 2);
 		if (step > largest.step) largest = { step, row: y };
 	}
 	return largest;
@@ -157,17 +124,18 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 	] as const)
 		test(`${tier}: no line crosses the sea toward the horizon: ${name}`, async ({ page }) => {
 			test.setTimeout(240_000);
-			const { data, width, height } = await draw(page, tier, query, preset);
-			const whole = largestStep(data, width, APART, height);
-			const horizon = largestStep(data, width, HORIZON.from, HORIZON.to, HORIZON.beside);
+			const { data, width } = await draw(page, tier, query, preset);
+			const means = columnMeans(data, width);
+			const whole = largestStep(means);
+			const line = strongestLine(means, HORIZON.from, HORIZON.to);
 			console.log(
-				`HORIZON ${tier} ${preset} ${query}: largest step ${whole.step.toFixed(2)} at row ${whole.row}, at the horizon ${horizon.step.toFixed(2)} at row ${horizon.row}`,
+				`HORIZON ${tier} ${preset} ${query}: largest step ${whole.step.toFixed(2)} at row ${whole.row}, at the horizon ${line.levels.toFixed(2)} levels over ${line.rows} rows at row ${line.row}, ${line.share.toFixed(2)} of a line`,
 			);
 			const limit = preset === 'low' ? LOW_STEP : STEP;
 			expect.soft(whole.step, `the step at row ${whole.row}`).toBeLessThan(limit);
 			expect
-				.soft(horizon.step, `the step at row ${horizon.row}, at the horizon`)
-				.toBeLessThan(HORIZON_STEP);
+				.soft(line.share, `the line over ${line.rows} rows at row ${line.row}, at the horizon`)
+				.toBeLessThan(1);
 		});
 
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const)

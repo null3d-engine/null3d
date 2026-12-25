@@ -1887,6 +1887,10 @@ fade of the light lets the sea brighten again after sunset. The table is fitted 
 the eye sees: the near sea stays about as bright as the raked sand until the moon lights both. It
 holds only for the demo's own exposures.
 
-`creek-horizon.spec.ts` checks the steps between rows and between rings.
+`creek-horizon.spec.ts` checks the steps between rows and between rings. Round the horizon it looks
+for a line, sharp or soft (`tests/lib/row-lines.ts`). There the sky fades and tall far clouds slope,
+so a plain step between two rows takes a slope for a line. The test compares bands of 1 to 24 rows
+with the bands above and below them, which a straight slope leaves equal. Each band counts by as much
+as most columns of the picture share.
 `creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
 lies on the sun's side.
