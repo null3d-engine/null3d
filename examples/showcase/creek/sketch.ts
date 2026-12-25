@@ -653,8 +653,10 @@ export default defineSketch(async (ctx) => {
 	page.post('loading', 'Pouring the falls');
 	const falls: Waterfall[] = water
 		? await Promise.all(
-				[LIPS.west, LIPS.east].map((x) =>
-					createWaterfall(ctx, {
+				(['west', 'east'] as const).map((side) => {
+					const x = LIPS[side];
+					const melt = FALL.melt[side];
+					return createWaterfall(ctx, {
 						...waterLip(x),
 						halfWidth: streamHalf(x) * FALL.width,
 						level: WATER,
@@ -666,9 +668,9 @@ export default defineSketch(async (ctx) => {
 						mesh: { across: 48, down: 64 },
 						// The cloud draws before the falls, so each fall melts over its last third into the
 						// spray that climbs round its foot.
-						fadeBelow: CLOUD_TOP + FALL.melt.above + FALL.melt.over,
-						fadeDepth: FALL.melt.over,
-						clearDepth: FALL.clear,
+						fadeBelow: CLOUD_TOP + melt.above + melt.over,
+						fadeDepth: melt.over,
+						clearDepth: FALL.clear[side],
 						clearColor: FALL.color,
 						stones: lipStones(x).map(({ along, size }) => [along, size] as const),
 						// The cloud draws the bright mist at each fall's foot, so the fall makes none of its
@@ -680,8 +682,8 @@ export default defineSketch(async (ctx) => {
 						material: { color: '#dde6ea', diffuseTransmission: 0.3 },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
-					}),
-				),
+					});
+				}),
 			)
 		: [];
 	const rainbow = water && !WITHOUT.has('rainbow') ? createRainbow(ctx, camera) : undefined;

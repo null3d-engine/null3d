@@ -46,9 +46,10 @@ export const LIPS = { west: -20.3, east: 20 } as const;
  * the lip, so it falls as a sheet; the share of the creek's half width that leaves over the lip: the
  * water that shows there, between the lip's shoulders; and the speed at which it leaves the lip, in
  * meters a second: slower than the creek's current there, so it drops near upright, close to the rock
- * under the lip, as the concept's falls do; the meters above the cloud's tops where it has melted into
- * the spray, and over which it does so; how far down it stays clear, in meters, before the last of it
- * turns white; and the linear color of that clear water, which is the creek's own.
+ * under the lip, as the concept's falls do; the meters above the cloud's tops where each has melted into
+ * the spray, and over which it does so: the west one shows from the side against pale cloud, so it runs
+ * on as a tall white column and melts far down; how far down each stays clear, in meters, before the last
+ * of it turns white; and the linear color of that clear water, which is the creek's own.
  */
 export const FALL = {
 	drop: 21,
@@ -56,8 +57,8 @@ export const FALL = {
 	narrow: 0.26,
 	width: 0.98,
 	speed: 0.3,
-	melt: { above: 1.5, over: 2.4 },
-	clear: 0.95,
+	melt: { west: { above: -3.5, over: 6 }, east: { above: 1.5, over: 2.4 } },
+	clear: { west: 0.45, east: 0.95 },
 	color: [0.12, 0.2, 0.2],
 } as const;
 /**

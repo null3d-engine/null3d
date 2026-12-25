@@ -312,8 +312,8 @@ test("the wall's deepest cracks keep a share of the rock's color, and moss lies 
 		below++;
 		if (b / Math.max(r, g) < 0.68) mossy++;
 	}
-	expect(darkest).toBeGreaterThan(0.009);
-	expect(mossy / below, 'the share of the wall under moss').toBeGreaterThan(0.02);
+	expect(darkest).toBeGreaterThan(0.008);
+	expect(mossy / below, 'the share of the wall under moss').toBeGreaterThan(0.015);
 	expect(mossy / below, 'the share of the wall under moss').toBeLessThan(0.2);
 });
 

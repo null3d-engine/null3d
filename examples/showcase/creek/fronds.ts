@@ -2,7 +2,7 @@
 // leaflets, hostas, whose ribbed leaves bow over on their stalks, low shrubs and round clipped ones.
 // Each kind comes in a few shapes, so no two neighbours look alike. Each vertex carries its color: deep green at the foot, more yellow
 // toward the light, and brown at the tips of the older leaves.
-import type { MeshArrays } from '@null3d/engine';
+import { type MeshArrays, math } from '@null3d/engine';
 import { random } from '../../lib/procedural';
 import { LEAF_FILL, type LeafCell, leafPlace } from './foliage';
 
@@ -584,11 +584,22 @@ const HANGERS = [
  * for its length, and the pieces that a shoot's stem is drawn in, none where it is too thin to see.
  */
 const HANGING = [
-	{ leaves: 34, long: 0.105, wide: 0.4, stem: 5 },
-	{ leaves: 34, long: 0.105, wide: 0.4, stem: 3 },
-	{ leaves: 16, long: 0.15, wide: 0.44, stem: 0 },
-	{ leaves: 7, long: 0.23, wide: 0.52, stem: 0 },
+	{ leaves: 46, long: 0.078, wide: 0.4, stem: 6 },
+	{ leaves: 46, long: 0.078, wide: 0.4, stem: 3 },
+	{ leaves: 20, long: 0.12, wide: 0.44, stem: 0 },
+	{ leaves: 8, long: 0.19, wide: 0.52, stem: 0 },
 ] as const;
+/**
+ * How the hanging plant ages: the share of its shoots that have lost most of their leaves, the share of
+ * the leaves that those keep, the share of the leaves that have browned near the root and at the tip,
+ * and the color that they turn, over the plant's own.
+ */
+const WITHERED = {
+	shoots: 0.22,
+	keep: 0.3,
+	leaves: [0.06, 0.26],
+	brown: [1.75, 0.72, 0.55],
+} as const;
 
 /**
  * One shape of the plant that hangs on the cliff's wall. It roots at its own origin and grows toward +z:
@@ -644,7 +655,8 @@ export function hanger(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 				leaves.face(b as number, d as number, c as number);
 			}
 		}
-		const count = Math.max(3, Math.round((out + hang) * dense));
+		const kept = next() < WITHERED.shoots ? WITHERED.keep : 1;
+		const count = Math.max(3, Math.round((out + hang) * dense * kept));
 		for (let leaf = 0; leaf < count; leaf++, k++) {
 			const t = 0.08 + 0.92 * ((leaf + 0.5) / count);
 			const hand = leaf % 2 === 0 ? 1 : -1;
@@ -658,15 +670,19 @@ export function hanger(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 				turn: faces,
 				up,
 				flat,
-				length: long * (1.15 - 0.55 * t),
-				wide,
+				length: long * (1.2 - 0.55 * t) * (0.7 + 0.6 * next()),
+				wide: wide * (0.8 + 0.4 * next()),
 				inner: leaf % 7 === 6,
 				k,
 				level,
-				swing: hand * (0.95 - 0.35 * t + 0.5 * (next() - 0.5)),
-				lean: 0.1 + 0.35 * next(),
+				swing: hand * (0.95 - 0.35 * t + 1.1 * (next() - 0.5)),
+				lean: 0.05 + 0.75 * next(),
+				bent: { fold: 0.25 + 0.6 * next(), bow: 0.9 * next() },
 				lit: lit * (0.8 + 0.5 * t),
-				hue: young(0.25 + 0.5 * t + 0.2 * (next() - 0.5)),
+				hue:
+					next() < math.lerp(...WITHERED.leaves, t)
+						? WITHERED.brown
+						: young(0.25 + 0.5 * t + 0.2 * (next() - 0.5)),
 			});
 		}
 	}
