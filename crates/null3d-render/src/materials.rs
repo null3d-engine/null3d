@@ -409,6 +409,9 @@ pub mod feature {
     /// the mask bit and cut the shape of its shadow and its motion at the cutoff: a coverage
     /// function, or the surface's alpha.
     pub const CASTER_COVERAGE: u32 = 1 << 31;
+    /// What a surface that only casts shadows has: it writes no color and no depth, and it casts
+    /// from both faces. No camera's pass draws it, and no query of the scene meets it.
+    pub const ONLY_CASTS: u32 = NO_COLOR_WRITE | NO_DEPTH_WRITE | CASTS_BOTH_FACES;
     /// Every feature.
     pub const ALL: u32 = DOUBLE_SIDED
         | VERTEX_COLORS
@@ -2107,6 +2110,11 @@ impl MaterialTable {
     /// A material's features (`feature::*` bits), or none for an id that names no material.
     pub fn features(&self, id: u32) -> u32 {
         self.features.get(id as usize).copied().unwrap_or(0)
+    }
+
+    /// True when a material's surface only casts shadows ([`feature::ONLY_CASTS`]).
+    pub fn only_casts(&self, id: u32) -> bool {
+        self.features(id) & feature::ONLY_CASTS == feature::ONLY_CASTS
     }
 
     /// A live material's shading.

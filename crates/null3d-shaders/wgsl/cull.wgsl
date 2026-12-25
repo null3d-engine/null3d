@@ -258,7 +258,7 @@ struct Bucket {
     /// keeps 0, which counts as 1.
     bias: f32,
     /// What the switch value measures: the level's error, a distance, or a share of the screen's
-    /// height.
+    /// height, with the bit `SWITCH_AT_ONCE` for a level that takes over without a band.
     level_switch: u32,
     /// The level of detail that the bucket draws, from 0, which the levels debug view writes
     /// beside each copy.
@@ -309,6 +309,10 @@ const SWITCH_COVERAGE: u32 = 2u;
 /// A leading share of a leaf-card mesh's cards: a size in the mesh's units, which switches at the
 /// camera's card factor and level distance in every view.
 const SWITCH_CARDS: u32 = 3u;
+/// The bits that name the measure, and the bit of a level that takes over from the one before it at
+/// once. Such a level may still have a fade bucket, for the edges of a distance range.
+const SWITCH_MEASURE: u32 = 3u;
+const SWITCH_AT_ONCE: u32 = 4u;
 
 /// The first joint of each source that a bucket of skinned objects shares: texel x of row y holds
 /// source y << INDEX_ROW_SHIFT | x's.
@@ -435,13 +439,18 @@ fn survivor(i: u32) -> Survivor {
     return out;
 }
 
+/// What the switch value of `bucket` measures.
+fn measure_of(bucket: Bucket) -> u32 {
+    return bucket.level_switch & SWITCH_MEASURE;
+}
+
 /// The distance at which a level with `bucket` switches in, for an instance of largest axis scale
 /// `scale` and world radius `radius`, at the view's factor `factor` and threshold `bias`.
 fn switch_distance(bucket: Bucket, scale: f32, radius: f32, factor: f32, bias: f32) -> f32 {
-    if bucket.level_switch == SWITCH_DISTANCE {
+    if measure_of(bucket) == SWITCH_DISTANCE {
         return bucket.value * scale / bias;
     }
-    if bucket.level_switch == SWITCH_COVERAGE {
+    if measure_of(bucket) == SWITCH_COVERAGE {
         // The bounds cover a share of the render's height while radius × P[1][1] / coverage
         // exceeds the distance from the camera.
         let p11 = params.levels.w;
@@ -450,7 +459,7 @@ fn switch_distance(bucket: Bucket, scale: f32, radius: f32, factor: f32, bias: f
         }
         return radius * p11 / (bucket.value * bias);
     }
-    if bucket.level_switch == SWITCH_CARDS {
+    if measure_of(bucket) == SWITCH_CARDS {
         let cards = bitcast<f32>(params.debug.z);
         if cards <= 0.0 {
             return 1e38;
@@ -482,7 +491,7 @@ fn keep_share(s: Survivor, b: u32) -> f32 {
     let distance = card_distance(max(length(s.center) - s.radius, LEAST_DISTANCE));
     let ratio = size * s.scale * cards / bias / distance;
     let keep = clamp(ratio * ratio, buckets[b].card_floor, 1.0);
-    if buckets[b].level_switch == SWITCH_CARDS && buckets[b].value > 0.0 {
+    if (buckets[b].level_switch & SWITCH_MEASURE) == SWITCH_CARDS && buckets[b].value > 0.0 {
         let most = size / buckets[b].value;
         return min(keep, most * most);
     }
@@ -520,10 +529,10 @@ fn error_distance(center: vec3f, radius: f32, camera: f32) -> f32 {
 /// error, the camera's distance for leaf cards for a card level, and the camera's distance for
 /// one given by a distance or by coverage.
 fn distance_for(bucket: Bucket, camera: f32, error: f32, cards: f32) -> f32 {
-    if bucket.level_switch == SWITCH_CARDS {
+    if measure_of(bucket) == SWITCH_CARDS {
         return cards;
     }
-    return select(camera, error, bucket.level_switch == SWITCH_ERROR);
+    return select(camera, error, measure_of(bucket) == SWITCH_ERROR);
 }
 
 /// The level of detail that an instance in view draws, its base level where the view picks none.
@@ -601,10 +610,11 @@ fn append(s: Survivor, level: Level, draws_before: u32) {
             return;
         }
     }
-    // A card level switches where the shader has already shrunk every card that it drops, so it
-    // needs no band.
-    let cards = buckets[level.bucket].level_switch == SWITCH_CARDS;
-    if level.bucket != s.bucket && band > 0.0 && new_fade != 0u && old_fade != 0u && !cards {
+    // A level may take over at once, as its set asks. A card level switches where the shader has
+    // already shrunk every card that it drops, so it needs no band either.
+    let switch_word = buckets[level.bucket].level_switch;
+    let at_once = (switch_word & SWITCH_AT_ONCE) != 0u || (switch_word & SWITCH_MEASURE) == SWITCH_CARDS;
+    if level.bucket != s.bucket && band > 0.0 && new_fade != 0u && old_fade != 0u && !at_once {
         let t = level.past / band;
         if t < 1.0 {
             append_to(s, new_fade - 1u, draws_before, max(t, 1e-6), false);
