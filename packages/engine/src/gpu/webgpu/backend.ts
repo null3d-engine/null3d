@@ -393,7 +393,10 @@ export class WebGPUBackend {
 	/** The opcode and word of the command that the replay is carrying out. */
 	private replayOp = -1;
 	private replayWord = -1;
-	/** True while the render pass's pipeline is building: its draws draw nothing until it is set again. */
+	/**
+	 * True while the render pass's pipeline is building, or the second one that its command names:
+	 * its draws draw nothing until a pipeline is set again.
+	 */
 	private skipDraws = false;
 	/** True while the compute pass's pipeline is building: its dispatches do nothing. */
 	private skipDispatches = false;
@@ -2687,7 +2690,10 @@ export class WebGPUBackend {
 			case G.OP_SET_PIPELINE: {
 				const id = words[a] as number;
 				const pipeline = this.need(this.renderPipelines, id, 'render pipeline');
-				this.skipDraws = pipeline === null;
+				// A depth draw names the pipeline that shades its surface, and waits for it too: depth
+				// with no color would hide what lies behind the object and leave a hole.
+				const waits = (words[a - 1] as number) >>> 8 > 2 ? (words[a + 1] as number) : id;
+				this.skipDraws = !pipeline || !this.renderPipelines[waits];
 				this.lines = this.lineLists[id] === true;
 				if (pipeline) pass.setPipeline(pipeline);
 				return true;

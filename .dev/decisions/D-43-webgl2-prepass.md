@@ -1,8 +1,8 @@
 # D-43: How WebGL2 draws the depth prepass
 
-Status: decided and built. By the owner's decision, every preset draws the prepass on WebGL2 and WebGPU keeps it off, and ties of equal depth keep their rules. Open: the cause of the hidden pixel cost on the iPad's WebGL2. Tasks: M2-R2 and M2-R22.
+Status: decided and built. By the owner's decision, every preset draws the prepass on WebGL2 and WebGPU keeps it off, and ties of equal depth keep their rules. On WebGPU, custom materials that keep their vertices share the depth template. Open: the cause of the hidden pixel cost on the iPad's WebGL2, and the time that the shared depth pipelines save on phones. Tasks: M2-R2 and M2-R22.
 
-Summary: WebGL2 draws the prepass with each shading pipeline's own vertex shader and a fragment shader that writes nothing. A depth-only program gives other depths in Chrome on a Mac, and the shadows test loses 57.8% of its image. Every preset draws the prepass on WebGL2, as Apple GPUs shade hidden pixels in S4 without it, and the prepass restores their early rejection.
+Summary: WebGL2 draws the prepass with each shading pipeline's own vertex shader and a fragment shader that writes nothing. A depth-only program gives other depths in Chrome on a Mac, and the shadows test loses 57.8% of its image. Every preset draws the prepass on WebGL2, as Apple GPUs shade hidden pixels in S4 without it, and the prepass restores their early rejection. On WebGPU, a custom material without a vertex offset draws its depth with the depth template, which takes 18 of the 76 pipelines out of Skyway's first frame at High.
 
 ## Question
 
@@ -89,7 +89,43 @@ The same rule covers skinned meshes on WebGL2. Their skinning lives in the verte
 
 The depth template places vertices as the engine's mesh templates do. A custom material's vertex offset can move them, and a sprite turns its quad to face the camera. So the depth template cannot draw their depth. Ambient occlusion (M2-F2) reads the prepass's depth. An object without prepass depth casts no occlusion, and takes the occlusion of the surface behind it. The `ao-custom` image test checks this: a sphere whose custom material swells it in bands leaves a dark ring on the floor beneath it.
 
-Both draw their prepass depth with their own vertex shader on both paths, as option (c) does on WebGL2. WebGPU builds the pipeline from the template's build without the `PREPASS` bit, with a fragment shader that writes nothing (`ownPrepass` in `gpu/webgpu/pipelines.ts`). Its prepass bundle binds the frame group and the material's maps' group for these pairs, as the shading does. WebGL2's prepass binds the material's textures too, since a vertex offset can read them: the `custom-textures` test lifts a plane by a texture's heights. Without that binding, `custom-textures` differs in 1.85% of its pixels on a Mac's GPU. With `NULL3D_SWITCHES=prepass=on`, every custom material and sprite image test matched its references on every tier, on a Mac's GPU: 36 tests. The custom textures test is among the prepass copies of the image tests, so every image run checks this case.
+Each kind of pair draws its prepass depth in one of two ways:
+
+| Pair | WebGPU | WebGL2 |
+| --- | --- | --- |
+| The engine's own mesh materials | The depth template | Its own vertex shader |
+| A custom material with no vertex offset, opaque | The depth template | Its own vertex shader |
+| A custom material with a vertex offset, or a full shader | Its own vertex shader | Its own vertex shader |
+| A masked custom material whose WGSL names the mask | Its own mask build | None: it stays out |
+| A sprite or a displaced material | Its own vertex shader | Its own vertex shader |
+
+Where a pair draws with its own vertex shader, WebGPU builds the pipeline from the template's build without the `PREPASS` bit, with a fragment shader that writes nothing (`ownPrepass` in `gpu/webgpu/pipelines.ts`). Its prepass bundle binds the frame group and the material's maps' group for these pairs, as the shading does. WebGL2's prepass binds the material's textures too, since a vertex offset can read them: the `custom-textures` test lifts a plane by a texture's heights. Without that binding, `custom-textures` differs in 1.85% of its pixels on a Mac's GPU. With `NULL3D_SWITCHES=prepass=on`, every custom material and sprite image test matched its references on every tier, on a Mac's GPU: 36 tests. The custom textures test is among the prepass copies of the image tests, so every image run checks this case.
+
+### Why a custom material without an offset shares the depth template
+
+A custom material's pipelines are the slowest that a phone builds, and a scene has one set for each material. Its own prepass pipeline compiles its whole module again for a position that the depth template already finds. GPU occlusion culling asks for another in the occluders' pass. The shared pipeline depends only on the vertex format, the faces and the depth bias, so most custom materials add none.
+
+The opaque pass needs the same depth to the last bit. No compiler promises that for two shaders that only look alike, so the two share the position code itself:
+
+- **The same steps.** A custom material's WebGPU vertex shader and the depth template's call the same library functions in the same order: `find_instance`, `mesh_position`, the skinning, `relative_position` and `clip_of`. The material's own WGSL enters the vertex shader only through a vertex offset, so without one nothing of the sketch's touches the position.
+- **The same promise.** Both mark the position `@invariant`, as the engine's own mesh templates do. Those share the depth template on WebGPU already, with 0 pixels of difference in the table above, and a custom material's vertex shader comes from the same file as theirs (`lit.wgsl`).
+- **A test that holds it.** `crates/null3d-shaders/tests/position.rs` reads the position's steps out of the WGSL that the shader build writes for both, with every function that they reach. It fails when one shader has a step that the other lacks.
+
+`DrawKey::draws_own_depth` decides, from what `SceneSettings::custom_depth` reads from the material. A pair on a mesh of leaf cards keeps its own build, because the depth template has no build for opaque leaf cards.
+
+Each depth draw waits for the pipeline that shades the same surface. An object with a new material can come in play, and the shared depth pipeline is often there long before the material's own. The first version of this change drew the depth at once. On SwiftShader, a box then left a hole of 4,501 pixels, its whole shape, until its pipeline was built. So `SetPipeline` can name a second pipeline, and the WebGPU backend skips the draws while either one still builds. The object is absent until then, and what lies behind it shows. The engine's own materials gain the same wait. The `late-material` test holds it.
+
+WebGL2 keeps every pair's own vertex shader. Its invariance fails across programs on ANGLE's Metal back end, as [What goes wrong](#what-goes-wrong) shows.
+
+The first frame's pipelines on core WebGPU, with each custom material's own depth pipelines against the shared one, on SwiftShader. A page's stored pipeline list gives each count, so they hold on every GPU with the same preset:
+
+| Scene and preset | Own depth pipelines | Shared | Fewer |
+| --- | --- | --- | --- |
+| Skyway at High | 76 | 58 | 18 |
+| Creek at High | 50 | 46 | 4 |
+| Skyway at Medium and at Low | 56 | 47 | 9 |
+
+Skyway has 11 opaque custom materials in its first frame, and its ambient occlusion asks for the prepass at every preset. At High, each material has a pipeline for the prepass and one for the occluders' pass. Ten of the materials have no vertex offset, so 20 custom pipelines go. Two of the depth template come, for a vertex format that no standard material drew. Low and Medium have no occluders' pass, so 10 go and one comes. A scene that asks for neither pass gains nothing. The time that the change saves on a phone is not measured.
 
 Line batches stay out of the prepass on both paths. Their fragment shader cuts out the round caps and the dashes. The prepass's fragment shader cuts nothing out, so it would write depth where the line draws nothing ([D-46](D-46-wide-lines.md)).
 

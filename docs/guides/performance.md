@@ -360,7 +360,7 @@ The material's kind, standard, unlit or custom, and the [options that it fixes](
 
 The mesh's vertex format, and the pass's color format, depth format and sample count.
 
-Other material values never do: materials are rows in one shared table. So a thousand standard materials in different colors share one pipeline for each vertex format. Tone mapping and exposure are values the shaders read, so changing them builds nothing. Shadow passes and the depth prepass build depth-only pipelines of their own ([pipelines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs)).
+Other material values never do: materials are rows in one shared table. So a thousand standard materials in different colors share one pipeline for each vertex format. Tone mapping and exposure are values the shaders read, so changing them builds nothing. Shadow passes and the depth prepass build depth-only pipelines of their own. On WebGPU, opaque custom materials without a `vertexOffset` share the prepass's ([pipelines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs)).
 
 ### When are pipelines built?
 

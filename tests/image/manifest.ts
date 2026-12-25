@@ -4159,11 +4159,12 @@ function copyWithSwitch(name: string, suffix: string, extra: string): ImageTest 
  * whose depth bias the prepass keeps, see-through objects that draw after it, an orthographic
  * camera whose near plane cuts a slab, S2, and skinned characters with shadows. The depth debug
  * view replaces every material, and a background texture and the sky draw after the prepass,
- * behind its depth, in its render pass. Custom materials draw their prepass depth with their own
- * vertex shader, a vertex offset that samples a texture among them, and masked ones with their
- * own mask and fade, which must drop the same fragments as the pass that shades them. The shadows
- * test's ground, which the near plane cuts, caught WebGL2's prepass when it drew with a program of
- * its own (D-43).
+ * behind its depth, in its render pass. On WebGPU custom materials without a vertex offset draw
+ * their prepass depth with the depth template, on the shadows test's ground and boxes and in the
+ * custom surfaces' scene. A vertex offset that samples a texture draws with its own vertex shader,
+ * and masked materials with their own mask and fade, which must drop the same fragments as the
+ * pass that shades them. The shadows test's ground, which the near plane cuts, caught WebGL2's
+ * prepass when it drew with a program of its own (D-43).
  */
 const PREPASS_SCENES = [
 	'shadows',
@@ -4176,6 +4177,8 @@ const PREPASS_SCENES = [
 	'debug-view-depth',
 	'texture-background',
 	'background-sky',
+	'shadows-custom',
+	'custom-surface',
 	'custom-textures',
 	'custom-cutout',
 	'custom-cutout-hard',
@@ -4186,11 +4189,20 @@ const PREPASS_SCENES = [
  * must match their images without it. In the room scene, with MSAA and with FXAA, the walls hide
  * most of the spheres: hold mode's frame keeps no occluder from a frame before, but the frame read
  * back draws again, and its first phase draws the walls, which the culling chose itself. The other
- * scenes check shadows, see-through objects, an orthographic camera and S2. The High and Ultra
+ * scenes check shadows, custom materials whose occluders draw with the depth template, see-through
+ * objects, an orthographic camera and S2. The High and Ultra
  * presets turn GPU occlusion culling on, so every other test on WebGPU at those presets draws with
  * it too, against the same references.
  */
-const GPU_OCCLUSION_SCENES = ['room', 'room-fxaa', 'shadows', 'transparency', 'ortho-camera', 's2'];
+const GPU_OCCLUSION_SCENES = [
+	'room',
+	'room-fxaa',
+	'shadows',
+	'shadows-custom',
+	'transparency',
+	'ortho-camera',
+	's2',
+];
 
 /** An occlusion scene's test again with ?occlusion=on, in its first thread mode. */
 function withGpuOcclusion(name: string): ImageTest {

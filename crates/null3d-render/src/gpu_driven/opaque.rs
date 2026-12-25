@@ -449,6 +449,7 @@ pub(super) fn record_pick(
         // A pick build shades no surface, so its pipeline takes no scene group.
         scene: 0,
         only: None,
+        waits: false,
     };
     draws.record(
         list,
@@ -484,6 +485,11 @@ struct Draws<'a> {
     scene: u32,
     /// The buckets that the bundle draws, or `None` for every bucket.
     only: Option<&'a OccluderBuckets>,
+    /// True where each draw waits for the pipeline that shades its surface, as the depth passes'
+    /// draws do. A depth pipeline that many materials share can be there long before a new
+    /// material's own, and depth with no color would hide what lies behind the object and leave a
+    /// hole.
+    waits: bool,
 }
 
 impl<'a> Draws<'a> {
@@ -531,6 +537,7 @@ impl<'a> Draws<'a> {
             },
             scene: ids::MATERIAL_SCENE_GROUPS,
             only,
+            waits: matches!(kind, Bundle::Prepass | Bundle::Occluders),
         }
     }
 
@@ -600,6 +607,7 @@ impl<'a> Draws<'a> {
             motion,
             scene,
             only,
+            waits,
         } = *self;
         let (mut pipeline, mut vertices, mut indices) = (None, None, None);
         let mut last_vertices = None;
@@ -646,9 +654,12 @@ impl<'a> Draws<'a> {
                 list.push(Op::SetBindGroup, &[0, group, 0])?;
                 bound = Some(group);
             }
-            if pipeline != Some(id) {
-                list.push(Op::SetPipeline, &[id])?;
-                pipeline = Some(id);
+            let set = (id, if waits { bucket.pipeline } else { 0 });
+            if pipeline != Some(set) {
+                let operands = [set.0, set.1];
+                let named = if set.1 == 0 { 1 } else { 2 };
+                list.push(Op::SetPipeline, &operands[..named])?;
+                pipeline = Some(set);
             }
             let maps = if own {
                 maps_of(bucket)
