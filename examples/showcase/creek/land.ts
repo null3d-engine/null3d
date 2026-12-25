@@ -299,7 +299,7 @@ let lipEdges:
  * The band of raked gravel behind the creek: where it starts and ends along x, its height, and how far
  * it keeps from the foot of the creek's bank, in meters.
  */
-export const GRAVEL = { from: -15, to: 8, height: 0.62, shore: 0.5 } as const;
+export const GRAVEL = { from: -15, to: 3, height: 0.62, shore: 0.5 } as const;
 
 /** The gravel band's middle line: an S from behind the west bank to the foot of the hill. */
 export const gravelLine = smoothLine([
@@ -311,7 +311,7 @@ export const gravelLine = smoothLine([
 ]);
 
 /** The gravel band's half width at x: broadest in its middle. */
-const gravelHalf = (x: number) =>
+export const gravelHalf = (x: number) =>
 	2.2 + 0.7 * Math.sin(((x - GRAVEL.from) / (GRAVEL.to - GRAVEL.from)) * Math.PI);
 
 /**
@@ -323,7 +323,6 @@ export const ISLANDS: readonly { x: number; z: number; r: number; h: number }[] 
 	{ x: -12.4, z: 4.7, r: 0.8, h: 0.25 },
 	{ x: -3.6, z: 6, r: 1.15, h: 0.32 },
 	{ x: 1.8, z: 5.2, r: 1.6, h: 0.4 },
-	{ x: 6.4, z: 6.7, r: 1.7, h: 0.32 },
 ];
 
 /** A point's place in the gravel band: its signed distance across the band, and from its edge. */
@@ -851,6 +850,8 @@ const MOSS_BRIGHT = [0.08, 0.086, 0.024];
 const BED = [0.39, 0.46, 0.4];
 /** The bed in the pool and along the creek's deep middle: gravel under a blue-green film of algae. */
 const BED_DEEP = [0.17, 0.27, 0.255];
+/** The bed close under the banks: wet gray-brown stones and silt. */
+const BED_SHORE = [0.085, 0.076, 0.058];
 const MUD = [0.06, 0.05, 0.035];
 const STONE = [0.056, 0.055, 0.051];
 /** The pale grey of the rock shelves that lie open between the moss. */
@@ -871,13 +872,29 @@ export interface GroundZones {
 const ZONES: GroundZones = { shelf: 0, mats: 0, lichen: 0 };
 
 /**
+ * How far moss covers the creek's bank whatever its slope, from 0 to 1: from the water's edge to the
+ * top of the bank, in half widths from the creek's middle.
+ */
+const MOSSY_BANK = { from: [0.96, 1.04], to: [1.4, 1.75] } as const;
+const mossyBank = (x: number, z: number): number => {
+	const d = fromStream(x, z);
+	return (
+		smoothstep(d, MOSSY_BANK.from[0], MOSSY_BANK.from[1]) *
+		(1 - smoothstep(d, MOSSY_BANK.to[0], MOSSY_BANK.to[1]))
+	);
+};
+
+/**
  * The ground's cover at a point: broad shelves of bare rock break the lawn, as the concept's
  * ground shows rock between its moss; a low field picks the shelves, dark moss mats fill the
  * hollows between them, and gold lichen crusts the rock's tops and rims. The water keeps its bed.
  */
 export function groundZones(x: number, z: number, y: number, out: GroundZones): void {
 	const under = 1 - smoothstep(y, WATER - 0.25, WATER - 0.06);
-	const shelf = smoothstep(noise.fbm2(x * 0.07 + 31, z * 0.07 - 7, 3), -0.08, 0.14) * (1 - under);
+	const shelf =
+		smoothstep(noise.fbm2(x * 0.07 + 31, z * 0.07 - 7, 3), -0.08, 0.14) *
+		(1 - under) *
+		(1 - mossyBank(x, z));
 	out.shelf = shelf;
 	out.mats =
 		(1 - shelf) * smoothstep(noise.fbm2(x * 0.16 - 17, z * 0.16 + 5, 3), -0.1, 0.3) * (1 - under);
@@ -893,7 +910,7 @@ export function groundZones(x: number, z: number, y: number, out: GroundZones): 
  * lichen on the rock. Exported so the class test can sample where each zone lies.
  */
 export function groundColor(x: number, z: number, y: number, slope: number, out: number[]): void {
-	const wet = 1 - smoothstep(y, WATER - 0.04, WATER + 0.16);
+	const wet = 1 - smoothstep(y, WATER - 0.12, WATER + 0.02);
 	const under = 1 - smoothstep(y, WATER - 0.25, WATER - 0.06);
 	const dark = smoothstep(noise.fbm2(x * 0.11 + 9, z * 0.11, 3), 0.02, 0.32);
 	const brown = smoothstep(noise.fbm2(x * 0.19, z * 0.19 + 9, 3), 0.12, 0.38);
@@ -906,7 +923,8 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	const ragged =
 		0.18 * noise.fbm2(x * 1.4 + 31, z * 1.4, 2) +
 		0.55 * under * noise.fbm2(x * 2.6 + 57, z * 2.6, 3);
-	const rocky = Math.max(smoothstep(slope + ragged, 0.42 - 0.12 * under, 0.72 + 0.2 * under), edge);
+	const steep = smoothstep(slope + ragged, 0.42 - 0.12 * under, 0.72 + 0.2 * under);
+	const rocky = Math.max(steep * (1 - 0.92 * mossyBank(x, z)), edge);
 	const shade = 0.8 + 0.4 * noise.value2(x * 1.7, z * 1.7);
 	const light = smoothstep(noise.fbm2(x * 0.15 + 21, z * 0.15 + 4, 3), 0.08, 0.4);
 	const band = stairBand(x, z);
@@ -918,6 +936,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	// sharp enough to read as a line.
 	const pool = poolShare(x);
 	const deep = Math.max(pool, 0.75 * (1 - smoothstep(fromStream(x, z), 0.15, 0.8)));
+	const silt = smoothstep(fromStream(x, z), 0.66, 0.94);
 	const cobble =
 		0.78 +
 		(0.3 + 0.5 * pool) * noise.fbm2(x * 2.1 + 41, z * 2.1, 2) -
@@ -928,7 +947,8 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.15;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
-		const gravel = (BED[c] as number) + ((BED_DEEP[c] as number) - (BED[c] as number)) * deep;
+		const clear = (BED[c] as number) + ((BED_DEEP[c] as number) - (BED[c] as number)) * deep;
+		const gravel = clear + ((BED_SHORE[c] as number) - clear) * silt;
 		const ground = shore + (gravel * cobble - shore) * under;
 		const rockyHigh = Math.max(rocky, high * 0.25);
 		const stone = ground + ((STONE[c] as number) - ground) * rockyHigh;
@@ -1026,7 +1046,7 @@ export function groundTint(x: number, z: number, out: number[]): void {
  */
 export function groundCover(x: number, z: number, out: number[]): void {
 	const y = sameHeight(x, z);
-	const shore = Math.max(1 - smoothstep(y, WATER - 0.06, WATER + 0.1), rakedAt(x, z));
+	const shore = Math.max(1 - smoothstep(y, WATER - 0.12, WATER + 0.03), rakedAt(x, z));
 	groundZones(x, z, y, ZONES);
 	const open = ZONES.shelf * (1 - ZONES.mats) * (1 - shore);
 	out[0] = 1 - shore - 0.7 * open;
@@ -1189,7 +1209,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let fine = 0.62 * value3(turned * 2.7) + 0.38 * value3(turned * 10.3 + 17.0) - 0.5;
     let patches = fbm3(p * 0.55, 3);
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
-    let shore = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
+    let shore = max(1.0 - smoothstep(material.water - 0.12, material.water + 0.03, p.y + 0.12 * fine), raked);
     let open = smoothstep(0.34, 0.72, hue + 0.42 * fine) * (1.0 - shore);
     let thin = 0.8 * smoothstep(0.34, 0.62, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
     // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
@@ -1323,7 +1343,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.normal = bent;
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
-    // The shore stays wet: darker, and smooth enough to catch the sky.
+    // The shore stays wet: darker, and a little smoother than the dry ground, too rough for a white glint.
     let wet = (1.0 - smoothstep(material.water + 0.02, material.water + 0.2, p.y + 0.15 * fine)) * (1.0 - raked);
     s.baseColor *= 1.0 - 0.4 * wet;
     // Under the water the ripples gather the sun into a moving net, which sinks away with the depth.
@@ -1336,7 +1356,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The ground is dry litter, moss and weathered rock, so a sun ahead lays no shine on it. Only the
     // band at the water's edge stays wet.
     let dry = mix(max(d.z, 0.72), 1.0, 0.85 * open);
-    s.roughness = mix(mix(dry, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
+    s.roughness = mix(mix(dry, 0.58, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
     s.occlusion = d.w;
     s.occlusionDirect = 1.0;
     return s;

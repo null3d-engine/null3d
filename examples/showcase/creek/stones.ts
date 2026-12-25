@@ -17,6 +17,9 @@ import { Noise, random, rock, within } from '../../lib/procedural';
 import {
 	bearingOf,
 	fromStream,
+	GRAVEL,
+	gravelHalf,
+	gravelLine,
 	groundHeight,
 	LIPS,
 	POOL,
@@ -226,9 +229,8 @@ export function brokenStone(seed: number): MeshArrays {
 	return ball;
 }
 
-/** The lowest ground that a stone's foot reaches, so a stone on a steep bank shows no underside. */
-function lowGround(x: number, z: number, size: number): number {
-	const foot = 0.7 * size;
+/** The lowest ground under a stone's foot, `foot` meters from its middle. */
+function lowGround(x: number, z: number, foot: number): number {
 	return Math.min(
 		groundHeight(x - foot, z),
 		groundHeight(x + foot, z),
@@ -244,6 +246,8 @@ export interface BrokenPlace {
 	readonly z: number;
 	readonly turn: number;
 	readonly size: number;
+	/** The least vertical stretch, for a stone whose foot has to reach low ground. */
+	readonly tall?: number;
 }
 
 /**
@@ -287,7 +291,7 @@ export function standBroken(
 		),
 	);
 	const side = () => math.lerp(sides[0], sides[1], next());
-	places.forEach(({ x, y, z, turn, size }, k) => {
+	places.forEach(({ x, y, z, turn, size, tall = 0 }, k) => {
 		const batch = batches[k % shapes] as InstanceBatch;
 		const row = Math.floor(k / shapes);
 		batch.positions.set([x, y, z], row * 3);
@@ -299,7 +303,7 @@ export function standBroken(
 			[tipped * straight, upright * turned, -tipped * turned, upright * straight],
 			row * 4,
 		);
-		batch.scales.set([size * side(), size * side(), size * side()], row * 3);
+		batch.scales.set([size * side(), size * Math.max(side(), tall), size * side()], row * 3);
 	});
 	for (const batch of batches) batch.markDirty();
 }
@@ -413,26 +417,48 @@ const DIP_REACH = [2.5, 19] as const;
  */
 const MODELS = { half: [2.7, 1.8, 0.9], top: [1.44, 1.28, 0.96] } as const;
 /**
- * The rows of cut stones along both banks: the smallest and largest size, and the power that makes
- * small ones the most common; how close they stand, as a share of their size; the share of stones that
- * a gap follows, where the moss runs down to the water, and the gap's width in meters; how far
- * across the bank a stone may stand, in half widths of the creek; the size of the near bank's row
- * beside the far one's; how far a stone's middle stands over the ground, as a share of its size, from the
- * most to the least; how many shapes they take, by turns; how far each side may be stretched; and how far
- * one leans, in radians.
+ * The groups of cut stones along both banks, whose stones touch. The sizes of the stone that leads a
+ * group, of the two beside it and of the small ones around it, in meters, and how often a stone of the
+ * second size leads instead; how far apart two touching stones' middles stand, as a share of their
+ * sizes' sum; the open bank between two groups, in meters; where the leading stone stands across the
+ * creek, in half widths, astride the water's edge; how large the near bank's stones are beside the far
+ * one's; how far a stone's middle stands over the lowest ground at its foot, as a share of its size,
+ * from the most to the least, which sinks a third to a half of it; how far from its middle that ground
+ * is sought, and how far the ground that its foot must reach, as shares of its size; how far under its
+ * middle the foot of an unstretched stone lies, as a share of its size; how many shapes they take, by turns;
+ * how far each side may be stretched; and how far one leans, in radians.
  */
 const BANK = {
-	size: [0.3, 1.2],
-	small: 2.4,
-	spacing: 1.35,
-	gap: { share: 0.2, width: [0.5, 1.5] },
-	across: [1.02, 1.2],
+	sizes: { lead: [0.66, 0.96], second: [0.42, 0.66], small: [0.17, 0.32] },
+	lesser: 0.4,
+	touch: 0.74,
+	gap: [-0.1, 0.8],
+	across: [1, 1.1],
 	near: 0.7,
-	stands: [0.06, -0.22],
+	stands: [0.3, 0.04],
+	foot: [0.6, 1.4],
+	under: 0.42,
 	shapes: 3,
 	sides: [0.75, 1.3],
 	lean: 0.45,
 } as const;
+/**
+ * The stones around a group's leading one: each one's size, and its bearing from the lead in radians,
+ * from along the bank toward the dry side.
+ */
+const GROUP: readonly (readonly ['second' | 'small', number])[] = [
+	['second', 0.15],
+	['second', Math.PI - 0.25],
+	['small', -0.95],
+	['small', 1.1],
+	['small', Math.PI + 0.85],
+];
+/**
+ * The row of stones that ends the raked gravel where the hill starts to rise: their sizes, in meters,
+ * how far past the gravel's edge their middles stand, and the bearings between which the row runs
+ * round the band's end, in radians from along the band.
+ */
+const GRAVEL_END = { size: [0.26, 0.62], out: 0.22, from: -1.25, to: 1.05 } as const;
 /** The cut stones on the gravel's moss islands and beside the garden's large boulder: x, z and size. */
 const ISLAND_STONES: readonly (readonly [number, number, number])[] = [
 	[-7, 4.6, 0.62],
@@ -442,7 +468,6 @@ const ISLAND_STONES: readonly (readonly [number, number, number])[] = [
 	[-3.2, 6.4, 0.3],
 	[1.1, 4.9, 0.72],
 	[1.5, 5.8, 0.36],
-	[7.2, 7.4, 0.42],
 ];
 /**
  * The riffles, where rocks stand across the current and break it into foam: the x of each, how far
@@ -524,17 +549,38 @@ function placeRocks(): StonePlace[] {
 	};
 	const from = LIPS.west + LIP_CLEAR;
 	const to = LIPS.east - LIP_CLEAR;
-	// The rows along both banks, at the water's edge: broken stones of every size, in runs with gaps.
+	const between = ([low, high]: readonly [number, number]) => math.lerp(low, high, bank());
 	for (const side of [-1, 1]) {
-		let x = from + bank() * 0.3;
+		// The near bank's stones are lower, so the opening view sees the water over them.
+		const low = side > 0 ? BANK.near : 1;
+		let x = from + 1 + bank() * 0.6;
 		while (x < to) {
-			const size = math.lerp(BANK.size[0], BANK.size[1], bank() ** BANK.small);
-			// The near row is lower, so the opening view sees the water over it.
-			const low = side > 0 ? BANK.near : 1;
-			add(x, side * math.lerp(BANK.across[0], BANK.across[1], bank()), size * low, 'bank');
-			x += size * BANK.spacing;
-			if (bank() < BANK.gap.share) x += math.lerp(BANK.gap.width[0], BANK.gap.width[1], bank());
+			const lead = low * between(bank() < BANK.lesser ? BANK.sizes.second : BANK.sizes.lead);
+			const across = between(BANK.across);
+			add(x, side * across, lead, 'bank');
+			let reach = lead;
+			for (const [kind, bearing] of GROUP) {
+				// A small group has a stone or two fewer, so no two groups look alike.
+				if (bank() < 0.12) continue;
+				const size = low * between(BANK.sizes[kind]) * (lead < 0.5 ? 0.75 : 1);
+				const angle = bearing + (bank() - 0.5) * 0.7;
+				const away = (lead + size) * BANK.touch;
+				const at = x + Math.cos(angle) * away;
+				add(at, side * (across + (Math.sin(angle) * away) / streamHalf(at)), size, 'bank');
+				reach = Math.max(reach, Math.cos(angle) * away + size * BANK.touch);
+			}
+			x += reach + between(BANK.gap) + low * BANK.sizes.lead[0];
 		}
+	}
+	// The stones that hold the hill's foot off the raked gravel, each touching the last.
+	const end = [GRAVEL.to, gravelLine.at(GRAVEL.to)] as const;
+	for (let angle: number = GRAVEL_END.from, last = 0; angle < GRAVEL_END.to; ) {
+		const size = between(GRAVEL_END.size);
+		const radius = gravelHalf(GRAVEL.to) + GRAVEL_END.out;
+		if (last > 0) angle += ((last + size) * BANK.touch) / radius;
+		const [x, z] = [end[0] + Math.cos(angle) * radius, end[1] + Math.sin(angle) * radius];
+		places.push({ x, z, size, kind: 'bank', wake: 0 });
+		last = size;
 	}
 	for (const [x, z, size] of ISLAND_STONES) places.push({ x, z, size, kind: 'bank', wake: 0 });
 	for (let k = 0; k < IN_CURRENT; k++) {
@@ -614,8 +660,11 @@ export function pebblePlaces(count: number): LooseStone[] {
 		const back = math.lerp(LIP_GRAVEL.from, LIP_GRAVEL.to, (gravel() + gravel()) / 2);
 		const lip = gravel() < 0.5 ? LIPS.west + back : LIPS.east - back;
 		const x = atLip ? lip : LIPS.west + 1 + (LIPS.east - LIPS.west - 2) * next();
-		const z = streamZ(x) + (next() * 2 - 1) * (atLip ? 1 : 1.3) * streamHalf(x);
-		const size = 0.04 + 0.11 * next() ** 2;
+		const side = next() * 2 - 1;
+		// Off the lips most of them lie toward the banks, where the current drops them.
+		const across = atLip ? side : 1.18 * Math.sign(side) * Math.abs(side) ** 0.45;
+		const z = streamZ(x) + across * streamHalf(x);
+		const size = 0.035 + 0.17 * next() ** 2.6;
 		const turn = next() * Math.PI * 2;
 		if (fromStream(x, z) > 1.25 || !insideRim(x, z, size + 0.1)) continue;
 		const rest = restOn(x, z, size, turn);
@@ -960,13 +1009,13 @@ export function createStones(
 		{ scene, geometry },
 		places
 			.filter(({ kind }) => kind === 'bank')
-			.map(({ x, z, size }) => ({
-				x,
-				y: lowGround(x, z, size) + size * math.lerp(BANK.stands[0], BANK.stands[1], next()),
-				z,
-				size,
-				turn: next() * Math.PI * 2,
-			})),
+			.map(({ x, z, size }) => {
+				const stands = size * math.lerp(BANK.stands[0], BANK.stands[1], next());
+				const y = lowGround(x, z, BANK.foot[0] * size) + stands;
+				// On a steep bank or in the water a stone is taller, so its foot shows no underside.
+				const tall = (y - lowGround(x, z, BANK.foot[1] * size)) / (BANK.under * size);
+				return { x, y, z, size, tall, turn: next() * Math.PI * 2 };
+			}),
 		cut,
 		{ seed: 101, cover: 0.42, next, ...BANK },
 	);
@@ -975,7 +1024,7 @@ export function createStones(
 	else standModels(bankModels);
 
 	// Pebbles on the bed and the shore: two shapes in three colors, each pair one batch.
-	const tints = ['#6e6455', '#7a6a52', '#5c564c'];
+	const tints = ['#4b453b', '#584b3a', '#3f3d38'];
 	const pebbleShapes = [0, 1].map((s) => pebble(geometry, 500 + s, [1, 0.5, 0.8]));
 	const capacity = Math.ceil(PEBBLES.ultra / 6);
 	const pebbles = pebblePlaces(capacity * 6);
@@ -988,7 +1037,7 @@ export function createStones(
 					relief: 0.5,
 					tone,
 					growth: 0,
-					wet: 0.2,
+					wet: 0.5,
 				}),
 				receiveShadows: true,
 				layers: UNREFLECTED_LAYER,

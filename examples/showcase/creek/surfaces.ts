@@ -343,7 +343,7 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     // Dry rock is rough. A boulder's wet band shines above the water alone, and a wall's damp
     // streaks have only a dull sheen.
-    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.5, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
     // The water takes the shine off what lies in it.
     s.roughness = mix(s.roughness, 1.0, sunk);
     s.occlusion = occlusion;
