@@ -109,6 +109,12 @@ const LOWER = { out: 0, from: 3.5, to: 10 } as const;
  */
 const HANG = { most: 0.6, from: 0.8, to: 2.6 } as const;
 
+/**
+ * How much farther out the wall may stand for each meter down it, but for its small crags. A face that
+ * leans back up the wall catches the blue of the sky, so the broad faces stay near upright.
+ */
+const WIDEN = 0.15;
+
 const noise = new Noise(53);
 const { smoothstep } = math;
 
@@ -233,10 +239,10 @@ export function relief(
 		smoothstep(depth, 0, RIM_TEETH.from) *
 		(1 - smoothstep(depth, RIM_TEETH.to[0], RIM_TEETH.to[1]));
 	// Broad flat facets of the pillar's own, so no face rounds into a flute.
-	const facet = Math.round(aroundNoise(along, length, 0.4, depth * 0.2 + 83, 2) * 2) / 2;
+	const facet = Math.round(aroundNoise(along, length, 0.4, depth * 0.05 + 83, 2) * 2) / 2;
 	const crags =
-		0.55 * aroundNoise(along, length, 0.28, depth * 0.35, 4) +
-		0.5 * Math.abs(aroundNoise(along, length, 1.2, depth * 1.2 + 7, 3)) +
+		0.55 * aroundNoise(along, length, 0.28, depth * 0.2, 4) +
+		0.5 * Math.abs(aroundNoise(along, length, 1.2, depth * 0.3 + 7, 3)) +
 		0.1 * aroundNoise(along, length, 4, depth * 4 + 2, 2) +
 		0.55 * facet;
 	const bulge = 1.5 * aroundNoise(along, length, 0.025, depth * 0.035 + 11, 3);
@@ -318,6 +324,8 @@ export function wallArrays(rim: Float32Array, rows = ROWS): MeshArrays {
 	const shifts = new Float32Array(vertices);
 	// How far out the wall has stood so far down each column.
 	const furthest = new Float32Array(columns).fill(-Infinity);
+	// How far out the row above stands in each column, without its gaps and its small crags.
+	const above = new Float32Array(columns).fill(Infinity);
 	for (let row = 0; row <= rows; row++) {
 		for (let column = 0; column < columns; column++) {
 			const k = (column % count) * 3;
@@ -360,8 +368,11 @@ export function wallArrays(rim: Float32Array, rows = ROWS): MeshArrays {
 			// still on it. The gaps between the pillars cut in behind that.
 			const holds = smoothstep(depth, HANG.from, HANG.to) * (1 - clear);
 			const broad = flared - fine;
-			const held = Math.max(broad + gap, (furthest[column] as number) - HANG.most) - gap;
-			const settled = broad + (held - broad) * holds;
+			const held = Math.max(broad + gap, (furthest[column] as number) - HANG.most);
+			const step = depth - rowDepth(Math.max(0, row - 1), top - WALL_FOOT);
+			const upright = Math.min(held, (above[column] as number) + WIDEN * step) - gap;
+			const settled = broad + (upright - broad) * holds;
+			above[column] = settled + gap;
 			furthest[column] = Math.max(furthest[column] as number, (settled + gap) * grow);
 			const grown = (settled + fine) * grow;
 			// Where the camera may stand past the rim, the rock stays inside the reach it keeps clear.
