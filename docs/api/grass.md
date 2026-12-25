@@ -154,6 +154,8 @@ The draw shader, [grass.wgsl](https://github.com/null3d-engine/null3d/blob/main/
 
 WebGL2 fills one instance batch for each tuft shape on the CPU. Its vertex shader applies the same share and the same per-view cull, so both paths draw the same hill. The rows are built for Ultra's share once. A preset change then changes only how many rows draw, not the memory. A page that drives the rows itself gives `compute: false`, which keeps the instance batch on both paths.
 
+A page that makes the grass after its first frame gives `compute: !ctx.engine.capabilities.directDraws`. An iPhone, for example, can draw the scene directly. It cannot take a draw that late when the GPU writes the count, so the frame fails with [E1506](../errors/E1506.md). Grass that the setup makes in time draws there, but the whole scene then uses indirect draws.
+
 The tuft meshes plan no levels of detail: the wind bends their blades in the shader, and the tufts thin with distance by themselves.
 
 ## Shadows and the sway distance
@@ -194,7 +196,7 @@ On a Galaxy Tab A9 Plus, the 20,000-tuft hill at High, with its shadows, took 96
 - [Quality API](quality.md): the preset and the frame-budget governor.
 - [Grass in the wind](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove whose grass and plants sway in the wind field.
 - [Grass in a scene](https://github.com/null3d-engine/null3d/tree/main/examples/contact-shadows): tufts of grass that cast contact shadows in a stone garden.
-- [Grass at scale](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): the island sets `compute: false`, so its grass draws as an instance batch on both paths.
+- [Grass at scale](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): the island makes its dry grass after the first frame. A device that draws directly gets it as an instance batch.
 
 ## API reference
 
