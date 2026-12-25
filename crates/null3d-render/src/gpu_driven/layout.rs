@@ -43,8 +43,8 @@ use crate::frame::{
     floats_as_bytes, grown_size, joined_rows, words_as_bytes, write_lent,
 };
 use crate::levels::{
-    BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, KeyLinks, drop_lost_fades, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of, measured_fade_pipelines,
 };
 use crate::materials::feature;
 use crate::meshes::MeshStorage;
@@ -54,6 +54,7 @@ use crate::outline::mask_keys;
 use crate::pipelines::{DrawKey, PassTargets, PipelineCache, Prepass};
 use crate::shadows::CasterPasses;
 use crate::subsurface::skin_key;
+use crate::switches::Builds;
 use crate::tone_mask::tone_key;
 
 /// Words of one bucket record in the culling shader: base, material, radius, first draw, draw
@@ -810,6 +811,8 @@ pub(super) struct Layout {
     skin_firsts_rows: u32,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
+    /// The pipelines that the layout's buckets need once a waiting switch of builds draws.
+    coming: Vec<u32>,
     /// Bucket records in the culling shader's layout.
     pub(super) bucket_records: Vec<u32>,
     /// True when a bucket draws without writing depth, so a background drawn after the objects
@@ -864,6 +867,7 @@ impl Layout {
             vec_bytes(&self.skinned),
             vec_bytes(&self.skin_firsts),
             vec_bytes(&self.waiting),
+            vec_bytes(&self.coming),
             vec_bytes(&self.bucket_records),
         ] {
             use_.add(array);
@@ -1103,6 +1107,11 @@ impl Layout {
         &self.waiting
     }
 
+    /// The pipelines that must be built before a waiting switch of builds draws.
+    pub(super) fn coming(&self) -> &[u32] {
+        &self.coming
+    }
+
     /// Empties the buckets, for a layout that draws nothing until it is built again.
     pub(super) fn clear(&mut self) {
         self.records_dirty = None;
@@ -1122,6 +1131,7 @@ impl Layout {
         self.first_piece_draw = 0;
         self.skinned.clear();
         self.waiting.clear();
+        self.coming.clear();
         self.indirect_template.clear();
         self.bucket_records.clear();
         self.material_views = 0;
@@ -1721,15 +1731,22 @@ impl Layout {
             bucket.3 = level_key(base, level);
             Some(bucket)
         };
-        let fades = drawn == Drawn::Scene && settings.levels_fade() && !self.index_instances;
+        let builds = settings.switches().drawn();
+        // The builds of the scene pass alone change: no other pass draws a fade or reads the prepass.
+        let next = settings.switches().next().filter(|_| drawn == Drawn::Scene);
+        let index_instances = self.index_instances;
+        let bands_fade =
+            move |builds: Builds| drawn == Drawn::Scene && builds.bands && !index_instances;
+        let fades = bands_fade(builds);
         // A measured level fades when the governed threshold is high enough that its switch shows.
         // It is a level's own hand-over, so it draws in every layout whose builds can fade, as a
         // hand-set level does.
-        let measured_fades = settings.measured_levels_fade() && !self.index_instances;
+        let measured_fade = move |builds: Builds| builds.measured && !index_instances;
+        let measured_fades = measured_fade(builds);
         // The keys whose sources draw in a distance band, which need a fade bucket beside each of
         // their levels only while the quality settings fade those bands.
         let mut ranged_keys: Vec<BucketKey> = Vec::new();
-        if fades {
+        if fades || next.is_some_and(bands_fade) {
             for slot in 0..scene_rows as usize {
                 let [start, end] = scene
                     .draw_ranges()
@@ -1748,6 +1765,7 @@ impl Layout {
             ranged_keys.dedup();
         }
         let ranged = |key: &BucketKey| ranged_keys.binary_search(key).is_ok();
+        let next_keys = next.map(|next| (next, key_counts.clone()));
         let whole = |material| settings.materials().draws_whole_shader(material);
         expand_level_keys(
             key_counts,
@@ -1767,7 +1785,11 @@ impl Layout {
         if key_counts.len() as u32 >= MAX_BUCKETS {
             return Err(RecordError::TooManySources { limit: MAX_BUCKETS });
         }
-        let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
+        let pipelines_in = |pipelines: &mut PipelineCache,
+                            pipeline: DrawKey,
+                            material: u32,
+                            targets: PassTargets,
+                            prepass: Prepass| {
             match drawn {
                 // The outlined layout's buckets draw with both pipelines of the outline mask.
                 Drawn::Outlined => {
@@ -1787,6 +1809,52 @@ impl Layout {
                 }
             }
         };
+        let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
+            pipelines_in(pipelines, pipeline, material, targets, prepass)
+        };
+        // A bucket that fades with a build that can never draw leaves its levels to switch at once.
+        let fades_lost = pipelines.lacks_any() && !self.codes;
+        if fades_lost {
+            drop_lost_fades(key_counts, |key, material| {
+                let (shading, _) = pipelines_of(pipelines, key, material);
+                pipelines.lacks(shading)
+            });
+        }
+        self.coming.clear();
+        if let Some((next, mut keys)) = next_keys {
+            // The skinned objects that still wait for their first builds may appear with the switch.
+            let hidden = (0..scene_rows).filter(|&slot| skinning.hides(slot));
+            keys.extend(hidden.filter_map(|slot| Some((any_key(slot as usize)?, 1))));
+            expand_level_keys(
+                &mut keys,
+                levels,
+                bands_fade(next),
+                measured_fade(next),
+                self.codes,
+                whole,
+                ranged,
+                eligible,
+                &level_bucket,
+            );
+            let targets = next.targets(targets);
+            let prepass = Prepass::DepthTemplate.if_on(next.prepass);
+            if fades_lost {
+                drop_lost_fades(&mut keys, |key, material| {
+                    let (shading, _) = pipelines_in(pipelines, key, material, targets, prepass);
+                    pipelines.lacks(shading)
+                });
+            }
+            for &((pipeline, _, _, _, material, _), _) in &keys {
+                let pipeline = if index_instances && pipeline.reads_index() {
+                    pipeline.by_index()
+                } else {
+                    pipeline
+                };
+                let (first, second) = pipelines_in(pipelines, pipeline, material, targets, prepass);
+                self.coming
+                    .extend([first, second].into_iter().filter(|&id| id != 0));
+            }
+        }
         if settings.lists_fades() && !self.index_instances {
             for (pipeline, material) in measured_fade_pipelines(key_counts, levels, whole) {
                 pipelines_of(pipelines, pipeline, material);
