@@ -2307,8 +2307,8 @@ impl SceneSettings {
     }
 
     /// True when a custom effect, a group of joined effects, the fold into the final pass, a view's
-    /// full-screen pass or the custom tone curve draws with pipelines of `template`. A compute
-    /// pass's fragment form on WebGL2 is a full-screen pass of its view.
+    /// full-screen pass, the custom tone curve or the layer over the sky draws with pipelines of
+    /// `template`. A compute pass's fragment form on WebGL2 is a full-screen pass of its view.
     fn post_uses_template(&self, template: u32) -> bool {
         let joins = &self.effect_joins;
         self.effects
@@ -2320,6 +2320,9 @@ impl SceneSettings {
             || self
                 .tone_curve
                 .is_some_and(|curve| (curve..curve + 2).contains(&template))
+            || self
+                .sky_layer
+                .is_some_and(|layer| layer.template == template)
     }
 
     /// The sketch time and the seconds since the frame before.
@@ -4016,8 +4019,8 @@ impl SceneSettings {
         let count = self.materials.len();
         if self.materials.take_destroyed() {
             let (materials, post) = (&self.materials, &*self);
-            // Effects, their joined shaders and the tone curve take templates of the same range
-            // as custom materials, so a template that they use stays.
+            // Effects, their joined shaders, the tone curve and the layer over the sky take
+            // templates of the same range as custom materials, so a template that they use stays.
             pipelines.release(|template| {
                 materials.custom_template_unused(template) && !post.post_uses_template(template)
             });

@@ -55,10 +55,10 @@ export const CARD_LIGHT: CardLight = { occlusion: 0.7, normalTrim: { viewer: 0.2
  * and sky: a scene with less light from its sky needs values of its own.
  */
 export const CARD_LIGHTS: Readonly<Record<string, CardLight>> = {
-	olive: { occlusion: 0.45, normalTrim: { viewer: 0.4 } },
-	'stone-pine': { occlusion: 0.6, normalTrim: { viewer: 0.25, up: 0.5 } },
-	cypress: { occlusion: 0.95, normalTrim: { viewer: 0.25, up: 0.4 } },
-	'holm-oak': { occlusion: 0.85, normalTrim: {} },
+	olive: { occlusion: 0.65, normalTrim: { viewer: 0.35 } },
+	'stone-pine': { occlusion: 0.95, normalTrim: { viewer: 0.45, up: 0.4 } },
+	cypress: { occlusion: 1, normalTrim: { viewer: 0.4, up: 0.5 } },
+	'holm-oak': { occlusion: 1, normalTrim: { viewer: 0.15, up: 0.2 } },
 };
 /**
  * How far each occlusion ray reaches, as a share of the object's radius. The crown's own leaves lie
@@ -111,7 +111,8 @@ interface Gltf {
 		doubleSided?: boolean;
 		pbrMetallicRoughness?: { baseColorTexture?: { index: number }; roughnessFactor?: number };
 	}[];
-	textures?: { source?: number }[];
+	textures?: { source?: number; sampler?: number }[];
+	samplers?: { wrapS?: number; wrapT?: number }[];
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
 }
 
@@ -295,13 +296,15 @@ function turned(matrix: Float32Array, normals: Float32Array): Float32Array {
 	return out;
 }
 
-/** The texels of a texture's image, decoded from the PNG it holds. */
-function pictureOf(
-	json: Gltf,
-	bin: Uint8Array,
-	texture: number,
-): { width: number; height: number; data: Uint8Array } | undefined {
-	const source = json.textures?.[texture]?.source;
+/** glTF's clamp-to-edge wrap. */
+const CLAMP_TO_EDGE = 33071;
+
+/**
+ * A texture as a bake's map: its image, decoded from the PNG it holds, and how its sampler reads a
+ * place past the image. A texture without a sampler repeats, as glTF says.
+ */
+function pictureOf(json: Gltf, bin: Uint8Array, texture: number): ImpostorBakeMap | undefined {
+	const { source, sampler } = json.textures?.[texture] ?? {};
 	const image = source === undefined ? undefined : json.images?.[source];
 	if (!image) return undefined;
 	if (image.uri)
@@ -309,11 +312,15 @@ function pictureOf(
 	const view = json.bufferViews?.[image.bufferView ?? -1];
 	if (!view) throw new Error(`image ${source} reads no buffer view`);
 	const bytes = bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-	return decodeImage(bytes, image.mimeType ?? 'image/png');
+	const { width, height, data } = decodeImage(bytes, image.mimeType ?? 'image/png');
+	const { wrapS, wrapT } = json.samplers?.[sampler ?? -1] ?? {};
+	return wrapS === CLAMP_TO_EDGE && wrapT === CLAMP_TO_EDGE
+		? { width, height, data }
+		: { width, height, data, wrap: 'repeat', tiles: 1 };
 }
 
 /** A coverage map whose blue holds the picture's alpha, which the bake reads for a cut-out part. */
-function coverageOf(picture: { width: number; height: number; data: Uint8Array }): ImpostorBakeMap {
+function coverageOf(picture: ImpostorBakeMap): ImpostorBakeMap {
 	const data = new Uint8Array(picture.width * picture.height * 4);
 	for (let i = 0; i < picture.width * picture.height; i++) {
 		const alpha = picture.data[i * 4 + 3] as number;
@@ -322,7 +329,7 @@ function coverageOf(picture: { width: number; height: number; data: Uint8Array }
 		data[i * 4 + 2] = alpha;
 		data[i * 4 + 3] = 255;
 	}
-	return { width: picture.width, height: picture.height, data };
+	return { ...picture, data };
 }
 
 /**
