@@ -33,7 +33,9 @@ function fakeBatch(count: number) {
 function fakeContext(count: number) {
 	const batch = fakeBatch(count);
 	const seen: {
-		quad?: MeshArrays;
+		sheets: MeshArrays[];
+		drawn?: unknown;
+		levels?: { mesh: unknown; error: number }[];
 		uniformCells?: readonly number[];
 		uniformOffset?: readonly number[];
 		alphaMode?: string;
@@ -42,10 +44,11 @@ function fakeContext(count: number) {
 		doubleSided?: boolean;
 		instances?: Record<string, unknown>;
 		setCells?: readonly number[];
-	} = {};
+	} = { sheets: [] };
 	const ctx: ImpostorContext = {
 		scene: {
-			createInstances: (_mesh: MeshArrays, _count: number, options: Record<string, unknown>) => {
+			createInstances: (mesh: unknown, _count: number, options: Record<string, unknown>) => {
+				seen.drawn = mesh;
 				seen.instances = options;
 				return batch as unknown as InstanceBatch;
 			},
@@ -74,8 +77,14 @@ function fakeContext(count: number) {
 		} as unknown as ImpostorContext['materials'],
 		geometry: {
 			fromArrays: (arrays: MeshArrays) => {
-				seen.quad = arrays;
-				return { destroy: () => batch.destroyed.push('quad') } as never;
+				seen.sheets.push(arrays);
+				return {
+					corners: (arrays.positions as Float32Array).length / 3,
+					setLevels: (levels: { mesh: unknown; error: number }[]) => {
+						seen.levels = levels;
+					},
+					destroy: () => batch.destroyed.push('sheet'),
+				} as never;
 			},
 		},
 	};
@@ -90,7 +99,12 @@ function cardsOf(
 	atlas: OctahedralAtlas = ATLAS,
 	turn?: readonly number[],
 	castsStill?: boolean,
-	more: { depth?: number; room?: number; offset?: readonly [number, number, number] } = {},
+	more: {
+		depth?: number;
+		room?: number;
+		offset?: readonly [number, number, number];
+		alphaMode?: 'mask' | 'blend';
+	} = {},
 ) {
 	const { ctx, batch, seen } = fakeContext(positions.length / 3);
 	const cards = createImpostors(ctx, {
@@ -165,11 +179,55 @@ describe('createImpostors', () => {
 			Math.hypot(...offset) + 0.5 * Math.hypot(2, 3 * 1.8),
 			6,
 		);
+		// The corners that move to a bake's stored depth stay inside the picture's sphere. A larger one
+		// brings a card nearer to the camera by its bounds, and so starts its draw range later.
+		const deep = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { room: 1.8, depth: 4 });
+		expect((deep.batch.radii[0] as number) * 3).toBeCloseTo(
+			0.5 * 3 + 0.5 * Math.hypot(2, 3 * 1.8),
+			6,
+		);
 	});
 
-	test('makes the card quad without levels of its own', () => {
-		const { seen } = cardsOf([0, 0, 0]);
-		expect(seen.quad?.levels).toBe(false);
+	test('gives a card with stored depth more corners near the camera, and four far away', () => {
+		const { seen } = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { depth: 4 });
+		expect(seen.drawn).toMatchObject({ corners: 81 });
+		expect(seen.levels).toHaveLength(1);
+		expect(seen.levels?.[0]?.mesh).toMatchObject({ corners: 4 });
+		// The error covers one pixel where the card is that many pixels tall.
+		expect(1 / (seen.levels?.[0]?.error as number)).toBeCloseTo(40, 6);
+		// The engine plans no levels for the sheets, since the shader shapes them.
+		expect(seen.sheets.map((sheet) => sheet.levels)).toEqual([false, false]);
+	});
+
+	test('keeps one flat quad for a painted picture and for a card that blends', () => {
+		for (const more of [{}, { depth: 4, alphaMode: 'blend' }] as const) {
+			const { seen } = cardsOf([0, 0, 0], ATLAS, undefined, undefined, more);
+			expect(seen.drawn).toMatchObject({ corners: 4 });
+			expect(seen.sheets).toHaveLength(1);
+			expect(seen.levels).toBeUndefined();
+		}
+	});
+
+	test('covers the unit square once with the triangles of every sheet, all facing +z', () => {
+		const { seen } = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { depth: 4 });
+		for (const sheet of seen.sheets) {
+			const at = sheet.positions as Float32Array;
+			const list = sheet.indices as Uint16Array;
+			let sum = 0;
+			for (let i = 0; i < list.length; i += 3) {
+				const [a, b, c] = [0, 1, 2].map((k) => 3 * (list[i + k] as number)) as [
+					number,
+					number,
+					number,
+				];
+				const x = (v: number) => (at[v] as number) - (at[a] as number);
+				const y = (v: number) => (at[v + 1] as number) - (at[a + 1] as number);
+				const twice = x(b) * y(c) - x(c) * y(b);
+				expect(twice).toBeGreaterThan(0);
+				sum += twice / 2;
+			}
+			expect(sum).toBeCloseTo(1, 6);
+		}
 	});
 
 	test('lets a scene withdraw the still-caster claim for cards it turns itself', () => {
@@ -202,12 +260,12 @@ describe('createImpostors', () => {
 
 	test('draws one quad that stands on its bottom edge, with its texture coordinates', () => {
 		const { seen } = cardsOf([0, 0, 0]);
-		const quad = seen.quad as MeshArrays;
+		const quad = seen.sheets[0] as MeshArrays;
 		expect(Array.from(quad.positions as Float32Array)).toEqual([
-			-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0,
+			-0.5, 0, 0, 0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0,
 		]);
-		expect(Array.from(quad.uvs as Float32Array)).toEqual([0, 0, 1, 0, 1, 1, 0, 1]);
-		expect(Array.from(quad.indices as Uint16Array)).toEqual([0, 1, 2, 0, 2, 3]);
+		expect(Array.from(quad.uvs as Float32Array)).toEqual([0, 0, 1, 0, 0, 1, 1, 1]);
+		expect(Array.from(quad.indices as Uint16Array)).toEqual([0, 1, 3, 0, 3, 2]);
 	});
 
 	test('refuses an atlas that is not a whole number of cells', () => {
@@ -261,27 +319,26 @@ describe('createImpostors', () => {
 		expect(cards.batch).toBe(batch as unknown as InstanceBatch);
 	});
 
-	test('frees its cards before the quad and the material that they draw with', () => {
+	test('frees its cards before the sheets and the material that they draw with', () => {
 		const { cards, batch } = cardsOf([0, 0, 0]);
 		cards.destroy();
-		expect(batch.destroyed).toEqual(['cards', 'quad', 'material']);
+		expect(batch.destroyed).toEqual(['cards', 'sheet', 'material']);
+		const deep = cardsOf([0, 0, 0], ATLAS, undefined, undefined, { depth: 4 });
+		deep.cards.destroy();
+		expect(deep.batch.destroyed).toEqual(['cards', 'sheet', 'sheet', 'material']);
 	});
 });
 
 describe('encodeImpostorSurface', () => {
-	test('writes the octahedral code of a normal, its depth and its coverage', () => {
+	test('writes the parts of a normal across and up the picture, its depth and its coverage', () => {
 		const out = encodeImpostorSurface([0, 0, 1], 0.5, 1);
-		// The front pole folds to the middle of the square, which is the byte 128 each way.
+		// A normal toward the viewer has no part across or up the picture, which is the byte 128.
 		expect(Array.from(out)).toEqual([128, 128, 128, 255]);
 	});
 
-	test('folds a back direction into the atlas corners', () => {
-		const out = encodeImpostorSurface([0, 0, -1], 0, 0.5);
-		// The back pole lands on the corner (1, 1) of the octahedron's square.
-		expect(out[0]).toBe(255);
-		expect(out[1]).toBe(255);
-		expect(out[2]).toBe(0);
-		expect(out[3]).toBe(128);
+	test('keeps the length of a mean normal', () => {
+		const out = encodeImpostorSurface([0.5, -0.25, 0], 0, 0.5);
+		expect(Array.from(out)).toEqual([191, 96, 0, 128]);
 	});
 
 	test('clamps a depth or coverage outside 0 and 1', () => {

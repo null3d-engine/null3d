@@ -17,14 +17,8 @@
 // origin, and `room` how much taller the picture is than that height.
 
 import { matchCover } from './cover';
-import {
-	decodeOctahedral,
-	encodeOctahedral,
-	frameDirection,
-	type OctahedralAtlas,
-	type OctahedralUv,
-} from './octahedral';
-import { encodeImpostorSurface } from './surface';
+import { frameDirection, type OctahedralAtlas } from './octahedral';
+import { encodeImpostorSurface, normalByte, normalPart } from './surface';
 
 export type { OctahedralAtlas } from './octahedral';
 // A caller that measures a view's own figures, or picks a grid for a bake, reads the atlas's grid
@@ -107,26 +101,6 @@ export interface ImpostorBakePart {
 }
 
 /**
- * The shares that a bake takes off a crown's stored normals, each from 0, the default, to below 1. A
- * crown's leaves face every side and shade each other, but a texel stores one normal for many of
- * them and a card casts no shadow on itself.
- *
- * @category api/impostors
- */
-export interface NormalTrim {
-	/**
-	 * The share off the part toward the viewer. The card then draws less bright with the sun behind
-	 * the viewer, and less dark against it.
-	 */
-	readonly viewer?: number;
-	/**
-	 * The share off the part along the object's vertical axis. The card then takes less light from a
-	 * high sun, as a flat crown whose top leaves shade the others does.
-	 */
-	readonly up?: number;
-}
-
-/**
  * What `bakeImpostorAtlas` takes: the grid, its cells' size, and the object.
  *
  * @category api/impostors
@@ -176,15 +150,11 @@ export interface ImpostorBakeOptions {
 	 * and a longer one shades a leaf that a neighbour far away covers.
 	 */
 	readonly occlusionReach?: number;
-	/**
-	 * The shares to take off the stored normals, so a loose crown lights as its mesh does. Leave it
-	 * out for a solid object.
-	 */
-	readonly normalTrim?: NormalTrim;
 }
 
 /**
- * The two atlases that a bake writes: the color in sRGB, with the coverage in alpha, and the
+ * The two atlases that a bake writes: the color in sRGB, with the normal's part toward the viewer in
+ * alpha, and the
  * surface in linear color, as `createImpostors` takes them.
  *
  * @category api/impostors
@@ -322,7 +292,6 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		keep = 1,
 		occlusion = 0,
 		occlusionReach = 0.5,
-		normalTrim,
 	} = options;
 	if (!(Number.isInteger(atlas.columns) && atlas.columns >= 1))
 		throw new RangeError(
@@ -350,15 +319,6 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		throw new RangeError(
 			`bakeImpostorAtlas() got an occlusion reach of ${occlusionReach}. Give a length past 0, as a share of the object's radius.`,
 		);
-	const { viewer: trimViewer = 0, up: trimUp = 0 } = normalTrim ?? {};
-	for (const [name, share] of [
-		['viewer', trimViewer],
-		['up', trimUp],
-	] as const)
-		if (!(share >= 0 && share < 1))
-			throw new RangeError(
-				`bakeImpostorAtlas() got a normalTrim.${name} of ${share}. Give a share from 0 to below 1.`,
-			);
 	if (parts.length === 0)
 		throw new RangeError('bakeImpostorAtlas() got no parts. Give at least one.');
 	for (let axis = 0; axis < 3; axis++)
@@ -403,6 +363,9 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	const fineHeight = height * samples;
 	const color = new Uint8Array(fineWidth * fineHeight * 4);
 	const surface = new Uint8Array(fineWidth * fineHeight * 4);
+	// The bytes of the normals' parts toward the viewer, which go into the color atlas's alpha once
+	// the coverage that the alpha holds until then is stored as the outline.
+	const facing = new Uint8Array(fineWidth * fineHeight);
 	const depth = new Float32Array(fineWidth * fineHeight);
 	const roughness = new Uint8Array(fineWidth * fineHeight);
 	const direction: [number, number, number] = [0, 0, 0];
@@ -439,14 +402,17 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			span: 2 * radius,
 		};
 		for (const part of works)
-			draw(part, cell, direction, right, up, depth, color, surface, roughness, scratch);
+			draw(part, cell, direction, right, up, depth, color, surface, facing, roughness, scratch);
 	}
 	const resolved =
-		samples === 1 ? { color, surface } : resolve(color, surface, depth, width, height, samples);
+		samples === 1
+			? { color, surface, facing }
+			: resolve(color, surface, facing, depth, width, height, samples);
 	if (occlusion > 0)
 		occlude(
 			resolved.color,
 			resolved.surface,
+			resolved.facing,
 			width,
 			atlas,
 			texels,
@@ -460,13 +426,10 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			occlusionReach * radius,
 			radius * OCCLUSION_BIAS,
 		);
-	// The occlusion rays start along the object's own normals, so the trim comes after it.
-	if (trimViewer > 0 || trimUp > 0)
-		trimNormals(resolved.color, resolved.surface, width, atlas, texels, trimViewer, trimUp);
 	for (let bottom = 0; bottom < height; bottom += texels)
 		for (let left = 0; left < width; left += texels) {
 			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
-			storeOutline(resolved.color, resolved.surface, width, left, bottom, texels);
+			storeOutline(resolved.color, resolved.surface, resolved.facing, width, left, bottom, texels);
 		}
 	matchCover(resolved.surface, atlas, texels, outlineRange(texels), reach / radius);
 	return {
@@ -481,46 +444,24 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	};
 }
 
-/**
- * Takes the share `viewer` off the part toward the viewer, and the share `up` off the part along the
- * object's vertical axis, of every covered texel's normal.
- */
-function trimNormals(
-	color: Uint8Array,
+/** The atlases as the bake works on them, with the coverage in the color's alpha. */
+interface Texels {
+	color: Uint8Array;
+	surface: Uint8Array;
+	/** The byte of each texel's normal toward the viewer. */
+	facing: Uint8Array;
+}
+
+/** Reads the normal of texel `texel`, in its picture's frame, into `out`. */
+function readNormal(
 	surface: Uint8Array,
-	width: number,
-	atlas: OctahedralAtlas,
-	texels: number,
-	viewer: number,
-	up: number,
+	facing: Uint8Array,
+	texel: number,
+	out: [number, number, number],
 ): void {
-	const uv: OctahedralUv = [0, 0];
-	const normal: [number, number, number] = [0, 0, 0];
-	const direction: [number, number, number] = [0, 0, 0];
-	const right: [number, number, number] = [0, 0, 0];
-	const above: [number, number, number] = [0, 0, 0];
-	for (let frame = 0; frame < atlas.columns * atlas.rows; frame++) {
-		frameDirection(frame, atlas, direction);
-		viewFrame(direction, right, above);
-		const left = (frame % atlas.columns) * texels;
-		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * texels;
-		for (let y = bottom; y < bottom + texels; y++)
-			for (let x = left; x < left + texels; x++) {
-				const at = (y * width + x) * 4;
-				if (color[at + 3] === 0) continue;
-				uv[0] = ((surface[at] as number) / 255) * 2 - 1;
-				uv[1] = ((surface[at + 1] as number) / 255) * 2 - 1;
-				decodeOctahedral(uv, normal);
-				// The picture's own axes hold these parts of the object's vertical axis.
-				const rise = normal[0] * right[1] + normal[1] * above[1] + normal[2] * direction[1];
-				normal[0] -= up * rise * right[1];
-				normal[1] -= up * rise * above[1];
-				normal[2] = (normal[2] - up * rise * direction[1]) * (1 - viewer);
-				encodeOctahedral(normal, uv);
-				surface[at] = Math.round((uv[0] * 0.5 + 0.5) * 255);
-				surface[at + 1] = Math.round((uv[1] * 0.5 + 0.5) * 255);
-			}
-	}
+	out[0] = normalPart(surface[texel * 4] as number);
+	out[1] = normalPart(surface[texel * 4 + 1] as number);
+	out[2] = normalPart(facing[texel] as number);
 }
 
 /** The mean roughness of the samples that the object covers in every view, or 1 for none. */
@@ -538,21 +479,23 @@ function meanRoughness(roughness: Uint8Array, depth: Float32Array): number {
 /**
  * Folds each square of `samples` by `samples` drawn texels into one texel of the atlas. A texel
  * keeps the linear mean color, the mean normal and the mean depth of the samples that the object
- * covers, and the share of all its samples that the object covers as its coverage.
+ * covers, and the share of all its samples that the object covers as its coverage. The mean normal
+ * is shorter the more the samples' normals differ.
  */
 function resolve(
 	color: Uint8Array,
 	surface: Uint8Array,
+	facing: Uint8Array,
 	depth: Float32Array,
 	width: number,
 	height: number,
 	samples: number,
-): { color: Uint8Array; surface: Uint8Array } {
+): Texels {
 	const outColor = new Uint8Array(width * height * 4);
 	const outSurface = new Uint8Array(width * height * 4);
+	const outFacing = new Uint8Array(width * height);
 	const fineWidth = width * samples;
 	const all = samples * samples;
-	const uv: OctahedralUv = [0, 0];
 	const normal: [number, number, number] = [0, 0, 0];
 	const sum: [number, number, number] = [0, 0, 0];
 	const out = new Uint8Array(4);
@@ -575,9 +518,7 @@ function resolve(
 					r += srgbToLinear((color[t4] as number) / 255);
 					g += srgbToLinear((color[t4 + 1] as number) / 255);
 					b += srgbToLinear((color[t4 + 2] as number) / 255);
-					uv[0] = ((surface[t4] as number) / 255) * 2 - 1;
-					uv[1] = ((surface[t4 + 1] as number) / 255) * 2 - 1;
-					decodeOctahedral(uv, normal);
+					readNormal(surface, facing, at, normal);
 					sum[0] += normal[0];
 					sum[1] += normal[1];
 					sum[2] += normal[2];
@@ -589,16 +530,16 @@ function resolve(
 			outColor[t4 + 1] = linearToSrgb(g / covered);
 			outColor[t4 + 2] = linearToSrgb(b / covered);
 			outColor[t4 + 3] = Math.round((covered / all) * 255);
-			const length = Math.hypot(sum[0], sum[1], sum[2]) || 1;
 			encodeImpostorSurface(
-				[sum[0] / length, sum[1] / length, sum[2] / length],
+				[sum[0] / covered, sum[1] / covered, sum[2] / covered],
 				far / covered,
 				covered / all,
 				out,
 			);
 			outSurface.set(out, t4);
+			outFacing[y * width + x] = normalByte(sum[2] / covered);
 		}
-	return { color: outColor, surface: outSurface };
+	return { color: outColor, surface: outSurface, facing: outFacing };
 }
 
 /** The rays that one texel casts, spread evenly over the hemisphere about its normal. */
@@ -883,6 +824,7 @@ function occluded(
 function occlude(
 	color: Uint8Array,
 	surface: Uint8Array,
+	facing: Uint8Array,
 	width: number,
 	atlas: OctahedralAtlas,
 	texels: number,
@@ -899,7 +841,6 @@ function occlude(
 	const direction: [number, number, number] = [0, 0, 0];
 	const right: [number, number, number] = [0, 0, 0];
 	const up: [number, number, number] = [0, 0, 0];
-	const uv: OctahedralUv = [0, 0];
 	const normal: [number, number, number] = [0, 0, 0];
 	const stored: [number, number, number] = [0, 0, 0];
 	const point: [number, number, number] = [0, 0, 0];
@@ -923,14 +864,14 @@ function occlude(
 						(right[axis] as number) * across * reach +
 						(up[axis] as number) * (upPlace - 0.5) * pictureHeight +
 						(direction[axis] as number) * z;
-				uv[0] = ((surface[at] as number) / 255) * 2 - 1;
-				uv[1] = ((surface[at + 1] as number) / 255) * 2 - 1;
-				decodeOctahedral(uv, stored);
+				readNormal(surface, facing, y * width + x, stored);
+				const length = Math.hypot(stored[0], stored[1], stored[2]) || 1;
 				for (let axis = 0; axis < 3; axis++)
 					normal[axis] =
-						(right[axis] as number) * stored[0] +
-						(up[axis] as number) * stored[1] +
-						(direction[axis] as number) * stored[2];
+						((right[axis] as number) * stored[0] +
+							(up[axis] as number) * stored[1] +
+							(direction[axis] as number) * stored[2]) /
+						length;
 				// Start the rays beyond the stored surface, whose depth rounds to a byte.
 				for (let axis = 0; axis < 3; axis++)
 					point[axis] = (point[axis] as number) + (normal[axis] as number) * bias;
@@ -1094,11 +1035,14 @@ function thicknesses(distances: Float32Array, texels: number, reach: number): Fl
  * texel, or at that reach in a thicker part. So a trunk a few texels wide weighs as much as a crown
  * where the card blends its views, and it does not fade between two of them. The texels past the
  * view's edge count as empty. An empty texel inside that reach takes the color, normal and depth of
- * the nearest covered one, since the card's outline between two views can pass there.
+ * the nearest covered one, since the card's outline between two views can pass there. A texel farther
+ * out takes a normal of no length. The outline replaces the coverage in the color atlas's alpha,
+ * which then takes `facing`, the bytes of the normals' parts toward the viewer.
  */
 export function storeOutline(
 	color: Uint8Array,
 	surface: Uint8Array,
+	facing: Uint8Array,
 	width: number,
 	left: number,
 	bottom: number,
@@ -1122,13 +1066,18 @@ export function storeOutline(
 				? Math.min(away(x, y, outside[cell] as number), edge) - 0.5
 				: 0.5 - away(x, y, from);
 			distances[cell] = distance;
-			if (covers(x, y) || from < 0 || distance < -reach - 1) continue;
+			if (covers(x, y)) continue;
 			const to = place(x, y);
+			if (from < 0 || distance < -reach - 1) {
+				surface[to] = surface[to + 1] = facing[to / 4] = normalByte(0);
+				continue;
+			}
 			const near = place(from % texels, Math.floor(from / texels));
 			for (let channel = 0; channel < 3; channel++) {
 				color[to + channel] = color[near + channel] as number;
 				surface[to + channel] = surface[near + channel] as number;
 			}
+			facing[to / 4] = facing[near / 4] as number;
 		}
 	const thick = thicknesses(distances, texels, reach);
 	for (let y = 0; y < texels; y++)
@@ -1136,7 +1085,9 @@ export function storeOutline(
 			const cell = y * texels + x;
 			const distance = distances[cell] as number;
 			const share = distance / (distance > 0 ? (thick[cell] as number) : reach);
-			surface[place(x, y) + 3] = Math.round(255 * (0.5 + 0.5 * Math.min(1, Math.max(-1, share))));
+			const at = place(x, y);
+			surface[at + 3] = Math.round(255 * (0.5 + 0.5 * Math.min(1, Math.max(-1, share))));
+			color[at + 3] = facing[at / 4] as number;
 		}
 }
 
@@ -1355,6 +1306,7 @@ function draw(
 	depth: Float32Array,
 	color: Uint8Array,
 	surface: Uint8Array,
+	facing: Uint8Array,
 	roughness: Uint8Array,
 	scratch: Scratch,
 ): void {
@@ -1507,15 +1459,14 @@ function draw(
 				color[t4 + 2] = linearToSrgb(b * tintB);
 				color[t4 + 3] = 255;
 				// The depth runs from 0 at the view's front, the largest z, to 1 at its back.
-				// The normal goes into the picture's own frame. The code of a normal that faces the viewer
-				// stays off the octahedral square's folds, across which a filtered read would mix two far
-				// apart codes into a normal of neither. Only a leaf that is shaded as part of its crown can
-				// hold a normal that faces away.
+				// The normal goes into the picture's own frame.
+				const toward = nr * direction[0] + ng * direction[1] + nb * direction[2];
+				facing[at] = normalByte(toward);
 				encodeImpostorSurface(
 					[
 						nr * right[0] + ng * right[1] + nb * right[2],
 						nr * up[0] + ng * up[1] + nb * up[2],
-						nr * direction[0] + ng * direction[1] + nb * direction[2],
+						toward,
 					],
 					Math.max(0, Math.min(1, (cell.near - z) / cell.span)),
 					1,
