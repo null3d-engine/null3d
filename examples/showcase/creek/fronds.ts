@@ -323,6 +323,8 @@ const AUTUMN: readonly Vec[] = [
 	[1.15, 1.9, 0.9],
 	[0.75, 1.75, 0.95],
 ];
+/** The autumn color of a shrub's leaf by its place in the shrub's order. */
+const turned = (k: number): Vec => AUTUMN[Math.floor(((k * 0.569841) % 1) * AUTUMN.length)] as Vec;
 /** A leaf's color over the plant's, from an old one at 0 to a young tip at 1: lighter and yellower. */
 const young = (share: number): Vec => [
 	0.72 + 0.95 * share,
@@ -450,11 +452,7 @@ export function clippedShrub(shape: number, level: LeafyLevel | 3 = 0, autumn = 
 		const share = 0.97 + ROSETTES.proud * size * (1 - 1.6 * off * off) - (sunk * long) / form.wide;
 		// The leaves at a rosette's middle are the young ones. A few old ones have turned.
 		const age = (k * 0.754878) % 1;
-		const hue: Vec = autumn
-			? (AUTUMN[Math.floor(((k * 0.569841) % 1) * AUTUMN.length)] as Vec)
-			: age < TURNED
-				? RED
-				: young(0.25 + 0.75 * (1 - off) * age);
+		const hue: Vec = autumn ? turned(k) : age < TURNED ? RED : young(0.25 + 0.75 * (1 - off) * age);
 		layLeaf(leaves, next, {
 			root: surface(out, share),
 			out,
@@ -495,6 +493,10 @@ export function clippedShrub(shape: number, level: LeafyLevel | 3 = 0, autumn = 
 	return leaves.arrays();
 }
 
+/** One shape of low shrub in autumn, whose leaves turn one by one. */
+export const autumnShrub = (shape: number, level: LeafyLevel | 3 = 0): MeshArrays =>
+	shrub(shape, level, true);
+
 /** One shape of azalea in autumn: a clipped shrub whose leaves turn one by one. */
 export const azalea = (shape: number, level: LeafyLevel | 3 = 0): MeshArrays =>
 	clippedShrub(shape, level, true);
@@ -502,9 +504,9 @@ export const azalea = (shape: number, level: LeafyLevel | 3 = 0): MeshArrays =>
 /**
  * One shape of low shrub: clumps of overlapping leaves at uneven heights, each round a dark heart that
  * shows only as shade between the leaves. Its colors are shades of gray, which each copy's own color
- * tints.
+ * tints. With `autumn`, its leaves turn one by one.
  */
-export function shrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
+export function shrub(shape: number, level: LeafyLevel | 3 = 0, autumn = false): MeshArrays {
 	const { leaves: count, long, wide, sides } = SHRUB[level];
 	const { reach, height } = SHRUB_ROOM;
 	const leaves = new Leaves();
@@ -559,6 +561,7 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 				inner,
 				k,
 				level,
+				...(autumn && { hue: turned(k) }),
 			});
 		}
 	}

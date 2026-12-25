@@ -33,6 +33,7 @@ import {
 } from './cover';
 import { coniferMap, leafMaps } from './foliage';
 import {
+	autumnShrub,
 	azalea,
 	clippedShrub,
 	fern,
@@ -114,7 +115,7 @@ const GLOW = {
 	yellow: { share: 0.45, color: [0.95, 0.54, 0.05] },
 	plant: { share: 0.32, color: [0.3, 0.36, 0.05] },
 	azalea: { share: 0.16, color: [0.5, 0.15, 0.03] },
-	mound: { share: 0.24, color: [0.5, 0.2, 0.04] },
+	mound: { share: 0.26, color: [0.6, 0.2, 0.03] },
 } as const;
 
 /** The share of their strength at which the plants' files store their vertex colors. */
@@ -189,14 +190,39 @@ const AZALEA_TINTS: readonly (readonly [number, number, number])[] = [
 	[0.2, 0.115, 0.028],
 ];
 
-/** The autumn mounds' colors, in linear shares: wine red, rust, copper, gold and an olive. */
+/** The autumn mounds' colors, in linear shares: a wine red to two of rust, gold and olive. */
 const MOUND_TINTS: readonly (readonly [number, number, number])[] = [
-	[0.2, 0.045, 0.028],
-	[0.3, 0.1, 0.025],
-	[0.36, 0.17, 0.03],
-	[0.35, 0.22, 0.035],
-	[0.18, 0.16, 0.03],
+	[0.2, 0.036, 0.028],
+	[0.42, 0.12, 0.02],
+	[0.42, 0.26, 0.032],
+	[0.27, 0.05, 0.025],
+	[0.44, 0.17, 0.022],
+	[0.24, 0.19, 0.03],
 ];
+/** The kinds of color that both autumn lists run through by turns: wine red, rust and ochre. */
+const AUTUMN_KINDS = 3;
+
+/**
+ * The kind of autumn color that each spot takes: the one whose nearest plant before it stands farthest
+ * off, so neighbors differ and each group holds them all.
+ */
+export function spreadColors(
+	spots: readonly { readonly x: number; readonly z: number }[],
+): number[] {
+	const kinds: number[] = [];
+	const nearest = new Float64Array(AUTUMN_KINDS);
+	for (const [k, { x, z }] of spots.entries()) {
+		nearest.fill(Number.POSITIVE_INFINITY);
+		for (let other = 0; other < k; other++) {
+			const at = spots[other] as { x: number; z: number };
+			const kind = kinds[other] as number;
+			nearest[kind] = Math.min(nearest[kind] as number, (at.x - x) ** 2 + (at.z - z) ** 2);
+		}
+		kinds.push(nearest.indexOf(Math.max(...nearest)));
+	}
+	return kinds;
+}
+
 /** The tints of each kind of leafy plant. */
 const LEAFY_TINTS = {
 	fern: GROUND_TINTS,
@@ -453,13 +479,16 @@ export function createPlants(
 		azalea: leafyIn(GLOW.azalea),
 		'autumn-clump': leafyIn(GLOW.mound),
 	};
+	const autumn = valley.plants.filter((spot) => spot.kind in redder);
+	const colors = spreadColors(autumn);
+	const autumnColors = new Map(autumn.map((spot, k) => [spot, colors[k] as number]));
 	for (const { kind, build, errors } of [
 		{ kind: 'fern', build: fern, errors: LEAFY_ERRORS },
 		{ kind: 'hosta', build: hosta, errors: LEAFY_ERRORS },
 		{ kind: 'low-shrub', build: shrub, errors: LOW_SHRUB_ERRORS },
 		{ kind: 'clipped-shrub', build: clippedShrub, errors: SHRUB_ERRORS },
 		{ kind: 'azalea', build: azalea, errors: SHRUB_ERRORS },
-		{ kind: 'autumn-clump', build: shrub, errors: LOW_SHRUB_ERRORS },
+		{ kind: 'autumn-clump', build: autumnShrub, errors: LOW_SHRUB_ERRORS },
 	] as const) {
 		// An azalea and an autumn mound are lower and wider than the shrub whose shape they take.
 		const [wide, high] = LOW_FORMS[kind as keyof typeof LOW_FORMS] ?? [1, 1];
@@ -484,9 +513,15 @@ export function createPlants(
 				receiveShadows: true,
 				colors: true,
 			});
-			mine.forEach(({ x, y, z, yaw, size, light = 1 }, row) => {
+			mine.forEach((spot, row) => {
+				const { x, y, z, yaw, size, light = 1 } = spot;
 				const tints = LEAFY_TINTS[kind];
-				const tint = tints[Math.floor(next() * tints.length)] as readonly number[];
+				const color = autumnColors.get(spot);
+				const turn =
+					color === undefined
+						? Math.floor(next() * tints.length)
+						: color + AUTUMN_KINDS * Math.floor((next() * tints.length) / AUTUMN_KINDS);
+				const tint = tints[turn] as readonly number[];
 				const shade = (0.8 + 0.35 * next()) * light;
 				batch.positions.set([x, y - 0.02, z], row * 3);
 				batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
