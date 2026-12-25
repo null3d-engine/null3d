@@ -155,7 +155,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer ([Wet ground](../api/terrain.md#wet-ground)) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
-| Grass | Every natural ground | `createGrass` ([Grass](../api/grass.md)) |
+| Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps ([Clumps](../api/grass.md#clumps)) |
 | Wind that plants, cloth and water share | Every plant | `createWind` ([Wind](../api/wind.md)) |
 | Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` ([Levels of detail](../concepts/lod.md)) |
 | Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` ([Cluster levels](../concepts/lod.md#cluster-levels)) |
@@ -197,7 +197,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Outlines | An object that the player points at or picks | `outline` ([Outlines](../api/post.md#outlines)) |
 | A lens for each view | Every scene with composed views | `camera.setFocalLength(mm)` ([Focal length](../api/cameras.md#focal-length)) |
 | Film grain and an anamorphic streak | Moody scenes | Copy the [lens kit](lens-kit.md) |
-| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow waves, under a quarter of a degree in all, and less with a long lens. Copy [handheld.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/handheld.ts) |
+| A camera that a person seems to hold | Slow tours and scenic shots | Move the point that the camera looks at by a few slow waves, under a tenth of a degree in all, and less with a long lens. Leaves and thin lines flicker more, so compare it with the plain route |
 
 The art of the scene decides two more effects of the lens. Color fringes at the edges suit damage and speed, and the [lens kit](lens-kit.md) draws them. Dirt on the lens suits a camera that is part of the story, and it needs a [custom effect](../api/post.md#custom-effects).
 
