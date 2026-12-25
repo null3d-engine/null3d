@@ -77,8 +77,9 @@ const EASE_POWER = -0.08;
 /// power of the brightness over the bend by which it does.
 const BEND = 50.0;
 const BEND_POWER = -0.8;
-/// How many times brighter than that a read may be at most in an even area.
-const CEILING = 128.0;
+/// How many times brighter than that a read may be in an even area before its light is limited there
+/// too.
+const CEILING = 64.0;
 /// The evenness of a target pixel's reads from which the first step starts to take their whole light,
 /// and from which it takes all of it. The change is wide, so that a small light's glow moves little as
 /// the grid falls on other parts of it.
@@ -118,11 +119,12 @@ fn held(b: f32) -> f32 {
 ///
 /// Where the reads are uneven, they hold a small light or an edge, and the step holds that light back
 /// in its own hue. Where they are even, they lie inside a wide area, whose light does not depend on
-/// where the grid falls, so the step takes it whole up to a ceiling. The scene color of a sun's or a
-/// moon's disc can be thousands of times white across a patch of pixels, and without the ceiling every
-/// level of the chain would stay far past white and show a coarse level's texels as flat, hard-edged
-/// blocks. The evenness is the square of the mean brightness over the mean of its square: 1 for even
-/// reads, and the share of the reads that a light covers on black.
+/// where the grid falls, so the step takes it whole up to a ceiling. Past that it takes what the hold
+/// leaves, where that is more, so an even texel never gives less than an uneven one of the same light.
+/// The scene color of a sun's or a moon's disc can be thousands of times white across a patch of
+/// pixels, and without the ceiling every level of the chain would stay far past white and show a coarse
+/// level's texels as flat, hard-edged blocks. The evenness is the square of the mean brightness over
+/// the mean of its square: 1 for even reads, and the share of the reads that a light covers on black.
 fn first_down(uv: vec2f) -> vec3f {
     let size = vec2f(textureDimensions(source));
     let reach = settings.scale.xy * size;
@@ -144,8 +146,9 @@ fn first_down(uv: vec2f) -> vec3f {
             let c = passed(tap(at / size));
             let b = brightness(c);
             let limited = min(b, CEILING);
-            small += c * held(b) * weight;
-            wide += c * (CEILING / max(b, CEILING)) * weight;
+            let share = held(b);
+            small += c * share * weight;
+            wide += c * max(CEILING / max(b, CEILING), share) * weight;
             mean += limited * weight;
             square += limited * limited * weight;
             total += weight;

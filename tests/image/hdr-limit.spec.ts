@@ -51,8 +51,8 @@ const GLOW_RADIUS = 20;
  * sample per pixel, a light smaller than a few pixels glows less, because fewer of the pixels that
  * it touches hold its light.
  */
-const GLOW_FLOOR = 58;
-const ONE_SAMPLE_GLOW_FLOOR = 46;
+const GLOW_FLOOR = 41;
+const ONE_SAMPLE_GLOW_FLOOR = 33;
 /**
  * The most pixels within the glow's radius that may draw white: the sphere and a small core around
  * it. A Mac's GPU draws 53 to 68, and bloom without its first step's limit draws 472 to 511.

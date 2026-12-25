@@ -5,11 +5,19 @@
 export const DOT_LIGHT = 20;
 /** Lamps across and down a square view. */
 export const DOTS = 6;
-/** The light of each bright lamp: more than a 16-bit float holds, as a sun's disc has. */
-export const BRIGHT_LIGHT = 100_000;
-/** The light of the brighter discs, in units of white, and of a patch at its brightest. */
+/**
+ * The lights of the bright lamps, in units of white. The hold and the ceiling of an even area differ
+ * the most at the first ones, and the last is more than a 16-bit float holds, as a sun's disc has.
+ */
+export const BRIGHT_LIGHTS = [300, 1000, 5000, 100_000];
+/** The light of the brighter discs, in units of white, and of a disc like the sun's. */
 export const DISC_LIGHT = 60;
-export const PATCH_LIGHT = 100;
+export const SUN_LIGHT = 65_000;
+/**
+ * The lights of a patch at its brightest: one under the ceiling of an even area, and one whose texture
+ * lies on both sides of it.
+ */
+export const PATCH_LIGHTS = [60, 100] as const;
 /** The radius of disc `k` in pixels, from 1 to 40, each larger than the one before by the same share. */
 export const discRadius = (k: number) => 40 ** (k / (DOTS * DOTS - 1));
 /**

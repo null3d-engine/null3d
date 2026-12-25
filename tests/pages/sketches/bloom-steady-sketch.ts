@@ -2,10 +2,10 @@
 // canvas as one unit, `?rows=` units high. With `?dots` it holds a grid of lamps of one pixel, each a
 // different part of a texel of bloom's levels away from the texels' centers, and only the level of
 // 128 texels glows. `?bright=` draws that grid with round lamps of that radius in pixels, which give
-// off as much light as a sun and lie at different parts of a pixel. `?discs=` draws the grid with
+// off `?light=` times white and lie at different parts of a pixel. `?discs=` draws the grid with
 // discs that grow from one to the next and give off so many times white, with a glow of the same
-// strength for any light. `?patches` draws it with one bright patch, whose light changes from pixel to
-// pixel, at different parts of a pixel. Without any of these, one round lamp with a soft rim stands in
+// strength for any light. `?patches=` draws it with one patch that gives off so many times white at its
+// brightest, whose light changes from pixel to pixel, at different parts of a pixel. Without any of these, one round lamp with a soft rim stands in
 // the middle, or at `?across=` and `?down=` from the top left as shares of the view, or with
 // `?corners` in each corner. It takes a fixed share of the view, and bloom keeps its default weights.
 // `?effect=` shows only what a custom effect reads of that level of the chain, and `?flat` fills the
@@ -16,7 +16,6 @@
 // makes the dev server read the module as JavaScript.
 import { defineSketch } from '@null3d/engine';
 import {
-	BRIGHT_LIGHT,
 	DISC_LIGHT,
 	DOT_LIGHT,
 	discPlaces,
@@ -24,7 +23,6 @@ import {
 	dotPlaces,
 	LAMP_RADIUS,
 	PATCH_HALF,
-	PATCH_LIGHT,
 	shiftOf,
 } from '../../lib/bloom-dots';
 
@@ -78,14 +76,14 @@ export default defineSketch(({ scene, materials, geometry, post, quality, page }
 	quality.set({ bloomSize: params.get('size') === '64' ? 64 : 512 });
 	const bright = Number(params.get('bright') ?? 0);
 	const discs = Number(params.get('discs') ?? 0);
-	const patches = params.has('patches');
-	const dots = params.has('dots') || patches || bright + discs > 0;
+	const patches = Number(params.get('patches') ?? 0);
+	const dots = params.has('dots') || patches + bright + discs > 0;
 	const effect = params.get('effect');
 	// Each view's glow stays below white, and its far parts well above a pixel's last step. The glow is
 	// off the picture where an effect shows its level alone.
 	let intensity = 3;
 	if (effect) intensity = 1e-4;
-	else if (discs) intensity = (0.03 * DISC_LIGHT) / discs;
+	else if (discs) intensity = (0.03 * DISC_LIGHT) / Math.min(discs, 1.5 * DISC_LIGHT);
 	else if (patches) intensity = 0.01;
 	else if (bright) intensity = 0.1;
 	else if (dots) intensity = 4;
@@ -134,13 +132,13 @@ export default defineSketch(({ scene, materials, geometry, post, quality, page }
 		color: '#000000',
 		roughness: 1,
 		emissive: '#ffffff',
-		emissiveIntensity: discs || (bright ? BRIGHT_LIGHT : DOT_LIGHT),
+		emissiveIntensity: discs || (bright ? Number(params.get('light')) : DOT_LIGHT),
 	};
 	const material = patches
 		? materials.shader({
 				wgsl: cloudLight,
 				emissive: '#ffffff',
-				emissiveIntensity: PATCH_LIGHT,
+				emissiveIntensity: patches,
 			})
 		: materials.standard(light);
 	const ball = (radius = 1) => geometry.sphere({ radius, widthSegments: 32, heightSegments: 16 });
