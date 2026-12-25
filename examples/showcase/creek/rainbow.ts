@@ -28,7 +28,7 @@ export const BOW = {
  * far over the lip and under the cloud's tops it is followed, and how much of the sun's light a meter
  * of the densest spray sends back at the ring's brightest.
  */
-const SPRAY = { out: 7.5, back: 2, beside: 5, over: 1, under: 1, gain: 0.05 } as const;
+const SPRAY = { out: 7.5, back: 2, beside: 5, over: 1, under: 1, gain: 0.07 } as const;
 
 const DEGREES = 180 / Math.PI;
 
@@ -82,10 +82,12 @@ fn spray(p: vec3f) -> f32 {
     let away = (out - mix(material.column.x, material.column.y, fallen)) / (0.7 + 2.3 * fallen);
     let beside = across / (material.wide * 0.8 + 1.8 * fallen);
     let body = exp(-away * away - beside * beside) * mix(0.12, 1.0, fallen);
+    // The falling sheet shades the narrow gap between itself and the rock.
+    let front = smoothstep(-1.2, 0.0, away);
     let level = smoothstep(-0.6, 1.6, p.y - material.levels.y) * (1.0 - smoothstep(-0.2, 0.8, p.y - material.levels.x));
     let drift = p + vec3f(-material.out.x, 1.6, -material.out.y) * frame.time;
     let puffs = 0.65 * value3(drift * 0.55) + 0.35 * value3(drift * 1.7 + 11.0);
-    return body * level * smoothstep(0.2, 0.75, puffs);
+    return body * front * level * smoothstep(0.2, 0.75, puffs);
 }
 
 /// How much of the sun reaches a point beside the cliff: the rock is a drum as high as the lip.

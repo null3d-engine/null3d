@@ -41,6 +41,12 @@ const PAGE_MS = 300_000;
 const REFERENCE_FRAMES = 128;
 /** The frames between the two pictures without the cloud. */
 const LATER_FRAMES = 120;
+/**
+ * The switches of a picture with the cloud and of one without it. The automatic exposure stays off in
+ * both: it goes on settling between one picture and the next, and that would count as a difference.
+ */
+const SEEN = '&without=exposure';
+const CLEAR = `${SEEN},clouds`;
 /** The sketch time that holds the clouds still. */
 const CLOCK = 8;
 /**
@@ -211,21 +217,16 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			test.setTimeout(PAGE_MS * 3);
 			const name = `${gpu}-${view}`;
 			const at = `&view=${camera}`;
-			const tier = (await draw(page, gpu, at, `${name}-tier`)).frame;
+			const tier = (await draw(page, gpu, at + SEEN, `${name}-tier`)).frame;
 			const reference = (
 				await draw(
 					page,
 					gpu,
-					`${at}&cloud-reference&frames=${REFERENCE_FRAMES}`,
+					`${at}${SEEN}&cloud-reference&frames=${REFERENCE_FRAMES}`,
 					`${name}-reference`,
 				)
 			).frame;
-			const clear = await draw(
-				page,
-				gpu,
-				`${at}&without=clouds&again=${LATER_FRAMES}`,
-				`${name}-clear`,
-			);
+			const clear = await draw(page, gpu, `${at}${CLEAR}&again=${LATER_FRAMES}`, `${name}-clear`);
 			if (!clear.later) throw new Error('the page returned no later frame');
 			const { cloud, edges } = regions(reference, clear.frame, still(clear.frame, clear.later));
 			const detail = fineDetail(tier.luminance);
@@ -257,7 +258,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		page,
 	}) => {
 		test.setTimeout(PAGE_MS * 2);
-		const at = '&view=30,4,27,21.5,-6,16';
+		const at = `&view=30,4,27,21.5,-6,16${SEEN}`;
 		const tier = (await draw(page, gpu, at, `${gpu}-foot-tier`, 1)).frame;
 		const reference = (
 			await draw(page, gpu, `${at}&cloud-reference&frames=32`, `${gpu}-foot-reference`, 1)
@@ -301,8 +302,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		test.setTimeout(PAGE_MS * 2);
 		const name = `${gpu}-motion`;
 		const measure = async (at: string, tag: string, clock?: null) => {
-			const seen = await draw(page, gpu, at, `${tag}-tier`, clock);
-			const clear = await draw(page, gpu, `${at}&without=clouds`, `${tag}-clear`, clock);
+			const seen = await draw(page, gpu, at + SEEN, `${tag}-tier`, clock);
+			const clear = await draw(page, gpu, `${at}${CLEAR}`, `${tag}-clear`, clock);
 			if (!seen.later || !clear.later) throw new Error('the page returned no later frame');
 			const { cloud, edges } = regions(seen.frame, clear.frame, still(clear.frame, clear.later));
 			const own = fineDetail(clear.frame.luminance);
