@@ -931,6 +931,13 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
  * surfaces catch no shadows of their own and that holds only a sun leaves out.
  */
 const ALL_BUT_CATCHER = LEFT_OUT_PARTS.filter((part) => part !== 'shadow_catcher');
+/**
+ * How long the lit water page may take to give its result: inside the test's own limit, so a
+ * stalled page fails with the page's reading. CI's software GPU needs about half of it.
+ */
+const LIT_WATER_WAIT_MS = 45_000;
+/** How long each of the note test's three pages may take to give its result. */
+const NOTE_PAGE_WAIT_MS = 40_000;
 
 // Apple's shader compiler once failed on a lit water build that held two copies of the sun's
 // shadow filter, for a shadow catcher and for a lit surface, with the surrounding light a constant,
@@ -979,7 +986,7 @@ test('lit water builds with every light but the sun left out, on webgpu', async 
 		tier: string;
 		failures: string[];
 		errors: string[];
-	}>(page, 180_000);
+	}>(page, LIT_WATER_WAIT_MS);
 	expect(result.error).toBeUndefined();
 	expect(result.tier).toBe('webgpu');
 	expect(result.failures).toEqual([]);
@@ -993,6 +1000,8 @@ test('a development build names unused lighting only to a page that gives a list
 	page,
 }, testInfo) => {
 	test.skip(testInfo.project.name === 'production build', 'a production build names nothing');
+	// The test opens three pages, so its limit holds each page's wait.
+	test.setTimeout(3 * NOTE_PAGE_WAIT_MS + 30_000);
 	// A worker's console line can reach the page's console too, so the notes count once each.
 	const notes = new Set<string>();
 	const hear = (message: ConsoleMessage) => {
@@ -1003,7 +1012,7 @@ test('a development build names unused lighting only to a page that gives a list
 	const heard = async (switches: string) => {
 		notes.clear();
 		await page.goto(`engine.html?gpu=webgpu&sketch=lit&seconds=2&render=main${switches}`);
-		const result = await pageResult<{ error?: string }>(page, 60_000);
+		const result = await pageResult<{ error?: string }>(page, NOTE_PAGE_WAIT_MS);
 		expect(result.error).toBeUndefined();
 		return [...notes];
 	};
