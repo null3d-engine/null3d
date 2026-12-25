@@ -51,7 +51,9 @@ bun add @null3d/engine @null3d/impostors
 
 ## Create the cards
 
-`createImpostors` makes one instance batch: one quad per position, drawn by the package's material. Each quad faces the eye about the object's vertical axis, with the world's up kept upright in its plane. So a card seen from above holds its mesh's size. The material blends the three atlas views nearest the direction from the card toward the eye.
+`createImpostors` makes one instance batch: one card per position, drawn by the package's material. Each card faces the eye about the object's vertical axis, with the world's up kept upright in its plane. So a card seen from above holds its mesh's size. The material blends the three atlas views nearest the direction from the card toward the eye.
+
+A card with a bake's `depth` is not a flat plate near the camera. It has nine corners along each side, and each corner moves along its own view ray to the depth that the surface atlas stores there. The picture on the screen stays the same, but neighboring crowns cut each other along their shapes, as their meshes do. A card under 40 pixels tall draws as one flat quad, where such cuts hardly show.
 
 The batch draws as any batch does, on WebGPU and WebGL2.
 
@@ -62,7 +64,11 @@ The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/pac
 <details>
 <summary>Technical details: why the cards draw both faces</summary>
 
-The cards draw both faces, so a card seen from either side draws. A flat card culled from one side would cast no shadow, because the shadow pass draws casters with their front faces culled. The card's quad takes `levels: false`: a card is the far stand-in of a mesh, and has no levels of its own.
+The cards draw both faces, so a card seen from either side draws. A flat card culled from one side would cast no shadow, because the shadow pass draws casters with their front faces culled. 
+
+The near card is a sheet of 128 triangles, with the flat quad of two triangles as its [lower level](../concepts/lod.md#give-a-mesh-its-levels-by-hand). The level's error is a fortieth of the card, so it switches in where that share covers less than the `lodThreshold` setting's pixels. That is under 40 pixels at a threshold of one pixel, and under 80 on Low. As with every mesh with levels, a card whose bounds cover less than the threshold draws nothing.
+
+A card with no `depth`, and one with `alphaMode: 'blend'`, is one quad at every distance. A painted picture stores no depth, and a blended card writes none.
 
 </details>
 
@@ -156,7 +162,7 @@ Cards receive shadow-map shadows only; contact shadows leave them out.
 
 A card's caster is one flat sheet through the middle of the picture, square to the sun. Under a high sun the sheet leans, and it would shade the lower half of the crown that the card shows. So the card reads the sun's shadow from in front of its sheet. The lookup moves along the sun's ray, by half the object's `depth` at the most. It stays at the same place in the shadow map, so a wall or a hill between the tree and the sun still shades the card.
 
-An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. Nor does an object just in front of the sheet, in the thin gap that the lookup skips, such as a sign in the middle of the crown. The shadows of point and spot lights read the card's own plane.
+An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. Nor does an object just in front of the sheet, in the thin gap that the lookup skips, such as a sign in the middle of the crown. The shadows of point and spot lights read the card's own surface: the moved corners near the camera, and the flat quad far away.
 
 A mesh does take the cast of a flat sheet. Let the sheet stand in only for trees that draw as cards, or the lower half of the mesh darkens.
 
@@ -170,7 +176,7 @@ A card takes the shadow map's shadows alone: the contact shadows' march takes a 
 
 `frameDirection(frame, atlas)` gives the direction a cell's view is drawn from. `impostorFrame(direction, atlas)` gives the cell a direction shows. A bake walks `frameDirection` over every frame. The cards pick their cells as `impostorFrame` does. The two agree on every cell, because they are inverses.
 
-The views cover the upper half of the sphere, from the horizon to straight up. A far object is seen from about level, from every side, and seldom from below. A camera below the horizon sees the level views. `encodeOctahedral` and `decodeOctahedral` fold the whole sphere onto one square, as the surface atlas stores each normal.
+The views cover the upper half of the sphere, from the horizon to straight up. A far object is seen from about level, from every side, and seldom from below. A camera below the horizon sees the level views.
 
 <details>
 <summary>Technical details: how the views cover the sky above the object</summary>
@@ -187,9 +193,13 @@ A bake needs the direction of each cell and one view per cell, looking from that
 
 ## The surface atlas
 
-The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its distance from the view's outline. One half lies on the outline, and 0 lies up to an eighth of the view's side outside the object. The bake brings that end closer for a crown of loose leaves. Inside, 1 lies as deep, or along the middle of a thinner part. A trunk a few texels wide then stays whole between two views. The normal lies in the picture's frame: x across it, y up it and z toward the viewer. The card turns it into the object's frame, and then by the copy's own turn, so a turned copy lights correctly. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
+The second atlas holds what the card's light needs, in the cells of the first. Red and green are the parts of the point's normal across and up the picture. Blue is the point's depth from the view's front, 0, to its back, 1. Alpha is its distance from the view's outline. One half lies on the outline, and 0 lies up to an eighth of the view's side outside the object. The bake brings that end closer for a crown of loose leaves. Inside, 1 lies as deep, or along the middle of a thinner part. A trunk a few texels wide then stays whole between two views.
 
-`encodeImpostorSurface(normal, depth, outline, out)` writes those four bytes. For a picture that you paint, 1 inside and 0 outside is enough when every view shows the same shape. Views of different shapes need the distances, or the card jumps between them. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
+The normal's third part, toward the viewer, lies in the color atlas's alpha. Each part runs from -1 at 0 to 1 at 255. The card turns the normal into the object's frame, and then by the copy's own turn, so a turned copy lights correctly.
+
+A texel that covers leaves of many directions holds their mean normal, which is shorter the more they differ. The atlases' mipmaps shorten it further. The card reads the length as the leaves' spread, and takes from the sun the mean light of them all. So a card keeps its light as it shrinks, also with the sun behind it. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
+
+`encodeImpostorSurface(normal, depth, outline, out)` writes the four bytes of the surface atlas. For atlases that you make yourself, give it a normal of length 1, and store `Math.round((normal[2] * 0.5 + 0.5) * 255)` in the color atlas's alpha. For a picture that you paint, 1 inside and 0 outside is enough when every view shows the same shape. Views of different shapes need the distances, or the card jumps between them. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
 
 The bake also returns `depth`, the distance that the stored depth spans in every view. It is the width of the sphere about the view's middle that holds the object. The card's own plane lies halfway through it.
 
@@ -241,8 +251,6 @@ A solid object keeps most of the wide fall-off. In a browser test, a crown of lo
 
 `occlusion` bakes the crown's own shelter into the color, from 0, the default, to 1. A flat card has no inner crown shading, so its middle reads as light as its rim. The bake casts a fixed spread of rays over the hemisphere above each covered texel's surface, and darkens the texel by the share that the object's own parts block. A cut-out leaf lets a ray through its clear texels, as the mesh's leaves pass the light. `occlusionReach` sets how far a ray reaches, as a share of the radius of the sphere that holds the object; the default is 0.5. Pass about 0.7 for a far crown, and check the card beside its mesh as [Make a card read as its mesh](#make-a-card-read-as-its-mesh) says.
 
-`normalTrim` corrects the light of a loose crown. The leaves face every side and shade each other, but a texel stores one normal for many of them. The card then draws too bright with the sun behind the viewer, or under a high sun. `viewer` takes a share off the part of each normal that points at the viewer, and `up` takes one off the vertical part. Each goes from 0, the default, to below 1. Start with a `viewer` of 0.2, and add an `up` of 0.4 for a flat crown. Leave a solid object at 0. The card reads nothing more for it.
-
 Bake a crown of fine leaves from its full mesh at the hand-over's share and texture level, with `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
 A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on the middle of the object's bounds, which the card places by its `offset`. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk or a root below the origin.
@@ -285,8 +293,8 @@ The bake decides the result:
   catches the sun everywhere. It reads flat and bright, and its trunk lights like a crown.
 - Bake the crown's own shelter into the color with `occlusion`. A flat card otherwise lights its
   middle as brightly as its rim, where the mesh's crown shades its inside.
-- Set `occlusion` and `normalTrim` for each kind of tree.
-  [Find the light settings for a new tree](#find-the-light-settings-for-a-new-tree) gives the steps.
+- Set `occlusion` for each kind of tree.
+  [Find the occlusion for a new tree](#find-the-occlusion-for-a-new-tree) gives the steps.
 - Store enough views that no direction lies far from one, and choose the texels in a cell against
   the card's apparent size. [Bake several views, not one side](#bake-several-views-not-one-side)
   gives the numbers.
@@ -301,17 +309,17 @@ The bake decides the result:
   silhouette's area within 10 per cent, and the crown's shading spread within 25 per cent. A card
   outside those limits reads as another tree at the distance where it appears.
 
-### Find the light settings for a new tree
+### Find the occlusion for a new tree
 
-Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them against the tree's mesh in your scene's own light. Fit them again for a scene with another sky, since the share of the light that the sky gives sets how much of the shade shows. The [bake command](../cli/null3d.md#assets) takes the settings as options, and `bakeImpostorAtlas` takes them as `occlusion` and `normalTrim: { viewer, up }`:
+Each kind of crown needs its own `occlusion`. Measure it against the tree's mesh in your scene's own light. Fit it again for a scene with another sky, since the share of the light that the sky gives sets how much of the shade shows. The [bake command](../cli/null3d.md#assets) takes it as an option, and `bakeImpostorAtlas` takes it as `occlusion`:
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
   --views 25 --texels 128 --samples 4 --keep 0.3 --mip 3 \
-  --occlusion 0.7 --normal-trim-viewer 0.2
+  --occlusion 0.7
 ```
 
-First choose what the card shows, because the light settings hold only for the bake settings that you measured them with. After a change of the views, the texels, `--samples`, `--keep`, `--mip` or the model, measure again.
+First choose what the card shows, because the occlusion holds only for the bake settings that you measured it with. After a change of the views, the texels, `--samples`, `--keep`, `--mip` or the model, measure again.
 
 - `--samples 4` keeps thin leaves at their share of the picture.
 - `--keep` is the share of its leaf cards that the mesh still draws where the card takes over. [Leaf cards](../concepts/lod.md#leaf-cards) gives the rule that sets it. Leave it out for a mesh that does not thin its leaves.
@@ -319,22 +327,13 @@ First choose what the card shows, because the light settings hold only for the b
 
 Then fit the light:
 
-1. Bake the card with an occlusion of 0.7 and a viewer trim of 0.2, as above.
+1. Bake the card with an occlusion of 0.7, as above.
 2. Draw the mesh and the card at the size where the card takes over. Turn on the shadows, and turn off the fog, the bloom, the automatic exposure and the tone mapping. Keep every pixel below white.
 3. Take four pictures of each: a high sun and a low sun, each behind the viewer and ahead of the viewer. Average a few angles around each one.
 4. Turn the pixels into linear light and add up the light of the plant. Divide by the area that it covers, so that a card with a different outline still compares. Then divide the card's figure by the mesh's.
-5. Change the settings by the table, bake again and measure again.
+5. Raise the occlusion when the card is too bright in most pictures, and lower it when the card is too dark. Bake again and measure again.
 
-| What you see | What to change |
-|---|---|
-| The card is too bright in all four pictures | Raise `--occlusion` |
-| The card is too dark in all four pictures | Lower `--occlusion` |
-| Too bright with the sun behind the viewer, too dark ahead of it | Raise `--normal-trim-viewer` |
-| Too dark with the sun behind the viewer, too bright ahead of it | Lower `--normal-trim-viewer` |
-| Too bright under the high sun, too dark under the low one | Raise `--normal-trim-up`, and lower `--occlusion` a little |
-| Too dark under the high sun, too bright under the low one | Lower `--normal-trim-up`, and raise `--occlusion` a little |
-
-Aim for 5% with the sun behind the viewer, and for 10% ahead of the viewer. A flat crown can miss that, because it shades itself more under a high sun than under a low one. Settle in the middle, and judge by the pictures.
+Aim for 15% in every picture, and settle in the middle. A crown shades itself more under a high sun than under a low one, and one value cannot follow that. Judge by the pictures at the end.
 
 ## Bake several views, not one side
 
@@ -460,7 +459,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 
 ## Costs and limits
 
-- A card is one quad. The whole batch draws in one draw. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
+- A far card is one quad, and a card of 40 pixels or more is a sheet of 128 triangles whose 81 corners read the surface atlas three times each. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
 - A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
 - A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
 - Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel, and a third more for their mipmaps. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. These are the times of a repeated bake. A page's first bake takes longer, because the browser has not optimized the code yet: about 0.07 seconds for 25 views and 0.14 for 49. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.

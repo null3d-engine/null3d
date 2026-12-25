@@ -3,13 +3,13 @@
 // a leaning trunk, or a crown of loose leaves. `?small=on` draws the tree at the size where a card
 // takes over from its mesh, and `?tall=` draws it that many pixels tall in a picture 240 pixels
 // high. `?views=` sets how many views the card holds, and `?levels=off` leaves the atlases with no
-// mipmaps. The tree is white under even light on black, so a test can read its outline. `?show=shadow` hides the tree and
-// draws its shadow on white ground from straight above, with the sun at those angles in the
-// camera's place. `?show=light` lights the tree by a sun above the camera and to its right.
-// `?show=shade` lights it by a sun alone, `?sunel=` degrees up and `?sunaz=` degrees around from
-// the camera, 40 by default, whose shadows the tree casts and takes. `?cast=off` leaves its cast out, and
-// `?meshcast=off` the mesh's alone. `?cascades=` and `?reach=` set the light's cascades and shadow
-// distance, and `?soft=on` gives it soft edges.
+// mipmaps. The tree is white under even light on black, so a test can read its outline.
+// `?show=shadow` hides the tree and draws its shadow on white ground from straight above, with the
+// sun at those angles in the camera's place. `?show=light` lights the tree by a sun above the
+// camera and to its right. `?show=shade` lights it by a sun alone, `?sunel=` degrees up and
+// `?sunaz=` degrees around from the camera, 40 by default, whose shadows the tree casts and takes.
+// `?cast=off` leaves its cast out, and `?meshcast=off` the mesh's alone. `?cascades=` and `?reach=`
+// set the light's cascades and shadow distance, and `?soft=on` gives it soft edges.
 // `?wall=` stands a wall that many meters from the tree's middle toward the sun, unseen by the
 // camera. `?hand=` draws the mesh and the card together, which hand over at that distance.
 import { defineSketch } from '@null3d/engine';

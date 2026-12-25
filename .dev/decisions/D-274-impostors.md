@@ -114,7 +114,8 @@ that darkens itself.
 1. The layout is two textures on one grid of views. D-151's add-on form stands, and decision 11
    places its views. Its open item, the three-view blend, is built. The card now draws with the package's own material in
    place of the sprite batch that picked one frame. The color atlas is sRGB, and its alpha holds
-   the coverage. The surface atlas is linear. Red and green hold the normal's octahedral code. Blue
+   the normal's part toward the viewer. The surface atlas is linear. Red and green hold the normal's
+   parts across and up the picture (decision 17). Blue
    holds the point's depth from the view's front to its back. Alpha holds the distance from the
    view's outline (decision 16). Both carry mip levels, and decision 20 sets how far down a card
    reads them. No texel holds a roughness. The bake gives the cards one roughness: the parts'
@@ -318,17 +319,30 @@ that darkens itself.
     views, a wide flat crown lies up to 26% of its cover off its mesh's outline, against 29% with
     the random pick. More views, or a mesh kept for longer, lower it. Block compression moves texels
     across the outline, 2.5% to 9.2% as many as the tree covers. The card reads six texels a point, as before. Its caster
-    reads three in place of one. The file format is version 5, and every older file is refused
+    reads three in place of one. The file format is version 6, and every older file is refused
     with a message that says to bake it again, so the package holds one way to draw.
-17. The surface atlas stores each normal in its own picture's frame: across it, up it and toward
-    the viewer. The octahedral code jumps where a normal points away from the frame's front and
-    crosses its middle. In the object's frame that line fell on the back of every tree, and a
-    filtered read across it gave a normal of neither side, which showed as a jagged light line
-    from the top to the foot. In the picture's frame the line falls only on normals that point
-    away from the viewer. A solid surface shows none. Leaf cards that light as part of their crown
-    show some, on 7 to 10% of the texels of the Island's pine and olive, but a filtered read meets
-    the line at under 0.2% of neighbouring texels. The shader knows each cell's direction, so it turns the
-    normal back into the object's frame with no more reads, and decision 2 holds from there on.
+17. The atlases store each normal in its own picture's frame, as three separate parts: across it and
+    up it in the surface atlas, and toward the viewer in the color atlas's alpha. Each part is
+    linear, so a filtered read or a smaller mip level gives the true mean of the normals that it
+    covers. The mean is shorter the more they differ, and the shader reads the leaves' spread from
+    its length. The bake keeps that length from a texel's own samples too. The shader knows each
+    cell's direction, so it turns the normal back into the object's frame with no more reads, and
+    decision 2 holds from there on.
+
+    The light of the mean normal is not the mean light of the leaves. With the sun ahead of the
+    viewer, the mean of a crown's normals points away from it, and the few leaves that catch it
+    count for nothing. So the shader takes the leaves' normals as spread evenly about their mean,
+    and gives the sun's diffuse light a normal that takes the mean light of them all. The sky's
+    light, the lamps and the gloss keep the mean normal. A calculation with the Island's atlases
+    gives the sunlight of a level against the light of the full atlas:
+
+    | Sun, level | Olive | Stone pine | Holm oak | Cypress |
+    |---|---|---|---|---|
+    | 30 degrees off straight ahead, 32 pixels a cell, mean normal alone | 0.65 | 0.65 | 0.73 | 0.51 |
+    | The same with the spread | 1.09 | 1.06 | 1.10 | 1.19 |
+    | Behind the viewer, mean normal alone | 1.10 | 1.08 | 1.05 | 1.05 |
+    | The same with the spread | 0.97 | 0.96 | 0.98 | 1.00 |
+
 18. The bake matches the card's cover to the object's, and each plant sets its own number of views.
     Two things made a crown of loose leaves too full. A blended distance keeps a leaf that only one
     of three views shows. And the stored distance rises faster inside an outline than it falls
@@ -417,6 +431,43 @@ that darkens itself.
     stays as it is. The levels take a third more memory: 7 MB for the Island's five plants. The GPU
     makes them as the textures load, so no file changes and the download stays the same.
 
+21. A card of 40 pixels or more is a sheet whose corners move to the crown's stored depth. A flat card
+    cuts its neighbor along a straight plane, where two crowns cut each other along their shapes. So
+    each corner reads the depth of its three views and moves along its own view ray. The picture
+    stays where it is on the screen, and only the depth changes. The reads weigh each view by its
+    outline distance, so a corner outside the crown stays on the picture's plane.
+
+    The sheet has nine corners a side. A browser test drew the Island's 244 oaks from above, 700
+    meters away, with the sun behind the viewer. It compared each card's brightness with its tree's,
+    in levels of 255:
+
+    | Corners a side | Median size of the step | Oaks over 2 levels | Largest step |
+    |---|---|---|---|
+    | 2 (flat) | 4.1 | 74% | 33.8 |
+    | 5 | 3.4 | 70% | 20.2 |
+    | 9 | 3.2 | 65% | 18.7 |
+    | 17 | 3.0 | 64% | 18.1 |
+    | 65 | 3.2 | 64% | 17.2 |
+
+    Under 40 pixels a card is the flat quad of two triangles, as the sheet's lower level. The
+    triangles of the cards in three views of the Island at 1600 by 900 pixels:
+
+    | View | Every card flat | Every card a sheet | Mixed, as built |
+    |---|---|---|---|
+    | Park | 2,788 | 178,432 | 27,484 |
+    | Wide | 41,638 | 2,664,832 | 62,554 |
+    | High hill | 36,216 | 2,317,824 | 112,950 |
+
+    A mesh with levels draws nothing where its bounds cover less than the level threshold. The far
+    slope of the Island, whose smallest card is half a pixel tall, keeps the same share of dark
+    pixels as with flat cards.
+
+    The depth pass, mirrors and probe faces take the same corners as the color pass, since all of them
+    draw from a camera. A light's view keeps the flat sheet square to the light, which decision 9's
+    shadow lookup needs. A card that blends, and a painted picture with no depth, stay flat too. The
+    corners stay inside the bounds of the flat picture, so the culling and the hand-over keep their
+    distances. Larger bounds would start the cards after their meshes thin out.
+
 ## Ruled out
 
 - The stored depth in the shader, to move each view's points to the eye's angle. It takes three more
@@ -430,8 +481,16 @@ that darkens itself.
 - The baked occlusion in the color atlas's alpha, to dim the sun on leaves deep in the crown. It was
   judged by its stored values alone, and no picture was drawn. 45% of the lowest quarter of the
   olive's side views, mostly its trunk, fell in the range that dims, so the trunk would darken again.
-  A weight by leaf needs a second value, and no channel is free for it. The alpha would also lose its
-  coverage, and every card would need a new bake.
+  A weight by leaf needs a second value, and no channel is free for it: the alpha holds a part of
+  the normal (decision 17).
+- An octahedral code for the normal in two channels. The mean of two codes is not the code of the mean
+  normal, and it holds no length. A calculation at 32 pixels a cell gave the cards 0.43 to 0.65 of
+  their sunlight with the sun 30 degrees off straight ahead, and 1.08 to 1.18 with it behind.
+- A shadow caster with the moved corners. With no shadow from any tree or card, the step at the
+  hand-over stays the same, so the flat caster does not make it.
+- A normal turned toward the viewer at the crown's rim, and a stronger weight for the nearest view from
+  above. Each makes the step at the hand-over larger: 68% and 62% of the Island's oaks change by more
+  than 2 levels, against 57%.
 - One texture for both atlases. The color needs sRGB and the surface needs linear, and the surface
   needs four channels. Packing them loses a color space or a channel.
 - Mip levels below 32 pixels a cell. Decision 20 gives the figures.
@@ -440,7 +499,7 @@ that darkens itself.
 - A single view for each card. It hops, and the owner ruled the blend in.
 - The whole sphere of views about the vertical axis. On five by five it holds 8 level views, 45
   degrees apart. It spends 12 of the 25 views below the horizon, where no far tree is seen from.
-- A separate card material in the code that makes the trees. It would copy the octahedral encoder
+- A separate card material in the code that makes the trees. It would copy the octahedral fold
   and the blend.
 - Parallax from the stored depth in this task.
 - Cards that receive the sun's shadows at their own plane. Their world position is the plane, not
