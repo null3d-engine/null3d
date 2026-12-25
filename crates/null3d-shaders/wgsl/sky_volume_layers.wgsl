@@ -78,11 +78,14 @@ const MOST_STEPS: u32 = 384;
 const MARCH_FARTHEST: f32 = 60.0;
 const MARCH_HANDOVER: f32 = 0.25;
 
-/// The light march toward the sun: its steps, and the first step's length in kilometres. Each
+/// The shares of red, green and blue in the brightness of a linear color.
+const LUMINANCE = vec3f(0.2126, 0.7152, 0.0722);
+
+/// The light march toward the sun or the moon: its steps, and the first step's length in kilometres. Each
 /// step is twice as long as the one before, so six reach about five kilometres.
 const LIGHT_STEPS: u32 = 6u;
 const LIGHT_FIRST: f32 = 0.08;
-/// The optical depth at which the light march stops: past it, almost no sunlight survives, so the
+/// The optical depth at which the light march stops: past it, almost no light survives, so the
 /// far steps add nothing that the cloud's light shows.
 const LIGHT_DEPTH_LIMIT: f32 = 4.0;
 
@@ -614,7 +617,7 @@ fn haze_over(d: vec3f, t: f32, camera_height: f32, cloud_height: f32) -> vec4f {
     let strength = values.layered_motion.z;
     let medium = medium_at(values.air, max((camera_height + cloud_height) * 0.5, 0.0));
     let through = exp(-medium.extinction * (t * strength));
-    let seen = dot(through, vec3f(0.2126, 0.7152, 0.0722));
+    let seen = dot(through, LUMINANCE);
     // The air between the camera and a cloud scatters the sky's light down onto it. Its color is
     // therefore the sky just above the horizon, not the sky in the view's own direction, which
     // looks at the dark ground when the view is turned down onto a sea of cloud.
@@ -650,9 +653,12 @@ fn cloud_light(
     let r = length(p);
     let up = p / r;
     let light_steps = select(LIGHT_STEPS, LIGHT_STEPS / 2u, t > 40.0);
-    let depth = depth_toward(p, sun, camera, footprint, light_steps);
     let sun_light = light_at(sun, values.sun.w, r, up);
     let moon_light = light_at(moon, values.moon.w, r, up);
+    // One march toward the light that lights the cloud more shades both: the sun is down before the
+    // moon's light counts, so the weaker one adds next to nothing.
+    let sunlit = dot(sun_light - moon_light, LUMINANCE) >= 0.0;
+    let depth = depth_toward(p, select(moon, sun, sunlit), camera, footprint, light_steps);
     // Light scattered once, through the cloud toward the light, and light scattered many times,
     // which the cloud lets through more readily and spreads evenly. Little of the light scattered
     // many times leaves the thin edge that faces the light.
@@ -663,7 +669,7 @@ fn cloud_light(
     let sun_shade = mix(AO_SUN_FLOOR, 1.0, ao) * mix(1.0, crest * face, fade);
     let sky_shade = mix(AO_SKY_FLOOR, 1.0, ao) * mix(1.0, crest, fade);
     let direct =
-        (sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once)) * sun_shade;
+        (sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once + many)) * sun_shade;
     let sky = (open[0] * mix(SKY_BASE, SKY_TOP, body_up) + open[1] * mix(GLOW_FAR_SIDE, SKY_TOP, deep)
         + under * SKY_BELOW) * sky_shade;
     return direct + sky;
@@ -777,7 +783,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     let sun = values.sun.xyz;
     let moon = values.moon.xyz;
     let sun_phase = cloud_phase(dot(d, sun));
-    let moon_phase = cloud_phase(dot(d, moon)) + MANY_SCATTERING / (4.0 * PI);
+    let moon_phase = cloud_phase(dot(d, moon));
     let open = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let under = sky_view(vec3f(0.0, -1.0, 0.0));
     // Where a body's density ramp starts and ends, from the cloud style.

@@ -137,6 +137,10 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 				await seen(`${behind('layer', medium)}&open=${share}`, 32, NEAR),
 				`the ${light} behind a medium layer`,
 			).toBeGreaterThan(SHOWN);
+			expect(
+				await seen(behind('layer', 2), 32, AROUND),
+				`the ${light} behind a thick layer`,
+			).toBeLessThan(HIDDEN);
 			// The disc goes out in a thinner cloud than the sky does.
 			expect(
 				await seen(`${behind('layer', 0.4)}&open=0.1`, 0, DISC, CLEAR),
@@ -147,10 +151,6 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'])
 			await seen('cloud=broad&light=sun&hour=12&density=0.4&open=0.1', 0, DISC, CLEAR),
 			"the sun's disc behind a denser flat cloud",
 		).toBeLessThan(FADED);
-		expect(
-			await seen('cloud=layer&light=sun&hour=12&density=2', 32, AROUND),
-			'the sun behind a thick layer',
-		).toBeLessThan(HIDDEN);
 	});
 
 for (const [light, hour, open] of [

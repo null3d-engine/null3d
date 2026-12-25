@@ -181,7 +181,11 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   camera's place and height over a round planet, through the shell that holds the volumetric layers.
   Each point takes the sun's light through the air at its own height, so the earth's shadow climbs
   the towers after sunset. Two lobes of scattering, the light scattered many times, and the sky's
-  light from above and below light each point. With the sun near the horizon, a cloud takes the
+  light from above and below light each point. One march of the light, toward the sun or the moon,
+  shades both. It goes toward the one that gives the point more light. By the time of day, the two
+  change places with the sun 1.3 to 3.3 degrees down, later the higher the point. Each then gives
+  about a thousandth of the sun's light at sunset, so the change does not show. A march toward the sun alone reads the cloud below a point at night, and moonlight then
+  shines through the thickest cloud. With the sun near the horizon, a cloud takes the
   glow along the horizon in place of the light straight up. That change ends with the sun 1.7
   degrees down, as the sun's own light leaves the clouds. A later change makes the clouds go dark
   and then turn red a second time. The glow of the sun's side comes through the cloud from there, so
