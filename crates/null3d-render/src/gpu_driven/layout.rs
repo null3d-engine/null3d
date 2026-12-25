@@ -1321,10 +1321,6 @@ impl Layout {
             if pipeline.decal() {
                 return None;
             }
-            // A surface that only casts shadows costs a camera's passes nothing.
-            if (drawn.overrides() || drawn == Drawn::Motion) && settings.only_casts(material) {
-                return None;
-            }
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             // Casters, outlined objects and toned objects draw with no material, through the depth
             // template's bindings, apart from masked casters, which test their material's alpha.
@@ -1386,9 +1382,10 @@ impl Layout {
                 Drawn::Scene => false,
                 Drawn::Casters => !shadows.any() || object & flags::CAST_SHADOWS == 0,
                 Drawn::Outlined => object & flags::OUTLINED == 0,
+                Drawn::Subsurface | Drawn::Tone if settings.only_casts(material) => true,
                 Drawn::Subsurface => !settings.scatters(material),
                 Drawn::Tone => !settings.keeps_display_color(material),
-                Drawn::Motion => false,
+                Drawn::Motion => settings.only_casts_at_every_level(scene.meshes()[slot], material),
             };
             if left_out {
                 return None;
@@ -1429,6 +1426,11 @@ impl Layout {
             let bits = batch.shadows();
             match drawn {
                 Drawn::Casters if bits & flags::CAST_SHADOWS == 0 => None,
+                Drawn::Motion
+                    if settings.only_casts_at_every_level(batch.mesh(), batch.material()) =>
+                {
+                    None
+                }
                 Drawn::Scene | Drawn::Casters | Drawn::Motion => {
                     let bounds = if batch.unculled() {
                         UNCULLED_BOUNDS
@@ -1826,7 +1828,12 @@ impl Layout {
             // keep the whole list. The cone test also needs the pipeline to drop back faces.
             let piece_count = meshes.pieces(mesh - 1).len();
             // A mesh of leaf cards grows its cards past the bounds of its pieces, so it draws whole.
+            // A surface that only casts shadows changes no pixel of a camera's passes, so they leave
+            // its bucket out. The bucket stays, because the shadow maps read the rows, the levels
+            // and the trees that it keeps up to date.
+            let unseen = drawn == Drawn::Scene && settings.only_casts(material);
             let pieced = drawn == Drawn::Scene
+                && !unseen
                 && pipeline.permutation & permutation::CARDS == 0
                 && (2..=crate::pieces::MAX_PIECES).contains(&piece_count)
                 && tree.is_none()
@@ -1858,7 +1865,7 @@ impl Layout {
             // GPU picking draws this bucket with its own template, or with a custom material's
             // pick builds, which repeat the vertex offset. A pair without one has no pick build.
             let (pick, pick_maps) = match (picking, drawn) {
-                (true, Drawn::Scene) => {
+                (true, Drawn::Scene) if !unseen => {
                     match crate::pick::key_of(pipeline, settings.sways(material), false) {
                         Some((key, maps)) => (pipelines.id(key.in_pass(pick_targets)), maps),
                         None => (0, false),
@@ -1866,13 +1873,14 @@ impl Layout {
                 }
                 _ => (0, false),
             };
-            let (occluder, occluder_own) = if self.occluder_pass {
+            let (occluder, occluder_own) = if self.occluder_pass && !unseen {
                 pipelines.occluder(pipeline, targets)
             } else {
                 (0, false)
             };
             // The mask's second pipeline binds as the depth template does.
             let (pipeline, prepass, prepass_own) = match drawn {
+                Drawn::Scene if unseen => (0, 0, false),
                 Drawn::Outlined => {
                     let (every, visible) = mask_keys(pipeline);
                     (
@@ -3368,6 +3376,76 @@ mod tests {
             .map(|b| large.buckets[b].capacity)
             .sum();
         assert!(fixed_slots <= FIXED_LEVEL_SLOTS);
+    }
+
+    /// A level that only casts shadows keeps its place in the set: the levels before it still link
+    /// to it, so they stop drawing where it takes over, and the levels after it still draw.
+    #[test]
+    fn a_level_that_only_casts_shadows_keeps_its_place_in_the_set() {
+        use null3d_core::levels::Switch;
+
+        // Whether each level's bucket has a pipeline, with the first level's features given.
+        let drawn_levels = |only_casts_first: bool| {
+            let mut settings = scene_settings(&RendererConfig {
+                max_materials: 4,
+                ..RendererConfig::default()
+            });
+            let [base, coarse] = [2, 1].map(|segments| {
+                let geometry = box_geometry(1.0, 1.0, 1.0, [segments; 3]).unwrap();
+                settings.meshes_mut().add(&geometry).unwrap() + 1
+            });
+            let [first, second] = [only_casts_first, !only_casts_first].map(|only_casts| {
+                let features = if only_casts { feature::ONLY_CASTS } else { 0 };
+                let table = settings.materials_mut();
+                table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1
+            });
+            settings
+                .set_mesh_levels(base, &[coarse], &[0.01], &[Switch::Error], &[second], 0)
+                .unwrap();
+            let mut scene = SceneStorage::with_capacity(8);
+            let object = scene.reserve().unwrap();
+            let commands = [
+                Command::create(object, Handle::NONE, base, flags::VISIBLE),
+                Command::set_material(object, first),
+            ];
+            scene.apply_commands(&commands, 1).unwrap();
+            scene.update_transforms(&JobSystem::new(0));
+            let mut layout = Layout::default();
+            let targets = PassTargets {
+                color_format: format::CANVAS,
+                depth_format: format::DEPTH32_FLOAT,
+                samples: 4,
+                permutation: 0,
+                mask_format: format::NONE,
+            };
+            layout
+                .rebuild(
+                    &settings,
+                    &mut PipelineCache::default(),
+                    targets,
+                    &scene,
+                    &BatchTable::with_capacity(1),
+                    scene.parity(),
+                    u32::MAX,
+                    CasterPasses::default(),
+                    Prepass::Off,
+                    &Skinning::default(),
+                    &mut KeyCounts::new(),
+                    targets,
+                    false,
+                    0,
+                )
+                .unwrap();
+            let first = layout.home_buckets[scene.resolve(object).unwrap() as usize];
+            let bucket = &layout.buckets[first as usize];
+            let next = bucket
+                .levels
+                .next
+                .expect("the first level links to the second");
+            [bucket.pipeline, layout.buckets[next as usize].pipeline].map(|id| id != 0)
+        };
+        assert_eq!(drawn_levels(true), [false, true]);
+        assert_eq!(drawn_levels(false), [true, false]);
     }
 
     #[test]
