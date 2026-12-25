@@ -463,17 +463,17 @@ const NATIVE_MIP_FORMATS: ReadonlySet<number> = new Set([
 	G.FORMAT_RG11B10_UFLOAT,
 ]);
 
+/** True when `error` is a link that the driver refused, on a context that is not lost. */
+function linkRefused(gl: WebGL2RenderingContext, error: unknown): error is LinkFailure {
+	return error instanceof LinkFailure && !gl.isContextLost();
+}
+
 /**
  * True when GL's own `generateMipmap` makes a texture's levels: a render target of the frame, which
  * takes no uploads, with one layer and more levels, in a linear format that WebGL2 renders into and
  * filters. The engine's own draws make the levels of other textures, such as uploaded images
  * (`generateMipmaps` in the backend says why).
  */
-/** True when `error` is a link that the driver refused, on a context that is not lost. */
-function linkRefused(gl: WebGL2RenderingContext, error: unknown): error is LinkFailure {
-	return error instanceof LinkFailure && !gl.isContextLost();
-}
-
 function linearMips(format: number, usage: number, layers: number, mips: number): boolean {
 	const target = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_COPY_DST;
 	return (
