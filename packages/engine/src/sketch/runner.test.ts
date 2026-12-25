@@ -8,7 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
-import type { KnownSwitches, PresetCheck } from '../quality/check';
+import type { CalibrationTimes, KnownSwitches, PresetCheck } from '../quality/check';
 import { WINDOW_MS } from '../quality/governor';
 import type { HeadroomWatch } from '../quality/headroom';
 import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
@@ -5493,6 +5493,56 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'switches to the result of a calibration that stopped frames ended at its limit, and only then',
+		async () => {
+			/**
+			 * The preset that play runs after a calibration switched to Medium and then ended at Low,
+			 * with `times` as the end left them.
+			 */
+			const after = async (times: Partial<CalibrationTimes>) => {
+				const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation(async (host) => {
+					const check: PresetCheck = {
+						from: 'low',
+						targetFps: 60,
+						reused: false,
+						rounds: [{ preset: 'low', presentedFps: 60, completedFps: 60 }],
+					};
+					await host.change(check, 'medium');
+					return {
+						...check,
+						endedAt: 'low',
+						times: { readingMs: 0, warmUpMs: 0, leftMs: 0, ...times },
+					};
+				});
+				try {
+					const { context, stopDrawing } = await start(() => ({}), undefined, {
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16 },
+					});
+					try {
+						const until = performance.now() + 2000;
+						while (context.quality.preset !== 'low' && performance.now() < until)
+							await new Promise((resolve) => setTimeout(resolve, 20));
+						return context.quality.preset;
+					} finally {
+						stopDrawing();
+					}
+				} finally {
+					spy.mockRestore();
+				}
+			};
+			// Frames that stopped in a trial, or in a climb's build at its switch, ended the calibration
+			// before it switched back, so the runner switches once the frames come again.
+			expect(await after({ stalled: 'medium', overrunMs: 900 })).toBe('low');
+			const overranSwitch = { preset: 'medium', switchMs: 6000 } as const;
+			expect(await after({ overrunMs: 900, overranSwitch })).toBe('low');
+			// A calibration that ended on its own switched back itself, so the runner switches nothing.
+			expect(await after({})).toBe('medium');
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
 		'tells the calibration where each preset builds at its switch',
 		async () => {
 			const original = calibrationModule.calibratePreset;
@@ -5769,7 +5819,7 @@ describe('SketchRunner and quality presets', () => {
 			const passes = { [morph('medium')]: [2, 0], [morph('high')]: [12, 3] };
 			const seen = new Map<number, number>();
 			let last = 0;
-			const { runner, context, metrics, stopDrawing } = await start(
+			const { runner, metrics, stopDrawing } = await start(
 				({ engine }) => {
 					engine.settleAfter(growth);
 					return {};

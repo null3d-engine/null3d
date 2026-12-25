@@ -59,6 +59,13 @@ export interface HostOptions {
 	 * page's own time, as a stalled thread that draws leaves it.
 	 */
 	stallsOn?: QualityPreset;
+	/** With `stallsOn`, the ms on the host's clock that the preset draws before its frames stop. */
+	stallsAfterMs?: number;
+	/**
+	 * The preset whose switch holds the frames for `forMs` of the page's own time, as a thread that
+	 * draws holds while it builds at the switch: the clock moves on with the page's time.
+	 */
+	stallsInSwitch?: { preset: QualityPreset; forMs: number };
 	/**
 	 * The preset during whose first frame the page goes into the background for `forMs` of the
 	 * page's own time: no frame comes meanwhile, and the page counts a return once it shows again.
@@ -248,6 +255,14 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			heard.push(check);
 			preset = to;
 			builtAhead();
+			const { stallsInSwitch } = options;
+			if (stallsInSwitch?.preset === to) {
+				const since = performance.now();
+				stalledSince = since;
+				await new Promise((resolve) => setTimeout(resolve, stallsInSwitch.forMs));
+				clock += performance.now() - since;
+				stalledSince = undefined;
+			}
 			if (!built.has(to) && !options.heldAhead)
 				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
@@ -271,7 +286,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		async drawFrame() {
 			const { stopsAfterRestore } = options;
 			if (stopsAfterRestore && restoreCalls.at(-1) === stopsAfterRestore) return false;
-			if (preset === options.stallsOn) {
+			if (preset === options.stallsOn && clock - switchedAt >= (options.stallsAfterMs ?? 0)) {
 				stalledSince ??= performance.now();
 				return new Promise<boolean>(() => {});
 			}

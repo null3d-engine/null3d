@@ -59,6 +59,57 @@ test('ends a short time past its limit when the frames of a trial stop, keeping 
 	expect(host.now()).toBeLessThan(CALIBRATION_LIMIT_MS + 1000 + 500);
 }, 10_000);
 
+test('keeps a preset that held when its frames stop later, while the climb waits for the next one', async () => {
+	// Medium holds, then its frames stop while High still builds ahead.
+	const { result, measured } = await calibrate({
+		prebuilt: ['high'],
+		aheadUntil: { high: CALIBRATION_LIMIT_MS * 2 },
+		stallsOn: 'medium',
+		stallsAfterMs: 1700,
+	});
+	expect(measured).toEqual(['low', 'medium']);
+	expect(result?.endedAt).toBe('medium');
+	expect(result?.times?.stalled).toBe('medium');
+}, 10_000);
+
+test("counts frames that stop in a step down's trial, after its switch built, as a stall of that preset", async () => {
+	const { host, result, measured } = await calibrate({
+		start: 'high',
+		rates: { high: 20 },
+		prebuilt: ['low', 'medium'],
+		aheadUntil: CALIBRATION_LIMIT_MS * 2,
+		// The switch to Medium builds and settles, and the frames stop during its trial.
+		stallsOn: 'medium',
+		stallsAfterMs: 500,
+	});
+	expect(host.restoreCalls).toEqual(['medium']);
+	expect(measured).toEqual(['high']);
+	expect(result?.times?.builtAtSwitch).toBe('medium');
+	expect(result?.times?.stalled).toBe('medium');
+	expect(result?.endedAt).toBe('low');
+}, 10_000);
+
+test('switches no more once a stall ended the calibration, though the frames come again', async () => {
+	// The switch to Medium holds the frames until well past the limit, then they come again.
+	const forMs = CALIBRATION_LIMIT_MS + 2000;
+	const { host, result } = await calibrate({ stallsInSwitch: { preset: 'medium', forMs } });
+	expect(result).toMatchObject({ endedAt: 'low', times: { stalled: 'medium' } });
+	// The run left behind goes on once the switch ends, and would switch back to Low.
+	await new Promise((resolve) => setTimeout(resolve, forMs - host.now() + 2000 + 500));
+	expect(host.restoreCalls).toEqual(['medium']);
+	expect(host.backCalls).toEqual([]);
+	expect(host.lowerCalls).toEqual([]);
+}, 20_000);
+
+test('ends a short time past its load limit when the frames stop before the scene settles', async () => {
+	const settleLimitMs = 1000;
+	const { host, result } = await calibrate({ stallsOn: 'low', timing: { settleLimitMs } });
+	// Nothing was measured, so the preset that runs stays, and no preset counts as stalled.
+	expect(result).toMatchObject({ endedAt: 'low', rounds: [] });
+	expect(result?.times?.stalled).toBeUndefined();
+	expect(host.now()).toBeLessThan(settleLimitMs + 1000 + 500);
+}, 10_000);
+
 /** The background time of `hidden`: until well past the limit's end on the page's own time. */
 const HIDDEN_MS = CALIBRATION_LIMIT_MS + 1500;
 
