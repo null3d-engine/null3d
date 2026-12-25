@@ -916,6 +916,11 @@ impl RenderGraph {
         self.passes[pass.index()].layers = mask;
     }
 
+    /// True when the device supports transient attachments.
+    pub fn transient_attachments(&self) -> bool {
+        self.transient_attachments
+    }
+
     /// Says whether the device supports transient attachments, the render targets that may stay
     /// in tile memory. Without them the plan never asks for that usage.
     pub fn set_transient_attachments(&mut self, supported: bool) {

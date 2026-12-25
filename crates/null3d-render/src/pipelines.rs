@@ -564,6 +564,9 @@ pub struct PipelineCache {
     created_in: Vec<u32>,
     /// The ids of created pipelines that the cache released, which the next list destroys.
     released: Vec<u32>,
+    /// The frame whose list created the newest render or compute pipeline that the GPU has, or none
+    /// before the first.
+    newest: Option<u32>,
 }
 
 /// The template of a released key, which no pipeline has, so no key asks for it again.
@@ -769,6 +772,27 @@ impl PipelineCache {
         self.keys
             .iter()
             .any(|key| key.template != RELEASED && reads_frame_clock(key.template))
+    }
+
+    /// Notes the list of `frame` once it is recorded. Its creations of render pipelines, which
+    /// this cache records, and of compute pipelines, which passes outside it record, make it the
+    /// frame of the newest pipeline.
+    pub fn note_list(&mut self, frame: u32, list: &DrawList) {
+        if list.creates_pipeline() {
+            self.newest = Some(frame);
+        }
+    }
+
+    /// True when every render and compute pipeline that the GPU has works, by [`Self::built`]: the
+    /// list that created the newest of them came in frame `pipelines_built` or before, by
+    /// [`Self::note_list`]. A compute pipeline that still builds dispatches nothing. A frame drawn while one still
+    /// builds, or waits for its shader file, may skip that pipeline's draws, so a still view counts
+    /// no such frame (see [`crate::still`]).
+    pub fn every_built(&self, pipelines_built: u32) -> bool {
+        pipelines_built == 0
+            || self
+                .newest
+                .is_none_or(|frame| built_by(frame, pipelines_built))
     }
 
     /// True when every pipeline of `ids` draws, by [`Self::built`].
@@ -1185,6 +1209,69 @@ mod tests {
             "a new device builds each pipeline again"
         );
         assert!(cache.built(first, 9));
+    }
+
+    #[test]
+    fn every_pipeline_is_built_once_a_frame_drew_after_the_newest_one_came() {
+        let mut cache = PipelineCache::default();
+        let mut list = DrawList::with_capacity(256);
+        assert!(
+            cache.every_built(3),
+            "a cache without pipelines has none to build"
+        );
+        cache.id(lit(0).in_pass(TARGETS));
+        cache.create_new(&mut list, 5).unwrap();
+        cache.note_list(5, &list);
+        assert!(cache.every_built(0), "before the first frame, frames wait");
+        assert!(!cache.every_built(4));
+        assert!(cache.every_built(5));
+        list.clear();
+        cache.note_list(6, &list);
+        assert!(
+            cache.every_built(5),
+            "a list that creates nothing changes nothing"
+        );
+        cache.id(lit(vertex::UV0).in_pass(TARGETS));
+        cache.create_new(&mut list, 8).unwrap();
+        cache.note_list(8, &list);
+        assert!(
+            !cache.every_built(7),
+            "a frame built before the newest pipeline came may skip its draws"
+        );
+        assert!(cache.every_built(8));
+        cache.forget();
+        list.clear();
+        cache.create_new(&mut list, 11).unwrap();
+        cache.note_list(11, &list);
+        assert!(
+            !cache.every_built(10),
+            "a new device builds each pipeline again"
+        );
+        assert!(cache.every_built(11));
+    }
+
+    #[test]
+    fn a_compute_pipeline_that_a_pass_creates_counts_as_the_newest_pipeline() {
+        let mut cache = PipelineCache::default();
+        cache.id(lit(0).in_pass(TARGETS));
+        let mut list = DrawList::with_capacity(256);
+        cache.create_new(&mut list, 5).unwrap();
+        cache.note_list(5, &list);
+        // A later frame gains a pass whose compute pipeline is created outside the cache, as the
+        // light clustering's is in the frame after the first.
+        let mut later = DrawList::with_capacity(64);
+        later.push(Op::CreateComputePipeline, &[1, 2, 0]).unwrap();
+        cache.note_list(9, &later);
+        assert!(
+            !cache.every_built(8),
+            "a frame built before the compute pipeline came may skip its dispatches"
+        );
+        assert!(cache.every_built(9));
+        // Commands that another list recorded carry their creations with them.
+        let mut joined = DrawList::with_capacity(64);
+        joined.append(later.words()).unwrap();
+        cache.note_list(12, &joined);
+        assert!(!cache.every_built(11));
     }
 
     #[test]
