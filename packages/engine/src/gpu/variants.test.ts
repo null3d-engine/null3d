@@ -6,6 +6,7 @@ import {
 	missingShader,
 	missingShaderError,
 	missingVariant,
+	missingVariantWarning,
 	receiveMissingVariants,
 	receiveUnavailableShaders,
 	recordPermutations,
@@ -61,6 +62,16 @@ describe('a missing variant', () => {
 		receiveMissingVariants((pipeline, word) => heard.push([pipeline, word]));
 		reportMissingVariant('engine template 7', 0x124);
 		expect(heard).toEqual([['engine template 7', 0x124]]);
+	});
+
+	it('is recorded again, unless the shader takes the joints itself and must leave them out', () => {
+		const recorded = missingVariantWarning('engine template 7', 0x124, false);
+		expect(recorded).toContain('0x00000124');
+		expect(recorded).toContain('shaders record');
+		const joints = missingVariantWarning('custom material 40', 0x124, true);
+		expect(joints).toContain('locations 6 and 7');
+		expect(joints).toContain('find_instance');
+		expect(joints).not.toContain('shaders record');
 	});
 });
 

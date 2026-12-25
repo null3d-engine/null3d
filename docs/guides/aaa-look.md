@@ -118,7 +118,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | --- | --- | --- |
 | Physical sky | Every scene with open sky | `scene.setBackground({ atmosphere })` ([The physical sky](../api/environment.md#the-physical-sky)) |
 | Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
-| Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. High and Ultra march them ([Layered clouds](../api/environment.md#layered-clouds)) |
+| Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds ([Layered clouds](../api/environment.md#layered-clouds)) |
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })` ([Shadows of the clouds](../api/environment.md#shadows-of-the-clouds)) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` ([Time of day](../api/environment.md#time-of-day)) |
@@ -155,7 +155,7 @@ The numbers are a first guess. Set them on full-size pictures of your own scene.
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer ([Wet ground](../api/terrain.md#wet-ground)) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` ([Blending into the ground](../api/ground.md)) |
-| Grass | Every natural ground | `createGrass` ([Grass](../api/grass.md)) |
+| Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps ([Clumps](../api/grass.md#clumps)) |
 | Wind that plants, cloth and water share | Every plant | `createWind` ([Wind](../api/wind.md)) |
 | Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` ([Levels of detail](../concepts/lod.md)) |
 | Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` ([Cluster levels](../concepts/lod.md#cluster-levels)) |

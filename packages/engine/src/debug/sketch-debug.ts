@@ -10,6 +10,7 @@ import type { Vec3Like } from '../math/types';
 import type { QualityPreset } from '../quality/presets';
 import type { ColorInput } from '../scene/color';
 import type { Camera, DirectionalLight, Object3D } from '../scene/scene';
+import type { DebugShaderLoader } from '../shared/images';
 import { MEMORY_AREA_COUNT, MEMORY_AREA_VALUES } from '../shared/memory-area';
 import { sampleFrames } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
@@ -39,6 +40,10 @@ export interface DebugHost {
 	 * give it: the thread that draws reads the frame back through the engine.
 	 */
 	probePixel?: (x: number, y: number) => Promise<[number, number, number, number]>;
+	/** Has the thread that draws load a debug view's shaders. A host without it holds them. */
+	loadDebugShaders?: DebugShaderLoader;
+	/** Reports an error that no call of the sketch can throw. */
+	failed?: (error: EngineError) => void;
 }
 
 /** The figures before the first window: every figure 0. */

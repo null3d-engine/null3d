@@ -53,7 +53,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | --- | --- | --- |
 | Physical sky | Every scene with open sky | `scene.setBackground({ atmosphere })` (`api/environment#the-physical-sky`) |
 | Air that turns far hills blue | Wide land and sea | `aerialPerspective` in the atmosphere |
-| Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. High and Ultra march them (`api/environment#layered-clouds`) |
+| Volumetric clouds | Scenes with open sky | `clouds` in the atmosphere. A thin cloud glows around the sun or the moon behind it. High and Ultra march the clouds (`api/environment#layered-clouds`) |
 | Shadows of the clouds on land and water | Wide land and sea under broken clouds | `scene.setCloudShadows({ distance: 4000 })`. Do not also dim the sun by hand (`api/environment#shadows-of-the-clouds`) |
 | Moon and stars | Night | `moonPosition`, `moonIntensity` and `stars` in the atmosphere |
 | One hour for sun, sky, fog and exposure | A day that passes | `timeOfDay(hours)` (`api/environment#time-of-day`) |
@@ -90,7 +90,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer (`api/terrain#wet-ground`) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` (`api/ground`) |
-| Grass | Every natural ground | `createGrass` (`api/grass`) |
+| Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps (`api/grass#clumps`) |
 | Wind that plants, cloth and water share | Every plant | `createWind` (`api/wind`) |
 | Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` (`concepts/lod`) |
 | Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` (`concepts/lod#cluster-levels`) |

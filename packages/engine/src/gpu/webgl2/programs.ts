@@ -114,21 +114,15 @@ import {
 	TEMPLATE_WEIGHTED_DEPTH,
 } from '../../generated/gpu';
 import {
-	DEBUG_LINES_SHADER,
-	DEBUG_LIT_CHANNEL_MAPS_SHADER,
-	DEBUG_LIT_CHANNEL_SHADER,
-	DEBUG_VIEW_SHADER,
 	DEPTH_MAPPING_UNIFORM,
 	type DeviceShaders,
 	type GlslProgram,
 	type GlslStage,
-	LIGHT_MAP_VIEW_MAPS_SHADER,
-	LIGHT_MAP_VIEW_SHADER,
-	MOTION_VIEW_SHADER,
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { BuildTimes } from '../build-times';
+import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { cloudsOnly, type SunJoin } from '../sun-join';
@@ -323,6 +317,10 @@ export interface Program {
 	 * `ProgramQueue`). The draws that use it draw nothing until then.
 	 */
 	waiting?: boolean;
+	/** Set when a program that waits for its turn is a second link (`relink`). */
+	relinks?: boolean;
+	/** The number of the last replay that set the program, for one that a pipeline draws with. */
+	setIn?: number;
 	/** In development builds, when a program of the queue started to compile. */
 	startedAt?: number;
 	/**
@@ -553,17 +551,22 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_LOCAL_EXPOSURE_ATLAS] = { shader: shaders.local_exposure, pipeline: 'atlas' };
 	if (DEV) {
 		templates[TEMPLATE_DEBUG_LINES] = {
-			shader: DEBUG_LINES_SHADER,
+			shader: debugShader('glsl', 'debug_lines'),
 			pipeline: 'main',
 			vertices: LINE_VERTICES,
 		};
 		// The debug views draw meshes in place of every material, so they draw the prepass too.
-		templates[TEMPLATE_DEBUG_VIEW] = mesh(DEBUG_VIEW_SHADER);
-		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(LIGHT_MAP_VIEW_SHADER);
-		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(LIGHT_MAP_VIEW_MAPS_SHADER);
-		templates[TEMPLATE_DEBUG_LIT_CHANNEL] = mesh(DEBUG_LIT_CHANNEL_SHADER);
-		templates[TEMPLATE_DEBUG_LIT_CHANNEL_MAPS] = mesh(DEBUG_LIT_CHANNEL_MAPS_SHADER);
-		templates[TEMPLATE_MOTION_VIEW] = { shader: MOTION_VIEW_SHADER, pipeline: 'main' };
+		templates[TEMPLATE_DEBUG_VIEW] = mesh(debugShader('glsl', 'debug_view'));
+		templates[TEMPLATE_LIGHT_MAP_VIEW] = mesh(debugShader('glsl', 'light_map_view'));
+		templates[TEMPLATE_LIGHT_MAP_VIEW_MAPS] = mesh(debugShader('glsl', 'light_map_view_maps'));
+		templates[TEMPLATE_DEBUG_LIT_CHANNEL] = mesh(debugShader('glsl', 'debug_lit_channel'));
+		templates[TEMPLATE_DEBUG_LIT_CHANNEL_MAPS] = mesh(
+			debugShader('glsl', 'debug_lit_channel_maps'),
+		);
+		templates[TEMPLATE_MOTION_VIEW] = {
+			shader: debugShader('glsl', 'motion_view'),
+			pipeline: 'main',
+		};
 	}
 	return templates;
 }
@@ -684,7 +687,7 @@ export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
 	if (!p.waiting) return;
 	p.waiting = undefined;
 	if (DEV) p.startedAt = performance.now();
-	p.shaders = link(gl, p.source, '', p.program).shaders;
+	p.shaders = link(gl, p.source, p.relinks ? RELINK_TAIL : '', p.program).shaders;
 }
 
 /**
@@ -930,11 +933,19 @@ export function metalFault(gl: WebGL2RenderingContext, p: Program): boolean {
 
 /**
  * Starts the second link of a program whose link failed with Safari's random Metal fault: it
- * deletes the GL program and its shaders, and links the sources again into a new GL program.
+ * deletes the GL program and its shaders, and links the sources again into a new GL program. With
+ * `waits`, the link starts once `startProgram` runs.
  */
-export function relink(gl: WebGL2RenderingContext, p: Program): void {
+export function relink(gl: WebGL2RenderingContext, p: Program, waits = false): void {
 	for (const shader of p.shaders) gl.deleteShader(shader);
 	gl.deleteProgram(p.program);
+	if (waits) {
+		p.program = created(gl);
+		p.shaders = [];
+		p.relinks = true;
+		p.waiting = true;
+		return;
+	}
 	const relinked = link(gl, p.source, RELINK_TAIL);
 	p.program = relinked.program;
 	p.shaders = relinked.shaders;

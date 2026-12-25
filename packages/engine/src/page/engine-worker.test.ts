@@ -2,18 +2,29 @@
 // reports, or that ends it, reaches the page's failure handler, and a stop waits for the worker's
 // answer. A request that the worker never answers fails once its wait has taken longer than the
 // limit, so that a thread that stopped taking messages gives the page a named error.
-import { beforeEach, expect, test } from 'bun:test';
+import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { otherVersion } from '../../../../tests/lib/other-version.ts';
 import type { EngineError } from '../errors/engine-error';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import {
+	missingVariantWarning,
+	receiveMissingVariants,
+	reportMissingVariant,
+} from '../gpu/variants';
 import { refusalText } from '../render/loss';
 import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
 import { Slot } from '../shared/control';
 import { SETUP_STARTED } from '../shared/texture-progress';
 import { VERSION } from '../shared/version';
-import type { WorkerReply } from '../workers/protocol';
-import { EngineWorker, RETRY_REPLY_MS, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
+import { relayMissingVariants, type WorkerReply } from '../workers/protocol';
+import {
+	EngineWorker,
+	RETRY_REPLY_MS,
+	resetMissingWords,
+	routeJobReady,
+	WORKER_REPLY_LIMIT_MS,
+} from './engine';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
 
@@ -415,9 +426,12 @@ test('a worker that crashes fails every capture that waits', async () => {
 	expect(await settledYet(settled)).toBe(true);
 	for (const result of await settled) {
 		expect(result.status).toBe('rejected');
-		expect(String((result as PromiseRejectedResult).reason)).toContain('boom');
+		// The worker had started, so the capture hears of the crash and not of a failed start.
+		expect((result as PromiseRejectedResult).reason).toBe(failures[0]?.[0]);
 	}
 	expect(failures).toHaveLength(1);
+	expect(failures[0]?.[0].code).toBe('E1404');
+	expect(failures[0]?.[0].message).toContain('the render worker failed: boom');
 });
 
 test('an answer for the engine before reaches no capture of the engine that has the worker now', async () => {
@@ -710,4 +724,43 @@ test('a lost GPU reaches the page with the thread, the reason and the facts', ()
 	const facts = { cause: 'too-heavy', losses: 2, milliseconds: 2030 } as const;
 	fake.reply({ type: 'lost', role: 'render', reason: 'GPU hang', facts });
 	expect(lost).toEqual([['the render worker', 'GPU hang', facts]]);
+});
+
+test("a worker's missing variants reach the console, once for each shader that takes the joints", () => {
+	const { reply } = unstarted();
+	const page = globalThis as { __null3dMissingWords?: number[]; postMessage?: unknown };
+	const { postMessage } = page;
+	page.postMessage = (message: WorkerReply) => reply(message);
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	resetMissingWords();
+	try {
+		for (const role of ['sketch', 'render'] as const) {
+			relayMissingVariants(role);
+			reportMissingVariant('custom material 40', 0x40, true);
+			reportMissingVariant('custom material 41', 0x40, true);
+			reportMissingVariant('custom material 41', 0x42, true);
+			reportMissingVariant('engine template 7', 0x40);
+			reportMissingVariant('engine template 8', 0x40);
+		}
+		const said = warn.mock.calls.map(([text]) => String(text));
+		expect(said).toEqual([
+			missingVariantWarning('custom material 40', 0x40, true),
+			missingVariantWarning('custom material 41', 0x40, true),
+			missingVariantWarning('engine template 7', 0x40, false),
+		]);
+		// The list for a production build's check holds every word, also one that adds no warning.
+		expect(page.__null3dMissingWords).toEqual([0x40, 0x42]);
+		// The next engine on the page starts a list of its own and warns again.
+		resetMissingWords();
+		expect(page.__null3dMissingWords).toEqual([]);
+		reportMissingVariant('engine template 7', 0x40);
+		reportMissingVariant('custom material 40', 0x42, true);
+		expect(page.__null3dMissingWords).toEqual([0x40, 0x42]);
+		expect(warn).toHaveBeenCalledTimes(5);
+	} finally {
+		warn.mockRestore();
+		receiveMissingVariants();
+		page.postMessage = postMessage;
+		delete page.__null3dMissingWords;
+	}
 });

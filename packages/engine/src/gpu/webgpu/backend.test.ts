@@ -531,6 +531,20 @@ describe('WebGPUBackend', () => {
 		}
 	});
 
+	it('counts a pipeline whose build with soft edges took over from its hard one', async () => {
+		const { backend, built, soften } = await receiving();
+		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
+		backend.prepare(words, 0, words.length);
+		await built();
+		expect(backend.replaced).toBe(0);
+		soften();
+		for (let tries = 0; backend.replaced === 0 && tries < 200; tries++) {
+			await built();
+			await Bun.sleep(5);
+		}
+		expect(backend.replaced).toBe(1);
+	});
+
 	it('keeps a pipeline whose build for the soft shadow edges the loaded set lacks', async () => {
 		const missing: number[] = [];
 		receiveMissingVariants((_, word) => missing.push(word));
@@ -551,6 +565,7 @@ describe('WebGPUBackend', () => {
 		await Bun.sleep(50);
 		await built();
 		expect(renderPipelines[1]).toBe(old);
+		expect(backend.replaced).toBe(0);
 		expect([missing, logged.mock.calls]).toEqual([[G.PERMUTATION_RECEIVE_SHADOWS], []]);
 		logged.mockRestore();
 		receiveMissingVariants();
@@ -1843,8 +1858,12 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 			[G.OP_END_RENDER_PASS],
 		);
 		const from = backend.prepare(words, 0, words.length);
+		expect(backend.counts.pipelines).toBe(1);
+		// A later frame counts its own work alone, so the pipeline that it drops takes nothing off.
+		backend.resetCounts();
 		// The getter sees the parked pipeline, drops it, and the frame stops waiting.
 		expect(backend.building).toBe(false);
+		expect(backend.counts.pipelines).toBe(0);
 		replayFrom(backend, words, from);
 		expect(backend.counts.skippedDraws).toBe(1);
 		expect(reports).toEqual([

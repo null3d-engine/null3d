@@ -210,6 +210,11 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setStillEnabled(enabled: boolean): void;
 	/**
+	 * Says that a new version of a pipeline has taken over from the old one on the thread that draws.
+	 * The next recorded frame then starts the accumulation of a still view again.
+	 */
+	pipelinesReplaced(): void;
+	/**
 	 * Says whether the page records its shader list. The frames then also ask for the pipelines that
 	 * measured levels of detail fade with once the governor raises their threshold, and draw nothing
 	 * with them.

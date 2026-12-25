@@ -24,12 +24,13 @@
 #import null3d::tonemap
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::backdrop::box_corner
-#import null3d::atmosphere::{cloud_body, hg_phase}
+#import null3d::atmosphere::{cloud_body, cloud_glow, cloud_slant, hg_phase}
+#import null3d::atmosphere::{CLOUD_GLOW_ENDS, CLOUD_GLOW_NEAR}
 #import null3d::sky_scattering::{SkyValues, medium_at, sky_view_uv, transmittance_uv, PI}
 #import null3d::fullscreen::{triangle}
 #import null3d::cloud_volume::{cloud_noise_at, cloud_lost_variance, cloud_values}
 #import null3d::cloud_volume::{cloud_accumulate, cloud_ray, cloud_stored}
-#import null3d::cloud_volume::{cloud_kept, cloud_marches}
+#import null3d::cloud_volume::{cloud_kept, cloud_marches, cloud_nears_light}
 #ifdef SHADOW_MAP
 #import null3d::atmosphere::{cloud_cover}
 #import null3d::cloud_volume::{CloudField, cloud_depth_along}
@@ -77,11 +78,14 @@ const MOST_STEPS: u32 = 384;
 const MARCH_FARTHEST: f32 = 60.0;
 const MARCH_HANDOVER: f32 = 0.25;
 
-/// The light march toward the sun: its steps, and the first step's length in kilometres. Each
+/// The shares of red, green and blue in the brightness of a linear color.
+const LUMINANCE = vec3f(0.2126, 0.7152, 0.0722);
+
+/// The light march toward the sun or the moon: its steps, and the first step's length in kilometres. Each
 /// step is twice as long as the one before, so six reach about five kilometres.
 const LIGHT_STEPS: u32 = 6u;
 const LIGHT_FIRST: f32 = 0.08;
-/// The optical depth at which the light march stops: past it, almost no sunlight survives, so the
+/// The optical depth at which the light march stops: past it, almost no light survives, so the
 /// far steps add nothing that the cloud's light shows.
 const LIGHT_DEPTH_LIMIT: f32 = 4.0;
 
@@ -180,48 +184,30 @@ fn sky_view(d: vec3f) -> vec3f {
     return textureSampleLevel(sky_view_table, wrapped, uv, 0.0).rgb;
 }
 
-/// The heights, as sines, of the sky reads that light a cloud after sunset: just above the
-/// horizon on the sun's side, and higher on the moon's, whose glow is broader.
-const SUN_GLOW_HEIGHT: f32 = 0.04;
+/// The height, as a sine, of the sky read on the moon's side that lights a cloud at night: above the
+/// horizon, since that glow is broad.
 const MOON_GLOW_HEIGHT: f32 = 0.12;
 
-/// The sun's heights, as sines, over which the horizon's glow takes over the sky's upward light.
-/// The change ends as the sun's own light leaves the clouds, so a cloud only darkens after sunset.
-const DUSK_GLOW_FROM: f32 = -0.03;
-const DUSK_GLOW_TO: f32 = 0.03;
+/// The sun's heights, as sines, over which the glow of the moon's side takes over the sky's upward
+/// light. The sunset has left the clouds by then.
+const NIGHT_GLOW_FROM: f32 = -0.12;
+const NIGHT_GLOW_TO: f32 = -0.03;
 
-/// The shares of the upward light and the horizon's glow in a cloud's sky light after sunset.
+/// The shares of the upward light and the horizon's glow in a cloud's sky light at night.
 const GLOW_UP: f32 = 0.35;
 const GLOW_ACROSS: f32 = 0.5;
 
-/// The sun's heights, as sines, over which the clouds lose the glow of its side of the horizon: the
-/// earth's shadow has risen over them by the first, while that band still shows on the horizon.
-const SUN_GLOW_GONE: f32 = -0.105;
-const SUN_GLOW_FULL: f32 = -0.01;
-
-/// The share of the glow of the sun's side that reaches a cloud's far side.
-const GLOW_FAR_SIDE: f32 = 0.25;
-
-/// The sky's light on a cloud, from the light straight up `zenith`: in the first column the light on
-/// its upper side, and in the second the glow that reaches it along the horizon from the sun's side.
+/// The sky's light on a cloud's upper side, from the light straight up `zenith`.
 ///
-/// While the sun stands high, the sky above the clouds is the light that reaches them. As the sun
-/// sinks to the horizon and beyond, the glow that remains lies along the horizon, on the side of
-/// the sun and, once the moon's sky has risen, on the side of the moon. The clouds there then take
-/// that glow, so the sea keeps its color after sunset and stands in the moon's light at night,
-/// where a single upward read would leave it black. The two horizon reads cost little beside the
-/// march.
-fn cloud_sky_light(zenith: vec3f) -> mat2x3f {
-    let sun_across = normalize(vec3f(values.sun.x, SUN_GLOW_HEIGHT, values.sun.z));
+/// By day and in the twilight the sky above the clouds is the light that reaches them, so they turn
+/// gray where the sunset has left them. The glow of the sunset's side stays out: it would turn dark
+/// clouds red a second time. As night falls, the glow that remains lies along the horizon on the
+/// side of the moon. The clouds then take that glow, so they stand in the moon's light, where a
+/// single upward read would leave them black. The horizon read costs little beside the march.
+fn cloud_sky_light(zenith: vec3f) -> vec3f {
     let moon_across = normalize(vec3f(values.moon.x, MOON_GLOW_HEIGHT, values.moon.z));
-    let moon_side = sky_view(moon_across);
-    let sun_side = max(sky_view(sun_across) - moon_side, vec3f(0.0));
-    let low = 1.0 - smoothstep(DUSK_GLOW_FROM, DUSK_GLOW_TO, values.sun.y);
-    let sunset = low * smoothstep(SUN_GLOW_GONE, SUN_GLOW_FULL, values.sun.y);
-    return mat2x3f(
-        mix(zenith, zenith * GLOW_UP + moon_side * GLOW_ACROSS, low),
-        sun_side * (GLOW_ACROSS * sunset),
-    );
+    let night = 1.0 - smoothstep(NIGHT_GLOW_FROM, NIGHT_GLOW_TO, values.sun.y);
+    return mix(zenith, zenith * GLOW_UP + sky_view(moon_across) * GLOW_ACROSS, night);
 }
 
 /// The light of a light of `light` above the air, toward the unit direction `toward`, at a point
@@ -613,7 +599,7 @@ fn haze_over(d: vec3f, t: f32, camera_height: f32, cloud_height: f32) -> vec4f {
     let strength = values.layered_motion.z;
     let medium = medium_at(values.air, max((camera_height + cloud_height) * 0.5, 0.0));
     let through = exp(-medium.extinction * (t * strength));
-    let seen = dot(through, vec3f(0.2126, 0.7152, 0.0722));
+    let seen = dot(through, LUMINANCE);
     // The air between the camera and a cloud scatters the sky's light down onto it. Its color is
     // therefore the sky just above the horizon, not the sky in the view's own direction, which
     // looks at the dark ground when the view is turned down onto a sea of cloud.
@@ -624,9 +610,7 @@ fn haze_over(d: vec3f, t: f32, camera_height: f32, cloud_height: f32) -> vec4f {
 /// The light that a cloud scatters toward the camera at `t` kilometres along the view, where its
 /// extinction per kilometre is `extinction`, it sits `body_up` up its body, and it keeps `ao` of
 /// the open light: direct sunlight and moonlight, scattered once through the cloud and many times,
-/// and the sky's light above and below. `open` holds the sky's light as `cloud_sky_light` gives it.
-/// The glow of a sunset comes through the cloud from the sun's side, so the far side stays darker.
-/// A crease keeps less of each.
+/// and the sky's light above and below. A crease keeps less of both.
 fn cloud_light(
     d: vec3f,
     camera: vec3f,
@@ -642,29 +626,30 @@ fn cloud_light(
     moon: vec3f,
     sun_phase: f32,
     moon_phase: f32,
-    open: mat2x3f,
+    zenith: vec3f,
     under: vec3f,
 ) -> vec3f {
     let p = camera + d * t;
     let r = length(p);
     let up = p / r;
     let light_steps = select(LIGHT_STEPS, LIGHT_STEPS / 2u, t > 40.0);
-    let depth = depth_toward(p, sun, camera, footprint, light_steps);
     let sun_light = light_at(sun, values.sun.w, r, up);
     let moon_light = light_at(moon, values.moon.w, r, up);
+    // One march toward the light that lights the cloud more shades both: the sun is down before the
+    // moon's light counts, so the weaker one adds next to nothing.
+    let sunlit = dot(sun_light - moon_light, LUMINANCE) >= 0.0;
+    let depth = depth_toward(p, select(moon, sun, sunlit), camera, footprint, light_steps);
     // Light scattered once, through the cloud toward the light, and light scattered many times,
     // which the cloud lets through more readily and spreads evenly. Little of the light scattered
     // many times leaves the thin edge that faces the light.
     let once = exp(-depth);
     let powder = 1.0 - exp(-extinction * 0.06);
-    let deep = exp(-depth * 0.25);
-    let many = deep * powder * (MANY_SCATTERING / (4.0 * PI));
+    let many = exp(-depth * 0.25) * powder * (MANY_SCATTERING / (4.0 * PI));
     let sun_shade = mix(AO_SUN_FLOOR, 1.0, ao) * mix(1.0, crest * face, fade);
     let sky_shade = mix(AO_SKY_FLOOR, 1.0, ao) * mix(1.0, crest, fade);
     let direct =
-        (sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once)) * sun_shade;
-    let sky = (open[0] * mix(SKY_BASE, SKY_TOP, body_up) + open[1] * mix(GLOW_FAR_SIDE, SKY_TOP, deep)
-        + under * SKY_BELOW) * sky_shade;
+        (sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once + many)) * sun_shade;
+    let sky = (zenith * mix(SKY_BASE, SKY_TOP, body_up) + under * SKY_BELOW) * sky_shade;
     return direct + sky;
 }
 
@@ -776,13 +761,16 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     let sun = values.sun.xyz;
     let moon = values.moon.xyz;
     let sun_phase = cloud_phase(dot(d, sun));
-    let moon_phase = cloud_phase(dot(d, moon)) + MANY_SCATTERING / (4.0 * PI);
-    let open = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
+    let moon_phase = cloud_phase(dot(d, moon));
+    let zenith = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let under = sky_view(vec3f(0.0, -1.0, 0.0));
     // Where a body's density ramp starts and ends, from the cloud style.
     let band = edge_ramp(clamp(values.cloud_place.z, 0.0, 1.0));
     let edge_start = band.x;
     let edge_end = band.y;
+    // Toward a light the march goes on through a cloud that the light still shines through.
+    let toward = max(dot(d, sun), dot(d, moon)) > CLOUD_GLOW_NEAR;
+    let opaque = select(0.01, CLOUD_GLOW_ENDS, toward);
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
     var weighted = 0.0;
@@ -919,7 +907,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    open,
+                    zenith,
                     under,
                 );
                 if (surface_solid > 0.0) {
@@ -1017,7 +1005,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    open,
+                    zenith,
                     under,
                 );
                 cloud_slab(
@@ -1050,7 +1038,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    open,
+                    zenith,
                     under,
                 );
                 let alpha = SURFACE_ALPHA * surface_solid;
@@ -1096,7 +1084,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    open,
+                    zenith,
                     under,
                 );
                 cloud_slab(
@@ -1171,7 +1159,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    open,
+                    zenith,
                     under,
                 );
                 cloud_slab(
@@ -1219,7 +1207,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     moon,
                     sun_phase,
                     moon_phase,
-                    open,
+                    zenith,
                     under,
                 ),
                 &scattered,
@@ -1231,7 +1219,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         sigma0 = sigma1;
         smooth0 = smooth1;
         here = next;
-        if (transmittance < 0.01) {
+        if (transmittance < opaque) {
             break;
         }
     }
@@ -1259,7 +1247,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
     let seed = u32(values.layered.w) * 4u;
     let sun_phase = cloud_phase(dot(d, values.sun.xyz));
     let moon_phase = cloud_phase(dot(d, values.moon.xyz));
-    let open = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
+    let zenith = cloud_sky_light(sky_view(vec3f(0.0, 1.0, 0.0)));
     let many = MANY_SCATTERING / (4.0 * PI);
     var front = vec4f(0.0);
     var back = vec4f(0.0);
@@ -1286,7 +1274,7 @@ fn plane_layers(d: vec3f, pixel: f32, marched: f32, behind: ptr<function, vec4f>
         let even = select(0.6 / (4.0 * PI), many * shade, body);
         let lit = sun * (sun_phase * through + even)
             + moon * (moon_phase * through + even)
-            + (open[0] + open[1]) * select(SKY_TOP, mix(SKY_BASE, SKY_TOP, shade), body);
+            + zenith * select(SKY_TOP, mix(SKY_BASE, SKY_TOP, shade), body);
         let haze = haze_over(d, plane.x, height, (heights.x + heights.y) * 0.5);
         let color = vec4f(lit * haze.a + haze.rgb, 1.0) * opacity;
         if marched > 0.0 && plane.x < marched {
@@ -1329,6 +1317,32 @@ fn pixel_width(d: vec3f) -> f32 {
 }
 
 #ifndef SHADOW_MAP
+/// `clouds` as [`layered_clouds`] gives them toward the unit direction `d`, with the glow of the sun
+/// and the moon behind them. The glow stays with its light while the clouds drift, so the draw adds
+/// it, and the history holds the clouds alone. The clouds' own light already holds the wide light that
+/// one turn in a drop sends to the camera. The glow stays under the share of that light that the
+/// cloud lets through, so it is gone in a thick one.
+fn with_glow(clouds: vec4f, d: vec3f) -> vec4f {
+    let sun_cos = dot(d, values.sun.xyz);
+    let moon_cos = dot(d, values.moon.xyz);
+    if max(sun_cos, moon_cos) <= CLOUD_GLOW_NEAR {
+        return clouds;
+    }
+    let up = vec3f(0.0, 1.0, 0.0);
+    let r = values.air.ground.w + values.layered.z;
+    let left = 1.0 - clouds.a;
+    let once = -left * log(max(left, CLOUD_GLOW_ENDS));
+    let sun_wide = cloud_phase(sun_cos) * once;
+    let moon_wide = cloud_phase(moon_cos) * once;
+    let sun_glow =
+        min(cloud_glow(sun_cos, clouds.a, sun_wide, cloud_slant(d.y, values.sun.y)), sun_wide);
+    let moon_glow =
+        min(cloud_glow(moon_cos, clouds.a, moon_wide, cloud_slant(d.y, values.moon.y)), moon_wide);
+    let through = light_at(values.sun.xyz, values.sun.w, r, up) * sun_glow
+        + light_at(values.moon.xyz, values.moon.w, r, up) * moon_glow;
+    return vec4f(clouds.rgb + through, clouds.a);
+}
+
 /// The color that the draw blends over the sky at fragment position `position` for `clouds`, as
 /// `layered_clouds` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
@@ -1363,7 +1377,7 @@ fn fs(in: CloudOut) -> @location(0) vec4f {
     let direction = normalize(in.direction);
     let pixel = pixel_width(direction);
     let clouds = layered_clouds(direction, layered_steps(in.steps), pixel);
-    return blended(clouds, direction, in.clip.xy);
+    return blended(with_glow(clouds, direction), direction, in.clip.xy);
 }
 #endif
 
@@ -1373,25 +1387,28 @@ fn vs_accumulate(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f
 }
 
 #ifndef SHADOW_MAP
-/// The camera's cloud step: this frame's march at the pixel, blended into the history. The
-/// reference march reads the field's full detail.
+/// The camera's cloud step: this frame's march at the pixel, blended into the history. Clouds that
+/// come near a light march in every frame. The reference march reads the field's full detail.
 @fragment
 fn fs_accumulate(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let ray = cloud_ray(position.xy, frame.camera_position);
     let pixel = pixel_width(ray.center);
-    if !cloud_marches(vec2u(position.xy)) {
+    let nears = cloud_nears_light(ray.center, values.sun.xyz, values.moon.xyz);
+    let turn = cloud_marches(vec2u(position.xy));
+    if !turn && !nears {
         return cloud_kept(ray.center, position.xy);
     }
     let history = cloud_values();
     let detail = select(pixel, 0.0, history.blend.z >= 0.5);
     let clouds = layered_clouds(ray.direction, layered_steps(u32(values.view.w)), detail);
-    return cloud_accumulate(clouds, ray.center, position.xy);
+    return cloud_accumulate(clouds, ray.center, position.xy, turn, nears);
 }
 
 /// The camera's draw over the sky: the clouds that the cloud step left at the pixel.
 @fragment
 fn fs_composite(in: CloudOut) -> @location(0) vec4f {
-    return blended(cloud_stored(in.clip.xy), normalize(in.direction), in.clip.xy);
+    let direction = normalize(in.direction);
+    return blended(with_glow(cloud_stored(in.clip.xy), direction), direction, in.clip.xy);
 }
 #else
 /// The values of the map of the clouds' shadows, as the renderer's `cloud_shadow` module writes them.
@@ -1405,6 +1422,8 @@ struct CloudShadowMap {
     /// How far a sun ray runs along x and z for each unit it climbs, the length of its path, and the
     /// height, in kilometres, of the clouds that the sky draws without one.
     sun: vec4f,
+    /// How much of the light that the clouds scatter each layer leaves out, from 0 to 1.
+    scattered: vec4f,
 }
 
 /// The fewest steps through a layer's shadow, and the most, which the rays of a low sun take.
@@ -1490,13 +1509,13 @@ fn layer_shade(i: u32, ground: vec2f) -> f32 {
 /// scatters nearly all its light and most of it forward, so even a thick one passes a good part.
 /// This is the two-stream solution of Eddington for a cloud that takes no light. The narrow peak of
 /// the light scattered straight on counts as light that kept its way, so no cloud passes more than
-/// falls on it. Where the light of the scene's sky holds what its clouds scatter, only the light that
-/// kept its way is left here, because the other part comes from the whole sky and casts no shadow.
-fn cloud_passes(depth: f32) -> f32 {
+/// falls on it. Where the light of the scene's sky holds the share `scattered` of what its clouds
+/// scatter, that part is left out here, because it comes from the whole sky and casts no shadow.
+fn cloud_passes(depth: f32, scattered: f32) -> f32 {
     let height = 1.0 / shadow_map.sun.z;
     let beam = exp(-depth * TURNED_BACK * (2.0 - TURNED_BACK) * shadow_map.sun.z);
     let passed = 2.0 / 3.0 + height + (2.0 / 3.0 - height) * beam;
-    return mix(passed / (4.0 / 3.0 + TURNED_BACK * depth), beam, values.discs.y);
+    return mix(passed / (4.0 / 3.0 + TURNED_BACK * depth), beam, scattered);
 }
 
 /// Texels along each side of the map, and of the block in its first corner that holds the clouds'
@@ -1563,15 +1582,14 @@ fn layer_light(i: u32, position: vec2f) -> f32 {
         let ground = select(place, spread, mean);
         // Along each side, the weights of a texel's rays add up to half their count.
         let weight = select(1.0, near.x * near.y * 4.0 / (across * across), mean);
-        light += weight * cloud_passes(layer_shade(i, ground) * values.discs.x);
+        light += weight * cloud_passes(layer_shade(i, ground) * values.discs.x, shadow_map.scattered[i]);
     }
     return light;
 }
 
 /// The map of the clouds' shadows: the light that each layer lets through, in a channel of its own.
 /// The sky draws its clouds thinner than real ones, so the map's own copy of the sky's values holds
-/// a factor of their depth in the place of the first of the discs' values, and in that of the second how
-/// much of the light that they scatter the map leaves out.
+/// a factor of their depth in the place of the first of the discs' values.
 @fragment
 fn fs_shadow(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(

@@ -223,6 +223,36 @@ fn accumulates_rests_and_draws_a_change_at_once<B: FrameBuilder>(mut world: Worl
     holds(&mut world, &mut device, 8);
 }
 
+fn a_replaced_pipeline_starts_again<B: FrameBuilder>(mut world: World<B>) {
+    let mut device = device();
+    rest(&mut world, &mut device);
+    // The new version draws the same list, so nothing else tells the view that its picture changed.
+    world.pipelines_replaced = true;
+    step(&mut world, &mut device);
+    assert_eq!(
+        world.renderer.still().samples(),
+        0,
+        "the history starts again"
+    );
+    world.pipelines_replaced = false;
+    step(&mut world, &mut device);
+    let state = world.renderer.still();
+    assert_eq!(
+        (state.samples(), state.weight()),
+        (1, 1.0),
+        "the next frame replaces it"
+    );
+    rest(&mut world, &mut device);
+    holds(&mut world, &mut device, 8);
+}
+
+#[test]
+fn a_still_view_starts_again_when_a_new_version_of_a_pipeline_takes_over() {
+    let (webgpu, webgl2) = worlds(Antialias::Msaa);
+    a_replaced_pipeline_starts_again(webgpu);
+    a_replaced_pipeline_starts_again(webgl2);
+}
+
 #[test]
 fn a_still_view_accumulates_rests_and_draws_a_change_at_once() {
     let (webgpu, webgl2) = worlds(Antialias::Msaa);
