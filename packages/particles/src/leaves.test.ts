@@ -185,30 +185,44 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 			used.add(thing);
 			return thing;
 		};
-		let batches = 0;
+		const batches: { positions: Float32Array; scales: Float32Array; range: number }[] = [];
+		const handlers = new Set<() => void>();
+		const quality = {
+			preset: 'high',
+			settings: {},
+			onChange(handler: () => void) {
+				handlers.add(handler);
+				return () => handlers.delete(handler);
+			},
+		};
 		const ctx = {
 			time: { now: 0 },
-			quality: { preset: 'high', settings: {}, onChange: () => () => {} },
+			quality,
 			engine: { capabilities: { tier: 'webgpu' } },
 			page: { post() {}, on() {} },
 			geometry: { fromArrays: () => make({ setLevels() {} }) },
 			materials: { unlit: () => make(), standard: () => make() },
 			scene: {
 				createInstances(_mesh: object, rows: number, { colors }: { colors?: boolean }) {
-					if (++batches > most) throw new Error('no room for a batch');
-					return make({
+					if (batches.length >= most) throw new Error('no room for a batch');
+					const batch = {
+						range: 0,
 						positions: new Float32Array(rows * 3),
 						rotations: new Float32Array(rows * 4),
 						scales: new Float32Array(rows * 3),
 						colors: colors ? new Float32Array(rows * 4) : undefined,
 						setActiveCount() {},
-						setDrawRange() {},
+						setDrawRange(_near: number, far: number) {
+							batch.range = far;
+						},
 						markDirty() {},
-					});
+					};
+					batches.push(batch);
+					return Object.assign(batch, make());
 				},
 			},
 		} as unknown as SketchContext;
-		return { ctx, used };
+		return { ctx, used, batches, handlers, quality };
 	};
 	const show = (ctx: SketchContext, own: { destroy(): void }[] = []) => {
 		const block = start();
@@ -229,6 +243,32 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 		expect(used.size).toBe(0);
 		// Another sketch of the thread registers the leaves' distances again.
 		show(sketch().ctx).destroy();
+	});
+
+	it('keeps every place without a leaf out of reach of the views, from the first frame', () => {
+		const { ctx, batches } = sketch();
+		show(ctx).destroy();
+		expect(batches.length).toBe(4);
+		for (const { positions, scales } of batches) {
+			const empty = [...positions.keys()].filter((k) => k % 3 === 1 && scales[k - 1] === 0);
+			const far = empty.filter((k) => (positions[k] as number) < -10_000);
+			// A leaf that settles has its place at rest ready, at size zero.
+			expect([far.length > 0, empty.length - far.length < 20]).toEqual([true, true]);
+		}
+	});
+
+	it('follows the preset after a scene swap that left the old leaves in place', () => {
+		const { ctx, batches, handlers, quality } = sketch();
+		show(ctx);
+		// A swap drops the handlers of the old scene, and the context stays.
+		handlers.clear();
+		const leaves = show(ctx);
+		const far = batches[4]?.range as number;
+		quality.preset = 'low';
+		for (const handler of handlers) handler();
+		leaves.update();
+		expect(batches[4]?.range).toBeLessThan(far);
+		leaves.destroy();
 	});
 
 	it('lists what it made when a batch fails, so that nothing stays in the scene', () => {

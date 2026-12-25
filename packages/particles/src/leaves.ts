@@ -215,8 +215,8 @@ const PRESET_SHADOWS = [4, 5, 7, 10] as const;
 const PRESET_RESTING_SHADOWS = [2, 2.5, 3, 4] as const;
 /** The distances of the preset in use, which all leaves of a sketch share. */
 interface Distances {
-	readonly host: FeatureHost;
-	readonly feature: FeatureHandle;
+	host: FeatureHost;
+	feature: FeatureHandle;
 	/** The sets of leaves that read them. */
 	sets: number;
 }
@@ -454,33 +454,35 @@ export function writeLeafAir(block: Float32Array, wind: LeafWind | undefined): v
 	copy(air.sent, 0, block, SENT, 4);
 }
 
-/** The distances for one more set of leaves. The first set of a sketch registers them. */
+/**
+ * The distances for one more set of leaves. Each set registers them afresh for all: a scene swap
+ * keeps the sketch's quality but drops the handlers on it, so an older registration may be deaf.
+ */
 function takeDistances(ctx: SketchContext): Distances {
-	let shared = DISTANCES.get(ctx.quality);
-	if (!shared) {
-		const host = new FeatureHost({
-			quality: ctx.quality,
-			tier: ctx.engine.capabilities.tier,
-			page: ctx.page,
-			namespace: NAMESPACE,
-		});
-		const feature = host.add(
-			defineFeature({
-				name: 'leaves',
-				settings: {
-					drawDistance: { presets: PRESET_DISTANCE, values: { min: 1, max: 10_000 } },
-					shadowDistance: { presets: PRESET_SHADOWS, values: { min: 0, max: 10_000 } },
-					restingShadowDistance: {
-						presets: PRESET_RESTING_SHADOWS,
-						values: { min: 0, max: 10_000 },
-					},
+	const known = DISTANCES.get(ctx.quality);
+	known?.host.destroy();
+	const host = new FeatureHost({
+		quality: ctx.quality,
+		tier: ctx.engine.capabilities.tier,
+		page: ctx.page,
+		namespace: NAMESPACE,
+	});
+	const feature = host.add(
+		defineFeature({
+			name: 'leaves',
+			settings: {
+				drawDistance: { presets: PRESET_DISTANCE, values: { min: 1, max: 10_000 } },
+				shadowDistance: { presets: PRESET_SHADOWS, values: { min: 0, max: 10_000 } },
+				restingShadowDistance: {
+					presets: PRESET_RESTING_SHADOWS,
+					values: { min: 0, max: 10_000 },
 				},
-			}),
-		);
-		shared = { host, feature, sets: 0 };
-		DISTANCES.set(ctx.quality, shared);
-	}
+			},
+		}),
+	);
+	const shared = Object.assign(known ?? { sets: 0 }, { host, feature });
 	shared.sets++;
+	DISTANCES.set(ctx.quality, shared);
 	return shared;
 }
 
@@ -633,6 +635,8 @@ export function showLeaves(
 		return all;
 	};
 	const resting = batches(count, false);
+	// The module lists only the rows that change, so the others need their first place here.
+	for (const batch of resting) batch.positions.set(places.resting);
 	const loose = batches(moving, true);
 
 	const shared = takeDistances(ctx);
