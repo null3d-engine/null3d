@@ -108,6 +108,7 @@ import {
 	bloom,
 	dryFlower,
 	dryTuft,
+	FLOWER_ERROR,
 	type FloorSpot,
 	fieldStone,
 	GRIT_ERROR,
@@ -721,10 +722,10 @@ function needleBeds(): FloorSpot[] {
 }
 
 /** The share of the light that shines through a blade of straw and a petal. */
-const THIN_LEAF = 0.45;
+const THIN_LEAF = 0.4;
 /** The colors that dry straw and a poppy's petals give the light that shines through them. */
-const STRAW_GLOW = '#c49a4a';
-const POPPY_GLOW = '#c81a08';
+const STRAW_GLOW = '#bfa46c';
+const POPPY_GLOW = '#b8301a';
 
 /** Stands a batch of the floor's spots, at the preset's share and draw reach, with plainer levels. */
 function standFloor(
@@ -1463,16 +1464,22 @@ export async function createTrees(
 			],
 		);
 	standFloor(ctx, dryFlower(), town.flowers.map(footed), share, reach, false);
-	for (const kind of ['poppy', 'chamomile', 'mallow'] as const)
+	// The sun shines red through a poppy's petals and not through its stalk, so each has its own batch.
+	for (const [kind, part, glow] of [
+		['poppy', 'petals', POPPY_GLOW],
+		['poppy', 'stalks'],
+		['chamomile'],
+		['mallow'],
+	] as const)
 		standFloor(
 			ctx,
-			bloom(kind),
+			bloom(kind, part),
 			town.blooms[kind].map(footed),
 			1,
 			reach,
 			false,
-			[],
-			kind === 'poppy' ? POPPY_GLOW : undefined,
+			part ? [{ mesh: bloom(kind, part, true), error: FLOWER_ERROR }] : [],
+			glow,
 		);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();

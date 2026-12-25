@@ -186,8 +186,11 @@ const RUBBLE_DEEP: f32 = 0.05;
 const RUBBLE_MEAN: vec3f = vec3f(0.376, 0.243, 0.136);
 /// The fresh lime where the plaster broke.
 const PLASTER_BREAK: vec3f = vec3f(0.62, 0.58, 0.5);
-/// The pale dust that lies on a road's edge.
+/// The dust that lies on a road's edge, beside soil and beside the town's pale sand.
 const ROAD_DUST: vec3f = vec3f(0.23, 0.195, 0.145);
+const ROAD_SAND: vec3f = vec3f(0.4, 0.335, 0.235);
+/// The size of the gravel along an asphalt's edge, in meters.
+const ROAD_GRAVEL: f32 = 0.02;
 /// The warm limestone that the bare rubble is made of.
 const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
 
@@ -299,6 +302,31 @@ fn gravelStone(p: vec2f, cover: f32) -> vec4f {
         }
     }
     return found;
+}
+
+/// The stones at a place as gravelStone gives them, with a few larger ones on the small ones.
+fn strewn(ground: vec2f, size: f32, cover: f32, large: f32) -> vec4f {
+    let big = gravelStone(ground.yx / (size * 2.3) + 7.0, large);
+    if (big.w < 1.0) {
+        return vec4f(big.y, big.x, big.zw);
+    }
+    return gravelStone(ground / size, cover);
+}
+
+/// How far a place lies from a crumb's middle, as a share of its size: broken faces cut its round
+/// outline, and most crumbs are smaller than their cell lets them be.
+fn crumb(stone: vec4f) -> f32 {
+    let turn = 6.283 * fract(stone.z * 5.17);
+    let a = vec2f(cos(turn), sin(turn));
+    let b = vec2f(a.x * -0.31 - a.y * 0.95, a.y * -0.31 + a.x * 0.95);
+    let faces = max(max(dot(stone.xy, a), dot(stone.xy, b)), dot(stone.xy, -0.75 * (a + b)));
+    let small = fract(stone.z * 23.3);
+    return max(stone.w, 1.45 * faces) * (1.0 + 1.9 * small * small);
+}
+
+/// A stone's own color, as a share of its bed's.
+fn pebble(stone: vec4f) -> vec3f {
+    return mix(0.72, 1.5, stone.z) * mix(vec3f(1.06, 1.0, 0.9), vec3f(0.95, 1.0, 1.06), fract(stone.z * 7.31));
 }
 
 /// The roughness and the occlusion of a layer, from what its third map gives. The rubble's holds the
@@ -437,33 +465,45 @@ fn surface(input: SurfaceInput) -> Surface {
         let inside = input.uv.x - (bite - 0.12) * material.crumble;
         let grain = 0.6 * value2(ground * 31.0) + 0.4 * value2(ground * 83.0);
         s.alpha = clamp(0.5 + (inside - material.loose * (grain - 0.25)) * 28.0, 0.0, 1.0);
-        let grit = (1.0 - smoothstep(0.0, 1.1, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
+        let pixel = sqrt(length(dp1) * length(dp2));
         if (!is(DUST_FREE)) {
             // Tires leave their rubber in two bands of each lane, which wander a little and wear off in places.
             let lane = input.uv.x + 0.3 * (value2(ground * 0.3) - 0.5);
             let worn = exp(-pow((lane - 0.8) / 0.3, 2.0)) + exp(-pow((lane - 2.25) / 0.3, 2.0));
             color *= 1.0 - 0.36 * worn * (0.4 + 0.6 * value2(ground * 0.8 + 13.0));
-            color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.85 * grit);
+            // Wheels and wind carry the shoulder's sand over the edge. It lies thick at the edge itself
+            // and thins out in drifts, first from the tops of the asphalt's stones.
+            let sand = mix(ROAD_DUST, ROAD_SAND, input.uv.y) * (0.78 + 0.44 * grain);
+            let blown = 1.0 - inside / (0.3 + 0.9 * value2(ground * 0.6 + 31.0) + 0.4 * value2(ground * 2.7));
+            let shown = 0.35 * (grain - 0.5) - 0.3 * (dot(share, vec3f(0.333)) - 1.0);
+            let lain = smoothstep(0.25, 0.75, blown + shown);
+            color = mix(color, sand, 0.92 * lain);
+            bent *= 1.0 - 0.6 * lain;
+            occlusion = mix(occlusion, 1.0, 0.6 * lain);
+            // Crumbs of the asphalt and small stones lie on both sides of the edge, thickest along it.
+            let near = 1.0 - smoothstep(0.2, 0.7, pixel / ROAD_GRAVEL);
+            let along = (1.0 - smoothstep(0.0, select(0.7, 0.2, inside < 0.0), abs(inside))) * smoothstep(0.35, 0.8, 0.6 * value2(ground * 1.3 + 57.0) + 0.4 * value2(ground * 6.1));
+            if (near * along > 0.0) {
+                let stone = strewn(ground, ROAD_GRAVEL, 0.8 * along, 0.2 * along);
+                let lies = near * (1.0 - smoothstep(0.88, 1.0, crumb(stone)));
+                // One stone in three is a crumb of the asphalt itself.
+                let kind = select(sand, tone, fract(stone.z * 13.7) < 0.33);
+                color = mix(color, kind * pebble(stone), lies);
+                bent = mix(bent, vec2f(stone.x, -stone.y) * 0.55, lies);
+                s.alpha = max(s.alpha, lies);
+            }
         }
         if (material.stones > 0.0) {
             // The gravel thins out over its edge: the bed ends first, in a ragged line, and past it
             // fewer and fewer single stones lie in the grass.
             let cover = clamp(inside / max(material.loose, 0.01) + 0.1, 0.0, 1.0);
             let bed = smoothstep(0.5, 0.62, cover + 0.3 * (grain - 0.5));
-            let pixel = sqrt(length(dp1) * length(dp2));
             let near = 1.0 - smoothstep(0.2, 0.7, pixel / material.stones);
             if (near > 0.0) {
-                // Larger stones lie here and there on the small ones.
-                var stone = gravelStone(ground / material.stones, cover);
-                let large = gravelStone(ground.yx / (material.stones * 2.3) + 7.0, 0.2 * cover);
-                if (large.w < 1.0) {
-                    stone = vec4f(large.y, large.x, large.zw);
-                }
+                let stone = strewn(ground, material.stones, cover, 0.2 * cover);
                 let lies = 1.0 - smoothstep(0.88, 1.0, stone.w);
-                let hue = fract(stone.z * 7.31);
-                let pebble = mix(0.72, 1.5, stone.z) * mix(vec3f(1.06, 1.0, 0.9), vec3f(0.95, 1.0, 1.06), hue);
                 // The soil between the stones is darker, and less of the sky reaches it.
-                color *= mix(vec3f(1.0), mix(vec3f(0.5, 0.47, 0.42), pebble, lies), near);
+                color *= mix(vec3f(1.0), mix(vec3f(0.5, 0.47, 0.42), pebble(stone), lies), near);
                 occlusion *= mix(1.0, mix(0.55, 1.0, lies), near);
                 bent = mix(bent, vec2f(stone.x, -stone.y) * 0.55 * lies, near * lies);
                 s.alpha = mix(s.alpha, max(bed, lies), near);
