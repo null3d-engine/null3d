@@ -931,6 +931,8 @@ export class SketchRunner {
 	private gpuEpoch = 0;
 	/** True while the page lets a still view accumulate its frames, as the frame loop last read it. */
 	private stillEnabled = true;
+	/** The pipelines that new versions had replaced when the frame loop last read their count. */
+	private replacedPipelines = 0;
 	/** True once the core draws the clouds with the reference march that the page asked for. */
 	private cloudReference = false;
 	/** True once the development probe of the two-step pass asked the core for its answers. */
@@ -4083,6 +4085,11 @@ export class SketchRunner {
 		if (stillEnabled !== this.stillEnabled) {
 			this.stillEnabled = stillEnabled;
 			glue.setStillEnabled(stillEnabled);
+		}
+		const replaced = Atomics.load(slots, Slot.PipelinesReplaced);
+		if (replaced !== this.replacedPipelines) {
+			this.replacedPipelines = replaced;
+			glue.pipelinesReplaced();
 		}
 		if (DEV && !this.cloudReference && Atomics.load(slots, Slot.CloudReference) !== 0) {
 			this.cloudReference = true;

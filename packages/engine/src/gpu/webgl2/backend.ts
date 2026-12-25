@@ -671,6 +671,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * shader. Without background compiles, those whose compile has not started wait here for a step.
 	 */
 	private readonly swapping = new Map<string, Replacement>();
+	/** The programs whose new version has taken over from the old one. */
+	replaced = 0;
 	/**
 	 * How many replays drew a frame. A program that a replay sets keeps its number, so the queue
 	 * knows which programs the newest frame drew with (`Program.setIn`).
@@ -1111,6 +1113,14 @@ export class WebGL2Backend implements ViewHolder {
 		);
 	}
 
+	/**
+	 * True while a program that the newest frame drew with waits for a new version, as `building`
+	 * last found it. A capture waits for these, so it shows what the frames are about to show.
+	 */
+	get replacing(): boolean {
+		return this.swapsDrawn();
+	}
+
 	/** True when the newest frame drew with a program that another takes the place of. */
 	private swapsDrawn(): boolean {
 		for (const key of this.swapsToBuild.keys()) if (this.drew(key)) return true;
@@ -1218,7 +1228,9 @@ export class WebGL2Backend implements ViewHolder {
 	/**
 	 * In steps, takes the next program to compile: one that a prepared frame lacks, then one that
 	 * takes the place of a program that the newest frame drew with, then those that no frame draws
-	 * with, new ones before replacements.
+	 * with, new ones before replacements. An object that shows before its turn compiles the version
+	 * that it asked for, and its replacement after that: the frame that lacks it cannot wait for a
+	 * replacement whose build of the shader may still load.
 	 */
 	private nextQueued(): Program | undefined {
 		return (
@@ -1408,6 +1420,7 @@ export class WebGL2Backend implements ViewHolder {
 				continue;
 			}
 			this.programs.set(key, program);
+			this.replaced++;
 			this.pipelines.forEach((pipeline, id) => {
 				if (pipeline?.program === old) this.pipelines[id] = { ...pipeline, program };
 			});

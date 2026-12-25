@@ -322,6 +322,10 @@ pub struct FrameInput<'a> {
     /// The newest frame that the thread that draws drew with every pipeline built, or 0 before
     /// any.
     pub pipelines_built: u32,
+    /// True when a new version of a pipeline has taken over from the old one since the last frame
+    /// recorded, as a lit one does when the soft edges of the sun's shadow arrive. The list stays
+    /// the same, and what it draws changes, so a still view starts its accumulation again.
+    pub pipelines_replaced: bool,
     /// True when the thread that draws runs the frame's draws. A frame that loads only runs its
     /// creations, uploads, copies and texture generators but no draw, dispatch or render bundle,
     /// so work that a builder records once and then counts as done waits for a frame that draws,
@@ -345,13 +349,15 @@ impl FrameInput<'_> {
 /// path through the scene's structure and no instance batch row. An object that a dynamic update
 /// recomputed but that holds its pose did not change. The still-camera accumulation then
 /// compares the list and the arena to decide whether the frame changed at all (see
-/// [`crate::still`]). `enabled` is false where the page turns the accumulation off, such as in hold
+/// [`crate::still`]). A new version of a pipeline draws another picture from the same list, so it
+/// counts as a change too. `enabled` is false where the page turns the accumulation off, such as in hold
 /// mode and the image tests. A frame that loads only never settles, as it blends nothing into the
 /// history that it would count.
 pub(crate) fn settled(input: &FrameInput<'_>, enabled: bool) -> bool {
     enabled
         && input.draws
         && !input.structure_changed
+        && !input.pipelines_replaced
         && !input.scene.rows_changed().any()
         && !input.batches.changed()
 }

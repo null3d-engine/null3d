@@ -313,6 +313,8 @@ export class WebGPUBackend {
 	 * of the soft edges arrived, by pipeline id. The code's arrival builds them again.
 	 */
 	private readonly hardEdged = new Map<number, Uint32Array>();
+	/** The pipelines whose new version has taken over from the old one. */
+	replaced = 0;
 	/**
 	 * True while the frames wait for builds, as from the start or in a hold, so that no frame skips
 	 * a draw: a prepared list's later pipelines then start to build before it draws, and the frame
@@ -1478,6 +1480,7 @@ export class WebGPUBackend {
 			.then((pipeline) => {
 				if (!wanted()) return;
 				this.renderPipelines[id] = pipeline;
+				this.replaced++;
 				if (soft) this.hardEdged.delete(id);
 				if (!DEV) return;
 				this.edited.delete(id);

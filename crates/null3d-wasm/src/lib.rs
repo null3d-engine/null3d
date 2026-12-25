@@ -250,6 +250,8 @@ struct Engine {
     /// The register's figures as the page reads them: each area's reserved, used and peak bytes.
     memory_values: Box<[f64]>,
     structure_changed: bool,
+    /// True when a new version of a pipeline took over since the last recorded frame.
+    pipelines_replaced: bool,
     /// True when the last recorded frame rebuilt its draw tables.
     rebuilt: bool,
     /// The words that TypeScript writes a mesh's arrays into, for `createMeshFromArrays`.
@@ -429,6 +431,7 @@ impl Engine {
             shadow_lights: self.lights.shadows(),
             light_table: Some(&self.lights),
             pipelines_built,
+            pipelines_replaced: self.pipelines_replaced,
             draws,
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
@@ -850,6 +853,7 @@ pub fn init_engine(
             }))
         },
         structure_changed: true,
+        pipelines_replaced: false,
         rebuilt: false,
         world_matrix: [0.0; 12],
         staging: Vec::new(),
@@ -1466,6 +1470,7 @@ fn record_whole_frame(
         match recorded {
             Ok(rebuilt) => {
                 e.structure_changed = false;
+                e.pipelines_replaced = false;
                 e.rebuilt = rebuilt;
                 0
             }
@@ -1538,6 +1543,16 @@ pub fn draw_tables_rebuilt() -> bool {
 pub fn set_still_enabled(enabled: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_still_enabled(enabled);
+        0
+    });
+}
+
+/// Says that a new version of a pipeline has taken over from the old one on the thread that draws.
+/// The next recorded frame then starts the accumulation of a still view again.
+#[wasm_bindgen(js_name = pipelinesReplaced)]
+pub fn pipelines_replaced() {
+    with_engine(|e| {
+        e.pipelines_replaced = true;
         0
     });
 }

@@ -902,6 +902,7 @@ describe('WebGL2Backend', () => {
 		const { backend, frame, arrive, end } = await steppedSurfaces(drawn, hidden);
 		try {
 			expect(frame()).toMatchObject({ compiled: [], building: false, drawCalls: drawn });
+			expect([backend.replaced, backend.replacing]).toEqual([0, false]);
 			arrive();
 			const order: string[] = [];
 			for (let k = 0; k < 40; k++) {
@@ -910,12 +911,15 @@ describe('WebGL2Backend', () => {
 				expect(holding).toBe(false);
 				expect([drawCalls, skippedDraws]).toEqual([drawn, 0]);
 				order.push(...compiled);
+				// A capture waits while a program that the frames draw with has a new version to come.
+				expect(backend.replacing).toBe(backend.replaced < drawn);
 				if (!building) break;
 			}
 			const soft = (from: number, to: number) =>
 				Array.from({ length: to - from }, (_, k) => `soft ${from + k};`);
 			expect(order.slice(0, drawn).sort()).toEqual(soft(hidden, hidden + drawn).sort());
 			expect(order.slice(drawn).sort()).toEqual(soft(0, hidden).sort());
+			expect(backend.replaced).toBe(drawn + hidden);
 			expect(backend.building).toBe(false);
 			expect(backend.pendingBuilds).toBe(0);
 			// Every pipeline draws with its new program.
