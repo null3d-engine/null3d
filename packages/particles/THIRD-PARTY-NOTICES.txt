@@ -8,7 +8,7 @@ the page, after the engine's own notices. Keep that file with the build when you
 show its text in your game's credits.
 
 ==============================================================================
-The Rust standard library in the particles module (dist/particles.wasm)
+The Rust standard library in the particles modules (dist/particles.wasm and dist/leaves.wasm)
 ==============================================================================
 
 The particles module is compiled from Rust with its standard library, which is offered under

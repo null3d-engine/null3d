@@ -303,6 +303,30 @@ describe('the field that a reader samples', () => {
 		wind.destroy();
 	});
 
+	test('a preset that turns the grid on makes its pass as the frame ends, with no update', async () => {
+		// Frames before play and the frames that build a heavier preset's shaders run no update.
+		const passes = { count: 0 };
+		const ctx = context('webgpu', true, passes);
+		const quality = ctx.quality as unknown as { preset: string; onChange: unknown };
+		const handlers: (() => void)[] = [];
+		quality.preset = 'low';
+		quality.onChange = (handler: () => void) => {
+			handlers.push(handler);
+			return () => {};
+		};
+		const wind = createWind(ctx, { camera, box: 96 });
+		try {
+			expect(passes.count).toBe(0);
+			quality.preset = 'medium';
+			for (const handler of handlers) handler();
+			await Promise.resolve();
+			expect(passes.count).toBe(1);
+			expect(wind.field.size).toBe(96);
+		} finally {
+			wind.destroy();
+		}
+	});
+
 	test('a device that holds the field takes its box, and each reader reads the settings', () => {
 		const passes = { count: 0 };
 		const wind = createWind(context('webgpu', true, passes), { camera, box: 96, grid: 8 });

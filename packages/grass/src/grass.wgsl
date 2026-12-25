@@ -503,21 +503,26 @@ fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     // The tuft's matrix holds its clump's height, which says how well the clump grows. A tall clump
     // is a deep green, and a short one is pale and dries toward its tips. Each tuft differs a
-    // little from its clump.
+    // little from its clump. A lawn's blades carry a mark, and keep the green of their material.
+    let mown = saturate(input.uv1.y);
     let height = length(object.worldMatrix[1].xyz) / length(object.worldMatrix[0].xyz);
     let poor = saturate((CLUMP_TALL - height) / (CLUMP_TALL - CLUMP_SHORT));
-    let tint = mix(poor, tuft_hash(object.position), 0.35);
+    let own = tuft_hash(object.position);
+    let tint = mix(poor, own, 0.35);
     // A smoothed outline reads past the blade's edges and its tip, so both places stop there.
     let across = saturate(input.uv.x);
     let up = saturate(input.uv.y);
     let dry = smoothstep(0.55, 1.0, tint) * up;
-    s.baseColor *= mix(mix(vec3f(0.62, 0.78, 0.6), vec3f(1.3, 1.18, 0.95), tint), vec3f(1.7, 1.3, 0.45), dry);
-    let dry_root = 0.8 * (1.0 - smoothstep(0.0, 0.3, up));
-    // The roots of a tuft and its dead blades are straw.
+    let wild = mix(mix(vec3f(0.62, 0.78, 0.6), vec3f(1.3, 1.18, 0.95), tint), vec3f(1.7, 1.3, 0.45), dry);
+    s.baseColor *= mix(wild, vec3f(0.9 + 0.2 * own), mown);
+    let dry_root = 0.8 * (1.0 - smoothstep(0.0, 0.3, up)) * (1.0 - mown);
+    // The roots of a wild tuft and its dead blades are straw.
     let brightness = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
     s.baseColor = mix(s.baseColor, STRAW * brightness, max(input.uv1.x, dry_root));
-    // A blade runs from a dark root, where its neighbors shade it, to a lighter and warmer tip.
-    s.baseColor *= (0.18 + 0.82 * up) * vec3f(0.9 + 0.25 * up, 1.0, 0.85 - 0.2 * up);
+    // A blade runs from a dark root, where its neighbors shade it, to a lighter tip, which is also
+    // warmer in wild grass.
+    let warm = vec3f(0.9 + 0.25 * up, 1.0, 0.85 - 0.2 * up);
+    s.baseColor *= (0.18 + 0.82 * up) * mix(warm, vec3f(1.0), mown);
     // Both faces light as the upper face, since the blades' normals lean up.
     let face = select(input.normal, -input.normal, input.normal.y < 0.0);
     // A blade folds along its middle, and fine ribs run along it. Both tilt the light toward one

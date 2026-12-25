@@ -308,13 +308,18 @@ export async function startDemo({
 			canvas,
 			sketch: demo.sketch,
 			largeWorld: demo.largeWorld,
+			leaveOut: demo.leaveOut,
 			hdr: demo.hdr,
 			momentTransparency: demo.momentTransparency,
+			targetFps: demo.targetFps,
 			transparent: behind,
 			// A demo whose page takes the input itself keeps the engine from listening.
 			...(demo.pagePart ? { input: false } : {}),
 			preset,
 			antialias,
+			// The examples page shows every demo at one address, so each demo keeps its calibration and
+			// its visitor's pick under its own name.
+			storageKey: `null3d-demo:${demo.name}`,
 			...settings,
 			// Collapsed, the overlay stays small until clicked.
 			stats: stats && { collapsed: true },
@@ -404,12 +409,7 @@ export async function startDemo({
 	);
 	void engine.firstFrame.then(
 		() => {
-			if (
-				shown ||
-				failedStart ||
-				new URLSearchParams(location.search).get('preset-check') === 'first-run'
-			)
-				return;
+			if (shown || failedStart || running.mode.calibrates) return;
 			endWarning = warnUnsettled();
 			signal?.addEventListener('abort', endWarning);
 		},

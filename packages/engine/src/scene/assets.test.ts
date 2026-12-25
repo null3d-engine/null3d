@@ -1607,7 +1607,9 @@ describe('baked light files', () => {
 	});
 
 	test('a 4096 x 4096 8-bit light map with a scale and a direction takes 80 MiB', async () => {
-		const side = 4096;
+		// A load takes the bytes that the memory sum gives at its size, so a small map shows the sum
+		// true without the decode and checks of 16 million texels, which take seconds under load.
+		const side = 64;
 		const level = side / 2;
 		serve({
 			'https://game.example/light/large.json': `{
@@ -1629,21 +1631,22 @@ describe('baked light files', () => {
 		});
 		const { textures } = stubbedTextures(side);
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/large.json');
-		const mib = 1024 * 1024;
-		// Four bytes a texel at 4096 x 4096 and at 2048 x 2048: 64 MiB and 16 MiB.
-		expect([map.texture.format, map.texture.colorSpace]).toEqual(['rgba8unorm', 'srgb']);
-		expect(map.texture.bytes / mib).toBe(80);
-		expect(map.texture.decodedBytes / mib).toBe(80);
-		expect(
+		const sum = (width: number) =>
 			lightMapMemory({
-				width: side,
-				height: side,
+				width,
+				height: width,
 				encoding: 'rgb8',
 				direction: true,
-				directionWidth: level,
-				directionHeight: level,
-			}).gpuBytes,
-		).toBe(map.texture.bytes);
+				directionWidth: width / 2,
+				directionHeight: width / 2,
+			}).gpuBytes;
+		// Four bytes a texel at full size and at half size.
+		expect([map.texture.format, map.texture.colorSpace]).toEqual(['rgba8unorm', 'srgb']);
+		expect(map.texture.bytes).toBe(side * side * 5);
+		expect(map.texture.decodedBytes).toBe(map.texture.bytes);
+		expect(sum(side)).toBe(map.texture.bytes);
+		// At 4096 x 4096 and 2048 x 2048: 64 MiB and 16 MiB.
+		expect(sum(4096) / (1024 * 1024)).toBe(80);
 		expect(map.texture.bakeScale).toBe(0.261);
 		expect(map.directionTexture).toBe(map.texture);
 	});

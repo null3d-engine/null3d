@@ -22,7 +22,7 @@ Some null3D packages ship code from other projects, as the original file or as a
 | `@null3d/cloth` | The Rust standard library in its solver, beside its own code | MIT | `dist/cloth.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/grass` | None, its own code | None | `lib/index.js` | None |
 | `@null3d/impostors` | None, its own code | None | `lib/index.js` | None |
-| `@null3d/particles` | The Rust standard library in its module, beside its own code | MIT | `dist/particles.wasm` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/particles` | The Rust standard library in its modules, beside its own code | MIT | `dist/particles.wasm`, `dist/leaves.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/sound` | The Rust core library and libm 0.2.16 in its mixer, beside its own code | MIT | `dist/sound.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/splats` | The Rust core library and libm 0.2.16 in its selection, beside its own code, which reads Niantic's published SPZ format | MIT | `dist/splats.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/terrain` | The Rust core library and libm 0.2.16 in its builder, beside its own code | MIT | `dist/terrain.wasm` | `THIRD-PARTY-NOTICES.txt` |

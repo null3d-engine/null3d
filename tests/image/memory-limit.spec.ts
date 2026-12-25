@@ -58,13 +58,13 @@ for (const [name, extra] of [
 // Hold mode stops at a frame's first error, so a live engine shows the frames after a stop. A check
 // after each free reads that the frame which stopped took the reserve back. The engine reports a
 // stop once until the frames recover, so a stop heard after the second fill shows that a stop after
-// a recovery reaches the page.
+// a recovery reaches the page. The address fixes the preset, so no calibration changes it.
 test('a live engine draws again once the page frees memory, and reports each stop', async ({
 	page,
 }) => {
 	test.setTimeout(FILL_TIME + 30_000);
 	const sketch = encodeURIComponent('/tests/pages/sketches/memory-recovery-sketch.ts');
-	await page.goto(`/tests/pages/memory-recovery.html?sketch=${sketch}`);
+	await page.goto(`/tests/pages/memory-recovery.html?sketch=${sketch}&preset=high`);
 	const result = await pageResult<{ error?: string; heard?: string[] }>(page, FILL_TIME);
 	expect(result.error).toBeUndefined();
 	// A stop can reach the page twice while the text of the error's fix loads, so repeats count once.
@@ -162,44 +162,33 @@ interface TextureStallResult {
 	total?: number;
 	framesAtReject?: number;
 	framesAtEnd?: number;
-	/** True when the preset check still ran at the stall. */
-	checking?: boolean;
-	/** How long after the stall the scene-built and settled signals and the check ended. */
-	after?: Record<'built' | 'settled' | 'checked', { ms: number; resolved: boolean }>;
-	/** True when the check found a result. */
-	measured?: boolean;
+	/** How long after the stall the scene-built and settled signals ended. */
+	after?: Record<'built' | 'settled', { ms: number; resolved: boolean }>;
 }
 
-/**
- * How long after a failure the page's signals may end: a few frames on a loaded machine, and far
- * less than the preset check waits for a scene to settle.
- */
+/** How long after a failure the page's signals may end: a few frames on a loaded machine. */
 const SIGNAL_MS = 5000;
 
 // A texture that waits to upload while every frame fails for memory never reaches the GPU, so a
 // page that waits for its textures would wait for ever. After the stall the engine keeps running,
-// and a page that frees memory sees the uploads finish. The stall comes while the preset check
-// waits for the scene to settle, which it never does now: the check ends with no result, and no
-// signal waits for it.
+// and a page that frees memory sees the uploads finish. The preset is fixed, so the sketch fills the
+// heap while its textures still wait: a calibration before play would let them finish first.
 test('a texture upload stall rejects the textures-ready signal and the frames keep running', async ({
 	page,
 }) => {
 	test.setTimeout(300_000);
 	const sketch = encodeURIComponent('/tests/pages/sketches/texture-stall-sketch.ts');
-	await page.goto(`/tests/pages/texture-stall.html?sketch=${sketch}`);
+	await page.goto(`/tests/pages/texture-stall.html?sketch=${sketch}&preset=high`);
 	const result = await pageResult<TextureStallResult>(page, 240_000);
 	expect(result.error).toBeUndefined();
 	expect(result.filled).toBe(true);
 	expect(result.resident).toBe('rejected');
 	expect(result.stallError).toContain('E1109');
 	expect(result.stallError).toContain('texture upload stalled');
-	expect(result.checking).toBe(true);
-	expect(result.measured).toBe(false);
 	for (const signal of ['built', 'settled'] as const) {
 		expect(result.after?.[signal].resolved, signal).toBe(false);
 		expect(result.after?.[signal].ms, signal).toBeLessThan(SIGNAL_MS);
 	}
-	expect(result.after?.checked.ms).toBeLessThan(SIGNAL_MS);
 	// The page freed the heap after the stall, and the frames it ran uploaded the textures.
 	expect(result.total as number).toBeGreaterThan(0);
 	expect(result.pending).toBe(0);
@@ -209,7 +198,7 @@ test('a texture upload stall rejects the textures-ready signal and the frames ke
 test('a heap that frees before the threshold does not stall the textures', async ({ page }) => {
 	test.setTimeout(300_000);
 	const sketch = encodeURIComponent('/tests/pages/sketches/texture-stall-sketch.ts');
-	await page.goto(`/tests/pages/texture-stall.html?sketch=${sketch}&freeAfterMs=2000`);
+	await page.goto(`/tests/pages/texture-stall.html?sketch=${sketch}&freeAfterMs=2000&preset=high`);
 	const result = await pageResult<TextureStallResult>(page, 240_000);
 	expect(result.error).toBeUndefined();
 	expect(result.filled).toBe(true);

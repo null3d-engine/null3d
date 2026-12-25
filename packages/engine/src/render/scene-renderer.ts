@@ -13,9 +13,12 @@ import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
 import {
+	aheadPresetOf,
 	BEFORE_LOAD_FRAMES,
 	controlViews,
 	frameAfter,
+	frameBuildsAhead,
+	frameLoadsOnly,
 	frameReached,
 	Slot,
 } from '../shared/control';
@@ -41,7 +44,12 @@ export const STOPPED_WAIT_MS = 500;
 
 /** What the scene renderers ask of a GPU backend. */
 interface SceneBackend {
-	prepare(words: Uint32Array, start: number, end: number): number;
+	/**
+	 * Starts the builds of the pipelines that the list creates at its front, and returns where its
+	 * rest starts. `ahead` marks a list that builds another preset's pipelines ahead: that of index
+	 * `preset`.
+	 */
+	prepare(words: Uint32Array, start: number, end: number, ahead?: boolean, preset?: number): number;
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
@@ -55,10 +63,22 @@ interface SceneBackend {
 	 * hold the frames for it. Read it after `building`.
 	 */
 	readonly replacing?: boolean;
+	/**
+	 * True while a pipeline that the scene of the list in `words[start, end)` needs still builds:
+	 * one that a list created other than to build a preset ahead, or one that this list draws or
+	 * dispatches with. A failed pipeline is settled. Read it after `building`.
+	 */
+	waitsFor(words: Uint32Array, start: number, end: number): boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
 	/** The pipelines whose new version has taken over from the old one. */
 	readonly replaced: number;
+	/**
+	 * The builds that run now, from the start of each to its end or failure: none that waits for
+	 * its shader file or a hold. None once none has ended for a stuck build's time
+	 * (`STUCK_BUILD_MS`). Read it after `building`.
+	 */
+	readonly buildsCompiling: number;
 	/**
 	 * Set while the frames wait for builds: a backend that would skip a draw for a program that has
 	 * not started to build then builds it before the frame draws.
@@ -81,6 +101,22 @@ interface SceneBackend {
 	compileStep?(): void;
 	/** While true, a pipeline that a list asks for in the background waits to start its build. */
 	holdBuilds: boolean;
+	/**
+	 * While true, a pipeline that a list building ahead asks for waits until a list that does not
+	 * build ahead sets it.
+	 */
+	holdAhead: boolean;
+	/**
+	 * The pipelines that the last list building ahead under `holdAhead` creates or draws with that
+	 * are not built: what the switch to its preset builds.
+	 */
+	readonly aheadUnbuilt: number;
+	/**
+	 * A bit for each preset, by index, with a pipeline that still builds among those that its lists
+	 * building ahead, outside a stall's hold, created or drew with. Read it after `building`, which
+	 * settles the builds that ended.
+	 */
+	aheadWaiting(): number;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -108,6 +144,8 @@ interface SceneBackend {
 	readonly gpuMemory: GpuMemory;
 	/** The backend's builds of joined effects' shaders. */
 	readonly joins: JoinedBuilds;
+	/** The render pipelines that can never be built, by id, which the frame replay takes out. */
+	readonly lostBuilds: number[];
 	/** Where the bytes of the draw lists' reads land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
 	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
@@ -181,7 +219,9 @@ export interface CaptureList {
  * pipelines start to build the first time the frame is prepared or replayed. Until a frame has
  * drawn with every pipeline built, a frame waits for its pipelines. A frame from which the
  * pipelines and targets may all be new starts that wait again: a preset change, a change of
- * effects, or a setup frame, from the frame that the control block's hold names.
+ * effects, or a setup frame, from the frame that the control block's hold names. That wait ends
+ * once the pipelines of the frame's scene are built, so builds ahead for other presets hold it only
+ * where it draws with them.
  */
 export class FrameReplay {
 	/** The engine memory's views, which it makes again when the memory grows. */
@@ -199,7 +239,8 @@ export class FrameReplay {
 	private abandoned = false;
 	/**
 	 * True once the frames no longer wait for builds, since the last hold began: a frame after one
-	 * that drew while they waited found no build running.
+	 * that drew while they waited found no build running that its scene needs. After the first
+	 * frame, builds that a frame of another preset started ahead count only where it draws with them.
 	 */
 	private complete = false;
 	/** True once a frame has drawn while the frames waited for builds, since the last hold began. */
@@ -260,15 +301,20 @@ export class FrameReplay {
 		return this.builtFirst;
 	}
 
-	/**
-	 * Gives the sketch thread each joined shader that failed, in a free place of its own. Those that
-	 * find no free place wait for a later frame.
-	 */
+	/** Gives the sketch thread each joined shader that failed. */
 	private reportFailedJoins(): void {
-		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
-			const template = this.failedJoins[0];
-			if (template === undefined) return;
-			if (Atomics.compareExchange(this.slots, place, 0, template) === 0) this.failedJoins.shift();
+		this.report(this.failedJoins, Slot.JoinFailed0, Slot.JoinFailed7);
+	}
+
+	/**
+	 * Gives the sketch thread each of `numbers`, in a free place of its own from `first` to `last`.
+	 * Those that find no free place wait for a later frame.
+	 */
+	private report(numbers: number[], first: number, last: number): void {
+		for (let place = first; place <= last; place++) {
+			const number = numbers[0];
+			if (number === undefined) return;
+			if (Atomics.compareExchange(this.slots, place, 0, number) === 0) numbers.shift();
 		}
 	}
 
@@ -288,15 +334,35 @@ export class FrameReplay {
 			for (const warning of this.backend.versionWarnings?.() ?? NO_WARNINGS) console.warn(warning);
 	}
 
+	/**
+	 * True while a pipeline is building. It first gives the sketch thread each pipeline that can
+	 * never be built, and how many of them still wait for a free place, so the sketch thread hears
+	 * of them no later than of the frame that has every pipeline built.
+	 */
+	get building(): boolean {
+		const { building, lostBuilds } = this.backend;
+		this.report(lostBuilds, Slot.PipelineLost0, Slot.PipelineLost7);
+		Atomics.store(this.slots, Slot.PipelinesLostWaiting, lostBuilds.length);
+		return building;
+	}
+
 	private publishState(building: boolean, started: number): void {
 		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
 		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, started);
+		Atomics.store(this.slots, Slot.PipelinesHeldAhead, this.backend.aheadUnbuilt);
+		Atomics.store(this.slots, Slot.PipelinesCompiling, building ? this.backend.buildsCompiling : 0);
 	}
 
 	/**
 	 * Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. While
 	 * the frame waits, each call publishes how many builds are left, so a loading screen can move.
+	 * The first frame that draws waits for every build. A hold waits for the pipelines of its
+	 * frame's scene: each that a list created other than to build a preset ahead, so an object whose
+	 * pipeline the held frame created but a later frame draws first does not pop in late, and each
+	 * that the frame draws with. Builds that a frame of another preset started ahead keep it waiting
+	 * only where it draws with them, and a failed build keeps no frame waiting. A load-only frame
+	 * draws nothing, so a hold that names one waits at the next frame that draws.
 	 */
 	prepare(frame: number): boolean {
 		const hold = Atomics.load(this.slots, Slot.PipelineHold);
@@ -310,16 +376,30 @@ export class FrameReplay {
 		// A view at rest replays no frame, and it must learn of a new version too.
 		Atomics.store(this.slots, Slot.PipelinesReplaced, this.backend.replaced);
 		this.backend.waitForPrograms = !this.complete;
-		this.restOf(frame);
+		const rest = this.restOf(frame);
+		// The builds ahead that remain as the last frame's read of `building` settled them.
+		Atomics.store(this.slots, Slot.AheadWaiting, this.backend.aheadWaiting());
+		if (this.complete) return true;
+		const building = this.backend.building;
+		// The first frame waits for every build. After it, the frames wait only for the builds that
+		// their scene needs: builds ahead for other presets count only where the frame draws with
+		// them.
+		const needed =
+			building &&
+			(this.listing || this.backend.waitsFor(this.views.heap(Uint32Array), rest, this.end));
 		// The frames stop waiting only here, before a frame, where the frame loop's read of the
 		// same answer names this frame as drawn with every pipeline built. A load-only frame draws
 		// nothing, so only a frame that drew ends the wait.
-		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
-		if (this.complete) return true;
-		const building = this.backend.building;
+		if (this.drewWaiting && !needed) {
+			this.complete = true;
+			return true;
+		}
+		// A load-only frame draws nothing, so a hold that names one waits at the next frame that
+		// draws.
+		if (!this.listing && frameLoadsOnly(this.slots, frame)) return true;
 		if (DEV && building) this.waitingSince ??= performance.now();
 		this.publishState(building, this.builds + this.backend.counts.pipelines);
-		return !(building && this.backend.holding);
+		return !(needed && this.backend.holding);
 	}
 
 	/**
@@ -512,7 +592,15 @@ export class FrameReplay {
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
 		this.end = start + Atomics.load(this.slots, Slot.DrawListWords0 + parity);
 		if (frameAfter(frame, this.prepared)) {
-			this.rests[parity] = this.backend.prepare(this.views.heap(Uint32Array), start, this.end);
+			// Once a build ahead stalled a frame, the builds ahead that remain wait for a switch.
+			this.backend.holdAhead = Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0;
+			this.rests[parity] = this.backend.prepare(
+				this.views.heap(Uint32Array),
+				start,
+				this.end,
+				frameBuildsAhead(this.slots, frame),
+				aheadPresetOf(this.slots, frame),
+			);
 			this.prepared = frame;
 		}
 		return this.rests[parity] as number;

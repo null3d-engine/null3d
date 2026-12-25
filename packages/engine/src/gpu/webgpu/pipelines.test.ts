@@ -1,11 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { scaledBudget } from '../../../../../tests/lib/run-budget.ts';
 import { everyWgslShader } from '../../../../../tests/lib/shader-builds.ts';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, ShaderVariants } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import { LEFT_OUT_PARTS, type LeftOutPart } from '../../shared/left-out';
 import { locationOfAttribute } from '../vertex-format';
 import { engineTemplates } from '../webgl2/programs';
+import * as cut from './leave-out';
+import { leaveOut } from './leave-out';
+import { overridesRead, type ShaderStage } from './override-reads';
 import { COMPUTE_MAPS_BIT, Pipelines } from './pipelines';
 
 const scope = globalThis as Record<string, unknown>;
@@ -142,11 +146,16 @@ function faults(layout: GPUPipelineLayoutDescriptor, vertexBuffers: number): str
 }
 
 /**
- * The descriptor of a pipeline of render template `id` that draws color and depth, with a vertex
- * format that offers every attribute a shader can read.
+ * The descriptor of a pipeline of render template `id` that draws color and depth, from meshes of
+ * vertex `format`: by default one that offers every attribute a shader can read, as floats.
  */
-function renderDescriptor(pipelines: Pipelines, id: number, permutation: number) {
-	return pipelines.render(id, permutation, 'rgba8unorm', 'depth32float', 1, 0, G.VERTEX_ALL, 0, 0);
+function renderDescriptor(
+	pipelines: Pipelines,
+	id: number,
+	permutation: number,
+	format = G.VERTEX_ALL,
+) {
+	return pipelines.render(id, permutation, 'rgba8unorm', 'depth32float', 1, 0, format, 0, 0);
 }
 
 /** The layout of a pipeline that the fake device made, as its descriptor. */
@@ -472,6 +481,139 @@ function templateIds(has: (id: number) => boolean): Set<number> {
 	for (let id = 0; id < G.TEMPLATE_CUSTOM_FIRST; id++) if (has(id)) ids.add(id);
 	return ids;
 }
+
+/**
+ * A vertex format with every attribute, each one that a shader reads as floats kept as plain 16-bit
+ * integers where its location allows them, so a pipeline scales each such location back.
+ */
+function plainVertexFormat(): number {
+	let format = G.VERTEX_ALL;
+	for (const [, , shift, types, integer] of G.VERTEX_ATTRIBUTES) {
+		const plain = types.indexOf(G.VERTEX_TYPE_UINT16);
+		if (integer || plain < 0) continue;
+		const width = 32 - Math.clz32(types.length - 1);
+		format = ((format & ~(((1 << width) - 1) << shift)) | (plain << shift)) >>> 0;
+	}
+	return format;
+}
+
+/** The override values of each stage of `descriptor` that the stage's entry point never reads. */
+function unreadValues(
+	descriptor: GPURenderPipelineDescriptor | GPUComputePipelineDescriptor,
+	source: string,
+	parts: readonly LeftOutPart[],
+): string[] {
+	const text = leaveOut(source, parts);
+	const stages: [ShaderStage, GPUProgrammableStage | undefined][] =
+		'compute' in descriptor
+			? [['compute', descriptor.compute]]
+			: [
+					['vertex', descriptor.vertex],
+					['fragment', descriptor.fragment ?? undefined],
+				];
+	const unread: string[] = [];
+	for (const [stage, programmable] of stages) {
+		const ids = Object.keys(programmable?.constants ?? {});
+		if (ids.length === 0) continue;
+		const read = overridesRead(text, stage, programmable?.entryPoint);
+		for (const id of ids)
+			if (!read.has(Number(id))) unread.push(`${descriptor.label} ${stage}: ${id}`);
+	}
+	return unread;
+}
+
+describe('the override values of a pipeline', () => {
+	// Safari refuses a pipeline whose stage gets a value for an override that the stage never reads.
+	// A left-out kind only removes code, and so reads, so the builds without every kind meet each
+	// kind's cut, and those of the shaders that serve two kinds too.
+	for (const parts of [[], LEFT_OUT_PARTS] as const)
+		it(
+			`go only to the stages that read them, in every build${parts.length ? ' without any lighting that a page can leave out' : ''}`,
+			() => {
+				const pipelines = new Pipelines(fakeDevice(), deviceShaders(), undefined, parts);
+				pipelines.floatSkinnedDirections = true;
+				const format = plainVertexFormat();
+				const unread: string[] = [];
+				let given = 0;
+				for (const id of renderTemplates(pipelines))
+					for (const { permutation, wgsl } of Object.values(pipelines.variants(id))) {
+						if (!wgsl) continue;
+						const descriptor = renderDescriptor(pipelines, id, permutation, format);
+						if (descriptor.vertex.constants) given++;
+						unread.push(...unreadValues(descriptor, wgsl.source, parts));
+					}
+				for (const { permutation, wgsl } of Object.values(SHADERS.skin ?? {})) {
+					if (!wgsl) continue;
+					const descriptor = pipelines.compute(G.TEMPLATE_SKIN, permutation);
+					if (descriptor.compute.constants) given++;
+					unread.push(...unreadValues(descriptor, wgsl.source, parts));
+				}
+				expect(given).toBeGreaterThan(0);
+				expect(unread).toEqual([]);
+			},
+			scaledBudget(120_000),
+		);
+
+	it(
+		'come from the text of one stub a shader, which its module compiles',
+		() => {
+			const stubs = spyOn(cut, 'leaveOut');
+			let modules = 0;
+			const device = {
+				...fakeDevice(),
+				createShaderModule: () => {
+					modules++;
+					return {};
+				},
+			} as unknown as GPUDevice;
+			const pipelines = new Pipelines(device, deviceShaders(), undefined, LEFT_OUT_PARTS);
+			pipelines.floatSkinnedDirections = true;
+			const format = plainVertexFormat();
+			let scanned = 0;
+			try {
+				for (const id of renderTemplates(pipelines)) {
+					const built = Object.values(pipelines.variants(id)).find(({ wgsl }) => wgsl);
+					if (!built) continue;
+					if (renderDescriptor(pipelines, id, built.permutation, format).vertex.constants)
+						scanned++;
+					// A second pipeline of the same shader reuses its module and its scan.
+					renderDescriptor(pipelines, id, built.permutation, format);
+				}
+				for (const { permutation, wgsl } of Object.values(SHADERS.skin ?? {}))
+					if (wgsl && pipelines.compute(G.TEMPLATE_SKIN, permutation).compute.constants) scanned++;
+				expect(scanned).toBeGreaterThan(0);
+				expect(modules).toBeGreaterThan(0);
+				expect(stubs).toHaveBeenCalledTimes(modules);
+			} finally {
+				stubs.mockRestore();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it("keeps a value from a custom material's vertex stage that does not read it", () => {
+		const source = [
+			'@id(1000) override position_scale: f32 = 1.0;',
+			'@id(1002) override uv_scale: f32 = 1.0;',
+			'fn mesh_uv(uv: vec2f) -> vec2f { return uv * uv_scale; }',
+			'@vertex fn vs(@location(0) p: vec3f) -> @builtin(position) vec4f { return vec4f(p * position_scale, 1.0); }',
+			'@fragment fn fs() -> @location(0) vec4f { return vec4f(mesh_uv(vec2f()), 0.0, 1.0); }',
+		].join('\n');
+		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+		const id = G.TEMPLATE_CUSTOM_FIRST;
+		const shader = custom(undefined, 0, 0);
+		const [build] = Object.values(shader.variants);
+		pipelines.defineCustom(id, {
+			...shader,
+			variants: {
+				only: { ...build, wgsl: { ...build?.wgsl, source } },
+			} as unknown as ShaderVariants,
+		});
+		const descriptor = renderDescriptor(pipelines, id, 0, plainVertexFormat());
+		expect(descriptor.vertex.constants).toEqual({ 1000: 65535 });
+		expect(descriptor.fragment?.constants).toBeUndefined();
+	});
+});
 
 describe('the two backends’ render templates', () => {
 	it('cover the same ids, less the ones that only one path can make', () => {

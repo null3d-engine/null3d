@@ -126,7 +126,7 @@ Tests: push suites force no GPU path, read no pixels (`references/scene-testing.
    Plan the first view at the mock-up stage: 20 s, 20 MiB, 80 MiB textures and 24 pipelines on a phone (`references/performance.md` §2). List the first view's files in `downloads` and start the rest after the first frame. Build only the first view in the setup, stage the rest hidden with `scene.warmUp()` and `engine.resident(group)`, then show them. Create every shader variant before play (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time#budget-a-start`).
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
-9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long on a phone or tablet, the governor lowers the quality. Desktops need `quality.set({ governor: true })` for it.
+9. Respect the quality preset: leave it to the first-run calibration on every device (recommended); fixing one is your choice. The governor lowers the quality on slow phones and tablets; desktops need `quality.set({ governor: true })`.
 
    Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`) Give each game a menu with the level, and then pass no `preset` option. (`cookbook/index`)
 10. Ship optimized assets: GPU-compressed KTX2 textures and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `.glb?optimized` import through the Vite plugin. It compresses with meshopt, stores raycast trees, bakes normal detail into roughness mips and pads UV islands (`assets pad` pads alone, keeping geometry). Then `assets audit` checks images against a budget file. It records each model's shader features, so the engine builds only those pipelines. Decoders load themselves: set no path or worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)
@@ -135,7 +135,7 @@ Tests: push suites force no GPU path, read no pixels (`references/scene-testing.
 13. Put performance-sensitive work in Rust, where the engine's per-frame loops run; your TypeScript is an interface to it. Use bulk calls over many objects. For a loop that grows with the scene, use a Rust WebAssembly module on the job workers through `runTask`; a task answers between frames, so a loop for the current frame belongs in the engine's calls. Keep setup, wiring and page logic in TypeScript. (`guides/performance`, `api/tasks`)
 14. Night scenes: make the sky's stand-in light follow the hour. A fixed ambient or hemisphere light lights sand and walls as bright at night as at noon. Scale and cool it; set exposure at the hour shown longest. (`concepts/lighting`)
 15. A far card must read as its mesh: five by five views or more, unlit sRGB, a normal per texel, matched crop. One side view serves cards of a few tens of pixels; hand over and bake there. (`api/impostors`)
-16. A repeat visit keeps the engine's stored preset check and its transcoded textures. Keep generated arrays in the engine's cache of derived data, `assets.cache(name, version)`: a new version deletes the older entries. (`api/assets`, `getting-started/hosting` "Caches between visits")
+16. A repeat visit keeps the engine's stored calibration and its transcoded textures. Keep generated arrays in the engine's cache of derived data, `assets.cache(name, version)`: a new version deletes the older entries. (`api/assets`, `getting-started/hosting` "Caches between visits")
 
 ## 5. When a request names no engine feature
 
@@ -162,7 +162,7 @@ Check this table before you write a generator, control, effect or loader.
 | Orbit, map, fly or first-person cameras, and drag, rotate or scale handles | `@null3d/controls` | `api/controls` |
 | Torus knots, polyhedra, lathes, extrusions and tubes | `@null3d/geometry` | `api/geometry` |
 | Far objects as camera-facing cards, or one mesh per far grid cell | `@null3d/impostors` | `api/impostors` |
-| Fire, smoke, sparks, rain, particles | `@null3d/particles` | `api/particles` |
+| Fire, smoke, sparks, rain, leaves | `@null3d/particles` | `api/particles` |
 | Gaussian splats from SPZ or `KHR_gaussian_splatting` files | `@null3d/splats` | `api/splats` |
 | Ground from a height field | `@null3d/terrain` | `api/terrain` |
 | Grass in the wind | `@null3d/grass` | `api/grass` |

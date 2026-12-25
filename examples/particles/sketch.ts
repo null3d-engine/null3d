@@ -1,13 +1,15 @@
-// Particles: a campfire in an autumn glade at dusk, with flames, embers, smoke, falling leaves and
-// fireflies. Each effect is one particle system of @null3d/particles, with a texture made in code:
-// the GPU moves every particle in closed form, and the sketch writes only each frame's births. The
-// glade's ground, stones, logs and trees are in glade.ts.
+// Particles: a campfire in an autumn glade at dusk, with flames, embers, smoke, fireflies and leaves
+// that settle. Each effect but the leaves is one particle system of @null3d/particles, with a texture
+// made in code: the GPU moves every particle in closed form, and the sketch writes only each frame's
+// births. The leaves keep their places, so they lie on the grass until a gust lifts them. The glade's
+// ground, stones, logs and trees are in glade.ts.
 import { defineSketch, math, timeOfDay } from '@null3d/engine';
-import { createParticles, particleTextures as maps } from '@null3d/particles';
+import { createLeaves, createParticles, particleTextures as maps } from '@null3d/particles';
+import { createWind } from '@null3d/wind';
 import { interact } from '../lib/interact';
 import { glade } from './glade';
 
-/** The crown of the birch by the fire, which sheds leaves. */
+/** The crown of the birch by the fire. */
 const CANOPY = [-3.2, 4.2, -2.6] as const;
 
 export default defineSketch(async (ctx) => {
@@ -23,7 +25,7 @@ export default defineSketch(async (ctx) => {
 	const camera = scene.createPerspectiveCamera({ fov: 45, position: [4.4, 2.3, 5.8], target });
 	scene.setActiveCamera(camera);
 	const view = interact(ctx, camera, { target, groundY: 0, bounds: [-6, 0, -6, 6, 0, 6] });
-	glade(ctx, CANOPY);
+	const birches = glade(ctx, CANOPY);
 	// The firelight fades slower than real light, so its warm glow reaches the stones, the ground
 	// round the fire and the nearest birches.
 	const firelight = { color: '#ff7428', intensity: 13, range: 16, decay: 1.2 };
@@ -72,26 +74,25 @@ export default defineSketch(async (ctx) => {
 		colorOverLife: ['#ffa266', '#c89c88', '#ffffff'],
 		alphaOverLife: [0, 0.32, 0.16, 0],
 	});
-	// Leaves tumble from the birch and settle on the ground, and fireflies blink over the glade.
-	const leaves = await createParticles(ctx, {
-		...maps.leaves(textures),
-		blending: 'normal',
-		position: CANOPY,
-		rate: 6,
-		lifetime: 9,
-		shape: { type: 'sphere', radius: 1.4 },
-		gravity: [0, -1.6, 0],
-		drag: 1.4,
-		wind: [0.8, 0, 0.3],
-		turbulence: 0.6,
-		groundHeight: 0.02 - CANOPY[1],
-		groundMode: 'stick',
-		facing: 'tumble',
-		size: [0.22, 0.3],
-		spin: [-2.5, 2.5],
-		colors: ['#e8701a', '#d9a520'],
-		alphaOverLife: [0, 1, 1, 0],
+	// Leaves fall from the birches, lie on the grass, and gather against the fire's ring of stones.
+	const wind = createWind(ctx, { camera, air: { speed: 1.4, heading: 0.35 } });
+	wind.setSurges({ strength: 2.5 });
+	const leaves = await createLeaves(ctx, {
+		from: birches.map((at) => ({ at, radius: 1.4 })),
+		ground: { size: 30, height: () => 0 },
+		wind: wind.field,
+		stones: [
+			{ at: [0, 0.2, 0], radius: 1 },
+			...birches.map(([x, h, z]) => ({ at: [x, h, z] as const, radius: 0.18 })),
+		],
+		count: 1500,
+		moving: 256,
+		size: [0.11, 0.19],
+		shape: 'oval',
+		colors: ['#e8701a', '#d9a520', '#b25218', '#76361a'],
+		rise: 0.01,
 	});
+	// Fireflies blink over the glade.
 	const fireflies = await createParticles(ctx, {
 		...maps.glow(textures),
 		position: [-1, 0.9, -1.5],
@@ -106,7 +107,7 @@ export default defineSketch(async (ctx) => {
 		intensity: 3,
 		alphaOverLife: [0, 1, 0.1, 1, 0.2, 1, 0],
 	});
-	const systems = [fire, embers, smoke, leaves, fireflies];
+	const systems = [fire, embers, smoke, fireflies];
 	return {
 		onUpdate(dt) {
 			// The firelight flickers softly in three waves that never fall in step. The pointer's side
@@ -120,6 +121,8 @@ export default defineSketch(async (ctx) => {
 			smoke.set({ wind: [blow, 0.45, 0] });
 		},
 		onLateUpdate() {
+			wind.update();
+			leaves.update();
 			for (const system of systems) system.update();
 		},
 	};

@@ -2860,10 +2860,10 @@ export class SpotLight extends Light {
 	 * up to 512 texels a side, so a small gobo costs less memory than a detailed photograph. Give
 	 * sRGB pixels, or a texture that the engine copies once: a texture larger than 512 texels a
 	 * side is reduced, and one that changes every frame, such as a video's or a render pass's,
-	 * throws E1112, because the copy would show a single frame. A surface far from the light shows
-	 * the picture blurred. Up to 32 lights show pictures at once, and rectangle and spot lights
-	 * share those places. A new picture takes up to a few tens of milliseconds, so set it at setup
-	 * or now and then, not in every frame.
+	 * throws E1112, because the copy would show a single frame. The picture blurs where its detail
+	 * is finer than the screen's pixels, as on a surface far from the camera. Up to 32 lights show
+	 * pictures at once, and rectangle and spot lights share those places. A new picture takes up to
+	 * a few tens of milliseconds, so set it at setup or now and then, not in every frame.
 	 */
 	setMap(map: LightImagePixels | Texture | null): void {
 		const call = 'setMap';
@@ -4259,9 +4259,17 @@ export class Scene implements ViewHolder {
 		core.holdViews(this);
 	}
 
-	/** @internal Lets a call that makes a scene resource outside the object table free it at teardown. */
+	/**
+	 * @internal Lets a call that makes a scene resource outside the object table free it at teardown.
+	 * A resource that the sketch destroys before then leaves the scene's list, so its memory goes.
+	 */
 	trackResource(resource: { destroy(): void }): void {
+		const { destroy } = resource;
 		this.disposables.add(resource);
+		resource.destroy = () => {
+			destroy.call(resource);
+			this.disposables.delete(resource);
+		};
 	}
 
 	/**
@@ -5946,7 +5954,15 @@ export class Scene implements ViewHolder {
 		}
 		this.particleBuffers++;
 		const linear = (color: ColorInput) => linearColor(color, call);
-		const buffer = new particles.ParticleBuffer(core, id, capacity, object, additive, linear);
+		const buffer = new particles.ParticleBuffer(
+			core,
+			id,
+			capacity,
+			object,
+			material,
+			additive,
+			linear,
+		);
 		this.trackResource(buffer);
 		buffer.reset(options);
 		return buffer;
@@ -6149,7 +6165,9 @@ export class Scene implements ViewHolder {
 				`${call}() got the intensity unit ${JSON.stringify(intensityUnit)}, and this light takes only '${LIGHT_UNITS[type]}'.`,
 			);
 		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
-		if (DEV && area) this.core.checkLeftOut('area_lights', call);
+		if (area) this.core.useLighting('area_lights', call);
+		else if (type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT)
+			this.core.useLighting('local_lights', call);
 		const directional = type === C.LIGHT_KIND_DIRECTIONAL;
 		const castShadows = options.castShadows === true;
 		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
@@ -6423,7 +6441,7 @@ export class Scene implements ViewHolder {
 	 * environment that was destroyed.
 	 */
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void {
-		if (DEV && environment) this.core.checkLeftOut('environment', 'scene.setEnvironment');
+		if (environment) this.core.useLighting('environment', 'scene.setEnvironment');
 		this.sceneEnvironment ??= new SceneEnvironment(this.core);
 		const lit = this.sceneEnvironment.lights;
 		this.sceneEnvironment.set(environment, options);
@@ -6447,7 +6465,7 @@ export class Scene implements ViewHolder {
 	 * lie below its max, and E1213 for an option that probes do not take.
 	 */
 	createReflectionProbe(options: ReflectionProbeOptions): ReflectionProbe {
-		if (DEV) this.core.checkLeftOut('environment', 'scene.createReflectionProbe');
+		this.core.useLighting('probes', 'scene.createReflectionProbe');
 		this.reflectionProbes ??= new ReflectionProbes(
 			this.core,
 			this.probeHost ?? { sendGenerator: () => {}, floatTargets: true, time: this.time },
@@ -6485,7 +6503,7 @@ export class Scene implements ViewHolder {
 	 * something that is not a texture, and E1101 for a texture that was destroyed.
 	 */
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
-		if (DEV && grid) this.core.checkLeftOut('environment', 'scene.setLightProbeGrid');
+		if (grid) this.core.useLighting('probes', 'scene.setLightProbeGrid');
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
 		this.lightingEdits++;

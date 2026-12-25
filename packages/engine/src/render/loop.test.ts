@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { controlViews, createControlBuffer, Slot } from '../shared/control';
+import { controlViews, createControlBuffer, frameLoadsOnly, Slot } from '../shared/control';
 import { Counter, createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
 import { setWakeByMessage } from '../shared/wake';
 import type { SketchRunner } from '../sketch/runner';
 import { runDirectLoop } from './direct-loop';
 import {
+	BuildStallProbe,
+	BuildStallWatch,
 	CAPTURE_WAIT_CALLBACKS,
 	type FramePacing,
 	HoldLoop,
 	nextFrameTaken,
+	PROBE_STALL_MS,
 	type RenderLoop,
 	runRenderLoop,
 	wakeDelayMs,
@@ -53,11 +56,13 @@ function setup(shared = false) {
 	const drawn: number[] = [];
 	const prepared: number[] = [];
 	const builds = { left: 0, drawn: false, behind: false };
+	const { slots } = controlViews(control);
 	const renderer = {
 		prepare(frame: number) {
 			prepared.push(frame);
 			if (builds.left > 0) builds.left--;
-			return builds.drawn || builds.left === 0;
+			// A load-only frame draws nothing, so it waits for no pipeline.
+			return builds.drawn || builds.left === 0 || frameLoadsOnly(slots, frame);
 		},
 		get building() {
 			return builds.left > 0 || builds.behind;
@@ -76,7 +81,6 @@ function setup(shared = false) {
 		confirmLoss: () => Promise.resolve(undefined),
 		resize() {},
 	} as unknown as Renderer;
-	const { slots } = controlViews(control);
 	Atomics.store(slots, Slot.Running, 1);
 	return {
 		control,
@@ -105,6 +109,150 @@ const UNCAPPED_CALLBACK_HZ = 5000;
 describe('the render loop', () => {
 	let loop: RenderLoop | undefined;
 	afterEach(() => loop?.stop());
+
+	it('marks a stall of the builds ahead where the frames that it takes stop for long', () => {
+		const { control, metrics, slots, renderer } = setup();
+		let waits = false;
+		const prepare = renderer.prepare.bind(renderer);
+		renderer.prepare = (frame) => !waits && prepare(frame);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		let at = 0;
+		/** Publishes a frame and calls the loop `ms` after the last call. */
+		const call = (ms: number) => {
+			at += ms;
+			Atomics.add(slots, Slot.FramesPublished, 1);
+			const callbacks = pending;
+			pending = [];
+			for (const callback of callbacks) callback(at);
+		};
+		for (let k = 0; k < 20; k++) call(1000 / DISPLAY_HZ);
+		// A frame that waits for its own pipelines is no stall of the builds ahead.
+		waits = true;
+		call(1000 / DISPLAY_HZ);
+		waits = false;
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+		call(1000 / DISPLAY_HZ);
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+		// It counts each stall while the builds run, and none once a pass of them ended.
+		call(1000 / DISPLAY_HZ);
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
+		Atomics.store(slots, Slot.BuildingAhead, 2);
+		call(1000 / DISPLAY_HZ);
+		call(600);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
+	});
+
+	it('probes the builds for a stall while the first frame waits for its pipelines, and only then', async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		const timed: number[] = [];
+		let reportMs = PROBE_STALL_MS * 2;
+		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () => {
+			timed.push(Atomics.load(slots, Slot.FramesPublished));
+			return Promise.resolve(reportMs);
+		};
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.left = 3;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		await Promise.resolve();
+		// The first frame waits, so the probe times the GPU's report, which comes late: a stall.
+		expect(timed).toEqual([1]);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(2);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+		// Once a stall is known, it times nothing more.
+		refresh(DISPLAY_HZ, 4);
+		expect(timed).toEqual([1]);
+		// A clean report marks nothing, and nothing is timed once the first frame drew.
+		const clean = setup();
+		const cleanTimed: number[] = [];
+		reportMs = PROBE_STALL_MS / 10;
+		(clean.renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () => {
+			cleanTimed.push(1);
+			return Promise.resolve(reportMs);
+		};
+		loop.stop();
+		loop = runRenderLoop(clean.renderer, clean.control, clean.metrics, {});
+		Atomics.store(clean.slots, Slot.StallProbe, 1);
+		clean.builds.left = 2;
+		Atomics.store(clean.slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		await Promise.resolve();
+		expect(cleanTimed.length).toBe(1);
+		expect(Atomics.load(clean.slots, Slot.StallProbe)).toBe(1);
+		expect(Atomics.load(clean.slots, Slot.BuildsAheadStall)).toBe(0);
+		refresh(DISPLAY_HZ, 6);
+		const afterFirst = cleanTimed.length;
+		clean.builds.left = 2;
+		Atomics.add(clean.slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 4);
+		expect(cleanTimed.length).toBe(afterFirst);
+	});
+
+	it('probes a build that holds no frame before the first frame, as a compile can still freeze the thread', async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		const timed: number[] = [];
+		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () => {
+			timed.push(Atomics.load(slots, Slot.FramesPublished));
+			return Promise.resolve(PROBE_STALL_MS * 2);
+		};
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.behind = true;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		await Promise.resolve();
+		expect(timed).toEqual([1]);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(2);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+	});
+
+	it('takes no reading from a renderer that cannot time idle work', async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		expect('timeIdleWork' in renderer).toBe(false);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.left = 3;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 2);
+		await Promise.resolve();
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBe(0);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+	});
+
+	it("leaves the frame callbacks' own work out of the probe's wait", async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		let report: (ms: number) => void = () => {};
+		(renderer as unknown as { timeIdleWork: () => Promise<number> }).timeIdleWork = () =>
+			new Promise((resolve) => {
+				report = resolve;
+			});
+		// Each frame callback copies for a while, as a large texture's upload does.
+		const prepare = renderer.prepare.bind(renderer);
+		renderer.prepare = (frame) => {
+			const until = performance.now() + 60;
+			while (performance.now() < until) {}
+			return prepare(frame);
+		};
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.left = 10;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 3);
+		// The report came within the line once the callbacks' work is left out. The timing starts
+		// within the first callback, after its copy, so the two callbacks after it count.
+		report(PROBE_STALL_MS + 100);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBeLessThanOrEqual(PROBE_STALL_MS - 20);
+	});
 
 	it('draws nothing at a callback that finds no new frame', () => {
 		const { control, metrics, slots, drawn, renderer } = setup();
@@ -176,6 +324,46 @@ describe('the render loop', () => {
 		expect(reader.firstFramePipelines).toBe(FIRST_FRAME_PIPELINES);
 	});
 
+	it('takes each frame as a load-only one while builds stall and the first sight is held', () => {
+		const { control, metrics, slots, builds, renderer, reader } = setup();
+		builds.left = 20;
+		Atomics.store(slots, Slot.FirstSightHold, 1);
+		Atomics.store(slots, Slot.BuildsAheadStall, 1);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		refresh(DISPLAY_HZ, 6, (call) => {
+			if (call === 0) Atomics.store(slots, Slot.FramesPublished, 1);
+			if (call === 2) Atomics.store(slots, Slot.FramesPublished, 2);
+		});
+		// Both frames are taken while the first frame's pipelines still build, and neither shows.
+		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(2);
+		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(1);
+		expect(Atomics.load(slots, Slot.LoadFrame0)).toBe(2);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(0);
+		expect(reader.firstFrameTime).toBe(0);
+		// Once the hold ends, the next frame draws and shows.
+		builds.left = 0;
+		Atomics.store(slots, Slot.FirstSightHold, 0);
+		refresh(DISPLAY_HZ, 3, (call) => {
+			if (call === 0) Atomics.store(slots, Slot.FramesPublished, 3);
+		});
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(3);
+		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(1);
+	});
+
+	it('takes and shows the first frame once its pipelines are built where no stall shows, held or not', () => {
+		const { control, metrics, slots, drawn, builds, renderer } = setup();
+		builds.left = 4;
+		Atomics.store(slots, Slot.FirstSightHold, 1);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 3);
+		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(0);
+		refresh(DISPLAY_HZ, 2);
+		expect(drawn).toEqual([1]);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(1);
+		expect(Atomics.load(slots, Slot.LoadFrame0 + 1)).toBe(0);
+	});
+
 	it('presents no load-only frame, and leaves the first-frame signal for a frame that draws', () => {
 		const { control, metrics, slots, drawn, renderer, reader } = setup();
 		loop = runRenderLoop(renderer, control, metrics, {});
@@ -245,6 +433,44 @@ describe('the render loop', () => {
 		refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, 3));
 		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(3);
 		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(3);
+	});
+
+	it('reports no pipelines built for frames that only load, until a frame of the device has drawn', () => {
+		const { control, metrics, slots, drawn, renderer } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		const show = (frame: number, loadsOnly: boolean) => {
+			Atomics.store(slots, Slot.LoadFrame0 + (frame & 1), loadsOnly ? frame : 0);
+			refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, frame));
+			return [Slot.PipelinesBuilt, Slot.FramePipelinesBuilt].map((slot) =>
+				Atomics.load(slots, slot),
+			);
+		};
+		expect(show(1, true)).toEqual([0, 1]);
+		expect(show(2, true)).toEqual([0, 2]);
+		expect(show(3, false)).toEqual([3, 3]);
+		expect(show(4, true)).toEqual([4, 4]);
+		// A new GPU device starts both counts again, with a loop of its own.
+		loop.stop();
+		Atomics.store(slots, Slot.PipelinesBuilt, 0);
+		Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		expect(show(5, true)).toEqual([0, 5]);
+		expect(show(6, false)).toEqual([6, 6]);
+		expect(drawn).toEqual([1, 2, 3, 4, 5, 6]);
+	});
+
+	it('reports the pipelines built at a frame that only loads, once a frame drew while others built', () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		builds.behind = true;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+		builds.behind = false;
+		Atomics.store(slots, Slot.LoadFrame0, 2);
+		Atomics.store(slots, Slot.FramesPublished, 2);
+		refresh(DISPLAY_HZ, 1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(2);
 	});
 
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {
@@ -902,5 +1128,139 @@ describe("the display's rate on the page's thread", () => {
 		const before = drawn.length;
 		run(CALLS, 1000 / 30, true);
 		expect(drawn.length - before).toBe(CALLS);
+	});
+});
+
+describe('BuildStallProbe', () => {
+	/**
+	 * The probe's slot, the count of stalls, the timings and the longest wait after one timing whose
+	 * report took `ms`, while the thread's own work took `ownMs`.
+	 */
+	const probe = async (ms: number | undefined, asked = 1, known = 0, ownMs = 0) => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.StallProbe, asked);
+		Atomics.store(slots, Slot.BuildsAheadStall, known);
+		let timings = 0;
+		const stall = new BuildStallProbe(slots, () => {
+			timings++;
+			return Promise.resolve(ms);
+		});
+		// The thread's own work, as a frame callback of `spent` ms on the page's clock.
+		let clock = 0;
+		const now = spyOn(performance, 'now').mockImplementation(() => clock);
+		const callback = (spent: number) => {
+			stall.beginWork();
+			clock += spent;
+			stall.endWork();
+		};
+		// Work before the timing is no part of it.
+		callback(PROBE_STALL_MS);
+		stall.step();
+		// One timing runs at a time.
+		stall.step();
+		callback(ownMs);
+		now.mockRestore();
+		await Promise.resolve();
+		await Promise.resolve();
+		return [
+			Atomics.load(slots, Slot.StallProbe),
+			Atomics.load(slots, Slot.BuildsAheadStall),
+			timings,
+			Atomics.load(slots, Slot.StallProbeMs),
+		];
+	};
+
+	it('marks a stall where the GPU reports late, and nothing for a prompt report or none', async () => {
+		expect(await probe(PROBE_STALL_MS + 1)).toEqual([2, 1, 1, PROBE_STALL_MS + 1]);
+		expect(await probe(PROBE_STALL_MS)).toEqual([1, 0, 1, PROBE_STALL_MS]);
+		expect(await probe(undefined)).toEqual([1, 0, 1, 0]);
+		// A prompt report still shows that the probe ran.
+		expect(await probe(0.2)).toEqual([1, 0, 1, 1]);
+	});
+
+	it("leaves the thread's own work out of the wait, as a texture copy that holds the report", async () => {
+		expect(await probe(PROBE_STALL_MS + 300, 1, 0, 400)).toEqual([1, 0, 1, PROBE_STALL_MS - 100]);
+		expect(await probe(PROBE_STALL_MS + 300, 1, 0, 200)).toEqual([2, 1, 1, PROBE_STALL_MS + 100]);
+	});
+
+	it('keeps the longest wait of its timings, not the last', async () => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.StallProbe, 1);
+		const reports = [300, 40, 120];
+		const stall = new BuildStallProbe(slots, () => Promise.resolve(reports.shift()));
+		for (let k = 0; k < 3; k++) {
+			stall.step();
+			await Promise.resolve();
+			await Promise.resolve();
+		}
+		expect(reports).toEqual([]);
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBe(300);
+	});
+
+	it('times nothing where the sketch asked for no probe, or where a stall is known', async () => {
+		expect(await probe(PROBE_STALL_MS * 4, 0)).toEqual([0, 0, 0, 0]);
+		expect(await probe(PROBE_STALL_MS * 4, 1, 1)).toEqual([1, 1, 0, 0]);
+	});
+});
+
+describe('BuildStallWatch', () => {
+	/** Whether the watch marks a stall for a gap of `gapMs` after a run of 60 Hz frames. */
+	const stalls = (gapMs: number, setup: (slots: Int32Array) => void = () => {}, held = false) => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		const watch = new BuildStallWatch(slots);
+		let at = 0;
+		for (let k = 0; k < 20; k++) {
+			at += 1000 / 60;
+			watch.taken(at, false);
+		}
+		setup(slots);
+		watch.taken(at + gapMs, held);
+		return Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
+	};
+
+	it("marks a stall of the builds ahead at a long gap, and not at Chrome's dropped frames", () => {
+		expect(stalls(40)).toBe(false);
+		expect(stalls(140)).toBe(false);
+		expect(stalls(600)).toBe(true);
+	});
+
+	it('judges a gap against the recent median as well as the floor', () => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		const watch = new BuildStallWatch(slots);
+		// A slow device's frames come 200 ms apart, so a 250 ms gap is no stall and a 400 ms one is.
+		for (let k = 1; k <= 20; k++) watch.taken(k * 200, false);
+		watch.taken(20 * 200 + 250, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+		watch.taken(20 * 200 + 250 + 400, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+	});
+
+	it("marks the probe's slot for a stall past its line, so the page stores its note at once", () => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.BuildingAhead, 1);
+		Atomics.store(slots, Slot.StallProbe, 1);
+		const watch = new BuildStallWatch(slots);
+		let at = 0;
+		for (let k = 0; k < 20; k++) {
+			at += 1000 / 60;
+			watch.taken(at, false);
+		}
+		// A stall below the probe's line counts once, and leaves the note to the stalls' count.
+		at += 600;
+		watch.taken(at, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(1);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+		// One past it, as Safari's builds give, marks the probe's slot.
+		watch.taken(at + PROBE_STALL_MS + 190, false);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(2);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(2);
+	});
+
+	it('marks nothing outside the builds ahead, across a hidden page, or for a frame that waited for its pipelines', () => {
+		expect(stalls(600, (slots) => Atomics.store(slots, Slot.BuildingAhead, 0))).toBe(false);
+		expect(stalls(600, (slots) => Atomics.add(slots, Slot.Resumes, 1))).toBe(false);
+		expect(stalls(600, undefined, true)).toBe(false);
 	});
 });

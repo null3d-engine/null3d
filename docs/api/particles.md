@@ -1,12 +1,12 @@
 ---
 id: api/particles
 title: "Particles (@null3d/particles)"
-summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code."
+summary: "createParticles: emitters, bursts and sub-emitters; closed-form GPU motion; soft particles; flipbooks made in code. createLeaves: leaves that settle, float and blow away."
 ---
 
 # Particles (@null3d/particles)
 
-The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
+The `@null3d/particles` package makes particle systems: sparks, fire, smoke, dust, rain, falling leaves, fireflies and magic. A system is an emitter and a buffer of particles. [Leaves that settle](#leaves-that-settle) are a kind of their own. The emitter decides where and when particles are born. The GPU moves each particle, turns it and changes its color and size over its life.
 
 <details>
 <summary>Technical details: Particles at a glance</summary>
@@ -27,9 +27,9 @@ So a system of a million particles costs the CPU one call in a frame, and it dra
 
 ![A campfire in an autumn glade at dusk, with flames, embers, fireflies and fallen leaves.](../images/api/particles/campfire.webp)
 
-Five particle systems in one sketch.
+Four particle systems and leaves that settle, in one sketch.
 
-The package's source is [`packages/particles`](https://github.com/null3d-engine/null3d/tree/main/packages/particles), and the demo's five systems are in [sketch.ts](https://github.com/null3d-engine/null3d/blob/main/examples/particles/sketch.ts).
+The package's source is [`packages/particles`](https://github.com/null3d-engine/null3d/tree/main/packages/particles), and the demo's effects are in [sketch.ts](https://github.com/null3d-engine/null3d/blob/main/examples/particles/sketch.ts).
 
 ```sh
 bun add @null3d/particles
@@ -176,7 +176,7 @@ The field's box follows the camera, and its newest state changes in every frame.
 | `blending` | `additive` for fire, sparks and glows, or `normal` for smoke and leaves. | `additive` |
 | `map`, `flipbook` | A texture, or a grid of frames that each particle plays through. | No map, no flipbook |
 | `softness` | Fades particles where they near the surfaces behind them, over this distance in meters. | 0 |
-| `nearFade` | Fades particles within this distance of the camera, so none fills the view. | 0 |
+| `nearFade` | Fades particles within this distance of a perspective camera, so none fills the view. | 0 |
 
 Curves over life give values at even steps from birth to death, and the GPU blends between steps. Each curve keeps up to 16 steps.
 
@@ -209,9 +209,86 @@ A system draws its quads from its own records, not from a mesh, so it has no lev
 
 `system.set(values)` changes the motion and the look at any time. `system.destroy()` removes the system and its particles.
 
+## Leaves that settle
+
+A particle of `createParticles` follows from its birth alone, so it cannot remember where it landed. `createLeaves` makes the other kind: leaves that keep their place. They fall from the crowns, slide until the ground holds them, and gather in hollows and against stones. On water they drift with the current and go over a waterfall. A gust lifts them again.
+
+```ts
+// sketch.ts: leaves from two trees, on ground that a function describes.
+import { defineSketch } from '@null3d/engine';
+import { createLeaves } from '@null3d/particles';
+import { createWind } from '@null3d/wind';
+
+const height = (x: number, z: number) => 0.2 * Math.sin(x * 0.5) * Math.cos(z * 0.5);
+
+export default defineSketch(async (ctx) => {
+  const camera = ctx.scene.createPerspectiveCamera({ position: [0, 2, 8], target: [0, 0, 0] });
+  ctx.scene.setActiveCamera(camera);
+  ctx.scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], intensity: 3, castShadows: true });
+  const wind = createWind(ctx, { camera, air: { speed: 2 } });
+  const leaves = await createLeaves(ctx, {
+    from: [
+      { at: [-3, 5, 0], radius: 2.5 },
+      { at: [4, 6, -2], radius: 3, colors: ['#c8451f', '#d9912a'] },
+    ],
+    ground: { size: 40, height },
+    wind: wind.field,
+    stones: [{ at: [1, 0.4, 1], radius: 0.5 }],
+    count: 2000,
+  });
+  return {
+    onLateUpdate() {
+      wind.update();
+      leaves.update();
+    },
+  };
+});
+```
+
+The leaves take the scene's lights and shadows, and cast shadows. They look the same on WebGPU and WebGL2. The same `seed` gives the same leaves at the same time, at every frame rate.
+
+| Option | What it sets | Default |
+| --- | --- | --- |
+| `from` | The crowns: the middle `at`, the `radius` in meters, and `colors` of a crown's own. A wide crown sheds more leaves. | None: give one or more |
+| `ground` | The ground: its `size` in meters, its `center`, and `height(x, z)`, which returns `NaN` where there is none. `terrain.ground()` is one. `samples` sets how fine the leaves' own map of it is. | `samples`: one about every 30 cm |
+| `water` | The water, or a list of waters, that `createWater` returns. | None |
+| `wind` | The wind add-on's `field`. Without one the air stands still. | None |
+| `stones` | Stones and trunks as upright cylinders: the middle of the top `at`, and the `radius`. Give a stone's `height(x, z)`, the height of its surface or `NaN` beside it, and leaves lie on its top as well. | None |
+| `count` | The leaves in all, up to 16,384. | 3,000 |
+| `moving` | The most leaves that move at once, up to 2,048. | 512 |
+| `rate` | The leaves that fall each second. More fall while the wind or the water has carried many away, so the ground stays covered. | 6 |
+| `size`, `shade` | The length of a leaf in meters, and the shade of its color, each `[min, max]`. | [0.04, 0.08], [0.55, 0.95] |
+| `colors` | The colors. Each leaf takes one of them. | Red, orange and brown |
+| `dry` | The share of the leaves that are dry. They are brown, whatever `colors` says, and curl the most. | A third |
+| `fall` | How fast a leaf sinks through still air, in meters a second. | 0.9 |
+| `rise` | How high a leaf lies over `height`, in meters. Raise it where grass or moss covers the ground. | 0.004 |
+| `shape` | `maple`, with seven lobes, or `oval`. | `maple` |
+| `detail` | How far away the shape keeps its triangles, as a factor. 0.5 halves the distances at which it gets simpler. | 1 |
+| `mesh`, `material` | A mesh of your own, one unit long and flat across x and z, as high as the driest leaf curls, and a material of your own that draws both sides. | The shape, and a plain leaf |
+| `castShadows`, `layers`, `seed` | Whether the leaves cast shadows, their layers, and the start of their random numbers. | true, layer 0, 1 |
+
+- Call `wind.update()` before `leaves.update()`, once in each frame.
+- The promise resolves when the leaves lie as the wind would leave them. A worker prepares them, so call `createLeaves` early in the setup and wait for it last.
+- When no leaf is free to fall, one that lies under others shrinks into the ground, and after those the oldest one. The choice never reads the camera.
+- The leaves heap up in hollows, at the foot of stones and along the water's edge, and lie over each other there, up to seven deep. A leaf that finds no room goes on beside the heap, or shrinks into it. On the water they collect behind stones and in pools that the current does not reach.
+- Light shines through the leaves, in a bright mean of `colors`. To load the shaders for it before the first frame, list `'translucency'` in `createEngine`'s `preload` option. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces).
+- Leaves stay down in the ordinary wind, long gusts included, and only a few of them stir. `wind.gust` and a wind that grows stronger later lift more: a gust of strength 14 lifts about one leaf in ten near it. When a stronger wind stays, the leaves that settle in it hold against it. The leaves do not feel `wind.push`.
+- A leaf slides down a slope that is steeper than about 40 degrees, and comes to rest at its foot or in a crease.
+- Call `createLeaves` again for leaves of another kind. Each set has its own `count` and `moving`.
+- The leaves gather by a map of the ground. A step or a gap that is narrower than the map's samples does not hold them.
+- `leaves.batches` gives the instance batches, and `leaves.destroy()` removes them.
+
+### What the leaves cost
+
+A leaf at rest costs almost no processor time and no upload, only its triangles. A leaf in motion costs both, so `moving` sets the price of a frame. Each preset draws the leaves out to a distance of its own: 30, 45, 70 and 100 m from Low to Ultra. Leaves in motion cast shadows out to 4, 5, 7 and 10 m. Leaves at rest cast them out to 2, 2.5, 3 and 4 m: such a shadow lies close under its leaf, so from farther away it is thinner than a texel of the shadow map.
+
+A maple leaf has 17 triangles from close by, 5 from about five meters away, and 2 from about fourteen. A shadow map always draws the 2 triangles, because the shadow lies half hidden under its leaf. `detail` moves these distances, and `castShadows: false` takes the leaves out of the shadow maps. A planar reflection draws the leaves once more. Give `layers` a layer that the reflection leaves out, and give that layer to the camera and the light as well. Leaves of a `mesh` of your own keep the levels that you give it.
+
 ## Limits and errors
 
 `createParticles` throws [E1108](../errors/E1108.md) for a capacity or a system that the scene cannot take. The [particle buffer's limits](../concepts/particle-buffer.md#limits) give the capacity range and the systems a scene holds, sub-emitter systems included. It throws [E1406](../errors/E1406.md) when the particle code does not download.
+
+`createLeaves` throws the add-on's own error 2700 for an option that it cannot use, and 2701 for an `update` after `destroy`. The leaves read the ground, the water's outline and the stones once, so a leaf stays where it lies when one of them moves.
 
 ## Speed
 
@@ -235,7 +312,7 @@ The GPU keeps birth times as 32-bit floats. So every 1,024 seconds, a system mov
 - [Points](points.md): squares of one size.
 - [Materials](materials.md): blending and depth writes.
 - [The three.js mapping](../porting/threejs-mapping.md): particles beside three.js's ways of making them.
-- [Emitters, flipbooks and look](https://github.com/null3d-engine/null3d/tree/main/examples/particles): a campfire glade with flames, embers, smoke, falling leaves and fireflies.
+- [Emitters, flipbooks and look](https://github.com/null3d-engine/null3d/tree/main/examples/particles): a campfire glade with flames, embers, smoke, fireflies and leaves that settle.
 - [Wind field shared with plants](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek): the leaves that fall from the trees move in the wind field.
 
 ## API reference

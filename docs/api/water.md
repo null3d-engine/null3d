@@ -291,6 +291,9 @@ the view comes close to. The table's river also gets more sections `across` it a
 A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
 between the drawn water and the waterline. A finer mesh makes the wedge thinner, by the table above.
 
+The object's `level`, `ripple`, `waveAmplitude` and `windLift` hold the numbers that the surface was made with. Code that
+moves many floating things gives them to its own form of the waves, in place of a call for each thing.
+
 ## The tint of the water
 
 The surface lets the bed's light through. The attenuation then takes a share of that light, for

@@ -18,7 +18,7 @@ Every `materials.standard` option in section 1 is built, and the material shades
 
 ## 1. MeshStandardMaterial
 
-`MeshStandardMaterial` maps to `materials.standard`. Both follow the glTF metallic-roughness model with the same formulas, so values carry over.
+`MeshStandardMaterial` maps to `materials.standard`. Both follow the glTF metallic-roughness model, so values carry over. Rough surfaces in direct light look a little flatter, and brighter at the edge, because null3D's diffuse light follows the roughness too. Accept that difference when you compare the two.
 
 | three.js | null3D | Notes |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Every `materials.standard` option in section 1 is built, and the material shades
 | `roughnessMap`, `metalnessMap` | `metalnessRoughnessMap` | One texture: roughness in G, metalness in B, as glTF packs them. If the original uses two textures, pack them offline with `bunx @null3d/cli assets pack-orm orm.ktx2 --roughness r.png --metalness m.png` (`--occlusion ao.png` puts AO in R, for `aoMap` too) |
 | `normalMap`, `normalScale` | `normalMap`, `normalScale: [x, y]` | Tangent space only. The frame comes from the mesh's tangents where it has them, else from the pixels around it, as in three.js |
 | `normalMapType: ObjectSpaceNormalMap` | Not supported | Convert to tangent space offline |
-| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | three.js reads AO from the R channel; so does null3D |
+| `aoMap`, `aoMapIntensity` | `aoMap`, `aoMapIntensity` | three.js reads AO from the R channel; so does null3D. `aoMapDirectIntensity` has no three.js counterpart: it shades direct light in cracks too, and its default 0 draws as three.js does |
 | `lightMap`, `lightMapIntensity` | `lightMap`, `lightMapIntensity` | Usually on the second UV set: `assets.loadLightMap(url, { uvSet: 1 })`, or the texture option `uvSet: 1` for a map loaded another way. A texture's `offset` and `repeat` become `lightMapOffset` and `lightMapRepeat`. A directional light map's `directionTexture` becomes `lightMapDirection`: it is the light map's own texture, with the direction in its second mip level |
 | `emissive`, `emissiveIntensity` | Same names | `emissive` is an sRGB color, as in three.js |
 | `emissiveMap` | `emissiveMap` | Must be sRGB |
@@ -91,6 +91,7 @@ glTF files with `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_tr
 Both become `materials.standard` with `metalness: 0`. The standard material adds a faint highlight, and keeps energy as `MeshStandardMaterial` does. So small differences are expected: accept them after a parity check, or tune.
 
 - Lambert: `roughness: 1`. Emissive and maps carry over.
+- Rough surfaces are lit more naturally than in three.js, so they look a little different. Accept that difference when you compare the two.
 - Phong: start from `roughness = (2 / (shininess + 2)) ** 0.25`. That converts Blinn-Phong shininess to a GGX roughness through the common Beckmann approximation; treat it as a starting point and tune with parity images. Typical values: shininess 30 becomes 0.5, shininess 100 about 0.37.
 - Phong `specular` color has no direct equivalent in a metalness workflow. Gray specular maps to roughness only; strongly colored specular needs a surface function.
 - `specularMap` (Phong) can become a roughness map: bright specular means low roughness. Convert offline.

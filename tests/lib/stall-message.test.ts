@@ -37,6 +37,15 @@ describe('the message of a page that stopped noting steps', () => {
 		);
 	});
 
+	it('says that a page went on noting steps past the whole limit', () => {
+		const trail = ['1 ms a', '2 ms b'];
+		expect(stallMessage(trail, 30_000, undefined, 90_000).split('\n').slice(0, 3)).toEqual([
+			'no result within 90 s, though the page went on noting steps. The last steps:',
+			'1 ms a',
+			'2 ms b',
+		]);
+	});
+
 	it('says the reading is missing and the machine was quiet', () => {
 		expect(stallMessage(['1 ms a'], 2000, 0)).toBe(
 			'no result and no new step within 2 s. The last steps:\n1 ms a\nits start reading could not be read; no other worker was running',

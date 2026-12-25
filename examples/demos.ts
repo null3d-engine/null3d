@@ -5,6 +5,20 @@
 // `new URL('./<name>/sketch.ts', import.meta.url)`, so a production build of the page ships every
 // sketch, under any address prefix.
 
+/**
+ * A kind of lighting that `createEngine`'s `leaveOut` takes. This module imports nothing from the
+ * engine, so the tests read it without the engine's types; the page that starts a demo hands the
+ * list to `createEngine`, whose own type checks each name.
+ */
+type DemoLeftOut =
+	| 'local_lights'
+	| 'area_lights'
+	| 'environment'
+	| 'probes'
+	| 'screen_light'
+	| 'screen_reflections'
+	| 'shadow_catcher';
+
 /** The groups of demos, in the order that a page lists them. */
 export const DEMO_GROUPS = [
 	'Showcase',
@@ -93,6 +107,11 @@ export interface Demo {
 	/** True for a demo that starts the engine in large-world mode. */
 	largeWorld?: boolean;
 	/**
+	 * The lighting that the demo never uses, which `createEngine`'s `leaveOut` leaves out of its
+	 * materials' shaders so that a phone compiles them sooner.
+	 */
+	leaveOut?: readonly DemoLeftOut[];
+	/**
 	 * True for a demo whose canvas is see-through over a page backdrop: `startDemo` starts the
 	 * engine on a transparent canvas, puts a page-like backdrop behind the canvas, and puts the
 	 * labels' layer there too. The sketch shows its page as a `'world'` label and sets no
@@ -110,6 +129,12 @@ export interface Demo {
 	 * The image test adds the page's switch that takes the same path.
 	 */
 	momentTransparency?: boolean;
+	/**
+	 * The frame rate that the demo's page asks the engine to defend, as the `targetFps` option of
+	 * `createEngine`: a cinematic scene asks for 30, so the calibration and the governor choose the
+	 * richest picture that holds 30 frames a second.
+	 */
+	targetFps?: number;
 	/**
 	 * True for a demo whose mouse look wants the pointer lock: a click on the canvas asks the
 	 * browser for it, and Esc gives the pointer back.
@@ -179,6 +204,11 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
+		targetFps: 30,
+		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
+		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
+		// the screen shows.
+		leaveOut: ['area_lights', 'screen_reflections', 'shadow_catcher'],
 		// A software GPU draws the scene with its bloom, its water and its models, which takes it
 		// well past a minute on a loaded runner, past three on an emulated Firefox GPU, and past five
 		// while the machine runs other work.
@@ -748,7 +778,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Particles',
 		scene: 'Campfire glade',
 		summary:
-			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, leaves that tumble from a birch and settle, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births.',
+			'A campfire in an autumn glade at dusk: flames from a flipbook made in code, rising embers, thin smoke lit from below, and blinking fireflies. The GPU moves every particle, and the sketch writes only the births. Leaves fall from the birches, lie on the grass, gather against the stones of the fire, and lift again in a gust.',
 		hold: 4,
 		timeoutSeconds: 60,
 	},

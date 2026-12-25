@@ -18,6 +18,7 @@ use null3d_render::environment::{Environment, EnvironmentUniform};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::GpuDrivenRenderer;
 use null3d_render::physical_sky::Atmosphere;
+use null3d_render::physical_sky_light::{AirModel, analytic_stand_in};
 use null3d_render::probe_grid::ProbeGrid;
 use null3d_render::sky_maps::blend_stage;
 use null3d_render::view::{ViewFrame, ViewId};
@@ -451,6 +452,74 @@ fn a_sky_map_redraws_only_for_a_sun_past_half_a_degree() {
     );
 }
 
+#[test]
+fn a_stand_in_map_redraws_for_its_clouds_step_and_its_light_not_for_its_factor() {
+    // The analytic sky stands in for the physical sky, with the default sky's clouds.
+    let at = |time: f32, sun_intensity: f32| Atmosphere {
+        time,
+        sun_intensity,
+        ..Atmosphere::default()
+    };
+    let background = |atmosphere: Atmosphere| Background {
+        source: BackgroundSource::Atmosphere(atmosphere),
+        intensity: 1.0,
+        blur: 0.0,
+        rotation: [0.0; 3],
+        sun_visibility: 1.0,
+    };
+    let sun = Atmosphere::default().sun_intensity;
+    let mut world = World::new();
+    let mut mock = MockBackend::default();
+    world.renderer.settings_mut().set_physical_sky(false);
+    filled_map(&mut world, &mut mock, background(at(1.0, sun)), STAGES);
+    let set = |world: &mut World, atmosphere: Atmosphere| {
+        world
+            .renderer
+            .settings_mut()
+            .set_background_source(Some(background(atmosphere)));
+    };
+
+    // Four seconds move the clouds under a tenth of a cell, and the factor that matches the
+    // stand-in's mean light to the physical sky's by more than a fiftieth. The map keeps its
+    // levels and the factor of its own clouds, moving or at rest.
+    let model = AirModel::new(at(1.0, sun).air());
+    let (_, before) = analytic_stand_in(&at(1.0, sun), &model);
+    let (_, after) = analytic_stand_in(&at(5.0, sun), &model);
+    assert!(
+        (after / before - 1.0).abs() > 0.02,
+        "the drift moves the factor past a fiftieth: {before} to {after}"
+    );
+    for time in [3.0, 5.0, 5.0, 5.0] {
+        set(&mut world, at(time, sun));
+        assert_eq!(
+            run_frames(&mut world, &mut mock, 1),
+            0,
+            "clouds at {time} s redraw nothing"
+        );
+    }
+
+    // Past a tenth of a cell, the clouds draw again.
+    set(&mut world, at(7.0, sun));
+    assert_eq!(
+        run_frames(&mut world, &mut mock, STAGES as usize),
+        STAGES as usize,
+        "the clouds' step draws again"
+    );
+    assert_eq!(
+        run_frames(&mut world, &mut mock, 2),
+        0,
+        "the map holds them"
+    );
+
+    // A physical light that drifts past a fiftieth draws again.
+    set(&mut world, at(7.0, sun * 1.03));
+    assert_eq!(
+        run_frames(&mut world, &mut mock, 1),
+        1,
+        "a 3% brighter sun draws again"
+    );
+}
+
 /// The frames of `count` that recorded a sky-map stage, for a sun that rises `degrees` a frame,
 /// with clouds that drift in every frame, as a sketch that writes its sky in every frame does.
 /// `clouds` gives the sky clouds.
@@ -678,7 +747,7 @@ fn a_probe_grid_bounces_the_sun_that_reaches_its_own_ground() {
         assert!(open > 0.1, "{open}");
         bounced(true) / open
     };
-    for intensity in [0.0, 1.0] {
+    let valleys = [0.0, 1.0].map(|intensity| {
         let valley = share(0.0, 0.0, intensity);
         assert!(valley < 0.5, "{intensity}: {valley}");
         let below = share(3000.0, -3000.0, intensity);
@@ -687,7 +756,10 @@ fn a_probe_grid_bounces_the_sun_that_reaches_its_own_ground() {
             "{intensity}: {below} {valley}"
         );
         assert_eq!(share(3000.0, 0.0, intensity), 1.0, "{intensity}");
-    }
+        valley
+    });
+    // The valley takes the light that the clouds over it scatter from the sky, and not here too.
+    assert!(valleys[1] < valleys[0] - 0.1, "{valleys:?}");
 }
 
 /// Under a half-closed physical sky whose sun sets before the map fills again, the scene's light

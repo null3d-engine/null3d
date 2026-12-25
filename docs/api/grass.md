@@ -87,6 +87,8 @@ quality.onChange(() => {
 });
 ```
 
+`grass.destroy()` removes the grass and frees everything that `createGrass` made for it. The wind field and the camera stay. A call on the grass after it throws [E1101](../errors/E1101.md).
+
 <details>
 <summary>Technical details: how the tufts are placed</summary>
 
@@ -96,13 +98,13 @@ Each tuft's turn and size come from integer hashes, so one seed places the same 
 
 ### Clumps
 
-Within a tuft, the blades start close together under the ground and fan out. A few tall blades of several segments stand among more short ones of one triangle each, which hide the soil. The blades of wild grass are 1 to 2 cm wide, and those of a lawn about 1 cm. The outer blades are shorter and droop more, and no two have the same height, width or bend. Their roots are dark and dry, and a few blades are dead straw. In about a third of the tufts, a thin seed stem stands clear above the rest. From close by, each blade shows a fold along its middle and fine ribs along its length.
+Within a tuft, the blades start close together under the ground and fan out. A few tall blades of several segments stand among more short ones of one triangle each, which hide the soil. The blades of wild grass are 1 to 2 cm wide, and those of a lawn about 1 cm. The outer blades are shorter and droop more, and no two have the same height, width or bend. The roots of wild grass are dark and dry, and a few blades are dead straw. In about a third of the tufts, a thin seed stem stands clear above the rest. From close by, each blade shows a fold along its middle and fine ribs along its length.
 
 Wild grass grows in clumps. The tufts of one clump draw toward its middle, and they share its height, its lean and its color. A tall clump is a deep green. A short one is pale, and its tips are dry. Each tuft differs a little from its neighbors.
 
 Where a `mask` ends the grass, the tufts near the edge often stay low. So a patch ends in a ragged low rim, not a wall.
 
-`clump` is the distance between the middles of two clumps, in meters, and the default is 0.5. Take less for short turf and more for tall reeds. A mown lawn grows no clumps, so give it `clump: 0`: every tuft then stands upright at close to one height, and raises no stem.
+`clump` is the distance between the middles of two clumps, in meters, and the default is 0.5. Take less for short turf and more for tall reeds. A mown lawn grows no clumps, so give it `clump: 0`: every tuft then stands upright at close to one height, and raises no stem. A lawn stays green: it keeps the `color` that you give it, with no dry tips or roots and almost no straw.
 
 ```ts
 const meadow = await createGrass(ctx, {
@@ -146,7 +148,7 @@ const grass = await createGrass(ctx, {
 
 On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
 
-Give the pass the drawing `camera`, and it follows that camera in each frame by itself, with wind or without. Keep that camera for as long as the grass draws. When the page destroys it, the grass keeps the last view, and a development build warns once. It culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, but gain no more than about one and a half pixels. The tuft also spreads out from its root, which keeps most of the ground covered.
+Give the pass the drawing `camera`, and it follows that camera in each frame by itself, with wind or without. Keep that camera for as long as the grass draws. When the page destroys it, the grass keeps the last view, and a development build warns once. The pass culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, but gain no more than about one and a half pixels. The tuft also spreads out from its root, which keeps most of the ground covered.
 
 The draw shader, [grass.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.wgsl), then culls each view to its own box, from that view's matrix. The camera's view draws its frustum. A light's view draws its cascade, whose box reaches toward the light over the casters. So a shadow view does not draw the whole kept list.
 

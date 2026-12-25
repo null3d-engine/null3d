@@ -215,9 +215,10 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	pipelinesReplaced(): void;
 	/**
-	 * Says whether the page records its shader list. The frames then also ask for the pipelines that
-	 * measured levels of detail fade with once the governor raises their threshold, and draw nothing
-	 * with them.
+	 * Says whether the frames also ask for the pipelines that measured levels of detail fade with
+	 * once the governor raises their threshold, and draw nothing with them: while the page records
+	 * its shader list, or before a raise needs them. A raise that would start those fades asks for
+	 * them itself too, and keeps the old levels until they are built.
 	 */
 	setListsFades(lists: boolean): void;
 	/**
@@ -1030,6 +1031,11 @@ export interface CoreGlue extends CoreErrors {
 	setPhysicalSky(on: boolean): number;
 	/** Sets the steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer. */
 	setCloudSteps(steps: number): number;
+	/**
+	 * Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+	 * that draw neither; else the first such frame frees them.
+	 */
+	setKeepSkyTiers(keep: boolean): number;
 	/** Removes the scene pass of a view place, or fails with the render graph's error. */
 	removeScenePass(place: number): number;
 	/** Switches the scene pass of a view place on or off. */
@@ -1255,6 +1261,8 @@ export interface CoreGlue extends CoreErrors {
 	 * in microseconds, which GPU occlusion culling's check compares with its passes on and off.
 	 */
 	gpuFrameTime(frame: number, micros: number): number;
+	/** Notes that the thread that draws can never build a render pipeline of the draw lists. */
+	pipelineLost(id: number): number;
 	/** Sets the control slot that GPU occlusion culling's reads of its counts raise. */
 	setOcclusionReadSlot(slot: number): number;
 	/** Lets materials with parallax draw it, or draws them with their displacement alone. */
@@ -1759,6 +1767,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeLightImage',
 	'setPhysicalSky',
 	'setCloudSteps',
+	'setKeepSkyTiers',
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',
@@ -1827,6 +1836,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setFeatureInstanceReady',
 	'setSoftwareOcclusion',
 	'gpuFrameTime',
+	'pipelineLost',
 	'setOcclusionReadSlot',
 	'setParallax',
 	'setMomentTransparency',

@@ -45,7 +45,6 @@ describe('parseSwitches', () => {
 			derivedCache: true,
 			fps: undefined,
 			targetFps: undefined,
-			presetCheck: undefined,
 			queue: undefined,
 			jobs: undefined,
 			join: true,
@@ -72,7 +71,16 @@ describe('parseSwitches', () => {
 			gpuSamples: undefined,
 			replayDelay: undefined,
 			loadFrames: undefined,
+			leaveOut: undefined,
 		});
+	});
+
+	it('reads ?leave-out= as the kinds of lighting that it names, and drops any other name', () => {
+		expect(parseSwitches('?leave-out=local_lights,probes').leaveOut).toEqual([
+			'local_lights',
+			'probes',
+		]);
+		expect(parseSwitches('?leave-out=probes,lamps').leaveOut).toEqual(['probes']);
 	});
 
 	it('reads ?load-frames= as on or off, and leaves the choice to the engine otherwise', () => {
@@ -309,13 +317,6 @@ describe('parseSwitches', () => {
 		expect(parseSwitches('?target-fps=120').targetFps).toBe(120);
 		for (const value of ['0', '59.94', 'max', ''])
 			expect(parseSwitches(`?target-fps=${value}`).targetFps).toBeUndefined();
-	});
-
-	it('reads when the preset check measures, and ignores a timing it does not know', () => {
-		expect(parseSwitches('?preset-check=during-play').presetCheck).toBe('during-play');
-		expect(parseSwitches('?preset-check=before-play').presetCheck).toBe('before-play');
-		for (const value of ['', 'off', 'before'])
-			expect(parseSwitches(`?preset-check=${value}`).presetCheck).toBeUndefined();
 	});
 
 	it('reads the thread that runs the sketch, and ignores a thread it does not know', () => {
