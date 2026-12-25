@@ -5,6 +5,8 @@
 // march, and measures the sky over the clouds. It also fails when the two frames match, so a page
 // that drew the flat layer twice cannot pass. It needs no reference picture, so it judges the light
 // rather than a stored frame that could have been drawn with the fault.
+// The analytic sky's clouds have a dark side of their own: opposite a low sun. There a cloudy sky is
+// held to the brightness of the same sky without clouds.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -105,3 +107,27 @@ test('physical clouds: the march draws as bright as the flat layer', async ({ pa
 	expect(ratio).toBeGreaterThanOrEqual(LEAST);
 	expect(ratio).toBeLessThanOrEqual(MOST);
 });
+
+/**
+ * The least share of the open sky's brightness that the analytic sky's clouds must keep opposite a
+ * low sun. The sky's own light falls off steeply on that side, and clouds that gather their light
+ * from it alone turn nearly black there. The limit lies midway between them and clouds that gather
+ * light from all round.
+ */
+const LEAST_OPPOSITE = 0.68;
+/** The sun's height behind the camera, as a share of its distance: about two degrees up. */
+const LOW_SUN = 0.035;
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	test(`analytic clouds opposite a low sun stay bright on ${tier}`, async ({ page }) => {
+		test.setTimeout(2 * PAGE_MS);
+		const path = (query: string) =>
+			`image.html?gpu=${tier}&hold=0&preset=high&cloudSteps=32&size=640x360&sketch=${encodeURIComponent(`/tests/pages/sketches/clouds-sketch.ts?mode=sky&away=${LOW_SUN}${query}`)}`;
+		const open = await drawn(page, path('&clear'));
+		const cloudy = await drawn(page, path(''));
+		const ratio = skyBrightness(cloudy) / skyBrightness(open);
+		const changed = changedShare(open, cloudy, 2);
+		console.log(`OPPOSITECLOUDS ${tier} ratio ${ratio.toFixed(3)}, changed ${changed.toFixed(3)}`);
+		expect(changed).toBeGreaterThanOrEqual(LEAST_CHANGED);
+		expect(ratio).toBeGreaterThanOrEqual(LEAST_OPPOSITE);
+	});

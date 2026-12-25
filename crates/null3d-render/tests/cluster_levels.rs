@@ -13,7 +13,7 @@ use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{Op, buffer_usage, index_format, layout, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::frame::FrameBuilder;
-use null3d_render::materials::Shading;
+use null3d_render::materials::{Shading, feature};
 use null3d_render::patches::PatchTree;
 
 /// The ids of the compute pipelines that the recorded frame created for `template`.
@@ -213,11 +213,16 @@ fn root_and_two_children(error: f32, child_indices: usize) -> PatchTree {
 /// Adds a grid object at the origin that casts and receives shadows, with `tree` as its mesh's tree
 /// of cluster patches.
 fn caster_with_tree(world: &mut World, tree: PatchTree) {
+    caster_of(world, tree, 0);
+}
+
+/// Adds the object of [`caster_with_tree`] with a material of `features`.
+fn caster_of(world: &mut World, tree: PatchTree, features: u32) {
     let settings = world.renderer.settings_mut();
     let mesh = settings.meshes_mut().add(&grid(1, 1)).unwrap() + 1;
     let material = settings
         .materials_mut()
-        .create(Shading::Lit, 0, [1.0, 1.0, 1.0, 1.0])
+        .create(Shading::Lit, features, [1.0, 1.0, 1.0, 1.0])
         .unwrap()
         + 1;
     let object = world.scene.reserve().unwrap();
@@ -301,6 +306,29 @@ fn each_shadow_view_picks_and_draws_its_own_patches_from_a_list_sized_to_them() 
     assert!(
         lists.iter().any(|&(_, bytes, _)| bytes >= 60_000 * 4),
         "{lists:?}"
+    );
+}
+
+#[test]
+fn a_tree_that_only_casts_shadows_draws_its_patches_in_the_shadow_views_alone() {
+    let mut world = World::new();
+    world.cast_sun_shadows(3);
+    let tree = root_and_two_children(0.0, 30_000);
+    caster_of(&mut world, tree, feature::ONLY_CASTS);
+    world.record(true);
+    let commands = world.commands();
+    let drawn: HashSet<u32> = commands
+        .iter()
+        .filter(|(op, _)| *op == Op::DrawIndexedIndirect)
+        .map(|(_, o)| o[0])
+        .collect();
+    let views = cluster_lists(&commands)
+        .iter()
+        .filter(|(_, _, draws)| drawn.contains(draws))
+        .count();
+    assert_eq!(
+        views, 3,
+        "each cascade draws the tree, and the camera does not"
     );
 }
 

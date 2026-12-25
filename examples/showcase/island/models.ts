@@ -170,22 +170,20 @@ async function cardOf(
 	const at = figures.species[kind];
 	const files = CARD_ATLASES[kind];
 	if (!at || !files) return undefined;
-	// The atlases hold one level each, so they upload whole; they join the group of the models
-	// beside them and take their order.
+	// The atlas files hold one level each, so they upload whole, and the loader makes the smaller
+	// levels; they join the group of the models beside them and take their order.
 	const order = load === undefined ? {} : { group: load.group, priority: load.priority };
 	const [color, surface] = await Promise.all([
 		assets.loadTexture(files.color, {
 			...order,
 			colorSpace: 'srgb',
 			wrap: 'clamp',
-			mipmaps: false,
 			flipY: false,
 		}),
 		assets.loadTexture(files.surface, {
 			...order,
 			colorSpace: 'linear',
 			wrap: 'clamp',
-			mipmaps: false,
 			flipY: false,
 		}),
 	]);

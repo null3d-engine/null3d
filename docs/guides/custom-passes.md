@@ -305,7 +305,8 @@ The pass is a declaration. No sketch code runs while it draws, and the render gr
 
 - A pass draws the objects on its camera's layers, or on the layers of its `layers` option. Put the player's own model on a layer that a security camera does not draw, for example.
 - A pass never draws an object whose material shows its own texture. A minimap's screen, inside the map camera's view, does not appear in the minimap.
-- An object that shows another pass's texture draws in a pass only when that pass names the texture in `reads`. The pass then runs after the other one.
+- An object that shows the texture of another scene pass draws in a pass only when that pass names the texture in `reads`. The pass then runs after the other one. The same holds for a texture made from the scene, by a compute or full-screen pass that reads it.
+- A texture that is ready before the scene draws needs no name. A compute or full-screen pass makes one when it reads nothing of the scene.
 
 ```ts
 const hall = render.addPass({ kind: 'scene', camera: hallCamera, writes: 'hall', size: [512, 288] });
@@ -556,6 +557,7 @@ const water = materials.unlit({ map: textures.fromPass(field) });
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.
+- A compute shader reads a texture of one layer at the layer that the block names: `u7.w` for the first texture, `u7.z` for the second. Another texture of the same size can hold layer 0. See [what the shader declares](../api/render.md#what-the-shader-declares).
 - The storage texture is read as an array of one layer, so the shader writes layer 0.
 - WebGL2 has no compute shaders. Give the pass a `fallback` that does the same work for each pixel, or leave it out and let the call throw on WebGL2.
 - Change the values with `render.setPassUniforms(pass, values)`.

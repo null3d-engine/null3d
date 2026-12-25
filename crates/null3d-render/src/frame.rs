@@ -88,7 +88,7 @@ use crate::taa::{self, LastView, Taa, TaaFrame};
 use crate::textures::TextureStore;
 use crate::textures::budget::NeedView;
 use crate::vertex_draws::VertexDrawTable;
-use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames};
+use crate::view::{CanvasRect, MAX_VIEWS, View, ViewFrame, ViewId, ViewNames, views_before_scene};
 
 /// Engine mesh ids count from 1; 0 marks an object with no mesh, such as a group or a camera.
 pub const NO_MESH: u32 = 0;
@@ -135,14 +135,19 @@ const _: () = assert!(
         && null3d_core::cells::CELL_SHIFT == null3d_gpu::drawlist::sizes::CELL_SHIFT
 );
 
-/// The part of scene rows `start..start + count` from the first to the last row whose bucket is
-/// not [`HIDDEN`], by each slot's bucket in `buckets`, or `None` when no row of it draws. A camera,
-/// a light or an empty group moves without anything to upload.
-pub(crate) fn drawn_rows(buckets: &[u32], start: u32, count: u32) -> Option<(u32, u32)> {
-    let end = start.saturating_add(count).min(buckets.len() as u32);
-    let draws = |slot: &u32| buckets[*slot as usize] != HIDDEN;
-    let first = (start..end).find(draws)?;
-    let last = (first..end).rev().find(draws)?;
+/// The part of scene rows `start..start + count` from the first to the last row that some view
+/// draws, as `draws` says of each slot below `slots`, or `None` when no row of it draws. A camera, a
+/// light or an empty group moves without anything to upload.
+pub(crate) fn drawn_rows(
+    draws: impl Fn(usize) -> bool,
+    slots: usize,
+    start: u32,
+    count: u32,
+) -> Option<(u32, u32)> {
+    let end = start.saturating_add(count).min(slots as u32);
+    let draws = |slot: &u32| draws(*slot as usize);
+    let first = (start..end).find(&draws)?;
+    let last = (first..end).rev().find(&draws)?;
     Some((first, last + 1 - first))
 }
 
@@ -2962,6 +2967,13 @@ impl SceneSettings {
         self.subsurface_taps() > 0 && self.materials.any_scatters()
     }
 
+    /// True when the material, by engine id, only casts shadows, so no camera's pass draws it.
+    pub fn only_casts(&self, material: u32) -> bool {
+        material
+            .checked_sub(1)
+            .is_some_and(|id| self.materials.only_casts(id))
+    }
+
     /// True when the material, by engine id, keeps its color as the display shows it.
     pub fn keeps_display_color(&self, material: u32) -> bool {
         material
@@ -4462,11 +4474,14 @@ impl SceneSettings {
     }
 
     /// The views whose targets each view may not show, as a mask of view places, by view: for a
-    /// view other than the camera's, every view whose target it does not read, itself included.
-    /// The camera's view may show every target.
+    /// view other than the camera's, every view whose target it does not read, itself included. A
+    /// target that is ready before any view draws the scene hides from none, so an object that
+    /// sways with a wind field shows in every mirror. The camera's view may show every target.
     pub fn hidden_targets(&self, view: ViewId) -> u32 {
         match self.views.get(view.index()) {
-            Some(other) if view != ViewId::CAMERA && view.is_camera() => !other.target().reads,
+            Some(other) if view != ViewId::CAMERA && view.is_camera() => {
+                !(other.target().reads | views_before_scene(&self.views))
+            }
             _ => 0,
         }
     }
@@ -6515,12 +6530,13 @@ mod tests {
 
     #[test]
     fn drawn_rows_trim_the_rows_that_draw_nowhere() {
-        let buckets = [HIDDEN, 3, HIDDEN, 4, HIDDEN, HIDDEN];
-        assert_eq!(drawn_rows(&buckets, 0, 6), Some((1, 3)));
-        assert_eq!(drawn_rows(&buckets, 2, 2), Some((3, 1)));
-        assert_eq!(drawn_rows(&buckets, 4, 2), None);
-        assert_eq!(drawn_rows(&buckets, 5, 9), None);
-        assert_eq!(drawn_rows(&buckets, 1, 0), None);
+        let drawn = [false, true, false, true, false, false];
+        let rows = |start, count| drawn_rows(|slot| drawn[slot], drawn.len(), start, count);
+        assert_eq!(rows(0, 6), Some((1, 3)));
+        assert_eq!(rows(2, 2), Some((3, 1)));
+        assert_eq!(rows(4, 2), None);
+        assert_eq!(rows(5, 9), None);
+        assert_eq!(rows(1, 0), None);
     }
 
     #[test]
