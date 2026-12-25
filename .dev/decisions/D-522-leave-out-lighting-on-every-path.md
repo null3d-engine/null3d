@@ -1,6 +1,6 @@
 # D-522: Leave out lighting on every GPU path, in kinds that each mean one thing
 
-Status: decided and built. The leave-out list works on WebGPU and WebGL2, in seven kinds that do not overlap, and the Creek demo names the kinds that it never uses. Sharing one shader module across a material's variants is rejected. The cold Creek visits on phones, main against this build, are in: the Pixel 9 builds its first frame's pipelines 35 per cent sooner, and the iPhone 17 and the Galaxy S24 show no change beyond their visits' spread. Creek's 13 picture tests with its list pass against the committed Mac references on all three paths; on WebGL2, 21 pixels still differ by up to 2 levels of 255.
+Status: decided and built. The leave-out list works on WebGPU and WebGL2, in seven kinds that do not overlap, and the Creek demo names the kinds that it never uses. Sharing one shader module across a material's variants is rejected. The cold Creek visits on phones, main against this build, are in: the Pixel 9 builds its first frame's pipelines 35 per cent sooner, and the iPhone 17 and the Galaxy S24 show no change beyond their visits' spread. With its earlier list of five kinds, Creek's 13 picture tests passed against the committed Mac references on all three paths, and on WebGL2 21 pixels still differed by up to 2 levels of 255. With today's list of three, Creek draws as it does with none.
 
 Summary: Replacing the body of each function that left-out lighting would run cuts a fresh lit shader's compile by 12 to 17% on an iPhone 17 and by about 36% on a Pixel 9, as much as removing the functions does. The engine now does it on WebGL2 too, and the list's kinds were split so that each names one kind of light. One module shared by a material's variants gave no gain on a Mac, and an override value given to a stage that never reads it makes iPhone Safari refuse the pipeline.
 
@@ -99,7 +99,7 @@ Each side's range over the 12 iPhone turns: first frame 2.81 to 3.18 s on main a
 
 ## Look
 
-The options look the same wherever the scene uses none of the kinds that its list names. Creek drawn with its list against Creek with none, at 320 by 180 (57,600 pixels):
+The options look the same wherever the scene uses none of the kinds that its list names. This is the earlier Creek, drawn with its list of five kinds against none, at 320 by 180 (57,600 pixels):
 
 | Path | Pixels that differ |
 | --- | --- |
@@ -107,6 +107,8 @@ The options look the same wherever the scene uses none of the kinds that its lis
 | Compatibility mode, a Mac's GPU | about 210, as two runs with no list differ on main |
 | WebGL2, a Mac's GPU | 21, each by at most 2 levels of 255 |
 | WebGL2, SwiftShader | 0 |
+
+Today's Creek, with its list of three against none, was compared in ten cases on a Mac's GPU: four presets, six moods and moments of the tour, over the three paths. Seven pictures match byte for byte. The other three, on WebGPU at Low and in compatibility mode, differ no more than two runs with no list do.
 
 Compatibility mode's runs differ on main too: Creek's bloom puts the mode on HDR color with FXAA and no multisampling, and without a pass that fixes the order, the GPU culling writes each draw's copies in a new order each run. The change that brings every preset to every path adds that pass, and an exact check of this mode runs once it lands.
 
