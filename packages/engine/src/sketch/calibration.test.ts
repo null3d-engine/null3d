@@ -675,6 +675,13 @@ test('takes the first round after the load as the room where the reading during 
 	});
 	expect(busy.measured).toEqual(['low']);
 	expect(busy.host.roomsAfterLoad).toEqual([]);
+	// A Low that holds its target but costs more GPU time than the line leaves no room either: it is
+	// kept, and nothing builds ahead during play.
+	const held = await calibrate({ roomReading: loadReading, aheadAfterRoomMs: 800, gpuMs: 25 });
+	expect(held.measured).toEqual(['low']);
+	expect(held.result?.endedAt).toBe('low');
+	expect(held.result?.unfinished).toBeFalsy();
+	expect(held.host.roomsAfterLoad).toEqual([]);
 });
 
 test('the time that went by before the calibration counts in its limit and its reports', async () => {
@@ -1237,6 +1244,22 @@ test('estimates a switch by the pipelines counted for it, at the slowest time fo
 	// Without the counts, the longest switch so far lets High's switch start.
 	const uncounted = await calibrate(builds);
 	expect(uncounted.host.restoreCalls).toContain('high');
+});
+
+test('counts the pipelines that a switch starts beside those that a stall held for it, and names the held ones', async () => {
+	// A stall held Medium's 2 pipelines for its switch, which starts 1 more of its own.
+	const { measured, result } = await calibrate({
+		heldAhead: true,
+		switchPipelines: { medium: 2 },
+		startsAtSwitch: { medium: 1 },
+	});
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	const [, medium, high] = result?.rounds ?? [];
+	expect(medium).toMatchObject({ preset: 'medium', pipelines: 3, held: 2 });
+	// High's switch had nothing held, so its round names none.
+	expect(high?.held).toBeUndefined();
+	const plain = await calibrate();
+	expect(plain.result?.rounds.some((round) => 'held' in round)).toBe(false);
 });
 
 test('estimates a switch at the slowest time for each pipeline of the switches before it', async () => {
