@@ -1,6 +1,6 @@
 // Smoothing over frames must leave a picture where it is. Each frame shifts the camera by a part of
-// a pixel, and the shifts cancel over a few frames, so the kept picture holds the light at the
-// middle of each pixel. A resolve that reads that picture beside its place draws every line beside
+// a pixel, and the shifts nearly cancel over a few frames, so the kept picture holds the light close
+// to the middle of each pixel. A resolve that reads that picture beside its place draws every line beside
 // its place too, softens it, and makes a still view shimmer. The page
 // (tests/pages/taa-place.ts) draws thin lines at known places and measures how far off they show, on
 // a still camera, on a fast turn, and where the lines move by themselves.
