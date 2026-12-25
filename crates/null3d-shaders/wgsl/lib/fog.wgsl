@@ -105,6 +105,17 @@ fn fog_height_ratio(climb: f32) -> f32 {
     return select(exact, 1.0 + climb * (climb / 6.0 - 0.5), abs(climb) < SERIES_LIMIT);
 }
 
+/// The factor that a stretch of `path` through the fog adds behind a stretch of `before`, which
+/// something else already draws. Laid over each other, the two hide as much as one stretch of both
+/// lengths hides.
+fn fog_behind(fog: Fog, before: f32, path: f32) -> f32 {
+    let k = fog.color.w * path;
+    let exponential = 1.0 - exp(-select(k, k * (k + 2.0 * fog.color.w * before), fog.curve == EXP2));
+    let clear = 1.0 - smoothstep(fog.shape.x, fog.shape.y, before);
+    let whole = 1.0 - smoothstep(fog.shape.x, fog.shape.y, before + path);
+    return select(exponential, 1.0 - whole / max(clear, 1e-4), fog.curve == LINEAR);
+}
+
 /// The factor of the scene's `fog` at a point, by its position relative to the camera: 0 where
 /// the scene has no fog. The curve takes the point's distance, scaled by the mean density along
 /// the way where the fog thins with height. Fog at its base density hides as much over that path
@@ -119,12 +130,7 @@ fn fog_factor(fog: Fog, relative_position: vec3f) -> f32 {
     if (fog.mirror.w != 0.0) {
         let start = way_start(fog.mirror, relative_position);
         let before = fog_path(fog, start, 0.0);
-        let path = fog_path(fog, relative_position - start, start.y);
-        let k = fog.color.w * path;
-        let exponential = 1.0 - exp(-select(k, k * (k + 2.0 * fog.color.w * before), fog.curve == EXP2));
-        let clear = 1.0 - smoothstep(fog.shape.x, fog.shape.y, before);
-        let whole = 1.0 - smoothstep(fog.shape.x, fog.shape.y, before + path);
-        return select(exponential, 1.0 - whole / max(clear, 1e-4), fog.curve == LINEAR);
+        return fog_behind(fog, before, fog_path(fog, relative_position - start, start.y));
     }
     let path = fog_path(fog, relative_position, 0.0);
     let k = fog.color.w * path;
@@ -138,6 +144,12 @@ fn fog_factor(fog: Fog, relative_position: vec3f) -> f32 {
 /// and `light_color` its exposed color.
 fn fog_color(fog: Fog, relative_position: vec3f, light_direction: vec3f, light_color: vec3f) -> vec3f {
     let way = relative_position - way_start(fog.mirror, relative_position);
+    return fog_color_along(fog, way, light_direction, light_color);
+}
+
+/// The color of the scene's `fog` along `way`, the way that the view takes through it, as
+/// `fog_color` gives it toward a point.
+fn fog_color_along(fog: Fog, way: vec3f, light_direction: vec3f, light_color: vec3f) -> vec3f {
     let toward_sun = max(dot(normalize(way), -light_direction), 0.0);
     // A glow of power zero fills every direction alike. `pow` of zero raised to zero is undefined
     // on some GPUs, which turned the glow, and so the whole sky, black away from the sun, so such
@@ -188,6 +200,32 @@ fn fogged_background(
     let relative = background_place(fog, direction, far);
     let fogged = fog_color(fog, relative, light_direction, light_color);
     return mix(color, fogged, share);
+}
+
+/// The exposed linear color of a background that is a picture on the screen, after the fog. Such a
+/// picture has no place in the world, so all of it takes the fog of a surface `far` away along the
+/// horizon, where the land meets it. In a view that draws a reflection, the mirror's surface shows
+/// the part of that fog up to the mirror, and the picture takes the rest. The part up to the mirror
+/// follows `direction`, the way that the pixel looks.
+fn fogged_picture(
+    fog: Fog,
+    color: vec3f,
+    direction: vec3f,
+    far: f32,
+    light_direction: vec3f,
+    light_color: vec3f,
+) -> vec3f {
+    if (fog.curve == OFF || fog.background <= 0.0) {
+        return color;
+    }
+    let horizon = vec3f(0.0, 0.0, -far);
+    var before = 0.0;
+    if (fog.mirror.w != 0.0) {
+        before = fog_path(fog, way_start(fog.mirror, background_place(fog, direction, far)), 0.0);
+    }
+    let behind = max(fog_path(fog, horizon, 0.0) - before, 0.0);
+    let share = fog.background * fog_behind(fog, before, behind);
+    return mix(color, fog_color_along(fog, horizon, light_direction, light_color), share);
 }
 
 /// A cloud over the background, after the fog that the background takes: the cloud's own exposed
