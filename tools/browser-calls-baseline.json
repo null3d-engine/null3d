@@ -32,8 +32,14 @@
 		"console": 2,
 		"performance": 2
 	},
+	"packages/engine/src/scene/memory.ts": {
+		"console": 1
+	},
 	"packages/engine/src/shared/metrics.ts": {
 		"performance": 2
+	},
+	"packages/engine/src/sketch/runner.ts": {
+		"console": 1
 	},
 	"packages/particles/src/math-wasm.ts": {
 		"fetch": 1,
