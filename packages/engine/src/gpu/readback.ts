@@ -105,19 +105,16 @@ function copyToBuffer(device: GPUDevice, texture: GPUTexture): PendingReadback {
 /** Maps the buffer of a readback, and returns its pixels as tightly packed RGBA8 rows. */
 async function finishReadback(pending: PendingReadback): Promise<Uint8Array> {
 	const { buffer, width, height, alignedRow } = pending;
+	const rowBytes = width * BYTES_PER_PIXEL;
+	const out = new Uint8Array(rowBytes * height);
 	try {
 		await buffer.mapAsync(GPUMapMode.READ);
-	} catch (error) {
+		const mapped = new Uint8Array(buffer.getMappedRange());
+		for (let y = 0; y < height; y++)
+			out.set(mapped.subarray(y * alignedRow, y * alignedRow + rowBytes), y * rowBytes);
+	} finally {
 		buffer.destroy();
-		throw error;
 	}
-	const rowBytes = width * BYTES_PER_PIXEL;
-	const mapped = new Uint8Array(buffer.getMappedRange());
-	const out = new Uint8Array(rowBytes * height);
-	for (let y = 0; y < height; y++)
-		out.set(mapped.subarray(y * alignedRow, y * alignedRow + rowBytes), y * rowBytes);
-	buffer.unmap();
-	buffer.destroy();
 	if (pending.bgra) {
 		for (let i = 0; i < out.length; i += BYTES_PER_PIXEL) {
 			const blue = out[i] ?? 0;
