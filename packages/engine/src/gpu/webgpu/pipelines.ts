@@ -2261,6 +2261,22 @@ export class Pipelines {
 		this.defineCustom(id, shader);
 	}
 
+	/** The render template of this id. */
+	template(id: number): RenderTemplate | undefined {
+		return this.templates[id];
+	}
+
+	/** What `make` gives while `template` stands in for the render template of this id. */
+	from<T>(id: number, template: RenderTemplate | undefined, make: () => T): T {
+		const newest = this.templates[id];
+		this.templates[id] = template;
+		try {
+			return make();
+		} finally {
+			this.templates[id] = newest;
+		}
+	}
+
 	/** True when a template has this id. */
 	has(id: number): boolean {
 		return this.templates[id] !== undefined || this.computeTemplates.has(id);

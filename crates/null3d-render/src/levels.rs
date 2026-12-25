@@ -352,15 +352,17 @@ const NO_FADE: u32 = permutation::SKIN
 
 /// True when a pipeline has builds of a fading level: the engine's standard and unlit templates,
 /// opaque or with a mask tested by its cutoff or by coverage, and a custom material's. Masks tested
-/// by the hash and the debug views switch levels at once.
-pub(crate) fn fades_its_way(key: DrawKey) -> bool {
-    (matches!(
-        key.template,
-        template::INSTANCED_LIT
-            | template::INSTANCED_STANDARD_MAPS
-            | template::INSTANCED_UNLIT
-            | template::INSTANCED_UNLIT_MAP
-    ) || key.template >= template::CUSTOM_FIRST)
+/// by the hash and the debug views switch levels at once. `whole` says that the sketch wrote the whole
+/// shader, which has no builds that dither.
+pub(crate) fn fades_its_way(key: DrawKey, whole: bool) -> bool {
+    !whole
+        && (matches!(
+            key.template,
+            template::INSTANCED_LIT
+                | template::INSTANCED_STANDARD_MAPS
+                | template::INSTANCED_UNLIT
+                | template::INSTANCED_UNLIT_MAP
+        ) || key.template >= template::CUSTOM_FIRST)
         && key.permutation & NO_FADE == 0
 }
 
@@ -389,7 +391,8 @@ pub(crate) type LevelBucket<'a> = &'a dyn Fn(&BucketKey, usize) -> Option<Bucket
 /// distance band and `distance_fades` turns those bands on. A level fades when its set names a
 /// fade, and a measured level fades too when `measured_fades` says the governed threshold is high
 /// enough that its switch shows. With `codes`, a levels debug view draws every level through its
-/// own bucket and adds no fade bucket, since each of its entries carries the level's code. A key
+/// own bucket and adds no fade bucket, since each of its entries carries the level's code. `whole` says
+/// that a material draws with a whole shader of the sketch's, whose levels switch at once. A key
 /// without levels gets a fade bucket when its sources draw in a distance band. Each takes the
 /// count of the key it comes from, since any of its sources may draw any level. `level_bucket`
 /// gives the bucket of a level, whose material may differ from the base key's, so the level's
@@ -403,6 +406,7 @@ pub(crate) fn expand_level_keys(
     distance_fades: bool,
     measured_fades: bool,
     codes: bool,
+    whole: impl Fn(u32) -> bool,
     ranged: impl Fn(&BucketKey) -> bool,
     eligible: impl Fn(&BucketKey) -> bool,
     level_bucket: LevelBucket<'_>,
@@ -410,7 +414,7 @@ pub(crate) fn expand_level_keys(
     let original = keys.len();
     for k in 0..original {
         let (key, count) = keys[k];
-        let fades = fades_its_way(key.0);
+        let fades = fades_its_way(key.0, whole(key.4));
         let range = distance_fades && ranged(&key);
         // A levels debug view draws every level through its own bucket, whose entries carry the
         // level's code, so it adds no fade bucket: a band lists both levels' buckets instead.
@@ -451,7 +455,7 @@ pub(crate) fn expand_level_keys(
             let band = (range
                 || set.fades_at(level, measured_fades)
                 || (level + 1 < set.len() && set.fades_at(level + 1, measured_fades)))
-                && fades_its_way(level_key.0);
+                && fades_its_way(level_key.0, whole(level_key.4));
             if band {
                 keys.push((fade_key(level_key), count));
             }
@@ -475,10 +479,11 @@ pub(crate) fn expand_level_keys(
 /// once the governed threshold makes measured levels fade, with the material of each. A recording
 /// of the shader list asks for them without a draw, since the device that records may never raise
 /// the threshold. A mesh that draws its tree of cluster patches here counts too, because a device
-/// that draws no patches draws the mesh's whole levels.
+/// that draws no patches draws the mesh's whole levels. `whole` is [`expand_level_keys`]'s.
 pub(crate) fn measured_fade_pipelines<'a>(
     keys: &'a [(BucketKey, u32)],
     levels: &'a Levels,
+    whole: impl Fn(u32) -> bool + 'a,
 ) -> impl Iterator<Item = (DrawKey, u32)> + 'a {
     keys.iter().filter_map(move |(key, _)| {
         let (base, level) = key_level(key.3);
@@ -486,7 +491,7 @@ pub(crate) fn measured_fade_pipelines<'a>(
         let fades =
             set.fades_at(level, true) || (level + 1 < set.len() && set.fades_at(level + 1, true));
         (fades
-            && fades_its_way(key.0)
+            && fades_its_way(key.0, whole(key.4))
             && !is_fade_key(key)
             && (level > 0 || levels.may_pick(key.3, key.0.permutation)))
         .then(|| (fade_key(*key).0, key.4))
@@ -609,13 +614,16 @@ mod tests {
         };
         let mask = permutation::ALPHA_MASK;
         let coverage = mask | permutation::ALPHA_COVERAGE;
-        assert!(fades_its_way(key(0)));
-        assert!(fades_its_way(key(mask)));
-        assert!(fades_its_way(key(coverage)));
-        assert!(fades_its_way(key(coverage | permutation::SAMPLE_MASK)));
-        assert!(!fades_its_way(key(mask | permutation::ALPHA_HASH)));
-        assert!(!fades_its_way(key(permutation::SKIN)));
-        assert!(!fades_its_way(key(permutation::DISPLACEMENT)));
+        assert!(fades_its_way(key(0), false));
+        assert!(fades_its_way(key(mask), false));
+        assert!(fades_its_way(key(coverage), false));
+        assert!(fades_its_way(
+            key(coverage | permutation::SAMPLE_MASK),
+            false
+        ));
+        assert!(!fades_its_way(key(mask | permutation::ALPHA_HASH), false));
+        assert!(!fades_its_way(key(permutation::SKIN), false));
+        assert!(!fades_its_way(key(permutation::DISPLACEMENT), false));
         // Every key that fades has its fading build.
         for word in [0, mask, coverage, coverage | permutation::SAMPLE_MASK] {
             assert!(
@@ -646,13 +654,13 @@ mod tests {
                 0,
             )
         };
-        assert!(fades_its_way(key(template::CUSTOM_FIRST).0));
-        assert!(fades_its_way(key(template::INSTANCED_LIT).0));
+        assert!(fades_its_way(key(template::CUSTOM_FIRST).0, false));
+        assert!(fades_its_way(key(template::INSTANCED_LIT).0, false));
         // A caster, a motion build and a pick build never fade.
         for bit in [permutation::CASTER, permutation::MOTION, permutation::PICK] {
             let mut key = key(template::CUSTOM_FIRST);
             key.0.permutation = bit;
-            assert!(!fades_its_way(key.0), "{bit}");
+            assert!(!fades_its_way(key.0, false), "{bit}");
         }
         let mut keys = vec![
             (key(template::INSTANCED_LIT), 3),
@@ -667,6 +675,7 @@ mod tests {
             true,
             false,
             false,
+            |_| false,
             |_| true,
             |_| true,
             &no_level,
@@ -677,6 +686,20 @@ mod tests {
         };
         assert!(faded(template::INSTANCED_LIT));
         assert!(faded(template::CUSTOM_FIRST));
+        // A whole shader of the sketch's has no fading build, so it takes no fade bucket.
+        let mut keys = vec![(key(template::CUSTOM_FIRST), 2)];
+        expand_level_keys(
+            &mut keys,
+            &levels,
+            true,
+            false,
+            false,
+            |material| material == 5,
+            |_| true,
+            |_| true,
+            &no_level,
+        );
+        assert_eq!(keys, [(key(template::CUSTOM_FIRST), 2)]);
     }
 
     /// A bucket key of a standard lit mesh whose mesh field is `mesh`.
@@ -760,6 +783,7 @@ mod tests {
             false,
             false,
             |_| false,
+            |_| false,
             eligible,
             &level_bucket,
         );
@@ -772,6 +796,7 @@ mod tests {
             false,
             true,
             false,
+            |_| false,
             |_| false,
             eligible,
             &level_bucket,
@@ -881,6 +906,7 @@ mod tests {
             false,
             false,
             false,
+            |_| false,
             |_| false,
             eligible,
             &level_bucket,

@@ -424,7 +424,8 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let base = textureLoad(airSettings, vec2i(0, 0), 0);
         let gust = textureLoad(airSettings, vec2i(1, 0), 0);
         let swirl = textureLoad(airSettings, vec2i(2, 0), 0);
-        let sent = textureLoad(airSettings, vec2i(3, 0), 0);
+        // The rest of the time that the gust was sent rides in the swirl's free number.
+        let sent = textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w);
         let surge = textureLoad(airSettings, vec2i(4, 0), 0);
         let reading = wind_reading(base, gust, swirl, sent, surge, frame.time);
         let place = (object.worldMatrix * vec4f(input.position, 1.0)).xyz + camera.position;

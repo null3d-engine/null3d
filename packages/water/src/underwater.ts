@@ -132,10 +132,11 @@ export function createUnderwater(
 	const tint: [number, number, number] = [0, 0, 0];
 	const caustics: [number, number, number] = [0, 0, 0];
 	const current: [number, number] = [0, 0];
-	// The point that the surface is asked about, and its height and current, in lists, since a call
+	const waves: [number, number, number] = [0, 0, 0];
+	// The point that the surface is asked about, and its height, current and waves, in lists, since a call
 	// that the browser does not inline boxes each fraction that it passes.
 	const place = new Float64Array(3);
-	const sample = new Float64Array(3);
+	const sample = new Float64Array(6);
 	// Where the middle of a shifted view lies, in the view's half sizes.
 	const shift: [number, number] = [0, 0];
 	let effect: Effect | null = null;
@@ -187,6 +188,7 @@ export function createUnderwater(
 			for (let c = 0; c < 3; c++) caustics[c] = (caustics[c] as number) * bedCaustics;
 			current[0] = sample[1] as number;
 			current[1] = sample[2] as number;
+			for (let c = 0; c < 3; c++) waves[c] = sample[3 + c] as number;
 			// The lens changes with the depth of field's focal length.
 			const zoomed = camera.fov !== fov;
 			if (zoomed) {
@@ -202,10 +204,8 @@ export function createUnderwater(
 					wgsl: underwaterShader,
 					uniforms: {
 						tint,
-						density,
 						caustics,
 						level: water.level,
-						waveAmplitude: water.waveAmplitude,
 						shift,
 						eye,
 						current,
@@ -215,9 +215,10 @@ export function createUnderwater(
 						back,
 						mirror,
 						right,
-						red,
-						green,
-						blue,
+						waves,
+						red: density * red,
+						green: density * green,
+						blue: density * blue,
 					},
 				});
 				return;
@@ -231,6 +232,7 @@ export function createUnderwater(
 			if (zoomed) post.setEffectUniform(effect, 'lens', lens);
 			if (shifted) post.setEffectUniform(effect, 'shift', shift);
 			post.setEffectUniform(effect, 'current', current);
+			post.setEffectUniform(effect, 'waves', waves);
 		},
 		destroy() {
 			if (effect) post.removeEffect(effect);

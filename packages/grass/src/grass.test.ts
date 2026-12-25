@@ -282,6 +282,32 @@ describe('the grass batches', () => {
 		expect(updates.length).toBe(settled + 2);
 		expect((updates.at(-1) as Float32Array)[16]).toBe(9);
 	});
+	test('keeps the time of a sent gust exact in the half-float texture that the blades read', async () => {
+		const { ctx, updates } = context('high');
+		const air = {
+			base: [2, 0.5, 0.3, 7],
+			gust: [1, 10, 0.4, 8],
+			swirl: [0.5, 20, 0.1, 0],
+			sent: [0, 0, 0, -1e9],
+			surge: [6, 13, 4.5, 1.2],
+		};
+		const wind = { texture: { layer: 0 }, origin: [0, 0], size: 128, air } as unknown as WindField;
+		const grass = await createGrass(ctx, { ...field, wind });
+		// A gust sent after an hour, when a half float alone would hold the time to 2 seconds.
+		air.sent = [10.5, -3.25, 6, 3601.37];
+		grass.setWindLayer(wind);
+		const held = updates.at(-1) as Float32Array;
+		const half = (value: number) => {
+			const step = 2 ** (Math.floor(Math.log2(Math.abs(value))) - 10);
+			return Math.round(value / step) * step;
+		};
+		expect(half(held[15] as number) + half(held[11] as number)).toBeCloseTo(3601.37, 2);
+		expect([...held.slice(12, 15)]).toEqual([10.5, -3.25, 6]);
+		// The blades' shader adds the two parts again.
+		expect(readFileSync(new URL('./grass.wgsl', import.meta.url), 'utf8')).toContain(
+			'textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w)',
+		);
+	});
 	test('the grass that names no field binds the slots and stands still', async () => {
 		const { ctx, materials, uploads } = context('high');
 		await createGrass(ctx, field);
