@@ -551,6 +551,9 @@ daylight.
 Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too. A longer
 `distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
 
+The sea bends the view of its bed by about 0.3 m of water at most, since a longer bend would draw a
+boat's outline a second time. Its color still follows the whole depth.
+
 The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
 one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
 leaves that color out and absorbs nothing. The sky and what stands above the sea show through, in
