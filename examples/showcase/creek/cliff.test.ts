@@ -7,9 +7,18 @@
 // the ground must round down into the rock, or the rim cuts a straight edge against the sky.
 import { expect, test } from 'bun:test';
 import { brinkAt, drawnHalf, fallPlace, fallTime } from '../../../packages/water/src/fall';
-import { aroundNoise, pillars, relief, rimFringePlaces, STREAM_KEEP, wallArrays } from './cliff';
+import {
+	aroundNoise,
+	pillars,
+	relief,
+	rimFringePlaces,
+	STREAM_KEEP,
+	wallArrays,
+	wallGrowth,
+} from './cliff';
 import {
 	bearingOf,
+	CLOUD_TOP,
 	FALL,
 	fromStream,
 	groundHeight,
@@ -215,4 +224,33 @@ test('the ground rounds down into the rock along the rim, clear of the lips', ()
 	expect(falls.length).toBeGreaterThan(400);
 	expect(falls[Math.floor(falls.length * 0.1)] as number, 'nearly everywhere').toBeGreaterThan(0.1);
 	expect(falls[falls.length >> 1] as number, "the rim's middle").toBeGreaterThan(0.18);
+});
+
+test('the shrubs in the wall take less light the deeper they root, since the wall hides the sky', () => {
+	const { rim } = landArrays(QUADS);
+	const shrubs = wallGrowth(wallArrays(rim), rim.length / 3);
+	expect(shrubs.length).toBeGreaterThan(50);
+	/** The mean light of the shrubs whose root lies between two heights. */
+	const light = (from: number, to: number) => {
+		const here = shrubs.filter(({ y }) => y >= from && y < to);
+		expect(here.length).toBeGreaterThan(5);
+		return here.reduce((sum, shrub) => sum + (shrub.light ?? 1), 0) / here.length;
+	};
+	expect(light(-1.5, 9)).toBeLessThan(0.8);
+	expect(light(-9, -2.5)).toBeLessThan(light(-1.5, 9) - 0.1);
+});
+
+test("the cliff's outline is no saw: no vertex of the wall jumps out alone past the rows beside it", () => {
+	const { rim } = landArrays(QUADS);
+	const positions = wallArrays(rim).positions as Float32Array;
+	const columns = rim.length / 3 + 1;
+	const reach = (k: number) =>
+		Math.hypot(positions[k * 3] as number, positions[k * 3 + 2] as number);
+	let spikes = 0;
+	for (let k = columns; k < positions.length / 3 - columns; k++) {
+		if ((positions[k * 3 + 1] as number) < CLOUD_TOP) continue;
+		const out = reach(k) - Math.max(reach(k - columns), reach(k + columns));
+		if (out > 0.2) spikes++;
+	}
+	expect(spikes, 'vertices that stand out alone').toBe(0);
 });
