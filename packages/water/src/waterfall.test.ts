@@ -32,7 +32,7 @@ function fakeContext() {
 		scene: {
 			createMesh: (options: { mesh: { uvs: Float32Array } }) => {
 				meshes.push(options);
-				return { destroy: () => destroyed.push('mesh') };
+				return { destroy: () => destroyed.push('object') };
 			},
 			createParticleBuffer: async () => {
 				const record: BufferRecord = { values: [], destroyed: false };
@@ -62,7 +62,9 @@ function fakeContext() {
 				};
 			},
 		},
-		geometry: { fromArrays: (arrays: unknown) => arrays },
+		geometry: {
+			fromArrays: (arrays: object) => ({ ...arrays, destroy: () => destroyed.push('mesh') }),
+		},
 		materials: {
 			shader: (options: { uniforms: Record<string, unknown> }) => {
 				shaders.push(options);
@@ -307,10 +309,10 @@ describe('a waterfall’s particle systems', () => {
 		fall.destroy();
 	});
 
-	it('removes its systems, its sheet and its material', async () => {
+	it('removes its systems, and its sheet before the mesh and the material that it draws', async () => {
 		const { buffers, destroyed, fall } = await fallWith();
 		fall.destroy();
 		expect(buffers.every((record) => record.destroyed)).toBe(true);
-		expect(destroyed.sort()).toEqual(['material', 'mesh']);
+		expect(destroyed).toEqual(['object', 'mesh', 'material']);
 	});
 });
