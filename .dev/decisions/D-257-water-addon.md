@@ -525,9 +525,14 @@ the way to it. The ground spreads out evenly up to the rock, to twice its size a
 | The view ends just before the outline | The line goes, but the last row of ground repeats as streaks |
 | Half the way to the outline, from twice the bend | Chosen: no line and no streaks |
 
-It takes two more reads of the depth for each pixel, and six more close to such a thing. Water whose bend
-is under a pixel, as far water is, takes none of them.
+It takes two more reads of the depth for each pixel, and six more close to such a thing. Far water, whose
+bend is under a pixel, takes none of them.
 `tests/image/water-beside.spec.ts` draws a rock before a bed with an even ramp of color.
+
+The search ends early in some pixels and not in their neighbors. A change from pixel to pixel that is
+taken after it has no sure value there. On WebGL2 thin black lines ran along the ripples under the camera.
+They are gone since the foam's changes are taken before the search. This is the likely cause, not a proven
+one, as other edits to the shader hid the lines too. `tests/image/water-ripples.spec.ts` counts black pixels.
 
 ### The sea behind and under a boat
 

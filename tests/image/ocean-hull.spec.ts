@@ -12,8 +12,11 @@ import { manifestRun } from './manifest.ts';
 
 const WIDTH = 960;
 const HEIGHT = 540;
-/** The water behind the boat, in pixels: left, top, right and bottom, clear of the hull itself. */
-const BEHIND = [350, 216, 620, 262] as const;
+/**
+ * The water behind the boat, in pixels: left, top, right and bottom, clear of the hull itself and of
+ * the rows beside it, where the bed spreads out up to the hull.
+ */
+const BEHIND = [350, 216, 620, 258] as const;
 /** The round hull and the water around it, in the same order. */
 const ROUND = [250, 200, 700, 400] as const;
 /** How much brighter than the open sea a pixel is that shows a thing, or bare bed, of 255. */

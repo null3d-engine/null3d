@@ -1,8 +1,9 @@
 // The bed behind a rock that stands out of the water, on every GPU path. Water bends the view of its
 // bed, and close over the rock's outline the bent view lands on the rock, which hides the bed there.
 // The picture then showed the bed with no bend, so it jumped along a line in the shape of the rock's
-// edge. The bed's green rises evenly here, so a jump is a step between two rows. A row that repeats up
-// to the rock draws streaks, and shows as green that stands still.
+// edge. The bed's green rises evenly here, so a jump is a step between two rows. The bed spreads out to
+// about twice its size beside the rock, so its green rises about half as fast there. A row that repeats
+// up to the rock draws streaks, and its green hardly rises at all.
 import { expect, type Page, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -13,10 +14,11 @@ const WIDTH = 960;
 const HEIGHT = 540;
 /** The rows over the rock's outline that the bend can reach, past the outline's own soft pixels. */
 const [FIRST, LAST] = [3, 40];
+/** The rows beside the outline over which the green must rise, and the least share of open water's rise. */
+const NEXT = 8;
+const RISE = 0.3;
 /** The most that a step may exceed the open water's largest, as a factor. */
 const STEP = 1.6;
-/** The most rows in a run whose green does not change. */
-const STILL = 5;
 
 async function draw(page: Page, tier: Tier, query: string): Promise<Uint8Array> {
 	const url = new URL(manifestRun('water-fall', tier, 'pipelined').path, 'http://localhost');
@@ -27,20 +29,16 @@ async function draw(page: Page, tier: Tier, query: string): Promise<Uint8Array> 
 	return new Uint8Array(Buffer.from(result.pixels as string, 'base64'));
 }
 
-/** The largest step between two rows over the rock, and the longest run of rows with one green. */
+/** The largest step between two rows over the rock, and how far the green rises right beside it. */
 function readRows(picture: Uint8Array, tops: readonly [x: number, top: number][]) {
 	const green = (x: number, y: number) => picture[(y * WIDTH + x) * 4 + 1] as number;
-	let [step, still] = [0, 0];
+	let [step, rise] = [0, 0];
 	for (const [x, top] of tops) {
-		let run = 1;
-		for (let y = top - FIRST; y > top - LAST; y--) {
-			const change = Math.abs(green(x, y - 1) - green(x, y));
-			step = Math.max(step, change);
-			run = change === 0 ? run + 1 : 1;
-			still = Math.max(still, run);
-		}
+		for (let y = top - FIRST; y > top - LAST; y--)
+			step = Math.max(step, Math.abs(green(x, y - 1) - green(x, y)));
+		rise += (green(x, top - FIRST - NEXT) - green(x, top - FIRST)) / tops.length;
 	}
-	return { step, still };
+	return { step, rise };
 }
 
 for (const [water, query] of [
@@ -65,9 +63,9 @@ for (const [water, query] of [
 			const [beside, plain] = [readRows(rock, tops), readRows(open, tops)];
 			console.log(
 				`${tier}, ${water}: largest step ${beside.step}, in open water ${plain.step}; ` +
-					`longest still run ${beside.still}, in open water ${plain.still}`,
+					`rise beside the rock ${beside.rise.toFixed(1)}, in open water ${plain.rise.toFixed(1)}`,
 			);
 			expect(plain.step).toBeGreaterThan(0);
 			expect(beside.step).toBeLessThanOrEqual(plain.step * STEP);
-			expect(beside.still).toBeLessThan(STILL);
+			expect(beside.rise).toBeGreaterThan(plain.rise * RISE);
 		});

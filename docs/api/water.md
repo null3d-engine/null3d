@@ -314,9 +314,10 @@ boat that stands out of the water, the bend shrinks, so the bed runs on up to it
 
 With `bed: 'scene'`, the bend also follows the depth of the place that it shows, so a round stone
 under the water shows once. Each pixel of water then reads the picture's depth once more, and five
-times more beside a stone. Every pixel of water also reads it twice to find what stands out of the
-water nearby, and six times more close to such a thing. Far
-water, whose bend is under a pixel, skips those reads.
+times more beside a stone.
+
+Every pixel of water also reads the depth twice to find what stands out of the water nearby. Close to
+such a thing it reads six times more. Far water, whose bend is under a pixel, skips those reads.
 
 ## The view from under the water
 
