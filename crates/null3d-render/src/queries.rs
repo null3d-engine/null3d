@@ -30,10 +30,7 @@ impl QueryMeshes for SceneSettings {
             return Side::Front;
         }
         let features = self.materials().features(material - 1);
-        // A surface that writes no color and no depth, and casts from both faces, only shades.
-        const SHADES_ONLY: u32 =
-            feature::NO_COLOR_WRITE | feature::NO_DEPTH_WRITE | feature::CASTS_BOTH_FACES;
-        if features & SHADES_ONLY == SHADES_ONLY {
+        if self.materials().only_casts(material - 1) {
             Side::Neither
         } else if features & feature::DOUBLE_SIDED != 0 {
             Side::Double

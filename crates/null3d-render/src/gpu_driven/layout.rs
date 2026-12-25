@@ -1321,6 +1321,10 @@ impl Layout {
             if pipeline.decal() {
                 return None;
             }
+            // A surface that only casts shadows costs a camera's passes nothing.
+            if (drawn.overrides() || drawn == Drawn::Motion) && settings.only_casts(material) {
+                return None;
+            }
             let page = meshes.parts(meshes.mesh(mesh - 1)?, false).first()?.page;
             // Casters, outlined objects and toned objects draw with no material, through the depth
             // template's bindings, apart from masked casters, which test their material's alpha.

@@ -358,6 +358,34 @@ fn a_caster_that_stops_casting_leaves_the_cascades() {
 }
 
 #[test]
+fn a_surface_that_only_casts_shadows_costs_the_camera_no_draw() {
+    // The draws outside the cascades' passes, and those in each cascade's pass.
+    let draws = |features: u32| -> (usize, Vec<usize>) {
+        let mut world = shadowed(SUN, false);
+        let table = world.renderer.settings_mut().materials_mut();
+        let material = table.create(Shading::Unlit, features, [1.0; 4]).unwrap() + 1;
+        let commands = [Command::set_material(world.objects[0], material)];
+        world.scene.apply_commands(&commands, world.frame).unwrap();
+        world.record(true);
+        MockBackend::default()
+            .replay(world.renderer.list(1).words())
+            .unwrap();
+        let commands = world.commands();
+        let cascades: Vec<usize> = depth_passes(&commands).iter().map(|p| p.1).collect();
+        let all = count(&commands, Op::DrawIndexed);
+        (all - cascades.iter().sum::<usize>(), cascades)
+    };
+    let (plain, casts) = draws(feature::CASTS_BOTH_FACES);
+    let (hidden, still_casts) = draws(feature::ONLY_CASTS);
+    assert_eq!(hidden, plain - 1, "the camera leaves out the box");
+    assert_eq!(casts, [2; 3]);
+    assert_eq!(
+        still_casts, casts,
+        "each cascade draws the box and the ball"
+    );
+}
+
+#[test]
 fn far_cascades_draw_in_turn_and_keep_their_layers_in_between() {
     for multi_draw in [true, false] {
         let mut world = shadowed(SUN, multi_draw);
