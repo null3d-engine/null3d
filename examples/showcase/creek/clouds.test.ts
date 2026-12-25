@@ -207,6 +207,8 @@ describe('the evening that each frame writes to the materials', () => {
 		frame(-0.05);
 		const lit = holding('air');
 		expect(lit).toHaveLength(3);
+		// Each takes the violet's share too, which fades the setting sun's own hue.
+		expect(holding('twilight').map((m) => m.values.twilight)).toEqual([1, 1, 1]);
 		for (const { values } of lit) {
 			const [r, g, b] = values.air as [number, number, number];
 			expect(luminance([r, g, b]), 'the light of the whole sky').toBeGreaterThan(

@@ -1805,8 +1805,8 @@ reference's.
 
 | View | Difference, WebGPU | Difference, WebGL2 | Detail, WebGPU | Detail, WebGL2 |
 | --- | --- | --- | --- | --- |
-| Far sea and towers | 1.05 | 1.87 | 1.76 | 1.74 |
-| Route's opening | 1.22 | 1.20 | 1.03 | 1.06 |
+| Far sea and towers | 0.98 | 0.85 | 1.66 | 1.67 |
+| Route's opening | 1.31 | 1.21 | 1.01 | 1.01 |
 
 The steps that a pixel takes, on average over the picture at High on WebGPU, beside the same march
 with one step length for sea and towers and one price for every step:
@@ -1832,8 +1832,28 @@ The sea moves as a timelapse apart from the wind: the two billow copies shear ap
 their own clocks, the billows swell and sink at a phase that follows the fine layer, and the far
 towers climb and fade on slow cycles. The measured clock freezes all of it for the grain test. The
 moving-view test compares the fine detail of the moving cloud's soft edges with the held cloud's,
-under the same march. It allows 1.3 times. The figures are 1.13 on WebGPU and 1.08 on WebGL2. Only
+under the same march. It allows 1.3 times. The figures are 1.08 on WebGPU and 1.05 on WebGL2. Only
 edges over bare background count, because the rock's own texture shows through thin mist.
 
 The measurements run with `NULL3D_CLOUD_COST=1 bun run test:browser -- creek-cloud-grain.spec.ts
 --workers=1` on a quiet machine.
+
+## Creek's sea of cloud toward a low sun
+
+A low sun behind the sea shows every place where the picture changes at once. Four places need care:
+
+- The fog lights the open sky only as far as the light shafts reach, and a solid surface takes more
+  past it. So the sea's hidden floor draws nothing past the shafts' reach.
+- The engine's sky changes at once at the horizon. The sky's dome covers all of it there, and lets
+  it through little by little above.
+- The far sea melts into the dome. The towers over it stay.
+- The near sea stands higher than the far one, and has finer detail. Both fade out over a wide band.
+  Over a narrow one, the low sun draws a dark ring round the cliff.
+
+The sea's light at dusk follows a table by the sun's depth. The eye opens as the sun sets, so a plain
+fade of the light lets the sea brighten again after sunset. The table is fitted to the picture that
+the eye sees, and holds only for the demo's own exposures.
+
+`creek-horizon.spec.ts` checks the steps between rows and between rings.
+`creek-evening.spec.ts` checks that the sky shows through the evening's violet, and that the glow
+lies on the sun's side.
