@@ -16,12 +16,18 @@ const STONES: readonly (readonly [share: number, color: Color])[] = [
 /** The gray of a stray stone, which a shader tells from the others by its hue. */
 const GRAY: Color = [0.34, 0.302, 0.245];
 /** What the sand in the joints multiplies by, which was the brown soil of a damp street. */
-const JOINT: Color = [2.1, 1.95, 1.9];
+const JOINT: Color = [2.7, 2.6, 2.7];
 /**
  * The squares across one repeat that hold at most one gray stone each, whole and clear of the square's
  * sides. A shader can then keep or hide each one by its square.
  */
 const SQUARES = 4;
+/**
+ * The arcs that the rows of stones follow: the middle and the radius of one, by the map's side. Their
+ * bands from pale to dark, each a few rows wide, keep the fans in sight from afar, where a joint is
+ * finer than a pixel.
+ */
+const ARC = { middle: 0.51, radius: 0.54, bands: 4, contrast: 0.13 };
 /** The fewest texels of a stone, and how far a stone's grain and hue keep the scan's own. */
 const SMALLEST = 260;
 const GRAIN = 0.85;
@@ -184,6 +190,20 @@ export function colorSetts(
 		const n = texels.length;
 		const mean: Color = [r / n, g / n, b / n];
 		const [home] = squares;
+		// The middle of a stone comes from its angles about the map, since a stone may lie over its sides.
+		const about = (part: (at: number) => number): number => {
+			let [cos, sin] = [0, 0];
+			for (const at of texels) {
+				const angle = (part(at) / size) * Math.PI * 2;
+				cos += Math.cos(angle);
+				sin += Math.sin(angle);
+			}
+			return Math.atan2(sin, cos) / (Math.PI * 2);
+		};
+		const off = Math.abs(((about((at) => at % size) - ARC.middle + 2.5) % 1) - 0.5);
+		const fall = ARC.radius - Math.sqrt(ARC.radius ** 2 - off ** 2);
+		const wave = Math.sin((about((at) => (at / size) | 0) - fall) * ARC.bands * Math.PI * 2);
+		const band = 1 + ARC.contrast * Math.tanh(2.5 * wave);
 		let gray = false;
 		if (
 			n > SMALLEST * 3 &&
@@ -200,7 +220,7 @@ export function colorSetts(
 				pick -= part;
 				return pick < 0;
 			}) ?? (STONES[0] as (typeof STONES)[number]);
-		const tone = gray ? 1 : 0.9 + 0.2 * share(id, 2);
+		const tone = gray ? 1 : band * (0.93 + 0.14 * share(id, 2));
 		return { mean, n, tone, color: gray ? GRAY : warm[1] };
 	});
 	const out = new Uint8Array(size * size * 3);

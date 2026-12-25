@@ -720,6 +720,12 @@ function needleBeds(): FloorSpot[] {
 	return beds;
 }
 
+/** The share of the light that shines through a blade of straw and a petal. */
+const THIN_LEAF = 0.45;
+/** The colors that dry straw and a poppy's petals give the light that shines through them. */
+const STRAW_GLOW = '#c49a4a';
+const POPPY_GLOW = '#c81a08';
+
 /** Stands a batch of the floor's spots, at the preset's share and draw reach, with plainer levels. */
 function standFloor(
 	ctx: SketchContext,
@@ -729,6 +735,8 @@ function standFloor(
 	reach: number,
 	castShadows: boolean,
 	levels: readonly { mesh: Build; error: number }[] = [],
+	/** The color of the light that shines through thin leaves, in sRGB, for a plant that has them. */
+	glow?: string,
 ): void {
 	const kept = standing(spots, share);
 	if (kept.length === 0) return;
@@ -738,7 +746,12 @@ function standFloor(
 			levels.map(({ mesh, error }) => ({ mesh: ctx.geometry.fromArrays(finish(mesh)), error })),
 		);
 	const batch = ctx.scene.createInstances(near, kept.length, {
-		material: ctx.materials.standard({ vertexColors: true, roughness: 1, doubleSided: true }),
+		material: ctx.materials.standard({
+			vertexColors: true,
+			roughness: 1,
+			doubleSided: true,
+			...(glow && { diffuseTransmission: THIN_LEAF, diffuseTransmissionColor: glow }),
+		}),
 		colors: true,
 		castShadows,
 		receiveShadows: true,
@@ -1421,9 +1434,16 @@ export async function createTrees(
 	const heaps = leafHeaps(roadEdge);
 	standFloor(ctx, leafDrift(HEAP_LEAVES), heaps.thick, 1, reach, false, HEAP_LEVELS);
 	standFloor(ctx, leafDrift(LOOSE_LEAVES), heaps.loose, share, reach, false);
-	standFloor(ctx, dryTuft(), town.tufts.map(footed), share, reach, true, [
-		{ mesh: dryTuft(true), error: TUFT_ERROR },
-	]);
+	standFloor(
+		ctx,
+		dryTuft(),
+		town.tufts.map(footed),
+		share,
+		reach,
+		true,
+		[{ mesh: dryTuft(true), error: TUFT_ERROR }],
+		STRAW_GLOW,
+	);
 	const plainGrit = [{ mesh: gritPatch(true), error: GRIT_ERROR }];
 	standFloor(ctx, gritPatch(), town.grit, share, reach, false, plainGrit);
 	standFloor(ctx, fieldStone(), town.stones.map(footed), share, reach, true, [
@@ -1444,7 +1464,16 @@ export async function createTrees(
 		);
 	standFloor(ctx, dryFlower(), town.flowers.map(footed), share, reach, false);
 	for (const kind of ['poppy', 'chamomile', 'mallow'] as const)
-		standFloor(ctx, bloom(kind), town.blooms[kind].map(footed), 1, reach, false);
+		standFloor(
+			ctx,
+			bloom(kind),
+			town.blooms[kind].map(footed),
+			1,
+			reach,
+			false,
+			[],
+			kind === 'poppy' ? POPPY_GLOW : undefined,
+		);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();
 	standFloor(ctx, driedWeed(), wrack.weed, share, reach, false);

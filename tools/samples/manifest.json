@@ -7909,7 +7909,7 @@
 			],
 			"source": "https://polyhaven.com/a/white_stucco",
 			"fetched": "2026-12-23",
-			"changes": "Packed from Poly Haven's CC0 texture sets at 1024 x 1024 by tools/samples/surfaces/island-town.ts in the engine repository, one layer each, in this order: White Stucco (https://polyhaven.com/a/white_stucco) by Amal Kumar, Medieval Blocks 05 (https://polyhaven.com/a/medieval_blocks_05) by Rob Tuytel, Clay Roof Tiles 02 (https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar, Floor Pattern 02 (https://polyhaven.com/a/floor_pattern_02) by Rob Tuytel, Asphalt 02 (https://polyhaven.com/a/asphalt_02) by Rob Tuytel, Distressed Painted Planks (https://polyhaven.com/a/distressed_painted_planks) by Rob Tuytel, Weathered Planks (https://polyhaven.com/a/weathered_planks) by Dario Barresi and Dimitrios Savva, Pavement 02 (https://polyhaven.com/a/pavement_02) by Dario Barresi and Charlotte Baglioni, Forest Ground 01 (https://polyhaven.com/a/forrest_ground_01) by Rob Tuytel, Marble Cliff 03 (https://polyhaven.com/a/marble_cliff_03) by Amal Kumar. All three arrays are ETC1S. The normals keep their first part in the color planes and their second in alpha, and so do the roughness and the occlusion. The layers of Medieval Blocks 05 and Marble Cliff 03 hold the scan's height in place of its roughness. The occlusion of Pavement 02 and Forest Ground 01 is scaled up, so their open faces are fully lit. The stones of Floor Pattern 02 are recolored one by one, from pale sand to honey with a few gray ones, and keep the scan's grain and wear.",
+			"changes": "Packed from Poly Haven's CC0 texture sets at 1024 x 1024 by tools/samples/surfaces/island-town.ts in the engine repository, one layer each, in this order: White Stucco (https://polyhaven.com/a/white_stucco) by Amal Kumar, Medieval Blocks 05 (https://polyhaven.com/a/medieval_blocks_05) by Rob Tuytel, Clay Roof Tiles 02 (https://polyhaven.com/a/clay_roof_tiles_02) by Amal Kumar, Floor Pattern 02 (https://polyhaven.com/a/floor_pattern_02) by Rob Tuytel, Asphalt 02 (https://polyhaven.com/a/asphalt_02) by Rob Tuytel, Distressed Painted Planks (https://polyhaven.com/a/distressed_painted_planks) by Rob Tuytel, Weathered Planks (https://polyhaven.com/a/weathered_planks) by Dario Barresi and Dimitrios Savva, Pavement 02 (https://polyhaven.com/a/pavement_02) by Dario Barresi and Charlotte Baglioni, Forest Ground 01 (https://polyhaven.com/a/forrest_ground_01) by Rob Tuytel, Marble Cliff 03 (https://polyhaven.com/a/marble_cliff_03) by Amal Kumar. All three arrays are ETC1S. The normals keep their first part in the color planes and their second in alpha, and so do the roughness and the occlusion. The layers of Medieval Blocks 05 and Marble Cliff 03 hold the scan's height in place of its roughness. The occlusion of Pavement 02 and Forest Ground 01 is scaled up, so their open faces are fully lit. The stones of Floor Pattern 02 are recolored one by one, from pale sand to honey with a few gray ones, and keep the scan's grain and wear. They grow lighter and darker in turn from one arc of stones to the next.",
 			"dir": "sources/materials/island-town",
 			"origin": {
 				"kind": "converted",
@@ -7919,8 +7919,8 @@
 			"files": [
 				{
 					"path": "sources/materials/island-town/town-color.ktx2",
-					"bytes": 2150062,
-					"sha256": "a30535bc31613cec65702885971ac64ae92005e46f4f877e053a82232e7260a7"
+					"bytes": 2145089,
+					"sha256": "e64e2955423aab8ebc230ca302c91551304bd4f2ba54050bf1041a8bee68f872"
 				},
 				{
 					"path": "sources/materials/island-town/town-normal.ktx2",
