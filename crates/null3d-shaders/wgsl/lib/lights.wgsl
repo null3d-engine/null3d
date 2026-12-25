@@ -216,20 +216,21 @@ fn cluster_lights(relative: vec3f) -> vec2u {
 /// The map that a spot light projects over its cone at a surface: the map's color where the cone's
 /// square covers the surface, and white outside the square, where the light shows one color.
 /// `relative` is the surface's position relative to the camera, `normal` its unit normal, `to_view`
-/// the unit direction toward the camera, and `to_light` the unit direction from the surface toward
-/// the light. The light's record holds the map's layer in the light tables plus one, the number of
-/// its size above that, and the up axis that it reads with (see null3d::tables's image_of).
+/// the unit direction toward the camera, and `offset` the way from the surface to the light in
+/// meters, whose length sets how large the map's texels lie there. The light's record holds the
+/// map's layer in the light tables plus one, the number of its size above that, and the up axis
+/// that it reads with (see null3d::tables's image_of).
 fn spot_map(
     light: PointLight,
     relative: vec3f,
     normal: vec3f,
     to_view: vec3f,
-    to_light: vec3f,
+    offset: vec3f,
 ) -> vec3f {
     let forward = light.direction_cone.xyz;
     let up = light.up_image.xyz;
     let right = cross(forward, up);
-    let ray = -to_light;
+    let ray = -offset;
     let depth = dot(ray, forward);
     let cone_cos = light.direction_cone.w;
     // The half extent of the cone's square, where the map's edge lies, over the depth along the
@@ -326,7 +327,7 @@ fn cluster_sample(
 #endif
     var incoming = light.color_decay.rgb * strength;
     if (light.up_image.w > 0.5) {
-        incoming *= spot_map(light, relative, normal, to_view, to_light);
+        incoming *= spot_map(light, relative, normal, to_view, offset);
     }
 #ifdef COAT_SHEEN
     // The layers gather their light first, and the sheen keeps part of it from the base.

@@ -1,6 +1,7 @@
 // A mirrored view draws from the camera's mirror image. A shader that takes the camera to stand at
 // the origin of the positions still draws a plausible reflection, so this spec compares each mirror
-// picture with the one that a camera at the mirrored place sees, turned upside down.
+// picture with the one that a camera at the mirrored place sees, turned upside down. Both would blur
+// a lamp's picture alike, so a view with no mirror checks that it stays sharp.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -59,3 +60,19 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 			expect(drawn, 'the pixels that show something').toBeGreaterThan(LEAST_DRAWN);
 			expect(different / drawn, `${different} of ${drawn} pixels differ`).toBeLessThan(SHARE);
 		});
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	test(`${tier}: a lamp's picture stays sharp on a wall far from the lamp`, async ({ page }) => {
+		test.setTimeout(240_000);
+		const { width, height, pixels } = await pictureOf(page, tier, 'show=lamp&from=lamp');
+		// The wall's middle, from top to bottom, over a few of the picture's level stripes.
+		let [least, most] = [255, 0];
+		for (let row = height / 2 - 6; row <= height / 2 + 6; row++) {
+			const green = pixels[4 * (row * width + width / 2) + 1] ?? 0;
+			least = Math.min(least, green);
+			most = Math.max(most, green);
+		}
+		console.log(`LAMP ${tier}: stripes from ${least} to ${most}`);
+		expect(most, 'the bright stripes').toBeGreaterThan(80);
+		expect(least, 'the dark stripes').toBeLessThan(most * 0.5);
+	});
