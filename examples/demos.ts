@@ -130,6 +130,12 @@ export interface Demo {
 	 */
 	momentTransparency?: boolean;
 	/**
+	 * The frame rate that the demo's page asks the engine to defend, as the `targetFps` option of
+	 * `createEngine`: a cinematic scene asks for 30, so the calibration and the governor choose the
+	 * richest picture that holds 30 frames a second.
+	 */
+	targetFps?: number;
+	/**
 	 * True for a demo whose mouse look wants the pointer lock: a click on the canvas asks the
 	 * browser for it, and Esc gives the pointer back.
 	 */
@@ -198,6 +204,7 @@ export const DEMOS: readonly Demo[] = [
 		sound: true,
 		hold: 0.5,
 		cinematic: true,
+		targetFps: 30,
 		// Its water mirrors the sky in a pass of its own. Every control and preset keeps to the sun, the
 		// sky's light, the environment, the lanterns' lamps, a grid of light probes and the light that
 		// the screen shows.

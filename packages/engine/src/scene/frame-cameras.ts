@@ -4,9 +4,9 @@
 // records, the sketch thread keeps the camera it drew from in a ring of the last four views: its
 // world matrix with a 64-bit translation, its lens as the frame's canvas shaped it, the canvas's
 // size in CSS pixels and the layers it draws. Frames count in the engine's own numbers, so each
-// frame of the setup and of the preset check keeps its own view, though no sketch code ran in it.
+// frame of the setup and of the calibration keeps its own view, though no sketch code ran in it.
 // Frames that follow each other with the same view share an entry: a camera at rest, as through
-// the preset check's many frames, then keeps older views in the ring. A ray from the point of an
+// the calibration's many frames, then keeps older views in the ring. A ray from the point of an
 // input event uses the frame that the event names, and any other point uses the camera as it
 // stands. Pointer events on objects name the frame of each event. Everything lives in typed arrays
 // made once, so neither call nor the per-frame record allocates.

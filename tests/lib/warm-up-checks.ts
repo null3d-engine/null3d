@@ -8,7 +8,7 @@ export interface WarmUpResult {
 	/** True when the device culls on the CPU and draws each bucket directly. */
 	directDraws: boolean;
 	/**
-	 * True when the engine reused a stored preset check. Its rounds therefore did not draw, so play
+	 * True when the engine reused a stored calibration. Its rounds therefore did not draw, so play
 	 * builds the pipelines those rounds would have. The page forces a fresh check; a result that
 	 * still names a reused one comes from a page that did not. The page reports it beside `mode` so
 	 * the checker need not know the mode's shape.
@@ -43,7 +43,7 @@ export interface WarmUpResult {
 
 /**
  * The pipelines that the first frame builds, by the path and the preset it drew at. The page draws
- * that frame at the preset the engine starts with, and the engine's own preset check may step down
+ * that frame at the preset the engine starts with, and the engine's own calibration may step down
  * afterwards, so the count follows the preset in the result's `firstFramePreset` rather than the one
  * the page ends on.
  *
@@ -103,7 +103,7 @@ const screenReadsDepth = (tier: string, preset: string): boolean =>
  * that the sketch adds builds its own pipelines during its warm-up.
  *
  * Each count follows the preset in force when its work drew. The first frame draws before the
- * engine's own preset check can step down, so its count follows the first frame's preset. The added
+ * engine's own calibration can step down, so its count follows the first frame's preset. The added
  * object warms up during play, after the check, so its count follows the play preset. A result that
  * names no preset, or one that the table has no count for, fails by name rather than being judged at
  * another preset's count.

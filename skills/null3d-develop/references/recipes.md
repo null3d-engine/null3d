@@ -354,7 +354,7 @@ try {
 
 Work that rejects before the scene settled makes `engine.sceneBuilt` reject with E1448 at once, and `onSketchError` hears the work's own error once. For work that fails during the setup, both come when the setup ends.
 
-The signal `engine.settled` rejects with E1448 too, but while the preset check or a calibration measures, that rejection waits until it ends. So the presets never change after the loader left. A check that still waits for the scene stops at the failure, and `engine.settled` then rejects at once.
+The signal `engine.settled` rejects with E1448 too, but while a calibration measures, that rejection waits until it ends. So the presets never change after the loader left. A calibration that still waits for the scene stops at the failure, and `engine.settled` then rejects at once.
 
 Add `.catch()` in the sketch to work that the scene can do without, and the scene settles without it. Hold mode stops at a failure that no `.catch()` takes.
 
@@ -527,7 +527,7 @@ hideLoader();
 - A module that fails to load, or a `signal` abort before `dispose`, keeps the old scene and rejects. An abort after `dispose` is ignored, so the swap finishes.
 - A setup that throws frees what it made and leaves an empty scene; the engine keeps running, so retry or restart.
 - Materials, meshes, textures and loaded resources belong to the setup that made them. A swap frees all of them, so build new ones in each setup. A setup that reuses one from an earlier setup gets E1101 that names the swap: cache options and texture descriptions, not the objects.
-- E1427 when the engine is paused, the preset check runs, the engine is in hold mode, a replay or a recording, or another swap runs. Swaps queue: a second call waits for the first.
+- E1427 when the engine is paused, the calibration measures, the engine is in hold mode, a replay or a recording, or another swap runs. Swaps queue: a second call waits for the first.
 - The old sketch's module stays loaded, and its module-level timers, listeners and `assets.onProgress` handlers end only in its `onDestroy`. Custom shader modules also stay on the drawing thread. Restart the engine instead when it needs another engine option, or must unload the code.
 
 ### Sub-bars for streams that run together
