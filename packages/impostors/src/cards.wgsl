@@ -34,9 +34,10 @@
 // weights and by the same distances, so a view that is empty at a point gives it none of its own.
 //
 // The card's shadow caster tests the same blended outline at the direction toward the light, so
-// the shadow has the crown's shape rather than the quad's. A card that receives shadows reads
-// them where the stored depth puts the surface that it shows, so its own cast does not fall on
-// it.
+// the shadow has the crown's shape rather than the quad's. That caster is one flat sheet through the
+// picture's middle, square to the light. A card that receives shadows reads them where the stored
+// depth puts the surface that it shows, and never from behind that sheet, so its own cast does not
+// fall on it.
 
 var impostorColor: texture_2d<f32>;
 var impostorSurface: texture_2d<f32>;
@@ -211,6 +212,20 @@ fn eyeDirection(at: vec3f) -> vec3f {
     return normalize(eye.xyz - at * eye.w);
 }
 
+/// The place of the picture's middle from the card's origin, in the world: the middle of the
+/// object's bounds, turned by the object's own turn and scaled with the card. A crown that leans off
+/// its trunk then shows its picture over the crown, and a root below the origin is placed below it.
+fn pictureMiddle(scaleX: f32, scaleY: f32) -> vec3f {
+    let turn = object.values.x;
+    let cosTurn = cos(turn);
+    let sinTurn = sin(turn);
+    return vec3f(
+        (cosTurn * material.offset.x + sinTurn * material.offset.z) * scaleX,
+        material.offset.y * scaleY,
+        (-sinTurn * material.offset.x + cosTurn * material.offset.z) * scaleX,
+    );
+}
+
 fn vertexOffset(input: VertexInput) -> vec3f {
     let m = object.worldMatrix;
     let columnX = m[0].xyz;
@@ -222,20 +237,9 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // The corner's place across the card and up it, in the world. The instance's transform turns
     // it into the local move that lands the corner there, which is its inverse applied to the
     // wanted offset.
-    // The picture's middle stands where the bake centred it: on the middle of the object's bounds,
-    // turned by the object's own turn and scaled with the card. A crown that leans off its trunk
-    // then shows its picture over the crown, and a root below the origin is placed below it.
-    let turn = object.values.x;
-    let cosTurn = cos(turn);
-    let sinTurn = sin(turn);
-    let middle = vec3f(
-        (cosTurn * material.offset.x + sinTurn * material.offset.z) * scaleX,
-        material.offset.y * scaleY,
-        (-sinTurn * material.offset.x + cosTurn * material.offset.z) * scaleX,
-    );
     let wanted = frame.right * (input.position.x * scaleX)
         + frame.up * ((input.position.y - 0.5) * scaleY * material.picture.x)
-        + middle;
+        + pictureMiddle(scaleX, scaleY);
     let columnZ = m[2].xyz;
     // The local point that lands there, less the vertex's own local point: the offset.
     return vec3f(
@@ -354,6 +358,24 @@ fn cardSurfaces(reads: array<Read, 3>) -> array<vec4f, 3> {
     return array<vec4f, 3>(surfaceOf(reads[0]), surfaceOf(reads[1]), surfaceOf(reads[2]));
 }
 
+/// How far in front of the card's own shadow caster a lookup reads at the least, as a share of the
+/// object's half depth. It covers the shadow map's rounding and the lookup's own bias.
+const CAST_CLEARANCE: f32 = 0.06;
+
+/// How far a shadow lookup at `at`, a point of the shown surface relative to the camera as the
+/// object's matrix is, moves toward the sun to read from in front of the card's own shadow caster.
+/// That caster is a flat sheet through the picture's middle, square to the sun, so a point on the
+/// sun's side of it stays where it is. The move follows the sun's ray: it keeps the point's place in
+/// the shadow map and changes only the depth that the map's casters compare with. It never passes
+/// `radius`, the object's half depth, so whatever stands between the object and the sun still shades
+/// the card.
+fn clearOfOwnCast(at: vec3f, radius: f32) -> vec3f {
+    let toSun = -engine_frame.sun_direction.xyz;
+    let m = object.worldMatrix;
+    let middle = m[3].xyz + pictureMiddle(length(m[0].xyz), length(m[1].xyz));
+    return toSun * clamp(radius * CAST_CLEARANCE - dot(at - middle, toSun), 0.0, radius);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let turn = object.values.x;
@@ -388,12 +410,13 @@ fn surface(input: SurfaceInput) -> Surface {
     );
     s.normal = select(eye, turned * inverseSqrt(max(squared, 1e-8)), squared > 1e-8);
     // The card shows a surface that stands along the view from its own plane. The shadow lookup
-    // reads that surface, not the plane, so the card's own cast does not fall on it. The stored
-    // depth spans a distance that grows with the card's height.
+    // reads that surface, not the plane, and from in front of the card's own cast. The stored depth
+    // spans a distance that grows with the card's height.
     let depth = stored[0].z * share.x + stored[1].z * share.y + stored[2].z * share.z;
     if (material.cells.w > 0.0) {
-        let span = material.cells.w * length(object.worldMatrix[1].xyz);
-        s.shadowOffset = eye * (span * (0.5 - depth));
+        let radius = 0.5 * material.cells.w * length(object.worldMatrix[1].xyz);
+        let shown = eye * (radius * (1.0 - 2.0 * depth));
+        s.shadowOffset = shown + clearOfOwnCast(input.relativePosition + shown, radius);
     }
     return s;
 }

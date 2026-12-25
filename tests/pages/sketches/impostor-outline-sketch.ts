@@ -5,8 +5,19 @@
 // under even light on black, so a test can read its outline. `?show=shadow` hides the tree and
 // draws its shadow on white ground from straight above, with the sun at those angles in the
 // camera's place. `?show=light` lights the tree by a sun above the camera and to its right.
+// `?show=shade` lights it by a sun alone, `?sunel=` degrees up and 40 degrees to the camera's side,
+// whose shadows the tree casts and takes. `?cast=off` leaves its cast out, and
+// `?meshcast=off` the mesh's alone. `?cascades=` and `?reach=` set the light's cascades and shadow
+// distance, and `?soft=on` gives it soft edges.
+// `?wall=` stands a wall that many meters from the tree's middle toward the sun, unseen by the
+// camera. `?hand=` draws the mesh and the card together, which hand over at that distance.
 import { defineSketch } from '@null3d/engine';
-import { bakeImpostorAtlas, createImpostors, octahedralAtlas } from '@null3d/impostors';
+import {
+	bakeImpostorAtlas,
+	createImpostors,
+	handOverToCards,
+	octahedralAtlas,
+} from '@null3d/impostors';
 
 /** The tree's height, in meters. */
 const HEIGHT = 10;
@@ -103,6 +114,10 @@ export default defineSketch((ctx) => {
 	const params = new URL(import.meta.url).searchParams;
 	const kind = params.get('shape') ?? 'slim';
 	const shadow = params.get('show') === 'shadow';
+	const shade = params.get('show') === 'shade';
+	const casts = shadow || (shade && params.get('cast') !== 'off');
+	const meshCasts = casts && params.get('meshcast') !== 'off';
+	const hand = Number(params.get('hand') ?? 0);
 	const above = (Number(params.get('el') ?? 0) * Math.PI) / 180;
 	const around = (Number(params.get('az') ?? 0) * Math.PI) / 180;
 	const toward: [number, number, number] = [
@@ -144,17 +159,50 @@ export default defineSketch((ctx) => {
 			intensity: 2,
 		});
 		scene.createAmbientLight({ color: '#ffffff', intensity: 0.8 });
+	} else if (shade) {
+		const up = (Number(params.get('sunel') ?? 49) * Math.PI) / 180;
+		const side = around + (40 * Math.PI) / 180;
+		const sun: [number, number, number] = [
+			Math.sin(side) * Math.cos(up),
+			Math.sin(up),
+			Math.cos(side) * Math.cos(up),
+		];
+		scene.createDirectionalLight({
+			direction: [-sun[0], -sun[1], -sun[2]],
+			color: '#ffffff',
+			intensity: 2,
+			castShadows: true,
+			shadow: {
+				cascades: Number(params.get('cascades') ?? 1),
+				distance: Number(params.get('reach') ?? 200),
+				...(params.get('soft') === 'on' && { angularSize: 0.0093 }),
+			},
+			layers: 1 | HIDDEN,
+		});
+		const wall = Number(params.get('wall') ?? 0);
+		if (wall > 0)
+			scene
+				.createMesh({
+					mesh: geometry.box({ width: 40, height: 40, depth: 0.2 }),
+					material: materials.standard({ color: '#ffffff' }),
+					position: [sun[0] * wall, HEIGHT / 2 + sun[1] * wall, sun[2] * wall],
+					castShadows: true,
+					layers: HIDDEN,
+				})
+				.lookAt(0, HEIGHT / 2, 0);
 	} else scene.createAmbientLight({ color: '#ffffff', intensity: 3 });
 	const shape = kind === 'leafy' ? leafy() : lathe(SHAPES[kind] ?? [], kind === 'flat' ? 0.15 : 0);
-	if (params.get('as') === 'mesh') {
-		scene.createMesh({
-			mesh: geometry.fromArrays({ ...shape, computeNormals: true }),
-			material: materials.standard({ color: '#ffffff', roughness: 1, doubleSided: true }),
-			castShadows: shadow,
-			layers,
-		});
-		return {};
-	}
+	const drawsMesh = params.get('as') === 'mesh';
+	const meshes =
+		drawsMesh || hand > 0
+			? scene.createInstances(geometry.fromArrays({ ...shape, computeNormals: true }), 1, {
+					material: materials.standard({ color: '#ffffff', roughness: 1, doubleSided: true }),
+					castShadows: meshCasts,
+					receiveShadows: shade,
+					layers,
+				})
+			: undefined;
+	if (drawsMesh) return {};
 	const min: [number, number, number] = [Infinity, Infinity, Infinity];
 	const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
 	shape.positions.forEach((value, at) => {
@@ -172,7 +220,7 @@ export default defineSketch((ctx) => {
 	});
 	const texture = (from: typeof bake.color, colorSpace: 'srgb' | 'linear') =>
 		textures.fromData({ ...from, colorSpace, wrap: 'clamp', mipmaps: false });
-	createImpostors(
+	const cards = createImpostors(
 		{ scene, materials, geometry },
 		{
 			color: texture(bake.color, 'srgb'),
@@ -184,9 +232,11 @@ export default defineSketch((ctx) => {
 			depth: bake.depth,
 			positions: [0, 0, 0],
 			roughness: 1,
-			castShadows: shadow,
+			castShadows: casts,
+			receiveShadows: shade,
 			layers,
 		},
 	);
+	if (meshes && hand > 0) handOverToCards(meshes, cards.batch, hand);
 	return {};
 });
