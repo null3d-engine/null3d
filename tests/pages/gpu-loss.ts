@@ -146,7 +146,15 @@ run('gpu-loss', async () => {
 	engine.onGpuChange((state) => {
 		throw new Error(`the page's first handler threw at ${state}`);
 	});
-	engine.onGpuChange((state) => heard.push(state));
+	const again = params.has('lose-first')
+		? afterNextCanvasFrame(() => engine.simulateGpuLoss())
+		: undefined;
+	engine.onGpuChange((state) => {
+		heard.push(state);
+		// The lost device can still get a frame until the engine hears of the loss. From here on, the
+		// next frame is the new device's.
+		if (state === 'lost') again?.arm();
+	});
 	engine.onSketchMessage((name, data) => {
 		if (name === 'gpu') sketchHeard.push(data as (typeof sketchHeard)[number]);
 	});
@@ -184,9 +192,6 @@ run('gpu-loss', async () => {
 			framesAfter,
 		};
 	}
-	const again = params.has('lose-first')
-		? afterNextCanvasFrame(() => engine.simulateGpuLoss())
-		: undefined;
 	if (params.has('no-device')) navigator.gpu.requestAdapter = async () => null;
 	if (params.has('simulate')) {
 		let cachedFrames: number | null = null;
@@ -195,7 +200,6 @@ run('gpu-loss', async () => {
 			cachedFrames = (await engine.measure(CACHED_SECONDS)).frames;
 			window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
 		} else engine.simulateGpuLoss();
-		again?.arm();
 		// Stopping clears the canvas with a one-pixel picture, so with ?steps the wait ends once the
 		// new device drew a picture of its own, which is its first.
 		const framesAfter = pictures
