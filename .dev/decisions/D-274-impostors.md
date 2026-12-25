@@ -373,16 +373,16 @@ that darkens itself.
 
     | Sun | Olive | Stone pine | Holm oak | Cypress |
     |---|---|---|---|---|
-    | Behind the viewer, Midday | 0.99 | 1.07 | 1.04 | 1.03 |
-    | Behind the viewer, Afternoon | 1.05 | 1.04 | 1.01 | 0.97 |
-    | Behind the viewer, Golden | 1.03 | 0.98 | 0.95 | 0.95 |
-    | Ahead of the viewer, Midday | 1.03 | 0.92 | 1.00 | 1.00 |
-    | Ahead of the viewer, Afternoon | 1.16 | 0.97 | 1.08 | 0.93 |
-    | Ahead of the viewer, Golden | 0.99 | 1.14 | 1.17 | 1.13 |
+    | Behind the viewer, Midday | 0.99 | 1.07 | 1.04 | 1.05 |
+    | Behind the viewer, Afternoon | 1.05 | 1.04 | 1.02 | 1.00 |
+    | Behind the viewer, Golden | 1.03 | 0.98 | 0.97 | 0.98 |
+    | Ahead of the viewer, Midday | 1.03 | 0.92 | 0.88 | 0.97 |
+    | Ahead of the viewer, Afternoon | 1.16 | 0.97 | 0.95 | 0.90 |
+    | Ahead of the viewer, Golden | 0.99 | 1.14 | 1.03 | 1.07 |
 
     The sky gives 23 to 40% of a plant's light when the sun stands behind the viewer. The stone
     pine's flat crown shades itself much more under a high sun than under a low one. One baked shade
-    cannot follow that, so its values sit between the two. With the sun ahead, a card draws up to 17%
+    cannot follow that, so its values sit between the two. With the sun ahead, a card draws up to 16%
     brighter than its plant. Leaves deep in the crown then face the sun with nothing to shade them,
     and the olive shows a few bright texels low in its crown in the Afternoon.
 
