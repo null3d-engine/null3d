@@ -118,6 +118,7 @@ import {
 	type PreloadSender,
 	type ShaderSender,
 } from '../shared/images';
+import { LEFT_OUT_PARTS } from '../shared/left-out';
 import { MEMORY_AREA_COUNT } from '../shared/memory-area';
 import { MemoryViews } from '../shared/memory-views';
 import {
@@ -802,6 +803,11 @@ export class SketchRunner {
 	 * the scene settled, or that work which the sketch named failed first.
 	 */
 	private settledReported = false;
+
+	/** True once a development build has named the lighting that the scene never used. */
+	private namedUnusedLighting = false;
+	/** True when the page gives `createEngine` a `leaveOut` list, which may be empty. */
+	private listsLighting = false;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
 	/** When the scene last became quiet, in the frames' own time, or -1 while work runs. */
@@ -1206,7 +1212,8 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
-		this.core.leftOut = device.leaveOut;
+		this.core.leftOut = device.leaveOut ?? [];
+		this.listsLighting = device.leaveOut !== undefined;
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
@@ -2263,6 +2270,25 @@ export class SketchRunner {
 		this.settledReported = true;
 		this.settleFailed = false;
 		this.sketch.settled?.();
+		if (DEV) this.nameUnusedLighting();
+	}
+
+	/**
+	 * Names, once the scene first settles, the kinds of lighting that it has not used, which
+	 * `createEngine`'s `leaveOut` could name so that the materials' shaders compile sooner. Only a
+	 * page that gives a list, even an empty one, hears it, and only when the list could name more.
+	 */
+	private nameUnusedLighting(): void {
+		if (this.namedUnusedLighting || !this.listsLighting) return;
+		this.namedUnusedLighting = true;
+		const { usedLighting, leftOut } = this.core;
+		const unused = LEFT_OUT_PARTS.filter(
+			(part) => !usedLighting.has(part) && !leftOut.includes(part),
+		);
+		if (unused.length > 0)
+			console.info(
+				`null3D: the scene has used no ${unused.map((part) => `'${part}'`).join(', ')} lighting. If it never will, createEngine({ leaveOut }) can name them, and a phone compiles the shaders sooner. See "Leave out lighting" in docs/guides/start-time.md.`,
+			);
 	}
 
 	/** Starts a setup's residency groups, with none resident and no wait. */
@@ -2983,6 +3009,8 @@ export class SketchRunner {
 		governor.setFog(this.fogOn, this.fogSetting);
 		// Shaders without the code of the screen's light would never read what these passes draw.
 		const screenLight = !this.core.leftOut.includes('screen_light');
+		if (DEV && screenLight && (settings.contactShadowSteps > 0 || settings.bounceRays > 0))
+			this.core.usedLighting.add('screen_light');
 		governor.setContact(screenLight ? settings.contactShadowSteps : 0);
 		governor.setAnimation(settings.farAnimationInterval);
 		this.stepChanges = governor.stepChanges;

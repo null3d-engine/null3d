@@ -233,6 +233,7 @@ run('demo-device', async () => {
 				canvas,
 				sketch: runDemo.sketch,
 				largeWorld: runDemo.largeWorld,
+				leaveOut: runDemo.leaveOut,
 				hdr: runDemo.hdr,
 				stats: false,
 				keepTextureCopies: false,

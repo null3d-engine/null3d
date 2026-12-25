@@ -633,14 +633,18 @@ export interface EngineOptions {
 	preload?: readonly ShaderFeature[];
 	/**
 	 * The lighting that the scene never uses, whose code the materials' shaders then leave out, so
-	 * they compile sooner on a visitor's first visit: `'area_lights'` for rectangle and tube lights,
-	 * `'environment'` for environment lighting, reflection probes and the light probe grid,
-	 * `'screen_light'` for ambient occlusion, contact shadows, and screen-space bounce light and
-	 * reflections, and `'shadow_catcher'` for `materials.shadowCatcher`. It holds for the engine's
-	 * whole life, and the preset then draws no contact shadows and no bounce light of its own when
-	 * it lists `'screen_light'`. Development builds throw E1449 where the sketch uses lighting that
-	 * this list names, and other builds draw without it. It has no effect on WebGL2. The default
-	 * leaves nothing out.
+	 * they compile sooner on a visitor's first visit: `'local_lights'` for point and spot lights,
+	 * glTF files' among them, `'area_lights'` for rectangle and tube lights, `'environment'` for
+	 * the environment's light, `'probes'` for reflection probes and light probe grids,
+	 * `'screen_light'` for ambient occlusion, contact shadows and screen-space bounce light,
+	 * `'screen_reflections'` for screen-space reflections, and `'shadow_catcher'` for
+	 * `materials.shadowCatcher`. It holds for the engine's whole life, on every GPU path, so no
+	 * shader builds again while the scene plays. The preset then draws no contact shadows and no
+	 * bounce light of its own when it lists `'screen_light'`. Development builds throw E1449 where
+	 * the sketch uses lighting that this list names, and other builds report E1449 once as a
+	 * console error and draw without it. For a page that gives a list, even an empty one, a
+	 * development build names in the console, once the scene first settles, the kinds that the
+	 * scene has not used and the list does not name. The default leaves nothing out.
 	 */
 	leaveOut?: readonly LeftOutPart[];
 	/**
@@ -4211,7 +4215,7 @@ async function startEngine(
 			transparent: options.transparent === true,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,
-			leaveOut: options.leaveOut,
+			leaveOut: switches.leaveOut ?? options.leaveOut,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
 		});
