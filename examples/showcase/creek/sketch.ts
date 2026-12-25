@@ -76,7 +76,7 @@ import {
 	sprayLight as sprayLightOf,
 } from './lights';
 import { createLips } from './lip';
-import { createCreekStage, STAGE } from './look';
+import { createCreekStage, STAGE, shaftsOf } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
 import { creekSheet } from './river';
@@ -139,8 +139,12 @@ const DEEP_LIGHT = [0.02, 0.05, 0.1] as const;
  */
 const SHADED_WATER = {
 	Dawn: { scatter: [0, 0.05, 0.1], ripples: 0.8, bedLight: 2.6 },
-	Dusk: { scatter: [0, 0.02, 0.05], ripples: 0.5, bedLight: 2.4 },
+	Dusk: { scatter: [0, 0.02, 0.05], ripples: 0, bedLight: 2.4 },
 } as const;
+/** The sine of the sun's height from which its whole net of light lies on the stream's bed. */
+const NET_SUN = 0.045;
+/** How strongly the fireflies glow at night, as a share of their glow at dusk. */
+const NIGHT_FIREFLIES = 0.75;
 /**
  * The angle across the sun's disc and the moon's, in radians, which widens a shadow's edge with the
  * gap to its caster: the real one in clear air, and a wider one through dawn's haze and in the
@@ -202,6 +206,21 @@ const BOUNCE = {
  */
 const OPEN_SKY = { cloud: 0.12, sky: 0.72, afternoon: 0.8 } as const;
 
+/**
+ * How much of its distance from middle gray each dark and each bright place keeps. In the soft hours
+ * the shade opens up and the bright foam holds back. Under the open sky the bright places keep all of
+ * theirs, so the clouds, the sand and the sunlit stones stand in full sun.
+ */
+const LOCAL_EXPOSURE = {
+	soft: { shadows: 0.7, highlights: 0.85 },
+	sunny: { shadows: 0.85, highlights: 1 },
+} as const;
+
+/**
+ * The share of the sky's own light that shows at night. Night sight lifts a dim blue most of all, so
+ * the sky away from the moon takes less, and keeps its deep blue behind the stars.
+ */
+const NIGHT_SKY = 0.6;
 /** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
 const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
@@ -223,8 +242,8 @@ const EYE: Record<Mood, { middle: number; opens: number; closes: number }> = {
 	Midday: { middle: -0.38, opens: 1 / 6, closes: 1 / 3 },
 	Afternoon: { middle: -0.39, opens: 1 / 6, closes: 1 / 3 },
 	Golden: { middle: 0.04, opens: 1 / 6, closes: 1 / 3 },
-	Dusk: { middle: 0.62, opens: 1 / 3, closes: 1 / 3 },
-	Night: { middle: 2.16, opens: 1 / 3, closes: 1 / 6 },
+	Dusk: { middle: 2.31, opens: 1 / 3, closes: 1 / 3 },
+	Night: { middle: 1.66, opens: 1 / 3, closes: 1 / 6 },
 	Studio: { middle: 0, opens: 1 / 6, closes: 1 / 3 },
 };
 
@@ -307,6 +326,7 @@ const CLOUD_OPTIONS = {
 	clock: params.has('cloud-clock') ? Number(params.get('cloud-clock')) : undefined,
 	reference: params.has('cloud-reference'),
 	hidden: WITHOUT.has('clouds'),
+	shafts: shaftsOf(SHAFTS === 'garden').distance,
 };
 
 /** The six numbers of a `view` address, or undefined, with a warning, when it is not six numbers. */
@@ -470,8 +490,6 @@ export default defineSketch(async (ctx) => {
 	post.set({
 		vignette: vignettes && VIGNETTE,
 		ao: { radius: 0.5 },
-		// The stones' shaded sides and the lane under the trees open up, and the bright foam holds back.
-		localExposure: { shadows: 0.7, highlights: 0.85 },
 		bloom: tierBloom ? { blend: 'add', intensity: 0.2, threshold: 1 } : false,
 	});
 	const camera = scene.createPerspectiveCamera({
@@ -683,9 +701,13 @@ export default defineSketch(async (ctx) => {
 	let fireflies = true;
 	/** Lights the fireflies that the hour calls for. */
 	const showFireflies = () =>
-		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
-	/** How far the sky has opened now, from 0 to 1. */
-	let openSky = 0;
+		flora.nightLights(
+			fireflies ? NIGHT_FIREFLIES * moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0,
+		);
+	/** The local exposure of the look, kept and written in place. */
+	const local = { shadows: 0, highlights: 0 };
+	/** The sky's brightness now, as a factor. */
+	let skyNow = 1;
 	/** The eye's settings, kept and written in place, so a change of look allocates nothing. */
 	const eye = { minEv: 0, maxEv: 0, compensation: 0, speedUp: 0.5, speedDown: 0.35 };
 	let adapts = !WITHOUT.has('exposure');
@@ -699,6 +721,18 @@ export default defineSketch(async (ctx) => {
 		eye.compensation = -middle;
 		post.set({ autoExposure: adapts && eye });
 	};
+	/** The net of light that the look lays on the bed, the bed's sky light, and the net laid now. */
+	const bed = { net: 0, sky: 1, laid: -1, under: -1 };
+	/** Lights the bed. The net is the sun's own, so it goes out as the sun sets. The studio keeps it. */
+	const lightBed = (): void => {
+		const risen = math.smoothstep(stage.sunToward[1], 0, NET_SUN);
+		const net = bed.net * math.lerp(risen, 1, moodShare(look, 'Studio'));
+		if (net === bed.laid && bed.sky === bed.under) return;
+		bed.laid = net;
+		bed.under = bed.sky;
+		stones.setRipples(net);
+		land.setBed(net, bed.sky);
+	};
 	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
@@ -706,12 +740,15 @@ export default defineSketch(async (ctx) => {
 		look.share = mix.share;
 		const opened = moodShare(look, 'Midday') + OPEN_SKY.afternoon * moodShare(look, 'Afternoon');
 		clouds.setClear(opened);
-		if (opened !== openSky)
-			stage.setWeather({
-				cloud: math.lerp(STAGE.cloudCoverage, OPEN_SKY.cloud, opened),
-				sky: math.lerp(1, OPEN_SKY.sky, opened),
-			});
-		openSky = opened;
+		const sky =
+			math.lerp(1, OPEN_SKY.sky, opened) * math.lerp(1, NIGHT_SKY, moodShare(look, 'Night'));
+		if (sky !== skyNow)
+			stage.setWeather({ cloud: math.lerp(STAGE.cloudCoverage, OPEN_SKY.cloud, opened), sky });
+		skyNow = sky;
+		const { soft, sunny } = LOCAL_EXPOSURE;
+		local.shadows = math.lerp(soft.shadows, sunny.shadows, opened);
+		local.highlights = math.lerp(soft.highlights, sunny.highlights, opened);
+		post.set({ localExposure: local });
 		moodSkies.setLook(look);
 		clouds.setOutdoors(1 - moodShare(look, 'Studio'));
 		lanternFire.setLook(look);
@@ -731,9 +768,9 @@ export default defineSketch(async (ctx) => {
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
 		const { Dawn, Dusk } = SHADED_WATER;
-		const ripples = rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk;
-		stones.setRipples(ripples);
-		land.setBed(ripples, open + Dawn.bedLight * dawn + Dusk.bedLight * dusk);
+		bed.net = rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk;
+		bed.sky = open + Dawn.bedLight * dawn + Dusk.bedLight * dusk;
+		lightBed();
 		for (let c = 0; c < 3; c++)
 			deepLight[c] =
 				(DEEP_LIGHT[c] as number) +
@@ -902,6 +939,7 @@ export default defineSketch(async (ctx) => {
 			stage.update(dt);
 			clouds.update(stage.airColor, stage.light, stage.sunToward);
 			lightFalls();
+			lightBed();
 			controls.update(t);
 			// In Auto the look follows the hour: the fireflies, the mist and the caustics move to the
 			// next time of day as the light does. A change too small to see is not written.

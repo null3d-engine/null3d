@@ -67,13 +67,13 @@ const LOOK: Record<Mood, { leaves: Rgb; mist: Rgb; mistOpacity: number }> = {
 		mistOpacity: 0.06,
 	},
 	Dusk: {
-		leaves: [0.28, 0.32, 0.45],
-		mist: [0.05, 0.06, 0.09],
+		leaves: [0.45, 0.51, 0.72],
+		mist: [0.08, 0.096, 0.144],
 		mistOpacity: 0.3,
 	},
 	Night: {
-		leaves: [0.07, 0.08, 0.12],
-		mist: [0.02, 0.025, 0.04],
+		leaves: [0.053, 0.06, 0.09],
+		mist: [0.015, 0.019, 0.03],
 		mistOpacity: 0.3,
 	},
 	Studio: { leaves: [0.8, 0.8, 0.8], mist: [0, 0, 0], mistOpacity: 0 },

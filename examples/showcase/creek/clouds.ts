@@ -113,7 +113,48 @@ const TINT = [0.935, 0.93, 1.12] as const;
 /** The tint under an open sky: white cloud, with no lilac. */
 const CLEAR_TINT = [0.97, 1, 1.04] as const;
 /** The air's hue over the sea in twilight, at a luminance of one: the violet of the sky's horizon. */
-const TWILIGHT_AIR = [1.16, 0.86, 1.9] as const;
+const TWILIGHT_AIR = [1.107, 0.907, 1.6] as const;
+/**
+ * The cloud's own light. `tone` is the color of the air on it, greyed a little toward its brightness
+ * and cast a faint lilac, since a cloud is never as blue as the sky at the horizon. `warm` is what the
+ * main light adds where it falls, and `lit` how far there is a main light at all.
+ */
+export interface CloudLight {
+	tone: [number, number, number];
+	warm: [number, number, number];
+	lit: number;
+}
+
+/**
+ * The cloud's light, written into `out`, from the air's color, the main light's color and the cloud's
+ * tint. A colored main light, as the low sun's is, turns the whole cloud toward its own hue, so golden
+ * hour keeps its warmth; the soft white light of the day leaves it lilac. The twilight's violet, from
+ * 0 to 1, takes the place of the setting sun's hue as it comes in, so no hue jumps as the light goes.
+ */
+export function cloudLight(
+	air: readonly [number, number, number],
+	sun: readonly [number, number, number],
+	tint: readonly [number, number, number],
+	violet: number,
+	out: CloudLight,
+): void {
+	const grey = luminanceOf(air);
+	const peak = Math.max(sun[0], sun[1], sun[2]);
+	out.lit = smooth(peak, 0, 0.05);
+	const colored = (1 - Math.min(sun[0], sun[1], sun[2]) / Math.max(peak, 1e-4)) * out.lit;
+	const turn = 0.3 * colored * (1 - violet);
+	const level = Math.max(luminanceOf(sun), 1e-3 * peak, 1e-7);
+	for (let c = 0; c < 3; c++) {
+		const cast = tint[c] as number;
+		const hue = (sun[c] as number) / level;
+		out.tone[c] = math.lerp(grey, air[c] as number, 0.7) * cast * math.lerp(1, hue, turn);
+		out.warm[c] = (sun[c] as number) * cast * 0.3;
+	}
+}
+
+/** The luminance of a linear color. */
+const luminanceOf = (c: readonly [number, number, number]): number =>
+	0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 /**
  * The cloud itself, drawn on the inside of a sphere round the camera with no depth test, so every
@@ -123,19 +164,19 @@ const cloudWgsl = /* wgsl */ `
 #import null3d::noise::{pcg3d}
 
 struct Uniforms {
-    air: vec3f,
+    tone: vec3f,
     top: f32,
     toward: vec3f,
     depth: f32,
-    sun: vec3f,
+    warm: vec3f,
     heap: f32,
-    tint: vec3f,
+    rest: vec3f,
     tower: f32,
     drift: vec2f,
     steps: f32,
     reach: f32,
     texels: f32,
-    twilight: f32,
+    lit: f32,
     clock: f32,
     fine: f32,
     falls: vec4f,
@@ -146,37 +187,29 @@ var billows: texture_2d<f32>;
 var walls: texture_2d<f32>;
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
-/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is. The twilight's violet takes the place
-    // of the setting sun's hue as it comes in. It is whole as the sun's light goes, so no hue jumps.
-    let lit = smoothstep(0.0, 0.05, peak) * (1.0 - material.twilight);
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * lit;
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.55, 2.3, form * form);
-    let warm = material.sun * material.tint * 0.3 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     let far = distance / 1000.0;
-    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
@@ -381,6 +414,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let down = dpdy(input.relativePosition);
     let dir = normalize(input.relativePosition + across * shift.x + down * shift.y);
     let eye = camera.position;
+    let air = tone_at(dir);
     // The ray ends at the scene's own surface: the copy of the depth holds the distance along the
     // view, which the ray covers at its angle to the view. Where nothing drew, it reads 0, and the
     // ray runs to its reach.
@@ -548,9 +582,8 @@ fn unlit(input: SurfaceInput) -> vec4f {
                     shadow = min(shadow, 1.0 - 0.75 * smoothstep(0.0, 3.0, rise));
                 }
                 // With no main light, as between sunset and the moon's light, no side is the bright one.
-                let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
                 let facing = clamp(dot(normal, sun) * 0.5 + 0.5, 0.0, 1.0) * shadow;
-                let lambert = mix(0.5, facing, smoothstep(0.0, 0.05, peak));
+                let lambert = mix(0.5, facing, material.lit);
                 // How far this top stands over or under the billows round it, from the map's
                 // coarse level: a top over its neighbours takes the sky's full light, and a hollow
                 // among them lies in their shade, whatever the sun's height.
@@ -608,9 +641,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
             let greyed = form * shaded;
             // Spray is thin and white, so the main light reaches all of it.
             let spraysun = 0.8 * glow * misty * spraylit;
-            let tone = cloud_color(mix(greyed, spraylit, misty), sunlit * (1.0 - misty) + spraysun) * mix(0.72, 1.0, deep);
+            let tone = cloud_color(air, mix(greyed, spraylit, misty), sunlit * (1.0 - misty) + spraysun) * mix(0.72, 1.0, deep);
             let alpha = 1.0 - exp(-density * stride);
-            color += clear * alpha * aerial(tone, t);
+            color += clear * alpha * aerial(air, tone, t);
             lost += clear * alpha * lost_at(p, t);
             clear *= 1.0 - alpha;
             t += stride;
@@ -638,8 +671,8 @@ fn unlit(input: SurfaceInput) -> vec4f {
     if clear > 0.02 && t < limit && limit >= material.reach && dir.y < -0.002 {
         let meet = max((eye.y - (material.top - material.depth * 0.4)) / -dir.y, t);
         let there = cloud_at(eye + dir * meet, log2(max(meet * pixel / texel, 1.0))).x;
-        let tone = cloud_color(mix(0.6, 1.0, lift_of(there)), 0.6 * max(material.toward.y, 0.0));
-        color += clear * aerial(tone, meet);
+        let tone = cloud_color(air, mix(0.6, 1.0, lift_of(there)), 0.6 * max(material.toward.y, 0.0));
+        color += clear * aerial(air, tone, meet);
         lost += clear * lost_at(eye + dir * meet, meet);
         clear = 0.0;
     }
@@ -658,7 +691,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
         // The cloud that the ray crossed keeps its own form in front; the mist fills what it leaves, in
         // the middle tone of the sea round it, so the wall's foot has no outline.
         let veil = clear * (1.0 - smoothstep(0.0, 1.0, rise)) * select(0.0, 1.0, length(at.xz) < NEAR);
-        let mist = aerial(cloud_color(mix(0.6, 0.72, slow), 0.15 * max(material.toward.y, 0.0)), end);
+        let mist = aerial(air, cloud_color(air, mix(0.6, 0.72, slow), 0.15 * max(material.toward.y, 0.0)), end);
         color += veil * mist;
         clear -= veil;
     }
@@ -676,51 +709,43 @@ fn unlit(input: SurfaceInput) -> vec4f {
  */
 const floorWgsl = /* wgsl */ `
 struct Uniforms {
-    air: vec3f,
-    sun: vec3f,
-    tint: vec3f,
-    twilight: f32,
+    tone: vec3f,
     shafts: f32,
+    warm: vec3f,
+    rest: vec3f,
 }
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
-/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is. The twilight's violet takes the place
-    // of the setting sun's hue as it comes in. It is whole as the sun's light goes, so no hue jumps.
-    let lit = smoothstep(0.0, 0.05, peak) * (1.0 - material.twilight);
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * lit;
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.55, 2.3, form * form);
-    let warm = material.sun * material.tint * 0.3 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     let far = distance / 1000.0;
-    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
 fn unlit(input: SurfaceInput) -> vec4f {
     let along = -(camera.view * vec4f(input.relativePosition, 0.0)).z;
-    let tone = aerial(cloud_color(0.6, 0.0), length(input.relativePosition));
+    let air = tone_at(normalize(input.relativePosition));
+    let tone = aerial(air, cloud_color(air, 0.6, 0.0), length(input.relativePosition));
     return vec4f(tone, step(along, material.shafts));
 }
 `;
@@ -731,96 +756,87 @@ fn unlit(input: SurfaceInput) -> vec4f {
  */
 const domeWgsl = /* wgsl */ `
 struct Uniforms {
-    air: vec3f,
+    tone: vec3f,
     top: f32,
     toward: vec3f,
     reach: f32,
-    sun: vec3f,
+    warm: vec3f,
     twilight: f32,
-    tint: vec3f,
+    rest: vec3f,
     clear: f32,
-    sunward: vec2f,
+    bright: f32,
     glow: f32,
     sunk: f32,
     dim: f32,
 }
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
-/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
-/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
-/// white light of the day leaves it lilac.
-fn cloud_air() -> vec3f {
-    let weights = vec3f(0.2126, 0.7152, 0.0722);
-    let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
-    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
-    let hue = material.sun / max(peak, 1e-4);
-    // No main light, as in the studio, leaves the tone as it is. The twilight's violet takes the place
-    // of the setting sun's hue as it comes in. It is whole as the sun's light goes, so no hue jumps.
-    let lit = smoothstep(0.0, 0.05, peak) * (1.0 - material.twilight);
-    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * lit;
-    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+/// The hue of the set sun's last light on the cloud, at a luminance of one: rose gold.
+const REST: vec3f = vec3f(1.75, 0.84, 0.39);
+
+/// The cloud's tone of the air toward a direction. After sunset the sky over the sun's place still
+/// glows, so the cloud on that side holds a warm rest while the other side turns violet.
+fn tone_at(dir: vec3f) -> vec3f {
+    let side = saturate(dot(dir.xz, material.rest.xy) * 0.5 + 0.5);
+    let level = dot(material.tone, vec3f(0.2126, 0.7152, 0.0722));
+    return mix(material.tone, level * REST, material.rest.z * side * side);
 }
 
-/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
-/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
-/// the tops and leaves the hollows lilac.
-fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.55, 2.3, form * form);
-    let warm = material.sun * material.tint * 0.3 * lit;
-    return cloud_air() * shade + warm;
+/// The cloud's color, from the grey of a billow's shaded hollow at form 0 to its sky-lit top at form
+/// 1, with the main light's own color where it falls on the cloud, so the low sun warms the tops and
+/// leaves the hollows lilac.
+fn cloud_color(tone: vec3f, form: f32, lit: f32) -> vec3f {
+    return tone * mix(0.55, 2.3, form * form) + material.warm * lit;
 }
 
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
-fn aerial(color: vec3f, distance: f32) -> vec3f {
+fn aerial(tone: vec3f, color: vec3f, distance: f32) -> vec3f {
     let far = distance / 1000.0;
-    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
+    return mix(color, tone * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
-/// The twilight's linear colors: overhead, over the horizon, and over the place of the low sun.
-const AFTERGLOW_HIGH: vec3f = vec3f(0.004, 0.0085, 0.028);
-const AFTERGLOW_LOW: vec3f = vec3f(0.036, 0.03, 0.062);
+/// The twilight's linear colors: overhead, and over the place of the low sun.
+const AFTERGLOW_HIGH: vec3f = vec3f(0.0057, 0.0087, 0.0217);
 const AFTERGLOW_SUN: vec3f = vec3f(0.12, 0.045, 0.012);
 
 fn unlit(input: SurfaceInput) -> vec4f {
     let dir = normalize(input.relativePosition);
     // The air stays thick at the horizon, where it sinks the walls into cloud, and thins fast above
     // so the sun, the moon and the stars show through, behind the sky's own clouds. Under an open sky
-    // the band lies lower and thinner, so the sky's own blue comes down to the sea of cloud, and it starts as thick as the sea ends,
-    // so no line shows between them.
+    // the band lies lower and thinner, so the sky's own blue comes down to the sea of cloud, and it
+    // starts as thick as the sea ends, so no line shows between them.
     // The band is whole at the horizon and lets the sky through little by little above it: the sky
     // behind it changes at once there, and a low sun would draw that change as a line.
     let thick = mix(1.0, 0.92, smoothstep(0.0, 0.08, dir.y)) * (1.0 - smoothstep(0.0, 0.22, dir.y));
     let haze = mix(thick, exp(-max(dir.y - 0.03, 0.0) / 0.05), material.clear);
-    let cover = 1.0 - smoothstep(0.0, 0.03, dir.y);
     // The far sea, where the cloud's rays end: its tops at their brightest, faded by the air.
-    let color = cloud_color(0.8, 0.25 * max(material.toward.y, 0.0));
+    let air = tone_at(dir);
+    let color = cloud_color(air, 0.8, 0.25 * max(material.toward.y, 0.0));
     let distance = material.reach * (1.0 + 2.0 * smoothstep(0.0, 0.08, dir.y));
     // Above the horizon the overcast is a step darker than the far cloud's lit tops, so the towers
     // stand out against it, and darker again overhead.
     let overhead = mix(1.0, 0.94, smoothstep(0.0, 0.1, dir.y)) - 0.1 * smoothstep(0.1, 1.0, dir.y);
     // An open sky's haze is the air itself, pale and blue, where the overcast's is the cloud's lilac.
-    let brightness = dot(material.air, vec3f(0.2126, 0.7152, 0.0722));
     let open = material.clear * smoothstep(-0.035, -0.005, dir.y);
     let blue = mix(vec3f(0.28, 0.72, 1.9), vec3f(0.06, 0.42, 2.0), smoothstep(0.35, 0.8, dir.y));
-    let pale = brightness * mix(vec3f(1.7, 2.3, 3.0), blue, pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
-    let day = mix(aerial(color, distance) * overhead, pale, open);
+    let pale = material.bright * mix(vec3f(1.7, 2.3, 3.0), blue, pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
+    let day = mix(aerial(air, color, distance) * overhead, pale, open);
     // Higher up it lends the sky a deep, clear blue.
     let deep = 0.88 * open * smoothstep(0.02, 0.2, dir.y);
-    // In twilight a thin layer lies over the sky: a violet band at the horizon that deepens to blue
-    // overhead. The sky's own clouds, the moon and the first stars show through it.
-    let high = smoothstep(0.0, 0.55, dir.y);
+    // In twilight a thin layer lies over the sky: the sea's own violet at the horizon, so neither
+    // stands out from the other there, that deepens to blue overhead. The sky's own clouds, the moon
+    // and the first stars show through it.
+    let high = smoothstep(0.0, 0.45, dir.y);
     let over = smoothstep(-0.03, 0.04, dir.y);
-    let bands = mix(AFTERGLOW_LOW, AFTERGLOW_HIGH, high) * material.dim;
+    let bands = mix(1.25 * air, AFTERGLOW_HIGH * material.dim, high);
     let layer = material.twilight * over * mix(0.75, 0.45, high);
-    let under = max(cover, max(haze, deep));
+    let under = max(haze, deep);
     let alpha = 1.0 - (1.0 - under) * (1.0 - layer);
     // Rose and gold lie wide along the horizon over the place where the sun sets or rises, whatever
     // light the scene has. The band sinks with the sun.
-    let side = saturate(dot(normalize(dir.xz + vec2f(1e-5)), material.sunward) * 0.5 + 0.5);
+    let side = saturate(dot(normalize(dir.xz + vec2f(1e-5)), material.rest.xy) * 0.5 + 0.5);
     let low = exp(-max(dir.y, 0.0) * mix(7.0, 20.0, material.sunk));
     let warm = AFTERGLOW_SUN * low * side * side * side * material.glow * over;
     return vec4f((day * under * (1.0 - layer) + bands * layer) / max(alpha, 1e-3) + warm, alpha);
@@ -834,6 +850,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
 export const GLOW_END = 0.087;
 /** How high the sun stands when its glow starts to show, as the sine of its height. */
 const GLOW_START = 0.07;
+
+/** The most of the set sun's warm light that the clouds straight below it hold, from 0 to 1. */
+const REST_SHARE = 0.85;
 
 /** The low sun's glow: how strong it is, from 0 to 1, and how far the sun has sunk toward its end. */
 export interface SunGlow {
@@ -859,9 +878,13 @@ const TWILIGHT_END = [0.15, 0.3] as const;
 /**
  * How many times the horizon's air lights the sea of cloud, by the sun's depth, as a sine: evenly
  * spaced readings, the first with the sun still up. It rises as the sun's own light goes, and then
- * falls fast enough that the sea darkens even while the eye opens for the dusk.
+ * falls about as slowly as the garden's own light does, so the sea stays beside the pale sand in
+ * brightness until the moon takes over.
  */
-const SEA_LIFT = [1, 1.95, 2.95, 2.72, 2.08, 1.78, 1.6, 1.45, 1.22, 1.08, 1] as const;
+const SEA_LIFT = [
+	1, 4.12, 7.6, 11.9, 10.76, 9.95, 9.4, 8.61, 7.83, 6.94, 5.73, 4.49, 3.35, 2.41, 1.72, 1.36, 1.13,
+	1,
+] as const;
 /** The depth of the first reading, and the depth between two. */
 const SEA_LIFT_AT = { first: -0.045, step: 0.0225 } as const;
 
@@ -903,7 +926,7 @@ export function seaAir(
 	outdoors: number,
 	out: [number, number, number],
 ): void {
-	const luminance = 0.2126 * air[0] + 0.7152 * air[1] + 0.0722 * air[2];
+	const luminance = luminanceOf(air);
 	const violet = dusk.share * outdoors;
 	const lit = math.lerp(1, dusk.sea, outdoors);
 	for (let c = 0; c < 3; c++)
@@ -1125,8 +1148,8 @@ function wallMap(ctx: SketchContext): Texture {
 }
 
 /**
- * How the clouds draw for a measurement: the time that holds them still, the reference march, or no
- * cloud at all beside its dome.
+ * How the clouds draw: the reach of the light shafts over them, and for a measurement the time that
+ * holds them still, the reference march, or no cloud at all beside its dome.
  */
 export interface CloudOptions {
 	/** The sketch time, in seconds, that the clouds stay at, so a live page reads still clouds. */
@@ -1138,6 +1161,8 @@ export interface CloudOptions {
 	reference?: boolean;
 	/** True leaves the cloud out and keeps its dome, for the picture that the cloud covers. */
 	hidden?: boolean;
+	/** How far from the camera the light shafts reach, in meters: the garden's own unless given. */
+	shafts?: number;
 }
 
 /** How many times shorter the reference march's steps are than the tier's, and how many more. */
@@ -1154,7 +1179,10 @@ export async function createClouds(
 	const toward: [number, number, number] = [0, 1, 0];
 	const sun: [number, number, number] = [0, 0, 0];
 	const tint: [number, number, number] = [...TINT];
-	const sunward: [number, number] = [0, 1];
+	// The set sun's bearing, and how much of its last warm light the clouds on its side hold.
+	const rest: [number, number, number] = [0, 1, 0];
+	const light: CloudLight = { tone: [0, 0, 0], warm: [0, 0, 0], lit: 0 };
+	const { tone, warm } = light;
 	// The sky's evening values, kept and written in place, so a frame allocates nothing.
 	const dusk: Twilight = { share: 0, dim: 1, sea: 1 };
 	const glow: SunGlow = { share: 0, sunk: 0 };
@@ -1189,10 +1217,10 @@ export async function createClouds(
 		sceneInputs: ['sceneDepth'],
 		textures: { billows, walls: wallMap(ctx) },
 		uniforms: {
-			air,
+			tone,
 			toward,
-			sun,
-			tint,
+			warm,
+			rest,
 			top: CLOUD.top,
 			depth: CLOUD.depth,
 			heap: CLOUD.heap,
@@ -1203,7 +1231,7 @@ export async function createClouds(
 			texels: size,
 			falls: [...FALLS] as [number, number, number, number],
 			spray: [...SPRAY] as [number, number],
-			twilight: 0,
+			lit: 0,
 			clock: options.clock ?? -1,
 			fine: options.reference ? REFERENCE_FINE : 1,
 		},
@@ -1224,7 +1252,7 @@ export async function createClouds(
 		wgsl: floorWgsl,
 		fog: false,
 		alphaMode: 'mask',
-		uniforms: { air, sun, tint, twilight: 0, shafts: STAGE.volumetric?.distance ?? 0 },
+		uniforms: { tone, warm, rest, shafts: options.shafts ?? STAGE.volumetric?.distance ?? 0 },
 	});
 	const floor = scene.createMesh({
 		mesh: geometry.circle({ radius: FLOOR.radius, segments: 48 }),
@@ -1243,15 +1271,15 @@ export async function createClouds(
 		doubleSided: true,
 		forceSinglePass: true,
 		uniforms: {
-			air,
+			tone,
 			toward,
-			sun,
-			tint,
+			warm,
+			rest,
 			twilight: 0,
 			clear: 0,
 			top: CLOUD.top,
 			reach: CLOUD.reach,
-			sunward,
+			bright: 0,
 			glow: 0,
 			sunk: 0,
 			dim: 1,
@@ -1265,51 +1293,48 @@ export async function createClouds(
 			receiveShadows: false,
 		})
 		.setRenderOrder(-20);
-	const shaded = [cloud, dome];
-	/** How far the sky has opened, and how much of the picture is outdoors, from 0 to 1. */
-	let open = 0;
+	const shaded = [cloud, seabed, dome];
+	/** How much of the picture is outdoors, from 0 to 1. */
 	let outdoors = 1;
-	/** Tints the cloud for the hour. */
-	const tone = (): void => {
-		for (let c = 0; c < 3; c++) {
-			tint[c] = math.lerp(TINT[c] as number, CLEAR_TINT[c] as number, open);
+	/** Gives the materials the cloud's light, from the air, the main light and the tint. */
+	const shine = (): void => {
+		cloudLight(air, sun, tint, dusk.share * outdoors, light);
+		cloud.setUniform('lit', light.lit);
+		dome.setUniform('bright', luminanceOf(air));
+		for (let m = 0; m < shaded.length; m++) {
+			const material = shaded[m] as typeof cloud;
+			material.setUniform('tone', tone);
+			material.setUniform('warm', warm);
 		}
-		cloud.setUniform('tint', tint);
-		seabed.setUniform('tint', tint);
-		dome.setUniform('tint', tint);
 	};
 	return {
-		update(nextAir, light, sunToward) {
+		update(nextAir, main, sunToward) {
 			twilight(sunToward[1], dusk);
 			sunGlow(sunToward[1], glow);
 			seaAir(nextAir, dusk, outdoors, air);
-			const violet = dusk.share * outdoors;
 			for (let c = 0; c < 3; c++) {
-				toward[c] = light.toward[c] as number;
-				sun[c] = light.color[c] as number;
+				toward[c] = main.toward[c] as number;
+				sun[c] = main.color[c] as number;
 			}
-			for (let m = 0; m < shaded.length; m++) {
-				const material = shaded[m] as typeof cloud;
-				material.setUniform('air', air);
-				material.setUniform('toward', toward);
-				material.setUniform('sun', sun);
-				material.setUniform('twilight', violet);
-			}
-			seabed.setUniform('air', air);
-			seabed.setUniform('sun', sun);
-			seabed.setUniform('twilight', violet);
+			shine();
 			const flat = Math.hypot(sunToward[0], sunToward[2]) || 1;
-			sunward[0] = sunToward[0] / flat;
-			sunward[1] = sunToward[2] / flat;
-			dome.setUniform('sunward', sunward);
+			rest[0] = sunToward[0] / flat;
+			rest[1] = sunToward[2] / flat;
+			// The clouds hold the warm light longer than the sky's glow over the sun's place.
+			rest[2] = REST_SHARE * outdoors * (1 - (1 - glow.share) ** 2);
+			for (let m = 0; m < shaded.length; m++) (shaded[m] as typeof cloud).setUniform('rest', rest);
+			cloud.setUniform('toward', toward);
+			dome.setUniform('toward', toward);
+			dome.setUniform('twilight', dusk.share * outdoors);
 			dome.setUniform('glow', glow.share * outdoors);
 			dome.setUniform('sunk', glow.sunk);
 			dome.setUniform('dim', dusk.dim);
 		},
 		setClear(share) {
 			dome.setUniform('clear', share);
-			open = share;
-			tone();
+			for (let c = 0; c < 3; c++)
+				tint[c] = math.lerp(TINT[c] as number, CLEAR_TINT[c] as number, share);
+			shine();
 		},
 		setOutdoors(share) {
 			outdoors = share;

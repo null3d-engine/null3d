@@ -27,10 +27,10 @@ export const SPRAY = {
  * night's is the faint blue of a moonlit sky, which shows the shape of the rock and the ground.
  */
 export const MOOD_SKIES = {
-	Dusk: { sky: [0.46, 0.5, 1], ground: [0.16, 0.13, 0.24], gain: 0.8 },
+	Dusk: { sky: [0.46, 0.5, 1], ground: [0.16, 0.13, 0.24], gain: 1.15 },
 	Dawn: { sky: [0.6, 0.85, 0.88], ground: [0.24, 0.3, 0.26], gain: 0.55 },
 	Golden: { sky: [0.62, 0.8, 1], ground: [0.4, 0.3, 0.2], gain: 1.1 },
-	Night: { sky: [0.5, 0.68, 1], ground: [0.14, 0.18, 0.26], gain: 0.25 },
+	Night: { sky: [0.5, 0.68, 1], ground: [0.14, 0.18, 0.26], gain: 0.19 },
 } as const;
 
 /**
@@ -80,7 +80,7 @@ export function createMoodSkies(
 /**
  * The stone lanterns' fire: its warm linear color, the light that each casts and how far it reaches,
  * in meters, and how strongly the flame itself glows, which bloom spreads. It burns while the sky is
- * dark. Dusk's exposure stands wide open, so a small share of the fire reads as a full flame there.
+ * dark, and a little lower at night, when the eye has opened to the dark.
  */
 export const LANTERN_FIRE = {
 	color: [1, 0.5, 0.17],
@@ -88,7 +88,7 @@ export const LANTERN_FIRE = {
 	range: 8,
 	flame: 14,
 	radius: 0.09,
-	burns: { Night: 1, Dusk: 1, Dawn: 0.2 },
+	burns: { Night: 0.75, Dusk: 0.85, Dawn: 0.2 },
 } as const;
 
 /** Lights a flame in each lantern, dark until a look calls for them. */
