@@ -15,7 +15,8 @@
 //! or a picture in picture does.
 //!
 //! A view never draws an object whose material shows the target of a view that it does not read,
-//! its own included, since a pass cannot sample a texture that it draws into.
+//! its own included, since a pass cannot sample a texture that it draws into. A target that is ready
+//! before any view draws the scene needs no such read ([`views_before_scene`]).
 //!
 //! Each frame builder culls every view on its own. On WebGPU a view has its own culling dispatch,
 //! compacted instances, indirect draws and bundle. On WebGL2 the job workers list each view's
@@ -947,14 +948,14 @@ mod tests {
         assert_eq!(plain.layers(), DEFAULT_LAYERS);
     }
 
-    #[test]
-    fn a_compute_pass_covers_its_target_or_dispatches_the_counts_it_gives() {
-        let mut pass = Compute {
+    /// A compute pass without textures or history, whose workgroups are 8 by 4.
+    fn compute(after_scene: bool) -> Compute {
+        Compute {
             template: 0,
             workgroup: [8, 4, 1],
             dispatch: None,
             format: 0,
-            after_scene: false,
+            after_scene,
             values: [0.0; EFFECT_FLOATS],
             maps: EffectMaps::NONE,
             buffers: None,
@@ -962,7 +963,29 @@ mod tests {
             layers: 1,
             steps: 1,
             reset: 0,
+        }
+    }
+
+    #[test]
+    fn a_compute_pass_is_ready_before_the_scene_unless_it_reads_the_scene_or_follows_one_that_does()
+    {
+        let reads = |reads| ViewTarget {
+            reads,
+            ..ViewTarget::default()
         };
+        let views = [
+            View::default(),
+            View::compute(compute(false), reads(0)),
+            View::compute(compute(true), reads(0)),
+            View::compute(compute(false), reads(1 << 1)),
+            View::compute(compute(false), reads(1 << 2)),
+        ];
+        assert_eq!(views_before_scene(&views), 1 << 1 | 1 << 3);
+    }
+
+    #[test]
+    fn a_compute_pass_covers_its_target_or_dispatches_the_counts_it_gives() {
+        let mut pass = compute(false);
         // The counts round up, so the last workgroup of a row or column writes past the target's
         // edge, which the shader tests against its own size.
         assert_eq!(pass.workgroups((64, 48)), [8, 12, 1]);
