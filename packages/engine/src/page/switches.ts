@@ -59,7 +59,7 @@ export type PrepassColor = 'load' | 'clear' | 'none';
  * call that waits for the browser's GPU process, so a wait there counts toward the call that
  * caused it.
  */
-export type GlTimingMode = 'calls' | 'sync';
+export type GlTimingMode = 'calls' | 'sync' | 'programs';
 /**
  * How the engine trades latency for speed. In `pipelined` mode, the render worker draws each frame
  * while the sketch computes the next one. In `low` mode, the sketch worker draws each frame right after
@@ -167,8 +167,8 @@ export interface Switches {
 	 */
 	leaveOut: readonly LeftOutPart[] | undefined;
 	/**
-	 * False when ?compile=wait makes the WebGL2 path wait for each program's compile at its first
-	 * draw, as it does in a browser without `KHR_parallel_shader_compile`.
+	 * False when ?compile=wait makes the WebGL2 path compile its programs one at a time between
+	 * frames, the drawn ones first, as it does in a browser without `KHR_parallel_shader_compile`.
 	 */
 	parallelCompile: boolean;
 	/**
@@ -426,7 +426,8 @@ export interface Switches {
 	/**
 	 * How ?gl-timing asks the WebGL2 path to time each WebGL call on the thread that draws, for a
 	 * benchmark page to read: `calls` for a bare ?gl-timing, `sync` for ?gl-timing=sync, or
-	 * undefined to time none.
+	 * undefined to time none. `programs`, for ?gl-timing=programs, times each program's compile,
+	 * first use and first draw instead.
 	 */
 	glTiming: GlTimingMode | undefined;
 	/**
@@ -716,8 +717,8 @@ function readSwitches(params: SwitchValues): Switches {
 		gpuSamples: params.get('gpu-samples') === 'every' ? 'every' : undefined,
 		glTiming: !params.has('gl-timing')
 			? undefined
-			: params.get('gl-timing') === 'sync'
-				? 'sync'
+			: params.get('gl-timing') === 'sync' || params.get('gl-timing') === 'programs'
+				? (params.get('gl-timing') as GlTimingMode)
 				: 'calls',
 		replayDelay: whole(params.get('replay-delay'), MAX_REPLAY_DELAY_MS),
 		loadFrames: onOff(params.get('load-frames')),

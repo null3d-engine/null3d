@@ -294,6 +294,17 @@ export class WebGPUBackend {
 	 */
 	private readonly parked: Uint32Array[] = [];
 	/**
+	 * True while the frames wait for builds, as from the start or in a hold, so that no frame skips
+	 * a draw: a prepared list's later pipelines then start to build before it draws, and the frame
+	 * waits for the shaders that they still need.
+	 */
+	waitForPrograms = true;
+	/**
+	 * The shaders, by the create command's op, template and permutation, that pipelines which a
+	 * prepared list creates after other commands wait for while the frames wait for builds.
+	 */
+	private readonly awaited = new Map<string, readonly [number, number, number]>();
+	/**
 	 * In development builds, the operands of each render pipeline of a custom material, by
 	 * pipeline id, which a hot update of the material's shader builds again.
 	 */
@@ -1078,16 +1089,49 @@ export class WebGPUBackend {
 			this.createPipeline(op, words, i + 1, true);
 			i += header >>> 8;
 		}
-		if (this.listing.active) this.buildAhead(words, i, end);
+		if (this.waitForPrograms) this.buildAhead(words, i, end);
+		else {
+			if (this.ahead.size > 0 || this.aheadByKey.size > 0) {
+				// The frames no longer wait, and the frame that did has taken its builds: those that
+				// no command took go, so a later hold builds from the shaders that it finds then.
+				this.ahead.clear();
+				this.aheadByKey.clear();
+			}
+			this.awaitAmong(words, i, end);
+		}
 		return i;
 	}
 
 	/**
+	 * Notes the missing shaders of the pipelines that the list in `words[start, end)` creates after
+	 * other commands, in play, where the frame draws on and those pipelines build at their commands.
+	 * The frame loop names a frame as drawn with every pipeline built before the frame's replay
+	 * reaches them, so `building` must count them by then: a pipeline whose shader is missing draws
+	 * nothing, and a frame that a still view counts or a cache keeps would lose its draws.
+	 */
+	private awaitAmong(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return;
+			const op = header & 0xff;
+			if (op === G.OP_CREATE_RENDER_PIPELINE || op === G.OP_CREATE_COMPUTE_PIPELINE) {
+				try {
+					this.awaitShader(op, words, i + 1);
+				} catch {
+					// The pipeline's own command meets the error.
+				}
+			}
+			i += length;
+		}
+	}
+
+	/**
 	 * Starts to build, in the background, each pipeline that the list in `words[start, end)` creates
-	 * after other commands, such as an add-on's compute pass. The frame before the first one then
-	 * waits for them, as for the pipelines at the list's front, and its replay takes them. Without
-	 * this, its replay would build each at once, and the GPU would compile them one after another
-	 * inside the first frame.
+	 * after other commands, such as an add-on's compute pass. The frame then waits for them, as for
+	 * the pipelines at the list's front, and its replay takes them. Without this, its replay would
+	 * build each at once, and the GPU would compile them one after another inside the frame. A
+	 * pipeline whose shader has not arrived would draw nothing, so the frame waits for the shader.
 	 */
 	private buildAhead(words: Uint32Array, start: number, end: number): void {
 		for (let i = start; i < end; ) {
@@ -1103,6 +1147,7 @@ export class WebGPUBackend {
 				const key = keyOf(op, words, i + 1);
 				let build = this.aheadByKey.get(key);
 				if (!build) {
+					this.awaitShader(op, words, i + 1);
 					build = this.early?.take(op, words, i + 1) ?? this.startAhead(op, words, i + 1);
 					if (build) {
 						this.aheadByKey.set(key, build);
@@ -1121,6 +1166,39 @@ export class WebGPUBackend {
 			}
 			i += length;
 		}
+	}
+
+	/**
+	 * Notes the shader of the create command `op` whose operands start at `a` while it has not
+	 * arrived, so the frames wait for it. A joined shader's pipeline builds when its command comes.
+	 */
+	private awaitShader(op: number, words: Uint32Array, a: number): void {
+		const template = words[a + 1] as number;
+		const permutation = words[a + 2] as number;
+		if (op === G.OP_CREATE_RENDER_PIPELINE && this.joins.joined(template)) return;
+		if (!this.shaderReady(op, template, permutation))
+			this.awaited.set(`${op} ${template} ${permutation}`, [op, template, permutation]);
+	}
+
+	/**
+	 * True once the shader of a create command `op` of `template` and `permutation` has arrived,
+	 * or failed to: the pipeline's own command meets that error.
+	 */
+	private shaderReady(op: number, template: number, permutation: number): boolean {
+		try {
+			return op === G.OP_CREATE_COMPUTE_PIPELINE
+				? this.computeReady(template, permutation)
+				: this.templateReady(template, permutation);
+		} catch (error) {
+			if (error instanceof ShaderLoadError) return true;
+			throw error;
+		}
+	}
+
+	/** Forgets each awaited shader that has arrived. */
+	private checkAwaited(): void {
+		for (const [key, [op, template, permutation]] of this.awaited)
+			if (this.shaderReady(op, template, permutation)) this.awaited.delete(key);
 	}
 
 	/**
@@ -1211,7 +1289,8 @@ export class WebGPUBackend {
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
-		return this.builds > 0;
+		if (this.awaited.size > 0) this.checkAwaited();
+		return this.holding;
 	}
 
 	/** In development builds, the shaders whose pipelines took longest, with their times. */
@@ -1229,7 +1308,12 @@ export class WebGPUBackend {
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
-		return this.builds;
+		return this.builds + this.awaited.size;
+	}
+
+	/** True while a pipeline builds, as `building` last found it: the frames wait for every one. */
+	get holding(): boolean {
+		return this.builds > 0 || this.awaited.size > 0;
 	}
 
 	/**
