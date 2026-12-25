@@ -156,7 +156,7 @@ Cards receive shadow-map shadows only; contact shadows leave them out.
 
 A card's caster is one flat sheet through the middle of the picture, square to the sun. Under a high sun the sheet leans, and it would shade the lower half of the crown that the card shows. So the card reads the sun's shadow from in front of its sheet. The lookup moves along the sun's ray, by half the object's `depth` at the most. It stays at the same place in the shadow map, so a wall or a hill between the tree and the sun still shades the card.
 
-An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. The shadows of point and spot lights read the card's own plane.
+An object that stands behind the sheet, such as a post against the back of the crown, casts no sun shadow on the card. Nor does an object just in front of the sheet, in the thin gap that the lookup skips, such as a sign in the middle of the crown. The shadows of point and spot lights read the card's own plane.
 
 A mesh does take the cast of a flat sheet. Let the sheet stand in only for trees that draw as cards, or the lower half of the mesh darkens.
 

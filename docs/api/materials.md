@@ -73,7 +73,8 @@ Roughness and metalness.
 | `bumpScale` | A finite number | 1 | How strongly the bump map bends normals. Negative values turn bumps into dents |
 | `displacementScale` | A finite number | 1 | How far the displacement map's white moves a vertex, in the mesh's units |
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
-| `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
+| `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens the ambient light |
+| `aoMapDirectIntensity` | 0 to 1 | 0 | How much the occlusion map also shades direct light. See [Cracks in direct light](#cracks-in-direct-light) |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
 | `lightMapMinRadiance` | 0 or more | 0 | The least light that the light map's texels draw, in the file's decoded light. It lifts a bake's darkest texels without a re-bake |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start |
@@ -149,7 +150,7 @@ const brick = materials.standard({
 | `normalMap` | Standard | RGB, linear | Bends normals in tangent space, scaled by `normalScale` |
 | `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See [Relief](#relief) |
 | `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See [Relief](#relief) |
-| `aoMap` | Standard | R, linear | Darkens ambient light, by `aoMapIntensity` |
+| `aoMap` | Standard | R, linear | Darkens the ambient light by `aoMapIntensity`, and [direct light in cracks](#cracks-in-direct-light) by `aoMapDirectIntensity` |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
 | `lightMapDirection` | Standard with `lightMap` | RGB, linear | The light map's own texture, whose second mip level holds each texel's light direction. It bends the light with the normal |
@@ -206,6 +207,33 @@ Until a map's image reaches the GPU, the material draws as without that map.
 
 On WebGL2, the maps of one material share at most six textures on the GPU. Maps with the same size, format and sampling count once, so a material rarely reaches the limit. [Texture arrays](textures.md#texture-arrays) says which maps a material drops past it.
 
+### Cracks in direct light
+
+A mortar joint, a crack in stone and the gaps in moss are too small for a shadow map. So the sun lights them as brightly as the stone around them, and the surface looks flat. The `aoMap` holds their shade, and `aoMapDirectIntensity` lets the sun and the lamps read it too:
+
+```ts
+const paving = materials.standard({ map, normalMap, aoMap, aoMapDirectIntensity: 1 });
+```
+
+- Set it to 1 for scanned stone, wood and ground, whose maps hold real cracks. The default is 0, as glTF has it: the map then darkens the ambient light alone.
+- The deeper a gap is for its width, the darker it gets. In the deepest gaps, about a third of the light still bounces in from its walls, so it never turns black.
+- A dip a little less than half as deep as it is wide keeps the full light. Stone tops and gentle hollows therefore stay bright.
+- The effect is the same at each height of the sun.
+- A map that is dark all over takes sunlight from the whole surface, so its open faces should be near white. Divide the map's values by the value of its open faces and cut them off at 1, in the image or in a custom material's `s.occlusion`. A lower `aoMapDirectIntensity` helps too, but it also makes the cracks lighter.
+- A material with [`parallax`](#relief) already shades its joints from the sun, and the two shades multiply. Use a lower value there if the joints turn too dark.
+- It costs a few multiplies and adds for each pixel, no work for each light, and no read of another texture.
+
+A custom material sets [`s.occlusionDirect`](../shaders/surface-functions.md#occlusion-in-direct-light) instead. The highlight of a clear coat keeps its full light, because the lacquer fills the cracks. So does a sheen, whose fibers stand above the surface. [Ground](ground.md) and [terrain with maps](terrain.md#full-material-maps) always use the full shade.
+
+<details>
+<summary>Technical details: the formula</summary>
+
+Each light is multiplied by `mix(1, crack, aoMapDirectIntensity)`, where `crack` is `mix(0.3, 1, smoothstep(0.3, 0.75, occlusion))`. The occlusion is the share of the sky that a point sees. From the floor of a long gap, that share is about 0.7 where the gap is half as deep as it is wide. It is about 0.3 where the gap is one and a half times as deep as it is wide. Past that depth the floor hardly sees the sun, and only light from the gap's own walls reaches it. `crack_light` in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl) holds it.
+
+Light that passes through a surface from behind takes no such shade.
+
+</details>
+
 ## Texture coordinate transform
 
 `uvTransform` places every map of a material on the texture coordinates: `offset`, `repeat` and `rotation` in radians. The engine turns the coordinates by `rotation` about their origin, scales them by `repeat`, and then adds `offset`: u' = repeat.u × (u cos r + v sin r) + offset.u, and v' = repeat.v × (v cos r − u sin r) + offset.v. A transform that leaves a value out takes its default. `set` changes the transform at any time.
@@ -218,7 +246,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`. Its `color` may go [past 1](#color).
 
-`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
+`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `aoMapDirectIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 
 Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
 
@@ -557,7 +585,7 @@ It ignores the light map, the reflection probes, the light through the surface, 
 | `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior` | The strength, color and dielectric reflectance of the decal's specular reflection, and the maps |
 | `envIntensity` | The factor of the scene environment's light on the decal |
 | `uvTransform`, `mapUvTransforms` | Where the decal's maps sit on the texture coordinates |
-| `aoMap`, `aoMapIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
+| `aoMap`, `aoMapIntensity`, `aoMapDirectIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
 | `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
 

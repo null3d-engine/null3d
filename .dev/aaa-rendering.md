@@ -98,7 +98,7 @@ This list joins the four guides' own lists. The order weighs what a viewer sees 
 | Rank | What the engine lacks | What it would gain |
 | --- | --- | --- |
 | 1 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Surfaces show age |
-| 2 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks go dark in the sun, and corners of pale walls stay warm |
+| 2 | [Color-aware occlusion](aaa-surfaces.md#shading-models) | Corners of pale walls stay warm |
 | 3 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist glows in sun and darkens in shade |
 | 4 | [Decals that change one property](aaa-surfaces.md#decals) | Stains sink into the surface and do not cover it |
 | 5 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees stay full |

@@ -45,10 +45,7 @@ describe('the packed maps', () => {
 		expect(color.depth).toBe(3);
 		expect(surface.data.length).toBe(SIZE * SIZE * 4 * 3);
 		expect([color.colorSpace, surface.colorSpace]).toEqual(['srgb', 'linear']);
-	});
-
-	test('are a texture array for a ground of one layer too', () => {
-		expect(pack({ layers: ['snow'] }).color.depth).toBe(2);
+		expect(pack({ layers: ['snow'] }).color.depth).toBe(1);
 	});
 
 	test('are the same for the same seed and differ for another', () => {

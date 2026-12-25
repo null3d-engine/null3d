@@ -610,6 +610,8 @@ function pbrMaterial(base: V3, metalness: number, roughness: number, kernel: num
 		metalness,
 	};
 }
+/** `null3d::lighting::crack_light`. */
+const crackLight = (openness: number) => 0.3 + 0.7 * smooth(0.3, 0.75, openness);
 /** The material that the test shader's cases build from the first two texels. */
 const materialOf = (i: Inputs) => {
 	const [r, g, b, metalness] = i.f(0);
@@ -1188,7 +1190,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, m.grazing],
 				[...m.diffuse, m.roughness],
 				[...m.specular, m.metalness],
-				m.blended,
+				[...m.blended, 1],
 			);
 		},
 	},
@@ -1205,7 +1207,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				.setF(3, [0, 0, -1])
 				.setF(4, [0, 0, 1])
 				.setF(5, [1, 1, 1])
-				.setF(6, [1.2, 1.2, 1.2]),
+				.setF(6, [1.2, 1.2, 1.2, 1]),
 			...materialCase((random, i) => {
 				const normal = unit(random);
 				const facing = (v: V3) => (dot(v, normal) < 0 ? scale(v, -1) : v);
@@ -1213,7 +1215,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 					.setF(3, facing(unit(random)))
 					.setF(4, facing(unit(random)))
 					.setF(5, values(random, 3, 0, 3))
-					.setF(6, values(random, 3, 1, 1.5));
+					.setF(6, [...values(random, 3, 1, 1.5), between(random, 0, 1)]);
 			})(random),
 		],
 		expected: (i) => {
@@ -1221,7 +1223,8 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [normal, toView, toLight, light, compensation] = [2, 3, 4, 5, 6].map((k) =>
 				xyz(i.f(k)),
 			);
-			const irradiance = scale(light!, saturate(dot(normal!, toLight!)));
+			const cosine = saturate(dot(normal!, toLight!));
+			const irradiance = scale(light!, cosine * i.f(6)[3]);
 			const brdf = brdfGgx(toLight!, toView!, normal!, m.blended, m.grazing, m.roughness);
 			const vDotH = saturate(dot(toView!, halfVector(toLight!, toView!)));
 			const fresnel = fSchlick(m.specular, m.grazing, vDotH);
@@ -1672,7 +1675,7 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				[...m.base, intensity + (1 - intensity) * m.metalness],
 				[...m.diffuse, m.roughness],
 				[...specular, m.metalness],
-				mix3(specular, m.base, m.metalness),
+				[...mix3(specular, m.base, m.metalness), 1],
 			);
 		},
 	},
@@ -2604,6 +2607,15 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		name: 'relief::relief_foot',
 		cases: samples((r) => new Inputs().setF(0, [r(), r()])),
 		expected: (i) => scalar(Math.max(i.f(0)[0], i.f(0)[1])),
+	},
+	{
+		name: 'lighting::crack_light',
+		// From a closed crack, through the depths where the sun's disc comes into view, to a plain surface.
+		cases: () =>
+			[0, 0.2, 0.3, 0.35, 0.45, 0.5, 0.6, 0.7, 0.75, 0.9, 1].map((openness) =>
+				new Inputs().setF(0, [openness]),
+			),
+		expected: (i) => scalar(crackLight(i.f(0)[0])),
 	},
 ];
 

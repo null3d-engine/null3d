@@ -251,11 +251,13 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 vec4f(m.base_color, m.specular_grazing),
                 vec4f(m.diffuse, m.roughness),
                 vec4f(m.specular, m.metalness),
-                vec4f(m.specular_blended, 0.0),
+                vec4f(m.specular_blended, m.openness),
             );
         }
         case 57u: {
-            let r = null3d::lighting::direct_light(material(f), f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[6].xyz);
+            var m = material(f);
+            m.openness = f[6].w;
+            let r = null3d::lighting::direct_light(m, f[2].xyz, f[3].xyz, f[4].xyz, f[5].xyz, f[6].xyz);
             return triples(r.diffuse, r.specular);
         }
         case 58u: { return triple(null3d::lighting::indirect_diffuse(material(f), f[2].xyz, f[3].xy)); }
@@ -332,7 +334,7 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
                 vec4f(m.base_color, m.specular_grazing),
                 vec4f(m.diffuse, m.roughness),
                 vec4f(m.specular, m.metalness),
-                vec4f(m.specular_blended, 0.0),
+                vec4f(m.specular_blended, m.openness),
             );
         }
 #endif
@@ -489,6 +491,9 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 154u: { return pair(null3d::relief::relief_across(f[0].xyz, f[1].xyz, f[2].xyz, f[0].w)); }
         case 155u: { return scalar(null3d::relief::relief_shade(f[0].x, f[0].y, f[0].z)); }
         case 156u: { return scalar(null3d::relief::relief_foot(f[0].x, f[0].y)); }
+#endif
+#ifdef LIGHTING
+        case 157u: { return scalar(null3d::lighting::crack_light(f[0].x)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
