@@ -295,8 +295,11 @@ let lipEdges:
 	| { nx: number; nz: number; line: number; bearing: number; width: number }[]
 	| undefined;
 
-/** The band of raked gravel behind the creek: where it starts and ends along x, and its height. */
-export const GRAVEL = { from: -15, to: 8, height: 0.62 } as const;
+/**
+ * The band of raked gravel behind the creek: where it starts and ends along x, its height, and how far
+ * it keeps from the foot of the creek's bank, in meters.
+ */
+export const GRAVEL = { from: -15, to: 8, height: 0.62, shore: 0.5 } as const;
 
 /** The gravel band's middle line: an S from behind the west bank to the foot of the hill. */
 export const gravelLine = smoothLine([
@@ -316,11 +319,11 @@ const gravelHalf = (x: number) =>
  * the ground: its middle, its radius and, for an island, its height. The raked lines ring them.
  */
 export const ISLANDS: readonly { x: number; z: number; r: number; h: number }[] = [
-	{ x: -8.7, z: 3.3, r: 1.9, h: 0.5 },
+	{ x: -9.2, z: 3.5, r: 2.7, h: 0.5 },
 	{ x: -12.4, z: 4.7, r: 0.8, h: 0.25 },
-	{ x: -3.4, z: 7.8, r: 1.0, h: 0.3 },
-	{ x: 1.9, z: 5.1, r: 1.3, h: 0.38 },
-	{ x: 6.2, z: 7.3, r: 0.9, h: 0.28 },
+	{ x: -3.6, z: 6, r: 1.15, h: 0.32 },
+	{ x: 1.8, z: 5.2, r: 1.6, h: 0.4 },
+	{ x: 6.4, z: 6.7, r: 1.7, h: 0.32 },
 ];
 
 /** A point's place in the gravel band: its signed distance across the band, and from its edge. */
@@ -331,7 +334,8 @@ export function gravelPlace(x: number, z: number): { across: number; edge: numbe
 	// Past either end the distance runs from the end's middle, which rounds the caps.
 	const beyond = x - cx;
 	const reach = Math.hypot(beyond, across);
-	return { across, edge: reach - gravelHalf(cx) };
+	const shore = streamZ(x) - bankAt(x).to * streamHalf(x) - GRAVEL.shore;
+	return { across, edge: Math.max(reach - gravelHalf(cx), z - shore) };
 }
 
 /** How far a point lies from the nearest island's rim, in meters: below zero inside one. */
@@ -1035,7 +1039,7 @@ export function groundCover(x: number, z: number, out: number[]): void {
  * The raked lines of the gravel: the meters between two lines, how many closed rings run around
  * each island, and the texels of the map that steers them, one map over the band's box.
  */
-const RAKE = { spacing: 0.17, rings: 9, texels: 512 } as const;
+const RAKE = { spacing: 0.24, rings: 6, texels: 512 } as const;
 /** The box of the rake map on the ground: its corner and its size, in meters. */
 const RAKE_BOX = { x: GRAVEL.from - 4, z: 4.5, size: GRAVEL.to - GRAVEL.from + 8 } as const;
 

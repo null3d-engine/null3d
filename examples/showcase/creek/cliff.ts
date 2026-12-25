@@ -7,11 +7,11 @@
 // is one mesh in code: its top row is the land's own rim, vertex for vertex, so the two meet with no
 // seam, and every noise along the rim reads round a circle, so the ring of columns closes on itself.
 // Its rows spread out with depth, fine where the camera sees the rock and coarser down in the cloud.
-import { type InstanceBatch, type MeshArrays, math, type SketchContext } from '@null3d/engine';
-import { Noise, random, rock } from '../../lib/procedural';
+import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
+import { Noise, random } from '../../lib/procedural';
 import { CLOUD_TOP, FALL, LIPS, rimLine, streamHalf, streamZ, WALL_REACH } from './land';
 import type { WallKind } from './plants';
-import { mossy, TEXTURED_MOSS } from './stones';
+import { standBroken } from './stones';
 import { mossyRock, type Scans, standRock } from './surfaces';
 import { createTurf, type Lip, SOD } from './turf';
 import type { Spot } from './valley';
@@ -599,43 +599,6 @@ export function rimFringePlaces(rim: Float32Array): RimRock[] {
 
 /** How many shapes the rim's rocks take, by turns. */
 const RIM_SHAPES = 2;
-/**
- * A broken stone: how many flat faces cut it, how near its middle they lie, how far a corner may stand
- * out, how rough its faces are, and how high it stands for its width.
- */
-const BROKEN = { faces: 15, cut: [0.6, 0.95], corner: 1.2, rough: 0.09, high: 0.72 } as const;
-
-/** The arrays of a broken stone: a ball that flat faces have cut at every slant, with sharp corners. */
-export function brokenStone(seed: number): MeshArrays {
-	const next = random(seed);
-	const cuts = Array.from({ length: BROKEN.faces }, () => {
-		const up = 2 * next() - 1;
-		const turn = next() * Math.PI * 2;
-		const level = Math.sqrt(1 - up * up);
-		const away = math.lerp(...BROKEN.cut, next());
-		return [level * Math.cos(turn), up, level * Math.sin(turn), away] as const;
-	});
-	const ball = rock(seed, 4, [1, 1, 1], 0);
-	const positions = ball.positions as Float32Array;
-	for (let v = 0; v < positions.length; v += 3) {
-		const [px, py, pz] = [
-			positions[v] as number,
-			positions[v + 1] as number,
-			positions[v + 2] as number,
-		];
-		const size = Math.hypot(px, py, pz);
-		const [x, y, z] = [px / size, py / size, pz / size];
-		let reach: number = BROKEN.corner;
-		for (const [nx, ny, nz, away] of cuts) {
-			const toward = x * nx + y * ny + z * nz;
-			if (toward > 0) reach = Math.min(reach, away / toward);
-		}
-		reach *= 1 + BROKEN.rough * noise.fbm3(x * 3 + seed, y * 3, z * 3, 4);
-		positions.set([x * reach, y * reach * BROKEN.high, z * reach], v);
-	}
-	return ball;
-}
-
 /** Places the rim's fringe: irregular mossy rocks that break the land's edge over the wall. */
 function rimFringe(
 	{ scene, geometry, materials }: Pick<SketchContext, 'scene' | 'geometry' | 'materials'>,
@@ -643,39 +606,15 @@ function rimFringe(
 	scans: Scans,
 ): void {
 	const places = rimFringePlaces(rim);
-	if (places.length < RIM_SHAPES) return;
 	const material = mossyRock(materials, scans, { rockTile: 1.3, relief: 1.6, cracks: 0.8 });
-	const batches = Array.from({ length: RIM_SHAPES }, (_, shape) => {
-		const mine = places.filter((_, k) => k % RIM_SHAPES === shape);
-		const stone = geometry.fromArrays(
-			mossy(brokenStone(89 + shape), 90 + shape, 0.5, {
-				stone: [0.042, 0.0385, 0.0345],
-				moss: TEXTURED_MOSS,
-			}),
-		);
-		return scene.createInstances(stone, mine.length, {
-			material,
-			castShadows: true,
-			receiveShadows: true,
-		});
+	standBroken({ scene, geometry }, places, material, {
+		seed: 89,
+		shapes: RIM_SHAPES,
+		cover: 0.5,
+		sides: RIM_FRINGE.sides,
+		lean: RIM_FRINGE.lean,
+		next: random(87),
 	});
-	const next = random(87);
-	const side = () => math.lerp(...RIM_FRINGE.sides, next());
-	places.forEach(({ x, y, z, turn, size }, k) => {
-		const batch = batches[k % RIM_SHAPES] as InstanceBatch;
-		const row = Math.floor(k / RIM_SHAPES);
-		batch.positions.set([x, y, z], row * 3);
-		// The turn about y, then a lean about a level axis.
-		const lean = RIM_FRINGE.lean * (next() - 0.5);
-		const [turned, straight] = [Math.sin(turn / 2), Math.cos(turn / 2)];
-		const [tipped, upright] = [Math.sin(lean), Math.cos(lean)];
-		batch.rotations.set(
-			[tipped * straight, upright * turned, -tipped * turned, upright * straight],
-			row * 4,
-		);
-		batch.scales.set([size * side(), size * side(), size * side()], row * 3);
-	});
-	for (const batch of batches) batch.markDirty();
 }
 
 /** The walls wear the rock scan at its own size, so they look coarse and broken, with dark cracks down them. */

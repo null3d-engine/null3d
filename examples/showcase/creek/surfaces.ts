@@ -81,7 +81,7 @@ const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
 const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
 /// A boulder's bare stone.
-const BOULDER_TONE: vec3f = vec3f(0.068, 0.0645, 0.0575);
+const BOULDER_TONE: vec3f = vec3f(0.05, 0.047, 0.0415);
 /// The moss on a boulder, as green as the ground's round it.
 const GREENER: vec3f = vec3f(0.098, 0.118, 0.03);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
@@ -515,6 +515,21 @@ export const boulderRock = (
 		wet: 0.85,
 		splash: 0.2,
 		foot: 0.06,
+		shadowSide: 'auto',
+	});
+
+/** The dark, cracked rock of the banks' cut stones, wet where one stands in the creek. */
+export const bankRock = (
+	materials: SketchContext['materials'],
+	scans: Scans,
+): Material<ShaderValues> =>
+	mossyRock(materials, scans, {
+		rockTile: 0.9,
+		relief: 1.5,
+		cracks: 0.6,
+		wet: 0.85,
+		splash: 0.2,
+		foot: 0.1,
 		shadowSide: 'auto',
 	});
 
