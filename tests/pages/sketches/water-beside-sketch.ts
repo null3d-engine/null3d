@@ -53,7 +53,7 @@ export default defineSketch((ctx) => {
 			scale: [1.6, 0.6, 0.8],
 		});
 	const clear = {
-		attenuationColor: pale ? '#202020' : '#ffffff',
+		attenuationColor: pale ? '#909090' : '#ffffff',
 		attenuationDistance: pale ? 1 : Number.POSITIVE_INFINITY,
 	} as const;
 	const water =
