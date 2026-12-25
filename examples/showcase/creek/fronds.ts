@@ -575,9 +575,9 @@ export function shrub(shape: number, level: LeafyLevel | 3 = 0, autumn = false):
  * hangs as a thin curtain.
  */
 const HANGERS = [
-	{ shoots: 9, across: 0.1, turn: 0.9, out: [0.16, 0.42], rise: 0.12, hang: [0.35, 1.25] },
-	{ shoots: 13, across: 0.12, turn: 1.35, out: [0.25, 0.55], rise: 0.3, hang: [0.05, 0.42] },
-	{ shoots: 10, across: 0.42, turn: 0.4, out: [0.08, 0.24], rise: 0.05, hang: [0.2, 0.85] },
+	{ shoots: 9, across: 0.14, turn: 0.9, out: [0.16, 0.42], rise: 0.12, hang: [0.6, 2.6] },
+	{ shoots: 13, across: 0.12, turn: 1.35, out: [0.25, 0.55], rise: 0.3, hang: [0.1, 0.7] },
+	{ shoots: 10, across: 0.42, turn: 0.4, out: [0.08, 0.24], rise: 0.05, hang: [0.35, 1.8] },
 ] as const;
 /**
  * The hanging plant at each level: the leaves to a meter of shoot, how long each is in meters, how wide

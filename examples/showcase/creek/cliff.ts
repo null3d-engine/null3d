@@ -407,6 +407,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			}
 		}
 	}
+	clearSpecks(colors, count, columns);
 	const smoothed = settle(shifts, count, columns);
 	for (let k = 0; k < vertices; k++) {
 		const from = ((k % columns) % count) * 3;
@@ -464,6 +465,34 @@ function lipShares(x: number, z: number): { clear: number; hug: number } {
 		clear = Math.max(clear, share(half * LIP_RECESS.clear, 3));
 	}
 	return { clear, hug };
+}
+
+/** Whether the wall's colors name moss at an offset: moss holds little blue. */
+const wearsMoss = (colors: Float32Array, v: number) =>
+	(colors[v + 2] as number) < 0.5 * Math.max(colors[v] as number, colors[v + 1] as number);
+
+/**
+ * Gives a vertex that wears moss almost by itself the bare rock's mean color round it. The paint fades
+ * over the triangles beside a vertex, so one alone would show as an egg-shaped dot.
+ */
+function clearSpecks(colors: Float32Array, count: number, columns: number) {
+	const from = colors.slice();
+	for (let row = 1; row < ROWS; row++)
+		for (let column = 0; column < columns; column++) {
+			const v = (row * columns + column) * 3;
+			if (!wearsMoss(from, v)) continue;
+			const sum = [0, 0, 0];
+			let bare = 0;
+			for (let up = -1; up <= 1; up++)
+				for (let side = -1; side <= 1; side++) {
+					const w = ((row + up) * columns + ((column + side + count) % count)) * 3;
+					if (w === v || wearsMoss(from, w)) continue;
+					bare++;
+					for (let c = 0; c < 3; c++) sum[c] = (sum[c] as number) + (from[w + c] as number);
+				}
+			if (bare < 5) continue;
+			for (let c = 0; c < 3; c++) colors[v + c] = (sum[c] as number) / bare;
+		}
 }
 
 /**
@@ -599,33 +628,45 @@ const WALL_SURFACE = {
 } as const;
 
 /**
- * The plants that hang on the wall: the depths under the rim that they root at, in meters; how far the
- * rock must step out under a root on an open face, and the depth to which such faces hold any; the
- * share of the plants there that an open face holds; how high the slow wave round the wall must stand
- * for a gap to hold any; the room between two of them at a size of one; their sizes and their widths
- * from least to most, with how rare the large ones are; the share of the places that suit one where one
- * grows, near the rim and at the greatest depth; how far each turns aside from straight out, in
- * radians; and the light that one takes at the least and the greatest depth, as a share of an open
- * plant's, since the wall hides the sky from it.
+ * The plants that hang on the wall, in groups: the depths under the rim that they root at, in meters; how
+ * far the rock must step out under a root on an open face, and the depth to which such faces hold any;
+ * the share of the plants there that an open face holds; how high the slow wave round the wall must stand
+ * for a gap to hold any; the least and the greatest room round a group; the share of the places that suit
+ * one where one grows, near the rim and at the greatest depth; the size of a group's longest plant, and of
+ * the others as a share of it; how many others there are, and how far from the first they root; the widths;
+ * how far each turns aside from straight out of the rock, in radians; and the light that one takes at the
+ * least and the greatest depth, as a share of an open plant's, since the wall hides the sky from it, with
+ * the share of it that is left deep in a gap or under an overhang: how near the rock must stand, and how
+ * far it must stand out past the root, in meters.
  */
 const GROWTH = {
 	depth: [0.12, 7],
 	ledge: 0.1,
-	faces: 1.3,
-	open: 0.3,
-	gaps: 0.12,
-	room: 0.95,
-	size: [0.4, 1.9],
-	rare: 1.8,
-	width: [0.65, 1.3],
-	share: [0.32, 0.05],
-	turn: 1.1,
-	light: [0.75, 0.4],
+	faces: 1.6,
+	open: 0.75,
+	gaps: 0,
+	room: [1.1, 3.8],
+	share: [0.6, 0.12],
+	size: [0.75, 1.35],
+	lesser: [0.35, 0.75],
+	others: [2, 3],
+	apart: [0.16, 0.55],
+	width: [0.7, 1.3],
+	turn: 0.7,
+	light: [1, 0.65],
+	sheltered: { within: 1.2, from: 0.3, to: 1.8, light: 0.42 },
 } as const;
+/**
+ * What seats a plant: how far to each side of its root the rock must carry it, in meters at a size of one,
+ * and how far the rock there may fall back behind the root or stand out in front of it, in meters.
+ */
+const SEAT = { half: 0.4, back: 0.1, front: 0.3 } as const;
 
 /**
- * Where plants root in the wall: down the mossy sides of a few of its gaps, ever fewer further down, and
- * sparsely on the ledges just under the rim. Each faces out from the rock. None grows beside a fall.
+ * Where plants root in the wall: on the mossy sides of a few of its gaps, ever fewer further down, and
+ * sparsely on the ledges just under the rim. They stand in small groups of different lengths, each faces
+ * straight out of the rock that carries it, and none roots where the rock beside it falls away. None grows
+ * beside a fall.
  *
  * @param wall The wall's arrays, from `wallArrays`.
  * @param count The rim's vertices.
@@ -633,41 +674,103 @@ const GROWTH = {
 export function wallGrowth(wall: MeshArrays, count: number): Spot<WallKind>[] {
 	const next = random(59);
 	const at = wall.positions as Float32Array;
+	const facing = wall.normals as Float32Array;
+	const tone = wall.colors as Float32Array;
 	const spots: Spot<WallKind>[] = [];
 	const columns = count + 1;
+	const between = ([least, most]: readonly [number, number], share: number) =>
+		math.lerp(least, most, share);
+	const index = (row: number, column: number) => (row * columns + ((column + count) % count)) * 3;
 	const reach = (v: number) => Math.hypot(at[v] as number, at[v + 2] as number);
-	const tone = wall.colors as Float32Array;
-	const mossed = (v: number) =>
-		(tone[v + 2] as number) < 0.5 * Math.max(tone[v] as number, tone[v + 1] as number);
 	const planted = Array.from({ length: count }, (_, column) => {
 		const bearing = Math.atan2(at[column * 3 + 2] as number, at[column * 3] as number);
 		return noise.value2(Math.cos(bearing) * 7 + 90, Math.sin(bearing) * 7) > GROWTH.gaps;
 	});
-	const between = ([least, most]: readonly [number, number], share: number) =>
-		math.lerp(least, most, share);
+	/** Whether the rock carries a plant that reaches a distance to each side of a vertex. */
+	const seated = (row: number, column: number, half: number) => {
+		const v = index(row, column);
+		const [nx, nz] = [facing[v] as number, facing[v + 2] as number];
+		const level = Math.hypot(nx, nz);
+		if (level < 0.3) return false;
+		return [-1, 1].every((step) => {
+			for (let k = 1; k <= 40; k++) {
+				const w = index(row, column + step * k);
+				const [dx, dz] = [
+					(at[w] as number) - (at[v] as number),
+					(at[w + 2] as number) - (at[v + 2] as number),
+				];
+				const out = (dx * nx + dz * nz) / level;
+				if (out < -SEAT.back || out > SEAT.front) return false;
+				if (Math.abs(dx * nz - dz * nx) / level >= half) return true;
+			}
+			return false;
+		});
+	};
+	/** The share of the light that the rock beside and above a vertex leaves it. */
+	const open = (row: number, column: number) => {
+		const v = index(row, column);
+		const { within, from, to, light } = GROWTH.sheltered;
+		const across = Math.ceil((within * count) / (2 * Math.PI * reach(0)));
+		let out = 0;
+		for (let above = row; above >= 0; above--) {
+			if ((at[index(above, column) + 1] as number) - (at[v + 1] as number) > within) break;
+			for (let k = -across; k <= across; k++)
+				out = Math.max(out, reach(index(above, column + k)) - reach(v));
+		}
+		return math.lerp(1, light, math.smoothstep(out, from, to));
+	};
+	/** Roots one plant at a vertex, where the rock carries it and no other stands. */
+	const root = (row: number, column: number, size: number) => {
+		const v = index(row, column);
+		const width = between(GROWTH.width, next());
+		const aside = GROWTH.turn * (next() - 0.5);
+		if (!seated(row, column, SEAT.half * size * width)) return undefined;
+		const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
+		if (lipShares(x, z).clear > 0) return undefined;
+		if (spots.some((s) => Math.hypot(s.x - x, s.y - y, s.z - z) < GROWTH.apart[0]))
+			return undefined;
+		const depth = (at[index(0, column) + 1] as number) - y;
+		const down = math.clamp((depth - GROWTH.depth[0]) / (GROWTH.depth[1] - GROWTH.depth[0]), 0, 1);
+		const light = between(GROWTH.light, down) * open(row, column);
+		const yaw = Math.atan2(facing[v] as number, facing[v + 2] as number) + aside;
+		const spot: Spot<WallKind> = { kind: 'hanger', x, y, z, yaw, size, width, light };
+		spots.push(spot);
+		return spot;
+	};
+	/** The columns that a group spans to each side. */
+	const beyond = Math.ceil((GROWTH.apart[1] * count) / (2 * Math.PI * reach(0)));
+	const groups: { x: number; y: number; z: number; room: number }[] = [];
 	for (let row = 2; row <= ROWS; row++)
 		for (let column = 0; column < count; column++) {
-			const v = (row * columns + column) * 3;
-			const depth = (at[column * 3 + 1] as number) - (at[v + 1] as number);
+			const v = index(row, column);
+			const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
+			const depth = (at[index(0, column) + 1] as number) - y;
 			if (depth < GROWTH.depth[0] || depth > GROWTH.depth[1]) continue;
 			const chance = next();
-			const size = between(GROWTH.size, next() ** GROWTH.rare);
-			const width = between(GROWTH.width, next());
-			const aside = GROWTH.turn * (next() - 0.5);
 			const down = (depth - GROWTH.depth[0]) / (GROWTH.depth[1] - GROWTH.depth[0]);
 			if (chance > between(GROWTH.share, Math.sqrt(down))) continue;
-			const juts = reach(v) - reach(((row - 2) * columns + column) * 3);
 			// The moss marks the sides of the gaps. A few of the gaps hold plants all the way down, and the
 			// faces between them hold a few near the rim alone.
-			const gap = mossed(v) && planted[column];
-			const face = juts >= GROWTH.ledge && depth < GROWTH.faces;
+			const gap = wearsMoss(tone, v) && planted[column];
+			const face = reach(v) - reach(index(row - 2, column)) >= GROWTH.ledge && depth < GROWTH.faces;
 			if (!gap && !(face && chance < GROWTH.open * GROWTH.share[0])) continue;
-			const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
-			if (lipShares(x, z).clear > 0) continue;
-			const room = GROWTH.room * (size + 0.35);
-			if (spots.some((s) => Math.hypot(s.x - x, s.y - y, s.z - z) < room)) continue;
-			const light = between(GROWTH.light, down);
-			spots.push({ kind: 'hanger', x, y, z, yaw: Math.atan2(x, z) + aside, size, width, light });
+			if (groups.some((g) => Math.hypot(g.x - x, g.y - y, g.z - z) < g.room)) continue;
+			const longest = between(GROWTH.size, next());
+			if (!root(row, column, longest)) continue;
+			groups.push({ x, y, z, room: between(GROWTH.room, next()) });
+			let others = Math.round(between(GROWTH.others, next()));
+			for (let tries = 0; tries < 60 && others > 0; tries++) {
+				const beside = Math.min(ROWS, Math.max(2, row + Math.round(6 * next() - 3)));
+				const along = column + Math.round(beyond * (2 * next() - 1));
+				const w = index(beside, along);
+				const apart = Math.hypot(
+					(at[w] as number) - x,
+					(at[w + 1] as number) - y,
+					(at[w + 2] as number) - z,
+				);
+				if (apart < GROWTH.apart[0] || apart > GROWTH.apart[1]) continue;
+				if (root(beside, along, longest * between(GROWTH.lesser, next()))) others--;
+			}
 		}
 	return spots;
 }

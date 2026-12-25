@@ -226,18 +226,75 @@ test('the ground rounds down into the rock along the rim, clear of the lips', ()
 	expect(falls[falls.length >> 1] as number, "the rim's middle").toBeGreaterThan(0.18);
 });
 
-test('the plants in the wall take less light the deeper they root, since the wall hides the sky', () => {
-	const { rim } = landArrays(QUADS);
-	const growth = wallGrowth(wallArrays(rim), rim.length / 3);
+test('the plants in the wall take less light the more of the rock stands out round them', () => {
+	// The mesh of the finest land that most devices draw.
+	const { rim } = landArrays(256);
+	const wall = wallArrays(rim);
+	const growth = wallGrowth(wall, rim.length / 3);
+	const positions = wall.positions as Float32Array;
 	expect(growth.length).toBeGreaterThan(50);
-	/** The mean light of the growth whose root lies between two heights. */
-	const light = (from: number, to: number) => {
-		const here = growth.filter(({ y }) => y >= from && y < to);
-		expect(here.length).toBeGreaterThan(5);
-		return here.reduce((sum, plant) => sum + (plant.light ?? 1), 0) / here.length;
+	/** How far the rock beside and above a plant stands out past its root, in meters. */
+	const hidden = ({ x, y, z }: { x: number; y: number; z: number }) => {
+		let most = 0;
+		for (let v = 0; v < positions.length; v += 3) {
+			const [px, py, pz] = [positions[v], positions[v + 1], positions[v + 2]] as number[] as [
+				number,
+				number,
+				number,
+			];
+			if (py < y || py > y + 1.2 || Math.hypot(px - x, pz - z) > 2) continue;
+			most = Math.max(most, Math.hypot(px, pz) - Math.hypot(x, z));
+		}
+		return most;
 	};
-	expect(light(-1.5, 9)).toBeLessThan(0.8);
-	expect(light(-9, -2.5)).toBeLessThan(light(-1.5, 9) - 0.1);
+	const byShelter = growth
+		.map((plant) => ({ light: plant.light ?? 1, hidden: hidden(plant) }))
+		.sort((a, b) => a.hidden - b.hidden);
+	const mean = (plants: readonly { light: number }[]) =>
+		plants.reduce((sum, { light }) => sum + light, 0) / plants.length;
+	const third = Math.floor(byShelter.length / 3);
+	expect(mean(byShelter.slice(-third))).toBeLessThan(0.75 * mean(byShelter.slice(0, third)));
+	for (const { light } of byShelter) expect(light).toBeLessThanOrEqual(1);
+});
+
+test('the plants in the wall stand in small groups of different lengths, on rock that carries them', () => {
+	const { rim } = landArrays(256);
+	const wall = wallArrays(rim);
+	const growth = wallGrowth(wall, rim.length / 3);
+	const normals = wall.normals as Float32Array;
+	const positions = wall.positions as Float32Array;
+	const apart = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+		Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+	let alone = 0;
+	for (const plant of growth) {
+		const near = growth.filter((other) => other !== plant && apart(plant, other) < 0.8);
+		if (near.length === 0) alone++;
+		for (const other of near)
+			expect(apart(plant, other), 'the room between two').toBeGreaterThan(0.15);
+		// Each roots at a vertex of the rock and faces out of it.
+		let at = 0;
+		let least = Infinity;
+		for (let v = 0; v < positions.length; v += 3) {
+			const [x, y, z] = [positions[v], positions[v + 1], positions[v + 2]] as [
+				number,
+				number,
+				number,
+			];
+			const away = apart(plant, { x, y, z });
+			if (away < least) [least, at] = [away, v];
+		}
+		expect(least).toBeLessThan(1e-4);
+		const out =
+			Math.sin(plant.yaw) * (normals[at] as number) +
+			Math.cos(plant.yaw) * (normals[at + 2] as number);
+		expect(out, 'how far it faces out of the rock').toBeGreaterThan(0);
+	}
+	expect(alone / growth.length, 'the share that stands alone').toBeLessThan(0.3);
+	const sizes = growth.map(({ size }) => size).sort((a, b) => a - b);
+	expect(
+		(sizes.at(-1) as number) / (sizes[0] as number),
+		'the longest over the shortest',
+	).toBeGreaterThan(3);
 });
 
 test("the wall's deepest cracks keep a share of the rock's color, and moss lies on the sides of its gaps alone", () => {

@@ -116,6 +116,8 @@ const GLOW = {
 	orange: { share: 0.45, color: [0.95, 0.26, 0.03] },
 	yellow: { share: 0.45, color: [0.95, 0.54, 0.05] },
 	plant: { share: 0.32, color: [0.3, 0.36, 0.05] },
+	// The rock stands behind these, so less light reaches the back of their leaves.
+	hanger: { share: 0.12, color: [0.3, 0.36, 0.05] },
 	azalea: { share: 0.16, color: [0.5, 0.15, 0.03] },
 	mound: { share: 0.26, color: [0.6, 0.2, 0.03] },
 } as const;
@@ -497,12 +499,12 @@ export function createPlants(
 	// build one set of programs.
 	// They differ by the color of the light that passes alone.
 	const maps = leafMaps(ctx);
-	const leafyIn = (glow: (typeof GLOW)[keyof typeof GLOW]): Material => {
+	const leafyIn = (glow: (typeof GLOW)[keyof typeof GLOW], roughness = 0.85): Material => {
 		const material = sway.material({
 			...SWAY.plant,
 			weight: 'height',
 			height: SIZES.fern.height,
-			roughness: 0.85,
+			roughness,
 			translucency: glow,
 			...maps,
 			cutout: true,
@@ -511,12 +513,14 @@ export function createPlants(
 		return material;
 	};
 	const leafyMaterial = leafyIn(GLOW.plant);
-	const redder: Partial<Record<LeafyKind, Material>> = {
+	const own: Partial<Record<LeafyKind | WallKind, Material>> = {
 		azalea: leafyIn(GLOW.azalea),
 		'autumn-clump': leafyIn(GLOW.mound),
+		// Matt, since a sheen from the open sky would turn leaves that face it gray.
+		hanger: leafyIn(GLOW.hanger, 1),
 	};
 	const growing: readonly Spot<LeafyKind | PlantKind>[] = [...valley.plants, ...valley.wall];
-	const autumn = valley.plants.filter((spot) => spot.kind in redder);
+	const autumn = valley.plants.filter((spot) => spot.kind in own);
 	const colors = spreadColors(autumn);
 	const autumnColors = new Map<Spot, number>(autumn.map((spot, k) => [spot, colors[k] as number]));
 	for (const { kind, build, errors } of [
@@ -546,7 +550,7 @@ export function createPlants(
 				SWITCH,
 			);
 			const batch = ctx.scene.createInstances(mesh, mine.length, {
-				material: redder[kind] ?? leafyMaterial,
+				material: own[kind] ?? leafyMaterial,
 				castShadows: true,
 				receiveShadows: true,
 				colors: true,

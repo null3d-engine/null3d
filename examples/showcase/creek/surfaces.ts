@@ -167,7 +167,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let hue = tone.b / max(bright, 1e-4);
     let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * smoothstep(0.0, 0.004, bright) * material.growth;
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
-    var ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
+    // A face with cracks holds none where it stands steep, so the noise alone paints no round dots there.
+    var ledge = material.ledges * smoothstep(0.62 + 0.2 * material.crevices, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
     // On a boulder its own marks and the slope decide, and small tufts and gaps break the edge. It thins out
     // over the proud places of the top.
     if (material.worn > 0.0) {
@@ -198,18 +199,18 @@ fn surface(input: SurfaceInput) -> Surface {
     let opened = smoothstep(0.38, 0.66, broad + 0.7 * bend.y);
     let seam = opened * (1.0 - smoothstep(0.0, mix(0.02, 0.07, fine), abs(value3(strays * vec3f(1.9, 1.0, 1.9)) - 0.5)));
     color *= 1.0 - material.cracks * seam;
-    // Moss holds on in the wider cracks, in short stretches where the water keeps them damp. The
-    // cracks that hold it bend and branch down the face, and the moss fills the stone's hollows first,
+    // Moss holds on in patches where the water keeps the face damp, and fills the stone's hollows first,
     // so it ends in tufts and never on a line.
     if (material.crevices > 0.0) {
         // What the mesh paints says where moss may grow. The noise and the stone's hollows draw its edge,
         // so no patch shows the straight sides of the mesh's own columns.
         let creeps = share + 1.1 * bend.x + 0.9 * bend.y + 0.7 * (0.5 - rock.a);
         share *= smoothstep(0.3, 0.85, creeps);
-        let along = vec3f(p.x + 1.1 * bend.x + 0.4 * bend.y, p.y * 0.3, p.z - 0.9 * bend.x + 0.5 * bend.y);
-        let crevice = 1.0 - smoothstep(0.0, 0.09, abs(value3(along * vec3f(1.9, 1.0, 1.9)) - 0.5));
-        let damp = smoothstep(0.45, 0.75, value3(vec3f(p.x * 0.9, p.y * 0.7, p.z * 0.9) + 29.0) + 0.3 * bend.y);
-        share = max(share, material.crevices * crevice * damp * (0.55 + 0.6 * fine) + 0.7 * (0.5 - rock.a) * damp);
+        // Broad patches of damp rock hold moss of their own: most of it on what faces up and in the dark
+        // cracks, and between them only where the stone is hollow.
+        let damp = smoothstep(0.5, 0.74, value3(vec3f(p.x * 0.55, p.y * 0.42, p.z * 0.55) + 29.0) + 0.3 * bend.x + 0.2 * bend.y);
+        let rest = max(smoothstep(0.05, 0.45, n.y), 0.8 * seam);
+        share = max(share, material.crevices * damp * (0.2 + 0.6 * rest + 1.1 * (0.5 - rock.a)));
     }
     if (share > 0.05) {
         // Moss lies on what faces up, so one plane serves it, tilted by the slope on steep faces.
@@ -366,7 +367,7 @@ export interface MossyRock {
 	readonly seeps?: number;
 	/** How many more of the streaks start under the turf at the cliff's rim, from 0 to 1. */
 	readonly weeps?: number;
-	/** How much moss grows in the cracks that run down the face, from 0 to 1. */
+	/** How much moss grows in patches on the damp parts of the face, from 0 to 1. */
 	readonly crevices?: number;
 	/** How far the rock is a worn boulder, from 0 to 1: smooth, with few cracks, soft colors and lichen. */
 	readonly worn?: number;
@@ -461,12 +462,17 @@ export function withColors({ uvs: _, ...arrays }: MeshArrays, colors = arrays.co
 	return { ...arrays, colors };
 }
 
-/** How far a loose stone's lightest form strays from its own, as a share of its reach, at the most. */
-const PEBBLE_ERROR = 0.2;
+/**
+ * How far each lighter form of a loose stone strays from its finest, as a share of its reach at the most,
+ * from the finest of them to the lightest.
+ */
+const PEBBLE_ERRORS = [0.1, 0.2] as const;
+/** How far broad planes push a loose stone in and out: little, since the water has worn it round. */
+const PEBBLE_FACETS = 0.05;
 
 /**
- * A pebble's mesh, with a form of a few triangles for where it covers a few pixels. One that covers
- * less than a pixel draws nothing.
+ * A pebble's mesh: round to a camera just over it, with ever lighter forms down to a few triangles for
+ * where it covers a few pixels. One that covers less than a pixel draws nothing.
  */
 export function pebble(
 	geometry: SketchContext['geometry'],
@@ -474,9 +480,13 @@ export function pebble(
 	squash: readonly [number, number, number],
 ): MeshGeometry {
 	const at = (detail: number) =>
-		geometry.fromArrays({ ...whitened(rock(seed, detail, squash)), levels: false });
-	const mesh = at(1);
-	mesh.setLevels([{ mesh: at(0), error: PEBBLE_ERROR }], { fade: false });
+		geometry.fromArrays({ ...whitened(rock(seed, detail, squash, PEBBLE_FACETS)), levels: false });
+	const finest = PEBBLE_ERRORS.length;
+	const mesh = at(finest);
+	mesh.setLevels(
+		PEBBLE_ERRORS.map((error, level) => ({ mesh: at(finest - 1 - level), error })),
+		{ fade: false },
+	);
 	return mesh;
 }
 
