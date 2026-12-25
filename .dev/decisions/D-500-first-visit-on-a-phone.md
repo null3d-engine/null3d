@@ -146,7 +146,7 @@ The page's own network limits: 1.44 Mbit/s down, 560 ms round trips. A round is 
 
 The early core script now names the files of the preloaded features and of each sketch's custom materials. The core itself arrives 0.2 s later, 7.56 s in place of 7.36 s, because those files share its link.
 
-The meshopt files are not needed before the first frame. They load when a mesh of 4,096 triangles or more first draws, and hold about 23 KB. They stay where they are: later levels would arrive while the preset check measures, and the check would then judge a heavier scene.
+The meshopt files are not needed before the first frame. They load when a mesh of 4,096 triangles or more first draws, and hold about 23 KB. They stay where they are: later levels would arrive while the calibration measures, and it would then judge a heavier scene.
 
 ### The stored list after a release
 

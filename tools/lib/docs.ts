@@ -8,19 +8,23 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { ERRORS, type ErrorEntry } from '../../packages/engine/src/errors/codes.ts';
 import {
-	CHECK_COMFORT_SHARE,
+	CALIBRATION_GRACE_MS,
+	CALIBRATION_LIMIT_MS,
+	CALIBRATION_LOAD_MS,
+	CALIBRATION_WARM_UP_MS,
+	CALIBRATION_WINDOW_MS,
 	CHECK_GAIN_SHARE,
-	CHECK_GRACE_MS,
 	CHECK_HOLD_SHARE,
 	CHECK_MAX_FPS,
 	CHECK_SETTLE_FRAMES,
 	CHECK_SETTLE_INTERVAL_MS,
-	CHECK_SETTLE_LIMIT_MS,
 	CHECK_SETTLE_QUIET_MS,
 	CHECK_SETTLE_WAIT_MS,
 	CHECK_UPLOAD_WAIT_MS,
-	CHECK_WARM_UP_MS,
-	CHECK_WINDOW_MS,
+	RECALIBRATE_AGE_MS,
+	RECALIBRATE_BACK_OFFS,
+	RECALIBRATE_ROOM_MS,
+	RECALIBRATE_STARTS,
 } from '../../packages/engine/src/quality/check.ts';
 import {
 	DEVICE_PRESETS,
@@ -28,6 +32,12 @@ import {
 	LOW_MEMORY_GB,
 	TIER_CEILINGS,
 } from '../../packages/engine/src/quality/chooser.ts';
+import {
+	HEADROOM_DELAY_PERCENT,
+	HEADROOM_FRAMES_PERCENT,
+	HEADROOM_HEAVY_WINDOWS,
+	HEADROOM_RECENT_WINDOWS,
+} from '../../packages/engine/src/quality/headroom.ts';
 import {
 	CHANGE_DOCS,
 	DEVICE_DOCS,
@@ -163,7 +173,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'concepts/backends', group: 'Devices and quality' },
 	{ id: 'concepts/tested-devices', title: 'Tested devices', summary: 'The phones, tablets and computers that pass null3D\'s device tests, with the browser, the GPU path and the date of each.', group: 'Devices and quality', generated: true },
 	{ id: 'concepts/quality-presets', group: 'Devices and quality' },
-	{ id: 'concepts/quality-preset-tables', title: 'Quality preset tables', summary: "Each preset's starting devices, GPU path caps, check rules and settings.", group: 'Devices and quality', generated: true },
+	{ id: 'concepts/quality-preset-tables', title: 'Quality preset tables', summary: "Each preset's starting devices, GPU path caps, calibration rules and settings.", group: 'Devices and quality', generated: true },
 	{ id: 'concepts/color-management', group: 'Drawing a frame' },
 	{ id: 'concepts/materials', group: 'Drawing a frame' },
 	{ id: 'concepts/lighting', group: 'Drawing a frame' },
@@ -330,8 +340,8 @@ export function presetSettingsTable(): string {
 	return markdownTable(['Setting', ...QUALITY_PRESETS.map(presetTitle), 'Changes'], rows);
 }
 
-/** The preset check's rules, from its constants. */
-export function presetCheckTable(): string {
+/** The calibration's rules, from its constants. */
+export function calibrationTable(): string {
 	const rows = [
 		[
 			'Target frame rate',
@@ -339,27 +349,36 @@ export function presetCheckTable(): string {
 		],
 		['A preset holds its target', `At ${CHECK_HOLD_SHARE * 100}% of the target or more`],
 		[
-			'A lowering is kept',
+			'A step down is kept',
 			`When it gains ${CHECK_GAIN_SHARE * 100}% more frames per second; a step that gains less is taken back`,
 		],
 		[
-			'A preset holds comfortably, for an upward trial',
-			`At ${CHECK_COMFORT_SHARE * 100}% of the target or more`,
-		],
-		[
 			'Wait for the scene to settle',
-			`Until nothing loads, uploads or builds for ${CHECK_SETTLE_QUIET_MS} ms, for ${CHECK_SETTLE_LIMIT_MS} ms at most`,
+			`Until nothing loads, uploads or builds for ${CHECK_SETTLE_QUIET_MS} ms, for ${CALIBRATION_LOAD_MS} ms at most`,
 		],
-		['Warm-up before the first measurement', `${CHECK_WARM_UP_MS} ms`],
+		['Time limit, from the settled scene', `${CALIBRATION_LIMIT_MS} ms`],
+		['Warm-up before the first measurement', `${CALIBRATION_WARM_UP_MS} ms`],
 		[
 			'Wait after each preset switch',
-			`Until the GPU has finished ${CHECK_SETTLE_FRAMES} frames within ${CHECK_SETTLE_INTERVAL_MS} ms each, for ${CHECK_SETTLE_WAIT_MS} ms at most, then ${CHECK_GRACE_MS} ms`,
+			`Until the GPU has finished ${CHECK_SETTLE_FRAMES} frames within twice the target's frame time each (${CHECK_SETTLE_INTERVAL_MS} ms at least), for ${CHECK_SETTLE_WAIT_MS} ms at most, then ${CALIBRATION_GRACE_MS} ms`,
 		],
 		[
 			'Frames drawn before each measurement while textures upload',
 			`Up to ${CHECK_UPLOAD_WAIT_MS} ms more`,
 		],
-		['Measurement of each preset', `${CHECK_WINDOW_MS} ms`],
+		['Measurement of each preset', `${CALIBRATION_WINDOW_MS} ms`],
+		[
+			'Lasting headroom that calibrates again at the next start',
+			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU's time per frame within ${HEADROOM_DELAY_PERCENT}% of the frame's time on average where the GPU times its frames, else its delay less the time that the news of a finish takes, or ${HEADROOM_FRAMES_PERCENT}% of the frames or more within it on WebGL2; at most 1 in ${HEADROOM_HEAVY_WINDOWS} quarter seconds over that, and the last ${HEADROOM_RECENT_WINDOWS} quarter seconds never over it together`,
+		],
+		[
+			'Age that calibrates again',
+			`${RECALIBRATE_AGE_MS / (24 * 60 * 60 * 1000)} days, and ${RECALIBRATE_STARTS} starts that ran the result`,
+		],
+		[
+			'Back-off after a calibration again that ends where it began',
+			`Each wait doubles, up to ${2 ** RECALIBRATE_BACK_OFFS} times`,
+		],
 	];
 	return markdownTable(['Rule', 'Value'], rows);
 }
@@ -369,7 +388,7 @@ export function presetTablesPage(text: PageText): string {
 	return `${generatedFrontMatter(PRESET_TABLES_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Quality presets](quality-presets.md) explains how the engine chooses and checks a preset. Each setting below links to the page that explains it. The engine's own [constants](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) make these tables; the chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts) and the check in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts).
+> [Quality presets](quality-presets.md) explains how the engine chooses and calibrates a preset. Each setting below links to the page that explains it. The engine's own [constants](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) make these tables; the chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), the calibration's times and waits in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts), and its time limit and the target frame rate in [target.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/target.ts).
 
 ## Starting preset of each device
 
@@ -379,9 +398,9 @@ ${presetDeviceTable()}
 
 ${presetCeilingTable()}
 
-## Rules of the preset check
+## Rules of the calibration
 
-${presetCheckTable()}
+${calibrationTable()}
 
 ## Settings of each preset
 

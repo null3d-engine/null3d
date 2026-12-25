@@ -202,12 +202,21 @@ const MIN_FRAME_SHARE = 0.5;
 /** A measured refresh rate outside this range is a measuring fault, not a display. */
 const REFRESH_HZ_RANGE = [20, 500] as const;
 /**
- * The stages that a start reports besides its own four: a texture load's decode and upload, with the
+ * The stages that a start reports besides its own: a texture load's decode and upload, with the
  * counts of the textures that decoded and reached the GPU, the pipeline builds after the core, and
  * the memory wait that a browser's refusal of the engine's memory adds before the core. They come
  * among the start's own stages, not at a place of their own.
  */
 const OPTIONAL_STAGES = new Set(['texture-decode', 'texture-upload', 'pipelines', 'memory-wait']);
+/**
+ * The start's own stages, without and with a calibration. A start that calibrates measures the
+ * scene that the setup built before the sketch's first update, so its stage comes after the core
+ * and before the sketch's.
+ */
+const START_STAGES = new Set([
+	'core-download,core,sketch,first-frame',
+	'core-download,core,calibration,sketch,first-frame',
+]);
 /**
  * A clean stop takes milliseconds. A stop that takes longer ran into the engine's time limit, which
  * means a job worker never left the job system and was stopped inside its wait.
@@ -335,7 +344,7 @@ export function engineProblems(
 			(at('texture-decode') >= 0 && at('texture-decode') < core) ||
 			(at('texture-upload') >= 0 && at('texture-upload') < core) ||
 			(at('pipelines') >= 0 && at('pipelines') < core));
-	if (startStages.join(',') !== 'core-download,core,sketch,first-frame' || misplaced)
+	if (!START_STAGES.has(startStages.join(',')) || misplaced)
 		problems.push(`the start reported the stages ${result.stages.join(', ')}`);
 	if (result.messages.join(',') !== 'setup,count')
 		problems.push(`the page received the sketch's messages ${result.messages.join(', ')}`);

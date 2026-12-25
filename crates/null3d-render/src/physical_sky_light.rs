@@ -544,6 +544,12 @@ impl StandInCache {
         });
         stand_in
     }
+
+    /// The physical sky's mean light from its sun and from its moon that the last stand-in's
+    /// factor matches, or none before the first stand-in.
+    pub(crate) fn light(&self) -> Option<(f32, f32)> {
+        self.last.as_ref().map(|last| last.light)
+    }
 }
 
 /// The mean light of `atmosphere`'s physical sky from its sun and from its moon, which the

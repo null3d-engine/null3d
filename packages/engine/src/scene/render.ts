@@ -99,8 +99,10 @@ export interface ScenePassOptions {
 	readonly every?: number;
 	/**
 	 * The textures of other passes that the objects this pass draws may show, by the names those
-	 * passes write. The pass runs after them. An object whose material shows the texture of a pass
-	 * that this pass does not read, or its own texture, does not draw in this pass.
+	 * passes write. The pass runs after them. An object whose material shows the texture of another
+	 * pass that draws the scene, or reads it, draws in this pass only when this pass names that
+	 * texture. An object that shows this pass's own texture never draws in it. A pass that neither
+	 * draws nor reads the scene, such as the wind's, needs no name here.
 	 */
 	readonly reads?: readonly string[];
 	/**

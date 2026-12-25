@@ -22,6 +22,7 @@ import {
 	TEMPLATE_AO_DEPTH,
 	TEMPLATE_BACKGROUND,
 	TEMPLATE_BACKGROUND_ATMOSPHERE,
+	TEMPLATE_BACKGROUND_ATMOSPHERE_STARS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS,
 	TEMPLATE_BACKGROUND_CLOUD_LAYERS_HISTORY,
 	TEMPLATE_BACKGROUND_CLOUDS,
@@ -474,6 +475,11 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		early: 'play',
 	};
+	templates[TEMPLATE_BACKGROUND_ATMOSPHERE_STARS] = {
+		shader: shaders.sky_stars,
+		pipeline: 'main',
+		early: 'play',
+	};
 	templates[TEMPLATE_BACKGROUND_CLOUDS] = { shader: shaders.sky_volume, pipeline: 'main' };
 	templates[TEMPLATE_BACKGROUND_CLOUDS_ATMOSPHERE] = {
 		shader: shaders.sky_volume_physical,
@@ -827,6 +833,11 @@ export class ProgramQueue {
 	/** Follows a program whose compile started again outside the queue. */
 	follow(p: Program): void {
 		this.running.push(p);
+	}
+
+	/** True when `test` holds for a program of the queue that waits or compiles. */
+	some(test: (p: Program) => boolean): boolean {
+		return this.wanted.some(test) || this.waiting.some(test) || this.running.some(test);
 	}
 
 	/** True while a program of the queue waits or compiles. */

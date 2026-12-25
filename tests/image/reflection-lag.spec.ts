@@ -79,7 +79,8 @@ function change(
  * looking `look` frames past the jump. Four is the window of a reflection that draws in every frame
  * or every second one. A control whose reflection draws in one frame of four needs a wider window:
  * the arrival then falls on the fourth frame, the window's own last, and a slow GPU that presents
- * two drawn frames as one moves it out of it.
+ * two drawn frames as one moves it out of it. The window ends before the next jump, whose own change
+ * is no late arrival.
  */
 function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4): number {
 	const above = frames.slice(1).map((frame, k) => change(frames[k] as never, frame, 0, 0.45));
@@ -90,15 +91,23 @@ function lateShare(frames: ReturnType<typeof decodePngRgba>[], look = 4): number
 	const steps = Math.max(...above.slice(1), 0);
 	let worst = 0;
 	let jumps = 0;
+	let seen = '';
 	for (let k = 1; k + look + 1 < above.length; k++) {
 		if ((above[k] as number) < steps / 2 || (above[k - 1] as number) >= steps / 2) continue;
+		const next = above.findIndex((move, at) => at > k && move >= steps / 2);
+		const end = Math.min(k + look + 1, next < 0 ? above.length : next);
+		// A capture that misses the frames between two jumps shows nothing after the first.
+		if (end === k + 1) continue;
 		jumps++;
-		const late = Math.max(...water.slice(k + 1, k + look + 1));
-		worst = Math.max(worst, late / Math.max(water[k] as number, 1e-3));
+		const share = Math.max(...water.slice(k + 1, end)) / Math.max(water[k] as number, 1e-3);
+		if (share <= worst) continue;
+		worst = share;
+		const row = (moves: number[]) => moves.slice(k - 1, end + 1).map((move) => move.toFixed(2));
+		seen = `; the latest, at ${k + 1}: top ${row(above).join(' ')}, water ${row(water).join(' ')}`;
 	}
 	console.log(
 		`top move ${steps.toFixed(2)} at frame ${above.indexOf(steps) + 1}, ` +
-			`first transition ${above[0]?.toFixed(2)}, ${jumps} jumps in ${above.length} frames`,
+			`first transition ${above[0]?.toFixed(2)}, ${jumps} jumps in ${above.length} frames${seen}`,
 	);
 	expect(jumps).toBeGreaterThan(0);
 	return worst;
@@ -135,14 +144,14 @@ test('the measure sees a reflection that lags', async ({ page }, testInfo) => {
 		testInfo.project.name.includes('swiftshader'),
 		'the software GPU cannot show the lag in time',
 	);
-	// The page starts, and then the capture waits for the frames the measure reads.
-	test.setTimeout(READY_MS + CAPTURE_MS + 60_000);
+	// The page starts twice, and each time the capture waits for the frames the measure reads.
+	test.setTimeout(2 * (READY_MS + CAPTURE_MS) + 60_000);
 	// The window is twice the cadence, so the arrival cannot fall outside it on a machine that
 	// presents two of its drawn frames as one.
-	const late = lateShare(
-		await record(page, `gpu=webgpu&every=${LAG_EVERY}&jump=${LAG_JUMP}`),
-		LAG_EVERY * 2,
-	);
-	console.log(`late share with a lag: ${late.toFixed(3)}`);
-	expect(late).toBeGreaterThan(MOST_LATE);
+	const late = async (every: number) =>
+		lateShare(await record(page, `gpu=webgpu&every=${every}&jump=${LAG_JUMP}`), LAG_EVERY * 2);
+	const [without, lagging] = [await late(1), await late(LAG_EVERY)];
+	console.log(`late share without a lag: ${without.toFixed(3)}, with one: ${lagging.toFixed(3)}`);
+	expect(without).toBeLessThan(MOST_LATE);
+	expect(lagging).toBeGreaterThan(MOST_LATE);
 });

@@ -41,7 +41,7 @@ const setMaxPixelRatio = (ratio: number) =>
 
 /**
  * Opens the resize page with these switches, and returns the screen's device pixel ratio. The page
- * fixes a preset whose pixel ratio cap is the screen's ratio, so the preset check of a busy machine
+ * fixes a preset whose pixel ratio cap is the screen's ratio, so the calibration of a busy machine
  * cannot lower the cap.
  */
 async function openPage(page: Page, query: string): Promise<number> {
