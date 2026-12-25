@@ -652,6 +652,8 @@ export class Presenter {
 		if ((this.lastPresented[0] as number) < 0) {
 			waits &&= this.renderer.holding;
 			this.record.markWarmUp(waits);
+			// The stall probe times work while the first frame waits for its pipelines.
+			if (waits) this.probe.step();
 		}
 		if (!building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;

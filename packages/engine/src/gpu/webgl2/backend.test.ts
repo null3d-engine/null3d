@@ -806,6 +806,51 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
+	it('starts no early program for a list that builds ahead, so no frame of the scene waits for it', async () => {
+		const programs: object[] = [];
+		// No parallel compiles: the programs wait in the queue, and a list's own start them early.
+		const { gl } = fakeContext(false, (name) => {
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		for (let k = 0; k < 2; k++)
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		const create = (id: number, template: number) => [
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0],
+		];
+		// Medium's frame creates one pipeline at its front, of the scene's shader, and one among its
+		// draws.
+		const list = Uint32Array.of(
+			...create(5, G.TEMPLATE_CUSTOM_FIRST),
+			G.OP_SET_PIPELINE | (2 << 8),
+			5,
+			...create(6, G.TEMPLATE_CUSTOM_FIRST + 1),
+		);
+		backend.waitForPrograms = true;
+		const front = Uint32Array.of(...create(4, G.TEMPLATE_CUSTOM_FIRST));
+		backend.prepare(front, 0, front.length);
+		const one = programs.length;
+		backend.prepare(list, 0, list.length, true, 1);
+		// The front pipeline shares the scene's program, and the other's program starts only at its
+		// command, so nothing that the list builds holds a frame of the scene.
+		const scene = Uint32Array.of();
+		expect({
+			started: programs.length - one,
+			waits: (backend.building, backend.waitsFor(scene, 0, 0)),
+		}).toEqual({ started: 0, waits: false });
+	});
+
 	it("names each preset whose programs built ahead still link, a shared one's too, and counts none of the scene's own", async () => {
 		const programs: object[] = [];
 		const linked = new Set<unknown>();

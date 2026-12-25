@@ -583,6 +583,8 @@ export class WebGL2Backend implements ViewHolder {
 	 * that a prepared frame draws with go first, which the frames wait for.
 	 */
 	private readonly queue: ProgramQueue;
+	/** The programs of the pipelines built ahead that still build, gathered by `waitsFor`. */
+	private readonly aheadPrograms = new Set<Program>();
 	/** When a program of `compiling` last compiled, or when they began to compile after none did. */
 	private compileProgressAt = 0;
 	/** When the last program from the queue finished its compile, from `performance.now()`. */
@@ -966,6 +968,9 @@ export class WebGL2Backend implements ViewHolder {
 			if (this.holdAhead) this.aheadUnbuilt = this.unbuilt.size;
 			else if (preset >= 0) this.aheadWaits.note(this.unbuilt, preset);
 		}
+		// A list building ahead draws nothing, and no frame of the scene waits for what it builds, so
+		// its programs take no early start and no place at the front of the queue.
+		if (ahead) return i;
 		this.compileAhead(words, i, end, this.waitForPrograms || !this.parallel);
 		if (
 			!this.queue.background &&
@@ -1150,11 +1155,14 @@ export class WebGL2Backend implements ViewHolder {
 
 	/**
 	 * True while a build that a prepared frame draws with runs, as `building` last found it: the
+	 * frames wait for these, and not for the queued programs that no frame has drawn with yet, nor
+	 * for the pipelines held as built ahead after a stall.
 	 */
 	get holding(): boolean {
 		return (
 			this.compiling.length > 0 ||
 			this.queue.wantedCount > 0 ||
+			this.parked.size > this.heldAhead() ||
 			this.awaited.size > 0 ||
 			this.swapsPending > 0
 		);
@@ -1169,10 +1177,28 @@ export class WebGL2Backend implements ViewHolder {
 	}
 
 	/**
+	 * True while a build that the scene of the list in `words[start, end)` needs runs: any build that
+	 * `building` counts, apart from those of the pipelines that a list created to build a preset
+	 * ahead, unless the list draws with one. A program that failed to link counts as compiled. Read
+	 * it after `building`.
 	 */
 	waitsFor(words: Uint32Array, start: number, end: number): boolean {
+		if (this.awaited.size > 0 || this.swapsPending > 0) return true;
+		const ahead = this.aheadPrograms;
+		ahead.clear();
+		let aheadParked = 0;
+		for (const [id, isAhead] of this.pending) {
+			if (!this.waits(id)) {
+				this.pending.delete(id);
+				continue;
 			}
+			if (!isAhead) return true;
+			if (this.parked.has(id)) aheadParked++;
+			else ahead.add(this.pipelines[id]?.program as Program);
 		}
+		if (this.parked.size > aheadParked) return true;
+		const scenes = (program: Program) => !ahead.has(program);
+		if (this.compiling.some(scenes) || this.queue.some(scenes)) return true;
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const length = header >>> 8;
@@ -1220,6 +1246,8 @@ export class WebGL2Backend implements ViewHolder {
 			this.compiling.length +
 			this.queue.wantedCount +
 			this.queue.waitingCount +
+			this.parked.size -
+			this.heldAhead() +
 			this.awaited.size +
 			this.swapsPending
 		);
@@ -1602,6 +1630,9 @@ export class WebGL2Backend implements ViewHolder {
 				holds &&
 				this.holdBuilds &&
 				(this.queue.background || this.templates[template]?.objects === true);
+			// Once a build ahead stalled a frame, a pipeline that a list building ahead asks for waits.
+			const heldAhead = ready && background && this.creatingAhead && this.holdAhead;
+			if (!ready || held || heldAhead) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,
@@ -2171,6 +2202,7 @@ export class WebGL2Backend implements ViewHolder {
 			if (waits) {
 				// In steps, no frame waits for the program until a prepared frame draws with it.
 				program.background = true;
+				if (this.queue.background) {
 					if (this.compiling.length === 0) this.compileProgressAt = performance.now();
 					this.compiling.push(program);
 				}

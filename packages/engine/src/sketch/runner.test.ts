@@ -5625,6 +5625,44 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		"builds Low ahead with FXAA once the scene was copied, where the engine chose MSAA, as Low's switch draws it",
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const msaa = { ...GOVERNED, antialias: 'msaa' as const };
+			const { calls, stopDrawing } = await start(() => ({}), undefined, {
+				quality: {
+					...FIRST_RUN,
+					preset: 'medium',
+					settings: presetSettings('medium', msaa),
+					options: msaa,
+					msaaUntilSceneCopy: true,
+				},
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+				answers: { sceneSamplesLeaveTiles: () => 1 },
+			});
+			stopDrawing();
+			const outputs = calls
+				.filter((call) => call[0] === 'setCanvasOutput' || call[0] === 'setMorphTargets')
+				.map((call) => (call[0] === 'setCanvasOutput' ? call[2] : `morph ${call[1]}`))
+				.filter((step, at, all) => step !== all[at - 1]);
+			const low = `morph ${presetSettings('low').morphTargets}`;
+			const back = `morph ${presetSettings('medium').morphTargets}`;
+			// Low's frame built ahead draws with FXAA, and the next frame takes Medium's MSAA back.
+			const at = outputs.indexOf(low);
+			expect(at).toBeGreaterThanOrEqual(1);
+			expect(outputs.slice(at - 1, at + 3)).toEqual([
+				C.ANTIALIAS_FXAA,
+				low,
+				C.ANTIALIAS_MSAA,
+				back,
+			]);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'counts the heavier presets first on a start above Low once builds ahead stalled',
 		async () => {
 			const order = async (stalled: boolean) => {

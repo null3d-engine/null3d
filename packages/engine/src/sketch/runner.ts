@@ -944,9 +944,9 @@ export class SketchRunner {
 	private transcoderWarmed = false;
 	/** The first frame of play that the held start recorded, or 0 before it. */
 	private sightFrame = 0;
-	/** When the held start last became quiet, on the sketch's clock, or -1 while work runs. */
+	/** When the held start last became quiet, in the frames' own time, or -1 while work runs. */
 	private sightQuietSince = -1;
-	/** When the held start reached its first frame, on the sketch's clock. */
+	/** When the held start reached its first frame, in the frames' own time. */
 	private sightReachedAt = 0;
 	/** True once a first frame has drawn, after which the frames may list fades (`listFades`). */
 	private drewFirst = false;
@@ -2407,7 +2407,7 @@ export class SketchRunner {
 		if (stalls && !this.loadersWarmed) this.warmLoaders();
 		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
 		if (stalls && !this.transcoderWarmed) this.warmTranscoder();
-		const now = this.clock.ms;
+		const now = this.clock.frameMs;
 		if (now - this.sightReachedAt < FIRST_SIGHT_LIMIT_MS) {
 			if (this.sightHolds > 0 || Atomics.load(slots, Slot.PipelinesBuilding) !== 0) {
 				this.sightQuietSince = -1;
@@ -2582,7 +2582,7 @@ export class SketchRunner {
 		this.heldFrame = this.aheadStalled() ? probe.preset : undefined;
 		this.probePreset = probe.preset;
 		this.quality.buildAhead(probe.preset);
-		this.applyProbe(probe.settings);
+		this.applyProbe(probe.settings, probe.preset);
 		return true;
 	}
 
@@ -2646,10 +2646,11 @@ export class SketchRunner {
 	 * Gives the core, for one frame, the settings of another preset that decide which targets and
 	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
 	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
-	 * loads nothing that the scene does not load already.
+	 * loads nothing that the scene does not load already. The anti-aliasing mode is the one that
+	 * the preset would draw with at its switch.
 	 */
-	private applyProbe(settings: QualitySettings): void {
-		this.followAntialias(settings);
+	private applyProbe(settings: QualitySettings, preset: QualityPreset): void {
+		this.followAntialias(settings, preset);
 		this.applyPresetSizes(settings);
 		const { glue } = this.sketch;
 		this.core.callValues()[0] = settings.shadowCascadeBlend;
@@ -2703,7 +2704,7 @@ export class SketchRunner {
 		this.sketch.glue.setTextureFullChains(false);
 		this.residency.fullChainsHeld = false;
 		if (DEV) this.firstFrameAt = this.clock.now;
-		this.sightReachedAt = this.clock.ms;
+		this.sightReachedAt = this.clock.frameMs;
 		this.drewFirst = true;
 		this.listFades();
 		this.firstFrameResolve();
@@ -3711,9 +3712,9 @@ export class SketchRunner {
 	 * frame has copied its scene in the middle: MSAA's samples then leave tile memory, which costs
 	 * far more than FXAA (D-498).
 	 */
-	private followAntialias(settings: QualitySettings): void {
+	private followAntialias(settings: QualitySettings, preset = this.antialiasPreset): void {
 		const mode =
-			settings.antialias === 'msaa' && this.antialiasPreset === 'low' && this.sceneCopied
+			settings.antialias === 'msaa' && preset === 'low' && this.sceneCopied
 				? 'fxaa'
 				: settings.antialias;
 		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset');
@@ -4678,7 +4679,7 @@ export class SketchRunner {
 		if (probe) {
 			this.probeFrame = frame;
 			this.aheadFrames.set(this.probePreset as QualityPreset, frame);
-			this.applyFrameSettings(this.quality.settings);
+			this.applyFrameSettings(this.quality.settings, this.quality.preset);
 			// The add-on features take the preset that runs again once no frame builds ahead.
 			if (this.probes.length === 0) this.quality.buildAhead(undefined);
 		}

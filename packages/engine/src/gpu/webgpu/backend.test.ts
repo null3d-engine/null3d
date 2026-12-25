@@ -502,6 +502,38 @@ describe('WebGPUBackend', () => {
 		expect(backend.building).toBe(true);
 	});
 
+	it("waits for a scene's build that starts before its pipeline's command, and builds nothing early for a list that builds ahead", async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		const started: number[] = [];
+		device.createComputePipelineAsync = (() => {
+			started.push(started.length);
+			return new Promise(() => {});
+		}) as unknown as GPUDevice['createComputePipelineAsync'];
+		backend.waitForPrograms = true;
+		// A list building ahead creates a compute pipeline after other commands: it builds at its
+		// command, and nothing builds early.
+		const ahead = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 4, G.TEMPLATE_SKIN, 0],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		backend.prepare(ahead, 0, ahead.length, true, 1);
+		expect(started).toEqual([]);
+		// The scene's list does: its pipeline has no entry yet, and the frame waits for the build.
+		const scene = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 5, G.TEMPLATE_SKIN, 0],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const rest = backend.prepare(scene, 0, scene.length);
+		expect(started).toEqual([0]);
+		const play = drawList([G.OP_BEGIN_COMPUTE_PASS], [G.OP_END_COMPUTE_PASS]);
+		expect([backend.building, backend.waitsFor(scene, rest, scene.length)]).toEqual([true, true]);
+		expect(backend.waitsFor(play, 0, play.length)).toBe(true);
+	});
+
 	it('holds the builds ahead after a stall until a list that does not build ahead sets them', async () => {
 		const { device } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);

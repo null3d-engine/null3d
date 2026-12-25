@@ -1142,6 +1142,9 @@ export class WebGPUBackend {
 				this.aheadCompute.note(this.unbuiltCompute, preset);
 			}
 		}
+		// A list building ahead draws nothing, and no frame of the scene waits for what it builds, so
+		// the pipelines that it creates among its draws build at their commands.
+		if (ahead) return i;
 		if (this.waitForPrograms) this.buildAhead(words, i, end);
 		else {
 			if (this.ahead.size > 0 || this.aheadByKey.size > 0) {
@@ -1415,11 +1418,29 @@ export class WebGPUBackend {
 	}
 
 	/**
+	 * True while a build that the scene of the list in `words[start, end)` needs runs: any build that
+	 * `building` counts, apart from those of the pipelines that a list created to build a preset
+	 * ahead, unless the list draws or dispatches with one, its bundles' included. A pipeline that
+	 * failed keeps no frame waiting: it draws nothing from then on, and the replay reports it. Read it
+	 * after `building`.
 	 */
 	waitsFor(words: Uint32Array, start: number, end: number): boolean {
+		// A shader that a pipeline created later in a list waits for keeps the frame from skipping
+		// its draws.
+		if (this.awaited.size > 0) return true;
 		if (this.builds === 0) return false;
+		let ahead = 0;
+		for (const isAhead of this.pendingRender.values()) {
+			if (!isAhead) return true;
+			ahead++;
 		}
+		for (const isAhead of this.pendingCompute.values()) {
+			if (!isAhead) return true;
+			ahead++;
 		}
+		// Each pipeline built ahead holds one build, parked or running. Any other build is the
+		// scene's: one that starts before its pipeline's command, or a replaced shader's.
+		if (this.builds > ahead) return true;
 		return this.setsPending(words, start, end);
 	}
 
@@ -1469,11 +1490,15 @@ export class WebGPUBackend {
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
+		return this.builds - this.heldAhead() + this.awaited.size;
 	}
 
 	/**
+	 * True while a pipeline builds, as `building` last found it: the frames wait for every one, apart
+	 * from those held as built ahead after a stall.
 	 */
 	get holding(): boolean {
+		return this.builds > this.heldAhead() || this.awaited.size > 0;
 	}
 
 	/**

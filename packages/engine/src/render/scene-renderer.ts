@@ -220,6 +220,8 @@ export class FrameReplay {
 	private abandoned = false;
 	/**
 	 * True once the frames no longer wait for builds, since the last hold began: a frame after one
+	 * that drew while they waited found no build running that its scene needs. After the first
+	 * frame, builds that a frame of another preset started ahead count only where it draws with them.
 	 */
 	private complete = false;
 	/** True once a frame has drawn while the frames waited for builds, since the last hold began. */
@@ -335,23 +337,30 @@ export class FrameReplay {
 		}
 		this.backend.compileStep?.();
 		this.backend.waitForPrograms = !this.complete;
-		this.restOf(frame);
+		const rest = this.restOf(frame);
+		// The builds ahead that remain as the last frame's read of `building` settled them.
+		Atomics.store(this.slots, Slot.AheadWaiting, this.backend.aheadWaiting());
+		if (this.complete) return true;
+		const building = this.backend.building;
+		// The first frame waits for every build. After it, the frames wait only for the builds that
+		// their scene needs: builds ahead for other presets count only where the frame draws with
+		// them.
+		const needed =
+			building &&
+			(this.listing || this.backend.waitsFor(this.views.heap(Uint32Array), rest, this.end));
 		// The frames stop waiting only here, before a frame, where the frame loop's read of the
 		// same answer names this frame as drawn with every pipeline built. A load-only frame draws
 		// nothing, so only a frame that drew ends the wait.
-		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
-		if (this.complete) return true;
-		const building = this.backend.building;
-		if (!this.listing) {
-			if (frameLoadsOnly(this.slots, frame)) return true;
-			if (!building || !this.backend.waitsFor(this.views.heap(Uint32Array), rest, this.end)) {
-				this.complete = true;
-				return true;
-			}
+		if (this.drewWaiting && !needed) {
+			this.complete = true;
+			return true;
 		}
+		// A load-only frame draws nothing, so a hold that names one waits at the next frame that
+		// draws.
+		if (!this.listing && frameLoadsOnly(this.slots, frame)) return true;
 		if (DEV && building) this.waitingSince ??= performance.now();
 		this.publishState(building, this.builds + this.backend.counts.pipelines);
-		return !(building && this.backend.holding);
+		return !(needed && this.backend.holding);
 	}
 
 	/**
