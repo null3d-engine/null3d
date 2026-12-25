@@ -14,7 +14,7 @@ const STEPS = 6;
  */
 const PIXELS = 64;
 
-/** One card: the cells and stretches of the three views that it blends, and the cover that is due. */
+/** One card: the cells and stretches of the views that it blends evenly, and the cover that is due. */
 interface Card {
 	readonly cells: readonly (readonly [number, number])[];
 	readonly stretches: readonly number[];
@@ -50,23 +50,36 @@ class Outlines {
 	}
 
 	/**
-	 * A view's filtered distance at a point of its picture, from 0 to 1 across it and up it. `values`
-	 * holds the distance that each stored byte stands for.
+	 * Adds a view's filtered distances along one line of its picture to `sums`. The line lies at `v`
+	 * up the picture, from 0 to 1, and `line` holds the places across it. `values` holds the distance
+	 * that each stored byte stands for.
 	 */
-	at(column: number, row: number, u: number, v: number, values: Float32Array): number {
-		if (v < 0 || v > 1) return 0;
+	addLine(
+		column: number,
+		row: number,
+		v: number,
+		line: Line,
+		values: Float32Array,
+		sums: Float64Array,
+	): void {
+		if (v < 0 || v > 1) return;
 		const { surface, texels } = this;
-		const x = Math.min(Math.max(u * texels - 0.5, 0), texels - 1);
+		const { left, right, part } = line;
 		const y = Math.min(Math.max(v * texels - 0.5, 0), texels - 1);
-		const left = Math.floor(x);
 		const bottom = Math.floor(y);
-		const low = this.place(column, row, left, bottom);
+		const up = y - bottom;
+		const low = this.place(column, row, 0, bottom);
 		const high = bottom + 1 < texels ? low + this.atlas.columns * texels * 4 : low;
-		const across = left + 1 < texels ? 4 : 0;
-		const value = (at: number) => values[surface[at] as number] as number;
-		const under = value(low) + (value(low + across) - value(low)) * (x - left);
-		const over = value(high) + (value(high + across) - value(high)) * (x - left);
-		return under + (over - under) * (y - bottom);
+		for (let i = 0; i < sums.length; i++) {
+			const l = left[i] as number;
+			const r = right[i] as number;
+			const x = part[i] as number;
+			const under = values[surface[low + l] as number] as number;
+			const over = values[surface[high + l] as number] as number;
+			const near = under + ((values[surface[low + r] as number] as number) - under) * x;
+			const far = over + ((values[surface[high + r] as number] as number) - over) * x;
+			sums[i] = (sums[i] as number) + near + (far - near) * up;
+		}
 	}
 
 	/** Where a texel of a view stores its distance. The atlas's first row of texels is its bottom. */
@@ -75,6 +88,28 @@ class Outlines {
 		const line = (atlas.rows - 1 - row) * texels + y;
 		return (line * atlas.columns * texels + column * texels + x) * 4 + 3;
 	}
+}
+
+/**
+ * The places across a picture where a card's pixels read it: for each pixel, the bytes from the line's
+ * start to the texels on its left and right, and its place between the two.
+ */
+interface Line {
+	readonly left: Int32Array;
+	readonly right: Int32Array;
+	readonly part: Float64Array;
+}
+
+/** The line of `across` pixels over a picture of `texels` texels. */
+function lineAcross(across: number, texels: number): Line {
+	const places = Float64Array.from({ length: across }, (_, i) =>
+		Math.min(Math.max(((i + 0.5) / across) * texels - 0.5, 0), texels - 1),
+	);
+	return {
+		left: Int32Array.from(places, (x) => Math.floor(x) * 4),
+		right: Int32Array.from(places, (x) => Math.min(Math.floor(x) + 1, texels - 1) * 4),
+		part: places.map((x) => x - Math.floor(x)),
+	};
 }
 
 /** The distance that each stored byte stands for, with the part outside falling `steeper` times. */
@@ -87,8 +122,7 @@ function distancesOf(steeper: number): Float32Array {
 
 /** The card that shows one view alone, from the angle that the view was drawn at. */
 function storedCard(column: number, row: number, due: number): Card {
-	const cell = [column, row] as const;
-	return { cells: [cell, cell, cell], stretches: [1, 1, 1], due };
+	return { cells: [[column, row]], stretches: [1], due };
 }
 
 /**
@@ -150,29 +184,26 @@ function fadedCover(distances: Float32Array, across: number): number {
 }
 
 /** What the cards' blended outlines cover, as a share of what is due. */
-function fullness(
-	outlines: Outlines,
-	cards: readonly Card[],
-	across: number,
-	steeper: number,
-): number {
+function fullness(outlines: Outlines, cards: readonly Card[], line: Line, steeper: number): number {
 	const values = distancesOf(steeper);
+	const across = line.part.length;
 	const distances = new Float32Array(PIXELS * across);
+	const sums = new Float64Array(across);
 	let covered = 0;
 	let due = 0;
 	for (const card of cards) {
 		due += card.due;
-		for (let j = 0; j < PIXELS; j++)
-			for (let i = 0; i < across; i++) {
-				const u = (i + 0.5) / across;
-				const v = (j + 0.5) / PIXELS - 0.5;
-				let sum = 0;
-				for (let k = 0; k < 3; k++) {
-					const [column, row] = card.cells[k] as readonly [number, number];
-					sum += outlines.at(column, row, u, 0.5 + v * (card.stretches[k] as number), values);
-				}
-				distances[j * across + i] = sum / 3;
+		const { cells, stretches } = card;
+		for (let j = 0; j < PIXELS; j++) {
+			const v = (j + 0.5) / PIXELS - 0.5;
+			sums.fill(0);
+			for (let k = 0; k < cells.length; k++) {
+				const [column, row] = cells[k] as readonly [number, number];
+				outlines.addLine(column, row, 0.5 + v * (stretches[k] as number), line, values, sums);
 			}
+			for (let i = 0; i < across; i++)
+				distances[j * across + i] = (sums[i] as number) / cells.length;
+		}
 		covered += fadedCover(distances, across);
 	}
 	return due > 0 ? covered / (PIXELS * across * due) : 1;
@@ -198,13 +229,13 @@ export function matchCover(
 	const outlines = new Outlines(surface, atlas, texels);
 	const cards = sampleCards(outlines, atlas, reach);
 	// An even number of square pixels across the picture, which is as wide as the card.
-	const across = 2 * Math.max(Math.round((PIXELS * reach) / 2), 1);
-	if (range <= SHORTEST || fullness(outlines, cards, across, 1) <= 1) return range;
+	const line = lineAcross(2 * Math.max(Math.round((PIXELS * reach) / 2), 1), texels);
+	if (range <= SHORTEST || fullness(outlines, cards, line, 1) <= 1) return range;
 	let low = 0;
 	let high = Math.log2(range / SHORTEST);
 	for (let step = 0; step < STEPS; step++) {
 		const middle = (low + high) / 2;
-		if (fullness(outlines, cards, across, 2 ** middle) > 1) low = middle;
+		if (fullness(outlines, cards, line, 2 ** middle) > 1) low = middle;
 		else high = middle;
 	}
 	const steeper = 2 ** high;
