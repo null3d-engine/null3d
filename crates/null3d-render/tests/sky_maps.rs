@@ -678,7 +678,7 @@ fn a_probe_grid_bounces_the_sun_that_reaches_its_own_ground() {
         assert!(open > 0.1, "{open}");
         bounced(true) / open
     };
-    for intensity in [0.0, 1.0] {
+    let valleys = [0.0, 1.0].map(|intensity| {
         let valley = share(0.0, 0.0, intensity);
         assert!(valley < 0.5, "{intensity}: {valley}");
         let below = share(3000.0, -3000.0, intensity);
@@ -687,7 +687,10 @@ fn a_probe_grid_bounces_the_sun_that_reaches_its_own_ground() {
             "{intensity}: {below} {valley}"
         );
         assert_eq!(share(3000.0, 0.0, intensity), 1.0, "{intensity}");
-    }
+        valley
+    });
+    // The valley takes the light that the clouds over it scatter from the sky, and not here too.
+    assert!(valleys[1] < valleys[0] - 0.1, "{valleys:?}");
 }
 
 /// Under a half-closed physical sky whose sun sets before the map fills again, the scene's light
