@@ -460,6 +460,36 @@ gap to what stands before the bed. So the bend ends at every waterline, with no 
 | Fade from one to the other by the gap where the ray lands | Rejected: no visible gain over the limit |
 | A smooth limit on the bend | Chosen: it holds no hard choice |
 
+#### A round stone in a bed from the scene
+
+With `bed: 'shape'` the bed's depth changes slowly from pixel to pixel. With the default
+`bed: 'scene'` it jumps at a stone's outline. Beside a round stone the bed then asked for a long
+bend, which landed on the stone, and the stone's own top asked for a short one. So the stone showed
+twice. The straight view that the engine puts back does not help, since nothing there lies before
+the water.
+
+The surface now checks that the bend fits the depth of the place where it lands. Where it does not
+fit, four steps look for the bend that does. The light takes the color of the water over that same
+place.
+
+Where the depth jumps, no bend fits, and the view ends two pixels before the stone's rim. The
+picture is read smoothly, so a view that ended at the rim mixed in some of the stone. That drew a
+dotted fringe there.
+
+| Water | More reads of the depth for a pixel |
+| --- | --- |
+| `bed: 'shape'`, as in the Creek and Island demos | 0 |
+| `bed: 'scene'`, over even ground | 1 |
+| `bed: 'scene'`, beside a stone | 5 |
+
+- The search ran for 5% to 22% of the water's pixels in the Water demo, and for 11% to 16% in the
+  Terrain demo. That is 1.3 and 1.6 more reads for each pixel of water on average.
+- No timing on a phone exists yet. A quiet run must time both demos before and after.
+- `tests/image/water-stones.spec.ts` draws round balls under the water, seen from high and from low
+  over it. Each band of their color must show once, and no column of a ball may break into parts.
+
+#### What stays
+
 - A very faint line stays near a tall stone, where the bend still lands on it. The bend moved the
   view up to 70 pixels in the test scene, and now moves it 16.
 - `tests/image/water-stones.spec.ts` draws two striped boxes in a river. Each stripe must show once,
