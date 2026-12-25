@@ -85,7 +85,7 @@ Then each frame copies the camera's opaque colors once and makes the blurred cop
 
 ## Light through thin surfaces
 
-A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it. It takes the shade of its place, as the light on the front does: the sun's and the lamps' shadows, the [light probe grid](environment.md#the-light-probe-grid) and the [reflection probes](environment.md#reflection-probes). So a leaf in a dark room stays dark.
+A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it. It takes the shade of its place, as the light on the front does: the sun's and the lamps' shadows, the [light probe grid](environment.md#the-light-probe-grid) and the [reflection probes](environment.md#reflection-probes). So a leaf in a dark room stays dark, and a curtain between a dark room and the day glows.
 
 For glass and water, which do, use `transmission`.
 
@@ -126,6 +126,8 @@ Give `diffuseTransmission` when you create the material, even as 0, to change it
 - The surface's own shadow lets no light through. A shadowed lamp inside a closed mesh of such a material makes the mesh glow, but lights nothing outside it. Give the shell or the lamp no `castShadows` ([Shadows](../concepts/shadows.md#which-objects-cast-and-receive)).
 - The sun, the lamps, the ambient and hemisphere lights and the scene's environment all shine through from the surface's far side.
 - Thin surfaces such as leaves and paper usually draw both faces, so give them `doubleSided`. A closed mesh, such as an ear or a candle, lets the light through the face that the light reaches. Give it a `thickness` with `attenuationColor` and `attenuationDistance` to tint the light by how deep it goes.
+- In a light probe grid, the light from behind comes from the probes half a spacing behind the surface. Where a curtain, a blind or a cloth roof divides a dark room from the day, let the grid's box reach at least one spacing past it. A grid that ends at the curtain has no probes in the day, so the curtain stays dark.
+- The probes on both sides of a sheet or a wall mix over one spacing. With wide spacings, a curtain can glow at about half its strength, and a leaf close to a thin wall can show some of the day outside. Place the probes closer together there.
 - A surface with both `transmission` and `diffuseTransmission` lets light through by transmission alone.
 - `diffuseTransmissionMap` and `diffuseTransmissionColorMap` vary the two values across the surface. They take the places of the specular maps, which such a material does not take. See [Texture maps](materials.md#texture-maps).
 - A material with a clear coat, a sheen, iridescence or anisotropy, or with the `weighted` blending, takes no `diffuseTransmission`. Development builds throw [E1217](../errors/E1217.md) for it. A glTF file's layers win over its diffuse transmission.
@@ -135,7 +137,7 @@ Nothing runs while no material has `diffuseTransmission`. To load its shaders be
 <details>
 <summary>Technical details: what light through thin surfaces costs</summary>
 
-Each pixel of such a surface adds one product per light, and one more reading of the ambient light and the environment, from behind. The sun's shadow lookup runs on both faces of such a surface, where other surfaces skip it on the side away from the sun.
+Each pixel of such a surface adds one product per light, and one more reading of the ambient light and the environment, from behind. A light probe grid adds four texture reads there, and each of the at most two reflection probes at a pixel adds one. The sun's shadow lookup runs on both faces of such a surface, where other surfaces skip it on the side away from the sun.
 
 </details>
 

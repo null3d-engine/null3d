@@ -150,6 +150,9 @@ enable draw_index;
 #import null3d::ibl::{environment_irradiance, environment_radiance, has_environment}
 #ifdef PROBE_GRID
 #import null3d::probe_grid::{has_probe_grid, probe_grid_light}
+#ifdef TRANSLUCENCY
+#import null3d::probe_grid::{probe_grid_behind}
+#endif
 #endif
 #import null3d::ibl::{reflected_direction}
 #import null3d::lighting::{horizon_occlusion, indirect_specular, specular_occlusion}
@@ -2211,9 +2214,12 @@ fn probe_surrounding(
     var sky = radiance;
     var sky_share = 1.0;
 #ifdef TRANSLUCENCY
+    // The light through the point keeps the surface's own normal, whatever normal the sky's light
+    // takes.
+    let back = -radiance_normal;
     var behind = vec3f(0.0);
     if has_environment(env) {
-        behind = environment_irradiance(env, -radiance_normal);
+        behind = environment_irradiance(env, back);
     }
 #endif
     // A decal modulates the surface under it, which reflects the probes already, so the decal
@@ -2224,9 +2230,14 @@ fn probe_surrounding(
 #ifdef CUSTOM_AMBIENT_NORMAL
         // The probes' irradiance takes the normal of the sky's light, as the environment's does,
         // and their reflection keeps the surface's own.
-        let local = probe_light(relative, reflected, normal, roughness);
+        let probe_normal = normal;
 #else
-        let local = probe_light(relative, reflected, radiance_normal, roughness);
+        let probe_normal = radiance_normal;
+#endif
+#ifdef TRANSLUCENCY
+        let local = probe_light(relative, reflected, probe_normal, roughness, back);
+#else
+        let local = probe_light(relative, reflected, probe_normal, roughness);
 #endif
         sky_share = 1.0 - local.weight;
         sky = radiance * sky_share;
@@ -2585,14 +2596,12 @@ fn light_surface(
             let world = engine_frame.camera_world.xyz + relative;
             let reflected = reflected_direction(to_view, reflection_normal(m, normal, to_view), m.roughness);
             let environment = environment_irradiance(env, sky_normal);
-#ifdef TRANSLUCENCY
-            let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share, -normal);
-            let grid_behind = grid_light.behind + environment_irradiance(env, -normal) * grid_light.behind_sky;
-            behind = mix(behind, grid_behind, grid_light.weight);
-#else
             let grid_light = probe_grid_light(engine_frame.probe_grid, world, sky_normal, reflected, vertex_normal.y, environment, bounce_share);
-#endif
             irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
+#ifdef TRANSLUCENCY
+            let grid_behind = probe_grid_behind(engine_frame.probe_grid, world, -normal, environment_irradiance(env, -normal));
+            behind = mix(behind, grid_behind, grid_light.weight);
+#endif
             // Where the sky is closed off, the light of the surroundings takes the place of its
             // reflection. The reflection probes keep their share.
             if grid_light.open < 1.0 {
