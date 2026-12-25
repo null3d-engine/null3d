@@ -295,7 +295,7 @@ The bake decides the result:
 
 ### Find the light settings for a new tree
 
-Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them against the tree's mesh in your scene's own light. The [bake command](../cli/null3d.md#assets) takes the settings as options, and `bakeImpostorAtlas` takes them as `occlusion` and `normalTrim: { viewer, up }`:
+Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them against the tree's mesh in your scene's own light. Fit them again for a scene with another sky, since the share of the light that the sky gives sets how much of the shade shows. The [bake command](../cli/null3d.md#assets) takes the settings as options, and `bakeImpostorAtlas` takes them as `occlusion` and `normalTrim: { viewer, up }`:
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
