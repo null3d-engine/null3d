@@ -1,11 +1,14 @@
 // One quad fills the canvas with a single image texture, for the map-after-GPU-loss test. The map
 // is magenta and the material's color is white, so a test that reads the frame's middle pixel tells
 // the map from the material's color alone by the green channel: the map draws low green, and the
-// fallback draws white.
+// fallback draws white. `?from=file` loads the map from a file, and `?from=progressive` loads that
+// file with a reduced first map.
 import { defineSketch } from '@null3d/engine';
 
+const FROM = new URL(import.meta.url).searchParams.get('from');
+
 /** Texels on each side of the map. */
-const SIZE = 8;
+const SIZE = 64;
 /** The map's color, one texel after another: magenta. */
 const MAP_COLOR = [255, 0, 255, 255];
 
@@ -19,7 +22,14 @@ function image(): Promise<ImageBitmap> {
 	});
 }
 
-export default defineSketch(async ({ scene, materials, geometry, textures, quality }) => {
+/** The address of a file that holds the map's image. */
+async function file(): Promise<string> {
+	const canvas = new OffscreenCanvas(SIZE, SIZE);
+	canvas.getContext('2d')?.drawImage(await image(), 0, 0);
+	return URL.createObjectURL(await canvas.convertToBlob());
+}
+
+export default defineSketch(async ({ scene, assets, materials, geometry, textures, quality }) => {
 	quality.set({ minRenderScale: 1, maxRenderScale: 1 });
 	scene.setBackground('#000000');
 	scene.setActiveCamera(
@@ -31,7 +41,10 @@ export default defineSketch(async ({ scene, materials, geometry, textures, quali
 			target: [0, 0, 0],
 		}),
 	);
-	const map = textures.fromImageBitmap(await image(), { mipmaps: false });
+	const map =
+		FROM === null
+			? textures.fromImageBitmap(await image(), { mipmaps: false })
+			: await assets.loadTexture(await file(), { progressive: FROM === 'progressive' });
 	scene.createMesh({
 		mesh: geometry.plane({ width: 4, height: 4 }),
 		material: materials.unlit({ color: '#ffffff', map }),

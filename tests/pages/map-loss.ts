@@ -2,7 +2,8 @@
 // to finish, takes the GPU away, and reads it again. With `keepTextureCopies` the map comes back,
 // so the pixel keeps the map's magenta. Without it the texture draws with the material's color
 // alone, so the pixel turns white. `?copies=on` and `?copies=off` set the option; without it the
-// engine's default for the device runs. The pixel is read back through the engine each time.
+// engine's default for the device runs. `?from=file` and `?from=progressive` load the map from a
+// file, which the engine loads again after the loss. The pixel is read back through the engine each time.
 // `?cache` takes the GPU away as the browser's back/forward cache does: the page sends the engine
 // the `pagehide` and `pageshow` events of a page that the cache keeps and then shows again.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
@@ -58,9 +59,12 @@ run('map-loss', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const copies = params.get('copies');
+	const sketch = new URL('./sketches/map-loss-sketch.ts', import.meta.url);
+	const from = params.get('from');
+	if (from !== null) sketch.searchParams.set('from', from);
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/map-loss-sketch.ts', import.meta.url),
+		sketch,
 		maxPixelRatio: 1,
 		...(copies === null ? {} : { keepTextureCopies: copies === 'on' }),
 	});
