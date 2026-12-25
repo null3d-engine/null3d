@@ -2,7 +2,7 @@
 
 Status: decided and built.
 
-Summary: A material can let its occlusion map keep direct light out of cracks, with `aoMapDirectIntensity` or `s.occlusionDirect`. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. The default is 0, as glTF has it. It reads no other texture and adds no shader build.
+Summary: A material can let its occlusion map keep direct light out of cracks, with `aoMapDirectIntensity` or `s.occlusionDirect`. The deeper a gap is for its width, the less sun it takes, down to one bounce of light. The default is 0, because many occlusion maps are made for ambient light alone. It reads no other texture and adds no shader build.
 
 ## Question
 
@@ -69,12 +69,12 @@ A map whose open surface is much darker than white puts that whole surface in a 
 
 ### The default is 0
 
-glTF says that an occlusion texture darkens indirect light alone, and three.js follows it. Imported models hold two kinds of maps. A scan's map holds cracks, and a sculpted model's map often holds the shade of its large shapes, which the shadow maps draw already. The engine cannot tell them apart, so the author asks for the shade.
+Many occlusion maps are dark all over, or hold the shade of a model's large shapes, which the shadow maps draw already. They are made for ambient light alone, and under them the sun and the lamps would turn too dark. A scan's map holds real cracks. The engine cannot tell the two kinds apart, so the author asks for the shade.
 
 - The number is one more value of the material row, in a part that was free, so the row keeps its size. A shader reads it only where an occlusion map draws.
 - A custom material names `s.occlusionDirect`. The field is a shader def, not a permutation bit, so a material that does not name it keeps its text.
 - At 0 the share is exactly 1, for each occlusion value.
-- The engine's ground and the terrain with maps use 1, since their maps hold scanned ground. An object blended into the ground uses 1 as well, so no seam shows at its foot.
+- The engine's ground and the terrain with maps use 1, since their maps, scanned or made in code, hold the ground's small hollows. The hollows that the code makes go down to 0.3, so their floors keep one bounce of light. An object blended into the ground uses 1 as well, so no seam shows at its foot.
 
 ## Consequences
 

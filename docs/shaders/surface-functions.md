@@ -357,7 +357,7 @@ fn lobe(input: LobeInput) -> vec3f {
 | `roughness` | `f32` | The surface's perceptual roughness, after the engine's filter |
 | `f0` | `vec3f` | The specular reflectance at normal incidence |
 | `specular` | `vec3f` | The specular radiance that the base lobe reflects from the light, before the layers |
-| `irradiance` | `vec3f` | The light's irradiance on the surface: the cosine, the color and the shadow |
+| `irradiance` | `vec3f` | The light's irradiance on the surface: the cosine, the color, the shadow and the shade of cracks |
 | `values` | `vec4f` | The four values that the surface function wrote to `s.lobe` |
 
 The surface function passes four values to the lobe through `s.lobe`, and the lobe reads them as `input.values`. Use them for what the lobe needs from the surface, such as a footprint, a mask or a random value. `defaultSurface` leaves them zero.
