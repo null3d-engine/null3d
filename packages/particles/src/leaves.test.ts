@@ -99,7 +99,7 @@ describe('the leaves’ block', () => {
 		expect(block.length).toBe((block[L.H_ACTIVE_AT] as number) + 400);
 	});
 
-	it('gives the crowns and each place of laid leaves a map of its own', () => {
+	it('gives the crowns and each place of laid leaves its own square of the ground', () => {
 		const block = leavesBlock({ ...options, laid: walls }, 0);
 		const place = (k: number) => {
 			const from = (block[L.H_PLACE_AT] as number) + k * L.PLACE;
@@ -121,7 +121,8 @@ describe('the leaves’ block', () => {
 		expect(cornerX).toBeCloseTo(-4, 4);
 		expect(cornerX + cell * ((near[0] as number) - 1)).toBeCloseTo(7.9, 4);
 		expect(cornerZ).toBeCloseTo(-5.95, 4);
-		expect(block[near[5] as number]).toBeCloseTo(-0.4, 4);
+		// These leaves lie fast, so no place of them needs a map.
+		expect([block[L.H_POOL], near[L.P_READY], falls[L.P_READY]]).toEqual([0, 0, 1]);
 		expect(far[L.P_MIDDLE]).toBe(300);
 		expect(far[L.P_RADIUS]).toBeCloseTo(1.9, 4);
 	});
@@ -130,14 +131,62 @@ describe('the leaves’ block', () => {
 		const laid: LaidLeaf[] = [
 			{ at: [1, 2, 3], normal: [-0.6, 0.8, 0], size: 0.05, color: [0.1, 0.2, 0.3], loose: 0.5 },
 		];
-		const camera = {} as NonNullable<LeavesOptions['camera']>;
-		const block = leavesBlock({ ground: { height: () => 0 }, laid, camera }, 0);
+		const still = camera([0, 0, 0]);
+		const block = leavesBlock({ ground: { height: () => 0 }, laid, camera: still }, 0);
 		const from = block[L.H_LAID_AT] as number;
 		expect([...block.slice(from, from + L.LAID)].map((x) => x + 0)).toEqual(
-			[1, 2, 3, 0.75, 0, 0.05, 0.1, 0.2, 0.3, 0.5].map(Math.fround),
+			[1, 2, 3, 0.75, 0, 0.05, 0.1, 0.2, 0.3, 0.5, 0].map(Math.fround),
 		);
 		expect([block[L.H_COUNT], block[L.H_OWN], block[L.H_CROWNS]]).toEqual([1, 0, 0]);
 	});
+});
+
+/** Air that blows and swirls, and sends no gust. */
+const air = {
+	base: [2, 0, 0.5, 3],
+	gust: [0, 14, 2, 6],
+	swirl: [0, 0.08, 1.2],
+	surge: [0, 13, 4.5, 1.2],
+	sent: [0, 0, 0, 0],
+};
+const wind = { air } as unknown as NonNullable<LeavesOptions['wind']>;
+
+/** Leaves spread by chance over a square of the ground, `wide` meters on each side. */
+function spread(count: number, wide: number): LaidLeaf[] {
+	const at = (k: number, share: number) => ((k * share) % 1) * wide;
+	return Array.from({ length: count }, (_, k) => ({ at: [at(k, 0.7548777), 0, at(k, 0.5698403)] }));
+}
+
+/** A camera at a place that a test moves. */
+const camera = (eye: readonly number[]) =>
+	({
+		getWorldPosition(out: { [index: number]: number }) {
+			for (const [k, at] of eye.entries()) out[k] = at;
+		},
+	}) as unknown as NonNullable<LeavesOptions['camera']>;
+
+describe('a wide scene of laid leaves', () => {
+	it.each([
+		[3_000, 500],
+		[16_384, 1_000],
+	])(
+		'of %i leaves over %i meters needs little memory, and each address is exact',
+		(count, wide) => {
+			let asked = 0;
+			const height = () => {
+				asked++;
+				return 0;
+			};
+			const laid = spread(count, wide);
+			const block = leavesBlock({ ground: { height }, laid, camera: camera([0, 0, 0]), wind }, 0);
+			expect(block[L.H_PLACES]).toBeGreaterThan(1_000);
+			expect([block[L.H_POOL], asked]).toEqual([32, 0]);
+			expect(block.length * 4).toBeLessThan(12e6);
+			// The last list ends where the block ends. A 32-bit float holds each whole number up to there.
+			expect((block[L.H_ACTIVE_AT] as number) + count).toBe(block.length);
+			expect(block.length).toBeLessThan(2 ** 24);
+		},
+	);
 });
 
 describe('the places of laid leaves', () => {
@@ -409,7 +458,7 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 		using: LeavesOptions = options,
 	) => {
 		const block = leavesBlock(using, 0);
-		writeLeafAir(block, undefined);
+		writeLeafAir(block, using.wind);
 		const { output } = run(block, () => module as WebAssembly.Module);
 		const leaves = new WebAssembly.Instance(module as WebAssembly.Module)
 			.exports as unknown as LeavesExports;
@@ -419,12 +468,7 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 	it('draws the laid leaves near the camera alone, and those far away with no row', () => {
 		const { ctx, batches } = sketch();
 		const eye = [0, 3, 0];
-		const camera = {
-			getWorldPosition(out: { [index: number]: number }) {
-				for (const [k, at] of eye.entries()) out[k] = at;
-			},
-		} as unknown as NonNullable<LeavesOptions['camera']>;
-		const leaves = show(ctx, [], { ground: { height: () => 0 }, laid: walls, camera });
+		const leaves = show(ctx, [], { ground: { height: () => 0 }, laid: walls, camera: camera(eye) });
 		const [rest] = batches;
 		const shown = () => {
 			const xs = [];
@@ -443,6 +487,53 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 		eye[0] = 300;
 		leaves.update();
 		expect(shown()).toEqual(new Array(20).fill(300));
+		leaves.destroy();
+	});
+
+	it('shows every laid leaf right after a cut, and reads little of the ground in a frame', () => {
+		const { ctx, batches } = sketch();
+		let asked = 0;
+		const height = () => {
+			asked++;
+			return 0;
+		};
+		const eye = [100, 2, 100];
+		const laid = spread(16_384, 1_000);
+		const leaves = show(ctx, [], { ground: { height }, laid, camera: camera(eye), wind });
+		const [rest] = batches;
+		const shown = () => {
+			const places = [];
+			for (let row = 0; row < (rest?.active ?? 0); row++)
+				if (rest?.scales[row * 3]) places.push(rest.positions.slice(row * 3, row * 3 + 3).join());
+			return places.sort();
+		};
+		const reach = batches[0]?.range as number;
+		const near = ([x, , z]: readonly number[], [a, , b]: readonly number[]) =>
+			Math.hypot((x as number) - (a as number), 2, (z as number) - (b as number)) < reach;
+		const here = shown();
+		// The setup fills the maps of the pool, and then one frame more.
+		expect(asked).toBeGreaterThan(20_000);
+		asked = 0;
+		let filled = 0;
+		for (const at of [900, 500, 200]) {
+			eye[0] = at;
+			leaves.update();
+			const wanted = laid.filter((leaf) => near(leaf.at, eye)).length;
+			expect(shown().length).toBeGreaterThanOrEqual(wanted);
+			expect(asked - filled).toBeLessThan(700);
+			filled = asked;
+		}
+		for (let frame = 0; frame < 400; frame++) leaves.update();
+		// Every map is filled now, so a camera that stays costs no look at the ground.
+		asked = 0;
+		leaves.update();
+		expect(asked).toBe(0);
+		// Far away, every place from the first view goes out of use, so each one is laid afresh.
+		for (const at of [900, 100]) {
+			eye[0] = at;
+			leaves.update();
+		}
+		expect(shown()).toEqual(here);
 		leaves.destroy();
 	});
 
@@ -478,8 +569,8 @@ describe.skipIf(!existsSync(file))('the leaves’ module', () => {
 			(_, k) => ({ at: [k * 0.2, 0, 0], size: 0.08 }) as const,
 		);
 		const { ctx, batches } = sketch();
-		const camera = { getWorldPosition() {} } as unknown as NonNullable<LeavesOptions['camera']>;
-		show(ctx, [], { ground: { height: () => 0 }, laid, camera }).destroy();
+		const still = camera([0, 0, 0]);
+		show(ctx, [], { ground: { height: () => 0 }, laid, camera: still }).destroy();
 		const blade = leafMesh('maple', 0).positions as Float32Array;
 		const [rest] = batches as unknown as {
 			positions: Float32Array;

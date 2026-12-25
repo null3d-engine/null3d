@@ -81,9 +81,16 @@ pub const H_LOOKS: usize = 80;
 /// them starts. A shape of the page's own has none, and lies on its middle.
 pub const H_POINTS: usize = 81;
 pub const H_POINTS_AT: usize = 82;
+/// The pool of ground maps for the places of laid leaves: how many maps it has, where the list of the
+/// places that hold them starts, where the first map starts, and the most samples along a map's side.
+/// The list counts places from 1, and has 0 for a free map.
+pub const H_POOL: usize = 83;
+pub const H_POOL_AT: usize = 84;
+pub const H_POOL_MAPS: usize = 85;
+pub const H_POOL_SIDE: usize = 86;
 /// The length of the header. The lists follow it.
 #[cfg(test)]
-pub const HEADER: usize = 83;
+pub const HEADER: usize = 87;
 
 /// The numbers of the header that belong to one place's map of the ground. Each place keeps its own
 /// at its start, in this order.
@@ -118,11 +125,17 @@ pub const P_ROWS: usize = 21;
 pub const P_LEAST: usize = 22;
 pub const P_GRIP: usize = 23;
 pub const P_STIRS: usize = 24;
-pub const PLACE: usize = 25;
+/// The map of the pool that the place holds, counted from 1, or 0 for none, and above 0 once the
+/// place's map is filled. Without one, no wind lifts the place's leaves.
+pub const P_MAP: usize = 25;
+pub const P_READY: usize = 26;
+pub const PLACE: usize = 27;
 
 /// A laid leaf: its place, the ground's slope there, its length, its color and how loose it lies. A
-/// length of 0 and a color below 0 leave the choice to chance.
-pub const LAID: usize = 10;
+/// length of 0 and a color below 0 leave the choice to chance. The last number is the height that the
+/// leaf has in its pile, counted in leaves, which the module works out before the start.
+pub const LAID: usize = 11;
+pub const D_LAYER: usize = 10;
 
 /// A water: its level, the strength of its long waves, and how far the wind lifts it.
 pub const WATER: usize = 3;

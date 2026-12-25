@@ -46,7 +46,11 @@ export const H_ARCH = 77;
 export const H_LAID_COLORS = 78;
 export const H_POINTS = 81;
 export const H_POINTS_AT = 82;
-export const HEADER = 83;
+export const H_POOL = 83;
+export const H_POOL_AT = 84;
+export const H_POOL_MAPS = 85;
+export const H_POOL_SIDE = 86;
+export const HEADER = 87;
 
 /** The numbers of the header that belong to one place's map of the ground, as a place keeps them. */
 export const MAP = [
@@ -70,7 +74,8 @@ export const P_MIDDLE = 15;
 export const P_RADIUS = 18;
 export const P_IN_USE = 19;
 export const P_ROWS = 21;
-export const PLACE = 25;
+export const P_READY = 26;
+export const PLACE = 27;
 
 /** The numbers of a water, a crown, a color, a stone, a square of the gusts' map, a leaf that the
  * page lays, and a leaf. */
@@ -80,7 +85,7 @@ export const COLOR = 3;
 export const STONE = 5;
 export const CAP = 13;
 export const GUST = 4;
-export const LAID = 10;
+export const LAID = 11;
 export const LEAF = 34;
 /** The ground's samples along each side of a gust's square. */
 export const SQUARE = 8;
