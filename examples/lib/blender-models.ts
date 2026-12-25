@@ -112,6 +112,8 @@ export interface Stand {
 	readonly size: number;
 	/** Its share of its model's width across its broad side, where it stands narrower than its size. */
 	readonly width?: number;
+	/** How far it leans over toward its own +z, in radians, where it does not stand upright. */
+	readonly lean?: number;
 }
 
 /**
@@ -134,11 +136,12 @@ export function standPart(
 		receiveShadows: true,
 		colors: colors !== false,
 	});
+	const turn = quat.create();
 	stands.forEach((stand, row) => {
-		const { position, rotation, scale } = placed(
+		const { position, rotation, scale } = placedTurned(
 			part,
 			[stand.x, stand.y, stand.z],
-			stand.yaw,
+			quat.fromEuler(turn, stand.lean ?? 0, stand.yaw, 0, 'YXZ'),
 			stand.size,
 			stand.width,
 		);
