@@ -2596,9 +2596,9 @@ impl FrameGraph {
         self.inverse_projection = projection.map(|(_, inverse)| inverse);
     }
 
-    /// Takes the values of the custom effects and the full-screen passes of `effects` and `views`
-    /// for the frame's uploads, as the frame's texture work left their textures' layers. The passes
-    /// themselves stay as they were declared.
+    /// Takes the values of the custom effects of `effects`, and of the full-screen and the compute
+    /// passes of `views`, for the frame's uploads, as the frame's texture work left their textures'
+    /// layers. The passes themselves stay as they were declared.
     pub(crate) fn set_post_values(&mut self, effects: &[Effect], views: &[View]) {
         let count = self.effect_count;
         for (own, given) in self.effects[..count].iter_mut().zip(effects) {
@@ -2606,6 +2606,9 @@ impl FrameGraph {
         }
         for (own, given) in self.declared_views.iter_mut().zip(views) {
             if let (Some(own), Some(given)) = (own.fullscreen_pass_mut(), given.fullscreen_pass()) {
+                own.values = given.values;
+            } else if let (Some(own), Some(given)) = (own.compute_pass_mut(), given.compute_pass())
+            {
                 own.values = given.values;
             }
         }
@@ -8337,6 +8340,27 @@ mod tests {
                 ..ViewTarget::default()
             },
         )
+    }
+
+    #[test]
+    fn passes_upload_the_layers_that_the_texture_work_of_their_frame_left() {
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Fxaa, true, false);
+        let mut views = [
+            View::default(),
+            compute_buffers(),
+            fullscreen(PassSource::SceneColor, true),
+        ];
+        let float = EffectMaps::layer_float(0);
+        views[1].compute_pass_mut().unwrap().values[float] = -1.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = -1.0;
+        frames.sync(&views);
+        // The frame's texture work finishes the uploads after the passes were declared.
+        views[1].compute_pass_mut().unwrap().values[float] = 3.0;
+        views[2].fullscreen_pass_mut().unwrap().values[float] = 4.0;
+        frames.set_post_values(&[], &views);
+        let own = &frames.declared_views;
+        assert_eq!(own[1].compute_pass().unwrap().values[float], 3.0);
+        assert_eq!(own[2].fullscreen_pass().unwrap().values[float], 4.0);
     }
 
     #[test]
