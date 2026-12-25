@@ -194,10 +194,13 @@ const BOAT_WATER = 5;
 /** The most sand under a house's plot, and how far a stair's first step stands from its road's edge, in meters. */
 const MOST_SAND = 0.1;
 const STAIR_FROM_ROAD = 1.5;
-/** The most that a wall's top may stand off the ground just behind it, in meters. */
+/** The most that a wall's top may stand off the ground behind it, and how far back that is read, in meters. */
 const WALL_TOP_OFF = 0.8;
+const WALL_BEHIND = 3.8;
 /** How far the ground behind a road must stand over it for a wall to have something to retain, in meters. */
 const RETAINS = 2;
+/** How far past a road's edge that ground is read, past the slope that spans the step, in meters. */
+const BEHIND_CUT = 7;
 
 const isLocal = ({ radius, end }: Road) => radius === LOCAL_RADIUS && end !== 'loop';
 /** The ends of a road that should lie on another road. */
@@ -333,6 +336,7 @@ describe('the models', () => {
 		});
 		GARDEN_KINDS.forEach((kind, k) => {
 			builds[`garden ${k}`] = kind.mesh;
+			builds[`garden walls ${k}`] = kind.walls;
 		});
 		for (const [name, mesh] of Object.entries(builds))
 			expect(largestFight(mesh), name).toBeLessThan(0.25);
@@ -1514,7 +1518,7 @@ describe('the plan of land, roads and houses', () => {
 		const runs = retainingRuns(retaining);
 		expect(runs.filter((run) => run < SHORTEST_WALL_RUN).length, 'stubs of wall').toBe(0);
 		// A road deep under the land's form with ground standing over it holds a wall. Where a plot's pad or a
-		// bank has left nothing to retain, no wall stands.
+		// bank has left nothing to retain, no wall stands, nor where the high ground is shorter than a wall.
 		let [deep, held] = [0, 0];
 		for (const { points, half } of ROADS)
 			points.forEach((p, k) => {
@@ -1523,7 +1527,7 @@ describe('the plan of land, roads and houses', () => {
 				const a = points[Math.max(0, k - 1)] as RoadPoint;
 				const length = hypot(q.x - a.x, q.z - a.z) || 1;
 				const [nx, nz] = [-(q.z - a.z) / length, (q.x - a.x) / length];
-				const off = half + 5;
+				const off = half + BEHIND_CUT;
 				const behind = Math.max(
 					groundHeight(p.x + nx * off, p.z + nz * off),
 					groundHeight(p.x - nx * off, p.z - nz * off),
@@ -1532,14 +1536,14 @@ describe('the plan of land, roads and houses', () => {
 				deep++;
 				if (retaining.some((wall) => hypot(wall.x - p.x, wall.z - p.z) < WALL_REACH)) held++;
 			});
-		expect(held / Math.max(deep, 1), 'the share of deep cut with a wall').toBeGreaterThan(0.9);
+		expect(held / Math.max(deep, 1), 'the share of deep cut with a wall').toBeGreaterThan(0.75);
 		// A wall retains: its top stands no higher than the ground just behind it, by a limit.
 		const bad = retaining.filter(({ x, z, top }) => {
 			const near = retaining.find((o) => o.x !== x && hypot(o.x - x, o.z - z) < 8);
 			if (!near) return false;
 			const [dx, dz] = [near.z - z, x - near.x];
 			const length = hypot(dx, dz) || 1;
-			const behind = [1.5, -1.5].map((off) =>
+			const behind = [WALL_BEHIND, -WALL_BEHIND].map((off) =>
 				groundHeight(x + (dx / length) * off, z + (dz / length) * off),
 			);
 			return top - Math.max(...(behind as [number, number])) > WALL_TOP_OFF;

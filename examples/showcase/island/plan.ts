@@ -4,6 +4,7 @@
 // the rest. Nothing stands on a road, in a plot or too close to its own kind. The plan decodes as the
 // module loads; the ground bakes, and the terraces, trees and shrubs are placed, at their first read,
 // so a scene's code loads before that work runs.
+import { hash01 } from '../../lib/compare-scene';
 import { random } from '../../lib/procedural';
 import {
 	bake,
@@ -420,10 +421,41 @@ export function groundHeight(x: number, z: number): number {
 	return bakedHeight(x, z);
 }
 
-/** The sides of the grids that the ground is drawn on near the camera and a little way off, in cells. */
-const DRAWN_GRIDS = [1024, 768, 512, 384] as const;
+/** The squares along each side of the grid that the ground is drawn on near the camera. */
+export const NEAR_GRID = 1024;
+/** The same count on that grid and on the grids that the ground is drawn on a little way off. */
+const DRAWN_GRIDS = [NEAR_GRID, 768, 512, 384] as const;
 /** How far over the ground a thin sheet may lie to clear the ground's faces, in meters. */
 const MOST_LIFT = 0.28;
+
+/**
+ * The least and most height at a point of the straight faces that span a ground's heights, on a grid of
+ * so many squares a side. A square may be split along either diagonal, and each gives one of the two.
+ */
+export function faceSpan(
+	x: number,
+	z: number,
+	cells: number,
+	height: (x: number, z: number) => number,
+): readonly [low: number, high: number] {
+	const side = GROUND / cells;
+	const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
+	const [i, k] = [Math.floor(u), Math.floor(v)];
+	const [s, t] = [u - i, v - k];
+	const corner = (a: number, c: number) =>
+		height((i + a) * side - GROUND / 2, (k + c) * side - GROUND / 2);
+	const [h00, h10, h01, h11] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+	const one =
+		s > t ? h00 + s * (h10 - h00) + t * (h11 - h10) : h00 + t * (h01 - h00) + s * (h11 - h01);
+	const other =
+		s + t < 1
+			? h00 + s * (h10 - h00) + t * (h01 - h00)
+			: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
+	return [Math.min(one, other), Math.max(one, other)];
+}
+
+/** The higher of the two heights that `faceSpan` gives. */
+export const faceHeight = (...at: Parameters<typeof faceSpan>): number => faceSpan(...at)[1];
 
 /**
  * The height of the ground's drawn faces at a point, or of the ground itself where that is higher. A
@@ -433,23 +465,7 @@ const MOST_LIFT = 0.28;
 export function facedGround(x: number, z: number): number {
 	const ground = groundHeight(x, z);
 	let high = ground;
-	for (const cells of DRAWN_GRIDS) {
-		const side = GROUND / cells;
-		const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
-		const [i, k] = [Math.floor(u), Math.floor(v)];
-		const [s, t] = [u - i, v - k];
-		const corner = (a: number, c: number) =>
-			groundHeight((i + a) * side - GROUND / 2, (k + c) * side - GROUND / 2);
-		const [h00, h10, h01, h11] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
-		// A cell's square may be split along either diagonal, so both are read.
-		const one =
-			s > t ? h00 + s * (h10 - h00) + t * (h11 - h10) : h00 + t * (h01 - h00) + s * (h11 - h01);
-		const other =
-			s + t < 1
-				? h00 + s * (h10 - h00) + t * (h01 - h00)
-				: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
-		high = Math.max(high, one, other);
-	}
+	for (const cells of DRAWN_GRIDS) high = Math.max(high, faceHeight(x, z, cells, groundHeight));
 	return Math.min(high, ground + MOST_LIFT);
 }
 
@@ -581,7 +597,7 @@ function markPlots(): Uint8Array {
 }
 
 /** Whether a place's ground is taken by a plot or a drive. */
-function inPlot(x: number, z: number): boolean {
+export function inPlot(x: number, z: number): boolean {
 	const [i, j] = [toCell(x), toCell(z)];
 	return i >= 0 && j >= 0 && i < SIDE && j < SIDE && taken[cellAt(i, j)] === 1;
 }
@@ -1242,16 +1258,23 @@ function placeFills(): TreeSpot[] {
 	return spots;
 }
 
+/** The parts of a meter that tell two places apart, and the salt of the share that stands. */
+const STAND_GRAIN = 64;
+const STAND_SALT = 311;
+
 /**
- * The spots that stand at a share of the plan, each by a hash of its place in the list, so a larger
- * share keeps every spot of a smaller one and quality levels only ever add trees.
+ * The spots that stand at a share of the plan, each by a hash of its place. So a larger share keeps
+ * every spot of a smaller one and quality levels only ever add trees, and a change in one part of the
+ * island leaves the rest as it is.
  */
-export function standing<T>(spots: readonly T[], share: number): T[] {
-	return spots.filter((_, k) => {
-		let h = Math.imul(k + 1, 2654435761);
-		h = Math.imul(h ^ (h >>> 15), 1540483477);
-		return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32 < share;
-	});
+export function standing<T extends { readonly x: number; readonly z: number }>(
+	spots: readonly T[],
+	share: number,
+): T[] {
+	return spots.filter(
+		({ x, z }) =>
+			hash01(Math.round(x * STAND_GRAIN), Math.round(z * STAND_GRAIN), STAND_SALT) < share,
+	);
 }
 
 /** How far a house's door may stand from a road's edge with no strip drawn between them, in meters. */
@@ -1453,7 +1476,7 @@ export const fillSpots = (): readonly TreeSpot[] => growPlan().fills;
 export const shrubSpots = (): readonly ShrubSpot[] => growPlan().shrubs;
 
 /** The fingerprint of the stored plan, which the plan tests and the browser test both hold it to. */
-export const PLAN_FINGERPRINT = 2539866892;
+export const PLAN_FINGERPRINT = 157180634;
 
 /**
  * A number that changes with any road, house, tree, wall or sample of the ground, to the millimeter. A

@@ -604,19 +604,24 @@ function harbourBed(x: number, z: number, height: number): number {
 	return bed > -QUAY_BED ? bed : Math.max(bed, Math.min(-QUAY_BED, rubbleMound(x, z)));
 }
 
-/** The harbour's bed drops straight down at the quay's wall, so boats float right up to it. */
+/** The harbour's bed drops under the quay's paving, so boats float right up to its wall. */
 function quayBed(x: number, z: number, height: number): number {
 	if (x < QUAY_FROM - 8 || x > QUAY_TO + 8) return height;
 	const past = z - quayWallZ(x);
-	if (past <= 0) return height;
+	if (past <= -QUAY_UNDER) return height;
 	const share =
-		smoothstep(past, 0, 1) *
+		smoothstep(past, -QUAY_UNDER, 1 - QUAY_UNDER) *
 		smoothstep(x, QUAY_FROM - 8, QUAY_FROM) *
 		(1 - smoothstep(x, QUAY_TO, QUAY_TO + 8));
-	const bed = -Math.min(11, QUAY_BED + past * 0.12);
+	const bed = -Math.min(11, QUAY_BED + Math.max(0, past) * 0.12);
 	return height + (Math.min(height, bed) - height) * share;
 }
 
+/**
+ * How far under the quay's paving the bed starts to drop, in meters. The drop spans more than one of the
+ * ground's drawn faces, so none of them slopes up through the water before the wall.
+ */
+const QUAY_UNDER = 3.6;
 /** How deep the water stands right at the quay's wall, in meters. */
 const QUAY_BED = 4;
 /** How fast the rubble by the harbour's walls falls away, as a rise over a run. */

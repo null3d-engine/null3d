@@ -5,7 +5,14 @@ import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { SQUARE } from './ground';
 import { CYPRESS, drawnGround, fillSpots, OAK, OLIVE, treeSpots, UMBRELLA } from './plan';
 import { SHOTS } from './sketch';
-import { HULL_HALF, mooringSpots, parasolSpots, parkPlans, streetLampPlaces } from './town';
+import {
+	clearOfWalls,
+	HULL_HALF,
+	mooringSpots,
+	parasolSpots,
+	parkPlans,
+	streetLampPlaces,
+} from './town';
 import { type Pose, pathAt, planTraffic } from './traffic';
 import { edgeScrub } from './trees';
 
@@ -113,7 +120,7 @@ describe("the tour's path", () => {
 	it('keeps clear of every tree', () => {
 		const crowns = least();
 		const trunks = least();
-		for (const spot of [...treeSpots(), ...fillSpots(), ...edgeScrub()]) {
+		for (const spot of clearOfWalls()([...treeSpots(), ...fillSpots(), ...edgeScrub()])) {
 			const size = TREES[spot.kind] as (typeof TREES)[number];
 			const inSquare = Math.hypot(spot.x - SQUARE.x, spot.z - SQUARE.z) < 45;
 			const scale = spot.scale * (inSquare ? OLD : 1);

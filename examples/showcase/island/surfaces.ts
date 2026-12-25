@@ -28,8 +28,9 @@ export const SCAN_FILES = [
 const SCATTER = 1;
 const CUT = 2;
 const TIDE = 4;
+const DUST_FREE = 8;
 /** The place over those bits where the number of boards starts. */
-const BOARDS = 8;
+const BOARDS = 16;
 
 /** Loads the town's scanned surfaces. */
 export async function loadTownScans(
@@ -104,8 +105,8 @@ struct Uniforms {
     crumble: f32,
     // How far loose grains scatter over the edge of a crumbled sheet, in meters.
     loose: f32,
-    // How much pale dust lies on that edge, from 0 to 1.
-    dust: f32,
+    // The meters across a stone of the gravel that lies on a path, or 0 for a surface without any.
+    stones: f32,
     // The height of a course of cut blocks, in meters, whose joints the shader draws, or 0.
     courses: f32,
     // What else the surface shows, one kind to a bit, and over those bits how many boards one repeat
@@ -126,6 +127,8 @@ const SCATTER: u32 = 1u;
 const CUT: u32 = 2u;
 /// A wall that stands in the sea, with the dark band of the waves and weed at its foot.
 const TIDE: u32 = 4u;
+/// An edge that no road dust lies on, such as a garden path's gravel.
+const DUST_FREE: u32 = 8u;
 
 var scanColor: texture_2d_array<f32>;
 var scanNormal: texture_2d_array<f32>;
@@ -143,7 +146,7 @@ fn is(kind: u32) -> bool {
 
 /// How many boards one repeat of the scan holds, or 0 for a surface that shows it whole.
 fn boards() -> f32 {
-    return floor((material.kinds + 0.5) / 8.0);
+    return floor((material.kinds + 0.5) / 16.0);
 }
 
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
@@ -182,6 +185,29 @@ const GRAIN_STEP: f32 = 0.004;
 /// The height of a cut stone's face: the dents of the mason's tool, and fine pores.
 fn stoneGrain(p: vec3f) -> f32 {
     return 0.45 * value3(p * 31.0) + 0.35 * value3(p.zxy * 83.0) + 0.2 * value3(p.yzx * 11.0);
+}
+
+/// The stone that lies over a place of a bed of gravel, in steps of one stone: the way from its
+/// middle in xy, with 1 at its rim, its own number from 0 to 1 in z, and in w how far the place lies
+/// from the middle, which is 1 or more where no stone lies. The value cover is the share of the stones that lie.
+fn gravelStone(p: vec2f, cover: f32) -> vec4f {
+    var found = vec4f(0.0, 0.0, 0.0, 9.0);
+    let cell = floor(p);
+    for (var k = 0; k < 9; k++) {
+        // The numbers start far from 0, so a cell on either side of an axis holds one place.
+        let one = cell + vec2f(f32(k % 3), f32(k / 3)) + 4095.0;
+        let own = random2(one);
+        if (random2(one + 0.25) > cover) {
+            continue;
+        }
+        let middle = one - 4096.0 + 0.5 + 0.7 * (vec2f(own, random2(one.yx + 0.5)) - 0.5);
+        let way = (p - middle) / vec2f(0.42 + 0.28 * random2(one + 0.75), 0.38 + 0.24 * own);
+        let away = length(way);
+        if (away < found.w) {
+            found = vec4f(way, own, away);
+        }
+    }
+    return found;
 }
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -267,7 +293,33 @@ fn surface(input: SurfaceInput) -> Surface {
         let grain = 0.6 * value2(ground * 31.0) + 0.4 * value2(ground * 83.0);
         s.alpha = clamp(0.5 + (inside - material.loose * (grain - 0.25)) * 28.0, 0.0, 1.0);
         let grit = (1.0 - smoothstep(0.0, 0.75, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
-        color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit * material.dust);
+        if (!is(DUST_FREE)) {
+            color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit);
+        }
+        if (material.stones > 0.0) {
+            // The gravel thins out over its edge: the bed ends first, in a ragged line, and past it
+            // fewer and fewer single stones lie in the grass.
+            let cover = clamp(inside / max(material.loose, 0.01) + 0.1, 0.0, 1.0);
+            let bed = smoothstep(0.5, 0.62, cover + 0.3 * (grain - 0.5));
+            let pixel = sqrt(length(dp1) * length(dp2));
+            let near = 1.0 - smoothstep(0.2, 0.7, pixel / material.stones);
+            if (near > 0.0) {
+                // Larger stones lie here and there on the small ones.
+                var stone = gravelStone(ground / material.stones, cover);
+                let large = gravelStone(ground.yx / (material.stones * 2.3) + 7.0, 0.2 * cover);
+                if (large.w < 1.0) {
+                    stone = vec4f(large.y, large.x, large.zw);
+                }
+                let lies = 1.0 - smoothstep(0.88, 1.0, stone.w);
+                let hue = fract(stone.z * 7.31);
+                let pebble = mix(0.72, 1.5, stone.z) * mix(vec3f(1.06, 1.0, 0.9), vec3f(0.95, 1.0, 1.06), hue);
+                // The soil between the stones is darker, and less of the sky reaches it.
+                color *= mix(vec3f(1.0), mix(vec3f(0.5, 0.47, 0.42), pebble, lies), near);
+                occlusion *= mix(1.0, mix(0.55, 1.0, lies), near);
+                bent = mix(bent, vec2f(stone.x, -stone.y) * 0.55 * lies, near * lies);
+                s.alpha = mix(s.alpha, max(bed, lies), near);
+            }
+        }
     }
 
     if (material.foot > 0.0 && abs(n.y) < 0.5) {
@@ -474,8 +526,10 @@ export interface TownSurface {
 	readonly crumble?: number;
 	/** How far loose grains scatter over the edge of a crumbled sheet, in meters. */
 	readonly loose?: number;
-	/** How much pale dust lies on that edge, from 0 to 1. All of it is the default. */
-	readonly dust?: number;
+	/** The meters across a stone of the gravel on a path, whose stones thin out over `loose` meters. */
+	readonly stones?: number;
+	/** Whether pale dust lies on that edge. It does by default. */
+	readonly dust?: boolean;
 	/** The height of a course of cut blocks, in meters, whose joints show. None is the default. */
 	readonly courses?: number;
 	/** True for a wall that stands in the sea: the waves' dark band and weed at its foot. */
@@ -508,7 +562,8 @@ export function townSurface(
 		planks = 0,
 		crumble = 0,
 		loose = 0,
-		dust = 1,
+		dust = true,
+		stones = 0,
 		courses = 0,
 		tide = false,
 		roughness = 1,
@@ -536,12 +591,13 @@ export function townSurface(
 			unwrapped,
 			crumble,
 			loose,
-			dust,
+			stones,
 			courses,
 			kinds:
 				(name === 'rubble' ? SCATTER : 0) +
 				(name === 'limestone' ? CUT : 0) +
 				(tide ? TIDE : 0) +
+				(dust ? 0 : DUST_FREE) +
 				BOARDS * planks,
 			climb: ground ? climb : 0,
 			groundBase: ground?.uniforms.groundBase ?? 0,

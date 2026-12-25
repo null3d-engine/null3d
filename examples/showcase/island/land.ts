@@ -22,8 +22,17 @@ import {
 	VILLAGES,
 	WET_SAND,
 } from './island';
-import { canopyAt, groundHeight, slopeAt, terraceFoot } from './plan';
+import {
+	canopyAt,
+	groundHeight,
+	ROAD_SKIRT,
+	ROAD_VERGE,
+	roadEdge,
+	slopeAt,
+	terraceFoot,
+} from './plan';
 import { type Plot, plotAt } from './plots';
+import { wallClearGround } from './town';
 
 /** The height field's samples along a side and the splat map's texels, for each preset. */
 const DETAIL: Record<QualityPreset, { samples: number; splat: number; texture: number }> = {
@@ -85,6 +94,20 @@ function seaGrass(x: number, z: number, y: number): number {
 /** How much leaf litter lies at a place, from 0 to 1: a closed wood drops it, and a loose grove does not. */
 const shadeAt = (x: number, z: number): number => smoothstep(canopyAt(x, z), 0.5, 0.85);
 
+/** How far past a road's raised edge its soil scatters over the fallen leaves, in meters. */
+const ROAD_SOIL = 2.6;
+/** The shares of bare sand and of earth with straw in that soil. The leaves that blow over it keep the rest. */
+const SHED_SAND = 0.12;
+const SHED_EARTH = 0.5;
+
+/** How much of the ground at a place is the soil that a road sheds over the leaves, from 0 to 1. */
+function roadSoil(x: number, z: number): number {
+	const past = roadEdge(x, z) - ROAD_VERGE - ROAD_SKIRT;
+	return past > ROAD_SOIL
+		? 0
+		: 1 - smoothstep(past + 0.9 * noise.fbm2(x * 0.35, z * 0.35, 2), 0, ROAD_SOIL);
+}
+
 /** How much of a steep bank by the water is rock, from 0 to 1: ledges with soil between them. */
 const bankRock = (x: number, z: number): number =>
 	0.35 + 0.65 * smoothstep(noise.fbm2(x * 0.16 + 31, z * 0.16, 3), -0.12, 0.16);
@@ -137,6 +160,8 @@ function splat(x: number, z: number, out: number[]): void {
 		onOutcrop(x, z) ? 1 : 0,
 		// A crown's knob shows rock in strata and patches under its tower.
 		crownRock(x, z, y, slope),
+		// A cut too steep for grass to hold shows the rock under it, with a torn upper edge.
+		smoothstep(slope + 0.4 * noise.fbm2(x * 0.14 + 51, z * 0.14, 2), 1.2, 1.6),
 		// Crags stand in patches on the hills' steepest faces.
 		cragSlope === 0 || cragHeight === 0
 			? 0
@@ -151,10 +176,12 @@ function splat(x: number, z: number, out: number[]): void {
 	const open = (1 - rock) * (1 - sand);
 	let earth = 0;
 	let tilled = 0;
+	let shed = 0;
 	if (open !== 0) {
 		const litter = shadeAt(x, z);
 		const mottle = smoothstep(noise.fbm2(x * 0.09 + 3, z * 0.09, 3), -0.25, 0.25);
 		const kept = golfShare(x, z);
+		shed = litter === 0 ? 0 : litter * roadSoil(x, z);
 		earth = (1 - litter) * (0.72 + 0.28 * mottle) * (1 - kept);
 		earth *= (1 - hollow(x, z, y)) * (1 - 0.75 * terraceFoot(x, z));
 		// Gentle open ground is worked land. Steep banks and the golf course's rough keep their own.
@@ -164,6 +191,7 @@ function splat(x: number, z: number, out: number[]): void {
 			tilled = plot.bare * worked;
 			earth *= 1 - worked * plot.green;
 		}
+		earth = Math.max(earth, shed * SHED_EARTH);
 	}
 	const trodden =
 		footpath(x, z) *
@@ -171,7 +199,7 @@ function splat(x: number, z: number, out: number[]): void {
 		(0.7 + 0.3 * smoothstep(noise.fbm2(x * 0.6, z * 0.6, 2), -0.2, 0.2)) *
 		// Nobody walks a path up a face as steep as a stair.
 		(1 - smoothstep(slope, 0.75, 1.1));
-	const worn = Math.max(trodden, tilled * open);
+	const worn = Math.max(trodden, tilled * open, shed * SHED_SAND * open);
 	out[3] = Math.max(sand, worn * (1 - rock));
 	out[2] = rock * (1 - out[3]);
 	out[1] = open === 0 ? 0 : earth * open * (1 - worn);
@@ -346,6 +374,90 @@ const dryGrass = (size: number) =>
 		},
 	);
 
+/** A set of chips: how many columns and rows of them cross a tile, and how high the chips rise. */
+interface Chips {
+	readonly columns: number;
+	readonly rows: number;
+	/** Each chip's place in its cell, the tilt of its face both ways, its height and its tone. */
+	readonly faces: Float32Array;
+}
+/** The numbers that a chip takes. */
+const CHIP = 6;
+
+/** Makes the chips of a tile. */
+function chips(columns: number, rows: number, next: () => number): Chips {
+	const faces = new Float32Array(columns * rows * CHIP);
+	for (let k = 0; k < faces.length; k += CHIP)
+		faces.set(
+			[next(), next(), 0.9 * (next() - 0.5), 0.9 * (next() - 0.5), 0.7 * next(), next()],
+			k,
+		);
+	return { columns, rows, faces };
+}
+
+/** The chip that stands highest at a place of the tile, and how high: every chip is a tilted, blunt cone. */
+function chipAt({ columns, rows, faces }: Chips, u: number, v: number, out: Float32Array): void {
+	const [x, y] = [u * columns, v * rows];
+	const [cx, cy] = [Math.floor(x), Math.floor(y)];
+	let top = -9;
+	let tone = 0;
+	for (let i = cx - 1; i <= cx + 1; i++)
+		for (let j = cy - 1; j <= cy + 1; j++) {
+			const k =
+				((((j % rows) + rows) % rows) * columns + (((i % columns) + columns) % columns)) * CHIP;
+			const dx = x - i - (faces[k] as number);
+			const dy = y - j - (faces[k + 1] as number);
+			const height =
+				(faces[k + 4] as number) +
+				(faces[k + 2] as number) * dx +
+				(faces[k + 3] as number) * dy -
+				// The square shape of its fall makes blocks, where a round one makes scales.
+				1.1 * Math.max(0, Math.max(Math.abs(dx), Math.abs(dy)) - 0.3);
+			if (height <= top) continue;
+			top = height;
+			tone = faces[k + 5] as number;
+		}
+	out[0] = top;
+	out[1] = tone;
+}
+
+/**
+ * Broken limestone: large blocks with tilted faces, split into smaller ones that lie wider than they
+ * stand, with pits, dark clefts and rust and moss in patches.
+ */
+function limestone(size: number): TerrainLayerMaps {
+	const data = new Uint8Array(size * size * 4);
+	const next = random(131);
+	const blocks = chips(5, 8, next);
+	const splits = chips(17, 29, next);
+	const [large, small] = [new Float32Array(2), new Float32Array(2)];
+	for (let i = 0; i < size * size; i++) {
+		const u = (i % size) / size;
+		const v = Math.floor(i / size) / size;
+		const [bend, lean] = [
+			noise.fbm2(u * 6 + 3, v * 6, 3, 6),
+			noise.fbm2(u * 6 + 41, v * 6 + 9, 3, 6),
+		];
+		chipAt(blocks, u + 0.07 * bend, v + 0.05 * lean, large);
+		chipAt(splits, u + 0.035 * lean, v + 0.03 * bend, small);
+		const pits = noise.fbm2(u * 40, v * 40 + 3, 3, 40);
+		const [rise, chip] = [large[0] as number, small[0] as number];
+		const height = math.clamp(0.34 + 0.55 * rise + 0.24 * chip + 0.16 * pits, 0, 1);
+		const cleft = smoothstep(height, 0.16, 0.42) * smoothstep(chip, -0.15, 0.2);
+		const tone =
+			(0.62 + 0.38 * cleft) *
+			(0.86 + 0.16 * (large[1] as number) + 0.14 * (small[1] as number)) *
+			(1 + 0.4 * pits);
+		const rust = 0.3 * smoothstep(bend, 0.05, 0.45);
+		const moss = 0.34 * smoothstep(lean + 0.5 * pits, 0.16, 0.42) * smoothstep(rise, 0.1, 0.45);
+		data[i * 4] = math.clamp((176 + 4 * rust - 60 * moss) * tone, 0, 255);
+		data[i * 4 + 1] = math.clamp((168 - 18 * rust - 50 * moss) * tone, 0, 255);
+		data[i * 4 + 2] = math.clamp((151 - 48 * rust - 74 * moss) * tone, 0, 255);
+		data[i * 4 + 3] = 255 * height;
+	}
+	return { color: data, relief: 0.045 };
+}
+
 /** The beach's sand: pale, trodden into soft dents, with coarse grains and bits of broken shell. */
 function beachSand(size: number): TerrainLayerMaps {
 	const data = new Uint8Array(size * size * 4);
@@ -384,10 +496,10 @@ function beachSand(size: number): TerrainLayerMaps {
  * lift to a few pixels wherever such a block draws.
  */
 export const GROUND_ERROR: Record<QualityPreset, number> = {
-	low: 16,
-	medium: 12,
-	high: 10,
-	ultra: 8,
+	low: 13,
+	medium: 13,
+	high: 13,
+	ultra: 11,
 };
 
 /**
@@ -399,22 +511,22 @@ export function createLand(ctx: SketchContext): Terrain {
 	const size = detail.texture;
 	return createTerrain(ctx, {
 		size: GROUND,
-		height: groundHeight,
+		height: wallClearGround(),
 		resolution: detail.samples,
 		maps: terrainMaps(ctx.textures, {
 			size,
 			seed: 5,
-			layers: [litter(size), dryGrass(size), 'rock', beachSand(size)],
+			layers: [litter(size), dryGrass(size), limestone(size), beachSand(size)],
 		}),
 		layers: [
-			{ tile: 3, farTile: 22, contrast: 0.6 },
-			{ tile: 3.5, farTile: 26, contrast: 0.6 },
+			{ tile: 3, farTile: 7.5, contrast: 0.6 },
+			{ tile: 3.5, farTile: 9.5, contrast: 0.6 },
 			{ tile: 8, farTile: 64, contrast: 0.6, porosity: 0.6 },
 			{ tile: 5.6, farTile: 34, contrast: 0.6, variation: 0.8, porosity: 1 },
 		],
 		splat,
 		splatResolution: detail.splat,
-		maxLevel: 5,
+		maxLevel: 6,
 		error: GROUND_ERROR[ctx.quality.preset],
 		// The blocks' own normals light the ground: a map of them bands on the gentlest slopes.
 		bakedNormals: false,
