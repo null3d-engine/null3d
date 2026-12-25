@@ -883,6 +883,7 @@ impl Layout {
                 switch: links.switch,
                 next: links.next.map_or(NO_LINK, |key| 2 * key),
                 fade: links.fade.map_or(NO_LINK, |key| 2 * key),
+                at_once: links.at_once,
                 card: links.card,
             });
             self.level_links.push(LevelLink::NONE);
